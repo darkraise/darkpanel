@@ -264,7 +264,8 @@ sudo darkpanel controller quarantine release
 8. Look for what changed at the backup destinations after the backup was taken.
    Until you update a destination, the restored controller sends no host the
    credentials of that destination. Run this a minute after the quarantine has
-   ended, and again when a host that was offline is back:
+   ended, and again when a host that was offline is back. The **Backup
+   destinations** page tells it too, with links to what there is to do:
 
 ```sh
 darkpanel backups destination list
@@ -284,12 +285,15 @@ darkpanel backups destination list
      keep it outside Darkpanel. The kit says that only the host vouches for it.
      If you know the host to back up there, press **Set up again** on the
      repository's card and paste the kit's password: the controller holds it
-     then, and sends the host the credentials again.
+     then, and sends the host the credentials again. The backup plans stay. If
+     `elsewhere` names the host as well, move the destination first.
 
    The plan of an update names the hosts that are sent its credentials from then
    on. The controller knows of their setups from the backup, not whose repository
    was given up since. If you did that because you no longer trust a host, leave
-   it out of the update, or revoke it before:
+   it out of the update, or revoke it before. On the page, close the plan, choose
+   **Withhold the credentials from a host** at the end of the destination's form
+   and tick the host. On the command line:
 
 ```sh
 darkpanel backups destination update --id <id> --withhold <host> --input offsite.json
@@ -518,14 +522,19 @@ darkpanel host create --name <old-name>
 
    The controller's own host is there already: a new controller names it after
    its machine, and that name stays. Give the machine the old host name before
-   you install the controller on it, and go on with step 3.
+   you install the controller on it, or enter the kit's location too in step 4.
+   Go on with step 3.
 2. Install the agent on the new machine with the token it shows, as in step 3
    above.
 3. If the destination was deleted too, add it again with the settings it had:
    its location is the one in the kit without the host's name. An SFTP
    destination gets a new key pair, whose public key the server needs.
 4. Attach the repository as in step 4 above. Darkpanel asks for its password:
-   paste the one from the kit. This asks for your authenticator code first.
+   paste the one from the kit. This asks for your authenticator code first. When
+   the host has another name than its repository, Darkpanel finds nothing there
+   and would make a new one: choose
+   **Use an existing repository with its recovery kit** in the dialog instead,
+   and enter the kit's location beside the password.
 5. Go on with steps 5 and 6 above.
 
 ### Without Darkpanel

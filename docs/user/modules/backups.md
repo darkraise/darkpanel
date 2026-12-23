@@ -84,7 +84,9 @@ After the controller was restored from a backup, it sends no host the
 credentials of a destination until you update the destination or set the host up
 there again. The backup does not know whose repository was given up after it was
 taken, so read the plan of that update: it names the hosts that are sent the
-credentials from then on. Name a host that is not to have them in `withhold`.
+credentials from then on. Leave out a host that is not to have them: on the
+page, close the plan and withhold the credentials from the host in the form, and
+on the command line name it in `withhold`, both as below.
 
 When the backup is older than a destination's last change, the hosts hold newer
 credentials than the controller. They keep these, and `backups.destination.list`
@@ -97,7 +99,9 @@ one that is revoked, under `credentialsWithheld` or named in `withhold`: the
 update's plan merely says that it claims newer credentials. The key of an SFTP
 destination cannot be entered, since Darkpanel makes it. Make a new pair
 instead, and add its public key, which the answer shows, to the server at once:
-the hosts' backups fail until then.
+the hosts' backups fail until then. The destination's form asks for the secret,
+or has **Make a new key pair** to tick; once saved, **Edit** shows the new public
+key.
 
 ```sh
 darkpanel backups destination update --id <id> --new-key-pair --input box.json
@@ -151,10 +155,12 @@ was updated before the host answered: the plan of that update left the host out,
 and it stays so. When the forget failed or its answer is lost, the host counts as
 asked and is sent nothing, although it may still have its repository. If it is to
 keep that, enter the repository's password, as below; otherwise repeat the
-forget. A host that says that it has no repository cannot
-be asked to forget one, but would be sent the credentials once it says that it
-has it again. To end that without the host, name it in `withhold` when you
-update the destination:
+forget. A host that says that it has no repository cannot be asked to forget
+one, but would be sent the credentials once it says that it has it again. To end
+that without the host, leave it out of an update of the destination. On the
+page, choose **Withhold the credentials from a host** at the end of the
+destination's form and tick the host. The form has that line while there is a
+host to leave out. On the command line, name the host in `withhold`:
 
 ```sh
 darkpanel backups destination update --id <id> --withhold <host> --input offsite.json
@@ -183,27 +189,43 @@ The controller finds such a repository within a minute while the host is
 online. The host then uses the destination like any other, except that no
 update and no undo waits for it, and `backups.destination.list` names it under
 `credentialsWithheld`. When the controller does not hold the repository's
-password, it names the host under `withoutPassword` as well: should that host
-be lost, only the recovery kit opens its backups. Reveal the kit on the host's
-**Backups** tab and keep it outside Darkpanel.
+password, it names the host under `withoutPassword` as well, and a fleet admin
+reads "Password not held by Darkpanel" on the repository's card, on the host's
+**Backups** tab: should that host be lost, only the recovery kit opens its
+backups. Reveal the kit there and keep it outside Darkpanel.
 
-The host's **Backups** tab shows a fleet admin "No new credentials" at the
-repository. If you know the host to back up there, press **Set up again** on the
-repository's card and paste the password from the recovery kit, with the
-location if the kit names another one than the form: `backups.repo.adopt` has the
-host check the password, and the host is sent the credentials again. It keeps its
-repository, and the plans that use it. Revoke any other host.
+To have a host you know to back up there sent the credentials again, set its
+repository up again. The host's **Backups** tab shows a fleet admin "No new
+credentials" at the repository. Press **Set up again** on its card and paste the
+password from the recovery kit; while the host is online, **Reveal recovery
+kit** in the card's menu shows it. Enter the location too when the kit names
+another one than the form. Darkpanel asks for an authenticator code, and the
+host checks the password with `restic cat config`. From then on the controller
+holds the password and sends the host the credentials. The repository and the
+plans that use it stay. Through the API this is `backups.repo.adopt`. It is
+refused while the repository is not at the destination: if the destination was
+moved, move it there again first. Revoke any other host.
 
 `backups.destination.list` names a host under `elsewhere` when the host says
 that its repository lies at another place than the controller has it. After the
 controller was restored from a backup, a destination that was moved since is
-back at its old place: move it to the one the host's **Backups** tab shows. In
-any other case find out why the host says so. The controller itself goes by
-where an admin set the repository up, and a later setup looks there. To put that
+back at its old place. The repository's card then says
+"Not where Darkpanel expects it" and shows both places: move the destination to
+the one the host has. In any other case find out why the host says so. A
+repository that is at the destination, but not under the name an admin set it up
+with, has "Under another name" on its card. The controller itself goes by where
+an admin set the repository up, and a later setup looks there. To put that
 right, end that setup first, unless the host is under `credentialsWithheld`
-already: name the host in `withhold` when you update the destination. Then enter
-the repository's password, as above, and the location that the recovery kit
+already: withhold the credentials from the host, as above. Then set the
+repository up again, with the password and the location that the recovery kit
 names.
+
+The **Backup destinations** page tells this under a destination's hosts, the
+worst first, with a link wherever there is something to do:
+"Repository of ... is elsewhere" (`elsewhere`), "No new credentials for ..."
+(`credentialsWithheld`), "Newer credentials on ..." (`newerCredentials`) and
+"Credentials out of date on ..." (`outOfDate`). It names a host under what to
+settle first, and none that is not enrolled.
 
 A destination can be deleted once no host uses it. Forget the repository on
 each host first; the controller notices within a minute or two while the host
@@ -228,7 +250,9 @@ destination in one of two ways:
   that is gone for good has to be revoked first.
 
 A host under `credentialsWithheld` can be given up in the same way, although it
-says that it has its repository there.
+says that it has its repository there. On the page, **Delete** is offered once
+every host left can be given up, and gives them up by name. The confirmation
+names the hosts whose backups only a recovery kit opens afterwards.
 
 A host whose record is deleted no longer counts. That gives up its backups at
 every destination, unless you have their recovery kits.
@@ -242,9 +266,11 @@ deleted password back.
 ### Host repositories
 
 **Set up a repository** on the Backups tab asks for a destination and shows
-where the repository goes. Only a fleet admin has the button; an admin of the
-host alone reads "Ask a fleet admin to set up a repository". The button stays
-while there is a destination at which the host has no repository.
+where a new repository goes. When the controller holds the password of a
+repository the host had there, the dialog says that its place and password are
+used. Only a fleet admin has the button; an admin of the host alone reads "Ask a
+fleet admin to set up a repository". The button stays while there is a
+destination at which the host has no repository.
 
 It runs `backups.repo.init`, which makes the host's repository at
 `<destination location>/<host name>`; renaming the host later does not move
@@ -297,8 +323,11 @@ the existing repository tries both. The history keeps the attempts that failed
 before. A repository stays under the name its host had when it was made: once
 the controller holds its password, it is found there. When the machine was
 renamed, or added again under another name, before the controller held the
-password, enter the location from the kit beside it. The controller goes by that
-and by its own record, never by where the host says that the repository is.
+password, nothing is at its new place, and a setup would make a new repository
+there. Choose **Use an existing repository with its recovery kit** in the dialog
+instead, and enter the location from the kit beside the password. The controller
+goes by that and by its own record, never by where the host says that the
+repository is.
 The old snapshots are then restorable again. The repository holds no plans:
 create the backup plans again, after you have restored what you need.
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while

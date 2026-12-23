@@ -394,12 +394,22 @@ func TestRestoreLooksAtTheBackupDestinations(t *testing.T) {
 	const unknown = "destinations the controller does not have"
 	wantInOrder(t, text, "quarantine release", "sends no host the credentials", "darkpanel backups destination list", "`elsewhere`",
 		"moved since", "`newerCredentials`", "new key pair", "`withoutPassword`", "`credentialsWithheld`", "recovery kit",
-		"**Set up again**", "names the hosts that are sent its credentials", "given up", "--withhold", "added since", unknown, "add the destination again",
+		"**Set up again**", "names the hosts that are sent its credentials", "given up", "**Withhold the credentials from a host**", "--withhold", "added since", unknown, "add the destination again",
 		"**Use the existing repository**", "backup plans", "forget the old one")
 	for _, page := range []string{"docs/user/modules/backups.md", "schemas/backups.destination.list/v1.json"} {
 		dcMentions(t, page, "withoutPassword", "newerCredentials", "outOfDate", "cannotForget", "credentialsWithheld", "elsewhere", "settingUp")
 	}
 	dcMentions(t, "docs/user/modules/backups.md", "darkpanel change release", "`withhold`")
+	// What the pages offer for each, under the name the guide gives it.
+	for page, names := range map[string][]string{
+		"web/src/pages/destination-hosts.tsx":      {"is elsewhere", "No new credentials for", "Newer credentials on", "Credentials out of date on"},
+		"web/src/pages/destination-form.tsx":       {"Withhold the credentials from a host", "Make a new key pair"},
+		"web/src/modules/backups/repo-setup.tsx":   {"Use an existing repository with its recovery kit"},
+		"web/src/modules/backups/backups-page.tsx": {"Not where Darkpanel expects it", "Under another name", "Password not held by Darkpanel"},
+	} {
+		dcMentions(t, page, names...)
+		dcMentions(t, "docs/user/modules/backups.md", names...)
+	}
 	// What brings a host under credentialsWithheld its credentials back.
 	dcMentions(t, "docs/user/modules/backups.md", "**Set up again**", "`backups.repo.adopt`")
 	dcMentions(t, "web/src/modules/backups/backups-page.tsx", "Set up again", "No new credentials")
@@ -440,7 +450,7 @@ func TestHostRestoreKeepsTheHostsRecord(t *testing.T) {
 	text := hostRestore(t)
 	wantInOrder(t, text, "Do not delete the host", "darkpanel host revoke --host-id <id>", "darkpanel host token --host-id <id>",
 		"**Use the existing repository**", "### Without the host's record", "the recovery kit is the only way", "old name",
-		"darkpanel host create --name <old-name>", "paste")
+		"darkpanel host create --name <old-name>", "paste", "**Use an existing repository with its recovery kit**")
 	if strings.Contains(text, "backups.repo.reveal") {
 		t.Error("the section offers backups.repo.reveal, which reads the lost host's own database")
 	}
