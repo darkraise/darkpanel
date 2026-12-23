@@ -198,7 +198,15 @@ export function AddUserForm({ hostId, instance, detail, hidden, onCancel, onRevi
           plan.forget()
         }}
       />
-      <RadioGroup value={access} onValueChange={(v) => setAccess(v as Access)} aria-label="Access" className="flex flex-col gap-2">
+      <RadioGroup
+        value={access}
+        onValueChange={(v) => {
+          setAccess(v as Access)
+          plan.forget()
+        }}
+        aria-label="Access"
+        className="flex flex-col gap-2"
+      >
         {(Object.keys(ACCESS) as Access[]).map((a) => (
           <Label key={a} htmlFor={`db-access-${a}`} className="flex cursor-pointer items-start gap-2 font-normal">
             <RadioGroupItem id={`db-access-${a}`} value={a} aria-label={ACCESS[a].label} aria-describedby={`db-access-${a}-note`} className="mt-0.5 shrink-0" />

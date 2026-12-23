@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import { expect, test, vi } from "vitest"
 import { ApiError } from "@/api/client"
 import type { FieldError } from "@/api/types"
-import { stubFetch } from "@/test/utils"
+import { makePlan, stubFetch, type StubResponse } from "@/test/utils"
 import { useFormPlan } from "./form-plan"
 
 const ACTION = "wireguard.network.create"
@@ -46,6 +46,31 @@ test("a page puts an error in words of its own, those at its fields too", async 
   expect(await refusedBy(limited, words)).toEqual({ "": "Cloudflare was asked too often." })
   expect(await refusedBy({ ...limited, errors: [{ path: "/name", message: "is taken" }] }, words)).toEqual({ name: "is taken, says Cloudflare" })
   expect(await refusedBy({ status: 409, code: "lock.held", detail: "another change holds the lock" }, words)).toEqual({ "": "another change holds the lock" })
+})
+
+test("a plan of what the form held before is given up, and the next can be asked for at once", async () => {
+  const answers: ((reply: StubResponse) => void)[] = []
+  const calls = stubFetch({ [`POST /api/v1/actions/${ACTION}/v1/plan`]: () => new Promise((resolve) => answers.push(resolve)) })
+  const client = new QueryClient()
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+  const onPlanned = vi.fn()
+  const { result } = renderHook(() => useFormPlan({ action: ACTION, fields: ["name"], onPlanned }), { wrapper })
+  const submit = (name: string) => act(() => result.current.submit(document.createElement("form"), { name }))
+  submit("offcie")
+  await waitFor(() => expect(answers).toHaveLength(1))
+  act(() => result.current.forget())
+  expect(result.current.busy).toBe(false)
+  submit("office")
+  await waitFor(() => expect(answers).toHaveLength(2))
+  // The controller need not go on with the first, and nobody is asked for a code for it.
+  expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.signal?.aborted)).toEqual([true, false])
+  const refused = { status: 400, body: { type: "about:blank", title: "", status: 400, code: "request.invalid_input", detail: "is taken" } }
+  await act(async () => answers[0]!(refused))
+  expect([result.current.refused, result.current.busy]).toEqual([{}, true])
+  await act(async () => answers[1]!({ body: makePlan(ACTION, { planId: "second" }) }))
+  await waitFor(() => expect(result.current.busy).toBe(false))
+  expect(onPlanned.mock.calls).toEqual([[makePlan(ACTION, { planId: "second" }), { name: "office" }]])
+  expect(calls.map((c) => c.body)).toEqual([{ input: { name: "offcie" } }, { input: { name: "office" } }])
 })
 
 test("a code dialog that was closed is no error to explain", async () => {

@@ -53,7 +53,15 @@ export function AcceptDialog({ hostId, check, finding, hidden, onChanged, onCanc
   const errors = { ...plan.refused, ...(sent ? draftProblems(draft) : {}) }
   return (
     <FormDialog title={TITLE} description={finding.title} hidden={hidden} busy={plan.busy} refused={plan.refused[""]} onCancel={onCancel} onSubmit={send}>
-      <AcceptFields finding={finding} draft={draft} errors={errors} onChange={setDraft} />
+      <AcceptFields
+        finding={finding}
+        draft={draft}
+        errors={errors}
+        onChange={(next) => {
+          setDraft(next)
+          plan.forget()
+        }}
+      />
     </FormDialog>
   )
 }

@@ -45,7 +45,9 @@ export function refusedFields(err: unknown, fields: readonly string[]): Record<s
 // refusedFields does.
 export function useFormPlan({ action, hostId, fields, onPlanned, explain }: FormPlanOptions) {
   const [refused, setRefused] = useState<Record<string, string>>({})
-  const plan = useMutation({ mutationFn: (input: Record<string, unknown>) => planAction(action, 1, input, hostId) })
+  const plan = useMutation({
+    mutationFn: ({ input, stop }: { input: Record<string, unknown>; stop: AbortController }) => planAction(action, 1, input, hostId, stop.signal),
+  })
 
   // submit plans input, or, when the form found a problem and gives none, moves
   // the focus to the first field with one.
@@ -56,7 +58,7 @@ export function useFormPlan({ action, hostId, fields, onPlanned, explain }: Form
       focusFirstInvalid(form)
       return
     }
-    plan.mutate(input, {
+    plan.mutate({ input, stop: new AbortController() }, {
       onSuccess: (made) => onPlanned(made, input),
       onError: (err) => {
         // The caller closed the step-up dialog.
@@ -67,5 +69,14 @@ export function useFormPlan({ action, hostId, fields, onPlanned, explain }: Form
     })
   }
 
-  return { refused, busy: plan.isPending, submit, forget: () => setRefused({}) }
+  // forget is for whatever makes it another question than the one that was asked:
+  // what was refused, or is still being planned, does not hold for this one. The
+  // request is stopped, or it could still ask for a code that nobody waits for.
+  function forget() {
+    plan.variables?.stop.abort()
+    plan.reset()
+    setRefused({})
+  }
+
+  return { refused, busy: plan.isPending, submit, forget }
 }

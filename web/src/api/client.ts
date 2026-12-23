@@ -240,8 +240,8 @@ export async function readAction<O>(name: string, version: number, input: object
   return res.output
 }
 
-export function planAction(name: string, version: number, input: object, hostId?: string): Promise<Plan> {
-  return request<Plan>("POST", actionPath(name, version, "plan", hostId), { input })
+export function planAction(name: string, version: number, input: object, hostId?: string, signal?: AbortSignal): Promise<Plan> {
+  return request<Plan>("POST", actionPath(name, version, "plan", hostId), { input }, signal)
 }
 
 // ApplyOptions are the optional fields of an apply request.

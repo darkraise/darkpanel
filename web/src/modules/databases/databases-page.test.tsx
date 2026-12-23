@@ -580,6 +580,21 @@ describe("the instance sheet", () => {
     expect(taken(calls)).toBe(1)
   })
 
+  test("reviews no user with another access than the one that stands there", async () => {
+    let answer: (r: StubResponse) => void = () => {}
+    const { user } = setup({ routes: { [`${HOST}/databases.user.create/v1/plan`]: () => new Promise<StubResponse>((resolve) => (answer = resolve)) } })
+    await openSheet(user, "shop-db")
+    await press(user, "Add user")
+    const form = await screen.findByRole("dialog", { name: "Add a user to shop-db" })
+    await user.type(within(form).getByLabelText("Name"), "billing")
+    await press(user, "Review change")
+    const send = await within(form).findByRole("button", { name: "Review change", busy: true })
+    await user.click(within(form).getByRole("radio", { name: "Owner" }))
+    expect(send.getAttribute("aria-busy")).toBe("false")
+    await act(async () => answer({ body: makePlan("databases.user.create", { hostId: "h1" }) }))
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull()
+  })
+
   test("a cancelled code leaves the user form as it was", async () => {
     const { user, planned } = setup({ stepUp: true })
     await openSheet(user, "shop-db")

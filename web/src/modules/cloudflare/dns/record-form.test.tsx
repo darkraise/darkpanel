@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs"
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
 import { actionPath, inputsOf, refusedWith, stubDns } from "@/test/dns-stubs"
@@ -120,6 +120,22 @@ describe("a record that is changed", () => {
     await waitFor(() => expect(document.activeElement).toBe(field("Priority")))
     expect(inputsOf(calls, UPDATE)).toEqual([])
   })
+})
+
+test("what is corrected while the plan is made opens no review of the mistake", async () => {
+  let answer: (reply: StubResponse) => void = () => undefined
+  const { user, calls, onReview } = show(undefined, { [actionPath(CREATE, "plan")]: () => new Promise((resolve) => (answer = resolve)) })
+  await fill(user, "IPv4 address", "203.0.113.7")
+  await send(user)
+  await screen.findByRole("button", { name: "Review change", busy: true })
+  await user.type(field("IPv4 address"), "9")
+  expect(screen.queryByRole("button", { name: "Review change", busy: true })).toBeNull()
+  await act(async () => answer({ body: fx.plans.create }))
+  expect(onReview).not.toHaveBeenCalled()
+  await send(user)
+  await waitFor(() => expect(inputsOf(calls, CREATE)).toHaveLength(2))
+  await act(async () => answer({ body: fx.plans.create }))
+  await waitFor(() => expect(onReview.mock.calls.map(([review]) => review.input.content)).toEqual(["203.0.113.79"]))
 })
 
 describe("what the controller refuses", () => {

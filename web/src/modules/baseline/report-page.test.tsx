@@ -192,6 +192,20 @@ describe("a finding", () => {
     expect(sent("baseline.finding.accept/v1/plan").map((input) => (input as Finding).fingerprint)).toEqual([expect.not.stringMatching("new"), "new"])
   })
 
+  test("is not reviewed with a reason that was changed while the plan was made", async () => {
+    let answer: (r: StubResponse) => void = () => {}
+    const { user } = setup(fx.reportDefault, { routes: { [`${ACTIONS}/baseline.finding.accept/v1/plan`]: () => new Promise<StubResponse>((resolve) => (answer = resolve)) } })
+    await user.click(await button(PASSWORD))
+    await user.click(await button("Accept…"))
+    await user.type(screen.getByLabelText("Reason"), "Office only")
+    await user.click(await button("Review change"))
+    const send = await screen.findByRole("button", { name: "Review change", busy: true })
+    await user.type(screen.getByLabelText("Reason"), " until May")
+    expect(send.getAttribute("aria-busy")).toBe("false")
+    await act(async () => answer({ body: makePlan("baseline.finding.accept") }))
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull()
+  })
+
   test("that the next check does not find closes its sheet", async () => {
     const { host, user } = setup(fx.reportDefault)
     await user.click(await button(PASSWORD))
