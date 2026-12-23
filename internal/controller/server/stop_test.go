@@ -391,3 +391,70 @@ func TestStopLeavesAChangeToTheNextStart(t *testing.T) {
 		t.Errorf("after the restart the change is %+v, want it failed because the controller restarted", after)
 	}
 }
+
+// TestStopGivesAChangeOfItsOwnTime: a change that the controller makes itself goes
+// on after the requests ended, since the host or provider it waits for may only be
+// slow. One that is late is cut off, and its record says that the stop did it.
+func TestStopGivesAChangeOfItsOwnTime(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		answers bool
+		state   string
+		err     string
+	}{
+		{"the host answers", true, core.StateCompleted, ""},
+		{"the host stays silent", false, core.StateFailed, "core.module.enable/v1 was cut off when the controller stopped"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, opts := qaStartOpts(t)
+			const host = "01SLOWHOST0000000000000000"
+			asked, answer := make(chan struct{}, 4), make(chan struct{})
+			m12Host(e, host, &m12Restic{made: map[string]bool{}}, func(a *coretest.FakeAgent) {
+				a.PreflightFunc = func(ctx context.Context, id string) (core.ModuleStatus, error) {
+					asked <- struct{}{}
+					select {
+					case <-answer:
+						return core.ModuleStatus{ID: id, Version: 1, Available: true}, nil
+					case <-ctx.Done():
+						return core.ModuleStatus{}, ctx.Err()
+					}
+				}
+			})
+			in := map[string]any{"input": map[string]any{"hostId": host, "moduleId": "backups"}}
+			var plan struct{ PlanID string }
+			e.want(e.do("POST", "/api/v1/actions/core.module.enable/v1/plan", in, e.admin()), 200, &plan)
+			applied := make(chan reply, 1)
+			go func() {
+				applied <- e.do("POST", "/api/v1/actions/core.module.enable/v1/apply", map[string]any{"planId": plan.PlanID}, e.admin())
+			}()
+			xcWait(t, asked, "the call to the host")
+
+			began, ended := time.Now(), make(chan error, 1)
+			go func() { ended <- e.s.Shutdown(context.Background()) }()
+			r := <-applied
+			var ch change
+			if err := json.Unmarshal(r.body, &ch); err != nil || ch.State != core.StateApplying {
+				t.Fatalf("the asker got %d %s, want the applying change", r.status, r.body)
+			}
+			if c.answers {
+				// By now the stop waits for nothing but the change.
+				time.Sleep(500 * time.Millisecond)
+				close(answer)
+			}
+			if err := <-ended; err != nil || time.Since(began) > ShutdownTimeout {
+				t.Errorf("stop took %v: %v", time.Since(began), err)
+			}
+
+			e.s = start(t, opts)
+			e.url = baseURL(t, e.s)
+			var after struct {
+				State string
+				Error struct{ Code, Message string }
+			}
+			e.want(e.do("GET", "/api/v1/changes/"+ch.ID, nil, e.admin()), 200, &after)
+			if after.State != c.state || after.Error.Message != c.err || c.err != "" && after.Error.Code != string(errcode.Unavailable) {
+				t.Errorf("after the restart the change is %+v, want %s %q", after, c.state, c.err)
+			}
+		})
+	}
+}

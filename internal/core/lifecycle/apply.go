@@ -53,7 +53,7 @@ type intent struct {
 // change, every later view and the journal carry it redacted.
 //
 // Once the intent is persisted the change runs on the engine's run context,
-// which only Close cancels, so a cancelled request never stops it half way
+// which only Shutdown cancels, so a cancelled request never stops it half way
 // (spec 1.3, deadlines). A LongRunning action answers the applying change at
 // once; any other answers its result, or the applying change when the run
 // has not finished within Config.SyncAnswer (spec 1.3, asynchronous apply) or

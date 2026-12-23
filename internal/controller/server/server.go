@@ -53,6 +53,9 @@ const (
 	RequestGrace = 2 * time.Second
 	// requestEnd is how long they, and the services, may take to end after that.
 	requestEnd = time.Second
+	// ChangeGrace is how long the changes that the controller makes itself may go
+	// on. The rest of ShutdownTimeout is for recording what was cut off then.
+	ChangeGrace = 5 * time.Second
 	// ShutdownTimeout bounds the whole shutdown. What still runs then ends with
 	// the process, and the next start finds it as after a power cut.
 	ShutdownTimeout = 7 * time.Second
@@ -141,6 +144,9 @@ type Server struct {
 	// requests is the base context of every request; cutRequests ends it.
 	requests    context.Context
 	cutRequests context.CancelFunc
+	// changes ends when the controller's own changes may not go on any more.
+	changes    context.Context
+	cutChanges context.CancelFunc
 
 	mu      sync.Mutex // serialises Shutdown
 	closers []closer
@@ -159,6 +165,7 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 	}
 	s := &Server{opts: opts, clock: opts.Clock, log: opts.Log}
 	s.requests, s.cutRequests = context.WithCancel(context.Background())
+	s.changes, s.cutChanges = context.WithCancel(context.Background())
 	if s.clock == nil {
 		s.clock = core.SystemClock{}
 	}
@@ -205,12 +212,13 @@ func (s *Server) onStop(name string, stop func()) {
 }
 
 // Shutdown stops everything Start started, in reverse order, one step at a
-// time, within ShutdownTimeout or until ctx ends. Streams end at once, and other
-// requests once RequestGrace is over. A step that would wait longer than it may
-// is given up and logged, which is no error. The locks are then kept until the
-// process exits: what still runs may change the host, and another serve must
-// not recover its change meanwhile. A second call, concurrent or later, waits
-// for the first and returns its result.
+// time, within ShutdownTimeout or until ctx ends. Streams end at once, other
+// requests once RequestGrace is over, and the controller's own changes once
+// ChangeGrace is. A step that would wait longer than it may is given up and
+// logged, which is no error. The locks are then kept until the process exits:
+// what still runs may change the host, and another serve must not recover its
+// change meanwhile. A second call, concurrent or later, waits for the first and
+// returns its result.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -224,6 +232,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	defer s.cutRequests()
 	defer time.AfterFunc(RequestGrace, s.cutRequests).Stop()
+	defer s.cutChanges()
+	defer time.AfterFunc(ChangeGrace, s.cutChanges).Stop()
 	ctx, cancel := context.WithTimeout(ctx, ShutdownTimeout)
 	defer cancel()
 	requests, cancel := context.WithTimeout(ctx, RequestGrace+requestEnd)

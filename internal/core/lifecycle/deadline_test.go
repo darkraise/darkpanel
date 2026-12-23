@@ -191,3 +191,69 @@ func TestCloseCancelsARunningApply(t *testing.T) {
 		})
 	}
 }
+
+// A change may wait for a host or a provider that is slow. Until its time is
+// over a shutdown leaves it alone, since a call that is cut off can leave the
+// change for a person to repair.
+func TestShutdownGivesAChangeTime(t *testing.T) {
+	const input = `{"name":"a","value":"1","hangApply":true}`
+	for _, c := range []struct {
+		name  string
+		over  bool // its time ends first
+		state string
+	}{
+		{"it ends in time", false, core.StateCompleted},
+		{"its time is over", true, core.StateNeedsRepair},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newJFixture(t, jfxOptions{})
+			answer := f.applyInBackground(f.plan(alice, refJModify, input).PlanID)
+			f.store.waitEntered(t, "a")
+			ctx, end := context.WithCancel(context.Background())
+			defer end()
+			down := make(chan struct{})
+			go func() {
+				f.eng.Shutdown(ctx)
+				close(down)
+			}()
+			select {
+			case <-down:
+				t.Fatalf("the shutdown did not wait for the change, which is %+v", <-answer)
+			case <-time.After(50 * time.Millisecond):
+			}
+			if c.over {
+				end()
+			} else {
+				f.store.open("a")
+			}
+			select {
+			case <-down:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the shutdown did not end")
+			}
+			if v := <-answer; v.State != c.state {
+				t.Errorf("the change is %s (error %+v), want %s", v.State, v.Error, c.state)
+			}
+		})
+	}
+}
+
+// A composite is as persisted after its runner ended, so a shutdown has nothing
+// to wait for.
+func TestShutdownStopsCompositesAtOnce(t *testing.T) {
+	f := newCfxFixture(t)
+	v := f.await(f.applyC(refCfxGate, `{"name":"g"}`, core.ApplyOptions{}).ID, core.StateAwaitingConfirmation)
+	down := make(chan struct{})
+	go func() {
+		f.ctrl.Shutdown(context.Background())
+		close(down)
+	}()
+	select {
+	case <-down:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the shutdown waits for a composite")
+	}
+	if got := f.ctrlChange(v.ID); got.State != core.StateAwaitingConfirmation {
+		t.Errorf("the composite is %s, want it left as it was", got.State)
+	}
+}

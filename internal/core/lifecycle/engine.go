@@ -91,11 +91,14 @@ const (
 type Engine struct {
 	cfg Config
 
-	// runCtx is the context of every in-process apply; Close cancels it, so
-	// only shutdown cancels a running handler, never a client's request.
-	runCtx  context.Context
-	stopRun context.CancelFunc
-	runs    sync.WaitGroup // goRun goroutines
+	// runCtx is the context of every in-process change; Shutdown cancels it, so
+	// only the engine's end cancels a running handler, never a client's request.
+	// compCtx is the composite runners' part of it, which ends first.
+	runCtx         context.Context
+	stopRun        context.CancelFunc
+	compCtx        context.Context
+	stopComposites context.CancelFunc
+	runs           sync.WaitGroup // goRun goroutines
 
 	idMu    sync.Mutex
 	entropy *ulid.MonotonicEntropy
@@ -129,7 +132,7 @@ type Engine struct {
 
 	timerMu  sync.Mutex
 	timers   map[string]*armedTimer // armed revert timers by change id
-	closed   bool                   // Close ran: no timer is armed and goRun runs nothing in the background
+	closed   bool                   // Shutdown began: no timer is armed and goRun runs nothing in the background
 	inflight sync.WaitGroup         // timer reverts that are running
 
 	// compMu guards children and the composite runner's maps.
@@ -173,17 +176,19 @@ func New(cfg Config) (*Engine, error) {
 		cfg.SyncAnswer = SyncAnswer
 	}
 	runCtx, stopRun := context.WithCancel(context.Background())
+	compCtx, stopComposites := context.WithCancel(runCtx)
 	return &Engine{
-		cfg: cfg, runCtx: runCtx, stopRun: stopRun,
+		cfg: cfg, runCtx: runCtx, stopRun: stopRun, compCtx: compCtx, stopComposites: stopComposites,
 		entropy: ulid.Monotonic(rand.Reader, 0), timers: map[string]*armedTimer{}, taken: map[string]int64{},
 	}, nil
 }
 
-// Close stops every armed revert timer and arms no new one. A change whose
-// timer was stopped stays pending until the next start's Recover reverts it.
-// Close then cancels every in-process apply, as process shutdown does, and
-// waits for each to record its result and for a running timer revert.
-func (e *Engine) Close() {
+// Shutdown ends the engine. It stops every armed revert timer and arms no new
+// one: a change whose timer was stopped stays pending until the next start's
+// Recover reverts it. A composite stops where it is, and the next start takes it
+// up. Every other change under way goes on until ctx ends and is then cancelled.
+// Shutdown waits for each to record its result, and for a running timer revert.
+func (e *Engine) Shutdown(ctx context.Context) {
 	e.timerMu.Lock()
 	e.closed = true
 	for id, t := range e.timers {
@@ -196,13 +201,23 @@ func (e *Engine) Close() {
 	}
 	// Unlock before waiting: a running revert takes timerMu in stopTimer.
 	e.timerMu.Unlock()
-	e.stopRun()
+	e.stopComposites()
+	context.AfterFunc(ctx, e.stopRun)
 	e.inflight.Wait()
 	e.runs.Wait()
+	e.stopRun()
 }
 
-// goRun runs f on a goroutine that Close waits for. After Close it runs f on
-// the caller's goroutine instead, where f finds the run context cancelled.
+// Close is Shutdown for a process that has no time left: it cancels every change
+// under way at once.
+func (e *Engine) Close() {
+	over, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.Shutdown(over)
+}
+
+// goRun runs f on a goroutine that Shutdown waits for. Once that began it runs f
+// on the caller's goroutine instead.
 func (e *Engine) goRun(f func()) {
 	e.timerMu.Lock()
 	if e.closed {

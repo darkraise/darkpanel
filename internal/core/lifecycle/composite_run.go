@@ -446,11 +446,11 @@ func waitChild(d time.Duration) error { return &compositeWait{d: d} }
 // or another mechanism owns it.
 var errCompositeDone = errors.New("lifecycle: the composite runner is done")
 
-// runComposite runs composite id on the engine's run context, one pass at a
-// time, until it is terminal or needs repair or the engine closes; Close
-// leaves it as persisted, for RecoverComposites. run is nil at recovery.
+// runComposite runs composite id, one pass at a time, until it is terminal or
+// needs repair or the engine ends, which leaves it as persisted, for
+// RecoverComposites. run is nil at recovery.
 func (e *Engine) runComposite(id string, run *compositeRun) {
-	ctx := e.runCtx
+	ctx := e.compCtx
 	wake, done := e.compositeWaker(id)
 	defer done()
 	failures := 0
@@ -1436,7 +1436,7 @@ func (e *Engine) revertComposite(ctx context.Context, p core.Principal, id strin
 // child that cannot be told keeps its secrets until its undo window closes
 // and Purge clears them, so a failure is only logged.
 func (e *Engine) compositeFinal(id string) {
-	ctx, cancel := context.WithTimeout(e.runCtx, CleanupTxTimeout)
+	ctx, cancel := context.WithTimeout(e.compCtx, CleanupTxTimeout)
 	defer cancel()
 	kids, err := e.kids()
 	if err != nil {

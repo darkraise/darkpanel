@@ -283,15 +283,22 @@ controller too. Each ends within 10 seconds, whatever it waits for, so a host, a
 Git server, a registry or a backup destination that is slow or does not answer
 holds up no update and causes no rollback. A request to the controller has 2
 seconds to end. A page or a command that still waits then gets "Unavailable"
-(`unavailable`): ask again a moment later. A change goes on where it runs, and
-applying its plan again shows the change and does nothing twice. A command that
-is run again makes a plan of its own: look at `darkpanel change list` first,
-which shows the change when it began. A change of
-several steps, such as the setup of a repository, is undone or waits for its
-repair if a step was still to come. A fetch of a stack that was due, and an
-automatic deploy or image update that had not started, follow within a minute,
-and an image check the next day or when you press "Check now". Terminals and file
-transfers end.
+(`unavailable`): ask again a moment later. What else is under way when they stop:
+
+- A change on a host goes on there. Applying its plan again shows the change and
+  does nothing twice. A command that is run again makes a plan of its own: look at
+  `darkpanel change list` first, which shows the change when it began.
+- A change that the controller makes itself, such as enabling a module or a change
+  at Cloudflare or Tailscale, has 5 seconds to end. Then it is cut off, and its
+  record says that the controller stopped. Either it failed with `unavailable`, and
+  you plan it again, or it waits for its repair, since the provider may have carried
+  it out.
+- A change of several steps, such as the setup of a repository, is undone or waits
+  for its repair if a step was still to come.
+- A fetch of a stack that was due, and an automatic deploy or image update that had
+  not started, follow within a minute, and an image check the next day or when you
+  press "Check now".
+- Terminals and file transfers end.
 
 - `core.update.apply`: `darkpanel update apply --host <host> --version <version> --channel <channel>`
   needs `operate`. It updates one host to a signed release. The change
