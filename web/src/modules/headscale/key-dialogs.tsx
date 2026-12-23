@@ -131,7 +131,8 @@ export function NewKey({ server, made: { key, error }, onRetry, onClose }: { ser
   }
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+    // A press beside the dialog would take the key away for good.
+    <Dialog open closeOnOutsidePointerDown={false} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Key created</DialogTitle>

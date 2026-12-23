@@ -29,7 +29,8 @@ export function PasswordDialog({ made, onRetry, onReset, onClose }: { made: NewP
   }
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+    // A press beside the dialog would take the password away for good.
+    <Dialog open closeOnOutsidePointerDown={false} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">{`Password for ${made.user} on ${made.instance}`}</DialogTitle>

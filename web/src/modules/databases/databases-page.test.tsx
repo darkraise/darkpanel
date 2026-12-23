@@ -621,6 +621,19 @@ describe("the instance sheet", () => {
     expect(planned).toEqual([{ action: "databases.user.reset-password", input: { name: "shop-db", user: "reporting" } }])
   })
 
+  test("a press beside a new password does not take it away", async () => {
+    const { user } = setup({ stepUp: true, output: { body: { value: userPassword } } })
+    await openSheet(user, "shop-db")
+    await press(user, "Reset password of reporting")
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+    await press(user, "Verify")
+    await applyIt(user)
+    const shown = await passwordOf("reporting")
+    await userEvent.setup({ pointerEventsCheck: 0 }).click([...document.querySelectorAll<HTMLElement>(".dr-overlay-backdrop")].slice(-1)[0]!)
+    expect(await passwordOf("reporting")).toBe(shown)
+    expect(valueOf(shown, "Password")).toBe(userPassword.password)
+  })
+
   test.each<[string, string, string, object]>([
     ["Drop database shop_staging", "shop_staging", "databases.database.drop", { name: "shop-db", database: "shop_staging" }],
     ["Drop user reporting", "reporting", "databases.user.drop", { name: "shop-db", user: "reporting" }],

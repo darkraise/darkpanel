@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, test } from "vitest"
 import { ok, onController, onHost, press, showHeadscale, WEB_1 } from "@/test/headscale-stubs"
 import { makeChange, makePlan } from "@/test/utils"
@@ -75,5 +76,15 @@ describe("a key that is made", () => {
     expect(field(made)).toBe(newKey.key)
     expect(made.getByText(NO_ADDRESS)).toBeTruthy()
     expect(made.queryByText(/tailscale login/)).toBeNull()
+  })
+
+  test("stays when somebody presses beside it, and goes with Escape", async () => {
+    const made = await make(newKey.key)
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    await user.click(document.querySelector<HTMLElement>(".dr-overlay-backdrop")!)
+    expect(screen.getByRole("dialog", { name: "Key created" })).toBeTruthy()
+    expect(field(made)).toBe(newKey.key)
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Key created" })).toBeNull())
   })
 })
