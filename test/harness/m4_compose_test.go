@@ -362,6 +362,9 @@ func m4cLifecycle(ctx context.Context, t *testing.T, f *fleet) {
 		})
 	}
 
+	// Only an up gives the containers what the files say, so none of the runs
+	// before it is one that an edit is held against.
+	m4cResult(t, m4ApplyAsync(ctx, t, f.api, f.agentID, "docker.compose.up", input), name)
 	unchanged, err := f.api.m4cPlan(ctx, f.agentID, "docker.compose.up", input)
 	if err != nil {
 		t.Fatal(err)
