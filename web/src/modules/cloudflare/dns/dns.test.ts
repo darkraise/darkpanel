@@ -6,6 +6,7 @@ import { inWords } from "@/lib/dns-refusal"
 import { hiddenIn, visible } from "@/lib/visible"
 import {
   answeredBy,
+  ascii,
   beforeZone,
   changeText,
   dnssecText,
@@ -228,6 +229,9 @@ describe("a name", () => {
       expect(fullName(typed, zone), typed).toBe(name)
     }
     expect(fullName("www.bücher.example", { ...zone, name: "xn--bcher-kva.example" })).toBe("www.xn--bcher-kva.example")
+    // Digits as an East Asian keyboard gives them are those digits, and no number of an address.
+    expect(["１", "１０", "０ｘ７f", "ｗｗｗ。１"].map((typed) => fullName(typed, zone))).toEqual(["1.example.com", "10.example.com", "0x7f.example.com", "www.1.example.com"])
+    expect([ascii("２０３.０.１１３.７"), ascii("１")]).toEqual(["203.0.113.7", "1"])
     // What is no name goes to the controller as it is, which refuses it.
     for (const typed of ["bü cher", "ü@www", "ü/www", "ü?www", "ü#www", "ü:80", "ü%77"]) expect(fullName(typed, zone), typed).toBe(`${typed}.example.com`)
   })

@@ -162,7 +162,8 @@ export function ttlText(seconds: number): string {
 export function ascii(name: string): string {
   if (/^[\x20-\x7e]*$|[/\\?#@:%[\]]/.test(name)) return name
   try {
-    return new URL(`http://${name}`).hostname
+    // With a label behind it: a number that stands alone comes back as an address.
+    return new URL(`http://${name}.x`).hostname.slice(0, -2)
   } catch {
     return name
   }
