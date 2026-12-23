@@ -52,7 +52,7 @@ func lgControllerSession(local, remote string) []netstat.Socket {
 
 func lgIfaces() []netstat.Interface {
 	return []netstat.Interface{
-		{Index: 1, Name: "lo", Up: true, Running: true, Loopback: true, Addrs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/8")}},
+		{Index: 1, Name: "lo", Up: true, Running: true, Loopback: true, Addrs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/8"), netip.MustParsePrefix("::1/128")}},
 		{Index: 2, Name: "eth0", Up: true, Running: true, Addrs: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")}},
 		{Index: 3, Name: "tailscale0", Up: true, Running: true, Addrs: []netip.Prefix{netip.MustParsePrefix("100.64.0.1/32")}},
 		{Index: 4, Name: "dp-panel", Up: true, Running: true, Addrs: []netip.Prefix{netip.MustParsePrefix("172.30.0.1/24")}},
@@ -119,6 +119,15 @@ func TestLgLinkGuard(t *testing.T) {
 	panelCtx := func(client string) *core.GuardContext {
 		return &core.GuardContext{Complete: true, Client: &core.Peer{Addr: netip.MustParseAddr(client), Port: 51000},
 			PanelListen: lgAddrs("0.0.0.0:8443")}
+	}
+	// elsewhere are the listeners of a controller on another host. Like every controller it listens on loopback too.
+	elsewhere := lgAddrs("127.0.0.1:8080", "[::1]:8080", "10.9.9.9:8443", "172.31.255.249:9443")
+	agentOverEth0 := []netstat.Socket{lgSock(netstat.StateEstablished, "192.0.2.1:50000", "10.9.9.9:7443", "darkpanel", lgAgentPID)}
+	throughExposure := func(kind string, public ...string) *core.GuardContext {
+		return &core.GuardContext{Complete: true, Client: &core.Peer{Addr: netip.MustParseAddr("203.0.113.7")},
+			Via: &core.ProxyPath{ExposureID: "e1", Kind: kind, ProxyAddr: netip.MustParseAddr("172.31.255.250"),
+				ListenerAddr: netip.MustParseAddrPort("172.31.255.249:9443"), Public: lgAddrs(public...)},
+			PanelListen: elsewhere, AgentListen: lgAddrs("127.0.0.1:7443", "10.9.9.9:7443"), AgentPeers: []netip.Addr{netip.MustParseAddr("192.0.2.1")}}
 	}
 	cases := []struct {
 		name    string
@@ -219,7 +228,24 @@ func TestLgLinkGuard(t *testing.T) {
 			name: "a panel client of a controller elsewhere is not a flow", cur: lgPrefs(nil), change: lgLogout, wantOK: true,
 			w: lgWorld{routes: map[string]string{"100.64.0.9": "tailscale0"}},
 			in: core.Guarded{Guard: &core.GuardContext{Complete: true, Client: &core.Peer{Addr: netip.MustParseAddr("100.64.0.9")},
-				PanelListen: lgAddrs("10.9.9.9:8443")}},
+				PanelListen: elsewhere}},
+		},
+		{
+			name: "Nginx Proxy Manager in front of a controller elsewhere is not a flow", cur: lgPrefs(nil), change: lgLogout, wantOK: true,
+			w:  lgWorld{sockets: agentOverEth0, routes: map[string]string{"10.9.9.9": "eth0"}},
+			in: core.Guarded{Guard: throughExposure(core.ProxyKindNPM, "[::]:443")},
+		},
+		{
+			name: "the tunnel in front of a controller elsewhere is not a flow", cur: lgPrefs(nil), change: lgLogout, wantOK: true,
+			w:  lgWorld{sockets: agentOverEth0, routes: map[string]string{"10.9.9.9": "eth0"}},
+			in: core.Guarded{Guard: throughExposure(core.ProxyKindTunnel)},
+		},
+		{
+			name: "a loopback listener of the controller takes no client of the network", cur: lgPrefs(nil), change: lgLogout, wantOK: true,
+			w: lgWorld{controller: true, routes: map[string]string{"203.0.113.7": "eth0", "192.0.2.77": "eth0"}},
+			in: core.Guarded{Guard: &core.GuardContext{Complete: true, Client: &core.Peer{Addr: netip.MustParseAddr("203.0.113.7")},
+				PanelListen: lgAddrs("192.0.2.1:8080", "127.0.0.1:8080"), AgentPeers: []netip.Addr{netip.MustParseAddr("192.0.2.77")},
+				AgentListen: lgAddrs("192.0.2.1:7443", "127.0.0.1:7443")}},
 		},
 		{
 			name: "an agent peer over the tailnet fails a logout", cur: lgPrefs(nil), change: lgLogout,
@@ -339,9 +365,8 @@ func TestLgLinkGuard(t *testing.T) {
 			name: "turning Tailscale SSH off passes when the agent link of a remote controller is over eth0", wantOK: true,
 			cur:    lgPrefs(func(p *link.Prefs) { p.RunSSH = true }),
 			change: lgPrefsChange(lgPrefs(func(p *link.Prefs) { p.RunSSH = true }), func(p *link.Prefs) { p.RunSSH = false }),
-			w: lgWorld{sockets: []netstat.Socket{lgSock(netstat.StateEstablished, "192.0.2.1:50000", "203.0.113.9:7443", "darkpanel", lgAgentPID)},
-				routes: map[string]string{"203.0.113.9": "eth0"}},
-			in: core.Guarded{Guard: &core.GuardContext{Complete: true, PanelListen: lgAddrs("10.9.9.9:443")}},
+			w:      lgWorld{sockets: agentOverEth0, routes: map[string]string{"10.9.9.9": "eth0"}},
+			in:     core.Guarded{Guard: &core.GuardContext{Complete: true, PanelListen: elsewhere}},
 		},
 		{
 			name:   "turning Tailscale SSH off fails when the agent link of a remote controller is over the tailnet",
@@ -349,7 +374,7 @@ func TestLgLinkGuard(t *testing.T) {
 			change: lgPrefsChange(lgPrefs(func(p *link.Prefs) { p.RunSSH = true }), func(p *link.Prefs) { p.RunSSH = false }),
 			w: lgWorld{sockets: slices.Concat(sshOverEth0, []netstat.Socket{lgSock(netstat.StateEstablished, "100.64.0.1:50000", "100.64.0.7:7443", "darkpanel", lgAgentPID)}),
 				routes: map[string]string{"100.64.0.7": "tailscale0", "203.0.113.7": "eth0"}},
-			in: core.Guarded{Guard: &core.GuardContext{Complete: true, PanelListen: lgAddrs("10.9.9.9:443")}},
+			in: core.Guarded{Guard: &core.GuardContext{Complete: true, PanelListen: elsewhere}},
 		},
 	}
 	for _, tc := range cases {

@@ -138,7 +138,8 @@ func linkRawFlows(f linkFacts, plan, refresh *core.GuardContext) []linkRaw {
 	here := f.controllerPID != 0
 	for _, g := range ctxs {
 		for _, l := range slices.Concat(g.PanelListen, g.AgentListen) {
-			if f.host[l.Addr().Unmap()] {
+			// Loopback tells nothing: every controller listens there, and every host has it.
+			if a := l.Addr().Unmap(); f.host[a] && !a.IsLoopback() {
 				here = true
 			}
 		}
@@ -357,15 +358,15 @@ func (r linkRoutes) get(local, remote netip.Addr) (netstat.Route, error) {
 }
 
 // linkListenFor is the local address at which a listener on l takes a client from client, and whether it takes
-// it at all: a listener on a specified address that is not one of host's takes nothing; an unspecified IPv6
-// listener is dual-stack, taking an IPv4 client at 0.0.0.0 and an IPv6 client at ::; any other listener takes a
-// client of its own family at its own address.
+// it at all: a listener on a specified address that is not one of host's takes nothing, and one on loopback only
+// a client on loopback; an unspecified IPv6 listener is dual-stack, taking an IPv4 client at 0.0.0.0 and an IPv6
+// client at ::; any other listener takes a client of its own family at its own address.
 func linkListenFor(client, l netip.Addr, host map[netip.Addr]bool) (netip.Addr, bool) {
 	client, l = client.Unmap(), l.Unmap()
 	switch {
 	case !client.IsValid():
 		return netip.Addr{}, false
-	case !l.IsUnspecified() && !host[l]:
+	case !l.IsUnspecified() && !host[l], l.IsLoopback() && !client.IsLoopback():
 		return netip.Addr{}, false
 	case l.IsUnspecified() && l.Is6() && client.Is4():
 		return netip.IPv4Unspecified(), true

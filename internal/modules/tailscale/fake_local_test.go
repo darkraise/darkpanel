@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"syscall"
 
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 	"github.com/darkraise/darkpanel/internal/platform/tslocal"
@@ -196,6 +197,9 @@ func (a thLink) Sockets() ([]netstat.Socket, error) { return slices.Clone(a.tsLi
 func (l *tsLink) Interfaces() ([]netstat.Interface, error) { return slices.Clone(l.Ifaces), nil }
 
 func (l *tsLink) RouteGet(q netstat.RouteQuery) (netstat.Route, error) {
+	if q.Src.IsLoopback() && !q.Dst.IsLoopback() {
+		return netstat.Route{}, fmt.Errorf("netstat: route lookup: %w", syscall.EINVAL) // as the kernel refuses it
+	}
 	if r, ok := l.Routes[q.Dst]; ok {
 		return r, nil
 	}
