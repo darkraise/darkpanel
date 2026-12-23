@@ -81,14 +81,14 @@ type holder struct {
 	// Held says that the controller holds the repository's password. Without it
 	// there is only the one made for a setup that did not complete.
 	Held bool
-	Mark string // changes with the passwords
+	Mark string // changes with the passwords, and only with them
 }
 
 // holders are the hosts for whose repositories at destination id the controller
 // keeps passwords, those that no longer use it included.
 func holders(ctx context.Context, q querier, id string) ([]holder, error) {
 	rows, err := q.QueryContext(ctx, `SELECT p.host_id, coalesce(h.name, nullif(p.host_name, ''), p.host_id), max(p.held), group_concat(p.mark, ',' ORDER BY p.mark)
-		FROM (SELECT host_id, host_name, 1 AS held, 'r' || revision AS mark FROM backups_repo_passwords
+		FROM (SELECT host_id, host_name, 1 AS held, hex(password_ct) AS mark FROM backups_repo_passwords
 				WHERE destination_id = ?1 AND password_ct IS NOT NULL
 			UNION ALL SELECT host_id, host_name, 0, hex(password_ct) FROM backups_spare_passwords WHERE destination_id = ?1) p
 		LEFT JOIN core_hosts h ON h.id = p.host_id

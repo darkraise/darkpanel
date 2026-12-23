@@ -2761,6 +2761,23 @@ func TestDeleteTakesOnlyWhatItsPlanNamed(t *testing.T) {
 	}
 }
 
+// What a host that is given up says of its repository in the meantime does not
+// make the plan of the delete stale, or it could hold the delete up for good.
+func TestDeleteWhileAHostChangesItsWord(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.env.run("update", r.withholding("S3CRET-new"))
+	r.watch(&hostReads{})
+	pv, err := r.planDelete("web-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.watch(lists(t, r.entry(7)))
+	if cv, err := r.env.applyLater(pv); err != nil || cv.State != core.StateCompleted {
+		t.Errorf("delete: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+}
+
 // The plan of a delete stands only while the passwords it names are the ones
 // it would take, however late it is applied.
 func TestDeletePlanCoversTheHeldPasswords(t *testing.T) {
@@ -2790,9 +2807,13 @@ func TestDeletePlanCoversTheHeldPasswords(t *testing.T) {
 	wantCode(t, "a plan from before another host's password", err, errcode.PlanStateChanged)
 
 	both := plan("web-1, web-2")
-	forgotten(repoHost, true)
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	if _, cv, err := r.adopt("h2", "of-another-kit"); err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	forgotten("h2", true)
 	_, err = r.env.applyLater(both)
-	wantCode(t, "a plan from before a host came back and forgot again", err, errcode.PlanStateChanged)
+	wantCode(t, "a plan from before another password of a host", err, errcode.PlanStateChanged)
 
 	if cv, err := r.env.applyLater(plan("web-1, web-2")); err != nil || cv.State != core.StateCompleted {
 		t.Errorf("a plan nothing overtook: %v, state %s, error %+v", err, cv.State, cv.Error)
