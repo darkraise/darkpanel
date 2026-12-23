@@ -36,6 +36,10 @@ type Config struct {
 // unix.EADDRINUSE.
 func Apply(c Config) (changed bool, err error) { return system.apply(c) }
 
+// Cut takes the peers gone away from the interface name, whose session ends at
+// once, and changes nothing else of it. One that it does not have is no error.
+func Cut(name string, gone []Key) error { return system.cut(name, gone) }
+
 // Remove deletes the WireGuard interface name. One that is not there is no
 // error, and one of another kind is ErrForeign.
 func Remove(name string) error { return system.remove(name) }
@@ -128,6 +132,23 @@ func (k kernel) create(name string, mtu int) error {
 	return nil
 }
 
+func (k kernel) cut(name string, gone []Key) error {
+	l, err := k.link(name)
+	if err != nil {
+		return err
+	}
+	for keys := range slices.Chunk(gone, peersAtOnce) {
+		var peers [][]byte
+		for _, key := range keys {
+			peers = append(peers, removal(key))
+		}
+		if _, err := k.wireguard(unix.WG_CMD_SET_DEVICE, unix.NLM_F_ACK, netlink.Attr(unix.WGDEVICE_A_IFINDEX, u32(l.index)), netlink.Nest(unix.WGDEVICE_A_PEERS, peers...)); err != nil {
+			return fmt.Errorf("wg: take peers from %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
 func (k kernel) remove(name string) error {
 	l, err := k.link(name)
 	if errors.Is(err, ErrNotFound) {
@@ -147,6 +168,11 @@ func (k kernel) remove(name string) error {
 // which is shorter than 64 KiB.
 const peersAtOnce = 256
 
+// removal tells an interface to drop the peer key.
+func removal(key Key) []byte {
+	return netlink.Nest(0, netlink.Attr(unix.WGPEER_A_PUBLIC_KEY, key[:]), netlink.Attr(unix.WGPEER_A_FLAGS, u32(unix.WGPEER_F_REMOVE_ME)))
+}
+
 // peerAttrs are the peers of c that d has to be told of. Those to take away
 // come first: an address that a peer to take away still has would go with it
 // after another peer got it.
@@ -154,7 +180,7 @@ func peerAttrs(c Config, d Device, now time.Time) [][]byte {
 	var out [][]byte
 	for _, p := range d.Peers {
 		if !hasPeer(c.Peers, p.PublicKey) {
-			out = append(out, netlink.Nest(0, netlink.Attr(unix.WGPEER_A_PUBLIC_KEY, p.PublicKey[:]), netlink.Attr(unix.WGPEER_A_FLAGS, u32(unix.WGPEER_F_REMOVE_ME))))
+			out = append(out, removal(p.PublicKey))
 		}
 	}
 	for _, want := range c.Peers {

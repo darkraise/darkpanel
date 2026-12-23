@@ -645,6 +645,22 @@ func TestRemove(t *testing.T) {
 
 // TestReadDevice reads an interface that arrives in pieces: one peer to a
 // message, and the addresses of one peer in two.
+// TestCut: a cut sends the peers to drop and nothing else, whatever else is not
+// as it should be.
+func TestCut(t *testing.T) {
+	d := as(t, office(t))
+	d.Up, d.Port, d.Addresses = false, 1, nil
+	f := &fakeKernel{t: t, kind: kind, d: d}
+	if err := f.kernel().cut("wg-office", []Key{d.Peers[1].PublicKey, peerKey('x')}); err != nil {
+		t.Fatal(err)
+	}
+	check(t, "a cut", f.sent, []string{"set 7", "- B", "- x"})
+	f = &fakeKernel{t: t}
+	if err := f.kernel().cut("wg-office", []Key{peerKey('x')}); !errors.Is(err, ErrNotFound) || len(f.asked) != 0 {
+		t.Errorf("no interface: %v, want ErrNotFound", err)
+	}
+}
+
 func TestReadDevice(t *testing.T) {
 	c := office(t)
 	want := as(t, c)
