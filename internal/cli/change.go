@@ -100,7 +100,7 @@ func printChanges(cmd *cobra.Command, raw json.RawMessage) error {
 		return fmt.Errorf("decode the changes: %w", err)
 	}
 	if len(resp.MissingHosts) > 0 {
-		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "The changes of %s are missing, because the hosts did not answer as they should.\n",
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "This list lacks changes of %s. List a host alone with --host to see them, or why it does not answer.\n",
 			strings.Join(resp.MissingHosts, ", ")); err != nil {
 			return err
 		}

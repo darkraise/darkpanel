@@ -94,7 +94,7 @@ type changeResponse struct {
 }
 
 // changesResponse is a page of changes. MissingHosts are the hosts it may lack
-// changes of, since they did not answer as they should.
+// changes of, see core.ChangePage.
 type changesResponse struct {
 	Changes      []changeResponse `json:"changes"`
 	MissingHosts []string         `json:"missingHosts,omitempty"`

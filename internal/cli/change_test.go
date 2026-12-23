@@ -32,7 +32,7 @@ func TestChangeList(t *testing.T) {
 		t.Errorf("--json: exit %d, out %q, err %q", code, out, errOut)
 	}
 	out, errOut, code = cli.run(t, "change", "list", "--url", base)
-	if want := "The changes of h2, h3 are missing, because the hosts did not answer as they should.\n"; code != 0 || out != "(none)\n" || errOut != want {
+	if want := "This list lacks changes of h2, h3. List a host alone with --host to see them, or why it does not answer.\n"; code != 0 || out != "(none)\n" || errOut != want {
 		t.Errorf("a list that lacks two hosts: exit %d, out %q, err %q; want it said", code, out, errOut)
 	}
 }

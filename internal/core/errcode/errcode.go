@@ -37,6 +37,7 @@ const (
 	PlanGuardFailed        Code = "plan.guard_failed"
 	ChangeNotFound         Code = "change.not_found"
 	ChangeNotPending       Code = "change.not_pending"
+	ChangeAmbiguous        Code = "change.ambiguous"
 	LockHeld               Code = "lock.held"
 	Internal               Code = "internal"
 	Unavailable            Code = "unavailable"
@@ -259,6 +260,7 @@ var registry = map[Code]info{
 	PlanGuardFailed:        {http.StatusConflict, "Guard failed"},
 	ChangeNotFound:         {http.StatusNotFound, "Change not found"},
 	ChangeNotPending:       {http.StatusConflict, "Change is not pending"},
+	ChangeAmbiguous:        {http.StatusConflict, "Several hosts claim the change"},
 	LockHeld:               {http.StatusLocked, "Resource locked by another change"},
 	Internal:               {http.StatusInternalServerError, "Internal error"},
 	Unavailable:            {http.StatusServiceUnavailable, "Unavailable"},

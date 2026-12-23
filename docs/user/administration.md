@@ -195,6 +195,24 @@ A module is enabled per host. A disabled module's actions and resources answer
   needs `admin`. It disables the module on the host. Undo it with
   `core.module.enable`.
 
+## Changes
+
+What you apply becomes a change. A host keeps its own changes, and the
+controller keeps those it makes itself. These commands reach all that you may
+see.
+
+- `darkpanel change list` lists them, newest first. `--state <state>` shows
+  those in one state, `--host <host>` those of one host, and `--before <id>`
+  those before the last one shown. The list says when it lacks changes of a
+  host: the host did not answer as it should, or it has many changes that the
+  controller did not send it. Of those, one host fills at most half of the list,
+  so they never push out the changes of other hosts. `--host` shows them, or why
+  the host does not answer.
+- `darkpanel change show <id>` shows one. The error `change.ambiguous` means that
+  more than one host calls the change its own: one of them is a copy of the
+  other, or not to be trusted. The controller's log names them. Revoke the one
+  that is wrong, and the change is the other's.
+
 ## Audit log
 
 - `core.audit.list`: `darkpanel audit list` needs `read`. It lists audit log

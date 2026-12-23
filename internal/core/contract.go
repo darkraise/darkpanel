@@ -1443,7 +1443,8 @@ type StepView struct {
 
 // ChangePage is a page of the fleet's changes, newest first. Missing are the
 // hosts it may lack changes of, since their agents did not answer as they
-// should: a page without some is short for no other reason than that.
+// should, or list more than the page has room for beside the others': a page
+// without some is short for no other reason than that.
 type ChangePage struct {
 	Changes []ChangeView
 	Missing []string

@@ -1,14 +1,17 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"sync"
 	"time"
+
+	"github.com/oklog/ulid/v2"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -34,9 +37,9 @@ func isHostOffline(err error) bool {
 }
 
 // owner returns the client of the host core_change_index names for an agent
-// change. A change it does not hold is looked for on every host, because the
-// agent commits a change before the controller indexes it; a change no host
-// holds is change.not_found.
+// change, or that find finds for one it does not hold: the agent commits a
+// change before the controller indexes it, and makes some that the controller
+// did not send it. A change no host holds is change.not_found.
 func (d *Dispatcher) owner(ctx context.Context, changeID string) (string, core.AgentClient, error) {
 	var hostID string
 	err := d.cfg.DB.Read().QueryRowContext(ctx,
@@ -51,41 +54,98 @@ func (d *Dispatcher) owner(ctx context.Context, changeID string) (string, core.A
 	return hostID, c, err
 }
 
-// find asks every online host for changeID and indexes the first that
-// answers with a view of that change on its own host. A host's
-// change.not_found means it does not hold the change, and an offline host
-// cannot answer, so both are skipped. Any other failure is the answer only
-// when no other host holds the change.
+// find returns the host that has changeID: the one whose journal had an entry of
+// it, which it indexes, or else the one that lists it among its changes of that
+// time. No host is told the id. One that lies would say of any that it is its
+// own, and get the confirm or the undo that was meant for another host. A
+// change that more than one host names is change.ambiguous. An offline host is
+// skipped, and any other failure is the answer only when no host has the change.
 func (d *Dispatcher) find(ctx context.Context, changeID string) (string, core.AgentClient, error) {
-	hosts, err := d.hostIDs(ctx)
+	id, err := ulid.ParseStrict(changeID)
+	if err != nil {
+		return "", nil, noSuchChange(changeID)
+	}
+	found, err := d.journaled(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
-	clients, views := make([]core.AgentClient, len(hosts)), make([]core.ChangeView, len(hosts))
-	errs := d.askAll(ctx, hosts, func(ctx context.Context, i int, c core.AgentClient) (err error) {
-		clients[i] = c
-		views[i], err = c.Change(ctx, changeID)
-		return err
-	})
+	if len(found) == 1 {
+		d.index(ctx, found[0].HostID, found[0])
+	}
 	var failed error
-	for i, hostID := range hosts {
-		switch err := errs[i]; {
-		case isHostOffline(err):
-			d.cfg.Log.Debug("dispatch: offline host skipped", "host", hostID, "change", changeID)
-		case isChangeNotFound(err):
-		case err != nil:
-			if failed == nil {
-				failed = fmt.Errorf("dispatch: find change %s on host %s: %w", changeID, hostID, err)
+	if len(found) == 0 {
+		hosts, err := d.hostIDs(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		lists := make([][]core.ChangeView, len(hosts))
+		errs := d.askAll(ctx, hosts, func(ctx context.Context, i int, c core.AgentClient) (err error) {
+			lists[i], err = changesOf(ctx, hosts[i], c, core.ChangeFilter{Before: msEnd(changeID), Limit: maxPerMs})
+			return err
+		})
+		for i, hostID := range hosts {
+			if isHostOffline(errs[i]) {
+				d.cfg.Log.Debug("dispatch: offline host skipped", "host", hostID, "change", changeID)
+			} else if errs[i] != nil && failed == nil {
+				failed = fmt.Errorf("dispatch: find change %s on host %s: %w", changeID, hostID, errs[i])
 			}
-		case views[i].HostID == hostID && views[i].ID == changeID:
-			d.index(ctx, hostID, views[i])
-			return hostID, clients[i], nil
+			for _, v := range lists[i] {
+				if v.ID == changeID {
+					found = append(found, v)
+				}
+			}
 		}
 	}
-	if failed != nil {
+	switch {
+	case len(found) == 0 && failed != nil:
 		return "", nil, failed
+	case len(found) == 0:
+		return "", nil, noSuchChange(changeID)
+	case len(found) > 1:
+		var hosts []string
+		for _, v := range found {
+			hosts = append(hosts, v.HostID)
+		}
+		d.cfg.Log.Warn("dispatch: several hosts have the same change; one lies, or is a copy of another", "change", changeID, "hosts", hosts)
+		return "", nil, errcode.New(errcode.ChangeAmbiguous, fmt.Sprintf(
+			"more than one host says that change %s is its own; the controller's log names them: revoke the one you do not trust", changeID))
 	}
-	return "", nil, errcode.New(errcode.ChangeNotFound, fmt.Sprintf("no change %s", changeID))
+	c, err := d.cfg.Hosts.Agent(ctx, found[0].HostID)
+	return found[0].HostID, c, err
+}
+
+func noSuchChange(changeID string) error {
+	return errcode.New(errcode.ChangeNotFound, fmt.Sprintf("no change %s", changeID))
+}
+
+// journaled returns change id as the audit log has it from each host whose
+// journal had an entry of it. Of several, the ones that are revoked do not
+// count.
+func (d *Dispatcher) journaled(ctx context.Context, id ulid.ULID) ([]core.ChangeView, error) {
+	rows, err := d.cfg.DB.Read().QueryContext(ctx,
+		`SELECT a.host_id, a.action, a.version, h.state = ?, min(a.id) FROM core_audit a JOIN core_hosts h ON h.id = a.host_id
+		 WHERE a.change_id = ? GROUP BY a.host_id`, core.HostEnrolled, id.String())
+	if err != nil {
+		return nil, fmt.Errorf("dispatch: look for change %s in the audit log: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var all, enrolled []core.ChangeView
+	for rows.Next() {
+		v := core.ChangeView{ID: id.String(), CreatedAt: id.Timestamp()}
+		var isEnrolled bool
+		var entry string
+		if err := rows.Scan(&v.HostID, &v.Action, &v.Version, &isEnrolled, &entry); err != nil {
+			return nil, fmt.Errorf("dispatch: look for change %s in the audit log: %w", id, err)
+		}
+		all = append(all, v)
+		if isEnrolled {
+			enrolled = append(enrolled, v)
+		}
+	}
+	if len(all) > 1 && len(enrolled) > 0 {
+		all = enrolled
+	}
+	return all, rows.Err()
 }
 
 // hostAnswer is how long one host may keep whoever does not wait for it alone:
@@ -199,11 +259,12 @@ func (d *Dispatcher) settle(ctx context.Context, changeID string, onController f
 // engine's changes with those of every host in core_hosts, all asked at once. A
 // host that answers host.offline is skipped and logged at debug level, so one
 // stopped agent does not hide every other change. One that fails otherwise, does
-// not answer in time or lists what it was not asked for hides none either, but
-// the page names it: its changes may be missing, and a silently short page would
-// end a caller's paging early. With f.HostID only that host's agent is listed,
-// and any failure of it fails the call. With f.Rows only its hosts' agents are
-// listed, and a f.HostID outside it lists nothing.
+// not answer in time, lists what it was not asked for or takes too much room
+// (see fill) hides none either, but the page names it: its changes may be
+// missing, and a silently short page would end a caller's paging early. With
+// f.HostID only that host's agent is listed, and any failure of it fails the
+// call. With f.Rows only its hosts' agents are listed, and a f.HostID outside it
+// lists nothing.
 func (d *Dispatcher) Changes(ctx context.Context, _ core.Principal, f core.ChangeFilter) (core.ChangePage, error) {
 	if f.Limit <= 0 {
 		f.Limit = DefaultChangeLimit
@@ -254,31 +315,150 @@ func (d *Dispatcher) Changes(ctx context.Context, _ core.Principal, f core.Chang
 			page.Changes = append(page.Changes, lists[i]...)
 		}
 	}
-	// Every source returned its newest f.Limit matches, so the newest f.Limit
-	// of their union are the newest f.Limit overall.
-	sort.Slice(page.Changes, func(i, j int) bool { return page.Changes[i].ID > page.Changes[j].ID })
-	if len(page.Changes) > f.Limit {
-		page.Changes = page.Changes[:f.Limit]
+	if err := d.fill(ctx, &page, f.Limit); err != nil {
+		return core.ChangePage{}, err
 	}
 	return page, nil
 }
 
-// changesOf lists, through c, the changes of hostID that f asks for.
-func changesOf(ctx context.Context, hostID string, c core.AgentClient, f core.ChangeFilter) ([]core.ChangeView, error) {
-	f.HostID, f.Rows = hostID, nil
-	vs, err := c.Changes(ctx, f)
-	if err != nil {
-		return nil, err
+// fill sorts page, which holds the newest limit changes of every source, and
+// cuts it to its newest limit. Hosts make the ids that this goes by, and say how
+// many changes they have, so what stands on the word of one host alone takes at
+// most half of the page: changes that the controller did not send it, and those
+// whose id lies ahead of the controller's clock, as every id does of a host
+// whose own clock was ahead once. Page names a host that has more. The
+// controller's own host may fill a page: whoever is root there is root here.
+func (d *Dispatcher) fill(ctx context.Context, page *core.ChangePage, limit int) error {
+	all := page.Changes
+	slices.SortFunc(all, func(a, b core.ChangeView) int { return cmp.Compare(b.ID, a.ID) })
+	if len(all) <= limit {
+		return nil
 	}
-	for _, v := range vs {
-		if _, err := checkHost(v, hostID); err != nil {
+	sentTo, err := d.sentTo(ctx, all)
+	if err != nil {
+		return err
+	}
+	var own string
+	if err := d.cfg.DB.Read().QueryRowContext(ctx, "SELECT coalesce(max(id), '') FROM core_hosts WHERE is_local = 1").Scan(&own); err != nil {
+		return fmt.Errorf("dispatch: read the controller's host: %w", err)
+	}
+	now := ulid.Timestamp(d.cfg.Clock.Now())
+	page.Changes = make([]core.ChangeView, 0, limit)
+	taken := map[string]int{}
+	for _, v := range all {
+		if len(page.Changes) == limit {
+			break
+		}
+		id, err := ulid.ParseStrict(v.ID)
+		vouched := v.HostID == "" || v.HostID == own || sentTo[v.ID] == v.HostID && err == nil && id.Time() <= now
+		switch {
+		case vouched:
+		case taken[v.HostID] < (limit+1)/2:
+			taken[v.HostID]++
+		default:
+			if !slices.Contains(page.Missing, v.HostID) {
+				page.Missing = append(page.Missing, v.HostID)
+			}
+			continue
+		}
+		page.Changes = append(page.Changes, v)
+	}
+	return nil
+}
+
+// sentTo is the host of each of vs that core_change_index holds.
+func (d *Dispatcher) sentTo(ctx context.Context, vs []core.ChangeView) (map[string]string, error) {
+	ids := make([]string, len(vs))
+	for i, v := range vs {
+		ids[i] = v.ID
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("dispatch: encode change ids: %w", err)
+	}
+	rows, err := d.cfg.DB.Read().QueryContext(ctx,
+		"SELECT change_id, host_id FROM core_change_index WHERE change_id IN (SELECT value FROM json_each(?))", string(list))
+	if err != nil {
+		return nil, fmt.Errorf("dispatch: read change index: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	hosts := map[string]string{}
+	for rows.Next() {
+		var id, host string
+		if err := rows.Scan(&id, &host); err != nil {
+			return nil, fmt.Errorf("dispatch: read change index: %w", err)
+		}
+		hosts[id] = host
+	}
+	return hosts, rows.Err()
+}
+
+// maxPerMs is more changes than a host makes within one millisecond.
+const maxPerMs = 20
+
+// msEnd is the lowest id after id's millisecond, which tells a host when that
+// change was made but not its id. An id that is such an end stays as it is, and
+// so does what is no id.
+func msEnd(id string) string {
+	u, err := ulid.ParseStrict(id)
+	if err != nil {
+		return id
+	}
+	var start, end ulid.ULID
+	if start.SetTime(u.Time()) != nil || u == start || end.SetTime(u.Time()+1) != nil {
+		return id
+	}
+	return end.String()
+}
+
+// changesOf lists, through c, the changes of hostID that f asks for. f.Before
+// can be the id of another host's change, and a host that learned it could claim
+// that change (see find). So the host is asked for all up to the end of that
+// millisecond, and what is not below f.Before is left out here.
+func changesOf(ctx context.Context, hostID string, c core.AgentClient, f core.ChangeFilter) ([]core.ChangeView, error) {
+	ask := core.ChangeFilter{State: f.State, HostID: hostID, Before: msEnd(f.Before), Limit: f.Limit}
+	out, above := []core.ChangeView{}, 0
+	for {
+		vs, err := c.Changes(ctx, ask)
+		if err != nil {
 			return nil, err
 		}
-		if f.Before != "" && v.ID >= f.Before {
-			return nil, fmt.Errorf("dispatch: host %s listed change %s at or above cursor %s", hostID, v.ID, f.Before)
+		if err := checkList(vs, ask); err != nil {
+			return nil, err
 		}
+		for _, v := range vs {
+			if f.Before == "" || v.ID < f.Before {
+				out = append(out, v)
+			} else if above++; above > maxPerMs {
+				return nil, fmt.Errorf("dispatch: host %s listed more than %d changes of one millisecond", hostID, maxPerMs)
+			}
+		}
+		if len(vs) < ask.Limit || len(out) == f.Limit {
+			return out, nil
+		}
+		ask.Before, ask.Limit = vs[len(vs)-1].ID, f.Limit-len(out)
 	}
-	return vs, nil
+}
+
+// checkList refuses vs when it is no answer to f: changes of f.HostID, in
+// f.State if that is set, newest first, below f.Before, at most f.Limit.
+func checkList(vs []core.ChangeView, f core.ChangeFilter) error {
+	if len(vs) > f.Limit {
+		return fmt.Errorf("dispatch: host %s listed %d changes, not at most %d", f.HostID, len(vs), f.Limit)
+	}
+	for _, v := range vs {
+		if _, err := checkHost(v, f.HostID); err != nil {
+			return err
+		}
+		if f.Before != "" && v.ID >= f.Before {
+			return fmt.Errorf("dispatch: host %s listed change %s after %s", f.HostID, v.ID, f.Before)
+		}
+		if f.State != "" && v.State != f.State {
+			return fmt.Errorf("dispatch: host %s listed change %s, which is %s, not %s", f.HostID, v.ID, v.State, f.State)
+		}
+		f.Before = v.ID
+	}
+	return nil
 }
 
 func (d *Dispatcher) hostIDs(ctx context.Context) ([]string, error) {
