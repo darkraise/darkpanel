@@ -1,15 +1,14 @@
 # Tailscale
 
 The `tailscale` module manages the Tailscale node on one host. It installs the
-Tailscale package from Tailscale's own repository, logs the node in and out of
-a tailnet or the network of a [Headscale](headscale.md) server, changes the
-node's preferences, and shows its status, its peers and its latency to the relay
-servers. It protects you from cutting your own
-access with a guard, and it can pin the package to one version. It runs in the
-agent on each host. Its page in the web interface is `/hosts/<id>/tailscale`,
-with the status, peers, latency, preferences and the install or update panel.
-The [tailnet](tailnet.md) module manages the account and the policy of the
-tailnet itself.
+Tailscale package from Tailscale's own repository, logs the node in and out of a
+tailnet or the network of a [Headscale](headscale.md) server, changes the node's
+preferences, and shows its status, its peers and its latency to the relay
+servers. It protects you from cutting your own access with a guard, and it can
+pin the package to one version. It runs in the agent on each host. Its page in
+the web interface is `/hosts/<id>/tailscale`, with the status, peers, latency,
+preferences and the install or update panel. The [tailnet](tailnet.md) module
+manages the account and the policy of the tailnet itself.
 
 ## Requirements
 

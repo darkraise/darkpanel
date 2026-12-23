@@ -211,11 +211,11 @@ A new hostname takes its name out of the wildcard record that answers it, such
 as `*.example.com`, and puts it behind Cloudflare's proxy. So the add refuses
 with `cloudflare.record_locked` a hostname that agents dial, that a DERP server
 or a [Headscale](headscale.md) server has, or that the panel is exposed at, and
-one that would take the address away from such a name below it. It also refuses while it cannot read which names are
-in use. A name that only offline hosts dial can be taken, and the plan says so.
-It also names the hosts whose agents do not say which address they dial. The
-[panel exposure](panel.md) shows no such lines, so it refuses a name of offline
-hosts as well.
+one that would take the address away from such a name below it. It also refuses
+while it cannot read which names are in use. A name that only offline hosts dial
+can be taken, and the plan says so. It also names the hosts whose agents do not
+say which address they dial. The [panel exposure](panel.md) shows no such lines,
+so it refuses a name of offline hosts as well.
 
 The add then inserts the rule before the catch-all `http_status:404` that every
 tunnel configuration ends with, and creates a proxied CNAME to
@@ -382,9 +382,9 @@ helps:
 
 When all the hosts that dial a name are offline, or a Headscale server's name
 does not lead to it, nobody can be cut off, and the guard `cloudflare.names`
-fails instead. An agent of an older version does not
-say which address it dials. The plan then names its host: update that agent
-first, or make sure that the name is not the one it dials.
+fails instead. An agent of an older version does not say which address it dials.
+The plan then names its host: update that agent first, or make sure that the
+name is not the one it dials.
 
 While the controller cannot read which names are in use, it changes no record.
 The page says so, and the controller's log says why.

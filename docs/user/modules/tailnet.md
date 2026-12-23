@@ -183,11 +183,11 @@ The controller must be on the tailnet itself, and the tags must be within
 server, such as [Headscale](headscale.md), the join is refused at
 `/tailnetJoin`: the key would put the new host into the tailnet, where it never
 finds the controller. Enroll such a host first, then [add it to that
-network](headscale.md#add-a-host). The controller creates a one-use, pre-authorized auth key with
-those tags and an expiry of one hour, the same as the enrollment token's. It
-puts the key in the bootstrap bundle that the command prints, together with the
-enrollment token and the controller's tailnet address. The bundle is a
-secret, shown once.
+network](headscale.md#add-a-host). The controller creates a one-use,
+pre-authorized auth key with those tags and an expiry of one hour, the same as
+the enrollment token's. It puts the key in the bootstrap bundle that the command
+prints, together with the enrollment token and the controller's tailnet address.
+The bundle is a secret, shown once.
 
 On the new host, run `install.sh --role agent` and give it the bundle, as
 "Install Darkpanel" describes for a token. The installer installs Tailscale,
