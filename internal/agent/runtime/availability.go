@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -36,18 +38,12 @@ func (r *Runtime) Availability(ctx context.Context, moduleID string) (core.Modul
 // latestActions returns the highest version of every agent-side action of
 // moduleID, sorted by name.
 func (r *Runtime) latestActions(moduleID string) []core.ActionDef {
-	var out []core.ActionDef
-	for _, def := range r.cfg.Registry.Actions() {
-		if def.Spec.Side != core.SideAgent || !strings.HasPrefix(def.Spec.Name, moduleID+".") {
-			continue
+	m, _ := r.cfg.Registry.Module(moduleID)
+	latest := map[string]core.ActionDef{}
+	for _, def := range m.Actions {
+		if def.Spec.Side == core.SideAgent && def.Spec.Version > latest[def.Spec.Name].Spec.Version {
+			latest[def.Spec.Name] = def
 		}
-		// Actions sorts by name, then version, so a later entry of the
-		// same name is a higher version.
-		if n := len(out); n > 0 && out[n-1].Spec.Name == def.Spec.Name {
-			out[n-1] = def
-			continue
-		}
-		out = append(out, def)
 	}
-	return out
+	return slices.SortedFunc(maps.Values(latest), func(a, b core.ActionDef) int { return strings.Compare(a.Spec.Name, b.Spec.Name) })
 }
