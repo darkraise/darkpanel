@@ -184,8 +184,8 @@ function OIDCCard({ oidc, onPlan }: { oidc: OIDCSettings | null; onPlan: (p: Pen
   )
 }
 
-// useOtherControl is the name of the control server that the controller's host is at, when
-// that is not Tailscale's.
+// useOtherControl is the name of the control server that the controller's host is signed in to,
+// when that is not Tailscale's.
 function useOtherControl(): string | undefined {
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const own = hosts.data?.hosts.find((h) => h.isLocal && h.online)?.id
@@ -194,7 +194,7 @@ function useOtherControl(): string | undefined {
     queryFn: () => readResource<TailscaleStatus>(own ?? "", TAILSCALE_MODULE, "status"),
     enabled: own !== undefined,
   })
-  return otherControl(status.data?.controlServer)
+  return status.data?.self === null ? undefined : otherControl(status.data?.controlServer)
 }
 
 function TailscaleCard({ tailscale, onPlan }: { tailscale: TailscaleSettings; onPlan: (p: Pending) => void }) {

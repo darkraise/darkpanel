@@ -5,7 +5,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { useCanOnHost } from "@/session/can"
 import { TailscaleChange } from "./tailscale-change"
-import type { TailscaleStatus } from "./types"
+import { otherControl, type TailscaleStatus } from "./types"
 
 interface Pending {
   action: string
@@ -29,6 +29,8 @@ function parseTags(text: string): string[] {
 export function NodeControls({ hostId, status }: { hostId: string; status: TailscaleStatus }) {
   const loggedIn = status.self !== null
   const admin = useCanOnHost("admin")
+  // The one that the node goes on to name, also once it is logged out there.
+  const stored = otherControl(status.controlServer)
   const [authKey, setAuthKey] = useState("")
   const [hostname, setHostname] = useState("")
   const [tags, setTags] = useState("")
@@ -90,7 +92,7 @@ export function NodeControls({ hostId, status }: { hostId: string; status: Tails
                 onChange={(e) => setLoginServer(e.target.value)}
               />
               <p id="tailscale-control-server-note" className="text-xs text-muted-foreground">
-                Empty means Tailscale.
+                {stored === undefined ? "Empty means Tailscale." : `Empty means ${stored}, or Tailscale for a key of Tailscale.`}
               </p>
             </div>
           )}

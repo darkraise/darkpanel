@@ -528,7 +528,7 @@ inEveryView("the Tailscale tab and the sign-in card", async (page, here) => {
   await expect(link(page, NAME)).toHaveAttribute("href", SERVER)
 
   await page.getByRole("tab", { name: "Preferences" }).click()
-  await expect(page.getByLabel("Control server (optional)")).toHaveAccessibleDescription("Empty means Tailscale.")
+  await expect(page.getByLabel("Control server (optional)")).toHaveAccessibleDescription(`Empty means ${NAME}, or Tailscale for a key of Tailscale.`)
 
   // Only servers that this controller deployed are offered, and with several it asks which.
   await open(page, TAB, { node: "signedOut", list: "states" }, button(page, "Join a Headscale network"))
