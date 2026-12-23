@@ -45,8 +45,8 @@ Each module has a page of its own:
 - [derp](modules/derp.md) runs DERP relay servers for the tailnet.
 - [npm](modules/npm.md) deploys Nginx Proxy Manager and exposes containers
   through it.
-- [cloudflare](modules/cloudflare.md) manages Cloudflare tunnels and the
-  hostnames they serve.
+- [cloudflare](modules/cloudflare.md) manages Cloudflare tunnels, the hostnames
+  they serve, and the DNS records of your domains at Cloudflare.
 - [panel](modules/panel.md) exposes the Darkpanel web interface itself through
   Nginx Proxy Manager or a tunnel.
 - [services](modules/services.md) starts, stops and enables systemd units and

@@ -141,7 +141,9 @@ sudo darkpanel agent enroll --token-file <token-file>
 
 Run the last command as root on the host's machine, with the token the second
 command printed. An enrolled agent keeps the controller address its enrollment
-token gave it, so enrolling again is the only way to change it.
+token gave it, so enrolling again is the only way to change it. An admin sees
+which address an agent dials in the **Agent** tile of the host's page and in
+`darkpanel host list`.
 
 If you roll back to an older version and run it for a while, a code reset or a
 tailnet-login change made meanwhile does not forget that user's devices. After

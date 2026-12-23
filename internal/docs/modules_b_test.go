@@ -39,6 +39,8 @@ var dnPages = []dnPage{
 		"cloud.not_connected", "cloud.auth_failed", "cloud.permission_missing", "cloud.rate_limited", "cloud.conflict",
 		"cloud.uncertain_outcome", "cloud.cleanup_pending", "cloudflare.reserved", "cloudflare.unsupported_target",
 		"cloudflare.connector_missing", "Cloudflare Tunnel: Edit", "Zone Read", "DNS: Edit",
+		"cloudflare.record_locked", "cloudflare.record_quota",
+		"cloudflare.mail", "cloudflare.names", "cloudflare.certificates", "cloudflare.origin",
 		"darkpanel-cloudflared-", "/var/lib/darkpanel/agent/cloudflare-tokens", "user-defined bridge network", "its own write is overwritten",
 	}},
 	{"panel", "docs/user/modules/panel.md", []string{

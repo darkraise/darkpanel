@@ -1,12 +1,16 @@
-# Cloudflare Tunnel
+# Cloudflare
 
 ## Overview
 
-The `cloudflare` module manages Cloudflare tunnels that are remotely managed:
-the controller keeps a tunnel's configuration at Cloudflare, not in a file on a
-host. The module creates tunnels, runs a connector container for each tunnel on
-a host, and publishes public hostnames through them. No inbound port opens on
-any host, because each connector dials out to Cloudflare.
+The `cloudflare` module works with one Cloudflare account. It publishes services
+of your hosts through Cloudflare tunnels, and it shows and changes the
+[DNS records](#dns-records) of your domains.
+
+The tunnels are remotely managed: the controller keeps a tunnel's configuration
+at Cloudflare, not in a file on a host. The module creates tunnels, runs a
+connector container for each tunnel on a host, and publishes public hostnames
+through them. No inbound port opens on any host, because each connector dials
+out to Cloudflare.
 
 Darkpanel names the tunnels it creates `darkpanel-<change id>`. The connector of
 a tunnel runs as the container `darkpanel-cloudflared-<tunnel id>`, from a
@@ -52,7 +56,7 @@ trip. The plans of `cloudflare hostname add` and `remove` say so.
 
 ## Use it in the web UI
 
-The page is `/cloudflare`. Four links at its top open its pages.
+The page is `/cloudflare`. Five links at its top open its pages.
 
 - **Account**: a form for the **Account ID** and the **API token**, with the
   permissions the token needs listed above the **Connect** button. The token
@@ -75,6 +79,9 @@ The page is `/cloudflare`. Four links at its top open its pages.
   **unknown**. **Add hostname** takes the tunnel, the hostname, the service,
   and a checkbox that turns off the verification of the origin's TLS
   certificate.
+- **DNS**: a table of the domains that the token may read, with their state and
+  who answers for them. A domain leads to its records. [DNS
+  records](#dns-records) explains the pages.
 
 The page of a container in the docker module has an **Expose via tunnel**
 action. It asks for the tunnel, the network, the port and the hostname.
@@ -149,7 +156,10 @@ darkpanel cloudflare expose container --host-id <host-id> --tunnel <tunnel> \
 ### Connect and disconnect
 
 A second `account connect` while an account is connected is refused with
-`request.invalid_input`. To change the token, disconnect first.
+`request.invalid_input`. To use another token, disconnect first.
+
+A permission that the token lacks needs no other token. Add it to the token in
+the Cloudflare dashboard, where its value stays the same, and try again.
 
 `account disconnect` is irreversible and deletes the stored token. It leaves the
 tunnels, the hostnames and the connectors in place, but while no account is
@@ -243,6 +253,210 @@ lookup fails for another reason than "not found", because then the controller
 cannot tell. Only the [panel exposure](panel.md) may add such a hostname, and
 only it may remove one whose service is an address in that network.
 
+## DNS records
+
+Darkpanel shows every DNS record of the domains that the token may read, and
+adds, changes and deletes them one at a time. Each change has a plan that says
+what else it would affect, and an undo. Nothing is kept here: every page and
+every command asks Cloudflare.
+
+Only admins see the pages and change records. An API token of an admin reads the
+records with the scope `read` as well, their comments included. What a record
+answers is public, but its comment is not, so keep secrets out of comments.
+
+Darkpanel does not import or scan records, change several at once, add or delete
+a domain, change DNSSEC, or follow an address that changes.
+
+### The pages
+
+**DNS** lists the domains. Choose one to see its records.
+
+- **Find records** searches the names, the values and the comments. An
+  international name is found as you write it, such as `bücher`. **Type** shows
+  the records of one kind.
+- **Add record** asks for a record of the kind A, AAAA, CNAME, MX, TXT, SRV, CAA
+  or NS. **Name** is the part before the domain; `@` or nothing stands for the
+  domain itself. **Use a host's address** fills in the public address of a host
+  that is online, if the host has one of its own.
+- The menu of a row has **Details**, **Edit** and **Delete**. Records of other
+  kinds than these eight can be deleted, but not edited. To change the kind of a
+  record, delete it and add a new one.
+- **Recent changes** lists the 10 newest changes of the domain that were made in
+  Darkpanel. **View change** opens one, and there you can undo it.
+- **Download a copy** saves the records as a BIND zone file, without the SOA
+  record and the domain's own NS records. Take one before you change much: an
+  undo brings back one record, not a whole domain.
+- **Refresh** reads again. The page says when it last did. It reads by itself
+  when it opens and when a change in Darkpanel has ended, but it does not notice
+  what is changed at Cloudflare meanwhile.
+
+The records of a domain can be changed only while Cloudflare alone answers for
+it. They are shown only until Cloudflare's name servers are set at your
+registrar, after the domain has moved away, and when another provider answers
+for it or it is a copy of another server. The page says which of these it is. A
+domain that is paused at Cloudflare can be changed, but all its records answer
+as DNS only until you resume it there, so the addresses of its servers are
+public.
+
+### The commands
+
+`record list` prints the ID of each record. `record update` and `record delete`
+take it, with the full name that the record has now: a name that is not the
+record's is refused, so a mistyped ID does no harm. What you do not give to
+`record update` stays as it is, and `--new-name` renames the record.
+
+```sh
+darkpanel cloudflare record list --zone example.com --name www.example.com
+darkpanel cloudflare record create --zone example.com --type A \
+  --name www.example.com --content 203.0.113.10 --proxied
+darkpanel cloudflare record create --zone example.com --type TXT \
+  --name example.com --content "v=spf1 include:_spf.example.net ~all"
+darkpanel cloudflare record update --zone example.com --record <record-id> \
+  --name www.example.com --content 203.0.113.11
+darkpanel cloudflare record update --zone example.com --record <record-id> \
+  --name www.example.com --proxied=false --override cloudflare.origin
+darkpanel cloudflare record delete --zone example.com --record <record-id> \
+  --name www.example.com
+```
+
+The commands take full names, and an international one in Punycode, such as
+`xn--bcher-kva.example.com`. The form in the web UI converts it by itself.
+
+### Texts, TTLs and comments
+
+- The text of a TXT record is typed plain or in quotation marks: `v=spf1 -all`
+  and `"v=spf1 -all"` store the same. A text that begins with a quotation mark
+  is read as quoted strings, so `"a" "b"` are two of them; write `\"` for a
+  quotation mark inside one. Darkpanel splits a long text every 255 characters,
+  because DNS allows no longer string.
+- The TTL is automatic, or 60 to 86400 seconds. On the command line `--ttl 1`
+  stands for automatic. A proxied record always has the automatic one.
+- A comment holds up to 100 characters. Darkpanel ends the comment of a record
+  that it adds with the mark `darkpanel:<change id>`, unless yours is longer
+  than 63 characters. You see the mark at Cloudflare and not in Darkpanel. Leave
+  it there: by it Darkpanel finds the record when Cloudflare's answer was lost.
+
+### What a change checks
+
+For the plan, and once more just before the write, Darkpanel reads the whole
+domain and compares what its names answer before and after the change. What the
+change would harm besides its own record fails a guard. Then nothing is written
+until you override the guard: with the tick **Override** in the review, or with
+`--override` and the guard's ID on the command line.
+
+| Guard | It fails when |
+|---|---|
+| `cloudflare.mail` | Mail is affected: a name loses its last MX record, the host that an MX or SRV record points to gets another address or gets behind the proxy, an SPF, DKIM or DMARC record changes, or a name would have two SPF records. |
+| `cloudflare.names` | Other names are affected: the domain itself or `www` stops answering, a wildcard or a delegation changes, a CNAME loses its target, or a name that Darkpanel uses gets or loses one of several addresses. |
+| `cloudflare.certificates` | The CAA records would no longer allow Let's Encrypt, where Nginx Proxy Manager and DERP servers get their certificates. |
+| `cloudflare.origin` | An address that is hidden behind the proxy becomes public. An undo cannot hide it again. |
+
+Other effects are lines of the plan and stop nothing, such as how long resolvers
+keep the old answer. When you change or delete an address or a CNAME in the web
+UI, the page also asks the hosts that are online whether their Nginx Proxy
+Manager serves the name, and says so beside the plan. The CLI does not ask.
+
+### Records that are locked
+
+A lock beside the name of a record marks one that cannot be changed here. It
+says why. A change is refused with `cloudflare.record_locked`, and no override
+helps:
+
+- Cloudflare manages some records itself, such as those of Email Routing.
+- The record of a tunnel hostname is changed on the **Hostnames** page, and that
+  of the panel's own tunnel with the [panel exposure](panel.md).
+- Something in Darkpanel needs the name: the panel is exposed at it, connected
+  agents dial it, or a DERP server has a Let's Encrypt certificate for it. A
+  change that would leave such a name none of its addresses is refused, also
+  when they come from a wildcard or a CNAME. So is one that puts a name of
+  agents or of a DERP server behind the proxy, which passes only HTTP and HTTPS.
+  The TTL and the comment of such a record can be changed.
+
+When all the hosts that dial a name are offline, nobody can be cut off, and the
+guard `cloudflare.names` fails instead. An agent of an older version does not
+say which address it dials. The plan then names its host: update that agent
+first, or make sure that the name is not the one it dials.
+
+While the controller cannot read which names are in use, it changes no record.
+The page says so, and the controller's log says why.
+
+### Give a name in use another address
+
+1. Add a record of the same name and kind with the new address.
+2. Check that the new address answers as the old one does.
+3. Delete the record with the old address.
+
+Both changes fail the guard `cloudflare.names`, because the name answers with
+another address from then on; override it. The name that agents dial gets
+another address in the same way, while the controller answers at both. Beside a
+CNAME record there is no room for an address, so change that record at
+Cloudflare. For a name that only a wildcard answers, first add the record of the
+wildcard under the name itself.
+
+### Move the controller to another server
+
+An agent dials the address that its enrollment token gave it. When that is a
+name, the name has to lead to the new server, and the old controller refuses to
+change it while an agent that dials it is connected.
+
+1. [Restore the controller](../../runbook.md#restore-from-backup) on the new
+   server.
+2. [Release its quarantine](../administration.md#settle-the-restore-quarantine).
+   Until then it refuses every change with `core.quarantined`.
+3. Change the record there. No agent that dials the name reaches this controller
+   yet, so the guard `cloudflare.names` fails instead, and you can override it.
+   The agents connect by themselves once the name gives them the new address.
+
+A quarantined record that names an agent can be settled only while that agent is
+connected. If there is one, change the DNS record at Cloudflare before you
+release the quarantine, so that the agents can connect.
+
+### Undo a change
+
+The page of a change and `darkpanel change undo <id>` take it back: the added
+record is deleted, the old values are written back, or the deleted record is
+created again, with a new ID at Cloudflare.
+
+An undo is refused, and the change stays as it was, when:
+
+- the record is gone or was changed since, here or at Cloudflare
+  (`cloud.conflict`), or a later change of another record took the same name
+  (`core.undo_conflict`);
+- the old record no longer fits: another record excludes it (`cloud.conflict`),
+  or the domain is full (`cloudflare.record_quota`);
+- something that came after the change needs the record as it is now, such as an
+  MX record that points to it (`cloud.conflict`). The message names the button
+  that makes the same change with a guard you can override;
+- a name in use would lose its address, or the token may no longer change the
+  records of the domain (`cloudflare.record_locked`);
+- Cloudflare does not answer.
+
+What the change itself affected when you made it does not stand in the way. You
+can take back a domain's first MX record right after you added it, for example.
+
+### When Cloudflare's answer is lost
+
+An addition or an edit whose answer is missing is never sent again. Darkpanel
+looks for the record instead, and in most cases finds out what happened. If not,
+the change ends in `needs_repair` and only its names stay locked, so the other
+names of the domain can still be changed. The row `cloud.uncertain_outcome`
+[below](#when-something-goes-wrong) says what to do. Until then an update of the
+controller's host is refused, as for every change that needs repair.
+
+### Limits
+
+- A domain with more than 5,000 records is shown up to that number, and none of
+  its records can be changed here.
+- The pages and commands that read from Cloudflare send at most 600 requests in
+  5 minutes, half of what Cloudflare allows. Opening a domain takes 5. Changes
+  and undos do not count.
+- A change that somebody makes at Cloudflare between the last check and the
+  write is not noticed.
+- Tags, CNAME flattening and other settings of a paid plan cannot be set here. A
+  change keeps them, and the undo of a deletion puts them back.
+- An account can switch proxying off for all its domains. The token cannot read
+  that, so their records still read **Proxied**.
+
 ## What it changes on the host
 
 - The connector container `darkpanel-cloudflared-<tunnel id>`, with the label
@@ -256,7 +470,8 @@ only it may remove one whose service is an address in that network.
   token, and the network claims.
 
 At Cloudflare, outside the host, the module creates the tunnels, the ingress
-rules of their configuration and the CNAME records.
+rules of their configuration and the CNAME records of the hostnames. A change of
+a DNS record is written at Cloudflare only and touches no host.
 
 `sudo darkpanel uninstall` removes the token directory, as the host's ownership
 manifest lists it. It does not remove Docker objects, so the connector containers
@@ -271,13 +486,14 @@ before you uninstall.
 |---|---|---|
 | `cloud.not_connected` | No Cloudflare account is connected. | Connect one with `cloudflare account connect`. |
 | `cloud.auth_failed` | Cloudflare rejected the token: it answered 401, or its error 9109 for an invalid token. | Disconnect, then connect again with a valid token. |
-| `cloud.permission_missing` | Cloudflare answered 403: the token lacks a permission this change needs. | Add the permission to the token in Cloudflare, or disconnect and connect with a token that has it. |
+| `cloud.permission_missing` | Cloudflare answered 403: the token lacks a permission this change needs. | Add the permission to the token at Cloudflare, where its value stays the same, or disconnect and connect with a token that has it. |
 | `cloud.rate_limited` | Cloudflare was asked too often and refuses for a while: it answered 429, or its error 971. Or Darkpanel itself has sent 600 requests in 5 minutes to read domains, records and tunnels: that is half of what Cloudflare allows, and the other half stays free for changes and for you. | Wait 5 minutes, then try again. If a change needs repair, run `darkpanel change repair <id>` then instead. |
 | `cloud.unavailable` | Cloudflare could not be reached or answered with an error, for a read or a delete, after retries. | Try again later. |
 | `cloud.conflict` | The state at Cloudflare is not what Darkpanel expects: a tunnel's configuration changed outside Darkpanel; a tunnel you delete still has hostnames or connectors; a record or rule that an undo or a removal would change was changed by someone else; the undo of a DNS change would hit something that came after it; or Cloudflare answered 409 or 412. | Read the message. For drift, check the configuration at Cloudflare, then accept it with `cloudflare tunnel adopt`. |
 | `cloud.uncertain_outcome` | A write failed in a way that leaves its result unknown: it may still have committed. | Wait for the commit window of 10 minutes, then run `darkpanel change effects <id>` and `darkpanel change resolve`, and end the change with `darkpanel change repair <id>`. For a DNS record, `reconcile` takes the change back, and `accept` keeps what is there now. Only `accept` is left once somebody else has changed the record, or made a deleted one again with other values: `reconcile` would undo their work. |
 | `cloud.cleanup_pending` | Darkpanel still has cleanup pending on the account. The refusal lists each item. | Finish the items, or add `--abandon-cleanup` to give them up. |
 | `cloudflare.record_locked` | A DNS record cannot be changed here, or a hostname cannot be taken: Cloudflare or something in Darkpanel depends on it, the domain cannot be changed here, or the token may not write to it. | Read the message. It names who needs the record or the hostname, and what helps. |
+| `cloudflare.record_quota` | The domain holds as many DNS records as its Cloudflare plan allows, so a record cannot be added, nor a deletion undone. | Delete records that nobody needs, or change the domain's plan at Cloudflare. |
 | `cloudflare.reserved` | The service of a hostname is in the panel network, and the change is not the panel exposure's. | Use the panel exposure, or another service. |
 | `cloudflare.unsupported_target` | The network is not a user-defined bridge network, or the container is not on it. | Connect the container to a user-defined network. |
 | `cloudflare.connector_missing` | No connector of the tunnel is deployed on the host, or its container does not exist. For the panel exposure, it also means that the container is not the module's or is not running. | Run `cloudflare connector deploy` for that host. |

@@ -29,8 +29,11 @@ releases with automatic rollback.
   [Tailscale](docs/user/modules/tailscale.md) and its
   [tailnet](docs/user/modules/tailnet.md), [DERP](docs/user/modules/derp.md)
   relays, exposure through [Nginx Proxy Manager](docs/user/modules/npm.md)
-  or [Cloudflare tunnels](docs/user/modules/cloudflare.md), and fleet-wide
-  backups to [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP,
+  or [Cloudflare tunnels](docs/user/modules/cloudflare.md), the [DNS
+  records](docs/user/modules/cloudflare.md#dns-records) of your domains at
+  Cloudflare, where each change is checked for what else it would break and
+  can be undone, and fleet-wide backups to
+  [backup](docs/user/modules/backups.md) destinations on S3, B2 or SFTP,
   with scheduled backup plans on each host that also dump managed
   databases, apply their retention and check the repository weekly,
   restores of a snapshot or of chosen paths as a copy beside the live
