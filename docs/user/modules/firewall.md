@@ -688,6 +688,12 @@ The steps:
    this route at once and learns no new one, unless `accept_ra` is 2. Write the
    interface of that route in place of `eth0`, and slashes when its name has a
    dot: `net/ipv6/conf/eth0.100/accept_ra = 2`.
+
+   At boot the last file wins, in the order of the names, and UFW's own
+   `/etc/ufw/sysctl.conf` comes after them all. If one that comes after
+   `60-docker-forwarding.conf` turns forwarding off, for example
+   `/etc/sysctl.d/99-sysctl.conf`, the page names it. Change it there: the
+   command does not help against it.
 2. Set `"firewall-backend"` to `"nftables"` in `/etc/docker/daemon.json`, then
    check the file:
 
@@ -974,8 +980,8 @@ this table says what to do.
 | `Docker's nftables rules are incomplete.` | Something removed a part of Docker's tables. The issue names it. | `sudo systemctl restart docker` |
 | `IPv4 forwarding is off.` | Containers have no connections, and Docker does not start again. | `sudo sysctl -w net.ipv4.ip_forward=1`, and step 1 of [Change to nftables](#change-to-nftables) for the next boot |
 | `IPv6 forwarding is off.` | The same for IPv6. Docker loses its networks with IPv6 at its next start. | Step 1 of [Change to nftables](#change-to-nftables) |
-| `IPv4 forwarding is not turned on at boot.` | After the next start of the host Docker does not start. | Step 1 of [Change to nftables](#change-to-nftables) |
-| `IPv6 forwarding is not turned on at boot.` | After the next start of the host Docker loses its networks with IPv6. | Step 1 of [Change to nftables](#change-to-nftables) |
+| `IPv4 forwarding is not turned on at boot.` | After the next start of the host Docker does not start. | Step 1 of [Change to nftables](#change-to-nftables), or change the file that the issue names |
+| `IPv6 forwarding is not turned on at boot.` | After the next start of the host Docker loses its networks with IPv6. | Step 1 of [Change to nftables](#change-to-nftables), or change the file that the issue names |
 | `eth0 loses its IPv6 route when forwarding is turned on.` | The host learned the route from a router, and the kernel drops it when the host forwards. | The line with `accept_ra` in step 1 of [Change to nftables](#change-to-nftables), before forwarding goes on |
 | `UFW lets routed traffic pass by default.` | If Darkpanel's table fails to load, published ports are open. | Repair, which sets the default to `DROP`; see [UFW's default for routed traffic](#ufws-default-for-routed-traffic) |
 | `Darkpanel's table is not loaded at boot: its unit is missing or off.` | After the next start of the host published ports are as without the table until the agent runs. Where Docker is about to start with nftables, do not restart the host before this is settled. | Repair, or **Prepare now** |

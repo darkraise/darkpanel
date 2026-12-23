@@ -136,3 +136,35 @@ func TestAtBootUnreadable(t *testing.T) {
 		t.Errorf("AtBoot with a file that cannot be read = %q, %v, %v; want an error", v, ok, err)
 	}
 }
+
+// TestAtBootWith: the file that has the last word is named, and a line that is
+// added to a file counts where that file comes in the order.
+func TestAtBootWith(t *testing.T) {
+	const forward, ours = "net.ipv4.ip_forward", "/etc/sysctl.d/60-ours.conf"
+	for _, tt := range []struct {
+		name        string
+		files       map[string]string
+		value, file string
+	}{
+		{"no file yet", nil, "1", ours},
+		{"an earlier file", map[string]string{"etc/sysctl.d/10-a.conf": forward + " = 0\n"}, "1", ours},
+		{"a line that stands there already", map[string]string{"etc/sysctl.d/60-ours.conf": "# no end" + "\n" + forward + " = 0"}, "1", ours},
+		{"a later file", map[string]string{"usr/lib/sysctl.d/99-z.conf": forward + " = 0\n"}, "0", "/usr/lib/sysctl.d/99-z.conf"},
+		{"the other name in a later file", map[string]string{"etc/sysctl.d/99-z.conf": "net.ipv4.conf.all.forwarding = 0\n"}, "0", "/etc/sysctl.d/99-z.conf"},
+	} {
+		root := t.TempDir()
+		for name, content := range tt.files {
+			file := filepath.Join(root, name)
+			if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		value, file, err := AtBootWith(root, forward, ours, forward+" = 1\n")
+		if err != nil || value != tt.value || file != tt.file {
+			t.Errorf("%s: %q by %s, %v; want %q by %s", tt.name, value, file, err, tt.value, tt.file)
+		}
+	}
+}

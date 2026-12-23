@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"net/netip"
 	"path/filepath"
@@ -116,13 +117,12 @@ func (f fw) dockerSeen(ctx context.Context, env core.Env, cfg fwstate.Config, cu
 // which interfaces lose their route when it begins to.
 func (f fw) forwarding(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, facts dockerfw.Facts) dockerfw.Forwarding {
 	state := func(now bool, keys ...string) dockerfw.Forwards {
-		out := dockerfw.Forwards{Now: now}
-		var err error
-		if out.AtBoot, err = forwardsAtBoot(f.d.root, cfg, keys...); err != nil {
+		atBoot, offIn, err := forwardsAtBoot(f.d.root, cfg, keys...)
+		if err != nil {
 			env.Log.Warn("firewall: cannot tell whether the host forwards packets after a boot", "error", err)
-			out.AtBoot = now
+			atBoot, offIn = now, ""
 		}
-		return out
+		return dockerfw.Forwards{Now: now, AtBoot: atBoot, OffIn: offIn}
 	}
 	const all, def = "net/ipv6/conf/all/forwarding", "net/ipv6/conf/default/forwarding"
 	out := dockerfw.Forwarding{IPv4: state(cur.Sysctl["net/ipv4/ip_forward"] == "1", "net/ipv4/ip_forward", "net/ipv4/conf/all/forwarding")}
@@ -131,7 +131,7 @@ func (f fw) forwarding(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, fac
 	}
 	now := cur.Sysctl[all] == "1" && cur.Sysctl[def] == "1"
 	six, others := state(now, all), state(now, def, all)
-	six.AtBoot = six.AtBoot && others.AtBoot
+	six.AtBoot, six.OffIn = six.AtBoot && others.AtBoot, cmp.Or(six.OffIn, others.OffIn)
 	out.IPv6 = &six
 	routes, err := f.d.routes(netstat.IPv6)
 	if err != nil {
@@ -148,21 +148,33 @@ func (f fw) forwarding(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, fac
 
 // forwardsAtBoot reports whether the first of keys is on after a boot. The
 // others are further names under which UFW's file can set it. That file comes
-// last, because UFW applies it when all its rules are loaded.
-func forwardsAtBoot(root string, cfg fwstate.Config, keys ...string) (bool, error) {
+// last, because UFW applies it when all its rules are loaded. offIn is the file
+// that keeps it off whatever dockerfw.ForwardingFile says.
+func forwardsAtBoot(root string, cfg fwstate.Config, keys ...string) (atBoot bool, offIn string, err error) {
 	on := func(value string) bool {
 		words := strings.Fields(value)
 		return len(words) > 0 && words[0] != "0"
 	}
 	if cfg.Enabled {
 		for _, s := range slices.Backward(cfg.Sysctl) {
-			if slices.Contains(keys, s.Key) {
-				return on(s.Value), nil
+			switch {
+			case !slices.Contains(keys, s.Key):
+			case on(s.Value):
+				return true, "", nil
+			default:
+				return false, cfg.SysctlFile, nil
 			}
 		}
 	}
 	value, _, err := sysctlconf.AtBoot(root, keys[0])
-	return on(value), err
+	if err != nil || on(value) {
+		return on(value), "", err
+	}
+	value, file, err := sysctlconf.AtBootWith(root, keys[0], dockerfw.ForwardingFile, dockerfw.ForwardingLines)
+	if err != nil || on(value) {
+		file = ""
+	}
+	return false, file, err
 }
 
 // gateText is the text of Darkpanel's nftables table that this host should have

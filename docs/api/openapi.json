@@ -19704,6 +19704,10 @@
             "type": "string"
           },
           "detail": {
+          },
+          "offIn": {
+            "description": "The file that turns it off at boot, after every file in which the command of the health issues could turn it on.",
+            "type": "string"
             "description": "What follows from it, or which part is concerned.",
             "type": "string"
           },

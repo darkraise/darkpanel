@@ -306,6 +306,29 @@ func TestHealthNFT(t *testing.T) {
 		"IPv4 forwarding is off at boot": {func(_ *testing.T, h *nbHost) {
 			h.write(sysctls, []byte(strings.Replace(nbForwards, "ip_forward = 1", "ip_forward = 0", 1)))
 		}, []dockerfw.Issue{degraded("IPv4 forwarding is not turned on at boot.", "After the next start Docker does not start.", false, `printf '%s\n' 'net.ipv4.ip_forward = 1' `+conf)}},
+		"a later file turns IPv4 forwarding off at boot": {func(_ *testing.T, h *nbHost) {
+			h.write("/etc/sysctl.d/99-sysctl.conf", []byte("net.ipv4.ip_forward = 0\n"))
+		}, []dockerfw.Issue{degraded("IPv4 forwarding is not turned on at boot.",
+			"After the next start Docker does not start. /etc/sysctl.d/99-sysctl.conf turns it off: change it there.", false, "")}},
+		"a later file turns IPv6 forwarding off at boot": {func(_ *testing.T, h *nbHost) {
+			h.write("/etc/sysctl.d/60-netipv6_sysctl.conf", []byte("net.ipv6.conf.default.forwarding = 0\n"))
+		}, []dockerfw.Issue{degraded("IPv6 forwarding is not turned on at boot.",
+			"After the next start Docker loses its networks with IPv6. /etc/sysctl.d/60-netipv6_sysctl.conf turns it off: change it there.", false, "")}},
+		"an earlier file turns IPv4 forwarding off at boot": {func(_ *testing.T, h *nbHost) {
+			h.write(sysctls, []byte("net.ipv6.conf.default.forwarding = 1\nnet.ipv6.conf.all.forwarding = 1\n"))
+			h.write("/etc/sysctl.d/10-network-security.conf", []byte("net.ipv4.ip_forward = 0\n"))
+		}, []dockerfw.Issue{degraded("IPv4 forwarding is not turned on at boot.", "After the next start Docker does not start.", false, `printf '%s\n' 'net.ipv4.ip_forward = 1' `+conf)}},
+		"UFW turns IPv4 forwarding off at boot": {func(_ *testing.T, h *nbHost) {
+			h.write("/etc/ufw/sysctl.conf", []byte("net/ipv4/ip_forward=0\n"))
+		}, []dockerfw.Issue{degraded("IPv4 forwarding is not turned on at boot.",
+			"After the next start Docker does not start. /etc/ufw/sysctl.conf turns it off: change it there.", false, "")}},
+		"IPv4 forwarding is off now, and a later file turns it off at boot": {func(_ *testing.T, h *nbHost) {
+			h.sysctl["net/ipv4/ip_forward"] = "0"
+			h.write("/etc/sysctl.d/99-sysctl.conf", []byte("net.ipv4.ip_forward = 0\n"))
+		}, []dockerfw.Issue{
+			broken("IPv4 forwarding is off.", "Containers have no connections, and Docker does not start again.", false, "sudo sysctl -w net.ipv4.ip_forward=1"),
+			degraded("IPv4 forwarding is not turned on at boot.", "After the next start Docker does not start. /etc/sysctl.d/99-sysctl.conf turns it off: change it there.", false,
+				`printf '%s\n' 'net.ipv4.ip_forward = 1' `+conf)}},
 		"UFW turns IPv4 forwarding on at boot": {func(_ *testing.T, h *nbHost) {
 			h.write(sysctls, []byte(strings.Replace(nbForwards, "ip_forward = 1", "ip_forward = 0", 1)))
 			h.write("/etc/ufw/sysctl.conf", []byte("net/ipv4/ip_forward=1\n"))

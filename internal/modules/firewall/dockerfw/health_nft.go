@@ -23,14 +23,29 @@ type Forwarding struct {
 
 // Forwards is one family of Forwarding.
 type Forwards struct {
-	Now    bool `json:"now"`
-	AtBoot bool `json:"atBoot"`
+	Now    bool   `json:"now"`
+	AtBoot bool   `json:"atBoot"`
+	OffIn  string `json:"offIn,omitempty" jsonschema_description:"The file that turns it off at boot, after every file in which the command of the health issues could turn it on."`
 }
 
+// lacks reports whether Forwarding.Command has something to do for the family.
+func (f Forwards) lacks() bool { return !f.Now || !f.AtBoot && f.OffIn == "" }
+
+const (
+	// ForwardingFile is where Forwarding.Command writes, and ForwardingLines what
+	// of it turns forwarding on.
+	ForwardingFile  = "/etc/sysctl.d/60-docker-forwarding.conf"
+	ForwardingLines = forwards4 + "\n" + forwardsDefault6 + "\n" + forwards6 + "\n"
+
+	forwards4        = "net.ipv4.ip_forward = 1"
+	forwardsDefault6 = "net.ipv6.conf.default.forwarding = 1"
+	forwards6        = "net.ipv6.conf.all.forwarding = 1"
+)
+
 // Command turns on, now and at boot, what a Docker on nftables needs and f
-// lacks. It adds to its file, which can hold lines of an earlier call.
+// lacks, "" for nothing. It adds to its file, which can hold lines of an earlier
+// call. What a later file turns off again it does not write in vain.
 func (f Forwarding) Command() string {
-	const file = "/etc/sysctl.d/60-docker-forwarding.conf"
 	var lines []string
 	// The kernel drops the learned route at the moment forwarding goes on.
 	for _, name := range f.AcceptRA {
@@ -40,13 +55,24 @@ func (f Forwarding) Command() string {
 		}
 		lines = append(lines, key+" = 2")
 	}
-	if f.IPv4 != (Forwards{Now: true, AtBoot: true}) {
-		lines = append(lines, "net.ipv4.ip_forward = 1")
+	if f.IPv4.lacks() {
+		lines = append(lines, forwards4)
 	}
-	if f.IPv6 != nil && *f.IPv6 != (Forwards{Now: true, AtBoot: true}) {
-		lines = append(lines, "net.ipv6.conf.default.forwarding = 1", "net.ipv6.conf.all.forwarding = 1")
+	if f.IPv6 != nil && f.IPv6.lacks() {
+		lines = append(lines, forwardsDefault6, forwards6)
 	}
-	return "printf '%s\\n' '" + strings.Join(lines, "' '") + "' | sudo tee -a " + file + " && sudo sysctl -p " + file
+	if len(lines) == 0 {
+		return ""
+	}
+	return "printf '%s\\n' '" + strings.Join(lines, "' '") + "' | sudo tee -a " + ForwardingFile + " && sudo sysctl -p " + ForwardingFile
+}
+
+// offAgain is the sentence that names the file to change by hand.
+func (f Forwards) offAgain() string {
+	if f.OffIn == "" {
+		return ""
+	}
+	return " " + f.OffIn + " turns it off: change it there."
 }
 
 // HealthNFTInput is everything HealthNFT and HealthNext read, filled by the
@@ -202,14 +228,14 @@ func hlNextStart(in HealthNFTInput) []Issue {
 		if in.NoIPForward {
 			detail = "After the next start containers have no connections."
 		}
-		add("IPv4 forwarding is not turned on at boot.", detail, in.Forwarding.Command())
+		add("IPv4 forwarding is not turned on at boot.", detail+in.Forwarding.IPv4.offAgain(), in.Forwarding.Command())
 	}
 	if f := in.Forwarding.IPv6; f != nil && !f.AtBoot {
 		detail := "After the next start Docker loses its networks with IPv6."
 		if in.NoIPForward {
 			detail = "After the next start containers have no IPv6 connections."
 		}
-		add("IPv6 forwarding is not turned on at boot.", detail, in.Forwarding.Command())
+		add("IPv6 forwarding is not turned on at boot.", detail+f.offAgain(), in.Forwarding.Command())
 	}
 	for _, name := range in.Forwarding.AcceptRA {
 		add(name+" loses its IPv6 route when forwarding is turned on.", "The kernel then drops the route it learned from the router.", in.Forwarding.Command())

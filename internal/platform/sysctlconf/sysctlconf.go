@@ -94,21 +94,40 @@ func Files(glob func(pattern string) ([]string, error)) ([]string, error) {
 // starts, as it stands there; ok is false when none does. Of a value like
 // "1 # on" the kernel takes the number. root is "/" but in tests.
 func AtBoot(root, key string) (value string, ok bool, err error) {
-	files, err := Files(func(pattern string) ([]string, error) { return filepath.Glob(filepath.Join(root, pattern)) })
+	value, file, err := AtBootWith(root, key, "", "")
+	return value, file != "", err
+}
+
+// AtBootWith is AtBoot once text has been added to the end of the file added,
+// which need not be there yet, and names the file that has the last word: "" when
+// none sets the parameter.
+func AtBootWith(root, key, added, text string) (value, file string, err error) {
+	files, err := Files(func(pattern string) ([]string, error) {
+		found, err := filepath.Glob(filepath.Join(root, pattern))
+		if mine, _ := path.Match(pattern, added); mine && !slices.Contains(found, filepath.Join(root, added)) {
+			found = append(found, filepath.Join(root, added))
+		}
+		return found, err
+	})
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
 	// The lines in the order in which they are applied, one for each name: a
 	// line that repeats an earlier one stays where that was.
 	var lines []Assignment
+	from := map[string]string{} // the file of the line for a name
 	for _, file := range files {
 		data, err := os.ReadFile(file) //nolint:gosec // G304: a file of sysctl.d
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", false, fmt.Errorf("sysctlconf: %w", err)
+			return "", "", fmt.Errorf("sysctlconf: %w", err)
+		}
+		if file == filepath.Join(root, added) {
+			data = append(data, "\n"+text...)
 		}
 		for _, a := range parse(data) { // none for a link that leads nowhere
 			if !slices.Contains(lines, a) {
 				lines = append(slices.DeleteFunc(lines, func(l Assignment) bool { return l.Name == a.Name }), a)
+				from[a.Name] = "/" + strings.TrimPrefix(strings.TrimPrefix(file, root), "/")
 			}
 		}
 	}
@@ -126,9 +145,9 @@ func AtBoot(root, key string) (value string, ok bool, err error) {
 		}
 	}
 	if last < 0 {
-		return "", false, nil
+		return "", "", nil
 	}
-	return lines[last].Value, true, nil
+	return lines[last].Value, from[lines[last].Name], nil
 }
 
 // lineFor is the index of the line that sets the parameter name, or -1: the one

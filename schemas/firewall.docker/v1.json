@@ -429,6 +429,10 @@
           "reason": {
             "type": "string"
           },
+          "offIn": {
+            "type": "string",
+            "description": "The file that turns it off at boot, after every file in which the command of the health issues could turn it on."
+          },
           "detail": {
             "type": "string",
             "description": "What follows from it, or which part is concerned."
