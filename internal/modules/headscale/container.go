@@ -237,6 +237,15 @@ func (m module) mounting(ctx context.Context) ([]string, error) {
 	return slices.DeleteFunc(names(list), func(name string) bool { return name == containerName }), nil
 }
 
+// soleUser refuses while another container has the server's volume, which could then not be taken away.
+func (m module) soleUser(ctx context.Context) error {
+	names, err := m.mounting(ctx)
+	if err == nil && len(names) > 0 {
+		err = refuse(errcode.HeadscaleInUse, "the volume %s is also used by %s; take that off it first", volumeName, strings.Join(names, ", "))
+	}
+	return err
+}
+
 // remake puts the container that r describes in the place of the one that is there, and files into the volume. data is
 // an archive of the data directory that goes there too; nil leaves the data as it is.
 func (m module) remake(ctx context.Context, env core.Env, r *row, files []file, data []byte) error {

@@ -36,7 +36,7 @@ type removeHandler struct{ m module }
 
 // prepare refuses what would fail or leave something behind that nobody could remove: a server in any state can be
 // removed, also one that a cut-off change left, but not one that is still published.
-func (h removeHandler) prepare(ctx context.Context, env core.Env) (*row, objects, error) {
+func (h removeHandler) prepare(ctx context.Context, env core.Env, in wire.RemoveInput) (*row, objects, error) {
 	r, err := h.m.deployed(ctx, env)
 	if err != nil {
 		return nil, objects{}, err
@@ -48,6 +48,9 @@ func (h removeHandler) prepare(ctx context.Context, env core.Env) (*row, objects
 	if err == nil {
 		err = h.m.alone(ctx, r)
 	}
+	if err == nil && in.DeleteData {
+		err = h.m.soleUser(ctx)
+	}
 	if err == nil {
 		err = h.m.refuseHeld(ctx)
 	}
@@ -55,7 +58,7 @@ func (h removeHandler) prepare(ctx context.Context, env core.Env) (*row, objects
 }
 
 func (h removeHandler) Plan(ctx context.Context, env core.Env, in wire.RemoveInput) (core.PlanOutcome, error) {
-	r, o, err := h.prepare(ctx, env)
+	r, o, err := h.prepare(ctx, env, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -150,7 +153,7 @@ func (m module) lastCopy() ([]core.DiffLine, error) {
 
 // Apply deletes the record last, so that a removal that was cut off can be run again.
 func (h removeHandler) Apply(ctx context.Context, env core.Env, in wire.RemoveInput) (wire.Removed, error) {
-	r, o, err := h.prepare(ctx, env)
+	r, o, err := h.prepare(ctx, env, in)
 	if err != nil {
 		return wire.Removed{}, err
 	}

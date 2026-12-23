@@ -31,6 +31,15 @@ func TestServerRemove(t *testing.T) {
 		t.Errorf("with a proxy on its network: %v, want %s that names it", err, errcode.HeadscaleInUse)
 	}
 	r.docker.change(func() { delete(r.docker.containers, "caddy") })
+	r.docker.change(func() {
+		r.docker.containers["sidecar"] = &dockerapi.ContainerJSON{ID: "x", Name: "/sidecar", HostConfig: dockerapi.HostConfig{Mounts: []dockerapi.Mount{{Source: volumeName}}}}
+	})
+	_, err := r.plan("server.remove", wire.RemoveInput{DeleteData: true})
+	refuses(t, "with another container on its volume", err, errcode.HeadscaleInUse, "the volume "+volumeName+" is also used by sidecar")
+	if _, err := r.plan("server.remove", wire.RemoveInput{}); err != nil {
+		t.Errorf("a removal that keeps that volume: %v", err)
+	}
+	r.docker.change(func() { delete(r.docker.containers, "sidecar") })
 
 	p, err := r.plan("server.remove", wire.RemoveInput{})
 	if err != nil {

@@ -82,10 +82,8 @@ func (h updateHandler) prepare(ctx context.Context, env core.Env) (before, error
 		return b, refuse(errcode.InvalidInput, "the server runs Headscale %s, and this release of Darkpanel has no way from there to %s", releaseOf(r.Image), releaseOf(Image))
 	}
 	// The volume is made anew when an update fails, which nobody else on it would let happen.
-	if names, err := h.m.mounting(ctx); err != nil {
+	if err := h.m.soleUser(ctx); err != nil {
 		return b, err
-	} else if len(names) > 0 {
-		return b, refuse(errcode.HeadscaleInUse, "the volume %s is also used by %s; take that off it first", volumeName, strings.Join(names, ", "))
 	}
 	v, err := h.m.volume(ctx)
 	if err != nil {

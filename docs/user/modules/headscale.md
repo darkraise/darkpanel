@@ -577,7 +577,8 @@ server, which keeps its address. So choose **My own proxy on this host** then.
 ends its publication and leaves the certificate for the next time. The second
 removes the server and asks for its name. Behind a proxy of your own there is
 only the second. The data stays unless you tick **Also delete the data**; the
-plan says when it was last backed up.
+plan says when it was last backed up. It cannot be deleted while another
+container uses its volume.
 
 The plan names the devices that lose their network. Log your hosts out while the
 server still runs, or afterwards on the **Tailscale** tab of each: a host can
