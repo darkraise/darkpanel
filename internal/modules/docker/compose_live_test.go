@@ -157,8 +157,7 @@ func (l *live) start(file string, up ...string) *live {
 // ps is each container of the project with its state and the image it runs. One
 // that Compose made in the place of another has that one's ID before its name
 // until the other is gone, and keeps it when the up ends before; this leaves it
-// out. The daemon still ends what a killed up had asked of it, so a container
-// may go between the two answers.
+// out. A container may go between the two answers after a kill.
 func (l *live) ps() string {
 	l.t.Helper()
 	var out string
@@ -180,6 +179,22 @@ func (l *live) ps() string {
 	lines := strings.Split(out, "\n")
 	slices.Sort(lines)
 	return strings.Join(lines, ", ")
+}
+
+// quiet is ps once the daemon has ended what a killed up had asked of it: it
+// may make a container after that.
+func (l *live) quiet() string {
+	l.t.Helper()
+	for last, since := l.ps(), time.Now(); ; {
+		time.Sleep(200 * time.Millisecond)
+		now := l.ps()
+		if now != last {
+			last, since = now, time.Now()
+		}
+		if time.Since(since) > 2*time.Second {
+			return now
+		}
+	}
 }
 
 func (l *live) runs(when, want string) {
@@ -206,7 +221,11 @@ func (l *live) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
 			runtime.Goexit()
 		}
 	}
-	return l.exec.Run(ctx, cmd)
+	res, err := l.exec.Run(ctx, cmd)
+	if res.ExitCode != 0 {
+		l.t.Logf("%q exits with status %d: %s", cmd.Args[len(cmd.Args)-1], res.ExitCode, res.Stderr)
+	}
+	return res, err
 }
 
 func (*live) Stream(context.Context, string, []string, func([]byte) error) error { return errDKUnused }
@@ -297,29 +316,49 @@ func (l *live) refused(what, planned string) {
 	l.updated()
 }
 
-// undo undoes the last update as the engine does: it asks whether it may, runs
-// the inverse and holds what it left against what the update had found.
+// undo undoes the last update as the engine does, one that was cut off after
+// somebody told it to take what is there for what the update made: it goes on
+// only while that is still there, and what the inverse leaves has to be what
+// the update had found.
 func (l *live) undo(when string) {
 	l.t.Helper()
 	def, ctx := l.k.composeUpdate(), context.Background()
 	es := l.h.journal.effects()
 	e := es[len(es)-1]
-	if err := def.Handler.UndoCheck(ctx, l.env("chg1"), es[len(es)-1:]); err != nil {
-		l.t.Fatalf("%s: the undo is refused: %v", when, err)
+	observed := func(state core.EffectState) core.StateDoc {
+		l.t.Helper()
+		e.State = state
+		obs, err := def.Handler.Observe(ctx, l.env("chg1"), e)
+		if err != nil {
+			l.t.Fatalf("%s: %v", when, err)
+		}
+		return obs.Current
+	}
+	if e.State == core.EffectMade {
+		if err := def.Handler.UndoCheck(ctx, l.env("chg1"), []core.Effect{e}); err != nil {
+			l.t.Fatalf("%s: the undo is refused: %v", when, err)
+		}
+	} else {
+		there := observed(core.EffectUnresolved)
+		e.Post = &there
+	}
+	if there := observed(core.EffectMade); string(there.State) != string(e.Post.State) {
+		l.t.Errorf("%s: the undo finds %s and stops; the update left %s", when, there.State, e.Post.State)
 	}
 	if _, err := def.Handler.Inverse(ctx, l.env("chg1"), e); err != nil {
 		l.t.Fatalf("%s: the undo: %v", when, err)
 	}
-	if obs, err := def.Handler.Observe(ctx, l.env("chg1"), e); err != nil || string(obs.Current.State) != string(e.Before.State) {
-		l.t.Errorf("%s: the undo left %s, %v; want %s", when, obs.Current.State, err, e.Before.State)
+	if left := observed(core.EffectUndoing); string(left.State) != string(e.Before.State) {
+		l.t.Errorf("%s: the undo left %s, want %s", when, left.State, e.Before.State)
 	}
 }
 
 // TestComposeUpdateLive runs updates, their rollback and their undo with the
 // host's Docker and Compose, whose own rules decide what an up does. It drives
 // the daemon, so it runs only when DARKPANEL_DOCKER_LIVE=1, as root, and
-// removes all that it makes. DARKPANEL_DOCKER_LIVE_IMAGE names an image with a
-// shell's basic commands (default alpine:3), which it does not pull.
+// removes all that it makes. It takes 3 minutes and more. The image that
+// DARKPANEL_DOCKER_LIVE_IMAGE names (default alpine:3) needs a shell's basic
+// commands and is not pulled.
 func TestComposeUpdateLive(t *testing.T) {
 	if os.Getenv("DARKPANEL_DOCKER_LIVE") != "1" {
 		t.Skip("set DARKPANEL_DOCKER_LIVE=1 to drive the host's Docker daemon")
@@ -458,6 +497,7 @@ func TestComposeUpdateLive(t *testing.T) {
 	// up of an update, and the one that puts back what its broken image replaced.
 	for name, ups := range map[string]int{"cut off": 0, "cut off in the rollback": 1} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			for cut := 1; !t.Failed(); cut++ {
 				l := newLive(t, im)
 				l.start("services:\n  vpn:\n    SLEEPS\n    ALONE\n  app:\n    THREE\n    network_mode: service:vpn\n  web:\n    SLEEPS\n    ALONE\n    scale: 2\n")
@@ -477,7 +517,7 @@ func TestComposeUpdateLive(t *testing.T) {
 					t.Logf("the up has %d lines", cut-1)
 					return
 				}
-				when := fmt.Sprintf("cut off after line %d with %s", cut, l.ps())
+				when := fmt.Sprintf("cut off after line %d with %s", cut, l.quiet())
 				l.cut = 0
 				// The engine takes a change that left all as it was for one
 				// that did nothing, and gives it no undo.

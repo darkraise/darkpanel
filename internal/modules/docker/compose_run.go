@@ -212,6 +212,11 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		}
 	}
 
+	if v.word == "up" {
+		if err := update.ClearCut(ctx, v.k.d.docker, name); err != nil {
+			return ComposeResult{}, err
+		}
+	}
 	args := composeArgs(r.Project, r.Profiles, v.args...)
 	res, err := env.Exec.Run(ctx, core.Cmd{Path: composeDockerPath, Args: args})
 	if err != nil {

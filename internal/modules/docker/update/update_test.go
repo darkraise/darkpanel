@@ -121,6 +121,17 @@ func (a *fakeAPI) TagImage(_ context.Context, id, repo, tag string) error {
 	return nil
 }
 
+func (a *fakeAPI) RemoveContainer(_ context.Context, id string, opts dockerapi.RemoveContainerOptions) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if opts != (dockerapi.RemoveContainerOptions{}) {
+		return errors.New("fakeAPI: a container is removed with its volumes, or while it runs")
+	}
+	a.log = append(a.log, "remove "+id)
+	delete(a.containers, id)
+	return nil
+}
+
 func (a *fakeAPI) setState(id string, state dockerapi.ContainerState) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -382,6 +393,63 @@ func TestRunRecordsAndPulls(t *testing.T) {
 			t.Errorf("commands = %q, want none", got)
 		}
 	})
+}
+
+// Compose makes a container under a name of its own before it takes the place
+// of another one, and an up that is cut off leaves both. The next one then keeps
+// either, or wants to make one of that name again and fails. The one that was
+// only made goes first, and the volumes that it took over stay with the other.
+func TestUpsClearWhatACutLeft(t *testing.T) {
+	ctx := context.Background()
+	rig := func() (*fakeAPI, *fakeRunner, Deps) {
+		api, run, d := shopRig()
+		put := func(service, id, number, status, made string) {
+			api.add("shop", service, id, "sha256:web1", "nginx:1.27", dockerapi.ContainerState{Status: status, Running: status == "running"}, "always")
+			c := api.containers[id]
+			c.Created, c.Config.Labels[NumberLabel] = "2026-12-01T10:00:0"+made+"Z", number
+			api.containers[id] = c
+		}
+		put("web", "c-web", "1", "exited", "1")
+		put("web", "c-web-new", "1", "created", "2")
+		put("web", "c-web-newer", "1", "created", "3")
+		put("web", "c-web-2", "2", "running", "1")
+		put("web", "c-web-3", "3", "created", "2") // what it replaced is gone
+		put("db", "c-db", "1", "running", "1")
+		put("db", "c-db-new", "1", "created", "2")
+		put("db", "c-db-run", "1", "running", "3")
+		return api, run, d
+	}
+	removed := func(api *fakeAPI) []string {
+		var ids []string
+		for _, l := range api.logged() {
+			if id, ok := strings.CutPrefix(l, "remove "); ok {
+				ids = append(ids, id)
+			}
+			if l == "up" {
+				break
+			}
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	some := shop
+	some.Services = []string{"web"}
+	for _, tc := range []struct {
+		name string
+		p    Project
+		want []string
+	}{{"all", shop, []string{"c-db-new", "c-web-new", "c-web-newer"}}, {"some", some, []string{"c-web-new", "c-web-newer"}}} {
+		api, _, d := rig()
+		_ = PullUp(ctx, d, tc.p, time.Millisecond)
+		if got := removed(api); !slices.Equal(got, tc.want) {
+			t.Errorf("before the up of %s services the update removed %q, want %q", tc.name, got, tc.want)
+		}
+		api, _, d = rig()
+		_ = Rollback(ctx, d, tc.p, Record{Services: map[string]Image{"web": {ID: "sha256:web1", Ref: "nginx:1.27"}}})
+		if got := removed(api); !slices.Equal(got, tc.want) {
+			t.Errorf("before the up of %s services the rollback removed %q, want %q", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestCapture(t *testing.T) {

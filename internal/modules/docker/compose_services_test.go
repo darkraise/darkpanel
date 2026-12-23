@@ -429,6 +429,24 @@ func TestComposeUpdateOfTheAPISocket(t *testing.T) {
 	}
 }
 
+// An up clears what one that was cut off left, or Compose can fail on it.
+func TestUpClearsWhatACutLeft(t *testing.T) {
+	w := newUpWorld(t)
+	w.add("web", 7, func(c *dockerapi.ContainerJSON) {
+		c.Name, c.Created, c.State.Status = "/0123456789ab_shop-web-1", "2026-10-02T00:00:00Z", "created"
+		c.Config.Labels["com.docker.compose.container-number"] = "1"
+	})
+	if _, err := w.h.dk().composeUp().Handler.Apply(context.Background(), w.env("chg1", ""), json.RawMessage(cuInput)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := w.h.docker.container("0123456789ab_shop-web-1"); ok || w.ups != 1 {
+		t.Errorf("after %d ups the container that was only made is there: %t", w.ups, ok)
+	}
+	if c, ok := w.h.docker.container("shop-web-1"); !ok || !c.State.Running {
+		t.Error("the service's container is gone")
+	}
+}
+
 // The plan of an up names what the project's files give another number of
 // containers, and what it starts.
 func TestUpPlanNamesNumbersAndStarts(t *testing.T) {

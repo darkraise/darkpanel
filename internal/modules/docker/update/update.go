@@ -52,6 +52,7 @@ type API interface {
 	InspectContainer(ctx context.Context, id string) (dockerapi.ContainerJSON, error)
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	TagImage(ctx context.Context, id, repo, tag string) error
+	RemoveContainer(ctx context.Context, id string, opts dockerapi.RemoveContainerOptions) error
 }
 
 // Deps is what the routine reaches the host through. Poll is how often a
@@ -118,9 +119,43 @@ func Count(cs []dockerapi.ContainerJSON) int {
 	return len(numbers)
 }
 
+// made is when a container was created.
+func made(c dockerapi.ContainerJSON) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, c.Created)
+	return t
+}
+
+// ClearCut removes from project, or from services alone when it is given some,
+// each container that an up which was cut off only made to take the place of
+// one that is still there. Compose may keep the wrong one of the two, or fail
+// to make another of that name. It never started, and the volumes it took over
+// stay with the one it was made for.
+func ClearCut(ctx context.Context, api API, project string, services ...string) error {
+	cs, err := containers(ctx, api, project, services...)
+	if err != nil {
+		return err
+	}
+	for _, c := range cs {
+		l := c.Config.Labels
+		if c.State.Status != "created" || !slices.ContainsFunc(cs, func(o dockerapi.ContainerJSON) bool {
+			return o.Config.Labels[serviceLabel] == l[serviceLabel] && o.Config.Labels[NumberLabel] == l[NumberLabel] && made(o).Before(made(c))
+		}) {
+			continue
+		}
+		if err := api.RemoveContainer(ctx, c.ID, dockerapi.RemoveContainerOptions{}); err != nil && !dockerapi.IsNotFound(err) {
+			return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not remove container %s, which an interrupted up of project %s left: %v",
+				strings.TrimPrefix(c.Name, "/"), project, err))
+		}
+	}
+	return nil
+}
+
 // up runs up on p, or, when it is given some, on services alone, which leaves
 // out those they depend on.
 func up(ctx context.Context, d Deps, p Project, services []string) error {
+	if err := ClearCut(ctx, d.Docker, p.Name, services...); err != nil {
+		return err
+	}
 	verb := []string{"up", "-d", "--no-build"}
 	if p.RemoveOrphans {
 		verb = append(verb, "--remove-orphans")
@@ -240,10 +275,6 @@ func Capture(ctx context.Context, d Deps, p Project) (Record, error) {
 	cs, err := containers(ctx, d.Docker, p.Name, p.Services...)
 	if err != nil {
 		return Record{}, err
-	}
-	made := func(c dockerapi.ContainerJSON) time.Time {
-		t, _ := time.Parse(time.RFC3339Nano, c.Created)
-		return t
 	}
 	slices.SortStableFunc(cs, func(a, b dockerapi.ContainerJSON) int { return made(b).Compare(made(a)) })
 	rec := Record{Services: map[string]Image{}}
