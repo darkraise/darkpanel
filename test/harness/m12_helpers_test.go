@@ -443,12 +443,16 @@ func (r *m12Run) waitIdle(t *testing.T, plan string, timeout time.Duration) {
 	})
 }
 
-// runNow runs plan to its end and requires that everything in it succeeded.
+// runNow runs plan to its end and requires that everything in it succeeded. A
+// run is on record a moment before its unit has ended, and until then the next
+// one is refused.
 func (r *m12Run) runNow(t *testing.T, plan string, timeout time.Duration) backups.RunRecord {
 	t.Helper()
 	n := r.countRuns(t, plan)
 	r.apply(t, "backups.plan.run", backups.SlugInput{Slug: plan}, nil)
-	return m12Succeeded(t, r.waitRun(t, plan, n, timeout))
+	rec := m12Succeeded(t, r.waitRun(t, plan, n, timeout))
+	r.waitIdle(t, plan, time.Minute)
+	return rec
 }
 
 func m12Succeeded(t *testing.T, rec backups.RunRecord) backups.RunRecord {
