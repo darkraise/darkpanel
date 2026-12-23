@@ -37,10 +37,16 @@ type router struct {
 	st     fwstate.Loaded
 	local  map[netip.Addr]bool
 	routes map[bool]routeCut // by v6: the host's routes, read once per check
+	// sources is what each of f.wireguards can receive, by its name.
+	sources map[string][]netip.Prefix
 }
 
 func newRouter(h Host, f facts, st fwstate.Loaded) *router {
-	return &router{host: h, f: f, st: st, local: localAddrs(f.ifaces), routes: map[bool]routeCut{}}
+	r := &router{host: h, f: f, st: st, local: localAddrs(f.ifaces), routes: map[bool]routeCut{}, sources: map[string][]netip.Prefix{}}
+	for _, d := range f.wireguards {
+		r.sources[d.Name] = d.Sources()
+	}
+	return r
 }
 
 // forState is a copy of r that routes by st and shares r's caches.
@@ -54,7 +60,7 @@ func (r *router) forState(st fwstate.Loaded) *router {
 // without a fixed in-interface on every eligible in-interface, any other
 // flow once with the out-interface its route gives. An incoming flow to an
 // unspecified destination is checked once for every address it may reach
-// (wildcardDsts). A route that cannot be resolved makes the flow unknown,
+// (destinations). A route that cannot be resolved makes the flow unknown,
 // except that a stand-in destination without a route of its family, or a
 // stand-in source that no reply reaches (noReply), has nothing to protect.
 // Every lookup carries the packet's mark, which policy rules may match, and
@@ -127,7 +133,7 @@ func (r *router) probes(fl flow) []probe {
 		return fail(fmt.Sprintf("the route back to %s has no source address", p.Src))
 	}
 	var out []probe
-	for _, dst := range r.wildcardDsts(rt.PrefSrc.Unmap()) {
+	for _, dst := range r.destinations(p, rt.PrefSrc.Unmap()) {
 		q := p
 		q.Dst = dst
 		out = append(out, r.inputProbes(fl, q)...)
@@ -303,16 +309,20 @@ func (r *router) inputProbes(fl flow, p fwstate.Packet) []probe {
 // it holds no IPv4 address, takes only packets whose route back to the
 // source leaves through it. A source in a tailnet range arrives only on
 // tailscale0 while that interface is up and the route back to the source
-// leaves through it.
+// leaves through it. A WireGuard interface takes only the sources its peers may
+// use, and is the only one for a packet that it carries.
 func (r *router) eligible(p fwstate.Packet) ([]string, error) {
 	if r.fromTailnet(p.Src) {
 		return []string{tailnetIface}, nil
+	}
+	if d, _, ok := r.carrier(p); ok {
+		return []string{d.Name}, nil
 	}
 	var out []string
 	back := ""
 	looked := false
 	for _, i := range r.f.ifaces {
-		if !i.Up || i.Loopback {
+		if !i.Up || i.Loopback || !r.receives(i.Name, p.Src) {
 			continue
 		}
 		if p.Family == fwstate.V4 {

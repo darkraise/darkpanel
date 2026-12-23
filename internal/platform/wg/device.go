@@ -53,6 +53,7 @@ type Device struct {
 	Name      string
 	PublicKey Key // zero while it has no key
 	Port      uint16
+	Mark      uint32 // on the packets it sends to its peers, 0 for none
 	MTU       int
 	Up        bool
 	Addresses []netip.Prefix
@@ -328,6 +329,8 @@ func parseDevice(msgs [][]byte) (Device, error) {
 				d.PublicKey = Key(v)
 			case typ == unix.WGDEVICE_A_LISTEN_PORT && len(v) == 2:
 				d.Port = binary.NativeEndian.Uint16(v)
+			case typ == unix.WGDEVICE_A_FWMARK && len(v) == 4:
+				d.Mark = binary.NativeEndian.Uint32(v)
 			case typ == unix.WGDEVICE_A_PEERS:
 				return netlink.Walk(v, func(_ uint16, v []byte) error {
 					p, err := parsePeer(v)

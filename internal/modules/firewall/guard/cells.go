@@ -35,7 +35,7 @@ import (
 // is returned as it is; one whose host routes cannot be read is unknown. So is
 // one over the cell limit: every cell is evaluated against the whole ruleset,
 // so an unbounded check would hold the request, and a check that is not made
-// must not pass.
+// must not pass. What a WireGuard interface can receive cuts cells as well.
 func (r *router) cellFlows(fl flow, before *fwstate.Loaded) []flow {
 	if fl.wild == wildNone || fl.unknown != "" {
 		return []flow{fl}
@@ -219,26 +219,32 @@ func (r *router) routeCuts(v6 bool) routeCut {
 	} else {
 		c = routeCutters(routes, v6)
 		c.why = rulesWhy
-		r.addPolicyCuts(&c, rules)
+		r.addCuts(&c, rules, v6)
 	}
 	c.rules, c.rulesWhy = rules, rulesWhy
 	r.routes[v6] = c
 	return c
 }
 
-// addPolicyCuts cuts cells at the prefixes of rules, since a policy rule sets
-// apart the addresses it sends to another table.
-func (r *router) addPolicyCuts(c *routeCut, rules []netstat.Rule) {
-	chain := &c.rs.Tables[0].Chains[0]
+// addCuts cuts cells at the prefixes of rules, since a policy rule sets apart
+// the addresses it sends to another table, and at what the WireGuard interfaces
+// can receive, since other addresses do not come in there.
+func (r *router) addCuts(c *routeCut, rules []netstat.Rule, v6 bool) {
+	var cuts []netip.Prefix
 	for _, rule := range rules {
-		for _, p := range []netip.Prefix{rule.Src, rule.Dst} {
-			// A cell of one of the host's own addresses would turn the flow
-			// into input to the host.
-			if !p.IsValid() || (p.IsSingleIP() && r.local[p.Addr().Unmap()]) {
-				continue
-			}
-			chain.Rules = append(chain.Rules, netfilter.Rule{Dest: netfilter.AddrMatch{Prefix: p}})
+		cuts = append(cuts, rule.Src, rule.Dst)
+	}
+	for _, d := range r.f.wireguards {
+		cuts = append(cuts, r.sources[d.Name]...)
+	}
+	chain := &c.rs.Tables[0].Chains[0]
+	for _, p := range cuts {
+		// A cell of one of the host's own addresses would turn the flow
+		// into input to the host.
+		if !p.IsValid() || p.Addr().Is6() != v6 || (p.IsSingleIP() && r.local[p.Addr().Unmap()]) {
+			continue
 		}
+		chain.Rules = append(chain.Rules, netfilter.Rule{Dest: netfilter.AddrMatch{Prefix: p}})
 	}
 }
 

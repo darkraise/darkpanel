@@ -67,13 +67,14 @@ type flow struct {
 	fwdReplies []netip.Addr // the DNAT targets that answer this flow; their replies are routed with those sources, arriving on panelBridge
 	unicast    bool         // the wild end ranges over the whole unicast space, private and special-purpose ranges included, rather than the internet's
 	compared   bool         // compared with the before-state as a wild-source flow is: a flow the rules already cut does not refuse a change
+	session    bool         // a connection that a socket of this host holds; it protects nothing once it is dead
 	unknown    string
 }
 
 // flowSet collects flows in order without duplicates. Two flows with the
 // same packet, wild end and source space are one flow, whichever label came
-// first. It keeps every
-// forwarded reply, as checking every reply only skips fewer cells.
+// first; no flow that is one without a session comes after the session's. It
+// keeps every forwarded reply, as checking every reply only skips fewer cells.
 type flowSet struct {
 	flows []flow
 	seen  map[flowKey]int // the index of the kept flow
@@ -236,7 +237,7 @@ func sshFlows(s *flowSet, f facts, local map[netip.Addr]bool) {
 		if !heldBy(so, 0, sshComms...) || !inbound(f.sockets, so) || fromHere(so.Remote.Addr(), local) {
 			continue
 		}
-		s.add(flow{label: "ssh", pkt: newPacket("input", so.Remote.Addr(), unknownPort, so.Local.Addr(), so.Local.Port(), "tcp")})
+		s.add(flow{label: "ssh", session: true, pkt: newPacket("input", so.Remote.Addr(), unknownPort, so.Local.Addr(), so.Local.Port(), "tcp")})
 	}
 }
 
@@ -523,7 +524,7 @@ func controllerSessionFlows(s *flowSet, f facts, local map[netip.Addr]bool) {
 		if _, onBridge := panelProxy(f.ifaces, so.Local.Addr().Unmap()); onBridge {
 			p.InIface = panelBridge
 		}
-		s.add(flow{label: "controller session", pkt: p})
+		s.add(flow{label: "controller session", session: true, pkt: p})
 	}
 }
 

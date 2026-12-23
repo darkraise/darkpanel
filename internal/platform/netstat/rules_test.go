@@ -47,7 +47,7 @@ func TestW11b02ParseRule(t *testing.T) {
 		{"an IPv6 prefix", w11b02Msg(unix.AF_INET6, 32, 0, 200, act, netlink.Attr(unix.FRA_DST, addr("2606:4700::"))),
 			Rule{Family: IPv6, Table: 200, Action: act, Dst: netip.MustParsePrefix("2606:4700::/32")}},
 		{"a mark", w11b02Msg(unix.AF_INET, 0, 0, 200, act, netlink.Attr(unix.FRA_FWMARK, nlUint32(0x80000))),
-			Rule{Family: IPv4, Table: 200, Action: act, Mark: true}},
+			Rule{Family: IPv4, Table: 200, Action: act, Mark: true, FwMark: 0x80000}},
 		{"a mask without a mark", w11b02Msg(unix.AF_INET, 0, 0, 200, act, netlink.Attr(unix.FRA_FWMASK, nlUint32(0xff0000))),
 			Rule{Family: IPv4, Table: 200, Action: act, Mark: true}},
 		{"protocol and ports", w11b02Msg(unix.AF_INET, 0, 0, 200, act, netlink.Attr(unix.FRA_IP_PROTO, []byte{unix.IPPROTO_TCP}),

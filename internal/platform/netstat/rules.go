@@ -21,6 +21,7 @@ type Rule struct {
 	Action   uint8        // FR_ACT_*
 	Src, Dst netip.Prefix // zero when the rule has no prefix
 	Mark     bool         // FRA_FWMARK or FRA_FWMASK present
+	FwMark   uint32       // FRA_FWMARK, the mark it asks for
 	Proto    uint8        // FRA_IP_PROTO, 0 when absent
 	SrcPort  bool         // FRA_SPORT_RANGE present
 	DstPort  bool         // FRA_DPORT_RANGE present
@@ -91,7 +92,12 @@ func parseRule(m []byte) (Rule, error) {
 			if len(v) == 4 {
 				r.Table = binary.NativeEndian.Uint32(v)
 			}
-		case unix.FRA_FWMARK, unix.FRA_FWMASK:
+		case unix.FRA_FWMARK:
+			r.Mark = true
+			if len(v) == 4 {
+				r.FwMark = binary.NativeEndian.Uint32(v)
+			}
+		case unix.FRA_FWMASK:
 			r.Mark = true
 		case unix.FRA_IP_PROTO:
 			if len(v) == 1 {

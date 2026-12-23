@@ -102,9 +102,9 @@ func TestBuildFlows(t *testing.T) {
 				flSock(tcp, est, "192.0.2.1:22", "203.0.113.9:50005", "nginx", 16),
 			}},
 			want: []flow{
-				{label: "ssh", pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 22, "tcp")},
-				{label: "ssh", pkt: flPkt("input", "203.0.113.8", 0, "192.0.2.1", 22, "tcp")},
-				{label: "ssh", pkt: flPkt("input", "2001:db8:9::9", 0, "2001:db8::1", 2222, "tcp")},
+				{label: "ssh", session: true, pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 22, "tcp")},
+				{label: "ssh", session: true, pkt: flPkt("input", "203.0.113.8", 0, "192.0.2.1", 22, "tcp")},
+				{label: "ssh", session: true, pkt: flPkt("input", "2001:db8:9::9", 0, "2001:db8::1", 2222, "tcp")},
 			},
 		},
 		{
@@ -205,7 +205,7 @@ func TestBuildFlows(t *testing.T) {
 				flSock(tcp, est, "[::1]:443", "[::1]:40002", "darkpanel-contr", 4242),
 			}},
 			want: []flow{
-				{label: "controller session", pkt: flPkt("input", "203.0.113.9", 0, "192.0.2.1", 443, "tcp")},
+				{label: "controller session", session: true, pkt: flPkt("input", "203.0.113.9", 0, "192.0.2.1", 443, "tcp")},
 				{label: "controller listener", pkt: flPkt("input", "0.0.0.0", 0, "0.0.0.0", 443, "tcp"), wild: wildSrc},
 				{label: "controller listener", pkt: flPkt("input", "::", 0, "::", 443, "tcp"), wild: wildSrc},
 			},
@@ -218,7 +218,7 @@ func TestBuildFlows(t *testing.T) {
 				flSock(tcp, est, "172.30.0.1:8080", "172.30.0.2:51000", "darkpanel-contr", 4242),
 			}},
 			want: []flow{
-				{label: "controller session", pkt: flOn("dp-panel", flPkt("input", "172.30.0.2", 0, "172.30.0.1", 8080, "tcp"))},
+				{label: "controller session", session: true, pkt: flOn("dp-panel", flPkt("input", "172.30.0.2", 0, "172.30.0.1", 8080, "tcp"))},
 			},
 		},
 		{

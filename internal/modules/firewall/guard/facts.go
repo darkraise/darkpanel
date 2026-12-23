@@ -17,6 +17,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
 // moduleID is the module every env.Files call names.
@@ -99,6 +100,7 @@ type facts struct {
 	controller int                 // MainPID of a running local darkpanel-controller.service; 0 when none
 	pid        int                 // the agent's own process id
 	cmdlines   map[int]cmdline     // the command line of each docker-proxy that holds a listening TCP socket
+	wireguards []wg.Device         // the WireGuard interfaces, without one whose peers could not be read
 }
 
 // gatherFacts reads the socket table, the interfaces, the live rp_filter
@@ -109,7 +111,8 @@ type facts struct {
 // no longer exists: it vanished after the interfaces were listed, so no
 // packet can arrive on it, and it is left out. A docker-proxy command line
 // that cannot be read is kept as its error: the flow it would give is then
-// unknown rather than the whole check failing.
+// unknown rather than the whole check failing. A WireGuard interface whose
+// peers cannot be read counts as any other interface.
 func gatherFacts(ctx context.Context, env core.Env, h Host) (facts, error) {
 	if env.Files == nil || env.Units == nil {
 		return facts{}, errors.New("firewall: the guard needs the file writer and the unit client")
@@ -123,6 +126,11 @@ func gatherFacts(ctx context.Context, env core.Env, h Host) (facts, error) {
 		return facts{}, fmt.Errorf("firewall: read the interfaces: %w", err)
 	}
 	f := facts{sockets: socks, rpFilter: map[string]int{}, pid: h.PID()}
+	if w, ok := h.(wireguarder); ok {
+		if f.wireguards, err = w.WireGuards(); err != nil {
+			env.Log.Warn("firewall: the guard checks a WireGuard interface without knowing its peers", "error", err)
+		}
+	}
 	if c, ok := h.(cmdliner); ok {
 		for _, so := range socks {
 			if so.Proto != netstat.ProtoTCP || so.State != netstat.StateListen {
