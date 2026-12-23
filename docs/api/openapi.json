@@ -41080,7 +41080,7 @@
             "type": "array"
           },
           "problems": {
-            "description": "What keeps it from joining the asked network.",
+            "description": "What keeps it from joining the asked network. wireguard.port_in_use keeps it from nothing, since it gets another port, and says who has the asked one.",
             "items": {
               "$ref": "#/components/schemas/wireguard.host.check.v1.output.Problem"
             },
@@ -42263,7 +42263,7 @@
             "type": "string"
           },
           "bootUnit": {
-            "description": "Whether the unit that brings it back at boot is in place and turned on.",
+            "description": "Whether the unit that brings it back at boot is as this version of Darkpanel writes it, turned on and active.",
             "type": "boolean"
           },
           "difference": {
@@ -42272,6 +42272,10 @@
           },
           "foreign": {
             "description": "Whether the host's record of it was made for another host, of which this one is a copy.",
+            "type": "boolean"
+          },
+          "hasUnit": {
+            "description": "Whether that unit has a file at all. An uninstall takes it away, with the firewall rules.",
             "type": "boolean"
           },
           "mtu": {
@@ -42339,6 +42343,7 @@
           "state",
           "difference",
           "bootUnit",
+          "hasUnit",
           "pathMtu",
           "portOpen",
           "rules",
@@ -42391,6 +42396,8 @@
             "enum": [
               "held",
               "other",
+              "part",
+              "changed",
               "missing"
             ],
             "type": "string"
@@ -42400,15 +42407,19 @@
             "enum": [
               "held",
               "other",
+              "part",
+              "changed",
               "missing"
             ],
             "type": "string"
           },
           "port": {
-            "description": "The rule for the UDP port. other: another rule of the host has the same content.",
+            "description": "The rule for the UDP port. other: another rule of the host has the same content; part: it is there for IPv4 or for IPv6 alone; changed: it is there with another content, such as the port of before.",
             "enum": [
               "held",
               "other",
+              "part",
+              "changed",
               "missing"
             ],
             "type": "string"
@@ -43300,6 +43311,11 @@
         "properties": {
           "guard": {
             "$ref": "#/components/schemas/wireguard.interface.remove.v1.input.GuardContext"
+          },
+          "name": {
+            "description": "The network's name, by which the host finds it when its own record cannot be read.",
+            "pattern": "^[a-z]([a-z0-9-]{0,10}[a-z0-9])?$",
+            "type": "string"
           },
           "network": {
             "description": "The network's id.",

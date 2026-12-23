@@ -171,7 +171,11 @@
           },
           "bootUnit": {
             "type": "boolean",
-            "description": "Whether the unit that brings it back at boot is in place and turned on."
+            "description": "Whether the unit that brings it back at boot is as this version of Darkpanel writes it, turned on and active."
+          },
+          "hasUnit": {
+            "type": "boolean",
+            "description": "Whether that unit has a file at all. An uninstall takes it away, with the firewall rules."
           },
           "pathMtu": {
             "type": "integer",
@@ -209,6 +213,7 @@
           "state",
           "difference",
           "bootUnit",
+          "hasUnit",
           "pathMtu",
           "portOpen",
           "rules",
@@ -260,15 +265,19 @@
             "enum": [
               "held",
               "other",
+              "part",
+              "changed",
               "missing"
             ],
-            "description": "The rule for the UDP port. other: another rule of the host has the same content."
+            "description": "The rule for the UDP port. other: another rule of the host has the same content; part: it is there for IPv4 or for IPv6 alone; changed: it is there with another content, such as the port of before."
           },
           "hosts": {
             "type": "string",
             "enum": [
               "held",
               "other",
+              "part",
+              "changed",
               "missing"
             ],
             "description": "The rule that lets hosts in to every port."
@@ -278,6 +287,8 @@
             "enum": [
               "held",
               "other",
+              "part",
+              "changed",
               "missing"
             ],
             "description": "The rule that lets devices in to every port."

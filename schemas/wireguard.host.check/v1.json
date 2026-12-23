@@ -157,7 +157,7 @@
               "$ref": "#/$defs/Problem"
             },
             "type": "array",
-            "description": "What keeps it from joining the asked network."
+            "description": "What keeps it from joining the asked network. wireguard.port_in_use keeps it from nothing, since it gets another port, and says who has the asked one."
           },
           "networks": {
             "items": {

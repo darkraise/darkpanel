@@ -211,7 +211,7 @@ Returned in the `output` field of the response.
 | `networks[].name` | string | yes |  |
 | `networks[].network` | string | yes | The network's id. |
 | `networks[].sshSessions` | integer | yes | How many SSH sessions to the host run through it. |
-| `problems` | array of object | yes | What keeps it from joining the asked network. |
+| `problems` | array of object | yes | What keeps it from joining the asked network. wireguard.port_in_use keeps it from nothing, since it gets another port, and says who has the asked one. |
 | `problems[].code` | string | yes | Such as wireguard.range_in_use. |
 | `problems[].detail` | string | yes | In words. |
 | `taken` | array of string (ip-prefix) | yes | The networks it uses, and as /32 the addresses it has to go on reaching. |
@@ -469,9 +469,10 @@ Returned in the `output` field of the response.
 | `firewall.installed` | boolean | yes |  |
 | `networks` | array of object | yes | The networks it holds. |
 | `networks[].address` | string (ip-prefix) | yes |  |
-| `networks[].bootUnit` | boolean | yes | Whether the unit that brings it back at boot is in place and turned on. |
+| `networks[].bootUnit` | boolean | yes | Whether the unit that brings it back at boot is as this version of Darkpanel writes it, turned on and active. |
 | `networks[].difference` | string | yes | In what it differs, in words. |
 | `networks[].foreign` | boolean | yes | Whether the host's record of it was made for another host, of which this one is a copy. |
+| `networks[].hasUnit` | boolean | yes | Whether that unit has a file at all. An uninstall takes it away, with the firewall rules. |
 | `networks[].mtu` | integer | yes |  |
 | `networks[].name` | string | yes |  |
 | `networks[].network` | string | yes | The network's id. |
@@ -487,9 +488,9 @@ Returned in the `output` field of the response.
 | `networks[].publicKey` | string | yes | The public key it uses. |
 | `networks[].revision` | string | yes | The revision it was last given; empty after a cut. |
 | `networks[].rules` | object | yes |  |
-| `networks[].rules.devices` | string | yes | The rule that lets devices in to every port. Values: held, other, missing. |
-| `networks[].rules.hosts` | string | yes | The rule that lets hosts in to every port. Values: held, other, missing. |
-| `networks[].rules.port` | string | yes | The rule for the UDP port. other: another rule of the host has the same content. Values: held, other, missing. |
+| `networks[].rules.devices` | string | yes | The rule that lets devices in to every port. Values: held, other, part, changed, missing. |
+| `networks[].rules.hosts` | string | yes | The rule that lets hosts in to every port. Values: held, other, part, changed, missing. |
+| `networks[].rules.port` | string | yes | The rule for the UDP port. other: another rule of the host has the same content; part: it is there for IPv4 or for IPv6 alone; changed: it is there with another content, such as the port of before. Values: held, other, part, changed, missing. |
 | `networks[].state` | string | yes | Whether the interface is as the record has it. Values: up, missing, different. |
 | `strayRules` | array of object | yes | Darkpanel's firewall rules of WireGuard networks that it does not hold. |
 | `strayRules[].id` | string | yes |  |
@@ -704,6 +705,7 @@ Sent in the `input` field of the request body.
 | `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
+| `name` | string | no | The network's name, by which the host finds it when its own record cannot be read. |
 | `network` | string | yes | The network's id. |
 | `overrides` | array of string | no |  |
 
