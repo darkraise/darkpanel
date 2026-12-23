@@ -1432,9 +1432,9 @@ func (e *Engine) revertComposite(ctx context.Context, p core.Principal, id strin
 
 // compositeFinal tells the executing side of every child of composite id,
 // now terminal, that its composite is terminal: a final AckPrivate, after
-// which the child's made effects drop their sealed secrets (spec 1.2). A
-// child that cannot be told keeps its secrets until its undo window closes
-// and Purge clears them, so a failure is only logged.
+// which the child's made effects drop their sealed secrets (spec 1.2). Of a
+// child that cannot be told Purge clears them a day after it ended, so a
+// failure is only logged.
 func (e *Engine) compositeFinal(id string) {
 	ctx, cancel := context.WithTimeout(e.compCtx, CleanupTxTimeout)
 	defer cancel()
