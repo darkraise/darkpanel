@@ -53,6 +53,39 @@ test("undo asks first and stores the answered change", async () => {
   expect(screen.queryByRole("dialog")).toBeNull()
 })
 
+const soon = () => new Date(Date.now() + 90_000).toISOString()
+
+test("a change that waits for a word is confirmed on its page", async () => {
+  const waiting = cacChange({ class: "revertible", state: "pending", revertDeadline: soon() })
+  const { calls, client } = cacRender(waiting, { "POST /api/v1/changes/c1/confirm": { body: { ...waiting, state: "confirmed", revertDeadline: null } } })
+  expect(screen.getByRole("timer").textContent).toMatch(/^Reverts in 1:(30|29)$/)
+  await userEvent.setup().click(screen.getByRole("button", { name: "Confirm" }))
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Confirmed. The change stays."))
+  expect(calls.map((c) => [c.method, c.path])).toEqual([["POST", "/api/v1/changes/c1/confirm"]])
+  expect(client.getQueryData<Change>(changeQueryKey("c1"))?.state).toBe("confirmed")
+})
+
+test("a composite that waits shows its last step's deadline and can be taken back", async () => {
+  const waiting = cacChange({ class: "composite", state: "awaiting_confirmation" })
+  const steps = [
+    { ordinal: 1, id: "a", action: "x/v1", state: "completed", childChangeId: "c2", childDeadline: null, error: null },
+    { ordinal: 2, id: "b", action: "y/v1", state: "applied", childChangeId: "c3", childDeadline: soon(), error: null },
+  ]
+  const { calls } = cacRender(waiting, {
+    "GET /api/v1/changes/c1/steps": { body: { steps } },
+    "POST /api/v1/changes/c1/revert": { body: { ...waiting, state: "undoing" } },
+  })
+  expect((await screen.findByRole("timer")).textContent).toMatch(/^Reverts in 1:(30|29)$/)
+  await userEvent.setup().click(screen.getByRole("button", { name: "Revert" }))
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("The change is being taken back."))
+  expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/api/v1/changes/c1/revert"])
+})
+
+test("a step that waits leaves the word to its composite", () => {
+  cacRender(cacChange({ class: "revertible", state: "pending", revertDeadline: soon(), parentChangeId: "p1" }))
+  expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
+})
+
 const STEP_UP_REQUIRED = problem(403, "auth.step_up_required", "enter an authenticator code to continue")
 
 test("undo asks for step-up", async () => {

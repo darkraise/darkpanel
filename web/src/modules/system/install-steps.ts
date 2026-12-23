@@ -43,9 +43,3 @@ export function installSteps(firewall: boolean) {
       : []),
   ]
 }
-
-// lastDeadline is the revert deadline of the step awaiting confirmation.
-export function lastDeadline(steps: Step[] | undefined): string | null {
-  const waiting = steps?.filter((s) => (s.state === "applied" || s.state === "confirming") && s.childDeadline !== null) ?? []
-  return waiting[waiting.length - 1]?.childDeadline ?? null
-}

@@ -20,11 +20,13 @@ import {
 } from "@/api/client"
 import type { Change, Plan } from "@/api/types"
 import { BusyButton, LeavingButton } from "@/components/busy-button"
+import { Confirmation } from "@/components/change-confirmation"
 import { ChangeDialog } from "@/components/change-dialog"
 import { Refusal } from "@/components/refusal"
+import { awaitsWord, lastStepDeadline } from "@/lib/change-state"
 import { inWordsFor } from "@/lib/refusal"
 import { undoOffered } from "@/lib/undo"
-import { canOnHost, isAdmin } from "@/session/can"
+import { canOnHost, HostScope, isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 
 const MAX_RELEASE_REASON = 500
@@ -207,8 +209,8 @@ function useCanOperate(change: Change): boolean {
   return admin || (host !== undefined && canOnHost(host, "operate"))
 }
 
-// ChangeActions offers what can be done to a change: Undo on an undoable
-// one, Release on a composite that may wait for its host, and Repair, Release
+// ChangeActions offers what can be done to a change: Confirm and Revert on
+// one that waits for a word, Undo on an undoable one, Release on a composite that may wait for its host, and Repair, Release
 // and, for a composite, a step decision on one that needs repair.
 export function ChangeActions({ change }: { change: Change }) {
   const client = useQueryClient()
@@ -222,6 +224,9 @@ export function ChangeActions({ change }: { change: Change }) {
   const [repaired, setRepaired] = useState(false)
   const noticeRef = useRef<HTMLParagraphElement>(null)
   const needsRepair = change.state === "needs_repair"
+  // A step waits for the word that its composite gets.
+  const waits = change.parentChangeId === null && awaitsWord(change)
+  const steps = useQuery({ queryKey: stepsQueryKey(change.id), queryFn: () => listSteps(change.id), enabled: waits && change.class === "composite" })
   const releasable = admin && (needsRepair || waitsForAHost(change))
 
   // The button that opened a dialog may be gone once its action has moved
@@ -251,9 +256,23 @@ export function ChangeActions({ change }: { change: Change }) {
 
   // A release moves the change out of needs_repair; the report of what it
   // abandoned must outlive that.
-  if (!operate || (!undoOffered(change) && !needsRepair && !releasable && notice === null)) return null
+  if (!operate || (!waits && !undoOffered(change) && !needsRepair && !releasable && notice === null)) return null
   return (
     <section aria-label="Actions" className="flex flex-col gap-3">
+      {waits && (
+        <HostScope value="operate">
+          <p className="text-sm">This change is taken back unless somebody confirms it.</p>
+          <Confirmation
+            changeId={change.id}
+            deadline={change.class === "composite" ? lastStepDeadline(steps.data) : change.revertDeadline}
+            keepLabel="Confirm"
+            onDecided={(kept) => {
+              void client.invalidateQueries({ queryKey: effectsQueryKey(change.id) })
+              setNotice(kept ? "Confirmed. The change stays." : "The change is being taken back.")
+            }}
+          />
+        </HostScope>
+      )}
       <div className="flex flex-wrap gap-2">
         {undoOffered(change) && (
           <Button variant="outline" onClick={() => setDialog("undo")}>

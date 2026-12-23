@@ -7,17 +7,18 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { HOSTS_QUERY_KEY, changeError, changeInProgress, changeQueryKey, getChange, listSteps, readResource, stepsQueryKey } from "@/api/client"
 import type { Change, Host } from "@/api/types"
+import { Confirmation } from "@/components/change-confirmation"
 import { ChangeDialog } from "@/components/change-dialog"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
 import { Stepper } from "@/components/visual/stepper"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
+import { lastStepDeadline } from "@/lib/change-state"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
 import { UpdateNowButton } from "@/pages/update-now-dialog"
-import { Confirmation } from "./install-confirmation"
 import { INSTALL_ACTION, useLatestInstall } from "./install-lookup"
-import { installSteps, lastDeadline, stepAt } from "./install-steps"
+import { installSteps, stepAt } from "./install-steps"
 import { TileError } from "./tile"
 import { SYSTEM_ACTION_VERSION, SYSTEM_MODULE, type DockerState } from "./types"
 import { Can } from "@/session/can"
@@ -205,7 +206,7 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
           {awaiting && current.id !== undefined ? (
             <Confirmation
               changeId={current.id}
-              deadline={lastDeadline(install.steps)}
+              deadline={lastStepDeadline(install.steps)}
               onDecided={(kept) => {
                 setRevertedHere(!kept)
                 void client.invalidateQueries({ queryKey: ["resource", host.id] })

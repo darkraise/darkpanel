@@ -22,13 +22,14 @@ import {
   revertChange,
   stepsQueryKey,
 } from "@/api/client"
-import type { Change, DiffLine, Guard, Plan, Step } from "@/api/types"
+import type { Change, DiffLine, Guard, Plan } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { RegistryHelp } from "@/components/registry-help"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 import { isBlank } from "@/lib/blank"
 import { failureOf, useChangeFailure, type Failure } from "@/lib/change-failure"
+import { awaitsWord, lastStepDeadline } from "@/lib/change-state"
 
 export interface ChangeTarget {
   name: string
@@ -106,14 +107,6 @@ function useSecondsLeft(deadline: string | null, readAt: number): number | null 
   }, [deadline])
   if (deadline === null) return null
   return secondsLeft(deadline, now.deadline === deadline ? now.at : readAt)
-}
-
-// lastStepDeadline is the revert deadline of a composite change: that of the
-// child of its last step while that step is applied or confirming, else null.
-function lastStepDeadline(steps: Step[] | undefined): string | null {
-  if (steps === undefined || steps.length === 0) return null
-  const last = steps.reduce((a, b) => (b.ordinal > a.ordinal ? b : a))
-  return last.state === "applied" || last.state === "confirming" ? last.childDeadline : null
 }
 
 // The seconds left at which the countdown is announced again.
@@ -278,7 +271,7 @@ function Applied({ applied, confirmLabel, doing, refusal, closeButton, close, on
   // The button that applied the change is Close now. While the change runs or
   // waits for Confirm, which only this dialog offers, one more Enter must not
   // press it. Confirm and Revert take the focus with them when they go.
-  const waits = (current.state === "pending" && current.revertDeadline !== null) || awaitingComposite
+  const waits = awaitsWord(current)
   const region = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const active = document.activeElement

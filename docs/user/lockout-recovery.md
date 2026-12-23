@@ -56,7 +56,9 @@ again later. Wait, and the block lifts by itself.
 A firewall change stays pending until someone confirms it. If nobody does, the
 host undoes the change by itself after 60 seconds. `--confirm-timeout` on the
 command that applied the change sets another time, from 10 to 900 seconds.
-Most of the time, waiting is the whole recovery.
+Most of the time, waiting is the whole recovery. On the web you confirm in the
+dialog that applied the change, or, once that is closed, on the page of the
+change, which the **Audit log** links.
 
 If you are already out and the timer is not running, sign in on the host's
 console or over another route, and run:
