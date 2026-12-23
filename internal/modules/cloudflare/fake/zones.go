@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 // Zone is one domain; AddZone makes an ordinary one, which EditZone changes.
 type Zone struct {
 	ID, Name    string
+	Unicode     string // what the API calls an international domain, whose Name and records are in Punycode; "" is Name
 	AccountID   string // the account it belongs to
 	Status      string // "initializing", "pending", "active" or "moved"
 	Type        string // "full", "partial", "secondary" or "internal"
@@ -57,14 +59,17 @@ func (s *Server) registerZones() {
 	s.route(http.MethodGet, "/zones/{z}/dnssec", s.getDNSSEC, PermDNSRead, PermDNSWrite)
 }
 
+func (z *Zone) shownName() string { return cmp.Or(z.Unicode, z.Name) }
+
 func renderZone(z *Zone) map[string]any {
 	return map[string]any{
-		"id": z.ID, "name": z.Name, "status": z.Status, "type": z.Type, "paused": z.Paused, "name_servers": z.NameServers,
+		"id": z.ID, "name": z.shownName(), "status": z.Status, "type": z.Type, "paused": z.Paused, "name_servers": z.NameServers,
 		"account": map[string]any{"id": z.AccountID, "name": "Fake Account"},
 	}
 }
 
-// listZones lists the zones the token may read. A token that may read none is refused.
+// listZones lists the zones the token may read. A token that may read none is refused. The filter compares a name with
+// the one that is answered: whether Cloudflare takes both forms of an international one is not known.
 func (s *Server) listZones(w http.ResponseWriter, r *http.Request) {
 	page, perPage, ok := paging(w, r, 20, 5, 50)
 	if !ok {
@@ -79,7 +84,7 @@ func (s *Server) listZones(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		readable = true
-		if (name == "" || strings.EqualFold(z.Name, name)) && (account == "" || z.AccountID == account) && z.Type != "internal" {
+		if (name == "" || strings.EqualFold(z.shownName(), name)) && (account == "" || z.AccountID == account) && z.Type != "internal" {
 			out = append(out, renderZone(z))
 		}
 	}

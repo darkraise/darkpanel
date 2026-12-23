@@ -1,6 +1,9 @@
 package records
 
 import (
+	"math/rand/v2"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -62,6 +65,50 @@ func TestFoldName(t *testing.T) {
 	} {
 		if got := FoldName(name); got != want {
 			t.Errorf("FoldName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// TestDomainName: an international domain is named as its records are.
+func TestDomainName(t *testing.T) {
+	long := strings.Repeat("ü", 64) + ".example" // no domain
+	for name, want := range map[string]string{
+		long:                    long,
+		"Example.COM.":          "example.com",
+		"bücher.example":        "xn--bcher-kva.example",
+		"BÜCHER.Example.":       "xn--bcher-kva.example",
+		"xn--bcher-kva.example": "xn--bcher-kva.example",
+		"ü.example":             "xn--tda.example",
+		"faß.example":           "xn--fa-hia.example",
+		"例え.テスト":                "xn--r8jz45g.xn--zckzah",
+		// Samples of RFC 3492, section 7.1.
+		"почемужеонинеговорятпорусски.example": "xn--b1abfaaepdrnnbgefbadotcwatmq2g4l.example",
+		"3年b組金八先生.example":                     "xn--3b-ww4c5e180e575a65lsy2b.example",
+		"安室奈美恵-with-super-monkeys.example":     "xn---with-super-monkeys-pc58ag80a8qai00g7n9n.example",
+	} {
+		if got := DomainName(name); got != want {
+			t.Errorf("DomainName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// TestDomainNameAsNetHTTP: the HTTP client of the standard library writes the host of a request in Punycode as well.
+func TestDomainNameAsNetHTTP(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: a fixed seed makes the cases reproducible
+	letters := []rune("abz019-äöüßñçżőαωжя中文字あんカ한글ไ𐍈𠀋")
+	for range 2000 {
+		label := []rune{letters[r.IntN(3)]}
+		for range r.IntN(63) {
+			label = append(label, letters[r.IntN(len(letters))])
+		}
+		name := string(label) + ".example"
+		req := http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "http", Host: name, Path: "/"}}
+		var b strings.Builder
+		if err := req.Write(&b); err != nil {
+			t.Fatal(err)
+		}
+		if got := DomainName(name); !strings.Contains(b.String(), "Host: "+got+"\r\n") {
+			t.Fatalf("DomainName(%q) = %q, and the HTTP client writes\n%s", name, got, b.String())
 		}
 	}
 }

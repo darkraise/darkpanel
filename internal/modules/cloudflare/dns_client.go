@@ -20,20 +20,27 @@ func isZoneID(s string) bool { return len(s) == 32 && strings.Trim(s, "012345678
 // Zone reads the zone of the account with the id or the name idOrName. A zone
 // of another account that the token can read is not found.
 func (a *api) Zone(ctx context.Context, idOrName string) (Zone, error) {
-	want := records.FoldName(idOrName)
-	found := make([]zoneJSON, 1)
+	want := records.DomainName(idOrName)
+	inAccount := url.Values{"account.id": {a.account}}
+	var found []zoneJSON
 	var err error
-	if isZoneID(want) {
+	switch {
+	case isZoneID(want):
+		found = make([]zoneJSON, 1)
 		_, err = a.call(ctx, http.MethodGet, zonePath(want), nil, nil, &found[0])
-	} else {
-		_, err = a.call(ctx, http.MethodGet, "/zones", url.Values{"account.id": {a.account}, "name": {want}}, nil, &found)
+	case strings.Contains("."+want, ".xn--"):
+		// It is not known which form of an international name the filter takes.
+		err = list(ctx, a, "/zones", inAccount, zonesPerPage, &found)
+	default:
+		inAccount.Set("name", want)
+		_, err = a.call(ctx, http.MethodGet, "/zones", inAccount, nil, &found)
 	}
 	if err != nil {
 		return Zone{}, dnsError(err, asked{zone: idOrName, permission: needsZoneRead})
 	}
-	for _, z := range found {
-		if z.Account.ID == a.account && (z.ID == want || z.Name == want) {
-			return z.zone(), nil
+	for _, one := range found {
+		if z := one.zone(); one.Account.ID == a.account && (z.ID == want || z.Name == want) {
+			return z, nil
 		}
 	}
 	return Zone{}, errcode.New(errcode.NotFound, "the connected Cloudflare account has no domain "+idOrName)

@@ -287,6 +287,20 @@ func haDiffText(diff []core.DiffLine) string {
 	return b.String()
 }
 
+// TestHAInternationalDomain: a domain that the API names in Unicode takes a
+// hostname in Punycode, as its records are.
+func TestHAInternationalDomain(t *testing.T) {
+	f := newHAFixture(t)
+	zone := f.srv.AddZone("xn--bcher-kva.example")
+	f.srv.EditZone(zone, func(z *fake.Zone) { z.Unicode = "bücher.example" })
+	if cv := f.apply(haInput("app.xn--bcher-kva.example")); cv.State != core.StateCompleted {
+		t.Fatalf("the add ended %s: %+v", cv.State, cv.Error)
+	}
+	if recs := f.srv.Records(zone); len(recs) != 1 || recs[0].Name != "app.xn--bcher-kva.example" {
+		t.Errorf("the domain holds %+v, want the hostname's record", recs)
+	}
+}
+
 func TestHAAddWritesTheRuleBeforeTheCatchAllAndTheRecord(t *testing.T) {
 	f := newHAFixture(t)
 	input := haInput("app.example.com")

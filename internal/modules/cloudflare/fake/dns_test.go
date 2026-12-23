@@ -75,6 +75,22 @@ func TestFkZones(t *testing.T) {
 	if r := fkReq(t, s, http.MethodGet, "/zones/ffffffffffffffffffffffffffffffff", Token, ""); r.Status != http.StatusForbidden || fkCode(t, r) != 9109 {
 		t.Errorf("an unknown zone: %d %s, want 403 with code 9109", r.Status, r.Body)
 	}
+
+	// An international domain has a Unicode name, and its records have the other.
+	c := s.AddZone("xn--bcher-kva.example")
+	s.EditZone(c, func(z *Zone) { z.Unicode = "bücher.example" })
+	if one := fkObject(t, fkDecode(t, fkReq(t, s, http.MethodGet, "/zones/"+c, Token, "")).Result); one["name"] != "bücher.example" {
+		t.Errorf("an international zone is named %v", one["name"])
+	}
+	for name, want := range map[string][]string{"b%C3%BCcher.example": {c}, "xn--bcher-kva.example": nil} {
+		if got := fkIDs(t, fkList(t, fkDecode(t, fkReq(t, s, http.MethodGet, "/zones?name="+name, Token, "")))); !reflect.DeepEqual(got, want) {
+			t.Errorf("zones named %s = %v, want %v", name, got, want)
+		}
+	}
+	made := fkSend(t, s, http.MethodPost, "/zones/"+c+"/dns_records", `{"type":"A","name":"www.xn--bcher-kva.example","content":"203.0.113.10"}`)
+	if made["name"] != "www.xn--bcher-kva.example" {
+		t.Errorf("a record of an international zone is named %v", made["name"])
+	}
 }
 
 // TestFkPages: a list comes in pages, with the totals of all of them.

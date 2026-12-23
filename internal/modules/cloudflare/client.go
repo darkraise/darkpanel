@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/ingress"
+	"github.com/darkraise/darkpanel/internal/modules/cloudflare/records"
 )
 
 // cf carries the module's provider and agent dependencies; tests replace them.
@@ -198,7 +199,7 @@ type zoneJSON struct {
 }
 
 func (z zoneJSON) zone() Zone {
-	return Zone{ID: z.ID, Name: z.Name, Status: z.Status, Type: z.Type, Paused: z.Paused, NameServers: z.NameServers}
+	return Zone{ID: z.ID, Name: records.DomainName(z.Name), Status: z.Status, Type: z.Type, Paused: z.Paused, NameServers: z.NameServers}
 }
 
 func (t tunnelJSON) tunnel() Tunnel {

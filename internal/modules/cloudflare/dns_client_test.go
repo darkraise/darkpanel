@@ -384,6 +384,37 @@ func TestDNSZone(t *testing.T) {
 	_ = apWantCode(t, err, errcode.NotFound)
 }
 
+// TestDNSInternationalZone: the API can name an international domain in Unicode, while its records are in Punycode. Here
+// the domain has the name that its records have, and it is found by both.
+func TestDNSInternationalZone(t *testing.T) {
+	ctx := context.Background()
+	const name = "xn--bcher-kva.example"
+	for _, answered := range []string{"bücher.example", name} {
+		srv, a, _ := dnFixture(t)
+		for i := range 50 {
+			srv.AddZone(fmt.Sprintf("z%02d.example", i))
+		}
+		id := srv.AddZone(name)
+		srv.EditZone(id, func(z *fake.Zone) { z.Unicode = answered })
+		for _, ask := range []string{id, name, "XN--Bcher-KVA.Example.", "bücher.example", "Bücher.example."} {
+			if z, err := a.Zone(ctx, ask); err != nil || z.ID != id || z.Name != name {
+				t.Errorf("answered as %s: Zone(%q) = %+v, %v; want %s", answered, ask, z, err, name)
+			}
+		}
+		_, err := a.Zone(ctx, "möbel.example")
+		if e := apWantCode(t, err, errcode.NotFound); e.Detail != "the connected Cloudflare account has no domain möbel.example" {
+			t.Errorf("another international name: %q", e.Detail)
+		}
+		zones, err := a.Zones(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if z, ok := zoneFor(zones, "app."+name); !ok || z.ID != id {
+			t.Errorf("answered as %s: app.%s belongs to %+v", answered, name, z)
+		}
+	}
+}
+
 // TestDNSRecordsInOneRequest: the whole zone is one request of up to 5,000
 // records, and a larger zone says how many it holds.
 func TestDNSRecordsInOneRequest(t *testing.T) {
