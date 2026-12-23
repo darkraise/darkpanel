@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -77,7 +78,7 @@ func TestAStoppedDockerStaysStopped(t *testing.T) {
 		d := h.deps()
 		d.docker = func() engine { asked = true; return h.engine }
 		env := testEnv(t)
-		env.Units = units{sub: map[string]string{DockerSocket: state}}
+		env.Units = units{sub: map[string]string{firewall.DockerSocket: state}}
 		_, err := d.readDocker(t.Context(), env, Input{})
 		if asked != reads || reads != (err == nil) || !reads && reason(err) != "Docker is stopped" {
 			t.Errorf("a socket that is %s: asked %t, %v; want %t", state, asked, err, reads)

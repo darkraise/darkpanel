@@ -119,7 +119,7 @@ func (f fw) exposureView(ctx context.Context, env core.Env) (ExposureView, error
 	if err != nil {
 		return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)
 	}
-	return f.exposureOf(ctx, exposureInput{cfg: cfg, cur: cur, st: dockerState{cfg: docker}}, ufwWord(cfg, cur))
+	return f.exposureOf(ctx, env, exposureInput{cfg: cfg, cur: cur, st: dockerState{cfg: docker}}, ufwWord(cfg, cur))
 }
 
 // exposureDaemon is how long Docker and how long Tailscale has to answer, so
@@ -130,7 +130,7 @@ const exposureDaemon = 8 * time.Second
 // rules and the Docker settings of in. A host that is an unsupported
 // configuration has no rows, since no verdict can be trusted; every other
 // shortcoming of the inputs is a note beside the rows.
-func (f fw) exposureOf(ctx context.Context, in exposureInput, ufw string) (ExposureView, error) {
+func (f fw) exposureOf(ctx context.Context, env core.Env, in exposureInput, ufw string) (ExposureView, error) {
 	unread, err := f.exposureNet(&in)
 	if err != nil {
 		return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)
@@ -142,7 +142,7 @@ func (f fw) exposureOf(ctx context.Context, in exposureInput, ufw string) (Expos
 		view.Defaults = exposureDefaults(in, true)
 		return view, nil
 	}
-	in.st = f.exposureDocker(ctx, in.st.cfg)
+	in.st = f.exposureDocker(ctx, env, in.st.cfg)
 	if in.sockets, err = f.d.sockets(); err != nil {
 		return ExposureView{}, fmt.Errorf("firewall: exposure: read the sockets: %w", err)
 	}
@@ -190,12 +190,17 @@ func (f fw) exposureNet(in *exposureInput) (unread, err error) {
 }
 
 // exposureDocker is Docker's containers and networks beside the settings of
-// cfg. A daemon that does not answer costs its published ports alone.
-func (f fw) exposureDocker(ctx context.Context, cfg dockerConfig) dockerState {
+// cfg. A daemon that does not answer costs its published ports alone, and so
+// does one that is stopped, which is left alone.
+func (f fw) exposureDocker(ctx context.Context, env core.Env, cfg dockerConfig) dockerState {
 	st := dockerState{cfg: cfg}
 	ctx, cancel := context.WithTimeout(ctx, exposureDaemon)
 	defer cancel()
-	facts, _, err := f.dfReadFacts(ctx)
+	var facts dockerfw.Facts
+	err := MayAskDocker(ctx, env.Units)
+	if err == nil {
+		facts, _, err = f.dfReadFacts(ctx)
+	}
 	switch {
 	case errors.Is(err, dockerapi.ErrUnavailable):
 		st.reason = dfUnreachable

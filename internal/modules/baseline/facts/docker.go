@@ -10,12 +10,9 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
-
-// DockerSocket is the unit that waits at Docker's socket while Docker does not
-// run. The module's manifest declares it, as it does SSHSocket.
-const DockerSocket = "docker.socket"
 
 // engine is the part of the Docker Engine API that the facts use.
 type engine interface {
@@ -40,13 +37,8 @@ func (d *deps) readDocker(ctx context.Context, env core.Env, _ Input) (reading, 
 	case err != nil:
 		return reading{}, err
 	}
-	if env.Units != nil {
-		switch state, err := env.Units.State(ctx, DockerSocket); {
-		case err != nil:
-			return reading{}, err
-		case state.SubState == "listening": // a connection would start Docker
-			return reading{}, errors.New("Docker is stopped")
-		}
+	if err := firewall.MayAskDocker(ctx, env.Units); err != nil {
+		return reading{}, err
 	}
 	out.Present = true
 	docker := d.docker()

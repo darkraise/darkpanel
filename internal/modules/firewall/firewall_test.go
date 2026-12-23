@@ -16,15 +16,18 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
-// mfUnits answers State for any unit and records the calls that reach it.
+// mfUnits answers State for any unit, with sub and err, and records the calls
+// that reach it.
 type mfUnits struct {
 	core.Units
+	sub   string
+	err   error
 	asked []string
 }
 
 func (u *mfUnits) State(_ context.Context, unit string) (core.UnitState, error) {
 	u.asked = append(u.asked, unit)
-	return core.UnitState{LoadState: "not-found"}, nil
+	return core.UnitState{SubState: u.sub}, u.err
 }
 
 func (u *mfUnits) Start(_ context.Context, unit string) error {
@@ -35,7 +38,8 @@ func (u *mfUnits) Start(_ context.Context, unit string) error {
 // TestManifestDeclaresTheHost: the module is registered, enabled by
 // default, migrates its snapshot tables, runs its preflight, and declares
 // UFW's state files and sysctl file (kind restore), the sysctl keys of
-// spec 2.1 (kind sysctl) and the controller's unit (state only).
+// spec 2.1 (kind sysctl), the controller's unit and Docker's socket (state
+// only).
 func TestManifestDeclaresTheHost(t *testing.T) {
 	m := Module().Manifest()
 	if m.ID != ID || m.Version != 1 || !m.DefaultEnabled {
@@ -72,7 +76,7 @@ func TestManifestDeclaresTheHost(t *testing.T) {
 	if !reflect.DeepEqual(m.OwnedPaths, want) {
 		t.Errorf("owned paths\n%+v\nwant\n%+v", m.OwnedPaths, want)
 	}
-	units := []core.ExternalUnit{{Name: "darkpanel-controller.service", Ops: []string{core.UnitOpState}}}
+	units := []core.ExternalUnit{{Name: "darkpanel-controller.service", Ops: []string{core.UnitOpState}}, {Name: "docker.socket", Ops: []string{core.UnitOpState}}}
 	if !reflect.DeepEqual(m.ExternalUnits, units) {
 		t.Errorf("external units %+v, want %+v", m.ExternalUnits, units)
 	}
@@ -84,7 +88,8 @@ func TestManifestDeclaresTheHost(t *testing.T) {
 // TestManifestScopesTheHostClients: the agent's file writer and unit
 // client, built from the manifest, let the firewall read and write every
 // supported sysctl key within its pattern, for all, default and any
-// interface, and read the controller unit's state, and nothing more.
+// interface, and read the state of the controller's unit and of Docker's
+// socket, and nothing more.
 func TestManifestScopesTheHostClients(t *testing.T) {
 	ctx := context.Background()
 	m := Module().Manifest()
@@ -129,17 +134,19 @@ func TestManifestScopesTheHostClients(t *testing.T) {
 
 	u := &mfUnits{}
 	scoped := platform.ScopeUnits(u, m)
-	if _, err := scoped.State(ctx, "darkpanel-controller.service"); err != nil {
-		t.Errorf("State of the controller unit: %v", err)
-	}
-	if err := scoped.Start(ctx, "darkpanel-controller.service"); err == nil {
-		t.Error("Start of the controller unit is allowed")
+	for _, unit := range []string{"darkpanel-controller.service", "docker.socket"} {
+		if _, err := scoped.State(ctx, unit); err != nil {
+			t.Errorf("State of %s: %v", unit, err)
+		}
+		if err := scoped.Start(ctx, unit); err == nil {
+			t.Errorf("Start of %s is allowed", unit)
+		}
 	}
 	if _, err := scoped.State(ctx, "darkpanel-agent.service"); err == nil {
 		t.Error("State of the agent unit is allowed")
 	}
-	if !reflect.DeepEqual(u.asked, []string{"darkpanel-controller.service"}) {
-		t.Errorf("calls reaching the unit client %v, want the controller's state only", u.asked)
+	if !reflect.DeepEqual(u.asked, []string{"darkpanel-controller.service", "docker.socket"}) {
+		t.Errorf("calls reaching the unit client %v, want the state of the controller and of Docker's socket only", u.asked)
 	}
 }
 

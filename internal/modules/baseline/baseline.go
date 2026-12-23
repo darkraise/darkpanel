@@ -13,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/controller"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/facts"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 )
 
 // ID is the module id.
@@ -46,7 +47,7 @@ func (module) Manifest() core.Manifest {
 		Migrations:     map[core.Side]fs.FS{core.SideController: controllerMigrations()},
 		ExternalUnits: []core.ExternalUnit{
 			{Name: facts.SSHSocket, Ops: []string{core.UnitOpState}},
-			{Name: facts.DockerSocket, Ops: []string{core.UnitOpState}},
+			{Name: firewall.DockerSocket, Ops: []string{core.UnitOpState}},
 		},
 	}
 }

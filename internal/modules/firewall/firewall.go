@@ -47,7 +47,10 @@ func (m module) Manifest() core.Manifest {
 		Preflight:      m.f.preflight(),
 		OwnedPaths:     ownedPaths(),
 		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations()},
-		ExternalUnits:  []core.ExternalUnit{{Name: controllerUnit, Ops: []string{core.UnitOpState}}},
+		ExternalUnits: []core.ExternalUnit{
+			{Name: controllerUnit, Ops: []string{core.UnitOpState}},
+			{Name: DockerSocket, Ops: []string{core.UnitOpState}},
+		},
 	}
 }
 

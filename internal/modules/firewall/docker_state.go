@@ -28,6 +28,23 @@ const (
 	dfUnreachable = "the Docker daemon is not reachable"
 )
 
+// DockerSocket is the unit that waits at Docker's socket while Docker does not
+// run. The manifest of a module that calls MayAskDocker declares it.
+const DockerSocket = "docker.socket"
+
+// MayAskDocker returns why Docker is to be left alone: while it is stopped and
+// systemd waits at its socket, a connection would start it.
+func MayAskDocker(ctx context.Context, units core.Units) error {
+	if units == nil {
+		return nil
+	}
+	state, err := units.State(ctx, DockerSocket)
+	if err == nil && state.SubState == "listening" {
+		err = errors.New("Docker is stopped")
+	}
+	return err
+}
+
 // dockerState is everything the Docker integration reads before it decides
 // or changes anything: the daemon's detection and facts, the stored
 // configuration and container rules, the block those realize and the host's

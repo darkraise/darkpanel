@@ -456,8 +456,9 @@ The rest of the output is about the host as a whole:
   every chain, `defaults` then still says `refused` where one drops by default
   and lets in only the sources, ports, protocols and inner interfaces that its
   rules name. Everything else is `unknown`.
-- `dockerUnavailable`: why Docker did not answer. Its published ports are then
-  missing from the rows.
+- `dockerUnavailable`: why Docker did not answer, or that it is stopped and was
+  not asked, because that would start it. Its published ports are then missing
+  from the rows.
 
 ## Break-glass
 

@@ -35,7 +35,7 @@ func (f fw) bareExposure(ctx context.Context, env core.Env) (ExposureView, error
 	}
 	// The stored settings belong to a module that does not run.
 	docker := dockerState{cfg: dockerConfig{Settings: dockerfw.DefaultSettings()}}
-	return f.exposureOf(ctx, exposureInput{cfg: cfg, cur: cur, st: docker}, ufw)
+	return f.exposureOf(ctx, env, exposureInput{cfg: cfg, cur: cur, st: docker}, ufw)
 }
 
 // bareConfig is UFW's configuration, empty without the program or one of the

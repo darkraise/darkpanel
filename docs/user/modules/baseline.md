@@ -155,9 +155,10 @@ checks and keeps its last report and what was accepted.
 
 Docker is a special case. After `systemctl stop docker.service`, systemd still
 waits at Docker's socket and starts Docker again for the first program that asks
-it something. The check does not ask a stopped Docker for its containers, but to
-find out who reaches the host's ports Darkpanel does ask it. Stop
-`docker.socket` as well when Docker has to stay off.
+it something. So the check asks a stopped Docker nothing, and what needs its
+answer, such as the ports that containers publish, reads unknown. Other parts of
+Darkpanel do ask it: the pages of Docker, and modules that follow what Docker
+does, such as Firewall. Stop `docker.socket` as well when Docker has to stay off.
 
 ### What it reads
 

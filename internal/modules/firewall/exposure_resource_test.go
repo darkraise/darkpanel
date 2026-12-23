@@ -929,6 +929,39 @@ func TestExposureDockerUnavailable(t *testing.T) {
 	}
 }
 
+// TestExposureLeavesAStoppedDockerAlone: while systemd waits at Docker's socket
+// a connection would start the Docker that somebody has stopped. So neither
+// read asks it, and both say why its published ports are missing.
+func TestExposureLeavesAStoppedDockerAlone(t *testing.T) {
+	// running: Docker runs; dead: somebody started Docker without its units.
+	for _, tt := range []struct {
+		units mfUnits
+		want  string // why Docker is not asked
+	}{{mfUnits{sub: "running"}, ""}, {mfUnits{sub: "dead"}, ""}, {mfUnits{sub: "listening"}, "Docker is stopped"}, {mfUnits{err: errors.New("no bus")}, "no bus"}} {
+		for name, read := range map[string]func(units core.Units, d *fakeDocker) ExposureView{
+			"the module's": func(units core.Units, d *fakeDocker) ExposureView {
+				h := xvHost(t)
+				h.units = units
+				return xvView(t, h, xvDeps(h, d, []netstat.Socket{xvSocket(netstat.ProtoTCP, "0.0.0.0:22", "sshd")}))
+			},
+			"the bare one": func(units core.Units, d *fakeDocker) ExposureView {
+				h := brNoUFW(t)
+				h.units = units
+				return brView(t, h, d)
+			},
+		} {
+			units, d := tt.units, newFakeDocker()
+			v := read(&units, d)
+			if v.DockerUnavailable != tt.want || len(v.Rows) == 0 || (d.calls != nil) != (tt.want == "") {
+				t.Errorf("%s, of a socket that is %q, %v: dockerUnavailable %q with %d rows, and Docker was asked %q; want %q", name, tt.units.sub, tt.units.err, v.DockerUnavailable, len(v.Rows), d.calls, tt.want)
+			}
+			if !slices.Equal(units.asked, []string{"docker.socket"}) {
+				t.Errorf("%s asked for the state of %q", name, units.asked)
+			}
+		}
+	}
+}
+
 // xvGiven is the time that is left of ctx, 0 without an end.
 func xvGiven(ctx context.Context) time.Duration {
 	until, ok := ctx.Deadline()

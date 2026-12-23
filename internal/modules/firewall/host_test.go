@@ -104,6 +104,8 @@ type fakeHost struct {
 	t    *testing.T
 	root string
 	db   *store.DB
+	// units is the env's; nil for none.
+	units core.Units
 
 	// ufw scripts the ufw vectors by strings.Join(args, " "): the function
 	// edits the files' values and returns ufw's exit code. An unscripted
@@ -314,7 +316,7 @@ func (h *fakeHost) WriteSysctl(_ context.Context, module, key, value string) err
 func (h *fakeHost) env() core.Env {
 	return core.Env{
 		HostID: "h1", ChangeID: "c1", Principal: core.Principal{Actor: "user:u1", Scope: core.ScopeAdmin},
-		Effects: h.journal, DB: h.db, Exec: h, Files: h, Clock: h.clock,
+		Effects: h.journal, DB: h.db, Exec: h, Files: h, Clock: h.clock, Units: h.units,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }

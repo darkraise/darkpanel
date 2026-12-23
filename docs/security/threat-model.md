@@ -622,6 +622,7 @@ The `baseline` module reads every host once a day as root, judges on the control
 - A command is written from a fixed pattern. A word that holds a name from the host stands in single quotes as a whole, and a name with anything but printable ASCII, or one that would read as an option, gets no command (`internal/modules/baseline/rules/remedy.go`).
 - The search for programs that start as root opens directories only, never through a link, stays on local file systems and ends after 30 seconds. Authorized keys are read through the reader that refuses links, pipes and foreign owners. A part that hangs costs its own checks only, and what is Darkpanel's own port is told by the program's file and the socket's owner, not by a name (`internal/modules/baseline/facts/disk.go`, `internal/platform/homefiles.go`, `internal/modules/baseline/facts/ports.go`).
 - The agent got no right to change anything for it: sshd may run with three more argument vectors, all of which print its settings (`internal/platform/exec_rules_system.go`). On a host without a loaded nf_tables no program is started that would load it (`internal/modules/firewall/bare.go`).
+- A stopped Docker is asked nothing. While systemd waits at Docker's socket a connection would start it, so the reads look at `docker.socket` first, and the checks that need Docker's answer read unknown (`internal/modules/firewall/exposure_resource.go`, `internal/modules/baseline/facts/docker.go`).
 
 #### Residual risk
 
