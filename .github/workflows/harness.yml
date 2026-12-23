@@ -1517,8 +1517,9 @@ jobs:
           if-no-files-found: ignore
 
   vm-m14h:
-    # Two hosts in the network of a Headscale server of their own, beside the
-    # other vm jobs. The limit is the step's -timeout plus 25 minutes of setup.
+    # The hosts of a lab and a laptop in the network of a Headscale server of
+    # their own, beside the other vm jobs. The limit is the step's -timeout plus
+    # 25 minutes of setup.
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 85
@@ -1560,16 +1561,18 @@ jobs:
           path: ~/.cache/darkpanel-harness
           key: harness-images-${{ matrix.os }}-${{ hashFiles('test/harness/images.json') }}
       - run: go vet -tags harness ./test/...
-      # TestM14HeadscaleProbe boots a lab of its own with one agent, and its two
-      # hosts sign in at a Headscale behind Nginx Proxy Manager, whose
-      # certificate comes from Pebble. Its own deadline is 50 minutes, and the
-      # extra 10 leave its VM cleanups time to finish.
-      - name: Run the M14 Headscale probe
+      # TestM14Headscale boots a lab of its own with one agent, deploys a
+      # Headscale server there behind Nginx Proxy Manager, whose certificate
+      # comes from Pebble, and takes it away again in every way it can go. The
+      # derper of the build becomes a relay of its network. Its own deadline is
+      # 50 minutes, and the extra 10 leave its VM cleanups time to finish.
+      - name: Run the M14 Headscale harness
         run: >-
-          go test -tags harness -timeout 60m -v -run '^TestM14HeadscaleProbe$' ./test/harness/
+          go test -tags harness -timeout 60m -v -run '^TestM14Headscale$' ./test/harness/
           -args -os ${{ matrix.os }} -m14h
           -bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"
           -m2 "$GITHUB_WORKSPACE/bin/harness"
+          -derper "$GITHUB_WORKSPACE/bin/harness/derper-$(cat release/derper.version)-linux-amd64"
           -commit "$GITHUB_SHA"
           -workdir "$RUNNER_TEMP/harness-m14h"
           -cache "$HOME/.cache/darkpanel-harness"
