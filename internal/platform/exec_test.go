@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"io/fs"
@@ -639,6 +640,38 @@ func TestPipeStderrTail(t *testing.T) {
 	}
 	if len(exit.Stderr) != 64<<10 || strings.Contains(exit.Stderr, "a") {
 		t.Errorf("stderr tail is %d bytes (holds 'a': %v), want the last 64 KiB", len(exit.Stderr), strings.Contains(exit.Stderr, "a"))
+	}
+}
+
+// TestStdinCheck: a rule that checks its input runs a program on what the
+// check takes and on nothing else; Pipe does not know the input beforehand.
+func TestStdinCheck(t *testing.T) {
+	mark := filepath.Join(t.TempDir(), "started")
+	r := NewRunner([]ExecRule{{Path: "/usr/bin/tee", Match: func([]string) error { return nil }, Stdin: func(in []byte) error {
+		if string(in) != "good" {
+			return fmt.Errorf("refused: %s", in)
+		}
+		return nil
+	}}})
+	cmd := core.Cmd{Path: "/usr/bin/tee", Args: []string{mark}}
+	const want = "platform: /usr/bin/tee: input not allowed"
+	for _, in := range []string{"", "s3cret", "good "} {
+		cmd.Stdin = []byte(in)
+		if _, err := r.Run(context.Background(), cmd); err == nil || err.Error() != want {
+			t.Errorf("Run on %q = %v, want %q", in, err, want)
+		}
+	}
+	cmd.Stdin = []byte("good")
+	for name, in := range map[string]io.Reader{"input": strings.NewReader("good"), "no input": nil} {
+		if err := r.Pipe(context.Background(), cmd, in, io.Discard); err == nil || err.Error() != want {
+			t.Errorf("Pipe with %s = %v, want %q", name, err, want)
+		}
+	}
+	if _, err := os.Stat(mark); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the program ran on a refused input (stat: %v)", err)
+	}
+	if res, err := r.Run(context.Background(), cmd); err != nil || string(res.Stdout) != "good" {
+		t.Errorf("Run on the input the check takes = %q, %v", res.Stdout, err)
 	}
 }
 

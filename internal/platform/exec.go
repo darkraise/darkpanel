@@ -43,6 +43,10 @@ var errOutputTooLarge = errors.New("output too large")
 type ExecRule struct {
 	Path  string                    // absolute, clean
 	Match func(args []string) error // nil error: the vector is allowed
+	// Stdin checks what a call of Run gives the program to read; nil leaves it
+	// unchecked. Pipe refuses a rule that has one, because it does not know its
+	// input before the program starts, and Stream gives none.
+	Stdin func(stdin []byte) error
 	// FixedEnv holds KEY=VALUE pairs appended to the base environment;
 	// nothing else is inherited.
 	FixedEnv []string
@@ -229,15 +233,24 @@ func command(ctx context.Context, cmd core.Cmd) *exec.Cmd {
 	return exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: an allowlisted absolute path and an argument vector, never a shell
 }
 
+// inputRefused names no part of the input, which may carry a secret.
+func inputRefused(path string) error {
+	return fmt.Errorf("platform: %s: input not allowed", path)
+}
+
 // Run runs cmd. A non-zero exit is reported in the result's ExitCode, not as
 // an error; a refused path, a timeout or a failure to start is an error, and
 // more than the rule's cap (4 MiB by default) on either stream fails with
 // exec.output_too_large, unless the rule keeps the tail. A cmd.Env name the
-// rule does not allow fails with exec.env_refused before the program starts.
+// rule does not allow fails with exec.env_refused before the program starts;
+// a cmd.Stdin its check refuses is an error before that too.
 func (r *Runner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	rule, err := r.matchRule(cmd.Path, cmd.Args)
 	if err != nil {
 		return core.CmdResult{}, err
+	}
+	if rule.Stdin != nil && rule.Stdin(cmd.Stdin) != nil {
+		return core.CmdResult{}, inputRefused(cmd.Path)
 	}
 	env, secrets, err := callEnv(rule, cmd)
 	if err != nil {
@@ -412,6 +425,9 @@ func (r *Runner) Pipe(ctx context.Context, cmd core.Cmd, stdin io.Reader, stdout
 	rule, err := r.matchRule(cmd.Path, cmd.Args)
 	if err != nil {
 		return err
+	}
+	if rule.Stdin != nil {
+		return inputRefused(cmd.Path)
 	}
 	env, secrets, err := callEnv(rule, cmd)
 	if err != nil {
