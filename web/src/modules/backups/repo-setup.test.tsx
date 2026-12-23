@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
-import { destinationsDefault, destinationsRestored, plansDefault, recoveryKit, recoveryKitUnchanged, reposDefault, snapshotsDefault } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, locationRefusal, plansDefault, recoveryKit, recoveryKitUnchanged, reposDefault, snapshotsDefault } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 
@@ -16,6 +16,20 @@ const LOCATION = "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpane
 const PASTED = "pasted-secret-0123456789"
 const ok = (output: unknown): StubResponse => ({ body: { output } })
 const problem = (status: number, code: string, detail: string): StubResponse => ({ status, body: { type: "about:blank", title: detail, status, detail, code } })
+
+const ADOPT = `${ACTIONS}/backups.repo.adopt/v1/plan`
+const OLDER = "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/old-name"
+const WHERE = `Only if the recovery kit names another one than ${LOCATION}, as when the host was renamed since.`
+const invalid = (path: string, message: string): StubResponse => ({
+  status: 422,
+  body: { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the repository input is invalid", errors: [{ path, message }] },
+})
+// What a host says of the repository that it could not open.
+const SAID: Partial<Record<string, string>> = {
+  "backups.wrong_password": "the password does not open the repository named web-1 at the destination",
+  not_found: "there is no repository named web-1 at the destination",
+}
+const described = (field: HTMLElement) => document.getElementById(field.getAttribute("aria-describedby")!)?.textContent
 
 // Ends says how each change the page applies ends: "done", "running", or the
 // error code its host step or, for adopt, the change itself fails with.
@@ -43,7 +57,7 @@ function setup(ends: Ends[], routes: Record<string, StubHandler> = {}, repos: un
     if (how === "done") return { ...change, state: "completed" }
     if (how === "running") return change
     const composite = change.class === "composite"
-    return { ...change, state: "failed", error: { code: composite ? "core.child_failed" : how, message: composite ? `step attach: ${how}` : `refused: ${how}` } }
+    return { ...change, state: "failed", error: { code: composite ? "core.child_failed" : how, message: composite ? `step attach: ${how}` : (SAID[how] ?? `refused: ${how}`) } }
   }
   for (const action of ["backups.repo.init", "backups.repo.adopt"]) {
     answers[`${ACTIONS}/${action}/v1/plan`] = (c) => {
@@ -64,7 +78,7 @@ function setup(ends: Ends[], routes: Record<string, StubHandler> = {}, repos: un
       const failed = how !== "done" && how !== "running"
       return { body: { steps: [{ id: "attach", ordinal: 2, host: "h1", action: "backups.repo.attach/v1", state: "applying", attempt: 1, childChangeId: `${id}-child`, earlierChildChangeIds: null, childDeadline: null, error: failed ? { code: "core.child_failed", message: how } : null }] } }
     }
-    answers[`GET /api/v1/changes/${id}-child`] = () => ({ body: makeChange("backups.repo.attach", null, { id: `${id}-child`, state: "failed", error: { code: changes.get(id)!.how, message: "refused" } }) })
+    answers[`GET /api/v1/changes/${id}-child`] = () => ({ body: makeChange("backups.repo.attach", null, { id: `${id}-child`, state: "failed", error: { code: changes.get(id)!.how, message: SAID[changes.get(id)!.how] ?? "refused" } }) })
     answers[`POST /api/v1/changes/${id}/output`] = { body: { value: recoveryKit } }
   }
   const calls = stubFetch({
@@ -325,7 +339,7 @@ describe("a repository that is already there", () => {
     await user.type(await field(), "wrong")
     await use()
     await apply(user)
-    expect(await screen.findByText("The password does not open the repository")).toBeTruthy()
+    expect(await screen.findByText("The password does not open the repository named web-1 at the destination. If the recovery kit names another location, enter that too.")).toBeTruthy()
     expect((await field()).value).toBe("")
     await user.type(await field(), PASTED)
     await use()
@@ -339,6 +353,21 @@ describe("a repository that is already there", () => {
       { action: "backups.repo.init", input: { hostId: "h1", destination: "dst-01", existing: true } },
     ])
     expect(document.body.innerHTML).not.toContain(PASTED)
+  })
+
+  test("does not keep a pasted password that Darkpanel has taken", async () => {
+    setup(["backups.repo_exists", "backups.wrong_password", "done", "backups.wrong_password"])
+    const user = userEvent.setup()
+    await openSetup(user)
+    await review(user)
+    await user.click(await screen.findByRole("button", { name: "Use the existing repository" }))
+    await apply(user)
+    await user.type(await screen.findByLabelText("Repository password"), PASTED)
+    await user.click(screen.getByRole("button", { name: "Use the existing repository" }))
+    await apply(user)
+    await waitFor(() => expect(screen.queryByText("Check the repository password")).toBeNull())
+    await apply(user)
+    expect(((await screen.findByLabelText("Repository password")) as HTMLInputElement).value).toBe("")
   })
 
   test("asks for the password when the plan is refused since the controller keeps none", async () => {
@@ -366,7 +395,6 @@ describe("a repository that is already there", () => {
   })
 
   test("asks for the location when the repository is under another name, and says when that is wrong", async () => {
-    const older = "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/old-name"
     const { planned } = setup(["backups.repo_exists", "not_found", "not_found", "done"], {
       "GET /api/v1/changes/c5": { body: makeChange("backups.repo.init", null, { id: "c5", class: "composite" }) },
       "GET /api/v1/changes/c5/steps": { body: { steps: [] } },
@@ -380,28 +408,31 @@ describe("a repository that is already there", () => {
 
     const place = async () => (await screen.findByLabelText("Location (optional)")) as HTMLInputElement
     const use = () => user.click(screen.getByRole("button", { name: "Use the existing repository" }))
-    expect(await screen.findByText("There is no repository where Darkpanel looked. Enter the location from the recovery kit.")).toBeTruthy()
+    await waitFor(async () => expect(described(await place())).toBe("There is no repository named web-1 at the destination. Enter the location from the recovery kit."))
     expect((await place()).getAttribute("aria-invalid")).toBe("true")
-    await user.type(await place(), `${older}r`)
-    expect(document.getElementById((await place()).getAttribute("aria-describedby")!)?.textContent).toBe(`Only if the recovery kit names another one than ${LOCATION}, as when the host was renamed since.`)
+    await waitFor(async () => expect(document.activeElement).toBe(await place()))
+    await user.type(await place(), `${OLDER}r`)
+    expect(described(await place())).toBe(WHERE)
     await user.type(screen.getByLabelText("Repository password"), PASTED)
     await use()
     await apply(user)
-    expect(await screen.findByText("There is no repository at this location")).toBeTruthy()
-    expect((await place()).value).toBe(`${older}r`)
+    await waitFor(async () => expect(described(await place())).toBe("There is no repository named web-1 at the destination. Compare the location with the recovery kit."))
+    expect((await place()).value).toBe(`${OLDER}r`)
+    // Only the location was wrong, as far as anybody knows.
+    expect((screen.getByLabelText("Repository password") as HTMLInputElement).value).toBe(PASTED)
     await user.clear(await place())
-    await user.type(await place(), ` ${older} `)
-    await user.type(screen.getByLabelText("Repository password"), PASTED)
+    await user.type(await place(), ` ${OLDER} `)
     await use()
     await apply(user)
     await screen.findByRole("dialog", { name: "Use the existing repository" })
     await apply(user)
     await kitDialog()
     expect(planned.slice(2)).toEqual([
-      { action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED, location: `${older}r` } },
-      { action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED, location: older } },
+      { action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED, location: `${OLDER}r` } },
+      { action: "backups.repo.adopt", input: { hostId: "h1", destination: "dst-01", password: PASTED, location: OLDER } },
       { action: "backups.repo.init", input: { hostId: "h1", destination: "dst-01", existing: true } },
     ])
+    expect(document.body.innerHTML).not.toContain(PASTED)
   })
 })
 
@@ -456,12 +487,78 @@ describe("a repository that is set up again", () => {
     await open(user)
     await paste(user, "wrong")
     await apply(user)
-    const alert = await screen.findByText("The password does not open the repository")
+    const alert = await screen.findByText(/^The password does not open the repository named web-1 at the destination\./)
     const field = (await screen.findByLabelText("Repository password")) as HTMLInputElement
     expect([field.value, field.getAttribute("aria-invalid"), field.getAttribute("aria-describedby")]).toEqual(["", "true", alert.id])
     await user.keyboard("{Escape}")
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set up again: Offsite S3" })))
     expect(planned).toHaveLength(1)
+  })
+
+  test("says when the location is needed, and a refusal stands at its field with the way out", async () => {
+    const inputs: unknown[] = []
+    rig(["done"], {
+      [ADOPT]: (c) => {
+        const { input } = c.body as { input: { location?: string } }
+        inputs.push(input)
+        return input.location === undefined ? invalid("/location", locationRefusal) : { body: makePlan("backups.repo.adopt") }
+      },
+    })
+    const user = userEvent.setup()
+    await open(user)
+    const dialog = await screen.findByRole("dialog", { name: AGAIN })
+    const [password, place] = [within(dialog).getByLabelText("Repository password"), within(dialog).getByLabelText("Location (optional)")] as [HTMLInputElement, HTMLInputElement]
+    expect(described(place)).toBe(WHERE)
+    await paste(user, PASTED)
+    await waitFor(() => expect(described(place)).toBe(locationRefusal))
+    await waitFor(() => expect(document.activeElement).toBe(place))
+    expect([place, password].map((f) => f.getAttribute("aria-invalid"))).toEqual(["true", "false"])
+    expect(password.value).toBe(PASTED)
+    await user.type(place, OLDER)
+    expect(described(place)).toBe(WHERE)
+    await user.click(within(dialog).getByRole("button", { name: "Set up again" }))
+    await apply(user)
+    await waitFor(() => expect(toasts()).toContain("Offsite S3 set up again"))
+    expect(inputs).toEqual([
+      { hostId: "h1", destination: "dst-01", password: PASTED },
+      { hostId: "h1", destination: "dst-01", password: PASTED, location: OLDER },
+    ])
+  })
+
+  test.each([
+    ["a password it does not take", invalid("/password", "the controller already holds this repository's password"), "Repository password", "the controller already holds this repository's password"],
+    ["a password it finds missing", invalid("/password", "is required"), "Repository password", "The password is required"],
+    [
+      "a location of another destination",
+      invalid("/location", "is not a host's repository at destination Offsite S3"),
+      "Location (optional)",
+      "The location is not a host's repository at destination Offsite S3. One there begins with s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/. If the destination was moved after the backup Darkpanel was restored from, move it there again first.",
+    ],
+  ])("tells %s at its field", async (_what, answer, label, text) => {
+    rig([], { [ADOPT]: answer })
+    const user = userEvent.setup()
+    await open(user)
+    await paste(user, PASTED)
+    const field = await screen.findByLabelText(label)
+    await waitFor(() => expect(described(field)).toBe(text))
+    await waitFor(() => expect(document.activeElement).toBe(field))
+  })
+
+  test("a refusal of no field stays in the form, and a cancelled code says nothing", async () => {
+    const moved = "the repository of web-1 is not where destination Offsite S3 is; if the destination was moved after the backup this controller was restored from, move it there again first"
+    let answer = problem(403, "auth.step_up_required", "enter an authenticator code to continue")
+    rig([], { [ADOPT]: () => answer })
+    const user = userEvent.setup()
+    await open(user)
+    await paste(user, PASTED)
+    await user.click(within(await screen.findByRole("dialog", { name: "Enter your authenticator code" })).getByRole("button", { name: "Cancel" }))
+    const dialog = await screen.findByRole("dialog", { name: AGAIN })
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Set up again" }).getAttribute("aria-disabled")).not.toBe("true"))
+    expect(within(dialog).queryByRole("alert")).toBeNull()
+    answer = problem(409, "plan.state_changed", moved)
+    await user.click(within(dialog).getByRole("button", { name: "Set up again" }))
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(moved)
+    expect((within(dialog).getByLabelText("Repository password") as HTMLInputElement).value).toBe(PASTED)
   })
 
   test("one closed while it runs says how it ended, and promises no kit", async () => {
