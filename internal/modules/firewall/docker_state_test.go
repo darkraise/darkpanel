@@ -386,6 +386,29 @@ func TestDfDockerStateUnavailable(t *testing.T) {
 	}
 }
 
+// dfEnding is a daemon whose list still names a container that has ended.
+type dfEnding struct{ *fakeDocker }
+
+func (d dfEnding) ListContainers(ctx context.Context, o dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
+	list, err := d.fakeDocker.ListContainers(ctx, o)
+	return append([]dockerapi.ContainerSummary{{ID: dfID('g'), Names: []string{"/gone"}, State: "running"}}, list...), err
+}
+
+// TestDfContainerEndsWhileRead: a container that is gone by the time it is
+// inspected is left out, and the others are still read.
+func TestDfContainerEndsWhileRead(t *testing.T) {
+	h := dfNewHost(t)
+	h.d.containers = []dockerapi.ContainerJSON{dfContainer("web", nil, nil, map[string]*dockerapi.EndpointSettings{"bridge": dfEndpoint("172.17.0.2", "")})}
+	h.f.d.docker = dfEnding{h.d}
+	st, err := h.f.dockerState(context.Background(), h.env, dfCur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := st.facts.Containers; !st.available || len(c) != 1 || c[0].Name != "web" {
+		t.Errorf("available %v, containers %+v; want web alone", st.available, c)
+	}
+}
+
 func dfAfterFiles() fwstate.Config {
 	return fwstate.Config{Files: map[string]core.RestoreEntry{
 		"/etc/ufw/after.rules":  {Path: "/etc/ufw/after.rules", Present: true, Mode: 0o640, Data: []byte("*filter\n# after\nCOMMIT\n")},

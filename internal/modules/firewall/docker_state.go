@@ -117,6 +117,9 @@ func (f fw) dfReadFacts(ctx context.Context) (facts dockerfw.Facts, internal map
 	}
 	for _, s := range list {
 		c, err := f.d.docker.InspectContainer(ctx, s.ID)
+		if dockerapi.IsNotFound(err) {
+			continue // it ended after the list was made
+		}
 		if err != nil {
 			return dockerfw.Facts{}, nil, err
 		}
