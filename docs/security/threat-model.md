@@ -715,6 +715,7 @@ The `headscale` module runs a control server for Tailscale's clients in a contai
 - The form for a code says to add only a device in front of you. The change names the device, and its undo takes it out again (`internal/modules/headscale/register.go`).
 - The key to the API rests sealed in the agent's database and is never sent to the controller. It lives 90 days and is renewed. When the server refuses it, as an old copy of the data does, every other API key is deleted with the renewal (`internal/modules/headscale/apikey.go`).
 - The server can go by a change of a device or of the policy that it refused, until it restarts. The change takes that back before it ends as failed, or says that it could not, so nobody takes a device for signed out that comes back later (`internal/modules/headscale/manage.go`).
+- The copy of the data that an update makes holds the server's private key. Root alone can read it, one is kept, and it is deleted with the data, also what a killed write left of one (`internal/modules/headscale/update.go`).
 - The agent reads Tailscale's list of public relays, checks every value and writes it to a file; the server itself downloads nothing (`internal/modules/headscale/relays.go`). Relays pass on only what the devices have encrypted for each other.
 - The answers of the server, its log, its policy, the marker on its volume and the codes that an admin pastes go through fuzzed parsers (`docs/security/parsers.md`).
 

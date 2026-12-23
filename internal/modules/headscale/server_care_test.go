@@ -77,10 +77,27 @@ func TestServerRemove(t *testing.T) {
 
 	r.deploy(wire.RunInput{Domain: rigDomain, UseExisting: true})
 	r.copied("01EARLIER.tar")
+	r.copied(killedCopy)
+	// One that cannot be deleted keeps the record, and nothing else.
+	stuck := filepath.Join(r.m.d.copies, "00STUCK.tar")
+	if err := os.Mkdir(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "- the copy of the data from before the last update") {
 		t.Errorf("the plan after an update is %v\n%s", err, text(p))
 	}
-	if c := r.apply("server.remove", all); c.State != core.StateCompleted || len(r.docker.left())+len(r.copies()) != 0 {
+	if c := r.apply("server.remove", all); c.State != core.StateFailed || !strings.Contains(c.Error.Message, stuck+", cannot be deleted") || !slices.Equal(r.copies(), []string{"00STUCK.tar"}) ||
+		r.count("SELECT count(*) FROM headscale_server") != 1 {
+		t.Errorf("the removal that a copy withstands ended %s and left %q: %+v", c.State, r.copies(), c.Error)
+	}
+	if err := os.Remove(stuck); err != nil {
+		t.Fatal(err)
+	}
+	r.copied("01EARLIER.tar")
+	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "- the copy of the data from before the last update") {
+		t.Errorf("the plan without the volume is %v\n%s", err, text(p))
+	}
+	if c := r.apply("server.remove", all); c.State != core.StateCompleted || len(r.docker.left())+len(r.copies())+r.count("SELECT count(*) FROM headscale_server") != 0 {
 		t.Errorf("the removal with the data ended %s and left %q and %q: %+v", c.State, r.docker.left(), r.copies(), c.Error)
 	}
 }
@@ -108,6 +125,24 @@ func TestDataDelete(t *testing.T) {
 	if c := r.apply("data.delete", wire.DataDeleteInput{}); c.State != core.StateCompleted || slices.Contains(r.docker.left(), "volume") || len(r.copies()) != 0 {
 		t.Errorf("the deletion ended %s and left %q: %+v", c.State, r.docker.left(), c.Error)
 	}
+
+	// The copy has the server's private key, also once somebody deleted the volume.
+	for _, name := range []string{"01EARLIER.tar", killedCopy} {
+		if s := r.status(); s.KeptData != nil {
+			t.Errorf("a host with nothing of a server keeps %+v", s.KeptData)
+		}
+		r.copied(name)
+		if s := r.status(); s.KeptData == nil || s.KeptData.Usable || !strings.Contains(s.KeptData.Reason, "only the copy") {
+			t.Errorf("with %s alone the host keeps %+v", name, s.KeptData)
+		}
+		if p, err := r.plan("data.delete", wire.DataDeleteInput{}); err != nil || p.Confirmation != volumeName || text(p) != "- the copy of the data from before the last update\n" {
+			t.Errorf("the plan asks for %q, %v\n%s", p.Confirmation, err, text(p))
+		}
+		if r.done("data.delete", wire.DataDeleteInput{}); len(r.copies()) != 0 {
+			t.Errorf("the deletion left %q", r.copies())
+		}
+	}
+	refused(errcode.NotFound, volumeName)
 }
 
 // TestAPIKeyNeverLeaves: the key to the server is in nothing that a change, a read, a record or a log says, also when

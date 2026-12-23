@@ -80,13 +80,15 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in wire.RemoveInp
 			return core.PlanOutcome{}, err
 		}
 		diff = append(diff, line("-", "volume %s with the data; every device would have to be signed in again", volumeName), last)
+	default:
+		diff = append(diff, line(" ", "the volume %s with the data stays, and the server can be deployed on it again", volumeName))
+	}
+	if in.DeleteData {
 		older, err := h.m.lastCopy()
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}
 		diff = append(diff, older...)
-	default:
-		diff = append(diff, line(" ", "the volume %s with the data stays, and the server can be deployed on it again", volumeName))
 	}
 	return core.PlanOutcome{Diff: diff, Confirmation: r.Domain,
 		StateHash: stateHash(r.Domain, o.ids(), in.DeleteData)}, nil
@@ -191,6 +193,7 @@ func (h removeHandler) Verify(ctx context.Context, env core.Env, in wire.RemoveI
 
 type dataHandler struct{ m module }
 
+// prepare returns the volume with the data, nil when only the copy from before the last update is left.
 func (h dataHandler) prepare(ctx context.Context, env core.Env) (*dockerapi.Volume, error) {
 	r, err := loadRow(ctx, env.DB)
 	switch {
@@ -202,6 +205,9 @@ func (h dataHandler) prepare(ctx context.Context, env core.Env) (*dockerapi.Volu
 	v, err := h.m.d.docker.InspectVolume(ctx, volumeName)
 	switch {
 	case dockerapi.IsNotFound(err):
+		if names, err := h.m.copies(); err != nil || len(names) > 0 {
+			return nil, err
+		}
 		return nil, refuse(errcode.NotFound, "this host has no volume %s", volumeName)
 	case err != nil:
 		return nil, dockerError("look for the volume "+volumeName, err)
@@ -221,6 +227,13 @@ func (h dataHandler) Plan(ctx context.Context, env core.Env, _ wire.DataDeleteIn
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	older, err := h.m.lastCopy()
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if v == nil {
+		return core.PlanOutcome{Diff: older, Confirmation: volumeName, StateHash: stateHash("copy")}, nil
+	}
 	last, err := lastBackup(ctx, env, v)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -229,10 +242,6 @@ func (h dataHandler) Plan(ctx context.Context, env core.Env, _ wire.DataDeleteIn
 	whose := "a Headscale server"
 	if k.Domain != "" {
 		whose = k.Domain
-	}
-	older, err := h.m.lastCopy()
-	if err != nil {
-		return core.PlanOutcome{}, err
 	}
 	diff := []core.DiffLine{line("-", "volume %s with the data of %s; every device would have to be signed in again", volumeName, whose), last}
 	return core.PlanOutcome{Diff: append(diff, older...), Confirmation: volumeName, StateHash: stateHash(v.CreatedAt, k)}, nil

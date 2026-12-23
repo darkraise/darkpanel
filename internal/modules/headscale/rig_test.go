@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,7 +16,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,6 +38,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi/fake"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/npm"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
@@ -509,22 +508,24 @@ func (d *fakeDocker) server() *fake.Server {
 	return d.volumes[volumeName].server
 }
 
-// files writes the copies of the server's data, under the names that the manifest allows.
+// files is the agent's own writer, which deletes the copies of the server's data after a step.
 type files struct {
 	core.FileWriter
 	d *fakeDocker
 }
 
-func (f files) WriteManaged(_ context.Context, module, dir, name string, data []byte, mode fs.FileMode, _, _ int) error {
-	if module != ID || !regexp.MustCompile(copyPattern).MatchString(name) || mode != 0o600 {
-		return fmt.Errorf("files: %s may not write %s with mode %o", module, name, mode)
+func (f files) RemoveManaged(ctx context.Context, module, dir, name string) error {
+	if err := f.d.do("remove copy"); err != nil {
+		return err
 	}
-	return errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, name), data, mode))
+	return f.FileWriter.RemoveManaged(ctx, module, dir, name)
 }
 
-func (f files) RemoveManaged(_ context.Context, _, dir, name string) error {
-	return errors.Join(f.d.do("remove copy"), os.Remove(filepath.Join(dir, name)))
-}
+// owned takes each directory for one of the module's.
+type owned struct{ core.Ownership }
+
+func (owned) Record(context.Context, core.OwnedEntry) error      { return nil }
+func (owned) Owns(context.Context, string, string) (bool, error) { return true, nil }
 
 // taskUnits runs a task unit as the agent's task process does: the unit is active until its attempt ends or somebody
 // kills it, after which nobody waits for what it still does.
@@ -665,9 +666,11 @@ func (r *rig) open() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	writer := platform.NewFiles(platform.FilesConfig{Owned: map[string][]core.OwnedPath{ID: {{Path: r.m.d.copies, Kind: core.OwnedManagedDir, Pattern: copyPattern}}},
+		Ownership: owned{}, Clock: r.clock, TestMode: true})
 	cfg := lifecycle.Config{
 		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: r.journal, Redact: schema.Redact,
-		Base: core.Env{HostID: "h1", DB: r.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.NewTextHandler(r.log, nil)), Files: r.signIns.Files(files{d: r.docker})},
+		Base: core.Env{HostID: "h1", DB: r.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.NewTextHandler(r.log, nil)), Files: r.signIns.Files(files{writer, r.docker})},
 	}
 	process, err := lifecycle.New(cfg)
 	if err != nil {

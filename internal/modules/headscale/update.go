@@ -19,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -36,10 +37,14 @@ const (
 	tarSpare = 1 << 20
 	// copiesDir holds the data of the server as it was before the last update, one file for each change that made one.
 	copiesDir   = "/var/lib/darkpanel/agent/headscale-copies"
-	copyPattern = `^[0-9A-Za-z-]{1,64}\.tar$`
+	copyName    = `[0-9A-Za-z-]{1,64}\.tar`
+	copyPattern = `^` + copyName + `$`
 
 	imageResource = ID + ".image:"
 )
+
+// copyFile is what a copy is called, or the temporary file that is left of one whose write was killed.
+var copyFile = lazyregexp.New(`^(?:(` + copyName + `)|\.(` + copyName + `)\.darkpanel-[0-9a-f]{16})$`)
 
 func (m module) serverUpdate() core.ActionDef {
 	return core.DefineTask[wire.UpdateInput, wire.Updated](core.ActionSpec{
@@ -329,28 +334,35 @@ func (h updateHandler) readCopy(name, sum string) ([]byte, error) {
 	return nil, errcode.Wrap(errcode.Unavailable, err, "the copy of the server's data, "+filepath.Join(h.m.d.copies, name)+", cannot be read back")
 }
 
-// copies are the names of the files with the data from before an update.
+// copies are the names of the files with the data from before an update, also of those of which a killed write left only
+// its temporary file. Whatever writes or deletes one of them deletes that too.
 func (m module) copies() ([]string, error) {
 	entries, err := os.ReadDir(m.d.copies)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, errcode.Wrap(errcode.Unavailable, err, "the copies of the server's data cannot be listed")
 	}
-	names := make([]string, len(entries))
-	for i, e := range entries {
-		names[i] = e.Name()
-	}
-	return names, nil
-}
-
-// dropCopies deletes them but for keep.
-func (m module) dropCopies(ctx context.Context, env core.Env, keep string) error {
-	names, err := m.copies()
-	for _, name := range names {
-		if err == nil && name != keep {
-			err = env.Files.RemoveManaged(ctx, ID, m.d.copies, name)
+	names := []string{}
+	for _, e := range entries {
+		if f := copyFile.FindStringSubmatch(e.Name()); f != nil {
+			names = append(names, f[1]+f[2])
 		}
 	}
-	return err
+	return sorted(names), nil
+}
+
+// dropCopies deletes them but for keep. Past one that stays it goes on, and fails then.
+func (m module) dropCopies(ctx context.Context, env core.Env, keep string) error {
+	names, err := m.copies()
+	errs := []error{err}
+	for _, name := range names {
+		if name == keep {
+			continue
+		}
+		if err := env.Files.RemoveManaged(ctx, ID, m.d.copies, name); err != nil {
+			errs = append(errs, errcode.Wrap(errcode.Unavailable, err, "the copy of the server's data, "+filepath.Join(m.d.copies, name)+", cannot be deleted"))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (h updateHandler) Verify(ctx context.Context, env core.Env, _ wire.UpdateInput, _ wire.Updated) error {

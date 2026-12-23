@@ -25099,7 +25099,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/headscale.server.restart.v1.output.KeptData",
-                "description": "What the volume of an earlier server holds; null without one."
+                "description": "What an earlier server left on this host; null when that is nothing."
               },
               {
                 "type": "null"
@@ -25464,7 +25464,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/headscale.server.status.v1.output.KeptData",
-                "description": "What the volume of an earlier server holds; null without one."
+                "description": "What an earlier server left on this host; null when that is nothing."
               },
               {
                 "type": "null"

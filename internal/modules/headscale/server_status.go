@@ -42,7 +42,11 @@ func (m module) keptStatus(ctx context.Context) (wire.Status, error) {
 	v, err := m.d.docker.InspectVolume(ctx, volumeName)
 	switch {
 	case dockerapi.IsNotFound(err):
-		return out, nil
+		names, err := m.copies()
+		if len(names) > 0 {
+			out.KeptData = &wire.KeptData{Reason: "only the copy from before the last update is left of it"}
+		}
+		return out, err
 	case err != nil:
 		return wire.Status{}, dockerError("look for the volume "+volumeName, err)
 	}

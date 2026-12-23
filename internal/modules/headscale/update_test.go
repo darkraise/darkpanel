@@ -50,14 +50,21 @@ func (r *rig) copied(name string) {
 	}
 }
 
-func (r *rig) copies() []string {
+// copies are the files beside the server's data, those included that a killed write left.
+func (r *rig) copies() (names []string) {
 	r.t.Helper()
-	names, err := r.m.copies()
-	if err != nil {
+	entries, err := os.ReadDir(r.m.d.copies)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		r.t.Fatal(err)
+	}
+	for _, e := range entries {
+		names = append(names, e.Name())
 	}
 	return names
 }
+
+// killedCopy is what is left of a copy whose write was killed.
+const killedCopy = ".01KILLED.tar.darkpanel-00112233445566aa"
 
 // serves checks that the server answers as release with these devices, that its record says the same, and that nobody
 // holds a lock.
@@ -79,11 +86,12 @@ func (r *rig) serves(image string, devices ...string) {
 	}
 }
 
-// TestUpdate: an update keeps everybody and leaves one copy of the data. Its undo brings back the release before with who
-// joined since, and a second update of the same server has nothing to do.
+// TestUpdate: an update keeps everybody and leaves one copy of the data, also where the write of one was killed. Its undo
+// brings back the release before with who joined since, and a second update of the same server has nothing to do.
 func TestUpdate(t *testing.T) {
 	r := outdated(t)
 	r.copied("01EARLIER.tar")
+	r.copied(killedCopy)
 	key := r.status().ServerKey
 	p, err := r.plan("server.update", wire.UpdateInput{})
 	if err != nil {

@@ -279,7 +279,7 @@
             "oneOf": [
               {
                 "$ref": "#/$defs/KeptData",
-                "description": "What the volume of an earlier server holds; null without one."
+                "description": "What an earlier server left on this host; null when that is nothing."
               },
               {
                 "type": "null"

@@ -123,7 +123,7 @@ type Status struct {
 	RelaysFrom  *time.Time `json:"relaysFrom" jsonschema:"nullable" jsonschema_description:"When the list of Tailscale's public relays was read; null when the devices do not use them."`
 	LastError   string     `json:"lastError" jsonschema_description:"Why the server does not run, such as the last line of its log; at most 300 characters."`
 	DataMissing bool       `json:"dataMissing" jsonschema_description:"Whether the server's data is gone too, so that it cannot be started again before a backup is restored."`
-	KeptData    *KeptData  `json:"keptData" jsonschema:"nullable" jsonschema_description:"What the volume of an earlier server holds; null without one."`
+	KeptData    *KeptData  `json:"keptData" jsonschema:"nullable" jsonschema_description:"What an earlier server left on this host; null when that is nothing."`
 }
 
 // Update is the release that an update would bring, "" when the server runs the pinned one.
@@ -140,7 +140,7 @@ func ReleaseOf(image string) string {
 	return name[strings.LastIndexByte(name, ':')+1:]
 }
 
-// KeptData is a volume without a server.
+// KeptData is a volume without a server, or the copy from before its last update that is left without the volume.
 type KeptData struct {
 	Domain  string `json:"domain" jsonschema_description:"The name of the server it belongs to; empty when it does not say."`
 	Version string `json:"version" jsonschema_description:"The release of Headscale that wrote it."`

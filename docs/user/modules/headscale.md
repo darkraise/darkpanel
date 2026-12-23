@@ -635,7 +635,8 @@ The way back is the same with the networks exchanged.
 - The key to the server's API, sealed in the agent's database.
 - One file in `/var/lib/darkpanel/agent/headscale-copies`, readable by root
   only: the data as it was before the last update. It holds the server's private
-  key. Deleting the server's data deletes it too.
+  key. Deleting the server's data deletes it too, also when somebody deleted the
+  volume by hand and only this file is left.
 - In Nginx Proxy Manager, when it publishes the server: a certificate, a proxy
   host and a place on the server's network. Only `headscale.server.unpublish`
   takes the proxy host and that place away, since whoever holds the name could
