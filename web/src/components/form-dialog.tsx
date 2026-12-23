@@ -89,17 +89,19 @@ export interface PickerProps {
   // One with a reason cannot be chosen, and says why.
   options: [value: string, label: string, reason?: string][]
   error?: string
+  note?: string
   onChange: (value: string) => void
 }
 
-export function Picker({ id, label, value, options, error, onChange }: PickerProps) {
+export function Picker({ id, label, value, options, error, note, onChange }: PickerProps) {
+  const said = error ?? note
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={id} className="wrap-anywhere">
         {label}
       </Label>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} className="w-full min-w-0" aria-invalid={error !== undefined} aria-describedby={error !== undefined ? `${id}-note` : undefined}>
+        <SelectTrigger id={id} className="w-full min-w-0" aria-invalid={error !== undefined} aria-describedby={said !== undefined ? `${id}-note` : undefined}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -110,9 +112,9 @@ export function Picker({ id, label, value, options, error, onChange }: PickerPro
           ))}
         </SelectContent>
       </Select>
-      {error !== undefined && (
-        <p id={`${id}-note`} className="text-sm wrap-anywhere text-destructive-text">
-          {error}
+      {said !== undefined && (
+        <p id={`${id}-note`} className={error !== undefined ? "text-sm wrap-anywhere text-destructive-text" : "text-xs wrap-anywhere text-muted-foreground"}>
+          {said}
         </p>
       )}
     </div>

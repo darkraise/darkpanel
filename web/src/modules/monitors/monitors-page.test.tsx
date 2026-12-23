@@ -179,13 +179,26 @@ describe("the filters", () => {
     expect(await names()).toEqual(["blog", "wiki", "api", "docs", "shop", "legacy"])
     const user = userEvent.setup()
     const ids = ["m-blog", "m-wiki", "m-api", "m-docs", "m-shop", "m-legacy"]
-    for (const [name, input] of [["Pause", { ids, minutes: 0 }], ["Resume", { ids }]] as const) {
-      await user.click(screen.getByRole("button", { name: `${name} these 6` }))
-      expect(await screen.findByRole("dialog", { name: `${name} 6 monitors` })).toBeTruthy()
-      await waitFor(() => expect(plans[plans.length - 1]).toEqual({ input }))
-      await user.keyboard("{Escape}")
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    }
+    await user.click(screen.getByRole("button", { name: "Resume these 6" }))
+    expect(await screen.findByRole("dialog", { name: "Resume 6 monitors" })).toBeTruthy()
+    await waitFor(() => expect(plans).toEqual([{ input: { ids } }]))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+
+    const pause = screen.getByRole("button", { name: "Pause these 6" })
+    await user.click(pause)
+    const form = await screen.findByRole("dialog", { name: "Pause 6 monitors" })
+    expect(within(form).getAllByRole("radio").map((r) => [document.querySelector(`label[for="${r.id}"]`)!.textContent, r.getAttribute("aria-checked")])).toEqual([
+      ["Until I resume it", "true"], ["1 hour", "false"], ["4 hours", "false"], ["1 day", "false"], ["7 days", "false"],
+    ])
+    await user.click(within(form).getByRole("radio", { name: "4 hours" }))
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
+    await waitFor(() => expect(plans[1]).toEqual({ input: { ids, minutes: 240 } }))
+    // Leaving the review leads back to the form, and leaving that to the button.
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(focusedName()).toBe("Review change"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect([screen.queryByRole("dialog"), document.activeElement === pause]).toEqual([null, true]))
   })
 })
 

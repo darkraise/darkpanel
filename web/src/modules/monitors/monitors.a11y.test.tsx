@@ -1,5 +1,6 @@
-import { act, render, screen } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
+import type { ReactElement } from "react"
+import { act, render, screen, within } from "@testing-library/react"
+import userEvent, { type UserEvent } from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { Host, Session } from "@/api/types"
@@ -9,7 +10,10 @@ import { formatDay } from "@/lib/format"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { adminSession, memberSession, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import * as fx from "./fixtures"
+import { MonitorForm } from "./monitor-form"
+import { PauseDialog } from "./pause-dialog"
 import MonitorsRoutes from "./routes"
+import { SuggestDialog } from "./suggest-dialog"
 import type { MonitorList, Range } from "./types"
 
 const read = (name: string) => `POST /api/v1/actions/${name}/v1/read`
@@ -66,6 +70,69 @@ const PAGE: Record<string, State> = {
   ),
 }
 
+interface DialogState {
+  ui: ReactElement
+  hosts?: Host[]
+  routes?: Record<string, StubHandler>
+  // Is in the dialog once it has loaded, and once then has reached the state.
+  ready?: string
+  text?: string | RegExp
+  then?: (user: UserEvent, dialog: ReturnType<typeof within>) => Promise<void>
+}
+
+const frame = { hidden: false, onCancel: () => undefined, onReview: () => undefined }
+const add = <MonitorForm {...frame} />
+const suggest = <SuggestDialog {...frame} list={fx.lists.default} onAdd={() => undefined} />
+const TEST = read("monitors.monitor.test")
+const SUGGEST = read("monitors.suggestion.list")
+const known = (list: object) => ({ [SUGGEST]: ok(list) })
+const press = (name: string): DialogState["then"] => (user, dialog) => user.click(dialog.getByRole("button", { name }))
+const choose = (label: string, option: string): DialogState["then"] => async (user, dialog) => {
+  await user.click(dialog.getByRole("combobox", { name: label }))
+  await user.click(screen.getByRole("option", { name: option }))
+}
+const test1: DialogState["then"] = async (user, dialog) => {
+  await user.type(dialog.getByRole("textbox", { name: "Address" }), "https://shop.example.com")
+  await user.click(dialog.getByRole("button", { name: "Test" }))
+}
+const both = (first: DialogState["then"], second: DialogState["then"]): DialogState["then"] => async (user, dialog) => {
+  await first?.(user, dialog)
+  await second?.(user, dialog)
+}
+
+const DIALOGS: Record<string, DialogState> = {
+  "add a website": { ui: add, text: "Follow redirects" },
+  "add a port": { ui: add, then: choose("What to check", "TCP port"), text: "Such as db.example.com:5432" },
+  "add a certificate": { ui: add, then: choose("What to check", "Certificate"), text: "Name to ask for (optional)" },
+  "add a ping": { ui: add, then: choose("What to check", "Ping"), text: "Such as 192.168.1.1 or nas.lan" },
+  edit: { ui: <MonitorForm {...frame} monitor={fx.pages.up.details.monitor} />, routes: { [read("monitors.monitor.get")]: ok(fx.pages.up.details) }, text: "Anybody in between could answer for it." },
+  "loading a monitor": { ui: <MonitorForm {...frame} monitor={fx.pages.up.details.monitor} />, routes: { [read("monitors.monitor.get")]: hang }, ready: "Edit shop" },
+  "field errors": { ui: add, then: press("Review change"), text: "Enter the address" },
+  "a test that runs": { ui: add, routes: { [TEST]: hang }, then: test1, text: "Testing from control-1…" },
+  "a test that passed": { ui: add, routes: { [TEST]: ok(fx.tests.passed) }, then: test1, text: /^Passed: 200 in 120 ms/ },
+  "a test that failed": { ui: add, routes: { [TEST]: ok(fx.tests.failed) }, then: test1, text: "Failed: the server answered 503." },
+  "a test that did not run": { ui: add, routes: { [TEST]: ok(fx.tests.notRun) }, then: test1, text: "The test could not run: web-1 is offline." },
+  timing: { ui: add, then: press("Timing"), text: "Failed checks in a row." },
+  "the same host twice": { ui: add, then: choose("Belongs to", "control-1"), text: "When control-1 is down, this monitor is silent. Another host can check it." },
+  "no host can check": { ui: add, hosts: fx.noPlaces, text: "No host can check now" },
+  "asking for suggestions": { ui: suggest, routes: { [SUGGEST]: hang }, ready: "Asking your hosts…" },
+  "suggestions that cannot be read": { ui: suggest, routes: { [SUGGEST]: busy }, ready: "Couldn't load the suggestions: The controller is busy; try again" },
+  suggestions: { ui: suggest, routes: known(fx.suggestions.default), ready: "Cloudflare tunnel, Nginx Proxy Manager on web-1" },
+  "suggestions that were tested": {
+    ui: suggest, routes: { ...known(fx.suggestions.default), [TEST]: ok(fx.testsOf(fx.suggestions.default.suggestions.map((s) => s.name))) }, ready: "git.example.com",
+    then: both(press("Select all"), press("Test selected")), text: "The server answered 404",
+  },
+  "what the suggestions leave out": { ui: suggest, routes: known(fx.suggestions.notes), ready: "web-3 did not answer, so its names are missing." },
+  "no room for all suggestions": {
+    ui: <SuggestDialog {...frame} list={{ ...fx.lists.crowded, places: fx.lists.crowded.places.map((p) => ({ ...p, monitors: 198 })) }} onAdd={() => undefined} />,
+    routes: known(fx.suggestions.default), ready: "git.example.com", then: press("Select all"), text: "control-1 has room for 2 more",
+  },
+  "nothing to suggest": { ui: suggest, routes: known(fx.suggestions.none), ready: "Nothing new to suggest" },
+  "the most suggestions": { ui: suggest, routes: known({ ...fx.suggestions.worst, suggestions: fx.suggestions.worst.suggestions.slice(0, 16) }), ready: "40 proxy hosts are turned off." },
+  "pause one": { ui: <PauseDialog {...frame} monitors={fx.lists.default.monitors.slice(0, 1)} />, ready: "Until I resume it" },
+  "pause eight": { ui: <PauseDialog {...frame} monitors={fx.lists.default.monitors.slice(0, 8)} />, ready: "Pause 8 monitors" },
+}
+
 // audit shows a state and runs axe on it. own is the read its answers are of.
 async function audit(path: string, own: string, { session = adminSession, hosts = fx.monitorHosts, answers, text, then }: State, others: Record<string, StubHandler> = {}) {
   let n = 0
@@ -110,6 +177,15 @@ describe.each(["light", "dark"])("no axe violations in %s", (theme) => {
       [read("monitors.monitor.history")]: ({ body }) => ok(fx.historyOf((body as { input: { range: Range } }).input.range, details.monitor)),
     })
     if (name in fx.pages) await screen.findAllByRole("row")
+  }, 20_000)
+
+  test.each(Object.entries(DIALOGS))("in a dialog: %s", async (_, { ui, hosts = fx.formHosts, routes, ready = "Address", text, then }) => {
+    stubFetch({ [read("core.host.list")]: ok({ hosts }), ...routes })
+    renderWithProviders(ui)
+    await screen.findAllByText(ready)
+    await then?.(userEvent.setup(), within(screen.getByRole("dialog")))
+    if (text !== undefined) await screen.findAllByText(text)
+    await expectNoAxeViolations(screen.getByRole("dialog"))
   }, 20_000)
 })
 

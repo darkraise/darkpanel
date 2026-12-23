@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "darkraise-ui/components/sonner"
 import { MONITORS_QUERY_KEY } from "@/api/client"
@@ -5,16 +6,16 @@ import { useFocusFallback } from "@/lib/return-focus"
 import { useReviews, type Review } from "@/lib/reviews"
 import type { Monitor, Place } from "./types"
 
-// Ask is what a button of the pages asks for.
-export type Ask =
-  | { kind: "add" | "suggest" }
-  | { kind: "edit" | "delete"; monitor: Monitor }
-  | { kind: "pause" | "resume"; monitors: Monitor[] }
-  | { kind: "enable"; place: Place }
+// Form is what has questions of its own before its change can be planned.
+export type Form = { kind: "add" | "suggest" } | { kind: "edit"; monitor: Monitor } | { kind: "pause"; monitors: Monitor[] }
 
+// Ask is what a button of the pages asks for.
+export type Ask = Form | { kind: "delete"; monitor: Monitor } | { kind: "resume"; monitors: Monitor[] } | { kind: "enable"; place: Place }
+
+type Named = Pick<Monitor, "name">
 const ids = (monitors: Monitor[]) => monitors.map((m) => m.id)
-const named = (monitors: Monitor[]) => (monitors.length === 1 ? monitors[0]!.name : `${monitors.length} monitors`)
-const told = (monitors: Monitor[], done: string) => `${monitors.length === 1 ? "Monitor " : ""}${named(monitors)} ${done}`
+export const named = (monitors: Named[]) => (monitors.length === 1 ? monitors[0]!.name : `${monitors.length} monitors`)
+export const told = (monitors: Named[], done: string) => `${monitors.length === 1 ? "Monitor " : ""}${named(monitors)} ${done}`
 
 // pauseOf pauses for minutes, or with 0 until somebody resumes.
 export function pauseOf(monitors: Monitor[], minutes: number): Review {
@@ -37,15 +38,13 @@ function enableOn({ id, name }: Place): Review {
 // With leave a deletion leads back to the list.
 export function useAsk({ leave = false }: { leave?: boolean } = {}) {
   const navigate = useNavigate()
-  const reviews = useReviews<Review>({ queryKey: MONITORS_QUERY_KEY, onLeave: () => undefined })
-  useFocusFallback(reviews.review !== null)
+  const [form, setForm] = useState<Form | null>(null)
+  const close = () => setForm(null)
+  const reviews = useReviews<Review>({ queryKey: MONITORS_QUERY_KEY, onLeave: close })
+  useFocusFallback(form !== null || reviews.review !== null)
 
-  function ask(a: Ask) {
-    if (a.kind === "pause") reviews.open(pauseOf(a.monitors, 0))
-    if (a.kind === "resume") reviews.open(resumeOf(a.monitors))
-    if (a.kind === "enable") reviews.open(enableOn(a.place))
-    if (a.kind !== "delete") return
-    const review = deleteOf(a.monitor)
+  function remove(monitor: Monitor) {
+    const review = deleteOf(monitor)
     const next = () => {
       toast(review.done)
       void navigate("/monitors")
@@ -53,5 +52,12 @@ export function useAsk({ leave = false }: { leave?: boolean } = {}) {
     reviews.open(leave ? { ...review, next } : review)
   }
 
-  return { ask, reviews }
+  function ask(a: Ask) {
+    if (a.kind === "resume") reviews.open(resumeOf(a.monitors))
+    else if (a.kind === "enable") reviews.open(enableOn(a.place))
+    else if (a.kind === "delete") remove(a.monitor)
+    else setForm(a)
+  }
+
+  return { ask, form, close, reviews }
 }

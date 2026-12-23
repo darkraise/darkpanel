@@ -5,7 +5,10 @@
 // days of every kind, 1,000 changes and three faults of a certificate.
 
 import type { Host } from "@/api/types"
-import type { Certificate, Checked, Day, Definition, EventList, History, Last, Monitor, MonitorDetails, MonitorList, Place, Range, State, Uptime } from "./types"
+import type {
+  Certificate, Checked, Day, Definition, EventList, History, Last, Monitor, MonitorAlert, MonitorAlertList, MonitorDetails, MonitorList, Place, Range, State, Suggestion, SuggestionList, Tested,
+  TestResult, Uptime,
+} from "./types"
 
 // The time the answers count from.
 export const monitorsNow = "2026-12-22T14:33:00Z"
@@ -24,6 +27,9 @@ const CONTROL = { id: "h-control-1", name: "control-1" }
 const WEB1 = { id: "h-web-1", name: "web-1" }
 const WEB2 = { id: "h-web-2", name: "web-2" }
 const DB1 = { id: "h-db-1", name: "db-1" }
+const EDGE1 = { id: "h-edge-1", name: "edge-1" }
+const OLD1 = { id: "h-old-1", name: "old-1" }
+const OFF1 = { id: "h-off-1", name: "off-1" }
 
 const ofHost = ({ id, name }: Named) => ({ hostId: id, hostName: name })
 const from = ({ id, name }: Named) => ({ placeId: id, placeName: name })
@@ -36,6 +42,14 @@ const host = ({ id, name }: Named, over: Partial<Host> = {}): Host => ({
 })
 
 export const monitorHosts: Host[] = [host(CONTROL), host(DB1), host(WEB1), host(WEB2, { online: false, lastSeenAt: at(31 * MINUTE) })]
+
+const OFF: Partial<Host> = { modules: monitorHosts[0]!.modules.map((m) => ({ ...m, enabled: false })) }
+
+// formHosts are the hosts that a form offers; the last two cannot check.
+export const formHosts: Host[] = [...monitorHosts, host(OFF1, OFF), host(OLD1, { modules: [] })]
+
+// noPlaces are hosts of which none can check.
+export const noPlaces: Host[] = [host(CONTROL, OFF), host(OLD1, { modules: [] })]
 
 // memberHosts are the hosts of the member in the operator and viewer states.
 export const memberHosts = (scope: "operate" | "read") => [host(DB1, { scope }), host(WEB1, { scope })]
@@ -118,8 +132,8 @@ const ofMember = (mayCheck: boolean) => list(DEFAULT.filter((m) => [WEB1.id, DB1
 const troubled: [Named, Trouble, number, stillMeasured: boolean][] = [
   [WEB1, trouble("place_offline", "web-1 is offline", 2 * MINUTE), 5, true],
   [WEB2, trouble("module_off", "the monitors module is off on web-2", 2 * HOUR), 4, false],
-  [{ id: "h-edge-1", name: "edge-1" }, trouble("cut_public", "edge-1 reaches no address on the internet", 12 * MINUTE), 3, false],
-  [{ id: "h-old-1", name: "old-1" }, trouble("agent_old", "the agent of old-1 is too old to check", 3 * DAY), 2, false],
+  [EDGE1, trouble("cut_public", "edge-1 reaches no address on the internet", 12 * MINUTE), 3, false],
+  [OLD1, trouble("agent_old", "the agent of old-1 is too old to check", 3 * DAY), 2, false],
   [{ id: "h-lab-1", name: "lab-1" }, trouble("place_revoked", "lab-1 was revoked", 6 * DAY), 1, false],
   [DB1, trouble("place_failed", "db-1 did not answer", 20 * MINUTE), 1, false],
 ]
@@ -161,6 +175,8 @@ export const lists = {
   noChannel: list([shop, database, mail], {}, { untold: 3 }),
   operator: ofMember(true),
   viewer: ofMember(false),
+  // control-1 has room for 12 more.
+  crowded: list(Array.from({ length: 188 }, (_, i) => monitor(`site-${String(i).padStart(3, "0")}`))),
   worst: worstList(),
 } satisfies Record<string, MonitorList>
 
@@ -296,3 +312,82 @@ export function historyOf(range: Range, { intervalSeconds, createdAt }: Monitor 
   })
   return { stepSeconds, points }
 }
+
+// ---- The forms
+
+const tested = (id: string, over: Partial<Tested> = {}): Tested => ({ id, passed: true, detail: "", ms: 120, status: 200, certificateEnds: at(-82 * DAY), ...over })
+
+// tests is what monitors.monitor.test answers of the check in the form.
+export const tests = {
+  passed: { problem: "", results: [tested("test")] },
+  failed: { problem: "", results: [tested("test", { passed: false, detail: "the server answered 503", status: 503 })] },
+  notRun: { problem: "web-1 is offline", results: [] },
+} satisfies Record<string, TestResult>
+
+// testsOf is what it answers of several checks, of which every third fails.
+export const testsOf = (ids: string[]): TestResult => ({
+  problem: "",
+  results: ids.map((id, i) => tested(id, i % 3 === 1 ? { passed: false, detail: "the server answered 404", status: 404 } : { ms: 80 })),
+})
+
+const suggestion = (name: string, over: Partial<Suggestion> = {}): Suggestion => ({
+  name, target: `https://${name}/`, ...NOBODY, expectStatus: "", acceptUntrusted: false, sources: ["Cloudflare tunnel"], ...over,
+})
+const PROXY = "Nginx Proxy Manager on web-1"
+const SUGGESTED = [
+  suggestion("198.51.100.7", { target: "https://198.51.100.7/derp/probe", ...ofHost(WEB2), acceptUntrusted: true, sources: ["DERP server on web-2"] }),
+  suggestion("admin.example.com", { ...ofHost(WEB1), expectStatus: "200-299,401,403", sources: [PROXY] }),
+  suggestion("git.example.com"),
+  suggestion("panel.example.com", { target: "https://panel.example.com/healthz", ...ofHost(CONTROL), sources: ["This panel"] }),
+  suggestion("photos.example.com", { ...ofHost(WEB1), sources: ["Cloudflare tunnel", PROXY] }),
+]
+const ALL_READ = { monitored: 0, turnedOff: 0, unreadable: [] }
+
+// suggestions is what monitors.suggestion.list answers in each state of its dialog.
+export const suggestions = {
+  default: { suggestions: SUGGESTED, ...ALL_READ },
+  notes: { suggestions: SUGGESTED, monitored: 3, turnedOff: 2, unreadable: ["web-3"] },
+  none: { suggestions: [], monitored: 9, turnedOff: 0, unreadable: ["web-3", "web-4"] },
+  worst: {
+    suggestions: Array.from({ length: 300 }, (_, i) => {
+      const name = `${long(`name-${String(i).padStart(3, "0")}`, 60)}.${long("label", 60)}.${long("label", 60)}.${long("label", 57)}.example.com`
+      return suggestion(name.slice(0, 64), { target: `https://${name}/`, ...ofHost({ id: `h-worst-${i % 8}`, name: long(`place-${i % 8}`, 64) }), sources: [`Nginx Proxy Manager on ${long(`place-${i % 8}`, 64)}`, "Cloudflare tunnel"] })
+    }),
+    monitored: 200, turnedOff: 40, unreadable: Array.from({ length: 12 }, (_, i) => long(`silent-${i}`, 64)),
+  },
+} satisfies Record<string, SuggestionList>
+
+// ---- Alerts
+
+const alertOf = ({ id, hostId, hostName, name }: Monitor, over: Partial<MonitorAlert> = {}): MonitorAlert => ({
+  kind: "down", monitorId: id, hostId, hostName, title: `${name} is down`, detail: "The connection was refused", severity: "critical", state: "firing", since: at(28 * MINUTE), monitors: 1, ...over,
+})
+const placeAlert = (place: Named, title: string, over: Partial<MonitorAlert> = {}): MonitorAlert => ({
+  kind: "cut_off", monitorId: "", ...ofHost(place), title, detail: "Its internet connection is the likely cause", severity: "critical", state: "firing", since: at(12 * MINUTE), monitors: 3, ...over,
+})
+
+// alerts is what monitors.alert.list answers in each state of the Alerts page.
+export const alerts = {
+  default: {
+    alerts: [
+      placeAlert(EDGE1, "edge-1 reaches no address on the internet"),
+      alertOf(wiki, { detail: "The server answered 503" }),
+      placeAlert(WEB2, "Monitors checked from web-2 get no result", { kind: "no_result", detail: "The monitors module is off on web-2", severity: "warning", since: at(110 * MINUTE), monitors: 0 }),
+      alertOf(portal, { title: "portal has no valid certificate", detail: "The certificate has expired", since: at(5 * HOUR) }),
+      alertOf(mail, { kind: "certificate", title: "The certificate of mail ends in 13 days", detail: "Valid until 2027-01-04 14:33 UTC", severity: "warning", since: at(12 * HOUR) }),
+      placeAlert({ id: "", name: "" }, "Monitors have no host that checks them", {
+        kind: "no_result", detail: "The host they were checked from was deleted", since: at(2 * DAY), monitors: 1,
+      }),
+      alertOf(shop, { title: "shop is up again", detail: "It lasted 12 minutes", state: "resolved", since: at(HOUR) }),
+      alertOf(docs, { kind: "certificate", title: "The certificate of docs was renewed", detail: "Valid until 2027-03-22 09:00 UTC", severity: "warning", state: "resolved", since: at(3 * HOUR) }),
+    ],
+  },
+  none: { alerts: [] },
+  worst: {
+    alerts: Array.from({ length: 200 }, (_, i) => {
+      const name = long(`monitor-${String(i).padStart(3, "0")}`, 64)
+      const m = monitor(name, { id: `m-worst-${i}`, ...ofHost({ id: `h-worst-${i % 8}`, name: long(`place-${i % 8}`, 64) }) })
+      return alertOf(m, { detail: "A redirect leads from a public address to a private one or to the checking host's network", since: at((i + 1) * MINUTE) })
+    }),
+  },
+} satisfies Record<string, MonitorAlertList>

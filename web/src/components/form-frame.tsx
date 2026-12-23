@@ -18,6 +18,9 @@ export interface FormDialogProps {
   submit?: string
   // A second button in place of Cancel.
   other?: ReactNode
+  // Makes room for a table: only what stands between the title and the buttons
+  // scrolls then.
+  wide?: boolean
   onCancel: () => void
   onSubmit: (form: HTMLFormElement) => void
   children: ReactNode
@@ -25,15 +28,15 @@ export interface FormDialogProps {
 
 // FormDialog asks what a change needs; ChangeDialog then shows its plan. It has a
 // file without the fields, which the scripts loaded at start then do not hold.
-export function FormDialog({ title, description, hidden, busy = false, refused, submit = "Review change", other, onCancel, onSubmit, children }: FormDialogProps) {
+export function FormDialog({ title, description, hidden, busy = false, refused, submit = "Review change", other, wide = false, onCancel, onSubmit, children }: FormDialogProps) {
   const review = useReopenFocus(hidden)
   return (
     // While the plan is made the code dialog may stand on top, and one Escape
     // would close both.
     <Dialog open={!hidden} onOpenChange={(open) => (open || busy ? undefined : onCancel())}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className={wide ? "flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-5xl" : "max-h-[90dvh] overflow-y-auto"}>
         <form
-          className="flex min-w-0 flex-col gap-4"
+          className={`flex min-w-0 flex-col gap-4 ${wide ? "min-h-0" : ""}`}
           noValidate
           onSubmit={(e: FormEvent<HTMLFormElement>) => {
             e.preventDefault()
@@ -48,7 +51,8 @@ export function FormDialog({ title, description, hidden, busy = false, refused, 
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          {children}
+          {/* The padding keeps the focus rings of what stands at the edge whole. */}
+          {wide ? <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 py-1">{children}</div> : children}
           {!isBlank(refused) && (
             <Alert variant="destructive" role="alert">
               <AlertDescription className="wrap-anywhere">{refused}</AlertDescription>

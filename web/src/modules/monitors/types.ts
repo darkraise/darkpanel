@@ -160,3 +160,68 @@ export interface Checked {
   problem: string
   monitor: Monitor
 }
+
+// Tested is how one check of a test went.
+export interface Tested {
+  id: string
+  passed: boolean
+  // Why it did not pass; empty when it did.
+  detail: string
+  ms: number
+  // 0 without an HTTP answer.
+  status: number
+  // Null when no certificate was seen.
+  certificateEnds: string | null
+}
+
+export interface TestResult {
+  // Why nothing was checked; empty when the host checked.
+  problem: string
+  results: Tested[]
+}
+
+// Suggestion is a website Darkpanel knows and no monitor watches.
+export interface Suggestion {
+  name: string
+  target: string
+  // Empty for none, or when several hosts have it.
+  hostId: string
+  hostName: string
+  // Empty for the default.
+  expectStatus: string
+  acceptUntrusted: boolean
+  // Where it is known from, in words.
+  sources: string[]
+}
+
+export interface SuggestionList {
+  suggestions: Suggestion[]
+  // How many names were left out because a monitor watches them already.
+  monitored: number
+  // How many proxy hosts were left out because they are turned off.
+  turnedOff: number
+  // The hosts whose names are missing.
+  unreadable: string[]
+}
+
+// MonitorAlert is an alert about a monitor, or about a host that checks: then
+// monitorId is empty.
+export interface MonitorAlert {
+  kind: "down" | "certificate" | "cut_off" | "no_result"
+  monitorId: string
+  // The host the monitor belongs to, or the one that checks; empty for none.
+  hostId: string
+  hostName: string
+  title: string
+  detail: string
+  severity: Severity
+  state: "firing" | "resolved"
+  // When it fired, or when it was resolved.
+  since: string
+  // How many monitors it is about, of those the caller may see.
+  monitors: number
+}
+
+export interface MonitorAlertList {
+  alerts: MonitorAlert[]
+}

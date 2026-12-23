@@ -7,16 +7,24 @@ const answers = (action: string, value: unknown) => expect(problems(schemaOf(act
 
 describe("the fixtures of the monitors", () => {
   test("every export is checked", () => {
-    expect(Object.keys(fx).sort()).toEqual(["checks", "eventsWorst", "historyOf", "lists", "memberHosts", "monitorHosts", "monitorsNow", "pages"])
+    expect(Object.keys(fx).sort()).toEqual([
+      "alerts", "checks", "eventsWorst", "formHosts", "historyOf", "lists", "memberHosts", "monitorHosts", "monitorsNow", "noPlaces", "pages", "suggestions", "tests", "testsOf",
+    ])
   })
 
   test("the hosts are what core.host.list answers", () => {
-    for (const hosts of [fx.monitorHosts, fx.memberHosts("read"), fx.memberHosts("operate")]) answers("core.host.list", { hosts })
+    for (const hosts of [fx.monitorHosts, fx.formHosts, fx.noPlaces, fx.memberHosts("read"), fx.memberHosts("operate")]) answers("core.host.list", { hosts })
   })
 
   test.each(Object.entries(fx.lists))("the list %s is what monitors.monitor.list answers", (_, list) => answers("monitors.monitor.list", list))
 
   test.each(Object.entries(fx.checks))("the check %s is what monitors.monitor.check answers", (_, result) => answers("monitors.monitor.check", { results: [result] }))
+
+  test.each(Object.entries({ ...fx.tests, several: fx.testsOf(["a", "b", "c"]) }))("the test %s is what monitors.monitor.test answers", (_, result) => answers("monitors.monitor.test", result))
+
+  test.each(Object.entries(fx.suggestions))("the suggestions %s are what monitors.suggestion.list answers", (_, list) => answers("monitors.suggestion.list", list))
+
+  test.each(Object.entries(fx.alerts))("the alerts %s are what monitors.alert.list answers", (_, list) => answers("monitors.alert.list", list))
 
   test.each(Object.entries(fx.pages))("the page %s is what its reads answer", (_, { details, events }) => {
     answers("monitors.monitor.get", details)
@@ -41,6 +49,11 @@ describe("the fixtures of the monitors", () => {
     expect([monitors.length, places.filter((p) => p.problem !== "").length]).toEqual([500, 6])
     for (const { name, address } of [...monitors, fx.pages.worst.details.monitor]) expect([name.length, address.length]).toEqual([64, 2048])
     expect(fx.pages.worst.details.monitor.certificate!.faults).toHaveLength(3)
+    const { suggestions, unreadable } = fx.suggestions.worst
+    expect([suggestions.length, new Set(suggestions.map((s) => s.name)).size, unreadable.length]).toEqual([300, 300, 12])
+    for (const { name } of suggestions) expect(name).toMatch(/^[A-Za-z0-9][A-Za-z0-9 ._-]{63}$/)
+    expect(fx.alerts.worst.alerts).toHaveLength(200)
+    for (const { detail, hostName } of fx.alerts.worst.alerts) expect([detail.length <= 90, hostName.length]).toEqual([true, 64])
     let read = 0
     for (let page = fx.eventsWorst(); ; page = fx.eventsWorst(page.next!)) {
       read += page.events.length

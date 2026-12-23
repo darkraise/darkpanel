@@ -31,7 +31,7 @@ import {
   STATES, stateWords, type Filter,
 } from "./monitors"
 import { Notices } from "./notices"
-import { MonitorMenu, StatePill, type Item } from "./parts"
+import { MonitorMenu, StatePill, WRAPPED, type Item } from "./parts"
 import type { Monitor, MonitorList, State } from "./types"
 
 const REFRESH_MS = 30_000
@@ -127,9 +127,7 @@ const SMALL = "text-xs text-muted-foreground"
 // The words of a cell stand below its figure or pill, at the end of its line in a
 // card.
 const STACK = "flex flex-col items-start gap-1 @max-3xl:items-end @max-3xl:text-right"
-// Text that wraps has a share of the frame as its width, so that nine columns fit
-// beside each other and none squeezes another.
-const WRAPPED = "w-max whitespace-normal wrap-anywhere @max-3xl:w-auto @max-3xl:max-w-none"
+// A share of the frame for each column, so that nine fit beside each other.
 const MONITOR = `max-w-[15cqi] ${WRAPPED}`
 const WORDS = `max-w-[14cqi] ${WRAPPED}`
 const HOST = `max-w-[10cqi] ${WRAPPED}`
@@ -369,7 +367,7 @@ export function MonitorsPage() {
         }
       />
       <div className="flex flex-col gap-6">{body}</div>
-      <MonitorDialogs asked={asked} />
+      <MonitorDialogs asked={asked} list={list.data} />
     </>
   )
 }

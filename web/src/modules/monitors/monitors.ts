@@ -1,7 +1,7 @@
 import { MONITORS_QUERY_KEY } from "@/api/client"
 import type { Status } from "@/components/visual/status"
 import { formatClock, formatDay, formatTime } from "@/lib/format"
-import type { Certificate, Checked, Kind, Last, Monitor, Range, Run, State } from "./types"
+import type { Certificate, Checked, Kind, Monitor, Range, Run, State } from "./types"
 
 export const LIST_KEY = [...MONITORS_QUERY_KEY, "list"] as const
 export const detailsKey = (id: string) => [...MONITORS_QUERY_KEY, "get", id] as const
@@ -86,7 +86,7 @@ export function stateWords({ run, last, detail, placeName }: Monitor): string {
 }
 
 // answerText is what a check that passed brought: "200 in 120 ms".
-export function answerText({ status, ms }: Last): string {
+export function answerText({ status, ms }: { status: number; ms: number }): string {
   return status === 0 ? `${ms} ms` : `${status} in ${ms} ms`
 }
 

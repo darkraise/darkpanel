@@ -171,14 +171,20 @@ from** and **Belongs to**. The tiles and the fields above the table choose which
 are shown. A line above them names each place that cannot check, or says that no
 notification channel takes some alerts.
 
+**Add monitor** asks for the [settings](#settings) of a new one. **Test** checks the
+target once from the host you chose and says how it went. A test that fails keeps
+nobody from adding the monitor. **Suggest monitors** asks your hosts for the names
+Darkpanel knows already: those of proxy hosts, tunnels, DERP servers and the panel
+itself. Tick the ones you want, test them, and add up to 100 at a time.
+
 The menu of a monitor has **Check now**, also for an operator of its host, and for
-admins **Pause**, **Resume** and **Delete**. Choose a host in one of the fields to
+admins **Edit**, **Pause**, **Resume** and **Delete**. A pause ends after the time
+you choose, or when you resume the monitor. Choose a host in one of the fields to
 pause or resume all monitors that are shown.
 
 A monitor opens with its uptime of 24 hours, 7, 30 and 90 days, its response
 times, the days with downtime, its certificate, **What happened** and its
-**Settings**. Monitors are added and changed with the commands below. The **Audit
-log** lists each change.
+**Settings**. The **Audit log** lists each change.
 
 ## Use it from the CLI
 
