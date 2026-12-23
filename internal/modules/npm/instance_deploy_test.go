@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -184,6 +185,82 @@ func TestDpAvailable(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// dpNFT is a host whose Docker keeps its rules in nftables, with the listings of its
+// two tables. No iptables program answers there.
+type dpNFT struct {
+	*thHost
+	ip, ip6 string
+}
+
+func (h dpNFT) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	if text := map[string]string{"list table ip docker-bridges": h.ip, "list table ip6 docker-bridges": h.ip6}[strings.Join(cmd.Args, " ")]; cmd.Path == "/usr/sbin/nft" && text != "" {
+		return core.CmdResult{Stdout: []byte(text)}, nil
+	}
+	return core.CmdResult{}, fmt.Errorf("fake: %s %q does not run here", cmd.Path, cmd.Args)
+}
+
+type dpNFTDocker struct{ *thDocker }
+
+func (d dpNFTDocker) Info(ctx context.Context) (dockerapi.SystemInfo, error) {
+	info, err := d.thDocker.Info(ctx)
+	info.FirewallBackend = &dockerapi.FirewallBackend{Driver: "nftables"}
+	return info, err
+}
+
+// TestDpOnNFTables: beside the containers of a recorded host whose Docker uses
+// nftables, NPM is deployed while the tables hold Docker's drop rules, and refused in
+// the words for iptables once those for the ports on 127.0.0.1 are gone.
+func TestDpOnNFTables(t *testing.T) {
+	recorded := func(name string) []byte {
+		data, err := os.ReadFile("../firewall/dockerfw/testdata/nftables/debian-13/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	var containers []dockerapi.ContainerJSON
+	var networks []dockerapi.Network
+	if err := errors.Join(json.Unmarshal(recorded("containers.json"), &containers), json.Unmarshal(recorded("networks.json"), &networks)); err != nil {
+		t.Fatal(err)
+	}
+	ip, ip6 := string(recorded("nft/ip-docker-bridges.txt")), string(recorded("nft/ip6-docker-bridges.txt"))
+	var rest []string
+	for _, line := range strings.Split(ip, "\n") {
+		if !strings.Contains(line, "DROP REMOTE LOOPBACK") {
+			rest = append(rest, line)
+		}
+	}
+	for _, tt := range []struct {
+		ip   string
+		want errcode.Code
+	}{{ip, ""}, {strings.Join(rest, "\n"), errcode.ModuleUnavailable}} {
+		h := newTHHost(t)
+		for _, c := range containers {
+			h.docker.containers[c.ID] = c
+		}
+		for _, nw := range networks {
+			h.docker.networks[nw.ID] = nw
+		}
+		n := h.nm()
+		n.d.raw = rawVia(nil, dpNFTDocker{h.docker})
+		env := h.env("")
+		env.Exec = dpNFT{thHost: h, ip: tt.ip, ip6: ip6}
+		err := n.instanceDeploy().Spec.Available(t.Context(), env)
+		if tt.want != "" {
+			if err == nil || dpCode(t, err) != tt.want || !strings.Contains(err.Error(), "Docker's raw-table protection is not loaded on this host") {
+				t.Errorf("without the drop rules: %v, want %s", err, tt.want)
+			}
+			continue
+		}
+		if err == nil {
+			_, err = dpApply(h, n, "c1")
+		}
+		if c, ok := h.docker.container(containerName); err != nil || !ok || !c.State.Running {
+			t.Errorf("with the drop rules: %v, and a container: %t; want NPM deployed", err, ok)
+		}
 	}
 }
 
