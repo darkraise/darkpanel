@@ -276,6 +276,13 @@
             },
             "type": "array"
           },
+          "repairBlocked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Why firewall.docker.repair is refused, although it would settle one of the issues. None of them is repairable then."
+          },
           "foreignRules": {
             "items": {
               "type": "string"

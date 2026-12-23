@@ -969,7 +969,10 @@ Then:
 These issues appear where Docker uses nftables, and some of them where its next
 start will. That of a backend which is set twice appears on every host.
 **Repair** settles those marked so. For the others the card shows the command, or
-this table says what to do.
+this table says what to do. On a host with something that Darkpanel cannot judge,
+such as the nftables table of another program, every repair is refused. The card
+then names that in place of **Repair**, and `repairBlocked` has it in the output
+of `darkpanel firewall docker get`.
 
 | Issue | What it means | What to do |
 |---|---|---|

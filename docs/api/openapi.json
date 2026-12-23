@@ -19593,6 +19593,13 @@
           "reason": {
             "type": "string"
           },
+          "repairBlocked": {
+            "description": "Why firewall.docker.repair is refused, although it would settle one of the issues. None of them is repairable then.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "rules": {
             "items": {
               "$ref": "#/components/schemas/firewall.docker.output.ContainerRule"

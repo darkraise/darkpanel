@@ -304,6 +304,7 @@ Returned in the `output` field of the response.
 | `networks[].subnets` | array of string | yes |  |
 | `rawProtection` | boolean | yes |  |
 | `reason` | string | no |  |
+| `repairBlocked` | array of string | no | Why firewall.docker.repair is refused, although it would settle one of the issues. None of them is repairable then. |
 | `rules` | array of object | yes |  |
 | `rules[].binding` | object | yes |  |
 | `rules[].binding.hostAddr` | string (ip-address) | no |  |

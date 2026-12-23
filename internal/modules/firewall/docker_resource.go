@@ -30,6 +30,7 @@ type DockerStatus struct {
 	Enabled          bool                     `json:"enabled"`
 	Health           string                   `json:"health"` // off | ok | degraded | broken | unsupported
 	Issues           []dockerfw.Issue         `json:"issues,omitempty"`
+	RepairBlocked    []string                 `json:"repairBlocked,omitempty" jsonschema_description:"Why firewall.docker.repair is refused, although it would settle one of the issues. None of them is repairable then."`
 	ForeignRules     []string                 `json:"foreignRules,omitempty"`
 	ForeignForwards  []dockerfw.Exemption     `json:"foreignForwards,omitempty"` // proposed exemptions for uncovered foreign DNAT rules
 	ManualRoutes     []string                 `json:"manualRoutes,omitempty" jsonschema_description:"Manual route rules to a container that do nothing for its published ports until a container rule binds one."`
@@ -140,6 +141,13 @@ func dockerStatusOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) Dock
 	if ds.Supported {
 		if issues := statusIssues(cfg, cur, st); len(issues) > 0 {
 			ds.Issues = issues
+		}
+		if reasons := hostUnsupported(cfg, cur); len(reasons) > 0 {
+			for i := range ds.Issues {
+				if ds.Issues[i].Repairable {
+					ds.Issues[i].Repairable, ds.RepairBlocked = false, reasons
+				}
+			}
 		}
 	}
 	ds.Health = dockerHealthLevel(ds.Supported, ds.Enabled, ds.Issues)

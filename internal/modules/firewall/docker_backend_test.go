@@ -500,6 +500,28 @@ func TestDockerFiles(t *testing.T) {
 	}
 }
 
+// TestRepairBlocked: on a host with something that Darkpanel cannot judge no
+// issue counts as repairable, because the repair is refused until that is gone.
+func TestRepairBlocked(t *testing.T) {
+	h := gnSwitched(t)
+	h.pass(t)
+	const table = "nftables table inet mine has a base chain with rules"
+	repairable := func(ds DockerStatus) bool {
+		return slices.ContainsFunc(ds.Issues, func(is dockerfw.Issue) bool { return is.Repairable })
+	}
+	h.load(t, h.ip, h.ip6, "")
+	if ds := h.status(t); !repairable(ds) || ds.RepairBlocked != nil {
+		t.Errorf("without the table: blocked by %q, issues %+v", ds.RepairBlocked, ds.Issues)
+	}
+	h.loaded.Foreign, h.loaded.Unsupported = []string{"inet mine"}, []string{table}
+	if ds := h.status(t); ds.Health != "broken" || repairable(ds) || !slices.Equal(ds.RepairBlocked, []string{table}) {
+		t.Errorf("beside a foreign table: health %s, blocked by %q, issues %+v", ds.Health, ds.RepairBlocked, ds.Issues)
+	}
+	if _, err := h.plan(t, "firewall.docker.repair", `{}`); errcode.From(err).Code != errcode.FirewallUnsupportedConfiguration {
+		t.Errorf("the repair: %v", err)
+	}
+}
+
 // TestPublished: who decides on published ports, and what they are once the
 // integration is off, is what comes of a connection from the internet, also with a
 // routed rule of the admin's for a container.
