@@ -14,6 +14,7 @@ import { Switch } from "darkraise-ui/components/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Tabs, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { Ticks } from "@/components/form-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { formatBytes } from "@/lib/format"
@@ -320,7 +321,7 @@ function Warning({ children }: { children: ReactNode }) {
 // SecretField is a secret an edit has to bring, since the stored one is older
 // than a host's.
 function SecretField({ id, invalid }: { id: string; invalid: boolean }) {
-  const why = "Darkpanel holds an older key than db-1. Enter the current one."
+  const why = "Darkpanel holds an older key than db-1. Enter the current one, or withhold it below from a host that is to have none."
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>Secret access key</Label>
@@ -347,6 +348,53 @@ function KindTabs({ value }: { value: string }) {
         <TabsTrigger value="sftp">SFTP</TabsTrigger>
       </TabsList>
     </Tabs>
+  )
+}
+
+// WithholdLine stands at the end of an edit until the choice is asked for.
+function WithholdLine() {
+  return (
+    <Button variant="link" className="h-auto justify-start self-start p-0">
+      Withhold the credentials from a host
+    </Button>
+  )
+}
+
+// WithholdState leaves a host out of an edit, which its plan may ask for.
+function WithholdState() {
+  const plans: [frame: string, plan: fx.M12PlanLine[]][] = [
+    ["UX-2 the plan of the first edit after a restore of the controller", fx.planRestored],
+    ["UX-2 the plan of the same edit without db-1", fx.planWithheld],
+  ]
+  return (
+    <State id="m12-dst-withhold" heading="UI-1 Destinations: credentials withheld from a host">
+      <Frames>
+        <Frame label="UX-2 the end of an edit while hosts are sent the credentials, until it is asked for">
+          <WithholdLine />
+        </Frame>
+        <Frame label="UX-2 asked for, and db-1 has given its repository up meanwhile">
+          <Ticks
+            legend="Withhold the credentials from"
+            hint="A ticked host is sent none, even after an undo, until an admin sets it up here again."
+            items={["app-1", "db-1", "mail-1", "new-1, being set up"].map((label) => ({ id: label, label }))}
+            value={new Set(["db-1"])}
+            refused={{ id: "db-1", text: `db-1 ${fx.withholdRefusal}` }}
+            onChange={() => undefined}
+          />
+        </Frame>
+        {plans.map(([frame, plan]) => (
+          <Frame key={frame} label={frame}>
+            <DialogFrame title="Edit Offsite S3" description="backups.destination.update/v1 on the controller">
+              <Warning>To leave a host out, close this and withhold the credentials from it in the form.</Warning>
+              <Planned lines={plan.map(({ op, text }) => [op, text])} />
+              <Actions>
+                <Button>Apply</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        ))}
+      </Frames>
+    </State>
   )
 }
 
@@ -411,6 +459,7 @@ function DestinationsBoard() {
             <Field id="d-s3-key" label="Access key ID" value={s3.s3!.accessKeyId} mono />
           </div>
           <StoredField id="d-s3-secret" label="Secret access key" stored={s3.s3!.secretKeyStored} />
+          <WithholdLine />
           <Actions>
             <Button variant="outline">Cancel</Button>
             <Button>Review change</Button>
@@ -462,6 +511,7 @@ function DestinationsBoard() {
           </Frame>
         </Frames>
       </State>
+      <WithholdState />
       <State id="m12-dst-test" heading="UI-1 Destinations: test results">
         <DialogFrame title="Test Offsite S3" description="Darkpanel gives the host you pick the destination's credentials and has it reach the destination with them.">
           <Picker label="Host" value="web-1" />

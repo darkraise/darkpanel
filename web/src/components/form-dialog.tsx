@@ -1,4 +1,4 @@
-import type { FormEvent, ReactNode } from "react"
+import { useId, type FormEvent, type ReactNode } from "react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
@@ -132,6 +132,58 @@ export function Picker({ id, label, value, options, error, onChange }: { id: str
         </p>
       )}
     </div>
+  )
+}
+
+export interface TicksProps {
+  legend: string
+  hint: string
+  items: { id: string; label: string }[]
+  value: Set<string>
+  // The item that was refused, and why.
+  refused?: { id: string; text: string }
+  // Set when the list takes the place of what asked for it.
+  autoFocus?: boolean
+  onChange: (value: Set<string>) => void
+}
+
+// Ticks picks any number of items.
+export function Ticks({ legend, hint, items, value, refused, autoFocus = false, onChange }: TicksProps) {
+  const id = useId()
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={`${id}-hint`}>
+      <legend className="mb-1 text-sm font-medium">{legend}</legend>
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        {hint}
+      </p>
+      <div className="relative flex max-h-40 flex-col gap-2 overflow-y-auto">
+        {items.map((it, i) => (
+          <div key={it.id} className="flex min-w-0 items-center gap-2 text-sm">
+            <Checkbox
+              id={`${id}-${it.id}`}
+              checked={value.has(it.id)}
+              autoFocus={autoFocus && i === 0}
+              aria-invalid={it.id === refused?.id}
+              aria-describedby={it.id === refused?.id ? `${id}-refused` : undefined}
+              onCheckedChange={(on) => {
+                const next = new Set(value)
+                if (on === true) next.add(it.id)
+                else next.delete(it.id)
+                onChange(next)
+              }}
+            />
+            <Label htmlFor={`${id}-${it.id}`} className="min-w-0 font-normal wrap-anywhere">
+              {it.label}
+            </Label>
+          </div>
+        ))}
+      </div>
+      {refused !== undefined && (
+        <p id={`${id}-refused`} className="text-sm wrap-anywhere text-destructive-text">
+          {refused.text}
+        </p>
+      )}
+    </fieldset>
   )
 }
 

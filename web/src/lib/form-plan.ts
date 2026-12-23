@@ -27,9 +27,10 @@ export function useFormPlan({ action, hostId, fields, onPlanned }: { action: str
         if (err instanceof ApiError && err.code === "auth.step_up_required") return
         const next: Record<string, string> = {}
         for (const f of err instanceof ApiError ? err.fields : []) {
-          // A refused item of a list shows at the list's field, and a setting
-          // inside a group at its own.
-          const name = f.path.split("/").find((p) => fields.includes(p))
+          // A refused item of a list shows at the list's field unless the form
+          // has one for it, such as "hosts/0", and a setting inside a group at
+          // its own.
+          const name = fields.find((n) => f.path === `/${n}`) ?? f.path.split("/").find((p) => fields.includes(p))
           if (name !== undefined) next[name] ??= f.message
         }
         if (Object.keys(next).length === 0) next[""] = errorMessage(err)

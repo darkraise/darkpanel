@@ -25,6 +25,9 @@ export interface BackupDestination {
   // Hosts that cannot forget their repository: they are not enrolled or do not
   // have it now.
   cannotForget?: string[]
+  // Hosts with a setup here that can still complete, also of a repository that
+  // is not in hosts yet.
+  settingUp?: string[]
   createdAt: string
   s3?: { endpoint: string; bucket: string; prefix: string; region: string; accessKeyId: string; secretKeyStored: boolean } | null
   b2?: { bucket: string; prefix: string; region: string; keyId: string; applicationKeyStored: boolean } | null
@@ -64,6 +67,13 @@ export function hostStates(d: BackupDestination) {
     newer: without(d.newerCredentials, d.cannotForget, d.credentialsWithheld),
     behind: without(d.outOfDate, d.credentialsWithheld, d.cannotForget, d.elsewhere),
   }
+}
+
+// recipients are the hosts that an update of d sends its credentials, now or
+// once they can take them: one may say later that it has its repository again,
+// or have a setup that has yet to complete.
+export function recipients(d: BackupDestination): string[] {
+  return [...new Set([...without(d.hosts, d.credentialsWithheld), ...(d.settingUp ?? [])])]
 }
 
 // mustForget are the hosts that have to forget their repository before d can be

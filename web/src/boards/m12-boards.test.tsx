@@ -16,6 +16,7 @@ const STATES = [
   "UI-1 Destinations: S3 form",
   "UI-1 Destinations: SFTP form with key",
   "UI-1 Destinations: newer credentials on a host",
+  "UI-1 Destinations: credentials withheld from a host",
   "UI-1 Destinations: test results",
   "UI-2 Backups: no repository",
   "UI-2 Backups: repository setup",
@@ -79,6 +80,9 @@ describe("M12 boards", () => {
       expect(within(standing).getByText(line)).toBeTruthy()
     }
     expect(within(standing).getAllByRole("link", { name: "Set up again on web-1" })).toHaveLength(2)
+    const withheld = screen.getByRole("region", { name: "UI-1 Destinations: credentials withheld from a host" })
+    expect(within(withheld).getByRole("checkbox", { name: "db-1" }).getAttribute("aria-invalid")).toBe("true")
+    expect(within(withheld).getByText(/^sent to db-1 no more/)).toBeTruthy()
     const again = screen.getByRole("region", { name: "UI-2 Backups: repository to set up again" })
     expect(within(again).getAllByRole("button", { name: "Set up again" }).length).toBeGreaterThan(1)
 

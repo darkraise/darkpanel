@@ -5,7 +5,7 @@ import type { Host, Session } from "@/api/types"
 import { App } from "@/app"
 import { adminSession, makePlan, memberSession, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import type { BackupDestination } from "@/lib/backup-destinations"
-import { newKeyPairRefusal } from "@/modules/m12-fixtures"
+import { newKeyPairRefusal, planRestored, withholdRefusal } from "@/modules/m12-fixtures"
 import { BackupDestinationsPage } from "./backup-destinations"
 
 afterEach(() => void vi.useRealTimers())
@@ -117,9 +117,146 @@ test("a stored SFTP destination shows its public key with Copy", async () => {
   expect(within(edit).getByRole("button", { name: "Copy public key" })).toBeTruthy()
 })
 
+const plan = route("backups.destination.update", "plan")
+const planned = (calls: ReturnType<typeof stub>) => calls.filter((c) => c.path.includes("update/v1/plan")).map((c) => (c.body as { input: unknown }).input)
+const invalid = (path: string, message: string) => ({
+  status: 422,
+  body: { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path, message }] },
+})
+
+describe("an edit that leaves a host out", () => {
+  const FOLDED = { name: "Withhold the credentials from a host" }
+  const OPEN = { name: "Withhold the credentials from" }
+
+  // edit opens the form of a destination that stands as over says, and what
+  // picks its hosts.
+  async function edit(over: Partial<BackupDestination>, of = s3, answer: StubHandler = { body: makePlan("backups.destination.update") }) {
+    const calls = stub([{ ...of, ...over }], { [plan]: answer })
+    renderWithProviders(<BackupDestinationsPage />)
+    const user = userEvent.setup()
+    const form = await openForm(user, of.name)
+    const review = () => user.click(within(form).getByRole("button", { name: "Review change" }))
+    return { calls, user, form, review }
+  }
+
+  test("offers every host that is sent them or will be, and says what follows", async () => {
+    const { calls, user, form, review } = await edit({ hosts: ["app-9", "db-2", "web-1"], credentialsWithheld: ["db-2", "web-1"], cannotForget: ["app-9"], settingUp: ["db-2", "new-1"] })
+    expect(within(form).queryByRole("group", OPEN)).toBeNull()
+    await user.click(within(form).getByRole("button", FOLDED))
+    const group = within(form).getByRole("group", OPEN)
+    expect(document.getElementById(group.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "A ticked host is sent none, even after an undo, until an admin sets it up here again.",
+    )
+    const boxes = within(group).getAllByRole("checkbox")
+    expect(within(group).getAllByText((_, el) => el?.tagName === "LABEL").map((l) => l.textContent)).toEqual(["app-9", "db-2, being set up", "new-1, being set up"])
+    expect(document.activeElement).toBe(boxes[0])
+    expect(within(form).queryByRole("button", FOLDED)).toBeNull()
+    await user.click(within(group).getByRole("checkbox", { name: "new-1, being set up" }))
+    await user.click(within(group).getByRole("checkbox", { name: "app-9" }))
+    await review()
+    await screen.findByRole("dialog", { name: "Edit Offsite S3" })
+    expect(planned(calls)).toEqual([expect.objectContaining({ id: "d1", withhold: ["app-9", "new-1"] })])
+  })
+
+  test("sends no such choice unless a host is ticked", async () => {
+    const { calls, user, form, review } = await edit({ hosts: ["web-1"] })
+    await user.click(within(form).getByRole("button", FOLDED))
+    const box = within(form).getByRole("checkbox", { name: "web-1" })
+    await user.click(box)
+    await user.click(box)
+    await review()
+    await waitFor(() => expect(planned(calls)).toHaveLength(1))
+    expect(Object.keys(planned(calls)[0] as object)).toEqual(["id", "name", "kind", "s3"])
+  })
+
+  test("is not asked where nobody would be left out", async () => {
+    const { user, form } = await edit({ hosts: ["web-1"], credentialsWithheld: ["web-1"] })
+    expect(within(form).queryByRole("button", FOLDED)).toBeNull()
+    await user.click(within(form).getByRole("button", { name: "Cancel" }))
+    expect(within(await openForm(user, null)).queryByRole("button", FOLDED)).toBeNull()
+  })
+
+  test("can be asked for once the plan has named the hosts, and stays in sight after another look at it", async () => {
+    const { calls, user, review } = await edit({ hosts: ["db-2", "web-1"] })
+    const back = async () => {
+      await user.click(within(await screen.findByRole("dialog", { name: "Edit Offsite S3" })).getAllByRole("button", { name: "Close" })[0]!)
+      return screen.findByRole("dialog", { name: "Edit destination Offsite S3" })
+    }
+    await review()
+    const again = await back()
+    await user.click(within(again).getByRole("button", FOLDED))
+    await user.click(within(again).getByRole("checkbox", { name: "db-2" }))
+    await user.click(within(again).getByRole("button", { name: "Review change" }))
+    const third = await back()
+    expect(within(third).getAllByRole("checkbox").map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "false"])
+    await waitFor(() => expect(document.activeElement).toBe(within(third).getByRole("button", { name: "Review change" })))
+    expect(planned(calls).map((i) => (i as { withhold?: string[] }).withhold)).toEqual([undefined, ["db-2"]])
+  })
+
+  test.each([
+    ["asks for it", planRestored, true],
+    ["names nobody to leave out", [{ op: " ", text: "used by web-1" }], false],
+  ])("the plan's dialog says where a host is left out only when the plan %s", async (_what, diff, leads) => {
+    const { review } = await edit({}, s3, { body: makePlan("backups.destination.update", { diff }) })
+    await review()
+    const dialog = await screen.findByRole("dialog", { name: "Edit Offsite S3" })
+    expect(within(dialog).queryByText("To leave a host out, close this and withhold the credentials from it in the form.") !== null).toBe(leads)
+  })
+
+  test("offers a host whose setup began after the form was opened", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let settingUp: string[] = []
+    stub([], { [route("backups.destination.list", "read")]: () => ({ body: { output: { destinations: [{ ...s3, hosts: [], settingUp }] } } }) })
+    renderWithProviders(<BackupDestinationsPage />)
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const form = await openForm(user, "Offsite S3")
+    await user.type(within(form).getByLabelText(/^Secret access key/), "s3cret")
+    expect(within(form).queryByRole("button", FOLDED)).toBeNull()
+    settingUp = ["new-1"]
+    await vi.advanceTimersByTimeAsync(60_000)
+    await user.click(await within(form).findByRole("button", FOLDED))
+    expect(within(form).getByRole("checkbox", { name: "new-1, being set up" })).toBeTruthy()
+    expect((within(form).getByLabelText(/^Secret access key/) as HTMLInputElement).value).toBe("s3cret")
+  })
+
+  test("a refused host is told at its box", async () => {
+    const { calls, user, form, review } = await edit({ hosts: ["app-9", "db-2", "web-1"] }, s3, invalid("/withhold/1", withholdRefusal))
+    await user.click(within(form).getByRole("button", FOLDED))
+    const box = (name: string) => within(form).getByRole("checkbox", { name })
+    await user.click(box("app-9"))
+    await user.click(box("web-1"))
+    await review()
+    const why = await within(form).findByText(`web-1 ${withholdRefusal}`)
+    await waitFor(() => expect(document.activeElement).toBe(box("web-1")))
+    expect(["app-9", "db-2", "web-1"].map((name) => box(name).getAttribute("aria-invalid"))).toEqual(["false", "false", "true"])
+    expect(box("web-1").getAttribute("aria-describedby")).toBe(why.id)
+    expect(within(form).queryByRole("alert")).toBeNull()
+    await user.click(box("web-1"))
+    expect(within(form).queryByText(/is no host/)).toBeNull()
+    await review()
+    await waitFor(() => expect(planned(calls)).toHaveLength(2))
+    expect(planned(calls).map((i) => (i as { withhold: string[] }).withhold)).toEqual([["app-9", "web-1"], ["app-9"]])
+  })
+
+  test("a host left out holds no newer credentials that an edit has to bring", async () => {
+    const { calls, user, form, review } = await edit({ hosts: ["db-2", "web-1"], newerCredentials: ["db-2", "web-1"] })
+    expect(within(form).getByText(/^Darkpanel holds an older key than db-2, web-1\. /)).toBeTruthy()
+    await user.click(within(form).getByRole("button", FOLDED))
+    await user.click(within(form).getByRole("checkbox", { name: "db-2" }))
+    expect(within(form).getByText(/^Darkpanel holds an older key than web-1\. /)).toBeTruthy()
+    await review()
+    await waitFor(() => expect(document.activeElement).toBe(within(form).getByLabelText("Secret access key")))
+    await user.click(within(form).getByRole("checkbox", { name: "web-1" }))
+    expect(within(form).queryByText(/older key/)).toBeNull()
+    expect(within(form).getByText("Stored")).toBeTruthy()
+    await review()
+    await waitFor(() => expect(planned(calls)).toHaveLength(1))
+    expect(planned(calls)[0]).toMatchObject({ withhold: ["db-2", "web-1"] })
+    expect((planned(calls)[0] as { s3: object }).s3).not.toHaveProperty("secretKey")
+  })
+})
+
 describe("an edit while a host holds newer credentials", () => {
-  const plan = route("backups.destination.update", "plan")
-  const planned = (calls: ReturnType<typeof stub>) => calls.filter((c) => c.path.includes("update/v1/plan")).map((c) => (c.body as { input: unknown }).input)
   const b2: BackupDestination = {
     ...s3, id: "d3", name: "Archive", kind: "b2", s3: undefined,
     b2: { bucket: "acme-archive", prefix: "", region: "us-west-004", keyId: "0045f0", applicationKeyStored: true },
@@ -133,7 +270,7 @@ describe("an edit while a host holds newer credentials", () => {
     renderWithProviders(<BackupDestinationsPage />)
     const user = userEvent.setup()
     const form = await openForm(user, of.name)
-    const why = "Darkpanel holds an older key than web-1. Enter the current one."
+    const why = "Darkpanel holds an older key than web-1. Enter the current one, or withhold it below from a host that is to have none."
     const field = within(form).getByLabelText(label)
     expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent).toBe(why)
     expect(within(form).queryByText("Stored")).toBeNull()
@@ -153,7 +290,7 @@ describe("an edit while a host holds newer credentials", () => {
       [plan]: (c) =>
         (c.body as { input: { newKeyPair?: boolean } }).input.newKeyPair === true
           ? { body: makePlan("backups.destination.update") }
-          : { status: 422, body: { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path: "/newKeyPair", message: newKeyPairRefusal }] } },
+          : invalid("/newKeyPair", newKeyPairRefusal),
     })
     renderWithProviders(<BackupDestinationsPage />)
     const user = userEvent.setup()
@@ -178,7 +315,7 @@ describe("an edit while a host holds newer credentials", () => {
     stub([{ ...s3, hosts, newerCredentials: hosts }])
     renderWithProviders(<BackupDestinationsPage />)
     const form = await openForm(userEvent.setup(), "Offsite S3")
-    expect(within(form).getByText("Darkpanel holds an older key than 4 hosts. Enter the current one.")).toBeTruthy()
+    expect(within(form).getByText(/^Darkpanel holds an older key than 4 hosts\. /)).toBeTruthy()
   })
 
   test.each([

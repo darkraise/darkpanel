@@ -5,8 +5,8 @@ import * as m12 from "../src/modules/m12-fixtures"
 
 // The backup destinations page (spec UI-1, UX-2, UX-10): an SFTP destination
 // added by keyboard alone, its public key copied and a test run from a host; one
-// deleted with its hosts given up; the page and its table keep from scrolling
-// sideways at each viewport.
+// edited so that a host its plan named is left out; one deleted with its hosts
+// given up; the page and its table keep from scrolling sideways at each viewport.
 const URL = () => `http://127.0.0.1:${process.env.E2E_PORT}/settings/backup-destinations`
 const KNOWN = "[box.example.com]:23 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 const VIEWPORTS = [
@@ -282,6 +282,65 @@ test("an edit the controller refuses without a new key pair leads to its box, by
   await expect(way, "its work is done").toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent), "the focus is not dropped with the button").toMatch(/^(Add destination|Backup destinations)$/)
   expect(planned).toEqual([undefined, true])
+})
+
+// Only the plan tells an admin which hosts a restored controller begins to send
+// the credentials, so the way back to the form and the choice there have to work.
+test("a host that the plan names is left out of the edit by keyboard", async ({ page }) => {
+  let destinations = m12.destinationsRestored
+  const planned: unknown[] = []
+  await open(page, () => destinations)
+  await page.route(/\/actions\/backups\.destination\.update\/v1\/plan$/, (route) => {
+    const { withhold } = (route.request().postDataJSON() as { input: { withhold?: string[] } }).input
+    planned.push(withhold)
+    return json(route, { ...planOf("backups.destination.update", null, "", withhold === undefined ? m12.planRestored : m12.planWithheld), confirmation: null })
+  })
+  await page.route(/\/actions\/backups\.destination\.update\/v1\/apply$/, (route) => {
+    destinations = destinations.map((d, i) => (i === 0 ? { ...d, newerCredentials: ["web-1"], credentialsWithheld: ["app-2", "db-1", "web-1"] } : d))
+    return json(route, changeOf("backups.destination.update", null))
+  })
+  await page.route(/\/api\/v1\/changes\/change-backups\.destination\.update$/, (route) => json(route, changeOf("backups.destination.update", null)))
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(URL())
+  await expect(page.getByText("No new credentials for web-1").first()).toBeVisible()
+  await tabTo(page, page.getByRole("button", { name: "Actions for Offsite S3" }))
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("menuitem", { name: "Edit" })).toBeFocused()
+  await page.keyboard.press("Enter")
+  const form = page.getByRole("dialog", { name: "Edit destination Offsite S3" })
+  await expect(form.getByLabel("Name")).toBeFocused()
+  await tabTo(page, form.getByLabel("Secret access key"))
+  await page.keyboard.type("the-current-key")
+  await page.keyboard.press("Enter")
+  const change = page.getByRole("dialog", { name: "Edit Offsite S3" })
+  const plan = change.getByLabel("Planned changes")
+  await expect(plan).toContainText("sent to app-1, db-1, mail-1 from now on")
+  await expect(plan).toContainText("name the host in withhold")
+  await page.keyboard.press("Escape")
+
+  const review = form.getByRole("button", { name: "Review change" })
+  await expect(review, "the plan's close leads back to the form").toBeFocused()
+  await tabTo(page, form.getByRole("button", { name: "Withhold the credentials from a host" }))
+  await page.keyboard.press("Enter")
+  const choice = form.getByRole("group", { name: "Withhold the credentials from" })
+  await expect(choice.getByRole("checkbox", { name: "app-1" }), "the first host takes the focus").toBeFocused()
+  await expect(choice.getByRole("checkbox")).toHaveCount(4)
+  await expect(choice.getByText("A ticked host is sent none, even after an undo, until an admin sets it up here again.")).toBeVisible()
+  await page.keyboard.press("Tab")
+  await page.keyboard.press("Space")
+  await expect(choice.getByRole("checkbox", { name: "db-1" })).toBeChecked()
+  await tabTo(page, review)
+  await page.keyboard.press("Enter")
+  await expect(plan).toContainText("sent to db-1 no more")
+  await expect(change.getByRole("button", { name: "Apply" })).toBeEnabled()
+  await tabTo(page, change.getByRole("button", { name: "Apply" }))
+  await page.keyboard.press("Enter")
+  await expect(change.getByTestId("change-done")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Set up again on db-1" }), "the page tells how the host gets them back").toBeVisible()
+  expect(planned).toEqual([undefined, ["db-1"]])
 })
 
 for (const vp of VIEWPORTS) {

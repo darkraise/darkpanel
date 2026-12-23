@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react"
 import { Copy } from "lucide-react"
+import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Clipboard, ClipboardTrigger } from "darkraise-ui/components/clipboard"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise-ui/components/segment-group"
 import { Textarea } from "darkraise-ui/components/textarea"
-import { FormDialog } from "@/components/form-dialog"
+import { FormDialog, Ticks, type TicksProps } from "@/components/form-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
-import { hostStates, type BackupDestination, type DestinationKind } from "@/lib/backup-destinations"
+import { hostStates, recipients, type BackupDestination, type DestinationKind } from "@/lib/backup-destinations"
 import { useFormPlan } from "@/lib/form-plan"
 import type { Review } from "@/lib/reviews"
 
@@ -26,7 +27,7 @@ const LABELS: Record<string, string> = {
 }
 
 // The controller says of most settings what they are, without naming them.
-const refusal = (key: string, message: string) => (/^(is|holds|names) /.test(message) ? `${LABELS[key]} ${message}` : message)
+const refusal = (of: string, message: string) => (/^(is|holds|names) /.test(message) ? `${of} ${message}` : message)
 
 function Field({ id, label, hint, error, children }: { id: string; label: ReactNode; hint?: string; error?: string; children: ReactNode }) {
   return (
@@ -87,6 +88,31 @@ function NewKeyPair({ checked, needed, errors, onChange }: { checked: boolean; n
   )
 }
 
+interface WithholdProps extends Pick<TicksProps, "items" | "value" | "refused" | "onChange"> {
+  open: boolean
+  onOpen: () => void
+}
+
+// Withhold ends what an edit sends to hosts. Few edits need it, so it is one
+// line until it is asked for.
+function Withhold({ open, onOpen, ...ticks }: WithholdProps) {
+  if (!open) {
+    return (
+      <Button type="button" variant="link" className="h-auto justify-start self-start p-0 text-start whitespace-normal" onClick={onOpen}>
+        Withhold the credentials from a host
+      </Button>
+    )
+  }
+  return (
+    <Ticks
+      {...ticks}
+      autoFocus
+      legend="Withhold the credentials from"
+      hint="A ticked host is sent none, even after an undo, until an admin sets it up here again."
+    />
+  )
+}
+
 // DestinationForm collects a destination for backups.destination.create, or
 // for backups.destination.update when destination is set. The fields follow
 // the kind; secrets are write-only and a blank one keeps the stored value.
@@ -114,17 +140,26 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
     applicationKey: "",
   }))
   const [newKeyPair, setNewKeyPair] = useState(false)
+  const [withholding, setWithholding] = useState(false)
+  const [leftOut, setLeftOut] = useState<Set<string>>(new Set())
+  const sent = editing ? recipients(destination) : []
+  const withhold = sent.filter((h) => leftOut.has(h))
+  // Each host left out is a field of its own, so that a refusal names it.
+  const labels: Record<string, string> = { ...LABELS, ...Object.fromEntries(withhold.map((h, i) => [`withhold/${i}`, h])) }
   const [found, setFound] = useState<Errors>({})
   const plan = useFormPlan({
     action,
-    fields: Object.keys(LABELS),
+    fields: Object.keys(labels),
     onPlanned: (made, input) => {
       const wanted = String(input.name)
-      onReview({ action, title: editing ? `Edit ${destination.name}` : `Add the destination ${wanted}`, input, plan: made, done: editing ? `${wanted} saved` : `${wanted} added` })
+      const asks = made.diff.some((line) => line.text.includes("name the host in withhold"))
+      const note = asks ? "To leave a host out, close this and withhold the credentials from it in the form." : undefined
+      onReview({ action, title: editing ? `Edit ${destination.name}` : `Add the destination ${wanted}`, input, plan: made, note, done: editing ? `${wanted} saved` : `${wanted} added` })
     },
   })
   const { "": unplaced, ...refused } = plan.refused
-  const errors: Errors = { ...Object.fromEntries(Object.entries(refused).map(([key, message]) => [key, refusal(key, message)])), ...found }
+  const errors: Errors = { ...Object.fromEntries(Object.entries(refused).map(([key, message]) => [key, refusal(labels[key]!, message)])), ...found }
+  const denied = withhold.findIndex((_, i) => errors[`withhold/${i}`] !== undefined)
   const edited = () => {
     setFound({})
     plan.forget()
@@ -136,10 +171,10 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
   const v = (key: string) => (f[key] ?? "").trim()
   const publicKey = kind === "sftp" ? (sftp?.publicKey ?? "") : ""
   // The hosts that would be sent back to the older key stored here.
-  const newer = editing && kind === destination.kind ? hostStates(destination).newer : []
+  const newer = editing && kind === destination.kind ? hostStates(destination).newer.filter((h) => !leftOut.has(h)) : []
   const older = newer.length === 0 ? undefined : `Darkpanel holds an older key than ${newer.length > 3 ? `${newer.length} hosts` : newer.join(", ")}`
   const stored = (on: boolean | undefined) => editing && kind === destination.kind && on === true && older === undefined
-  const current = older !== undefined ? `${older}. Enter the current one.` : undefined
+  const current = older !== undefined ? `${older}. Enter the current one, or withhold it below from a host that is to have none.` : undefined
 
   function settings(found: Errors): Record<string, unknown> {
     const need = (key: string, text: string) => {
@@ -182,7 +217,7 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
   function submit(form: HTMLFormElement) {
     const wrong: Errors = {}
     if (!NAME.test(name.trim())) wrong.name = "A name is 1 to 48 letters, digits, spaces, dots, underscores or hyphens."
-    const input = { ...(editing && { id: destination.id }), name: name.trim(), kind, [kind]: settings(wrong), ...(publicKey !== "" && newKeyPair && { newKeyPair }) }
+    const input = { ...(editing && { id: destination.id }), name: name.trim(), kind, [kind]: settings(wrong), ...(publicKey !== "" && newKeyPair && { newKeyPair }), ...(withhold.length > 0 && { withhold }) }
     setFound(wrong)
     plan.submit(form, Object.keys(wrong).length > 0 ? null : input)
   }
@@ -305,6 +340,19 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
                 <p className="text-xs text-muted-foreground">Darkpanel makes a key pair; once saved, Edit shows its public key.</p>
               )}
             </>
+          )}
+          {sent.length > 0 && (
+            <Withhold
+              open={withholding}
+              onOpen={() => setWithholding(true)}
+              items={sent.map((id) => ({ id, label: destination?.settingUp?.includes(id) === true ? `${id}, being set up` : id }))}
+              value={leftOut}
+              refused={denied < 0 ? undefined : { id: withhold[denied]!, text: errors[`withhold/${denied}`]! }}
+              onChange={(picked) => {
+                setLeftOut(picked)
+                edited()
+              }}
+            />
           )}
     </FormDialog>
   )

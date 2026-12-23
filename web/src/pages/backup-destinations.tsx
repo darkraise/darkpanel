@@ -222,6 +222,8 @@ export function BackupDestinationsPage() {
     const input = { id, ...(giveUp.length > 0 && { giveUp }) }
     reviews.open({ action: "backups.destination.delete", title: `Delete ${name}`, input, note: kitOnly(hostNames(d.destination.withoutPassword ?? [], hosts.data?.hosts)), done: `${name} deleted` })
   }
+  // The hosts can change while the form is open, and its plan names those of now.
+  const current = (of: BackupDestination | null) => destinations.data?.destinations.find((d) => d.id === of?.id) ?? of
   const add = () => setDialogue({ kind: "form", destination: null })
   const empty = destinations.data?.destinations.length === 0
 
@@ -262,7 +264,7 @@ export function BackupDestinationsPage() {
         {body}
       </div>
       {dialogue?.kind === "form" && (
-        <DestinationForm destination={dialogue.destination} hidden={reviews.review !== null} onCancel={close} onReview={reviews.open} />
+        <DestinationForm destination={current(dialogue.destination)} hidden={reviews.review !== null} onCancel={close} onReview={reviews.open} />
       )}
       {dialogue?.kind === "test" && <TestDialog destination={dialogue.destination} hosts={hosts.data?.hosts ?? []} onClose={close} />}
       <ReviewDialog reviews={reviews} />

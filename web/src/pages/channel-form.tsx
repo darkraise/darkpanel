@@ -1,7 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "darkraise-ui/components/button"
-import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
@@ -9,6 +8,7 @@ import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise
 import { Switch } from "darkraise-ui/components/switch"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { GROUPS_QUERY_KEY, listGroups } from "@/api/client"
+import { Ticks } from "@/components/form-dialog"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { ChannelKind, NotifyChannel, Severity } from "@/api/types"
 import { EVENT_GROUPS, KIND_LABELS } from "@/lib/notify"
@@ -47,34 +47,6 @@ function Field({ id, label, hint, error, children }: { id: string; label: string
 function note(id: string, errors: Errors, key: string, hint: boolean) {
   const bad = errors[key] !== undefined
   return { id, "aria-invalid": bad, "aria-describedby": bad || hint ? `${id}-note` : undefined }
-}
-
-function Ticks({ legend, hint, items, value, onChange }: { legend: string; hint: string; items: { id: string; label: string }[]; value: Set<string>; onChange: (v: Set<string>) => void }) {
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-sm font-medium">{legend}</legend>
-      <p className="text-xs text-muted-foreground">{hint}</p>
-      <div className="relative flex max-h-40 flex-col gap-2 overflow-y-auto">
-        {items.map((it) => (
-          <div key={it.id} className="flex min-w-0 items-center gap-2 text-sm">
-            <Checkbox
-              id={`tick-${legend}-${it.id}`}
-              checked={value.has(it.id)}
-              onCheckedChange={(on) => {
-                const next = new Set(value)
-                if (on === true) next.add(it.id)
-                else next.delete(it.id)
-                onChange(next)
-              }}
-            />
-            <Label htmlFor={`tick-${legend}-${it.id}`} className="min-w-0 font-normal wrap-anywhere">
-              {it.label}
-            </Label>
-          </div>
-        ))}
-      </div>
-    </fieldset>
-  )
 }
 
 // ChannelForm collects a channel's settings for notify.channel.create, or

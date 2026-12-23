@@ -62,7 +62,12 @@ const STATES: [string, StubHandler, () => Promise<unknown>][] = [
   ["an S3 form without the key it needs", RESTORED, async () => {
     await menu("Offsite S3", "Edit")
     await userEvent.setup().click(await screen.findByRole("button", { name: "Review change" }))
-    await screen.findByText("Darkpanel holds an older key than db-1. Enter the current one.", { selector: ".text-destructive-text" })
+    await screen.findByText("Darkpanel holds an older key than db-1. Enter the current one, or withhold it below from a host that is to have none.", { selector: ".text-destructive-text" })
+  }],
+  ["a form that leaves a host out", RESTORED, async () => {
+    await menu("Offsite S3", "Edit")
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Withhold the credentials from a host" }))
+    await screen.findByRole("group", { name: "Withhold the credentials from" })
   }],
   ["an SFTP form whose edit was refused without a new key pair", RESTORED, async () => {
     await menu("Storage box", "Edit")

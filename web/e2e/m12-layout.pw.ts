@@ -196,13 +196,18 @@ for (const theme of THEMES) {
       await expect(page.getByText(/Revoke a host you do not know/).first()).toBeVisible()
       await shot("hosts-tip")
       await page.keyboard.press("Escape")
-      await page.route(/\/actions\/backups\.destination\.(delete|update)\/v1\/plan$/, (r) =>
-        r.fulfill(
-          r.request().url().includes(".delete/")
-            ? json({ planId: "plan-delete", hostId: null, action: "backups.destination.delete", version: 1, inputHash: "sha256:fixture", diff: [{ op: "-", text: "b2 destination Backblaze archive" }, { op: " ", text: "given up without having forgotten their repository, so they may need the password again: old-1, web-1" }], guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation: "Backblaze archive" })
-            : json({ type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path: "/newKeyPair", message: m12.newKeyPairRefusal }] }, 422),
-        ),
+      const planned = (action: string, diff: object[], confirmation: string | null) =>
+        json({ planId: `plan-${action}`, hostId: null, action: `backups.destination.${action}`, version: 1, inputHash: "sha256:fixture", diff, guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation })
+      const refused = (path: string, message: string) =>
+        json({ type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the destination settings are invalid", errors: [{ path, message }] }, 422)
+      await page.route(/\/actions\/backups\.destination\.delete\/v1\/plan$/, (r) =>
+        r.fulfill(planned("delete", [{ op: "-", text: "b2 destination Backblaze archive" }, { op: " ", text: "given up without having forgotten their repository, so they may need the password again: old-1, web-1" }], "Backblaze archive")),
       )
+      await page.route(/\/actions\/backups\.destination\.update\/v1\/plan$/, (r) => {
+        const { sftp, withhold } = (r.request().postDataJSON() as { input: { sftp?: object; withhold?: string[] } }).input
+        if (sftp !== undefined) return r.fulfill(refused("/newKeyPair", m12.newKeyPairRefusal))
+        return r.fulfill(withhold === undefined ? planned("update", m12.planRestored, null) : refused("/withhold/0", m12.withholdRefusal))
+      })
       await menu("Backblaze archive", "Delete")
       await expect(page.getByText(/^Darkpanel holds no password for web-1/)).toBeVisible()
       await expect(page.getByLabel("Type Backblaze archive to confirm")).toBeVisible()
@@ -218,6 +223,21 @@ for (const theme of THEMES) {
         await form.getByRole("button", { name: "Cancel" }).click()
         await expect(form).toBeHidden()
       }
+      await menu("Offsite S3", "Edit")
+      const edit = page.getByRole("dialog", { name: "Edit destination Offsite S3" })
+      await edit.getByLabel("Secret access key").fill("the-current-key")
+      await edit.getByRole("button", { name: "Review change" }).click()
+      await expect(page.getByLabel("Planned changes")).toContainText("name the host in withhold")
+      await shot("plan-restored")
+      await page.keyboard.press("Escape")
+      await edit.getByRole("button", { name: "Withhold the credentials from a host" }).click()
+      await edit.getByRole("checkbox", { name: "db-1" }).click()
+      await shot("form-withhold")
+      await edit.getByRole("button", { name: "Review change" }).click()
+      await expect(edit.getByRole("checkbox", { name: "db-1" })).toBeFocused()
+      await shot("form-withhold-refused")
+      await edit.getByRole("button", { name: "Cancel" }).click()
+      await expect(edit).toBeHidden()
 
       await page.getByRole("button", { name: "Add destination" }).click()
       const add = page.getByRole("dialog", { name: "Add a backup destination" })
