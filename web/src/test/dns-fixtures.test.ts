@@ -129,7 +129,7 @@ describe("the DNS mock API", () => {
   })
 
   test("keeps what a change did, and takes it back", () => {
-    const { planned, apply, undo, names, changes } = mock()
+    const { read, planned, apply, undo, names, changes } = mock()
     const before = names()
     const add = planned("cloudflare.record.create", { type: "TXT", name: "status.example.com", content: "up", ttl: 300, comment: "Status page" })
     expect(add.diff[0]).toEqual({ op: "+", text: "TXT status.example.com -> up" })
@@ -142,6 +142,9 @@ describe("the DNS mock API", () => {
     expect(names()).not.toContain("A mail.example.com 203.0.113.25")
     expect(undo(removed.id)).toMatchObject({ json: { id: removed.id, state: "reverted" } })
     expect([...names()].sort()).toEqual([...before, 'TXT status.example.com "up"'].sort())
+    // Cloudflare gives a record that is made again another id.
+    const back = read<RecordList>("cloudflare.record.list").records.find((r) => r.type === "A" && r.name === "mail.example.com")!
+    expect([back.id === mail.id, { ...back, id: mail.id }]).toEqual([false, mail])
     expect(changes().slice(0, 2).map((c) => [c.name, c.state])).toEqual([["mail.example.com", "reverted"], ["status.example.com", "completed"]])
   })
 

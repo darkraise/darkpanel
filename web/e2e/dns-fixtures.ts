@@ -140,7 +140,9 @@ export function dnsMock(state: DnsState) {
     const why = REFUSED_UNDO[details.changes.find((c) => c.changeId === id)?.name ?? ""]
     if (why !== undefined) return why
     const { before, after, change, ...step } = changes.get(id)!
-    records = [...records.filter((r) => r.id !== after?.id), ...(before === undefined ? [] : [before])]
+    // Cloudflare gives a record that is created again a new id.
+    const back = before && { ...before, id: after?.id ?? `b${id.slice(-31)}`.toLowerCase().padEnd(32, "0") }
+    records = [...records.filter((r) => r.id !== after?.id), ...(back === undefined ? [] : [back])]
     recent = recent.map((c) => (c.changeId === id ? { ...c, state: "reverted" } : c))
     return keep(id, { ...step, before, after }, { ...change, state: "reverted", updatedAt: fx.dnsNow })
   }
