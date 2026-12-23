@@ -260,7 +260,8 @@ func (r *m14hRun) contract(t *testing.T) {
 }
 
 // manage: a laptop gets in by the link it shows, and out of the network again with the undo, its new user with it. In the
-// network to stay, it keeps its place when it signs out and in, and when an admin signs it out and takes that back.
+// network to stay, it keeps its place when it signs out and in, and when an admin signs it out and takes that back, also
+// when it restarted meanwhile.
 func (r *m14hRun) manage(t *testing.T) {
 	p := r.machine(t, "laptop")
 	register := wire.NodeRegisterInput{Code: r.signIn(t, p), User: m14hPerson, CreateUser: true}
@@ -292,18 +293,34 @@ func (r *m14hRun) manage(t *testing.T) {
 		t.Errorf("the laptop came back as %s, want the device that it was, with another key: %s", m3JSON(again), m3JSON(first))
 	}
 
-	ch = r.change(t, r.own.id, "headscale.node.expire", wire.NodeInput{Node: again.ID})
-	err := eventually(r.ctx, time.Minute, func(ctx context.Context) error {
-		st, err := p.state(ctx)
-		if err == nil && st.BackendState == "Running" {
-			err = errors.New("harness: the laptop is still in the network")
+	expire := func() Change {
+		t.Helper()
+		ch := r.change(t, r.own.id, "headscale.node.expire", wire.NodeInput{Node: again.ID})
+		err := eventually(r.ctx, time.Minute, func(ctx context.Context) error {
+			st, err := p.state(ctx)
+			if err == nil && st.BackendState == "Running" {
+				err = errors.New("harness: the laptop is still in the network")
+			}
+			return err
+		})
+		if err != nil {
+			t.Errorf("after an admin signed it out: %v", err)
 		}
-		return err
-	})
-	if err != nil {
-		t.Errorf("after an admin signed it out: %v", err)
+		return ch
 	}
+	ch = expire()
 	r.undo(t, ch)
+	r.running(t, p)
+	// Started while it is signed out, tailscaled waits for a visit to a link. Once started after the undo, it is back too.
+	restart := func() {
+		t.Helper()
+		m3dDocker(r.ctx, t, p.vm, "restart", p.container)
+		m3dWaitRunning(r.ctx, t, p.vm, p.container)
+	}
+	ch = expire()
+	restart()
+	r.undo(t, ch)
+	restart()
 	r.running(t, p)
 	r.online(t, r.members()...)
 
