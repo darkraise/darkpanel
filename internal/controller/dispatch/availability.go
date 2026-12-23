@@ -76,33 +76,39 @@ func applySucceeded(v core.ChangeView) bool {
 // the route, has every action available. A module the registry lacks is
 // not_found.
 func (d *Dispatcher) Availability(ctx context.Context, hostID, moduleID string) (core.ModuleAvailability, error) {
+	m, _, err := d.availability(ctx, hostID, moduleID)
+	return m, err
+}
+
+// availability is Availability, and tells whether the answer is a cached one.
+func (d *Dispatcher) availability(ctx context.Context, hostID, moduleID string) (m core.ModuleAvailability, cached bool, err error) {
 	if _, ok := d.cfg.Registry.Module(moduleID); !ok {
-		return core.ModuleAvailability{}, errcode.New(errcode.NotFound, fmt.Sprintf("no module %s", moduleID))
+		return core.ModuleAvailability{}, false, errcode.New(errcode.NotFound, fmt.Sprintf("no module %s", moduleID))
 	}
 	c, err := d.cfg.Hosts.Agent(ctx, hostID)
 	if err != nil {
-		return core.ModuleAvailability{}, err
+		return core.ModuleAvailability{}, false, err
 	}
 	var checked sql.NullString
 	err = d.cfg.DB.Read().QueryRowContext(ctx,
 		"SELECT checked_at FROM core_module_state WHERE host_id = ? AND module_id = ?", hostID, moduleID).Scan(&checked)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return core.ModuleAvailability{}, fmt.Errorf("dispatch: read module state: %w", err)
+		return core.ModuleAvailability{}, false, fmt.Errorf("dispatch: read module state: %w", err)
 	}
 	key, now := availabilityKey{hostID, moduleID}, d.cfg.Clock.Now()
 	if e, ok := d.avail.get(key); ok && e.checkedAt == checked.String && now.Sub(e.askedAt) <= AvailabilityMaxAge {
-		return cloneAvailability(e.answer), nil
+		return cloneAvailability(e.answer), true, nil
 	}
-	m, err := c.Availability(ctx, moduleID)
+	m, err = c.Availability(ctx, moduleID)
 	var coded *errcode.Error
 	switch {
 	case errors.As(err, &coded) && coded.Code == errcode.NotFound:
 		m = core.ModuleAvailability{Module: moduleID, Available: true}
 	case err != nil:
-		return core.ModuleAvailability{}, fmt.Errorf("dispatch: availability of module %s on host %s: %w", moduleID, hostID, err)
+		return core.ModuleAvailability{}, false, fmt.Errorf("dispatch: availability of module %s on host %s: %w", moduleID, hostID, err)
 	}
 	d.avail.put(key, availabilityEntry{answer: cloneAvailability(m), askedAt: now, checkedAt: checked.String})
-	return m, nil
+	return m, false, nil
 }
 
 func cloneAvailability(m core.ModuleAvailability) core.ModuleAvailability {
@@ -114,7 +120,9 @@ func cloneAvailability(m core.ModuleAvailability) core.ModuleAvailability {
 // hostID (spec 1.7): a controller-side action runs its Available now, an
 // agent-side one is looked up in the host's Availability once the host may
 // run it at all. The core module is exempt, as it is from enablement, so an
-// agent outside the support window stays updatable. An answer that cannot
+// agent outside the support window stays updatable. A cached answer refuses
+// nothing before the host was asked again: what was missing may have come
+// since, as when an earlier step of a composite installed it. An answer that cannot
 // be had is logged and refuses nothing: availability spares the operator a
 // doomed plan, and the agent's handler still decides.
 func (d *Dispatcher) available(ctx context.Context, hostID string, def core.ActionDef) error {
@@ -133,17 +141,16 @@ func (d *Dispatcher) available(ctx context.Context, hostID string, def core.Acti
 	if _, err := d.agent(ctx, hostID, name); err != nil {
 		return err
 	}
-	m, err := d.Availability(ctx, hostID, module)
+	m, cached, err := d.availability(ctx, hostID, module)
+	ok, reason := actionAvailable(m, name)
+	if err == nil && !ok && cached {
+		d.avail.retire(availabilityKey{hostID, module})
+		m, _, err = d.availability(ctx, hostID, module)
+		ok, reason = actionAvailable(m, name)
+	}
 	if err != nil {
 		d.cfg.Log.Warn("dispatch: availability unknown; dispatching", "host", hostID, "action", name, "error", err)
 		return nil
-	}
-	ok, reason := m.Available, m.Reason
-	for _, a := range m.Actions {
-		if a.Name == name {
-			ok, reason = a.Available, a.Reason
-			break
-		}
 	}
 	if ok {
 		return nil
@@ -152,4 +159,15 @@ func (d *Dispatcher) available(ctx context.Context, hostID string, def core.Acti
 		reason = "unavailable"
 	}
 	return errcode.New(errcode.ModuleUnavailable, fmt.Sprintf("action %s is unavailable on host %s: %s", name, hostID, reason))
+}
+
+// actionAvailable is what m says of action name: its own answer, or the module's
+// where it has none.
+func actionAvailable(m core.ModuleAvailability, name string) (ok bool, reason string) {
+	for _, a := range m.Actions {
+		if a.Name == name {
+			return a.Available, a.Reason
+		}
+	}
+	return m.Available, m.Reason
 }

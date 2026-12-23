@@ -296,15 +296,18 @@ func TestDispatcherAvailability(t *testing.T) {
 			t.Fatalf("Availability = %+v, %v; want %+v", got, err, want)
 		}
 	}
-	if _, err := f.plan(refDavStart, testHost); err == nil {
-		t.Error("Plan passed; want the cached answer to refuse it")
-	}
 	if n := f.agent.count(); n != 1 {
 		t.Errorf("the agent was asked %d times, want once", n)
 	}
+	if _, err := f.plan(refDavStart, testHost); err == nil {
+		t.Error("Plan passed; want it refused")
+	}
+	if n := f.agent.count(); n != 2 {
+		t.Errorf("the agent was asked %d times, want once more before the refusal", n)
+	}
 	f.agent.set(davAnswer(""), nil)
 	f.h.clock.Advance(AvailabilityMaxAge + time.Second)
-	if got, err := f.d.Availability(ctx, testHost, "dav"); err != nil || !got.Actions[0].Available || f.agent.count() != 2 {
+	if got, err := f.d.Availability(ctx, testHost, "dav"); err != nil || !got.Actions[0].Available || f.agent.count() != 3 {
 		t.Errorf("Availability after %s = %+v, %v; want it asked again", AvailabilityMaxAge, got, err)
 	}
 	_, err := f.d.Availability(ctx, testHost, "nope")
@@ -313,6 +316,23 @@ func TestDispatcherAvailability(t *testing.T) {
 	f.h.clock.Advance(AvailabilityMaxAge + time.Second)
 	if _, err := f.d.Availability(ctx, testHost, "dav"); err == nil {
 		t.Error("Availability of an agent that cannot answer succeeded")
+	}
+}
+
+// TestCachedAnswerRefusesNothing: what a cached answer finds missing may have come since, as when the task of an earlier
+// step of a composite installed it, so the host is asked again before a plan or an apply is refused.
+func TestCachedAnswerRefusesNothing(t *testing.T) {
+	f := newDav(t)
+	f.agent.set(davAnswer("docker is down"), nil)
+	if _, err := f.d.Availability(t.Context(), testHost, "dav"); err != nil {
+		t.Fatal(err)
+	}
+	f.agent.set(davAnswer(""), nil)
+	if _, err := f.plan(refDavStart, testHost); err != nil {
+		t.Errorf("Plan once Docker is back: %v", err)
+	}
+	if got, err := f.d.Availability(t.Context(), testHost, "dav"); err != nil || !got.Actions[0].Available || f.agent.count() != 2 {
+		t.Errorf("Availability = %+v, %v after %d questions, want the second answer kept", got, err, f.agent.count())
 	}
 }
 
@@ -354,8 +374,8 @@ func w10avDown(t *testing.T) (*davFixture, core.PlanView) {
 	}
 	_, err = f.plan(refW10avPin, testHost)
 	_ = wantCode(t, err, errcode.ModuleUnavailable)
-	if n := f.agent.count(); n != 1 {
-		t.Fatalf("the agent was asked %d times, want 1", n)
+	if n := f.agent.count(); n != 2 {
+		t.Fatalf("the agent was asked %d times, want 2: once more before the refusal", n)
 	}
 	return f, install
 }
@@ -372,11 +392,11 @@ func TestW10AvSuccessfulApplyRetiresTheModulesCachedAnswer(t *testing.T) {
 		t.Fatalf("the install ended in state %q, want completed", v.State)
 	}
 	f.agent.set(w10avAnswer(""), nil)
-	if _, err := f.plan(refW10avPin, testHost); err != nil {
-		t.Fatalf("Plan of the pin after the install: %v, want the module asked again and the pin available", err)
+	if got, err := f.d.Availability(context.Background(), testHost, "w10av"); err != nil || !got.Actions[1].Available {
+		t.Fatalf("Availability after the install = %+v, %v, want the module asked again and the pin available", got, err)
 	}
-	if n := f.agent.count(); n != 2 {
-		t.Errorf("the agent was asked %d times, want 2: once before the install, once after", n)
+	if n := f.agent.count(); n != 3 {
+		t.Errorf("the agent was asked %d times, want 3: twice before the install, once after", n)
 	}
 }
 
@@ -398,10 +418,11 @@ func TestW10AvFailedApplyKeepsTheModulesCachedAnswer(t *testing.T) {
 	_, err := f.d.Apply(ctx, alice, testHost, refW10avInstall, install.PlanID, core.ApplyOptions{})
 	_ = wantCode(t, err, errcode.LockHeld)
 	f.agent.set(w10avAnswer(""), nil)
-	_, err = f.plan(refW10avPin, testHost)
-	_ = wantCode(t, err, errcode.ModuleUnavailable)
-	if n := f.agent.count(); n != 1 {
-		t.Fatalf("the agent was asked %d times, want 1: the failed apply keeps the cached answer", n)
+	if got, err := f.d.Availability(ctx, testHost, "w10av"); err != nil || got.Actions[1].Available {
+		t.Fatalf("Availability = %+v, %v, want the failed apply to keep the cached answer", got, err)
+	}
+	if n := f.agent.count(); n != 2 {
+		t.Fatalf("the agent was asked %d times, want 2: the failed apply keeps the cached answer", n)
 	}
 
 	f.h.clients.Add(testHost, client(rt.Apply))
@@ -411,8 +432,8 @@ func TestW10AvFailedApplyKeepsTheModulesCachedAnswer(t *testing.T) {
 	if _, err := f.plan(refW10avPin, testHost); err != nil {
 		t.Fatalf("Plan of the pin after the install succeeded: %v", err)
 	}
-	if n := f.agent.count(); n != 2 {
-		t.Errorf("the agent was asked %d times, want 2", n)
+	if n := f.agent.count(); n != 3 {
+		t.Errorf("the agent was asked %d times, want 3", n)
 	}
 }
 
@@ -436,10 +457,10 @@ func TestW10AvPendingApplyRetiresTheModulesCachedAnswer(t *testing.T) {
 		t.Fatalf("Apply of the install: %v", err)
 	}
 	f.agent.set(w10avAnswer(""), nil)
-	if _, err := f.plan(refW10avPin, testHost); err != nil {
-		t.Fatalf("Plan of the pin after a pending install: %v, want the module asked again and the pin available", err)
+	if got, err := f.d.Availability(context.Background(), testHost, "w10av"); err != nil || !got.Actions[1].Available {
+		t.Fatalf("Availability after a pending install = %+v, %v, want the module asked again and the pin available", got, err)
 	}
-	if n := f.agent.count(); n != 2 {
-		t.Errorf("the agent was asked %d times, want 2: once before the install, once after", n)
+	if n := f.agent.count(); n != 3 {
+		t.Errorf("the agent was asked %d times, want 3: twice before the install, once after", n)
 	}
 }
