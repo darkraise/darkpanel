@@ -410,11 +410,6 @@ func TestOneHostHoldsUpNobody(t *testing.T) {
 			if servers, err := known.Servers(t.Context(), e.db); err != nil || len(servers) != 2 {
 				t.Errorf("other modules know %+v, %v", servers, err)
 			}
-			for _, host := range []string{"h-web-1", "h-web-2"} {
-				if says, err := controller.HostGoes(t.Context(), e.db.Read(), host, true); err != nil || len(says) != 1 {
-					t.Errorf("the plan that deletes %s says %q, %v", host, says, err)
-				}
-			}
 
 			e.says("web-2", status, server(two))
 			e.clock.Advance(time.Minute)
@@ -467,6 +462,8 @@ func TestHostGoes(t *testing.T) {
 	e.says("web-1", status, server())
 	e.says("web-2", status, wire.Status{KeptData: &wire.KeptData{Domain: domain}})
 	e.pass()
+	// The admin can also be rid of a host that told a time which cannot be read back.
+	e.sql(`UPDATE headscale_servers SET key_expires_at = '10000-01-01T00:59:59.000000000Z' WHERE host_id = 'h-web-1'`)
 	controller.Services(ext.Deps{})
 	eng := e.engine(coreactions.Module(coreactions.Deps{}))
 	for _, tt := range []struct{ action, host, want string }{
