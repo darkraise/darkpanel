@@ -1453,7 +1453,8 @@ jobs:
     # TestM14WireGuardProbe connects two VMs, whose kernel has not loaded
     # the WireGuard module, with the agent's own code and its unit, and
     # without wireguard-tools: over IPv4 and IPv6, under a new MTU and a new
-    # key, with a taken port and across a reboot.
+    # key, after changes made by hand, with a taken port and across a reboot,
+    # at which one of them has its data on a mount that waits for the network.
     # TestM14DNS boots one lab, without a Cloudflare account: the public
     # addresses each agent reports, the address it dials, and what the reads of
     # domains answer. The limit is 25 minutes more than the -timeout of the M14

@@ -37,6 +37,8 @@ const (
 	m14wgPort   = 51820
 	m14wgRecord = "/var/lib/darkpanel/agent/wireguard/office.json"
 	m14wgSeen   = "/var/lib/darkpanel/agent/wireguard/office.seen.json"
+	// m14wgMount is the second host's mount of /var/lib/darkpanel.
+	m14wgMount = "var-lib-darkpanel.mount"
 	// m14wgTest is where the module's test binary is copied on a host.
 	m14wgTest = "/var/tmp/wireguard.test"
 	// m14wgHold is a unit that has the network's port.
@@ -46,7 +48,8 @@ const (
 // TestM14WireGuardProbe shows that the agent's own netlink code and one unit
 // set a WireGuard interface up, change it and bring it back, on the kernel and
 // the systemd of -os and without the package wireguard-tools: on two VMs whose
-// kernel has not loaded the module.
+// kernel has not loaded the module. The second one has Darkpanel's data on a
+// mount that waits for the network, as a mount from another machine does.
 func TestM14WireGuardProbe(t *testing.T) {
 	if *osFlag == "" || !*m14Flag {
 		t.Skip("no -os or -m14 given: the VM tests run in .github/workflows/harness.yml")
@@ -71,6 +74,9 @@ func TestM14WireGuardProbe(t *testing.T) {
 			McastPort: lab.McastPort, Key: key, Provision: TargetScript(o) + "apt_get install --no-install-recommends iputils-ping\n",
 		})
 	}
+	cfgs[1].Provision += "mkdir -p /srv/darkpanel /var/lib/darkpanel\n" +
+		"echo '/srv/darkpanel /var/lib/darkpanel none bind,_netdev 0 0' >>/etc/fstab\n" +
+		"systemctl daemon-reload\nsystemctl start " + m14wgMount + "\n"
 	vms := lab.Boot(ctx, t, cfgs)
 	f := &fleet{os: o, controller: vms[0], agent: vms[1]}
 	p := &m14wgProbe{ctx: ctx, hosts: [2]m14wgHost{
@@ -178,6 +184,7 @@ func (p *m14wgProbe) steps(t *testing.T) {
 		{"start", true, p.start},
 		{"mtu", false, p.mtu},
 		{"key", false, p.key},
+		{"repair", false, p.repair},
 		{"restart", false, p.restart},
 		{"port", false, p.port},
 		{"reboot", false, p.reboot},
@@ -374,6 +381,24 @@ func (p *m14wgProbe) key(t *testing.T) {
 	}
 }
 
+// repair puts right what somebody changed by hand on the first host: two other
+// addresses in the place of its own, and then no route to the network.
+func (p *m14wgProbe) repair(t *testing.T) {
+	own, network := p.in[0].Address.String(), p.in[0].Address.Masked().String()
+	for _, spoil := range []string{
+		"ip addr flush dev wg-office && ip addr add 10.83.7.7/24 dev wg-office && ip addr add 10.83.7.8/24 dev wg-office",
+		"ip route del " + network + " dev wg-office",
+	} {
+		p.run(t, 0, spoil)
+		p.up(t, 0)
+		addresses, routes := p.run(t, 0, "ip -o -4 addr show dev wg-office"), p.run(t, 0, "ip -4 route show dev wg-office")
+		if strings.Count(addresses, " inet ") != 1 || !strings.Contains(addresses, " "+own+" ") || !strings.HasPrefix(routes, network+" ") {
+			t.Errorf("after %q and a repair the interface has\n%s\n%s\nwant the address %s alone and a route to %s", spoil, addresses, routes, own, network)
+		}
+	}
+	p.connected(t, 15*time.Second)
+}
+
 // restart stops and starts the unit of the first host. The second notices only
 // minutes later, so they are connected soon because the first looks for it
 // where it was last seen.
@@ -387,8 +412,8 @@ func (p *m14wgProbe) restart(t *testing.T) {
 	p.connected(t, 15*time.Second)
 }
 
-// port starts the unit while a program has the port. The unit tries on, and
-// comes up within its interval after the port is free.
+// port starts the unit while a program has the port. The unit leaves nothing
+// behind and tries on, and is up within 30 seconds after the port is free.
 func (p *m14wgProbe) port(t *testing.T) {
 	p.run(t, 0, "systemctl stop "+m14wgUnit)
 	p.run(t, 0, "systemd-run --quiet --unit="+m14wgHold+" python3 -c "+m3Quote(fmt.Sprintf(
@@ -405,9 +430,12 @@ func (p *m14wgProbe) port(t *testing.T) {
 	if out := p.run(t, 0, "journalctl -u "+m14wgUnit+" --no-pager -n 5"); !strings.Contains(out, "51820/udp is in use") {
 		t.Errorf("the journal does not name the port:\n%s", out)
 	}
+	if out := p.run(t, 0, "ip link show wg-office 2>&1 || true"); !strings.Contains(out, "does not exist") {
+		t.Errorf("after the failed start there is an interface: %s", out)
+	}
 	p.run(t, 0, "systemctl stop "+m14wgHold)
 	freed := time.Now()
-	if err := eventually(p.ctx, 40*time.Second, func(ctx context.Context) error {
+	if err := eventually(p.ctx, 30*time.Second, func(ctx context.Context) error {
 		_, err := p.hosts[0].run(ctx, "systemctl -q is-active "+m14wgUnit)
 		return err
 	}); err != nil {
@@ -418,7 +446,8 @@ func (p *m14wgProbe) port(t *testing.T) {
 }
 
 // reboot restarts both hosts. Each interface is up again after UFW and before
-// Docker and the agent, whatever the network does meanwhile.
+// Docker and the agent, whatever the network does meanwhile, and on the second
+// host after the mount that holds its record, which waits for the network.
 func (p *m14wgProbe) reboot(t *testing.T) {
 	errs := make([]error, len(p.hosts))
 	var wg sync.WaitGroup
@@ -437,10 +466,17 @@ func (p *m14wgProbe) reboot(t *testing.T) {
 		}); err != nil {
 			t.Errorf("%s: %v", h.name, err)
 		}
-		out := p.run(t, i, "for u in ufw.service network-pre.target "+m14wgUnit+" network.target docker.service darkpanel-agent.service; do "+
+		first := []string{"ufw.service"}
+		if i == 1 {
+			first = append(first, m14wgMount)
+		}
+		out := p.run(t, i, "for u in "+strings.Join(first, " ")+" network-pre.target "+m14wgUnit+" network.target docker.service darkpanel-agent.service; do "+
 			"systemctl show -p Id,InactiveExitTimestampMonotonic,ActiveEnterTimestampMonotonic $u; echo; done")
-		if err := m14wgOrder(out); err != nil {
+		if err := m14wgOrder(out, first...); err != nil {
 			t.Errorf("%s: %v\n%s", h.name, err, out)
+		}
+		if out := p.run(t, i, "journalctl -b _PID=1 --no-pager | grep -i 'ordering cycle' || true"); out != "" {
+			t.Errorf("%s: systemd left something out of the boot:\n%s", h.name, out)
 		}
 		// systemd-analyze answers only after the boot has finished.
 		t.Logf("%s:\n%s\n%s", h.name, p.run(t, i, "systemctl is-system-running --wait >/dev/null; systemd-analyze critical-chain "+m14wgUnit+" 2>&1 || true"),
@@ -500,9 +536,9 @@ func m14wgLost(out string) (int, error) {
 }
 
 // m14wgOrder checks, from what systemctl show says of each, that the unit
-// started after UFW was up, and was up before the network, Docker and the
+// started after the units first were up, and was up before Docker and the
 // agent began to start.
-func m14wgOrder(show string) error {
+func m14wgOrder(show string, first ...string) error {
 	type times struct{ began, up int }
 	units := map[string]times{}
 	for block := range strings.SplitSeq(show, "\n\n") {
@@ -526,15 +562,13 @@ func m14wgOrder(show string) error {
 		return errors.New("the unit has not started")
 	}
 	var errs []error
-	if ufw := units["ufw.service"]; ufw.up == 0 || ufw.up > wg.began {
-		errs = append(errs, fmt.Errorf("UFW was up at %d, the unit began at %d", ufw.up, wg.began))
-	}
-	for _, id := range []string{"network.target", "docker.service", "darkpanel-agent.service"} {
-		at := units[id]
-		if at.began == 0 && id == "network.target" {
-			continue // without a network manager nothing asks for it
+	for _, id := range first {
+		if at := units[id]; at.up == 0 || at.up > wg.began {
+			errs = append(errs, fmt.Errorf("%s was up at %d, the unit began at %d", id, at.up, wg.began))
 		}
-		if at.began < wg.up {
+	}
+	for _, id := range []string{"docker.service", "darkpanel-agent.service"} {
+		if at := units[id]; at.began < wg.up {
 			errs = append(errs, fmt.Errorf("%s began at %d, the interface was up at %d", id, at.began, wg.up))
 		}
 	}
@@ -575,24 +609,23 @@ func TestM14wgUnitOrder(t *testing.T) {
 	show := func(id string, began, up int) string {
 		return fmt.Sprintf("Id=%s\nInactiveExitTimestampMonotonic=%d\nActiveEnterTimestampMonotonic=%d\n\n", id, began, up)
 	}
-	good := show("ufw.service", 10, 20) + show("network-pre.target", 21, 21) + show(m14wgUnit, 22, 30) + show("network.target", 31, 31) +
-		show("docker.service", 35, 60) + show("darkpanel-agent.service", 61, 62)
-	for name, out := range map[string]string{"wanted": good, "without a network manager": strings.Replace(good, show("network.target", 31, 31), show("network.target", 0, 0), 1)} {
-		if err := m14wgOrder(out); err != nil {
-			t.Errorf("the order %s: %v", name, err)
-		}
+	good := show("ufw.service", 10, 20) + show("network-pre.target", 21, 21) + show("network.target", 21, 21) + show(m14wgMount, 21, 22) +
+		show(m14wgUnit, 22, 30) + show("docker.service", 35, 60) + show("darkpanel-agent.service", 61, 62)
+	if err := m14wgOrder(good, "ufw.service", m14wgMount); err != nil {
+		t.Errorf("the order wanted: %v", err)
 	}
 	for name, change := range map[string][2]string{
 		"UFW later":           {show("ufw.service", 10, 20), show("ufw.service", 10, 25)},
 		"no UFW":              {show("ufw.service", 10, 20), show("ufw.service", 0, 0)},
+		"the mount later":     {show(m14wgMount, 21, 22), show(m14wgMount, 21, 23)},
+		"no mount":            {show(m14wgMount, 21, 22), show(m14wgMount, 0, 0)},
 		"Docker sooner":       {show("docker.service", 35, 60), show("docker.service", 29, 60)},
 		"the agent sooner":    {show("darkpanel-agent.service", 61, 62), show("darkpanel-agent.service", 5, 6)},
 		"no Docker":           {show("docker.service", 35, 60), ""},
-		"the network sooner":  {show("network.target", 31, 31), show("network.target", 21, 21)},
 		"the unit is not up":  {show(m14wgUnit, 22, 30), show(m14wgUnit, 22, 0)},
 		"the unit is missing": {show(m14wgUnit, 22, 30), ""},
 	} {
-		if err := m14wgOrder(strings.Replace(good, change[0], change[1], 1)); err == nil {
+		if err := m14wgOrder(strings.Replace(good, change[0], change[1], 1), "ufw.service", m14wgMount); err == nil {
 			t.Errorf("%s: passed", name)
 		}
 	}
