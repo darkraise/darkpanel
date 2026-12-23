@@ -106,8 +106,9 @@ function choices(action: string, field: string): unknown[] {
   return Object.values(load(action, "input").$defs ?? {}).flatMap((d) => d.properties?.[field]?.enum ?? [])
 }
 
-// The exports that are no whole output: texts and errors the tests below hold.
-const PARTS = ["m12Now", "sftpPublicKey", "sftpKnownHosts", "newKeyPairRefusal", "destinationTests", "restoreNoSpace", "restrictedRefusal"]
+// The exports that are no whole output: texts and errors the tests below hold,
+// and TestQuotedTexts of web/m12_fixtures_test.go.
+const PARTS = ["m12Now", "sftpPublicKey", "sftpKnownHosts", "planRestored", "planWithheld", "withholdRefusal", "newKeyPairRefusal", "locationRefusal", "destinationTests", "restoreNoSpace", "restrictedRefusal"]
 
 describe("M12 fixtures", () => {
   // Each fixture by its export's name, as the output it stands in.

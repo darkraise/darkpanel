@@ -36,6 +36,7 @@ export interface M12Destination {
   withoutPassword?: string[]
   elsewhere?: string[]
   cannotForget?: string[]
+  settingUp?: string[]
   createdAt: string
   s3?: { endpoint: string; bucket: string; prefix: string; region: string; accessKeyId: string; secretKeyStored: boolean } | null
   b2?: { bucket: string; prefix: string; region: string; keyId: string; applicationKeyStored: boolean } | null
@@ -85,8 +86,8 @@ export const destinationsDefault: M12Destination[] = [
 // destinationsRestored has hosts in every state, most of them as a controller
 // that was restored from an older backup finds them. At the first destination
 // app-2 says that its repository lies elsewhere, web-1 was set up after the
-// backup, db-1 was sent a newer key, and mail-1 has yet to be sent the current
-// one. At the second, old-1 is revoked.
+// backup, db-1 was sent a newer key, mail-1 has yet to be sent the current one,
+// and new-1 is being set up. At the second, old-1 is revoked.
 export const destinationsRestored: M12Destination[] = [
   {
     ...destinationsDefault[0]!,
@@ -96,6 +97,7 @@ export const destinationsRestored: M12Destination[] = [
     credentialsWithheld: ["app-2", "web-1"],
     withoutPassword: ["app-2", "web-1"],
     elsewhere: ["app-2"],
+    settingUp: ["new-1"],
   },
   {
     ...destinationsDefault[1]!,
@@ -107,6 +109,38 @@ export const destinationsRestored: M12Destination[] = [
   },
   { ...destinationsDefault[2]!, hosts: ["db-1", "mail-1"], newerCredentials: ["db-1", "mail-1"] },
 ]
+
+export interface M12PlanLine {
+  op: "+" | "-" | " "
+  text: string
+}
+
+// planRestored is the plan of the first edit of the destination at the top
+// after the restore, with its key entered.
+export const planRestored: M12PlanLine[] = [
+  { op: "-", text: "s3 destination Offsite S3: s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel" },
+  { op: "+", text: "s3 destination Offsite S3: s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel" },
+  { op: " ", text: "credentials version 2 to 4" },
+  { op: " ", text: "used by app-1, app-2, db-1, mail-1, web-1, new-1" },
+  { op: " ", text: "not sent to app-2, web-1: no setup of its repository here by an admin stands" },
+  { op: " ", text: "sent to new-1 too once change 01KD4T2W8ZC5N9V3H7Q1RJ6XME, a setup of its repository that has not ended, completes; name the host in withhold if it is not to have them" },
+  { op: "+", text: "sent to app-1, db-1, mail-1 from now on: the controller knows of its setup from the backup it was restored from; name the host in withhold if its repository was given up after that" },
+  { op: " ", text: "undone by restoring the previous settings and secrets as a new credentials version" },
+]
+
+// planWithheld is the plan of the same edit that leaves db-1 out.
+export const planWithheld: M12PlanLine[] = [
+  ...planRestored.slice(0, 2),
+  { op: " ", text: "credentials version 2 to 3" },
+  ...planRestored.slice(3, 6),
+  { op: "+", text: "sent to app-1, mail-1 from now on: the controller knows of its setup from the backup it was restored from; name the host in withhold if its repository was given up after that" },
+  { op: "-", text: "sent to db-1 no more, until an admin sets its repository up again; an undo does not change that" },
+  { op: " ", text: "undone by restoring the previous settings and secrets as a new credentials version" },
+]
+
+// withholdRefusal is what the controller says at /withhold/<n> of a host that
+// gave its repository up while the form was open.
+export const withholdRefusal = "is no host that uses the destination"
 
 // newKeyPairRefusal is what the controller says at /newKeyPair of an edit that
 // keeps the key of the last of these destinations.
@@ -122,6 +156,10 @@ export const destinationTests = [
 ] as const
 
 // ---- Repositories (backups.repo.list)
+
+// locationRefusal is what the controller says at /location of a password for a
+// repository that web-1 has under another name than the controller looks for.
+export const locationRefusal = "web-1 says that its repository is the one named old-name, not web-1; enter the password and the location that its recovery kit names"
 
 export interface M12Repo {
   destination: string
