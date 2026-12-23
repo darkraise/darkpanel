@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -26,7 +28,7 @@ func TestDKConstants(t *testing.T) {
 // host functions are the operating system's.
 func TestDKProductionDK(t *testing.T) {
 	k := productionDK()
-	if k.d.docker == nil || k.d.lstat == nil || k.d.readFile == nil || k.d.tryOpen == nil || k.d.secrets == nil {
+	if k.d.docker == nil || k.d.lstat == nil || k.d.readFile == nil || k.d.tryOpen == nil || k.d.readRegular == nil || k.d.secrets == nil {
 		t.Fatalf("incomplete wiring: %+v", k.d)
 	}
 	dir := t.TempDir()
@@ -60,6 +62,136 @@ func TestTryOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	read := bytesRead(t)
+	for name, want := range map[string]error{
+		"empty": nil, "to-empty": nil, "huge": nil, "/dev/zero": nil, "pipe": nil, "to-pipe": nil,
+		"dir": syscall.EISDIR, "to-dir": syscall.EISDIR, "gone": fs.ErrNotExist, "to-gone": fs.ErrNotExist, "empty/x": syscall.ENOTDIR,
+	} {
+		path := name
+		if !filepath.IsAbs(name) {
+			path = at(name)
+		}
+		if err := atOnce(t, name, func() error { return tryOpen(path) }); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", name, err, want)
+		}
+	}
+	if n := read(); n > 1<<20 {
+		t.Errorf("%d bytes were read, want nothing of a file", n)
+	}
+}
+
+func TestReadRegular(t *testing.T) {
+	const limit = 16
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	for _, err := range []error{
+		syscall.Mkfifo(at("pipe"), 0o600), os.Mkdir(at("dir"), 0o700), os.Symlink("pipe", at("to-pipe")), os.Symlink("full", at("to-full")),
+		os.WriteFile(at("empty"), nil, 0o600), os.WriteFile(at("full"), []byte("sixteen bytes ok"), 0o600),
+		os.WriteFile(at("over"), []byte("sixteen bytes ok!"), 0o600), os.WriteFile(at("huge"), nil, 0o600), os.Truncate(at("huge"), 1<<30),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := bytesRead(t)
+	for name, want := range map[string]string{
+		"empty": "", "full": "sixteen bytes ok",
+		"over": "refused", "huge": "refused", "pipe": "refused", "to-pipe": "refused", "to-full": "refused", "dir": "refused", "gone": "refused", "/dev/zero": "refused",
+	} {
+		path := name
+		if !filepath.IsAbs(name) {
+			path = at(name)
+		}
+		got := atOnce(t, name, func() string {
+			data, err := readRegular(path, limit)
+			if err != nil {
+				return "refused"
+			}
+			return string(data)
+		})
+		if got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	if n := read(); n > 1<<20 {
+		t.Errorf("%d bytes were read, want no more than the limit of a file", n)
+	}
+}
+
+// An open for reading reaches the driver of a device already, and some act on
+// it: a watchdog starts to count. So a file is looked at first, and only a
+// regular one is opened. That is the file that was looked at, whatever has
+// taken its place since.
+func TestOnlyARegularFileIsOpened(t *testing.T) {
+	const limit = 16
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	for _, err := range []error{
+		syscall.Mkfifo(at("pipe"), 0o600), os.Symlink("/dev/zero", at("to-zero")), os.Symlink("pipe", at("to-pipe")), os.Symlink("file", at("to-file")),
+		os.WriteFile(at("file"), []byte("content"), 0o600), os.WriteFile(at("huge"), nil, 0o600), os.Truncate(at("huge"), 1<<30), os.WriteFile(at("locked"), nil, 0),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var opened []string
+	looked := func() {}
+	openFile = func(name string, flag int, perm fs.FileMode) (*os.File, error) {
+		f, err := os.OpenFile(name, flag, perm) //nolint:gosec // G304: a path of this test
+		if flag&unix.O_PATH == 0 {
+			opened = append(opened, name)
+		} else {
+			looked()
+		}
+		return f, err
+	}
+	t.Cleanup(func() { openFile = os.OpenFile })
+
+	for _, path := range []string{"/dev/zero", at("to-zero"), at("pipe"), at("to-pipe"), dir} {
+		_ = tryOpen(path)
+		_, _ = readRegular(path, limit)
+	}
+	_, _ = readRegular(at("huge"), limit)
+	_, _ = readRegular(at("to-file"), limit)
+	if len(opened) != 0 {
+		t.Errorf("%q were opened for reading, want none", opened)
+	}
+
+	opened = nil
+	if err := tryOpen(at("to-file")); err != nil || len(opened) != 1 {
+		t.Errorf("a link to a file: %v after opens of %q, want one", err, opened)
+	}
+	if err := tryOpen(at("locked")); os.Getuid() != 0 && !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("a file that may not be read: %v", err)
+	}
+	looked = func() {
+		if err := errors.Join(os.Remove(at("file")), syscall.Mkfifo(at("file"), 0o600)); err != nil {
+			t.Error(err)
+		}
+	}
+	if data, err := readRegular(at("file"), limit); string(data) != "content" {
+		t.Errorf("a pipe took the place of the file after the look: %q, %v; want the file's content", data, err)
+	}
+}
+
+// atOnce is what f answers, which looks at the file name and may not wait
+// for it.
+func atOnce[T any](t *testing.T, name string, f func() T) T {
+	t.Helper()
+	got := make(chan T, 1)
+	go func() { got <- f() }()
+	select {
+	case v := <-got:
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s: the look still waits after 10 s", name)
+		panic("unreachable")
+	}
+}
+
+// bytesRead counts the bytes that this process reads from now on.
+func bytesRead(t *testing.T) func() int64 {
+	t.Helper()
 	read := func() (n int64) {
 		b, err := os.ReadFile("/proc/self/io")
 		if err == nil {
@@ -71,28 +203,7 @@ func TestTryOpen(t *testing.T) {
 		return n
 	}
 	before := read()
-	for name, want := range map[string]error{
-		"empty": nil, "to-empty": nil, "huge": nil, "/dev/zero": nil, "pipe": nil, "to-pipe": nil,
-		"dir": syscall.EISDIR, "to-dir": syscall.EISDIR, "gone": fs.ErrNotExist, "to-gone": fs.ErrNotExist, "empty/x": syscall.ENOTDIR,
-	} {
-		path := name
-		if !filepath.IsAbs(name) {
-			path = at(name)
-		}
-		got := make(chan error, 1)
-		go func() { got <- tryOpen(path) }()
-		select {
-		case err := <-got:
-			if !errors.Is(err, want) {
-				t.Errorf("%s: %v, want %v", name, err, want)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatalf("%s: the open still waits after 10 s", name)
-		}
-	}
-	if n := read() - before; n > 1<<20 {
-		t.Errorf("%d bytes were read, want nothing of a file", n)
-	}
+	return func() int64 { return read() - before }
 }
 
 func TestDKModuleWiresTheProductionDK(t *testing.T) {

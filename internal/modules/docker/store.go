@@ -174,12 +174,8 @@ func (k dk) configHash(p projectRow) string {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 			return ""
 		}
-		info, err := k.d.lstat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > compose.MaxConfigBytes {
-			return ""
-		}
-		data, err := k.d.readFile(path)
-		if err != nil || len(data) > compose.MaxConfigBytes {
+		data, err := k.d.readRegular(path, compose.MaxConfigBytes)
+		if err != nil {
 			return ""
 		}
 		// Each length prefix ends one field, so a byte moved from one file

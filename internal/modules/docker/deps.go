@@ -2,11 +2,16 @@ package docker
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"syscall"
+	"strconv"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -26,11 +31,12 @@ type dk struct{ d deps }
 
 // deps are the host functions the module reaches through.
 type deps struct {
-	docker   dockerAPI
-	lstat    func(name string) (fs.FileInfo, error)                                        // os.Lstat; Sys() is *syscall.Stat_t in production
-	readFile func(name string) ([]byte, error)                                             // os.ReadFile
-	tryOpen  func(name string) error                                                       // tryOpen
-	secrets  func(ctx context.Context, env core.Env, containerID string) ([][]byte, error) // production: the source registered for the container's module
+	docker      dockerAPI
+	lstat       func(name string) (fs.FileInfo, error)                                        // os.Lstat; Sys() is *syscall.Stat_t in production
+	readFile    func(name string) ([]byte, error)                                             // os.ReadFile
+	tryOpen     func(name string) error                                                       // tryOpen
+	readRegular func(name string, limit int64) ([]byte, error)                                // readRegular
+	secrets     func(ctx context.Context, env core.Env, containerID string) ([][]byte, error) // production: the source registered for the container's module
 }
 
 // dockerAPI is the part of the Engine API client the module uses.
@@ -124,21 +130,81 @@ func newDockerClient(socket string) dockerAPI { return dockerClient{dockerapi.Ne
 // missing socket.
 const absentSocket = "/nonexistent/darkpanel/docker.sock"
 
+// openFile is os.OpenFile; a test counts what is opened for reading.
+var openFile = os.OpenFile
+
+// lookAt has the type and size of the file at name from a descriptor that opens
+// nothing (O_PATH): an open for reading reaches the driver of a device already,
+// and some act on it. The caller closes the descriptor.
+func lookAt(name string, flags int) (*os.File, fs.FileInfo, error) {
+	f, err := openFile(name, unix.O_PATH|unix.O_CLOEXEC|flags, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+// openSeen opens the regular file that lookAt has seen, which is not what
+// stands at its name by now.
+func openSeen(seen *os.File) (*os.File, error) {
+	f, err := openFile("/proc/self/fd/"+strconv.Itoa(int(seen.Fd())), os.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		pe.Path = seen.Name()
+	}
+	return f, err
+}
+
 // tryOpen is why Compose cannot read the env file at name, or the file a link
-// there leads to. It opens that once and reads nothing: O_NONBLOCK keeps a pipe
-// from blocking the open, and the type is that of the open file. A pipe or a
-// device passes, because Compose reads those as well.
+// there leads to. It reads nothing. A pipe or a device passes unopened, because
+// Compose reads those as well.
 func tryOpen(name string) error {
-	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC|syscall.O_NOCTTY, 0) //nolint:gosec // G304: a path the project's Compose files name
+	seen, info, err := lookAt(name, 0)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err == nil && info.IsDir() {
-		err = &fs.PathError{Op: "read", Path: name, Err: syscall.EISDIR}
+	defer func() { _ = seen.Close() }()
+	switch {
+	case info.IsDir():
+		return &fs.PathError{Op: "read", Path: name, Err: unix.EISDIR}
+	case !info.Mode().IsRegular():
+		return nil
 	}
-	return err
+	f, err := openSeen(seen)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// readRegular is the content of the file at name, which has to be a regular
+// one, not a link, of at most limit bytes.
+func readRegular(name string, limit int64) ([]byte, error) {
+	seen, info, err := lookAt(name, unix.O_NOFOLLOW)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = seen.Close() }()
+	refused := fmt.Errorf("docker: %s is not a regular file of at most %d bytes", name, limit)
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, refused
+	}
+	f, err := openSeen(seen)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	// The file can have grown since.
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		return nil, refused
+	}
+	return data, err
 }
 
 // productionDK wires the module to the host's Docker daemon and file system.
@@ -149,10 +215,11 @@ func productionDK() dk {
 	}
 	client := newDockerClient(socket)
 	return dk{d: deps{
-		docker:   client,
-		lstat:    os.Lstat,
-		readFile: os.ReadFile,
-		tryOpen:  tryOpen,
-		secrets:  logSecretRegistry.secretsVia(client),
+		docker:      client,
+		lstat:       os.Lstat,
+		readFile:    os.ReadFile,
+		tryOpen:     tryOpen,
+		readRegular: readRegular,
+		secrets:     logSecretRegistry.secretsVia(client),
 	}}
 }

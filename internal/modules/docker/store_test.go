@@ -3,10 +3,13 @@ package docker
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"syscall"
 	"testing"
 	"time"
 
@@ -244,6 +247,31 @@ func TestPjConfigHash(t *testing.T) {
 		if got := k.configHash(projectRow{Files: []string{path}}); got != "" {
 			t.Errorf("hash %q with %s, want empty", got, path)
 		}
+	}
+}
+
+// What stands at a path can change while it is looked at.
+func TestPjConfigHashLooksOnce(t *testing.T) {
+	for name, swap := range map[string]func(path string) error{
+		"a pipe":      func(path string) error { return errors.Join(os.Remove(path), syscall.Mkfifo(path, 0o600)) },
+		"a huge file": func(path string) error { return os.Truncate(path, 1<<30) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "compose.yaml")
+			if err := os.WriteFile(file, []byte("services: {}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			k := productionDK()
+			k.d.lstat = func(path string) (fs.FileInfo, error) {
+				info, err := os.Lstat(path)
+				return info, errors.Join(err, swap(path))
+			}
+			read := bytesRead(t)
+			atOnce(t, file, func() string { return k.configHash(projectRow{Files: []string{file}}) })
+			if n := read(); n > 1<<20 {
+				t.Errorf("%d bytes were read", n)
+			}
+		})
 	}
 }
 

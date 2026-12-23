@@ -187,6 +187,16 @@ func (h *dkHost) dk() dk {
 			}
 			return nil
 		},
+		readRegular: func(name string, limit int64) ([]byte, error) {
+			f, ok := h.files[name]
+			switch {
+			case !ok:
+				return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+			case f.Symlink || !f.Mode.IsRegular() || int64(len(f.Data)) > limit:
+				return nil, errors.New("not a regular file within the limit")
+			}
+			return bytes.Clone(f.Data), nil
+		},
 		secrets: func(context.Context, core.Env, string) ([][]byte, error) { return h.secrets, nil },
 	}}
 }

@@ -450,7 +450,8 @@ func newComposeShop(t *testing.T, file string) *composeShop {
 	s.h.files[pluginDir], s.h.files[pluginDir+"/docker-compose"] = dkFile{Mode: ccDirMode}, dkFile{Mode: 0o755}
 	s.k = s.h.dk()
 	fake := s.k.d.lstat
-	s.k.d.tryOpen, s.k.d.readFile, s.k.d.lstat = tryOpen, os.ReadFile, func(name string) (fs.FileInfo, error) {
+	s.k.d.tryOpen, s.k.d.readRegular = tryOpen, readRegular
+	s.k.d.lstat = func(name string) (fs.FileInfo, error) {
 		if strings.HasPrefix(name, s.dir) {
 			return os.Lstat(name)
 		}
