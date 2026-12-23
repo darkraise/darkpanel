@@ -291,15 +291,18 @@ function SnapshotsTable({ hostId, repo, snapshots, onRestore }: { hostId: string
                 {formatTime(s.time)}
               </TableCell>
               <TableCell data-label="Plan" className={STACKED_CELL}>
-                {s.preRestoreOf !== undefined ? (
-                  <Badge variant="outline" title={`Taken before a restore of ${s.preRestoreOf}`}>
-                    Pre-restore
-                  </Badge>
-                ) : (
-                  <span className="font-mono text-xs">
-                    <Truncated text={s.plan ?? "—"} width="24ch" />
-                  </span>
-                )}
+                <div className="flex min-w-0 flex-col items-start gap-1 @max-3xl:items-end">
+                  {s.preRestoreOf !== undefined ? (
+                    <Badge variant="outline" title={`Taken before a restore of ${s.preRestoreOf}`}>
+                      Pre-restore
+                    </Badge>
+                  ) : (
+                    <span className="max-w-full font-mono text-xs">
+                      <Truncated text={s.plan ?? "—"} width="24ch" />
+                    </span>
+                  )}
+                  {s.otherHost === true && <Badge variant="outline">Other host</Badge>}
+                </div>
               </TableCell>
               <TableCell data-label="Kind" className={STACKED_CELL}>
                 {KIND_TEXT[s.kind]}
@@ -380,6 +383,9 @@ function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]
         <p className="text-sm text-muted-foreground">No snapshots yet. The first run of a plan makes them.</p>
       ) : (
         <SnapshotsTable hostId={hostId} repo={repo} snapshots={snapshots} onRestore={onRestore && ((snapshot) => onRestore({ repo, snapshot }))} />
+      )}
+      {snapshots.some((s) => s.otherHost === true) && (
+        <p className="text-sm text-muted-foreground">Other host: another one uses this repository, or this host was enrolled anew since.</p>
       )}
       {snapshots.some((s) => s.incomplete === true) && (
         <p className="text-sm text-muted-foreground">An incomplete snapshot lacks files that restic could not read. An older one may have them.</p>

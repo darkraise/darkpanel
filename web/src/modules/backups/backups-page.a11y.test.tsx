@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, test, vi } from "vitest"
 import type { Change, Scope } from "@/api/types"
-import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt, snapshotsShared, snapshotsWorst } from "@/modules/m12-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
@@ -105,6 +105,7 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
   ["viewer", {}, "read", () => screen.findByRole("table", { name: "Snapshots" })],
   ["running", { [read("plan.list")]: ok({ plans: plansRunning }) }, "operate", () => screen.findByText("Running")],
   ["unconfirmed", { [read("snapshot.list")]: ok({ snapshots: snapshotsRebuilt }) }, "admin", () => screen.findAllByText("Not confirmed complete")],
+  ["shared repository", { [read("snapshot.list")]: ok({ snapshots: snapshotsShared }) }, "admin", () => screen.findByText("Other host")],
   ["incomplete", { [read("snapshot.list")]: ok({ snapshots: snapshotsIncomplete }) }, "admin", () => screen.findAllByText("Incomplete")],
   [
     "worst case",

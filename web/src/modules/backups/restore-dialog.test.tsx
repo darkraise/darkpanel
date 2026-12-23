@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
-import { plansDefault, reposDefault, restoreCopyResult, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoresDefault, snapshotLs, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt } from "@/modules/m12-fixtures"
+import { plansDefault, reposDefault, restoreCopyResult, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoresDefault, snapshotLs, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt, snapshotsShared } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
 
@@ -260,6 +260,15 @@ describe("in place", () => {
     const result = await screen.findByRole("dialog", { name: "Restored into a new database" })
     expect(within(result).getByText("shop-db/shop_restored")).toBeTruthy()
   }, 20_000)
+})
+
+test("a snapshot of another host is told as such", async () => {
+  const { user } = setup({ [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsShared }) })
+  let form = await restore(user, "a81d33e0")
+  expect(within(form).queryByText("Host")).toBeNull()
+  await user.keyboard("{Escape}")
+  form = await restore(user, "e3b0c442")
+  expect(within(form).getByText("Host").nextElementSibling?.textContent).toBe("Another one, or this one before it was enrolled anew")
 })
 
 test("a snapshot that lacks files says so, and what a volume loses by it", async () => {

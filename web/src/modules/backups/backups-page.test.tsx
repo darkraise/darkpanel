@@ -5,7 +5,7 @@ import { Link, Route, Routes, useParams } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope, Session } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
-import { destinationsDefault, destinationsRestored, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, restoresDefault, runsDefault, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, restoresDefault, runsDefault, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt, snapshotsShared, snapshotsWorst } from "@/modules/m12-fixtures"
 import { adminSession, makeChange, makeHost, makePlan, memberSession, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 import { kitText } from "./kit"
@@ -490,6 +490,13 @@ describe("snapshots", () => {
     render("read", { [SNAPSHOTS]: ok({ snapshots: snapshotsRebuilt }) })
     expect(await screen.findAllByText("Not confirmed complete")).toHaveLength(2)
     expect(screen.getByText("This host has no record of these dumps, so nothing tells whether they finished.")).toBeTruthy()
+  })
+
+  test("one of another host at the repository says so", async () => {
+    render("read", { [SNAPSHOTS]: ok({ snapshots: snapshotsShared }) })
+    const row = (await screen.findByText("Other host")).closest("tr")!
+    expect(within(row).getByRole("link").getAttribute("href")).toMatch(/e3b0c44298fc$/)
+    expect(screen.getByText("Other host: another one uses this repository, or this host was enrolled anew since.")).toBeTruthy()
   })
 
   test("one that lacks files says so", async () => {

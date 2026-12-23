@@ -68,6 +68,8 @@ export interface Snapshot {
   source: string
   size: number
   preRestoreOf?: string
+  // Another host at the repository took it, or this one before it was enrolled anew.
+  otherHost?: boolean
   // restic could not read every file when it was taken.
   incomplete?: boolean
   unconfirmed?: boolean

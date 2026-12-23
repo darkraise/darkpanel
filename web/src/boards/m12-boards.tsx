@@ -672,8 +672,17 @@ function SnapshotsTable({ snapshots, total }: { snapshots: fx.M12Snapshot[]; tot
           {snapshots.map((s) => (
             <TableRow key={s.id}>
               <TableCell>{at(s.time)}</TableCell>
-              <TableCell className="font-mono text-xs">
-                {s.preRestoreOf !== undefined ? <Badge variant="outline">Pre-restore</Badge> : <Truncated text={s.plan ?? ""} width="24ch" />}
+              <TableCell>
+                <div className="flex flex-col items-start gap-1">
+                  {s.preRestoreOf !== undefined ? (
+                    <Badge variant="outline">Pre-restore</Badge>
+                  ) : (
+                    <span className="font-mono text-xs">
+                      <Truncated text={s.plan ?? ""} width="24ch" />
+                    </span>
+                  )}
+                  {s.otherHost === true && <Badge variant="outline">Other host</Badge>}
+                </div>
               </TableCell>
               <TableCell>{KIND_TEXT[s.kind]}</TableCell>
               <TableCell>
@@ -1144,6 +1153,11 @@ function BackupsBoard() {
         <Actions>
           <Button variant="outline">Restore this folder</Button>
         </Actions>
+      </State>
+      <State id="m12-bk-shared" heading="UI-2 Backups: snapshots of two hosts">
+        <SectionTitle title="Snapshots" />
+        <SnapshotsTable snapshots={fx.snapshotsShared} />
+        <p className="text-sm text-muted-foreground">Other host: another one uses this repository, or this host was enrolled anew since.</p>
       </State>
       <State id="m12-bk-incomplete" heading="UI-2 Backups: incomplete snapshots">
         <SectionTitle title="Snapshots" />

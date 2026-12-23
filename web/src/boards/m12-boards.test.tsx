@@ -28,6 +28,7 @@ const STATES = [
   "UI-2 Backups: running",
   "UI-2 Backups: failed run",
   "UI-2 Backups: snapshot browser",
+  "UI-2 Backups: snapshots of two hosts",
   "UI-2 Backups: incomplete snapshots",
   "UI-2 Backups: unconfirmed database snapshots",
   "UI-2 Backups: restored copies",
@@ -109,6 +110,8 @@ describe("M12 boards", () => {
 
     expect(within(worst).getByText("Showing 6 of 12 restored copies")).toBeTruthy()
 
+    const shared = screen.getByRole("region", { name: "UI-2 Backups: snapshots of two hosts" })
+    expect(within(shared).getAllByText("Other host")).toHaveLength(1)
     const incomplete = screen.getByRole("region", { name: "UI-2 Backups: incomplete snapshots" })
     expect(within(incomplete).getAllByText("Incomplete")).toHaveLength(2)
     const rebuilt = screen.getByRole("region", { name: "UI-2 Backups: unconfirmed database snapshots" })
