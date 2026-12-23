@@ -296,8 +296,9 @@ seconds to end. A page or a command that still waits then gets "Unavailable"
 - A change of several steps, such as the setup of a repository, is undone or waits
   for its repair if a step was still to come.
 - A fetch of a stack that was due, and an automatic deploy or image update that had
-  not started, follow within a minute, and an image check the next day or when you
-  press "Check now".
+  not started, follow within a minute. So does a host's daily image check when only
+  its agent restarts. When the controller does, the check follows the next day, or
+  when you press "Check now".
 - Terminals and file transfers end.
 
 - `core.update.apply`: `darkpanel update apply --host <host> --version <version> --channel <channel>`

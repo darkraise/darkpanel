@@ -1,9 +1,11 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -137,6 +139,25 @@ func TestDefinite(t *testing.T) {
 	coded := errcode.New(errcode.InvalidInput, "the name is taken")
 	if got := errcode.From(Definite(coded)); got != coded || got.Code != errcode.InvalidInput {
 		t.Errorf("errcode.From(Definite(coded)) = %v, want the original %s error", got, errcode.InvalidInput)
+	}
+}
+
+func TestUnanswered(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"an answer", nil, false},
+		{"a refusal", errcode.New(errcode.LockHeld, "held"), false},
+		{"a host that failed", fmt.Errorf("plan: %w", errcode.New(errcode.Internal, "Internal error")), false},
+		{"a host that is offline", fmt.Errorf("plan: %w", errcode.New(errcode.HostOffline, "host h1 is offline")), true},
+		{"a lost connection", fmt.Errorf("api: POST actions/a.b.c/v1/plan: %w", io.EOF), true},
+		{"a call out of time", fmt.Errorf("api: POST actions/a.b.c/v1/plan: %w", context.DeadlineExceeded), false},
+	} {
+		if got := Unanswered(tt.err); got != tt.want {
+			t.Errorf("%s: Unanswered = %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }
 

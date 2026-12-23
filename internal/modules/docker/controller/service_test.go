@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -544,6 +545,22 @@ func TestAutoUpdateOneAttempt(t *testing.T) {
 	r.tickAt(10*time.Minute + time.Hour)
 	if plans, _ := r.f.takePlans(); len(plans) != 1 {
 		t.Errorf("plans an hour later: %+v, want one more", plans)
+	}
+
+	// One that the host never answered, since its agent restarted for an update or
+	// it went offline, is made again at the next tick.
+	for i, lost := range []error{fmt.Errorf("api: POST actions/docker.compose.update/v1/plan: %w", io.EOF),
+		errcode.New(errcode.HostOffline, "host h1 is offline")} {
+		at := 90*time.Minute + time.Duration(i)*time.Minute
+		r.f.planErr = lost
+		shop.Digest = digest(byte('m' + i))
+		r.f.setProjects("h1", shop)
+		r.tickAt(at)
+		r.f.planErr = errcode.New(errcode.ModuleUnavailable, "off")
+		r.tickAt(at + 20*time.Second)
+		if plans, _ := r.f.takePlans(); len(plans) != 2 {
+			t.Errorf("plans after %v: %+v, want one more at the next tick", lost, plans)
+		}
 	}
 
 	// A part of the held digests is held too.

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -64,6 +65,7 @@ type fakeHosts struct {
 	planWait map[string]chan struct{}
 	gitWait  chan struct{} // what every fetch waits for
 	onFetch  func()
+	fetchErr error
 	planErr  error
 	applyErr error
 	// lost keeps an applied change from recording its attempt, as one whose
@@ -128,6 +130,9 @@ func (f *fakeHosts) Read(ctx context.Context, _ core.Principal, host string, a c
 		var q struct{ Name string }
 		_ = json.Unmarshal(in, &q)
 		f.fetches = append(f.fetches, host+" "+q.Name)
+		if f.fetchErr != nil {
+			return nil, f.fetchErr
+		}
 		s := f.find(host, q.Name)
 		if s == nil {
 			return nil, errcode.New(errcode.NotFound, "no such stack")
@@ -497,6 +502,41 @@ func TestServiceEndsWhileAHostWorks(t *testing.T) {
 	r.tickAt(tick)
 	if fetches, plans, _, applies := r.f.take(); len(fetches) != 1 || len(plans) != 1 || applies != 1 {
 		t.Errorf("after the restart fetches %q, plans %q, applies %d; want each once more", fetches, plans, applies)
+	}
+}
+
+// A fetch that the host never answered, since its agent restarted for an update or
+// it went offline, follows at the next tick. A host that did answer is asked again
+// at the poll interval, whatever it said.
+func TestFetchWithoutAnAnswer(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		err  error
+		next time.Duration
+	}{
+		{"the connection is lost", fmt.Errorf("api: POST actions/stacks.stack.fetch/v1/read: %w", io.EOF), tick},
+		{"the host is offline", errcode.New(errcode.HostOffline, "host h1 is offline"), tick},
+		{"the host fails", errcode.New(errcode.Internal, "Internal error"), 24 * time.Hour},
+		{"the host is out of time", errcode.New(errcode.DeadlineExceeded, "host h1 did not answer within 5m15s"), 24 * time.Hour},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, "h1")
+			s := shop(c1, false)
+			s.PollMinutes = 24 * 60
+			r.f.set("h1", s)
+			r.f.fetchErr = c.err
+			r.tickAt(0)
+			r.f.fetchErr = nil
+			r.f.take()
+			r.ticks(tick, c.next-tick)
+			if fetches, _, _, _ := r.f.take(); len(fetches) != 0 {
+				t.Errorf("%d fetches before %s", len(fetches), c.next)
+			}
+			r.tickAt(c.next)
+			if fetches, _, _, _ := r.f.take(); len(fetches) != 1 {
+				t.Errorf("%d fetches after %s, want one", len(fetches), c.next)
+			}
+		})
 	}
 }
 
