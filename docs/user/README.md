@@ -43,6 +43,8 @@ Each module has a page of its own:
 - [tailnet](modules/tailnet.md) manages the tailnet account: access policy,
   devices and auth keys.
 - [derp](modules/derp.md) runs DERP relay servers for the tailnet.
+- [headscale](modules/headscale.md) is about a private network whose control
+  server is your own.
 - [wireguard](modules/wireguard.md) keeps private, encrypted networks between
   your hosts, which phones and laptops can join.
 - [npm](modules/npm.md) deploys Nginx Proxy Manager and exposes containers

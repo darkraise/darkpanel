@@ -476,7 +476,7 @@ func TestRegistry(t *testing.T) {
 	}
 	for id, want := range map[string]bool{
 		"services": true, "users": true, "fail2ban": true, "tuning": true, "console": false, "jobs": false,
-		"backups": true, "databases": true, "stacks": true, "baseline": true,
+		"backups": true, "databases": true, "stacks": true, "baseline": true, "headscale": true,
 	} {
 		got, ok := enabled[id]
 		switch {

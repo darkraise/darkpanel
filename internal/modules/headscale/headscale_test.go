@@ -1,0 +1,37 @@
+package headscale
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"strings"
+	"testing"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// daemon is a Docker Engine, as the check of the module asks it.
+type daemon struct{ err error }
+
+func (d daemon) Version(context.Context) (dockerapi.VersionInfo, error) {
+	return dockerapi.VersionInfo{APIVersion: dockerapi.MaxAPIVersion}, d.err
+}
+
+func TestManifest(t *testing.T) {
+	m := module{docker: daemon{}}.Manifest()
+	if m.ID != "headscale" || m.Version != 1 || !m.DefaultEnabled || len(m.OwnedPaths) != 0 || len(m.Migrations) != 0 {
+		t.Errorf("manifest %+v, want a module that is on and owns nothing on a host", m)
+	}
+	if len(m.Preflight) != 1 || m.Preflight[0].ID != "headscale.docker" {
+		t.Fatalf("preflight %+v, want the one Docker check", m.Preflight)
+	}
+	if err := m.Preflight[0].Run(t.Context(), core.Env{}); err != nil {
+		t.Errorf("on a host with Docker: %v", err)
+	}
+	without := module{docker: daemon{fmt.Errorf("%w: dial unix /var/run/docker.sock: %w", dockerapi.ErrUnavailable, fs.ErrNotExist)}}.Manifest()
+	if err := without.Preflight[0].Run(t.Context(), core.Env{}); err == nil ||
+		!strings.HasPrefix(err.Error(), "Install Docker to run a Headscale server: the Docker socket /var/run/docker.sock is missing") {
+		t.Errorf("on a host without Docker: %v, want what to do and why", err)
+	}
+}

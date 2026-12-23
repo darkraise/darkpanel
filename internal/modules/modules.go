@@ -13,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker"
 	"github.com/darkraise/darkpanel/internal/modules/fail2ban"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
+	"github.com/darkraise/darkpanel/internal/modules/headscale"
 	"github.com/darkraise/darkpanel/internal/modules/hostinfo"
 	"github.com/darkraise/darkpanel/internal/modules/jobs"
 	"github.com/darkraise/darkpanel/internal/modules/metrics"
@@ -40,6 +41,7 @@ func All() []core.Module {
 		tailscale.Module(),
 		tailnet.Module(),
 		derp.Module(),
+		headscale.Module(),
 		wireguard.Module(),
 		npm.Module(),
 		cloudflare.Module(),

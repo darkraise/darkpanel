@@ -196,7 +196,7 @@ func TestRechecksOfPackageChanges(t *testing.T) {
 	h := newSysHost(t)
 	for _, name := range []string{"install", "remove", "upgrade", "repair"} {
 		a, err := h.action("system.packages." + name)
-		if want := []string{"docker", "databases", "stacks", "firewall"}; err != nil || !slices.Equal(a.Spec.Rechecks, want) {
+		if want := []string{"docker", "headscale", "databases", "stacks", "firewall"}; err != nil || !slices.Equal(a.Spec.Rechecks, want) {
 			t.Errorf("system.packages.%s rechecks %v, %v; want %v", name, a.Spec.Rechecks, err, want)
 		}
 	}

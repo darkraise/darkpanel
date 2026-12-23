@@ -100,7 +100,7 @@ func TestDockerInstallOutputIsTheEngineSet(t *testing.T) {
 		t.Fatalf("output = %+v, %v", out, err)
 	}
 	a, err := newSysHost(t).action("system.docker.install")
-	if err != nil || a.Spec.Class != core.ClassComposite || !slices.Equal(a.Spec.Rechecks, []string{"docker", "databases", "stacks"}) || !strings.Contains(a.Spec.Summary, "Docker") {
+	if err != nil || a.Spec.Class != core.ClassComposite || !slices.Equal(a.Spec.Rechecks, []string{"docker", "headscale", "databases", "stacks"}) || !strings.Contains(a.Spec.Summary, "Docker") {
 		t.Fatalf("spec = %+v, %v", a.Spec, err)
 	}
 }
