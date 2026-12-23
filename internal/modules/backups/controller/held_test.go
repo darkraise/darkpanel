@@ -1225,24 +1225,42 @@ func TestForgetRefusedAfterAnUpdate(t *testing.T) {
 	}
 }
 
-// A setup may still complete, and bring its host the credentials, from any
-// state in which it has not ended: its host may be out of reach, or the host
-// says something that holds it up.
+// A setup brings its host the credentials once it completes, which it still can
+// while it runs and while it waits for its host, but not once it is being undone.
 func TestUpdateWhileASetupHasNotEnded(t *testing.T) {
 	ended := []string{core.StateFailed, core.StateReverted, core.StateInterrupted, core.StateRepaired, core.StateKept, core.StateAbandoned}
 	for _, state := range slices.Concat(backup.NonTerminal, []string{core.StateQuarantined}, ended) {
-		t.Run(state, func(t *testing.T) {
+		for _, direction := range []string{"forward", "unwind"} {
+			t.Run(state+", "+direction, func(t *testing.T) {
+				r := newRepoRig(t)
+				r.setUp(repoHost, false)
+				r.sql(`UPDATE core_changes SET state = ? WHERE action = 'backups.repo.init'`, state)
+				r.sql(`UPDATE core_composites SET direction = ?`, direction)
+				says := "not sent to web-1: "
+				if direction == "forward" && (state == core.StateApplying || state == core.StateRecovering) {
+					says = "sent to web-1 too once change "
+				}
+				pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+				if err != nil || !strings.Contains(diffText(pv), says) || strings.Count(diffText(pv), "sent to web-1") != 1 {
+					t.Errorf("update: %v, plan\n%s\nwant only %q", err, diffText(pv), says)
+				}
+			})
+		}
+	}
+}
+
+// A setup that an update left out completes without bringing its host anything.
+func TestUpdateAfterARunningSetupWasWithheld(t *testing.T) {
+	for name, begin := range settingUp {
+		t.Run(name, func(t *testing.T) {
 			r := newRepoRig(t)
-			r.setUp(repoHost, false)
-			r.sql(`UPDATE core_changes SET state = ? WHERE action = 'backups.repo.init'`, state)
-			says := "sent to web-1 too once change "
-			if slices.Contains(ended, state) {
-				says = "not sent to web-1: "
-			}
-			pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
-			if err != nil || !strings.Contains(diffText(pv), says) || strings.Count(diffText(pv), "sent to web-1") != 1 {
-				t.Errorf("update: %v, plan\n%s\nwant only %q", err, diffText(pv), says)
-			}
+			begin(r, func() {
+				r.updateMeanwhile(r.withholding("S3CRET-new"))
+				pv, err := r.env.plan("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-third")))
+				if err != nil || strings.Contains(diffText(pv), "sent to web-1 too") {
+					t.Errorf("the next update: %v, plan\n%s\nwant web-1 not among those it is sent to", err, diffText(pv))
+				}
+			})
 		})
 	}
 }

@@ -482,7 +482,7 @@ type user struct {
 	Version    int    // the credentials version it last said it holds
 	Location   string // where an admin set its repository up
 	Claimed    string // where it last said that it has it
-	SettingUp  string // a setup of its repository that has not ended; only recipients reads it
+	SettingUp  string // a setup of its repository that can still complete; only recipients reads it
 }
 
 // canForget reports whether u can be asked to forget its repository.
@@ -549,17 +549,19 @@ func users(ctx context.Context, q querier, id string) ([]user, error) {
 }
 
 // recipients are the hosts that may be sent the credentials of destination id:
-// its users and, as such, those with a setup of their repository there that has
-// not ended. Whatever keeps it from that, it may yet complete.
+// its users and, as such, those with a setup of their repository there that can
+// still complete and stand: it runs or waits for its host, is not being undone,
+// and the repository was not given up since it began.
 func recipients(ctx context.Context, q querier, id string) ([]user, error) {
 	hosts, err := users(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := q.QueryContext(ctx, `SELECT c.id, h.id, h.name FROM core_changes c JOIN core_hosts h ON h.id = c.input_json ->> '$.hostId'
-		WHERE c.action IN (?, ?) AND c.state NOT IN (?, ?, ?, ?, ?, ?, ?) AND c.input_json ->> '$.destination' = ? ORDER BY c.id`,
-		refInit.Name, refAdopt.Name, core.StateCompleted, core.StateFailed, core.StateReverted, core.StateInterrupted,
-		core.StateRepaired, core.StateKept, core.StateAbandoned, id)
+		WHERE c.action IN (?1, ?2) AND c.state IN (?3, ?4) AND c.input_json ->> '$.destination' = ?5
+			AND NOT EXISTS (SELECT 1 FROM core_composites k WHERE k.change_id = c.id AND k.direction = 'unwind')
+			AND NOT EXISTS (SELECT 1 FROM backups_given_up g WHERE g.host_id = h.id AND g.destination_id = ?5 AND g.at >= c.id)
+		ORDER BY c.id`, refInit.Name, refAdopt.Name, core.StateApplying, core.StateRecovering, id)
 	if err != nil {
 		return nil, fmt.Errorf("backups: read the setups at destination %s: %w", id, err)
 	}

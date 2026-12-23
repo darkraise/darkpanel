@@ -163,8 +163,8 @@ the host that was running then hands it nothing more: set it up anew if you want
 it back.
 
 The plan of an update says which hosts at the destination are not sent the
-credentials. It also names a host with a setup that has not ended: that host is
-sent them once the setup completes, unless you name it in `withhold`. When any of
+credentials. It also names a host with a setup that can still complete: that host
+is sent them once it does, unless you name it in `withhold`. When any of
 this changes before the update is stored, the update is refused: plan it again.
 
 A host can have a repository without being sent the credentials:
