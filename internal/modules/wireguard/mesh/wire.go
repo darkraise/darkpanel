@@ -381,7 +381,7 @@ type HostCheck struct {
 	Docker    string         `json:"docker" jsonschema:"enum=absent,enum=present,enum=silent"`
 	Firewall  FirewallState  `json:"firewall"`
 	Taken     []netip.Prefix `json:"taken" jsonschema_description:"The networks it uses, and as /32 the addresses it has to go on reaching."`
-	Problems  []Problem      `json:"problems" jsonschema_description:"What keeps it from joining the asked network."`
+	Problems  []Problem      `json:"problems" jsonschema_description:"What keeps it from joining the asked network. wireguard.port_in_use keeps it from nothing, since it gets another port, and says who has the asked one."`
 	Networks  []HeldNetwork  `json:"networks" jsonschema_description:"The networks it holds."`
 }
 

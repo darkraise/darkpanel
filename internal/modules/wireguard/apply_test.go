@@ -177,8 +177,13 @@ func TestPortInUse(t *testing.T) {
 		take()
 		_, err := interfaceApply{m.h}.Plan(t.Context(), m.env, in)
 		refusal(t, tt.name, err, errcode.WireGuardPortInUse, tt.want)
-		if c := m.check(mesh.HostCheckInput{Port: 51820}); !slices.Equal(c.UDPPorts, []uint16{51820}) || len(c.Problems) != 0 {
-			t.Errorf("%s: the check says %+v, want the port and no problem", tt.name, c)
+		// The controller gives the host the next port, and says who has this one.
+		problem := []mesh.Problem{{Code: "wireguard.port_in_use", Detail: tt.want}}
+		if c := m.check(mesh.HostCheckInput{Name: "office", Port: 51820}); !slices.Equal(c.UDPPorts, []uint16{51820}) || !slices.Equal(c.Problems, problem) {
+			t.Errorf("%s: the check says %+v, want the port and who has it", tt.name, c)
+		}
+		if c := m.check(mesh.HostCheckInput{Port: 51821}); len(c.UDPPorts) != 0 || len(c.Problems) != 0 {
+			t.Errorf("%s: the check for another port says %+v", tt.name, c)
 		}
 
 		m = newMachine(t)

@@ -300,6 +300,11 @@ func (c hostCheck) Read(ctx context.Context, env core.Env, in mesh.HostCheckInpu
 	if own == "" && len(records) >= mesh.MaxHostNetworks {
 		problems = append(problems, tooMany())
 	}
+	if in.Port != 0 && in.Port != ownPort {
+		// It keeps nobody out, since the network has another port here then, but
+		// the plan names who has this one.
+		problems = append(problems, h.portTaken(sockets, in.Port, own))
+	}
 	for _, err := range problems {
 		if err != nil {
 			e := errcode.From(err)
