@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
-import { CheckField, FormDialog, Picker } from "@/components/form-dialog"
+import { FormDialog, Picker } from "@/components/form-dialog"
 import { ReadState } from "@/components/section"
 import { useFormPlan } from "@/lib/form-plan"
 import { useFocusFallback } from "@/lib/return-focus"
-import { askHosts, askKey, atFields, beforeJoining, DEFAULT_TAG, headscaleKey, leftOut, readPolicy, readyFirst, useServerReviews, type ServerReview } from "./headscale"
-import { ReviewServer } from "./parts"
+import { askHosts, askKey, atFields, beforeJoining, DEFAULT_TAG, leftOut, readyFirst, refusedWhole, useServerReviews, type ServerReview } from "./headscale"
+import { ReviewServer, Warning } from "./parts"
 import { stateOf } from "./states"
+import { TagsField, useTags } from "./tags-field"
 import type { HostOption, Joined, Server } from "./types"
 
 const JOIN = "headscale.host.join"
@@ -31,10 +31,10 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
   const [serverId, setServerId] = useState((servers.find((s) => silent(s) === undefined) ?? servers[0]!).hostId)
   const server = servers.find((s) => s.hostId === serverId) ?? servers[0]!
   // It asks once, so that nothing changes under whoever fills in the form.
-  const ask = useQuery({ queryKey: askKey(server.hostId), queryFn: () => askHosts(server.hostId), staleTime: Infinity, gcTime: 0 })
-  const policy = useQuery({ queryKey: headscaleKey("policy", server.hostId), queryFn: () => readPolicy(server.hostId) })
+  const ask = useQuery({ queryKey: askKey(server.hostId, "join"), queryFn: () => askHosts(server.hostId), staleTime: Infinity, gcTime: 0 })
+  const choice = useTags(server.hostId, [DEFAULT_TAG])
+  const { tags } = choice
   const [chosen, setChosen] = useState("")
-  const [ticked, setTicked] = useState([DEFAULT_TAG])
   const [submitted, setSubmitted] = useState(false)
 
   // The page of a host offers this host alone.
@@ -42,8 +42,6 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
   const free = hosts.filter((h) => leftOut(h, server) === undefined)
   const host: HostOption | undefined = free.find((h) => h.hostId === chosen) ?? free[0]
   const notes = host === undefined ? [] : beforeJoining(host)
-  const known = policy.data?.tags ?? []
-  const tags = known.filter((t) => ticked.includes(t))
   const several = servers.length > 1
 
   const plan = useFormPlan({
@@ -73,21 +71,13 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
     }
   }
 
-  // A refusal of one tag stands at its check box, and that nothing is chosen at the first.
-  function tagError(tag: string): string | undefined {
-    if (submitted && tags.length === 0 && tag === known[0]) return "Choose at least one tag."
-    const i = tags.indexOf(tag)
-    return i === -1 ? undefined : plan.refused[`tags/${i}`]
-  }
-  const oneRefused = Object.keys(plan.refused).some((f) => f.startsWith("tags/"))
-
   return (
     <FormDialog
       title={`Add a host to ${server.domain}`}
       description={`Signs the host in with a key that works once. The server runs on ${server.host}.`}
       hidden={hidden}
       busy={plan.busy}
-      refused={plan.refused[""] ?? (oneRefused ? undefined : plan.refused.tags) ?? (submitted && host === undefined ? "Choose a host." : undefined)}
+      refused={plan.refused[""] ?? refusedWhole(plan.refused, "tags") ?? (submitted && host === undefined ? "Choose a host." : undefined)}
       onCancel={onCancel}
       onSubmit={(form) => {
         setSubmitted(true)
@@ -127,38 +117,10 @@ function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps
             onChange={changing(setChosen)}
           />
           {host.state === "missing" && <p className="text-xs text-muted-foreground">Tailscale will be installed first.</p>}
-          {notes.length > 0 && (
-            <Alert variant="warning" role="note" aria-label={`Before ${host.name} joins`}>
-              <AlertDescription>
-                <ul className="flex flex-col gap-1">
-                  {notes.map((line) => (
-                    <li key={line} className="wrap-anywhere">
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-              </AlertDescription>
-            </Alert>
-          )}
+          {notes.length > 0 && <Warning lines={notes} label={`Before ${host.name} joins`} />}
         </div>
       )}
-      <div role="group" aria-labelledby="hs-join-tags" className="flex min-w-0 flex-col gap-3">
-        <span id="hs-join-tags" className="text-sm font-medium">
-          Tags
-        </span>
-        <ReadState what="the tags" read={policy} />
-        {policy.data !== undefined && known.length === 0 && <p className="text-sm">The policy names no tag. Add one to its tagOwners first.</p>}
-        {known.map((tag) => (
-          <CheckField
-            key={tag}
-            id={`hs-join-tag-${tag}`}
-            label={tag}
-            error={tagError(tag)}
-            checked={tags.includes(tag)}
-            onChange={changing((on: boolean) => setTicked((all) => (on ? [...all, tag] : all.filter((t) => t !== tag))))}
-          />
-        ))}
-      </div>
+      <TagsField id="hs-join-tags" of={choice} submitted={submitted} refused={plan.refused} onChange={plan.forget} />
     </FormDialog>
   )
 }
@@ -221,8 +183,9 @@ export function AddHost({ open, servers, hostId, onClose }: AddHostProps) {
       ...next,
       next: (change) => {
         setResult({ server, host, output: change.output as Joined | null })
-        // Its Tailscale tab shows another state now.
+        // Its Tailscale tab shows another state now, and the list of devices names it.
         void client.invalidateQueries({ queryKey: ["resource", String(next.input.hostId)] })
+        void client.invalidateQueries({ queryKey: askKey(server.hostId, "standing") })
       },
     })
   }

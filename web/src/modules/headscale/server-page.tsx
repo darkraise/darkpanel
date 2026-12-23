@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { ArrowLeft, Router } from "lucide-react"
-import { Link, useLocation, useNavigate, useParams } from "react-router"
+import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router"
 import { Button } from "darkraise-ui/components/button"
 import { toast } from "darkraise-ui/components/sonner"
 import { errorMessage } from "@/api/client"
 import type { Host } from "@/api/types"
+import { PageNotFound } from "@/components/page-not-found"
 import { ReadState } from "@/components/section"
 import { CopyField } from "@/components/secret-clipboard"
 import { Fact } from "@/components/visual/fact"
@@ -13,14 +14,20 @@ import { SectionHeader } from "@/components/visual/section-header"
 import { formatDay } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
+import { AddDevice } from "./add-device"
 import { AddHost } from "./add-host"
+import { DevicesPage } from "./devices-page"
 import {
-  addLineOf, CONTAINER, devicesText, dockerAnswers, GUIDE, hostPath, moduleOf, PORT, publishOf, readPolicy, restartOf, unpublishOf, useCheck, useCloudflare, useHosts, useServerReviews, useServers, useStatus, VOLUME, when, type ServerReview,
+  addLineOf, CONTAINER, devicesText, dockerAnswers, GUIDE, hostPath, moduleOf, PORT, publishOf, readPolicy, restartOf, serverPath, unpublishOf, useCheck, useCloudflare, useHosts, useServerReviews, useServers, useStatus, VOLUME, type ServerReview,
 } from "./headscale"
-import { News, ReviewServer, ServerMenu, Troubles, type Opened } from "./parts"
+import { KeysPage } from "./keys-page"
+import { inNetwork } from "./manage"
+import { AsOf, DialogMenu, News, ReviewServer, Troubles, type Opened } from "./parts"
+import { PolicyPage } from "./policy-page"
 import { RemoveDialog } from "./remove-dialog"
-import { frozen, PROXY_SECTION, stateOf, troublesOf, type Seen } from "./states"
-import type { Facts, Server, ServerStatus } from "./types"
+import { blockedBy, frozen, PROXY_SECTION, stateOf, troublesOf, type Seen } from "./states"
+import type { Facts, Registered, Server, ServerStatus } from "./types"
+import { UsersPage } from "./users-page"
 
 // What the controller does not know yet of a server that was just deployed.
 const UNREAD: Omit<Server, keyof Facts | "hostId" | "host" | "online"> = {
@@ -119,12 +126,29 @@ function NoServer({ host }: { host: string }) {
   )
 }
 
-// What is open on the page: the dialog that adds a host, or the one that removes the
-// server, as the second step when it was published before.
-type Open = { kind: "join" } | { kind: "remove"; second: boolean }
+// The pages of a server, by the end of their address.
+const PAGES = { "": "Overview", "/devices": "Devices", "/users": "Users", "/keys": "Keys", "/policy": "Policy" } as const
+type Page = keyof typeof PAGES
+const LISTS = { "/devices": DevicesPage, "/users": UsersPage, "/keys": KeysPage, "/policy": PolicyPage }
 
-function RunningServer({ server, docker }: { server: Seen; docker: boolean }) {
-  usePageTitle(`${server.domain} · Headscale`)
+function Pages({ hostId }: { hostId: string }) {
+  return (
+    <nav aria-label="Pages of the server" className="flex flex-wrap gap-4">
+      {Object.entries(PAGES).map(([page, label]) => (
+        <NavLink key={page} to={serverPath(hostId, page)} end className={({ isActive }) => (isActive ? "font-medium underline underline-offset-4" : "text-muted-foreground underline-offset-4 hover:underline")}>
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+// What is open on the page: a dialog that adds a host or another device, or the one that
+// removes the server, as the second step when it was published before.
+type Open = { kind: "join" | "device" } | { kind: "remove"; second: boolean }
+
+function RunningServer({ server, docker, page }: { server: Seen; docker: boolean; page: Page }) {
+  usePageTitle(page === "" ? `${server.domain} · Headscale` : `${PAGES[page]} · ${server.domain}`)
   const navigate = useNavigate()
   const cloudflare = useCloudflare()
   const check = useCheck()
@@ -142,6 +166,11 @@ function RunningServer({ server, docker }: { server: Seen; docker: boolean }) {
   const around = { docker, cloudflare }
   const state = stateOf(server, around)
   const still = frozen(server, around)
+  const blocked = blockedBy(server, around)
+  // A list says only why it cannot be read, and the policy what it lacks.
+  const troubles = troublesOf(server, around).filter(({ id }) => page === "" || id === blocked?.id || (page === "/policy" && id === "line"))
+  // The other pages say themselves what takes the focus when a change took away what had it.
+  const fallback = (page === "" || page === "/devices") && { [FALLBACK_FOCUS]: "" }
 
   function remove() {
     if (server.proxy !== "npm") setOpen({ kind: "remove", second: false })
@@ -151,6 +180,7 @@ function RunningServer({ server, docker }: { server: Seen; docker: boolean }) {
     if (what === "remove") remove()
     else addLine.mutate()
   }
+  const List = page === "" ? null : LISTS[page]
 
   return (
     <>
@@ -161,10 +191,13 @@ function RunningServer({ server, docker }: { server: Seen; docker: boolean }) {
         status={state}
         actions={
           <>
-            <Button variant="outline" disabled={still || !server.healthy} {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setOpen({ kind: "join" })}>
+            <Button variant="outline" disabled={blocked !== null} {...fallback} onClick={() => setOpen({ kind: "join" })}>
               Add host
             </Button>
-            <ServerMenu
+            <Button variant="outline" disabled={blocked !== null} onClick={() => setOpen({ kind: "device" })}>
+              Add device
+            </Button>
+            <DialogMenu
               of={server.domain}
               disabled={still}
               items={[
@@ -176,19 +209,42 @@ function RunningServer({ server, docker }: { server: Seen; docker: boolean }) {
         }
       />
       <News lines={[`${server.domain}: ${state.label}. ${state.line}`]} />
-      {still && server.checkedAt !== null && <p className="text-sm text-muted-foreground">{`As of ${when(server.checkedAt)}`}</p>}
+      <Pages hostId={server.hostId} />
+      {page === "" && still && server.checkedAt !== null && <AsOf at={server.checkedAt} />}
       <Troubles
-        troubles={troublesOf(server, around)}
+        troubles={troubles}
         checking={check.isPending}
         opening={addLine.isPending ? "add-line" : undefined}
         onReview={reviews.open}
         onOpen={show}
         onCheck={() => check.mutate(server.hostId, { onError: (err) => toast.error("Couldn't check the server", { description: errorMessage(err) }) })}
       />
-      <ServerFacts server={server} />
-      {server.proxy === "own" && <YourProxy server={server} disabled={still} onPublish={() => reviews.open(publishOf(server))} />}
-      <Backup server={server} />
+      {List !== null ? (
+        <List server={server} live={blocked === null} />
+      ) : (
+        <>
+          <ServerFacts server={server} />
+          {server.proxy === "own" && <YourProxy server={server} disabled={still} onPublish={() => reviews.open(publishOf(server))} />}
+          <Backup server={server} />
+        </>
+      )}
       <AddHost open={open?.kind === "join"} servers={[server]} onClose={close} />
+      {open?.kind === "device" && (
+        <AddDevice
+          server={server}
+          hidden={reviews.review !== null}
+          onCancel={close}
+          onReview={(review) =>
+            reviews.open({
+              ...review,
+              next: ({ output }) => {
+                close()
+                toast(inNetwork(output as Registered | null))
+              },
+            })
+          }
+        />
+      )}
       {open?.kind === "remove" && (
         <RemoveDialog
           server={server}
@@ -211,7 +267,7 @@ function RunningServer({ server, docker }: { server: Seen; docker: boolean }) {
   )
 }
 
-function HostServer({ hostId }: { hostId: string }) {
+function HostServer({ hostId, page }: { hostId: string; page: Page }) {
   const hosts = useHosts()
   const list = useServers()
   const host = hosts.data?.hosts.find((h) => h.id === hostId)
@@ -229,7 +285,7 @@ function HostServer({ hostId }: { hostId: string }) {
       {server !== undefined ? (
         <>
           {asked && status.isError && <ReadState what="what the server says now" read={status} />}
-          <RunningServer server={server} docker={docker} />
+          <RunningServer server={server} docker={docker} page={page} />
         </>
       ) : open !== undefined ? (
         <ReadState what="the server" read={open} />
@@ -242,6 +298,7 @@ function HostServer({ hostId }: { hostId: string }) {
 
 // What is open on the page of one server does not carry over to that of another.
 export function ServerPage() {
-  const { hostId = "" } = useParams()
-  return <HostServer key={hostId} hostId={hostId} />
+  const { hostId = "", page } = useParams()
+  const at = page === undefined ? "" : `/${page}`
+  return at in PAGES ? <HostServer key={hostId} hostId={hostId} page={at as Page} /> : <PageNotFound />
 }

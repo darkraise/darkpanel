@@ -145,6 +145,9 @@ const changedRelays = ({ relayDrift }: Seen): Trouble[] =>
     lines: state === "changed" ? [`Relay ${name} changed.`, "Devices refuse it until the list is updated."] : [`Relay ${name} no longer exists.`, "Take it out of the list."],
   }))
 
+// blockedBy is what keeps a server from being read and changed, or nothing.
+export const blockedBy: TroubleOf = (server, around) => standing(server, around) ?? refusedKey(server, around)
+
 // troublesOf is what is wrong with a server, the worst first. While its host or the server
 // itself does not answer, nothing is said of its name or its lists.
 export function troublesOf(server: Seen, around: Around): Trouble[] {

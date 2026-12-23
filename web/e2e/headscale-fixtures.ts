@@ -1,6 +1,6 @@
 import type { Change, Plan, Step } from "../src/api/types"
 import * as fx from "../src/modules/headscale/fixtures"
-import type { HostOptions, Server, ServerStatus } from "../src/modules/headscale/types"
+import type { Device, HostOptions, Policy, RelayChoice, Server, ServerStatus } from "../src/modules/headscale/types"
 import { statusLoggedOut, statusRunning } from "../src/modules/tailscale/fixtures"
 
 // HeadscaleState names what the Headscale pages find at first. What is changed there shows in
@@ -15,7 +15,11 @@ export interface HeadscaleState {
   without?: keyof typeof fx.empties
   hosts?: keyof typeof fx.hostLists
   policy?: keyof typeof fx.policies
-  // The step fails that asks for the certificate, or that signs a host in.
+  devices?: keyof typeof fx.deviceLists
+  users?: keyof typeof fx.userLists
+  keys?: keyof typeof fx.keyLists
+  // The step fails that asks for the certificate, or that signs a host in; no code is known,
+  // and no policy good.
   fail?: boolean
   // Whether web-1 is signed in, and to which control server.
   node?: "signedOut" | "tailscale" | "headscale" | "elsewhere"
@@ -30,6 +34,7 @@ interface Answer {
 }
 
 const ACTION = /^\/api\/v1\/(?:hosts\/([^/]+)\/)?actions\/([^/]+)\/v1\/(read|plan|apply)$/
+const OUTPUT = /^\/api\/v1\/changes\/([^/]+)\/output$/
 const NODE = /^\/api\/v1\/hosts\/([^/]+)\/resources\/tailscale\/status$/
 const CHANGE = /^\/api\/v1\/changes\/([^/]+)(\/steps)?$/
 // The changes of the module; npm and the core have more, which other pages use.
@@ -40,7 +45,7 @@ const PHRASES: Record<string, string> = { "headscale.server.remove": "hs.example
 const problem = (status: number, code: string, detail: string): Answer => ({ status, json: { type: "about:blank", title: detail, status, detail, code } })
 const output = (json: unknown): Answer => ({ json: { output: json } })
 
-const nodes = {
+const tailscales = {
   signedOut: statusLoggedOut,
   tailscale: statusRunning,
   headscale: { ...statusRunning, controlServer: "https://hs.example.com", tailnet: "hs.example.com", magicDNSSuffix: "tailnet.internal" },
@@ -49,7 +54,7 @@ const nodes = {
 
 // headscaleMock answers for the Headscale servers, and for what their pages read beside them, as
 // the controller and the hosts do.
-export function headscaleMock({ list, server = "fine", own = false, without = "none", hosts = "default", policy = "tags", fail = false, node = "tailscale", member = false }: HeadscaleState) {
+export function headscaleMock({ list, server = "fine", own = false, without = "none", hosts = "default", policy = "tags", devices = "default", users = "default", keys = "default", fail = false, node = "tailscale", member = false }: HeadscaleState) {
   const plans = new Map<string, { hostId: string | null; action: string; input: Input }>()
   const changes = new Map<string, Change>()
   const steps = new Map<string, Step[]>()
@@ -60,7 +65,13 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
   let rows: Server[] = list === undefined ? [now.server] : fx.serverLists[list].servers
   const statuses = new Map<string, ServerStatus | null>(list === undefined ? [[WEB_1, now.status]] : [])
   let options: HostOptions = fx.hostLists[hosts]
-  let at: keyof typeof nodes = node
+  let stored: Policy = fx.policies[policy]
+  let nodes: Device[] = fx.deviceLists[devices].nodes
+  let people = fx.userLists[users].users
+  let joinKeys = fx.keyLists[keys].keys
+  // The outputs that are told once.
+  const secrets = new Map<string, unknown>()
+  let at: keyof typeof tailscales = node
 
   // become is what the server of a host is from now on, or that it is gone.
   function become(hostId: string, next: fx.Found | null) {
@@ -91,7 +102,19 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
       case "headscale.host.list":
         return output(options)
       case "headscale.policy.get":
-        return output(fx.policies[policy])
+        return output(stored)
+      case "headscale.node.list":
+        return output({ nodes, truncated: fx.deviceLists[devices].truncated })
+      case "headscale.user.list":
+        return output({ users: people.map((u) => ({ ...u, devices: Math.max(u.devices, nodes.filter((n) => n.user === u.name).length) })), truncated: false })
+      case "headscale.key.list":
+        return output({ keys: joinKeys, truncated: fx.keyLists[keys].truncated })
+      case "derp.server.list":
+        return output(server === "relayGone" ? { ...fx.derpServers, servers: fx.derpServers.servers.filter((s) => s.host !== "edge-1") } : fx.derpServers)
+      case "derp.server.status": {
+        const status = fx.derpStatuses[hostId]
+        return status === undefined ? problem(503, "host.offline", "the host is offline") : output(status)
+      }
       case "npm.instance.list":
         return output(fx.instances)
       case "cloudflare.account.get":
@@ -100,18 +123,97 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
     return null
   }
 
+  function phraseOf(action: string, input: Input): string | null {
+    if (/^headscale\.node\.(expire|delete)$/.test(action)) return nodes.find((n) => n.id === input.node)!.name
+    if (action === "headscale.user.delete") return people.find((u) => u.id === input.user)!.name
+    return PHRASES[action] ?? null
+  }
+
   function plan(action: string, hostId: string | null, input: Input): Answer {
+    if (fail && action === "headscale.policy.set") return problem(422, "headscale.policy_invalid", fx.policyRefused)
+    if (action === "headscale.policy.set" && input.base !== stored.hash) return problem(409, "headscale.policy_changed", "somebody changed the policy since you opened it")
     const planId = `plan-headscale-${plans.size + 1}`
     plans.set(planId, { hostId, action, input })
     const like = action === fx.joinPlan.action ? fx.joinPlan : fx.deployPlan
     const diff: Plan["diff"] = action === like.action ? like.diff : [{ op: "~", text: [action, ...Object.values(input).map(String)].join(" ") }]
-    return { json: { ...like, planId, hostId, action, diff, confirmation: PHRASES[action] ?? null } satisfies Plan }
+    return { json: { ...like, planId, hostId, action, diff, confirmation: phraseOf(action, input) } satisfies Plan }
+  }
+
+  // edit changes a device, and answers it.
+  function edit(id: unknown, over: Partial<Device>): Device {
+    nodes = nodes.map((n) => (n.id === id ? { ...n, ...over } : n))
+    return nodes.find((n) => n.id === id)!
+  }
+
+  // manages changes what the server of a host holds, and answers the output, or undefined for
+  // any other change.
+  function manages(action: string, input: Input): unknown {
+    switch (action) {
+      case "headscale.node.register": {
+        if (input.createUser === true) people = [...people, { id: "9", name: String(input.user), devices: 0, createdAt: fx.headscaleNow }]
+        const known = nodes.some((n) => n.id === fx.registered.id)
+        const { again, ...device } = { ...fx.registered, user: String(input.user), again: known }
+        if (!known) nodes = [...nodes, device]
+        return { ...device, again }
+      }
+      case "headscale.node.rename":
+        return edit(input.node, { name: String(input.name) })
+      case "headscale.node.set-tags":
+        return edit(input.node, { tags: input.tags as string[], user: "" })
+      case "headscale.node.set-routes": {
+        const allowed = input.routes as string[]
+        const { routes, exitNode } = nodes.find((n) => n.id === input.node)!
+        return edit(input.node, { routes: routes.map((r) => ({ ...r, approved: allowed.includes(r.prefix) })), exitNode: { ...exitNode, approved: allowed.includes("0.0.0.0/0") } })
+      }
+      case "headscale.node.set-expiry":
+        return edit(input.node, { expires: input.expires as string | null })
+      case "headscale.node.expire":
+        return edit(input.node, { expires: fx.headscaleNow, online: false })
+      case "headscale.node.delete": {
+        const gone = nodes.find((n) => n.id === input.node)
+        nodes = nodes.filter((n) => n !== gone)
+        return gone
+      }
+      case "headscale.user.create": {
+        const added = { id: "9", name: String(input.name), devices: 0, createdAt: fx.headscaleNow }
+        people = [...people, added]
+        return added
+      }
+      case "headscale.user.delete": {
+        const gone = people.find((u) => u.id === input.user)
+        people = people.filter((u) => u !== gone)
+        return gone
+      }
+      case "headscale.key.revoke":
+        joinKeys = joinKeys.filter((k) => k.id !== input.key)
+        return { id: input.key }
+      case "headscale.policy.set":
+        if (input.addCacheLine === true) return undefined
+        stored = { ...stored, text: String(input.text), hash: "c81e728d9d4c2f63", updatedAt: fx.headscaleNow }
+        return stored
+    }
+    return undefined
   }
 
   // does makes a change that went through, and answers its output.
   function does(action: string, hostId: string | null, input: Input): unknown {
     const id = String(hostId ?? input.hostId)
+    const managed = manages(action, input)
+    if (managed !== undefined) return managed
     switch (action) {
+      case "headscale.relays.set": {
+        const present = rows.find((s) => s.hostId === id)!
+        const relays = (input.relays as RelayChoice[]).map((r) => ({ ...r, hostName: fx.derpServers.servers.find((s) => s.hostId === r.hostId)!.hostName }))
+        const relaysFrom = input.tailscale === true ? fx.headscaleNow : null
+        become(id, { server: { ...present, relays, relayDrift: [] }, status: { ...fine.status!, relays, relaysFrom } })
+        return { relays, relaysFrom }
+      }
+      case "headscale.server.update":
+        become(id, own ? fx.behindOwn(fine) : fine)
+        return { from: "0.29.8", to: "0.29.9" }
+      case "headscale.apikey.renew":
+        become(id, own ? fx.behindOwn(fine) : fine)
+        return { renewed: true, expires: fine.server.keyExpires }
       case "headscale.server.deploy": {
         const found = input.proxy === "own" ? fx.behindOwn(fine) : fine
         become(id, { ...found, server: { ...found.server, domain: String(input.domain), url: `https://${String(input.domain)}` }, status: { ...found.status!, domain: String(input.domain), url: `https://${String(input.domain)}` } })
@@ -135,6 +237,7 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
         if (input.hostId === WEB_1) at = "headscale"
         return { ...fx.joined, dnsName: `${options.hosts.find((h) => h.hostId === input.hostId)!.name}.tailnet.internal` }
     }
+    if (action === "headscale.policy.set") stored = { ...stored, cacheLine: true }
     // Every other change mends the server.
     become(id, own && action !== "headscale.server.publish" ? fx.behindOwn(fine) : fine)
     return null
@@ -151,7 +254,15 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
 
   function apply(planId: string): Answer {
     const { action, hostId, input } = plans.get(planId)!
-    const composite = /^headscale\.(server\.(deploy|publish|unpublish)|host\.join)$/.test(action)
+    if (fail && action === "headscale.node.register") return { json: make(action, hostId, { state: "failed", error: { code: "headscale.code_unknown", message: fx.codeUnknown } }) }
+    if (action === "headscale.key.create") {
+      const change = make(action, hostId, {})
+      const { key, ...known } = { ...fx.newKey, tags: (input.tags as string[] | undefined) ?? [], user: String(input.user ?? "") }
+      joinKeys = [known, ...joinKeys]
+      secrets.set(change.id, { ...known, key })
+      return { status: 202, json: { ...change, state: "applying" } }
+    }
+    const composite = /^headscale\.(server\.(deploy|publish|unpublish)|host\.join|relays\.set)$/.test(action)
     if (!composite) return { json: make(action, hostId, { output: does(action, hostId, input) }) }
     // The controller answers at once and goes on; the next read finds the change at its end.
     if (!fail) return { status: 202, json: { ...make(action, null, { class: "composite", output: does(action, null, input) }), state: "applying", output: null } }
@@ -168,7 +279,13 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
     const [, hostId, action = "", op] = ACTION.exec(path) ?? []
     if (op === "read") return read(action, hostId ?? "", body.input ?? {})
     if (op !== undefined && OURS.test(action)) return op === "plan" ? plan(action, hostId ?? null, body.input ?? {}) : apply(body.planId ?? "")
-    if (NODE.exec(path)?.[1] === WEB_1) return { json: nodes[at] }
+    if (NODE.exec(path)?.[1] === WEB_1) return { json: tailscales[at] }
+    const [, told = ""] = OUTPUT.exec(path) ?? []
+    if (told !== "") {
+      const value = secrets.get(told)
+      secrets.delete(told)
+      return value === undefined ? problem(404, "not_found", "this output was taken before") : { json: { value } }
+    }
     const [, id = "", ofSteps] = CHANGE.exec(path) ?? []
     const change = changes.get(id)
     return change === undefined ? null : { json: ofSteps === undefined ? change : { steps: steps.get(id) ?? [] } }

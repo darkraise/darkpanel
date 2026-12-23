@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ApiError, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import type { Host, ModuleState } from "@/api/types"
 import { formatClock, formatTime } from "@/lib/format"
-import { useReviews, type Review, type Reviews } from "@/lib/reviews"
+import { useReviews, type Review, type Reviews, type ReviewsOptions } from "@/lib/reviews"
 import { CLOUDFLARE_ACTION_VERSION, cloudflareKey, type CloudflareAccountStatus } from "@/modules/cloudflare/types"
-import type { HostOption, HostOptions, Policy, Server, Servers, ServerStatus } from "./types"
+import type { Devices, HostOption, HostOptions, JoinKeys, Policy, Server, Servers, ServerStatus, Users } from "./types"
 
 export const HEADSCALE = "headscale"
 export const GUIDE = "https://github.com/darkraise/darkpanel/blob/main/docs/user/modules/headscale.md"
@@ -19,7 +19,7 @@ export const PORT = 8080
 export const headscaleKey = (...parts: string[]) => [HEADSCALE, ...parts] as const
 // What asks every host has a key of its own: no change asks them again while somebody
 // fills in a form.
-export const askKey = (hostId: string) => ["headscale-ask", hostId] as const
+export const askKey = (hostId: string, ...parts: string[]) => ["headscale-ask", hostId, ...parts] as const
 
 export const readServers = () => readAction<Servers>("headscale.server.list", 1)
 export const readStatus = (hostId: string) => readAction<ServerStatus>("headscale.server.status", 1, {}, hostId)
@@ -29,6 +29,7 @@ export const askHosts = (hostId: string) => readAction<HostOptions>("headscale.h
 const LIST_REFRESH_MS = 30_000
 const IDLE_REFRESH_MS = 60_000
 const MOVING_REFRESH_MS = 5000
+const STANDING_MS = 60_000
 
 export const useServers = (enabled = true) => useQuery({ queryKey: headscaleKey("servers"), queryFn: readServers, refetchInterval: LIST_REFRESH_MS, enabled })
 
@@ -42,6 +43,21 @@ export const useStatus = (hostId: string, enabled: boolean) =>
     enabled,
     refetchInterval: ({ state }) => (moving(state.data) ? MOVING_REFRESH_MS : IDLE_REFRESH_MS),
   })
+
+// useOf reads what the server of a host holds. enabled is whether that can be asked now.
+const useOf = <T>(name: string, action: string, hostId: string, enabled: boolean) =>
+  useQuery({ queryKey: headscaleKey(name, hostId), queryFn: () => readAction<T>(action, 1, {}, hostId), enabled, refetchInterval: IDLE_REFRESH_MS })
+
+export const useDevices = (hostId: string, enabled = true) => useOf<Devices>("devices", "headscale.node.list", hostId, enabled)
+export const useUsers = (hostId: string, enabled = true) => useOf<Users>("users", "headscale.user.list", hostId, enabled)
+export const useKeys = (hostId: string, enabled = true) => useOf<JoinKeys>("keys", "headscale.key.list", hostId, enabled)
+export const usePolicy = (hostId: string, enabled = true) => useOf<Policy>("policy", "headscale.policy.get", hostId, enabled)
+
+// useStanding tells which devices of a server are hosts of the fleet, and which of these the
+// controller reaches through its network. It asks every host, which takes up to 10 seconds, so
+// what was answered less than a minute ago does.
+export const useStanding = (hostId: string, enabled = true) =>
+  useQuery({ queryKey: askKey(hostId, "standing"), queryFn: () => askHosts(hostId), enabled, staleTime: STANDING_MS, retry: false })
 
 export const useHosts = () => useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
 
@@ -67,7 +83,7 @@ export function useCloudflare(): boolean {
 }
 
 export const hostPath = (hostId: string, page = "") => `/hosts/${encodeURIComponent(hostId)}${page}`
-export const serverPath = (hostId: string) => `/headscale/${encodeURIComponent(hostId)}`
+export const serverPath = (hostId: string, page = "") => `/headscale/${encodeURIComponent(hostId)}${page}`
 
 export const moduleOf = (host: Host): ModuleState | undefined => host.modules.find((m) => m.id === HEADSCALE)
 
@@ -123,9 +139,9 @@ export interface ServerReview extends Review {
 
 // useServerReviews is useReviews for the changes of servers. Nothing tells the controller
 // that one has ended, so it is asked to look at the server and its name then.
-export function useServerReviews(onLeave: () => void): Reviews<ServerReview> {
+export function useServerReviews(onLeave: () => void, more: Pick<ReviewsOptions<ServerReview>, "onCompleted" | "later"> = {}): Reviews<ServerReview> {
   const check = useCheck()
-  return useReviews<ServerReview>({ queryKey: headscaleKey(), onLeave, onEnded: ({ hostId }) => check.mutate(hostId) })
+  return useReviews<ServerReview>({ queryKey: headscaleKey(), onLeave, onEnded: ({ hostId }) => check.mutate(hostId), ...more })
 }
 
 type Of = Pick<Server, "hostId" | "host" | "domain">
@@ -193,6 +209,10 @@ export const atFields = (fields: Record<string, string>) => (err: unknown) => {
   const field = err instanceof ApiError && err.fields.length === 0 ? fields[err.code] : undefined
   return err instanceof ApiError && field !== undefined ? new ApiError(err.status, err.code, err.message, [{ path: `/${field}`, message: asSentences(err.message) }]) : err
 }
+
+// refusedWhole is what was refused of a list as a whole. A refusal of one of its items stands
+// at that item.
+export const refusedWhole = (refused: Record<string, string>, list: string) => (Object.keys(refused).some((f) => f.startsWith(`${list}/`)) ? undefined : refused[list])
 
 // ---- Hosts that join
 

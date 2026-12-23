@@ -100,3 +100,76 @@ export interface Policy {
   tags: string[]
   cacheLine: boolean
 }
+
+export interface Route {
+  prefix: string
+  approved: boolean
+  serving: boolean
+}
+
+// Device is what the server calls a node: a host, a laptop or a phone.
+export interface Device {
+  id: string
+  name: string
+  hostname: string
+  user: string
+  tags: string[]
+  addresses: string[]
+  nodeKey: string
+  online: boolean
+  lastSeen: string | null
+  expires: string | null
+  routes: Route[]
+  exitNode: { offered: boolean; approved: boolean }
+  createdAt: string
+}
+
+export interface Devices {
+  nodes: Device[]
+  truncated: boolean
+}
+
+export interface Registered extends Device {
+  again: boolean
+}
+
+export interface User {
+  id: string
+  name: string
+  devices: number
+  createdAt: string
+}
+
+export interface Users {
+  users: User[]
+  truncated: boolean
+}
+
+export interface JoinKey {
+  id: string
+  prefix: string
+  user: string
+  tags: string[]
+  reusable: boolean
+  ephemeral: boolean
+  used: boolean
+  expires: string
+  createdAt: string
+}
+
+export interface JoinKeys {
+  keys: JoinKey[]
+  truncated: boolean
+}
+
+export interface NewJoinKey extends JoinKey {
+  key: string
+}
+
+export interface Relays {
+  relays: Relay[]
+  relaysFrom: string | null
+}
+
+// RelayChoice is a DERP server of the fleet and the region it becomes in the list.
+export type RelayChoice = Pick<Relay, "hostId" | "regionId" | "code" | "name">

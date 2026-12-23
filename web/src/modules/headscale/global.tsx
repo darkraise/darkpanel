@@ -7,7 +7,7 @@ export default function HeadscaleGlobal() {
   return (
     <Routes>
       <Route index element={<ServersPage />} />
-      <Route path=":hostId" element={<ServerPage />} />
+      <Route path=":hostId/:page?" element={<ServerPage />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   )

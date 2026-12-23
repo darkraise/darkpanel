@@ -6,11 +6,13 @@ import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { LeavingButton } from "@/components/busy-button"
 import { ReviewDialog } from "@/components/review-dialog"
+import { ReadState, ShowMore } from "@/components/section"
 import type { Status } from "@/components/visual/status"
 import { useMenuDialogFocus } from "@/lib/return-focus"
 import type { Reviews } from "@/lib/reviews"
-import { asSentences, type ServerReview } from "./headscale"
-import type { Offer, Trouble } from "./states"
+import type { Read } from "@/lib/use-failure"
+import { asSentences, when, type ServerReview } from "./headscale"
+import type { Offer, Seen, Trouble } from "./states"
 
 // News reads out what became of the lines since the last reading, in one message.
 export function News({ lines }: { lines: string[] }) {
@@ -23,14 +25,66 @@ export function News({ lines }: { lines: string[] }) {
   )
 }
 
-export interface ServerMenuProps {
+// AsOf says how old what a page shows is.
+export function AsOf({ at }: { at: string }) {
+  return <p className="text-sm text-muted-foreground">{`As of ${when(at)}`}</p>
+}
+
+// OfServer is what each list of a server is given.
+export interface OfServer {
+  server: Seen
+  // Whether the server can be read and changed now. While it cannot, the last facts stay.
+  live: boolean
+}
+
+interface ListRead extends Read {
+  data: unknown
+  dataUpdatedAt: number
+}
+
+// ListState stands above a list of a server: how its read stands, or of when the list is
+// while the server cannot be read.
+export function ListState({ what, read, live, truncated = false }: { what: string; read: ListRead; live: boolean; truncated?: boolean }) {
+  return (
+    <>
+      {live ? <ReadState what={what} read={read} /> : read.data !== undefined && <AsOf at={new Date(read.dataUpdatedAt).toISOString()} />}
+      {truncated && <p className="text-sm text-muted-foreground">Only the first 1,000 are shown.</p>}
+    </>
+  )
+}
+
+export const AT_ONCE = 100
+
+// More is the foot of a list that shows AT_ONCE of its rows first.
+export function More({ limit, of, thing, onMore }: { limit: number; of: number; thing: string; onMore: () => void }) {
+  return of <= AT_ONCE ? null : <ShowMore shown={Math.min(limit, of)} of={of} thing={thing} more={of > limit} onMore={onMore} />
+}
+
+// Warning is what to know before a change, a sentence in each line.
+export function Warning({ lines, label }: { lines: string[]; label?: string }) {
+  return (
+    <Alert variant="warning" role="note" aria-label={label}>
+      <AlertDescription>
+        <ul className="flex flex-col gap-1">
+          {lines.map((line) => (
+            <li key={line} className="wrap-anywhere">
+              {line}
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+export interface DialogMenuProps {
   of: string
   disabled: boolean
   // Each opens a dialog.
   items: [label: string, open: () => void][]
 }
 
-export function ServerMenu({ of, disabled, items }: ServerMenuProps) {
+export function DialogMenu({ of, disabled, items }: DialogMenuProps) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((open: () => void) => open())
   return (
     <DropdownMenu>

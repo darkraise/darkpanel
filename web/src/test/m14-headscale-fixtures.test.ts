@@ -20,6 +20,13 @@ const outputs: [name: string, action: string, output: unknown][] = [
   ...all("empties", "headscale.server.status", fx.empties),
   ...all("hostLists", "headscale.host.list", fx.hostLists),
   ...all("policies", "headscale.policy.get", fx.policies),
+  ...all("deviceLists", "headscale.node.list", fx.deviceLists),
+  ...all("userLists", "headscale.user.list", fx.userLists),
+  ...all("keyLists", "headscale.key.list", fx.keyLists),
+  ...all("derpStatuses", "derp.server.status", fx.derpStatuses),
+  ["derpServers", "derp.server.list", fx.derpServers],
+  ["registered", "headscale.node.register", fx.registered],
+  ["newKey", "headscale.key.create", fx.newKey],
   ["joined", "headscale.host.join", fx.joined],
   ["hosts", "core.host.list", { hosts: fx.hosts }],
   ["instances", "npm.instance.list", fx.instances],
@@ -30,8 +37,10 @@ const known = (action: string) => existsSync(schemaFile(action))
 
 describe("the Headscale pages' fixtures", () => {
   test("every export is checked", () => {
-    const checked = ["servers", "serverLists", "empties", "hostLists", "policies", "joined", "hosts", "instances", "deployPlan", "joinPlan"]
-    const parts = ["headscaleNow", "hostIdOf", "behindOwn", "certificateRefused", "loginRefused"]
+    const checked = [
+      "servers", "serverLists", "empties", "hostLists", "policies", "deviceLists", "userLists", "keyLists", "derpServers", "derpStatuses", "registered", "newKey", "joined", "hosts", "instances", "deployPlan", "joinPlan",
+    ]
+    const parts = ["headscaleNow", "hostIdOf", "behindOwn", "certificateRefused", "loginRefused", "codeUnknown", "policyRefused"]
     expect([...checked, ...parts].sort()).toEqual(Object.keys(fx).sort())
   })
 
@@ -101,6 +110,39 @@ describe("the Headscale mock API", () => {
     expect(rows(mock)).toEqual([])
     read(mock, "headscale.server.check", { hostId: ID })
     expect([mock("/api/v1/changes/other", {}), mock("/api/v1/actions/core.token.list/v1/read", {})]).toEqual([null, null])
+  })
+
+  test("devices, users, keys, the policy and the relays are changed, and the lists follow", () => {
+    const mock = headscaleMock({ server: "relayChanged" })
+    const names = (action: string, list: string) => (read(mock, action, {}, ID) as Record<string, { name: string }[]>)[list]!.map((x) => x.name)
+    const code = "hskey-authreq-abcdefghijklmnopqrstuvwx"
+    expect(change(mock, "headscale.node.register", { code, user: "dora", createUser: true }, ID).output).toMatchObject({ name: "tablet", user: "dora", again: false })
+    expect(change(mock, "headscale.node.register", { code, user: "dora" }, ID).output).toMatchObject({ again: true })
+    change(mock, "headscale.node.rename", { node: "1", name: "macbook" }, ID)
+    expect(change(mock, "headscale.node.set-tags", { node: "1", tags: ["tag:web"] }, ID).output).toMatchObject({ name: "macbook", user: "", tags: ["tag:web"] })
+    expect(change(mock, "headscale.node.set-routes", { node: "3", routes: ["10.0.1.0/24", "0.0.0.0/0"] }, ID).output).toMatchObject({ routes: [{ approved: false }, { approved: true }], exitNode: { approved: true } })
+    change(mock, "headscale.node.set-expiry", { node: "2", expires: null }, ID)
+    change(mock, "headscale.node.expire", { node: "2" }, ID)
+    change(mock, "headscale.node.delete", { node: "4" }, ID)
+    expect(names("headscale.node.list", "nodes")).toEqual(["camera-hub", "macbook", "old-laptop", "phone", "runner-1", "web-3", "tablet"])
+    change(mock, "headscale.user.create", { name: "erin" }, ID)
+    change(mock, "headscale.user.delete", { user: "3" }, ID)
+    expect(names("headscale.user.list", "users")).toEqual(["alice", "bob", "dora", "erin"])
+    change(mock, "headscale.key.revoke", { key: "5" }, ID)
+    const { id } = send(mock, "headscale.key.create", "apply", { planId: (send(mock, "headscale.key.create", "plan", { input: { tags: ["tag:ci"], expiresInSeconds: 3600 } }, ID) as { planId: string }).planId }, ID) as { id: string }
+    const told = [1, 2].map(() => mock(`/api/v1/changes/${id}/output`, {})!.json as { value?: unknown })
+    if (known("headscale.key.create")) expect(problems(schemaOf("headscale.key.create", "output"), told[0]!.value)).toEqual([])
+    expect(told[1]).toMatchObject({ status: 404 })
+    expect((read(mock, "headscale.key.list", {}, ID) as { keys: { id: string }[] }).keys.map((k) => k.id)).toEqual(["6", "4", "3", "2", "1"])
+    const { hash } = read(mock, "headscale.policy.get", {}, ID) as { hash: string }
+    expect(change(mock, "headscale.policy.set", { base: hash, text: "{}" }, ID).output).toMatchObject({ text: "{}" })
+    expect(send(mock, "headscale.policy.set", "plan", { input: { base: hash, text: "{}" } }, ID)).toMatchObject({ code: "headscale.policy_changed" })
+    read(mock, "derp.server.list")
+    read(mock, "derp.server.status", {}, fx.hostIdOf("edge-2"))
+    change(mock, "headscale.relays.set", { hostId: ID, tailscale: false, relays: [{ hostId: fx.hostIdOf("edge-1"), regionId: 900, code: "home", name: "edge-1" }] })
+    expect(read(mock, "headscale.server.status", {}, ID)).toMatchObject({ relaysFrom: null, relays: [{ name: "edge-1" }] })
+    change(mock, "headscale.apikey.renew", { force: true }, ID)
+    change(mock, "headscale.server.update", {}, ID)
   })
 
   test("a composite that fails names the step, whose change says why", () => {

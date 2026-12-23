@@ -17,6 +17,8 @@ export interface PolicyEditorProps {
   draft: string | null
   onEdit: (draft: string | null) => void
   busy?: boolean
+  // Whether nothing can be changed now.
+  disabled?: boolean
   // Why the text was not accepted.
   refused?: string
   // Said once somebody else has stored another text, with the button that loads it.
@@ -26,7 +28,7 @@ export interface PolicyEditorProps {
 }
 
 // PolicyEditor edits an access policy as text.
-export function PolicyEditor({ label, hint, saved, text, draft, onEdit, busy = false, refused, changedElsewhere, onLoad, onReview }: PolicyEditorProps) {
+export function PolicyEditor({ label, hint, saved, text, draft, onEdit, busy = false, disabled = false, refused, changedElsewhere, onLoad, onReview }: PolicyEditorProps) {
   const id = useId()
   const typed = draft ?? text
   const unchanged = typed === text
@@ -71,7 +73,7 @@ export function PolicyEditor({ label, hint, saved, text, draft, onEdit, busy = f
         <p className="text-sm text-muted-foreground">{saved}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <BusyButton type="submit" busy={busy} disabled={unchanged}>
+        <BusyButton type="submit" busy={busy} disabled={disabled || unchanged}>
           Review changes
         </BusyButton>
         <Button type="button" variant="outline" disabled={unchanged} onClick={() => onEdit(null)}>

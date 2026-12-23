@@ -1,6 +1,7 @@
 import type { Host, Plan } from "@/api/types"
+import type { DerpServers, DerpServerView, ServerStatus as DerpStatus } from "@/modules/derp/types"
 import type { InstancesOutput, InstanceStatus } from "@/modules/npm/types"
-import type { Facts, HostOption, HostOptions, Joined, Policy, Server, Servers, ServerStatus } from "./types"
+import type { Device, Devices, Facts, HostOption, HostOptions, JoinKey, JoinKeys, Joined, NewJoinKey, Policy, Registered, Server, Servers, ServerStatus, User, Users } from "./types"
 
 // What the reads of the Headscale servers answer in every state that a page shows, for the
 // tests and for the browser's mock API.
@@ -32,7 +33,7 @@ const facts: Facts = {
 const unread: Partial<Facts> = { healthy: false, serverKey: "", key: "unknown", nodes: null, nodesOnline: null, cacheLine: null }
 
 type Own = Omit<ServerStatus, keyof Facts>
-const own: Own = { network: "darkpanel-headscale", image: IMAGE, pinnedImage: IMAGE, users: 2, relaysFrom: at(2 * DAY), lastError: "", dataMissing: false, keptData: null }
+const own: Own = { network: "darkpanel-headscale", image: IMAGE, pinnedImage: IMAGE, users: 3, relaysFrom: at(2 * DAY), lastError: "", dataMissing: false, keptData: null }
 
 // Found is a server as the controller knows it, and what its host answers; null when that is
 // not asked or does not answer.
@@ -204,6 +205,8 @@ export const hostLists = {
       option("web-4", "ready", { notes: ["client"] }),
     ].sort((a, b) => a.name.localeCompare(b.name)),
   },
+  // Two hosts whose agents came through the network last.
+  linked: { hosts: [option("web-2", "joined", { server: facts.url, node: "7", notes: ["agentOverTailnet"] }), option("web-3", "joined", { server: facts.url, node: "3", notes: ["agentOverTailnet"] })] },
   none: { hosts: cannot },
   empty: { hosts: [] },
   worst: { hosts: Array.from({ length: 64 }, (_, i) => option(long("host", i + 1), i % 2 === 0 ? "ready" : "elsewhere", i % 2 === 0 ? { notes: ["ssh", "controller", "serverHost", "client"] } : { server: `https://${long("other", i)}.example.com` })) },
@@ -229,8 +232,98 @@ export const policies = {
   first: policy(),
   tags: policy({ tags: ["tag:ci", "tag:server", "tag:web"] }),
   noTags: policy({ text: "{}\n", tags: [], cacheLine: false }),
+  lineMissing: policy({ text: `${FIRST_POLICY.slice(0, FIRST_POLICY.indexOf("\t// Keep a device"))}}\n`, hash: "7d793037a0760186", cacheLine: false }),
+  // What somebody else saved meanwhile.
+  changed: policy({ text: FIRST_POLICY.replace("when the server was deployed.", "when the server was deployed, and changed by bob."), hash: "e4da3b7fbbce2345", updatedAt: at(40) }),
+  long: policy({ text: FIRST_POLICY + "// A line of a policy that is as long as one can be.\n".repeat(4950) }),
   worst: policy({ tags: Array.from({ length: 50 }, (_, i) => `tag:${long("team", i + 1)}`) }),
 } satisfies Record<string, Policy>
+
+// ---- Devices, users and keys
+
+function deviceOf(id: number, name: string, over: Partial<Device>): Device {
+  return {
+    id: String(id), name, hostname: name, user: "", tags: [], addresses: [`100.64.${id >> 8}.${id & 255}`, `fd7a:115c:a1e0::${id.toString(16)}`], nodeKey: `nodekey:${id.toString(16).padStart(64, "0")}`, online: true, lastSeen: at(5),
+    expires: null, routes: [], exitNode: { offered: false, approved: false }, createdAt: at(30 * DAY), ...over,
+  }
+}
+
+export const deviceLists = {
+  empty: { nodes: [], truncated: false },
+  // One in each state. db-1 and web-3 are hosts of the fleet.
+  default: {
+    nodes: [
+      deviceOf(6, "camera-hub", { tags: ["tag:iot"] }),
+      deviceOf(4, "db-1", { tags: ["tag:server"], online: false, lastSeen: at(3 * 3600) }),
+      deviceOf(1, "laptop", { hostname: "Alices-MacBook", user: "alice" }),
+      deviceOf(5, "old-laptop", { user: "bob", online: false, lastSeen: at(2 * DAY), expires: at(2 * DAY) }),
+      deviceOf(2, "phone", { user: "alice", expires: at(-88 * DAY) }),
+      deviceOf(7, "runner-1", { tags: ["tag:ci"] }),
+      deviceOf(3, "web-3", {
+        tags: ["tag:server", "tag:web"], routes: [{ prefix: "10.0.0.0/24", approved: true, serving: true }, { prefix: "10.0.1.0/24", approved: false, serving: false }], exitNode: { offered: true, approved: false },
+      }),
+    ],
+    truncated: false,
+  },
+  worst: {
+    nodes: Array.from({ length: 1000 }, (_, i) =>
+      deviceOf(i + 1, long("device", i + 1), {
+        ...(i % 2 === 0 ? { tags: [`tag:${long("team", i % 50)}`, `tag:${long("role", i % 7)}`] } : { user: long("user", i % 50).slice(0, 31) }),
+        online: i % 3 !== 0, lastSeen: i % 6 === 0 ? null : at(i * 3600),
+        routes: Array.from({ length: i === 0 ? 20 : 0 }, (_, r) => ({ prefix: `10.${r}.0.0/16`, approved: r % 2 === 0, serving: r % 4 === 0 })),
+      }),
+    ),
+    truncated: true,
+  },
+} satisfies Record<string, Devices>
+
+export const registered: Registered = { ...deviceOf(8, "tablet", { user: "alice", createdAt: headscaleNow }), again: false }
+
+const userOf = (id: number, name: string, devices: number): User => ({ id: String(id), name, devices, createdAt: at((40 - id) * DAY) })
+
+export const userLists = {
+  empty: { users: [], truncated: false },
+  default: { users: [userOf(1, "alice", 2), userOf(2, "bob", 1), userOf(3, "carol", 0)], truncated: false },
+  worst: { users: Array.from({ length: 250 }, (_, i) => userOf(i + 1, long("user", i + 1).slice(0, 31), i % 4)), truncated: false },
+} satisfies Record<string, Users>
+
+const HOUR = 3600
+const keyOf = (id: number, over: Partial<JoinKey>): JoinKey => ({
+  id: String(id), prefix: `hskey-auth-${pad(id, 4)}nW4tR8vX`, user: "", tags: ["tag:server"], reusable: false, ephemeral: false, used: false, expires: at(-HOUR), createdAt: at(60), ...over,
+})
+
+const spentKeys = [keyOf(2, { used: true, expires: at(-20 * 60) }), keyOf(1, { tags: ["tag:web"], expires: at(DAY), createdAt: at(2 * DAY) })]
+
+export const keyLists = {
+  empty: { keys: [], truncated: false },
+  // Three that work, one of them used already, and two that do not.
+  default: { keys: [keyOf(5, {}), keyOf(4, { user: "alice", tags: [], expires: at(-90 * DAY) }), keyOf(3, { tags: ["tag:ci"], reusable: true, ephemeral: true, used: true, expires: at(-6 * DAY) }), ...spentKeys], truncated: false },
+  spent: { keys: spentKeys, truncated: false },
+  worst: { keys: Array.from({ length: 1000 }, (_, i) => keyOf(1000 - i, { tags: [`tag:${long("team", i % 50)}`, `tag:${long("role", i % 7)}`, `tag:${long("site", i % 9)}`] })), truncated: true },
+} satisfies Record<string, JoinKeys>
+
+export const newKey: NewJoinKey = { ...keyOf(6, { createdAt: headscaleNow }), key: `hskey-auth-0006nW4tR8vX-${"Lq7_".repeat(16)}` }
+
+// ---- Relays
+
+const DERPER = "v1.104.1"
+const derpServer = (host: string, over: Partial<DerpServerView> = {}): DerpServerView => ({
+  hostId: hostIdOf(host), host, mode: "letsencrypt", hostName: `${host}.example.com`, regionId: 0, regionCode: "", derperVersion: DERPER, certName: "", certNotAfter: null, unitActive: true, health: "ok", reasons: [], checkedAt: at(30), error: "", ...over,
+})
+
+export const derpServers: DerpServers = {
+  servers: [derpServer("db-1"), derpServer("edge-1", { mode: "ip", hostName: relay.hostName, regionId: 900, regionCode: "home", certName: `sha256-raw:${"d5".repeat(32)}`, certNotAfter: at(-300 * DAY) }), derpServer("edge-2"), derpServer("web-3")],
+  availableVersion: DERPER,
+}
+
+const derpStatus = (host: string, verifyClients: boolean): [hostId: string, status: DerpStatus] => {
+  const { hostId, mode, hostName, certName, certNotAfter } = derpServers.servers.find((s) => s.host === host)!
+  return [hostId, { installed: true, mode, hostName, verifyClients, derperVersion: DERPER, unitActive: true, certName, certNotAfter, availableVersion: DERPER, linkViaTailnet: false, onTailnet: verifyClients, tags: [], addresses: [], visible: [] }]
+}
+
+// What the hosts of these say. db-1 is offline, and edge-2 admits only a network that it is in,
+// which is not the server's.
+export const derpStatuses: Record<string, DerpStatus> = Object.fromEntries([derpStatus("edge-1", false), derpStatus("edge-2", true), derpStatus("web-3", true)])
 
 export const joined: Joined = { dnsName: "web-2.tailnet.internal", addresses: ["100.64.0.5", "fd7a:115c:a1e0::5"] }
 
@@ -254,4 +347,6 @@ export const joinPlan = planOf("headscale.host.join", [
 ])
 
 export const certificateRefused = "Let's Encrypt did not issue a certificate for hs.example.com; its DNS record must point at this host, and port 80 must be reachable from the internet"
+export const codeUnknown = "the code is used up or older than 15 minutes; start the sign-in on the device again"
+export const policyRefused = 'the server refuses this policy: tag "tag:db" is used but has no owner'
 export const loginRefused = "no sign-in within 20 s: hs.example.com refused the connection"

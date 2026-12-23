@@ -1,11 +1,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
-import { describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { ChangeError } from "@/api/types"
 import { expectNoAxeViolations, focusedName } from "@/test/a11y"
 import { makeChange, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
-import { behindOwn, certificateRefused, deployPlan, empties, hostIdOf, hostLists, hosts, instances, joined, joinPlan, loginRefused, policies, serverLists, servers } from "./fixtures"
+import {
+  behindOwn, certificateRefused, deployPlan, deviceLists, empties, headscaleNow, hostIdOf, hostLists, hosts, instances, joined, joinPlan, keyLists, loginRefused, policies, serverLists, servers, userLists, type Found,
+} from "./fixtures"
 import HeadscaleGlobal from "./global"
 import { headscaleKey } from "./headscale"
 import type { HostOptions } from "./types"
@@ -289,5 +291,78 @@ describe("the dialog that adds a host", () => {
     await press("Add another host")
     await press("Host", "combobox")
     await screen.findByRole("option", { name: "web-2: In this network" })
+  })
+})
+
+describe("the lists of a server", () => {
+  beforeEach(() => void vi.useFakeTimers({ now: Date.parse(headscaleNow), toFake: ["Date"] }))
+  afterEach(() => void vi.useRealTimers())
+
+  const table = (name: string, n: number) => async () => expect((await screen.findByRole<HTMLTableElement>("table", { name })).rows).toHaveLength(n + 1)
+  const editor = (start: string) => async () => expect((await screen.findByLabelText<HTMLTextAreaElement>("Access policy (HuJSON)")).value.startsWith(start)).toBe(true)
+  interface List {
+    page: string
+    action: string
+    empty: [unknown, () => Promise<unknown>]
+    some: [unknown, () => Promise<unknown>]
+    worst: [unknown, () => Promise<unknown>]
+    // What changes something there, which waits for the server.
+    changes: string | RegExp
+  }
+  const LISTS: List[] = [
+    { page: "devices", action: "headscale.node.list", empty: [deviceLists.empty, text("Add a host, a laptop or a phone.")], some: [deviceLists.default, table("Devices", 7)], worst: [deviceLists.worst, table("Devices", 100)], changes: /^Actions for / },
+    { page: "users", action: "headscale.user.list", empty: [userLists.empty, text("Users own laptops and phones. Servers need none.")], some: [userLists.default, table("Users", 3)], worst: [userLists.worst, table("Users", 100)], changes: /^(New user|Delete .*)$/ },
+    { page: "keys", action: "headscale.key.list", empty: [keyLists.empty, text("Adding a host makes its own key.")], some: [keyLists.default, table("Keys", 3)], worst: [keyLists.worst, table("Keys", 100)], changes: /^(Create key|Revoke .*)$/ },
+    { page: "policy", action: "headscale.policy.get", empty: [policies.noTags, editor("{}")], some: [policies.first, editor("// Written by Darkpanel")], worst: [policies.long, editor("// Written by Darkpanel")], changes: "Review changes" },
+  ]
+  // hostsNow is the host list while web-1 is in this state.
+  const hostsNow = (state: string) => ({
+    hosts: hosts.map((h) => (h.id !== ID ? h : { ...h, online: state !== "offline", modules: h.modules.map((m) => (m.id === "headscale" ? { ...m, enabled: state !== "off" } : m)) })),
+  })
+  const at = ({ page, action }: List, { server, status }: Found, list: StubHandler, more: Record<string, StubHandler> = {}) =>
+    show(`/headscale/${ID}/${page}`, {
+      [LIST]: ok({ servers: [server] }), [statusOf("web-1")]: status === null ? broken : ok(status), [HOSTS]: ok(hostLists.default), [`POST /api/v1/hosts/${ID}/actions/${action}/v1/read`]: list, ...more,
+    })
+
+  describe.each(LISTS)("$page", (list) => {
+    test.each<[string, StubHandler, () => Promise<unknown>]>([
+      ["loading", hang, () => screen.findByRole("status", { name: new RegExp(`^Loading the ${list.page}$`) })],
+      ["error", broken, text(`Couldn't load the ${list.page}: boom`)],
+      ["empty", ok(list.empty[0]), list.empty[1]],
+      ["worst case", ok(list.worst[0]), list.worst[1]],
+    ])("%s", async (_, answer, shown) => {
+      const { container } = at(list, servers.fine, answer)
+      await shown()
+      await expectNoAxeViolations(container)
+    }, WORST_MS)
+
+    test("the server is down: one alert with its button, and nothing is asked", async () => {
+      const { container, calls } = at(list, servers.stopped, broken)
+      const note = (await screen.findByText("The server is stopped.")).closest<HTMLElement>("[role=note]")!
+      expect(within(note).getByRole("button", { name: "Start" })).toBeTruthy()
+      expect(screen.getAllByRole("note")).toHaveLength(1)
+      expect(calls.some((c) => c.path.includes(list.action))).toBe(false)
+      await expectNoAxeViolations(container)
+    })
+
+    test.each([["offline", servers.offline, "web-1 is offline. Devices that are signed in go on."], ["off", servers.off, "Headscale is turned off on web-1. The server runs on, but Darkpanel does not look after it."]] as const)(
+      "its host or module goes %s: the last facts stay, and nothing can be changed",
+      async (state, later, said) => {
+        let now: string = "fine"
+        const { container, client } = at(list, servers.fine, ok(list.some[0]), {
+          [onController("core.host.list")]: () => ok(hostsNow(now)),
+          [LIST]: () => ok({ servers: [now === "fine" ? servers.fine.server : later.server] }),
+        })
+        await list.some[1]()
+        now = state
+        await act(() => client.invalidateQueries())
+        await screen.findByText(said)
+        await list.some[1]()
+        expect(screen.getByText(/^As of /)).toBeTruthy()
+        const buttons = screen.getAllByRole("button", { name: list.changes })
+        expect(buttons.filter((b) => !b.hasAttribute("disabled"))).toEqual([])
+        await expectNoAxeViolations(container)
+      },
+    )
   })
 })

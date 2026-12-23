@@ -12,6 +12,8 @@ export interface FormDialogProps {
   // Hidden while the change it asks for is reviewed.
   hidden: boolean
   busy?: boolean
+  // Whether the form cannot be sent yet. Unlike a busy one it can still be closed.
+  waiting?: boolean
   // What the agent refused that belongs to no field.
   refused?: ReactNode
   // The words of the button that sends the form; "Review change" otherwise.
@@ -28,7 +30,7 @@ export interface FormDialogProps {
 
 // FormDialog asks what a change needs; ChangeDialog then shows its plan. It has a
 // file without the fields, which the scripts loaded at start then do not hold.
-export function FormDialog({ title, description, hidden, busy = false, refused, submit = "Review change", other, wide = false, onCancel, onSubmit, children }: FormDialogProps) {
+export function FormDialog({ title, description, hidden, busy = false, waiting = false, refused, submit = "Review change", other, wide = false, onCancel, onSubmit, children }: FormDialogProps) {
   const review = useReopenFocus(hidden)
   return (
     // While the plan is made the code dialog may stand on top, and one Escape
@@ -64,7 +66,7 @@ export function FormDialog({ title, description, hidden, busy = false, refused, 
                 Cancel
               </Button>
             )}
-            <BusyButton ref={review} type="submit" busy={busy}>
+            <BusyButton ref={review} type="submit" busy={busy || waiting}>
               {submit}
             </BusyButton>
           </DialogFooter>
