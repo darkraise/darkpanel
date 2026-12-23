@@ -36,6 +36,16 @@ var dnPages = []dnPage{
 		"20, and 8 on one host", "| Hosts in a network | 64 |", "| Devices in a network | 100 |", "every 20 seconds", "It is shown once",
 		"systemctl disable --now darkpanel-wg-office", "The old key is never accepted again", "--agent-advertise", "--keep-data", "restored from a", "Not part of a network here",
 	}},
+	{"headscale", "docs/user/modules/headscale.md", []string{
+		"headscale.not_deployed", "headscale.already_deployed", "headscale.data_exists", "headscale.data_missing", "headscale.not_ready",
+		"headscale.relays_unreachable", "headscale.name_proxied", "headscale.name_taken", "headscale.in_use", "headscale.code_unknown",
+		"headscale.policy_changed", "headscale.policy_invalid", "headscale.refused",
+		"tailscale.other_network", "tailscale.control_unreachable", "tailscale.login_failed", "tailscale.client_too_old", "npm.certificate_failed",
+		"darkpanel-headscale-data", "172.31.254.0/24", "192.168.254.0/24", "/var/lib/darkpanel/agent/headscale-copies",
+		"cache-network-maps", "agentOverTailnet", "1,024", "DNS only", "No port of the", "Not deployed by this controller", "it takes back a deployment",
+		// The web links to these sections by their names.
+		"## Before you start", "### Users, devices and keys", "### Add a laptop or phone",
+	}},
 	{"npm", "docs/user/modules/npm.md", []string{
 		"npm.not_public", "npm.unsupported_target", "npm.reserved", "npm.setup_failed", "npm.unhealthy",
 		"darkpanel-npm", "darkpanel-npm-data", "darkpanel-npm-letsencrypt", "127.0.0.1:81",
@@ -129,7 +139,7 @@ var dnSections = []string{
 }
 
 var (
-	dnFenceTags = []string{"sh", "json", "text"}
+	dnFenceTags = []string{"sh", "json", "text", "nginx"}
 	// dnInternalRE finds words that name the plan, the wave or the register a page must never mention.
 	dnInternalRE = regexp.MustCompile(`(?i)\b(wave [0-9]|register row|W[0-9]+-R[0-9]+|task [0-9]+|plan [0-9])`)
 	// dnHTMLRE finds an HTML tag outside inline code, which dnInlineRE removes first.
