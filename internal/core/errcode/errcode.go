@@ -63,6 +63,7 @@ const (
 	ExecEnvRefused     Code = "exec.env_refused"
 	FilesMarkersBad    Code = "files.markers_invalid"
 	JournalOverflow    Code = "journal.overflow"
+	JournalPutBack     Code = "journal.put_back"
 	ChildFailed        Code = "core.child_failed"
 	DeadlineExceeded   Code = "core.deadline_exceeded"
 )
@@ -266,6 +267,7 @@ var registry = map[Code]info{
 	ExecEnvRefused:         {http.StatusInternalServerError, "Environment variable refused"},
 	FilesMarkersBad:        {http.StatusInternalServerError, "Invalid DARKPANEL markers"},
 	JournalOverflow:        {http.StatusInternalServerError, "Journal overflow"},
+	JournalPutBack:         {http.StatusInternalServerError, "Host put back to an older image"},
 	NeedsRepair:            {http.StatusConflict, "Change needs repair"},
 	Recovering:             {http.StatusConflict, "Recovery in progress"},
 	UndoConflict:           {http.StatusConflict, "Undo window closed"},

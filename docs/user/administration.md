@@ -207,6 +207,12 @@ The log keeps the order in which the controller received its entries. The time
 of an entry comes from the clock of its host, so the entries of a host that was
 offline, or whose clock is wrong, can show times that do not fit that order.
 
+When the disk of a host is put back to an older image, the host's own record of
+its changes goes back with it. The controller notices at the first entry the
+host makes afterwards. It then adds an entry `core.journal.put-back` with the
+error `journal.put_back` for the host, and keeps what the host sent before as
+well as what it sends from then on.
+
 ## Updates and rollouts
 
 A host updates to a signed release on its channel. The
