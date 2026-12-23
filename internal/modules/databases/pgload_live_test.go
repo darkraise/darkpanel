@@ -1404,6 +1404,41 @@ func (pg livePG) users(t *testing.T) {
 	if err := RemoveLoader(t.Context(), pg.api, pg.inst, loader); err != nil {
 		t.Error(err)
 	}
+
+	// No restore made that one, so none takes it away: neither where it alone
+	// holds something, in a database that its owner has closed, nor beside a
+	// helper of its name.
+	if err := createDatabase(t.Context(), pg.api, pg.inst, "listed_closed", "listed_app", nil); err != nil {
+		t.Fatal(err)
+	}
+	pg.super(t, "listed_closed", `CREATE TABLE public.its_own (i int); ALTER TABLE public.its_own OWNER TO "`+other+`";
+ALTER ROLE "`+other+`" IN DATABASE listed_closed SET work_mem = '5MB'`)
+	pg.super(t, "listed", `CREATE ROLE "`+other+helperSuffix+`" VALID UNTIL 'epoch'; CREATE TABLE public.its_own (i int); ALTER TABLE public.its_own OWNER TO "`+other+`";
+CREATE TABLE public.shown (i int); GRANT SELECT ON public.shown TO "`+other+`", "`+other+helperSuffix+`"`)
+	pg.super(t, "postgres", "ALTER DATABASE listed_closed ALLOW_CONNECTIONS false")
+	if err := MakeLoader(t.Context(), pg.api, pg.inst, "listed", other, []string{"listed_app"}); err == nil {
+		t.Error("a restore takes somebody else's user for its own")
+	}
+	if err := RemoveLoader(t.Context(), pg.api, pg.inst, other); err != nil {
+		t.Errorf("the removal of a user that is none of a restore's answers %v, want that there is nothing to do", err)
+	}
+	pg.super(t, "postgres", "ALTER DATABASE listed_closed ALLOW_CONNECTIONS true")
+	if left := pg.super(t, "postgres", "SELECT rolname, rolvaliduntil FROM pg_roles WHERE rolname ~ '^"+loaderPrefix+"'"); left != other+"|infinity" {
+		t.Errorf("of the user and its helper these are left: %q, want the user as it was", left)
+	}
+	if set := pg.super(t, "postgres", "SELECT setconfig FROM pg_db_role_setting WHERE setrole = '\""+other+"\"'::regrole"); set != "{work_mem=5MB}" {
+		t.Errorf("the settings of the user are %q, want the one it had", set)
+	}
+	for _, db := range []string{"listed", "listed_closed"} {
+		if owner := pg.super(t, db, "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.its_own'::regclass"); owner != other {
+			t.Errorf("the user's table in %s belongs to %s", db, owner)
+		}
+		pg.super(t, db, "DROP TABLE public.its_own")
+	}
+	if may := pg.super(t, "listed", "SELECT has_table_privilege('"+other+"', 'public.shown', 'SELECT')"); may != "t" {
+		t.Error("the user lost a right")
+	}
+	pg.super(t, "listed", "DROP TABLE public.shown")
 	pg.super(t, "postgres", `DROP ROLE listed_dba; DROP ROLE "`+other+`"`)
 }
 
