@@ -135,6 +135,7 @@ func dfNewHost(t *testing.T) *dfHost {
 		docker:      h.d,
 		readVariant: h.v.read,
 		interfaces:  func() ([]netstat.Interface, error) { return h.ifs, h.ifEr },
+		readLoaded:  func(context.Context, core.Env) (fwstate.Loaded, error) { return fwstate.Loaded{}, nil },
 	}}
 	return h
 }
