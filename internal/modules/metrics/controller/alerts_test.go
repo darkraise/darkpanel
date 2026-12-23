@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -412,6 +413,30 @@ func TestOfflineAfterRestart(t *testing.T) {
 			t.Errorf("revoked b keeps alert state %q", st)
 		}
 	})
+}
+
+func TestOfflineCovered(t *testing.T) {
+	db := testDB(t)
+	for host, state := range map[string]string{"a": "enrolled", "b": "enrolled", "p": "pending", "r": "revoked"} {
+		addHost(t, db, host, state)
+	}
+	exec(t, db, `INSERT INTO core_host_groups (id, name, created_at) VALUES ('G', 'web', ?)`, t0.Format(time.RFC3339Nano))
+	exec(t, db, `INSERT INTO core_host_group_members (group_id, host_id) VALUES ('G', 'b'), ('G', 'r')`)
+	addRule(t, db, "group", metricOffline, ">", 0, 5, "G")
+	for _, tt := range []struct {
+		enabled []string
+		want    map[string]bool
+	}{
+		{[]string{"host-offline", "group"}, map[string]bool{"a": true, "b": true}},
+		{[]string{"group"}, map[string]bool{"b": true}},
+		{[]string{"disk-almost-full"}, map[string]bool{}},
+		{nil, map[string]bool{}},
+	} {
+		onlyRules(t, db, tt.enabled...)
+		if got, err := OfflineCovered(t.Context(), db.Read()); err != nil || !maps.Equal(got, tt.want) {
+			t.Errorf("the rules %v cover %v, %v; want %v", tt.enabled, got, err, tt.want)
+		}
+	}
 }
 
 // ctlModule declares the controller half's actions, as the metrics module

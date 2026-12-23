@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
@@ -218,6 +219,29 @@ func hostsOf(r Rule, hosts []string, members map[string]map[string]bool) []strin
 		}
 	}
 	return out
+}
+
+// OfflineCovered holds the enrolled hosts that an enabled offline rule
+// covers.
+func OfflineCovered(ctx context.Context, q coreactions.GroupQuerier) (map[string]bool, error) {
+	rules, err := loadRules(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	hosts, members, err := targets(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, r := range rules {
+		if !r.Enabled || r.Metric != metricOffline {
+			continue
+		}
+		for _, h := range hostsOf(r, hosts, members) {
+			out[h] = true
+		}
+	}
+	return out, nil
 }
 
 // readMinutes is host's newest stored minute and the n minutes ending at
