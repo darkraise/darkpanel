@@ -19,12 +19,10 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
-	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/npm/fake"
 	"github.com/darkraise/darkpanel/internal/modules/npm/npmapi"
 	"github.com/darkraise/darkpanel/internal/modules/npm/proxy"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
-	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 )
 
 func TestSdConstants(t *testing.T) {
@@ -195,109 +193,6 @@ func TestSdAPIVia(t *testing.T) {
 			}
 		}
 	})
-}
-
-const (
-	sdFilterDocker = "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n:DOCKER-USER - [0:0]\n:DOCKER-FORWARD - [0:0]\n" +
-		"-A FORWARD -j DOCKER-USER\n-A FORWARD -j DOCKER-FORWARD\nCOMMIT\n"
-	sdFilterPlain = "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n"
-	sdRawEmpty    = "*raw\n:PREROUTING ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n"
-	sdRawDrop     = "*raw\n:PREROUTING ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n-A PREROUTING -d 127.0.0.1/32 ! -i lo -p tcp -m tcp --dport 81 -j DROP\nCOMMIT\n"
-)
-
-// sdReader answers variant reads from save text: variant -> table -> text. A variant it holds nothing of reads as not loaded, and a table of a variant it holds that has no text is left out, as ReadVariant leaves out a legacy table that does not exist.
-type sdReader struct {
-	tables map[string]map[string]string
-	err    error
-	asked  []string
-}
-
-func (r *sdReader) read(_ context.Context, _ core.Env, f fwstate.Family, variant string, tables []string) (*netfilter.Ruleset, error) {
-	r.asked = append(r.asked, variant+":"+strings.Join(tables, ","))
-	if f != fwstate.V4 {
-		return nil, fmt.Errorf("asked for family %s", f)
-	}
-	if r.err != nil {
-		return nil, r.err
-	}
-	held, ok := r.tables[variant]
-	if !ok {
-		return nil, nil
-	}
-	var text strings.Builder
-	for _, name := range tables {
-		text.WriteString(held[name])
-	}
-	if text.Len() == 0 {
-		return &netfilter.Ruleset{}, nil
-	}
-	return netfilter.Parse(strings.NewReader(text.String()))
-}
-
-func TestSdRawVia(t *testing.T) {
-	publishing := []func(*dockerapi.ContainerJSON){thRunning, thPublish("127.0.0.1:81:81/tcp")}
-	boom := errors.New("nft is gone")
-	tests := []struct {
-		name       string
-		tables     map[string]map[string]string
-		containers [][]func(*dockerapi.ContainerJSON)
-		readErr    error
-		want       bool
-		wantErr    bool
-		asked      []string
-	}{
-		{"Docker's chains are in neither variant", map[string]map[string]string{"nft": {"filter": sdFilterPlain}, "legacy": {"filter": sdFilterPlain}}, nil, nil, false, false,
-			[]string{"nft:filter", "legacy:filter"}},
-		{"neither variant is loaded", nil, nil, nil, false, false, []string{"nft:filter", "legacy:filter"}},
-		{"Docker's chains are in both variants", map[string]map[string]string{"nft": {"filter": sdFilterDocker}, "legacy": {"filter": sdFilterDocker}}, nil, nil, false, false,
-			[]string{"nft:filter", "legacy:filter"}},
-		{"an idle Docker has nothing to protect", map[string]map[string]string{"nft": {"filter": sdFilterDocker, "raw": sdRawEmpty}}, nil, nil, true, false,
-			[]string{"nft:filter", "legacy:filter", "nft:raw"}},
-		{"the raw table is missing", map[string]map[string]string{"nft": {"filter": sdFilterDocker}}, nil, nil, false, false,
-			[]string{"nft:filter", "legacy:filter", "nft:raw"}},
-		{"a loopback port without its drop rule", map[string]map[string]string{"nft": {"filter": sdFilterDocker, "raw": sdRawEmpty}}, [][]func(*dockerapi.ContainerJSON){publishing}, nil, false, false,
-			[]string{"nft:filter", "legacy:filter", "nft:raw"}},
-		{"a loopback port with its drop rule", map[string]map[string]string{"nft": {"filter": sdFilterDocker, "raw": sdRawDrop}}, [][]func(*dockerapi.ContainerJSON){publishing}, nil, true, false,
-			[]string{"nft:filter", "legacy:filter", "nft:raw"}},
-		{"the legacy variant holds the chains", map[string]map[string]string{"legacy": {"filter": sdFilterDocker, "raw": sdRawDrop}}, [][]func(*dockerapi.ContainerJSON){publishing}, nil, true, false,
-			[]string{"nft:filter", "legacy:filter", "legacy:raw"}},
-		{"the read fails", map[string]map[string]string{"nft": {"filter": sdFilterDocker}}, nil, boom, false, true, []string{"nft:filter"}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newTHHost(t)
-			for i, opts := range tc.containers {
-				h.docker.putContainer(thContainer(fmt.Sprintf("darkpanel-npm%d", i), opts...))
-			}
-			r := &sdReader{tables: tc.tables, err: tc.readErr}
-			got, err := rawVia(r.read, h.docker)(context.Background(), h.env(""))
-			if (err != nil) != tc.wantErr || got != tc.want {
-				t.Errorf("rawVia = %v, %v; want %v (error %v)", got, err, tc.want, tc.wantErr)
-			}
-			if tc.wantErr && !errors.Is(err, boom) {
-				t.Errorf("error %v lost its cause", err)
-			}
-			if !reflect.DeepEqual(r.asked, tc.asked) {
-				t.Errorf("reads %v, want %v", r.asked, tc.asked)
-			}
-		})
-	}
-}
-
-func TestSdRawViaIgnoresInternalNetworks(t *testing.T) {
-	// An internal network's bridge gets no raw drop rule from Docker, so a container on one needs none.
-	h := newTHHost(t)
-	h.docker.putNetwork(thNetwork("private", thInternal, thSubnet("172.30.0.0/24", "172.30.0.1")))
-	h.docker.putContainer(thContainer("worker", thRunning, thEndpoint("private", "172.30.0.2")))
-	r := &sdReader{tables: map[string]map[string]string{"nft": {"filter": sdFilterDocker, "raw": sdRawEmpty}}}
-	if got, err := rawVia(r.read, h.docker)(context.Background(), h.env("")); err != nil || !got {
-		t.Errorf("rawVia = %v, %v; want protected, since the only endpoint is on an internal network", got, err)
-	}
-	h.docker.putNetwork(thNetwork("public", thSubnet("172.31.0.0/24", "172.31.0.1")))
-	h.docker.putContainer(thContainer("worker", thRunning, thEndpoint("public", "172.31.0.2")))
-	if got, err := rawVia(r.read, h.docker)(context.Background(), h.env("")); err != nil || got {
-		t.Errorf("rawVia = %v, %v; want unprotected: a bridge endpoint without a drop rule", got, err)
-	}
 }
 
 func TestSdReservedVia(t *testing.T) {

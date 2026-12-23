@@ -1,7 +1,6 @@
 package npm
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"net/netip"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,13 +19,11 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
-	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
-	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerread"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/loaded"
 	"github.com/darkraise/darkpanel/internal/modules/npm/npmapi"
 	"github.com/darkraise/darkpanel/internal/modules/npm/proxy"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
-	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
@@ -64,11 +60,6 @@ const (
 
 	// reservedPanelNetwork is the network the panel's own container serves on; no proxy host may forward into it.
 	reservedPanelNetwork = "darkpanel-panel"
-
-	// The Docker network options the raw-table protection depends on.
-	bridgeOption = "com.docker.network.bridge.name"
-	gatewayV4    = "com.docker.network.bridge.gateway_mode_ipv4"
-	gatewayV6    = "com.docker.network.bridge.gateway_mode_ipv6"
 )
 
 // nm carries the module's host dependencies; tests replace them.
@@ -271,148 +262,12 @@ func apiVia(newClient func() *npmapi.Client) func(ctx context.Context, env core.
 	}
 }
 
-// variantReader reads tables of one family as one iptables variant holds them; loaded.Reader.ReadVariant is one.
-type variantReader func(ctx context.Context, env core.Env, f fwstate.Family, variant string, tables []string) (*netfilter.Ruleset, error)
-
-// rawVia builds deps.raw: whether the IPv4 raw table holds the protection Docker 28 and later loads for the running
-// containers. It is false unless exactly one iptables variant holds Docker's chains, and false when that variant has no
-// raw table.
-func rawVia(read variantReader, docker dockerAPI) func(ctx context.Context, env core.Env) (bool, error) {
+// rawVia builds deps.raw: whether Docker's rules that protect containers and the ports on loopback addresses are loaded.
+func rawVia(read dockerread.VariantReader, docker dockerAPI) func(ctx context.Context, env core.Env) (bool, error) {
 	return func(ctx context.Context, env core.Env) (bool, error) {
-		var holding []string
-		for _, variant := range []string{"nft", "legacy"} {
-			rs, err := read(ctx, env, fwstate.V4, variant, []string{"filter"})
-			if err != nil {
-				return false, fmt.Errorf("npm: read the %s filter table: %w", variant, err)
-			}
-			if rs != nil && dockerfw.DockerChains(rs.Table("filter")) {
-				holding = append(holding, variant)
-			}
-		}
-		if len(holding) != 1 {
-			return false, nil
-		}
-		facts, internal, err := dockerFacts(ctx, docker)
-		if err != nil {
-			return false, fmt.Errorf("npm: read the Docker state: %w", engineCoded(err))
-		}
-		rs, err := read(ctx, env, fwstate.V4, holding[0], []string{"raw"})
-		if err != nil {
-			return false, fmt.Errorf("npm: read the %s raw table: %w", holding[0], err)
-		}
-		if rs == nil {
-			return false, nil
-		}
-		raw := rs.Table("raw")
-		if raw == nil {
-			return false, nil
-		}
-		return dockerfw.RawProtected(raw, withoutInternal(facts, internal)), nil
+		ok, err := dockerread.Protected(ctx, env, read, docker)
+		return ok, engineCoded(err)
 	}
-}
-
-// dockerFacts reads the Engine's networks and running containers as dockerfw's facts, as the firewall module does.
-// internal names the networks Docker reports as internal.
-func dockerFacts(ctx context.Context, docker dockerAPI) (facts dockerfw.Facts, internal map[string]bool, err error) {
-	nets, err := docker.ListNetworks(ctx, nil)
-	if err != nil {
-		return dockerfw.Facts{}, nil, err
-	}
-	internal = map[string]bool{}
-	bridges := map[string]dockerfw.Network{}
-	for _, n := range nets {
-		fn := dockerfw.Network{ID: n.ID, Name: n.Name, Driver: n.Driver, IPv6: n.EnableIPv6,
-			GatewayModeV4: n.Options[gatewayV4], GatewayModeV6: n.Options[gatewayV6]}
-		for _, c := range n.IPAM.Config {
-			if c.Subnet.IsValid() {
-				fn.Subnets = append(fn.Subnets, c.Subnet.Masked())
-			}
-		}
-		if n.Driver == "bridge" {
-			fn.Bridge = n.Options[bridgeOption]
-			if fn.Bridge == "" {
-				fn.Bridge = dockerfw.Bridge(fn)
-			}
-			bridges[fn.Name] = fn
-		}
-		if n.Internal {
-			internal[n.Name] = true
-		}
-		facts.Networks = append(facts.Networks, fn)
-	}
-	slices.SortFunc(facts.Networks, func(a, b dockerfw.Network) int { return strings.Compare(a.Name, b.Name) })
-
-	list, err := docker.ListContainers(ctx, dockerapi.ListContainersOptions{Filters: dockerapi.Filters{"status": {"running"}}})
-	if err != nil {
-		return dockerfw.Facts{}, nil, err
-	}
-	for _, s := range list {
-		c, err := docker.InspectContainer(ctx, s.ID)
-		if err != nil {
-			return dockerfw.Facts{}, nil, err
-		}
-		if c.State.Running {
-			facts.Containers = append(facts.Containers, containerFact(c, bridges))
-		}
-	}
-	slices.SortFunc(facts.Containers, func(a, b dockerfw.Container) int { return strings.Compare(a.Name, b.Name) })
-	return facts, internal, nil
-}
-
-// containerFact is a running container's published ports and its endpoints on bridge networks, each sorted.
-func containerFact(c dockerapi.ContainerJSON, bridges map[string]dockerfw.Network) dockerfw.Container {
-	fc := dockerfw.Container{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/")}
-	for key, bindings := range c.NetworkSettings.Ports {
-		port, proto, ok := strings.Cut(key, "/")
-		cport, err := strconv.ParseUint(port, 10, 16)
-		if !ok || err != nil || (proto != "tcp" && proto != "udp") {
-			continue
-		}
-		for _, b := range bindings {
-			// Port 0 is no port a client can reach, so Docker loads no rule for it.
-			hport, err := strconv.ParseUint(b.HostPort, 10, 16)
-			if err != nil || hport == 0 {
-				continue
-			}
-			addr := netip.IPv4Unspecified()
-			if b.HostIP != "" {
-				a, err := netip.ParseAddr(b.HostIP)
-				if err != nil {
-					continue
-				}
-				addr = a.Unmap()
-			}
-			fc.Ports = append(fc.Ports, dockerfw.Published{HostAddr: addr, HostPort: uint16(hport), ContainerPort: uint16(cport), Proto: proto}) //nolint:gosec // G115: ParseUint bounded both to 16 bits.
-		}
-	}
-	slices.SortFunc(fc.Ports, func(a, b dockerfw.Published) int {
-		return cmp.Or(cmp.Compare(a.ContainerPort, b.ContainerPort), strings.Compare(a.Proto, b.Proto),
-			cmp.Compare(a.HostPort, b.HostPort), a.HostAddr.Compare(b.HostAddr))
-	})
-	for name, e := range c.NetworkSettings.Networks {
-		n, ok := bridges[name]
-		if e == nil || !ok {
-			continue
-		}
-		ep := dockerfw.Endpoint{Network: name, Bridge: n.Bridge, Addr4: e.IPAddress.Unmap()}
-		if !e.GlobalIPv6Address.Is4In6() {
-			ep.Addr6 = e.GlobalIPv6Address
-		}
-		fc.Endpoints = append(fc.Endpoints, ep)
-	}
-	slices.SortFunc(fc.Endpoints, func(a, b dockerfw.Endpoint) int { return strings.Compare(a.Network, b.Network) })
-	return fc
-}
-
-// withoutInternal copies facts without the endpoints on internal networks: Docker's bridge driver loads no raw drop
-// rule for them. The copy shares no endpoint slice with facts.
-func withoutInternal(facts dockerfw.Facts, internal map[string]bool) dockerfw.Facts {
-	out := dockerfw.Facts{Networks: facts.Networks, Containers: make([]dockerfw.Container, len(facts.Containers))}
-	for i, c := range facts.Containers {
-		c.Endpoints = slices.DeleteFunc(slices.Clone(c.Endpoints), func(e dockerfw.Endpoint) bool { return internal[e.Network] })
-		out.Containers[i] = c
-	}
-	return out
 }
 
 // engineCoded maps an unreachable Engine to docker.engine_unavailable, keeping err as the cause, and returns any other

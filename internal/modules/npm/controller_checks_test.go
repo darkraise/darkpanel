@@ -398,3 +398,45 @@ func TestW12cCheckComparesFirewallAndIPv6(t *testing.T) {
 		}
 	})
 }
+
+// TestCheckOnNFT: while Docker uses nftables and the integration is off, UFW's
+// incoming rules reach no container port, so a deployment that asks for them is
+// refused; one without adds no rule of UFW's and says that it opened no port.
+func TestCheckOnNFT(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		name        string
+		strategy    dockerfw.Backend
+		integration bool
+		firewall    *bool
+		want        errcode.Code
+	}{
+		{"UFW's rules asked for", dockerfw.BackendNFTables, false, &yes, errcode.ModuleUnavailable},
+		{"no ports asked for", dockerfw.BackendNFTables, false, &no, ""},
+		{"with the integration", dockerfw.BackendNFTables, true, &yes, ""},
+		{"on iptables, UFW's rules asked for", dockerfw.BackendIPTables, false, &yes, ""},
+		{"on iptables, UFW can be changed since", dockerfw.BackendIPTables, false, &no, errcode.PlanStateChanged},
+	} {
+		a := &ckAgent{docker: ckDockerOK(), fwStatus: firewall.Status{Supported: true}}
+		a.docker.Enabled = tc.integration
+		a.docker.Backend = &firewall.DockerBackend{Strategy: tc.strategy}
+		h := ckWorld(t, a)
+		_, err := ckRun[CheckResult](t, h.nm().instanceCheck(), h.ctlEnv(""), CheckInput{HostID: ckHost, Integration: tc.integration, Firewall: tc.firewall})
+		if ckCode(err) != tc.want || tc.want == "" && err != nil {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
+		}
+		if tc.want == errcode.ModuleUnavailable && !strings.Contains(ckDetail(err), "turn the Docker integration on, or deploy without opening ports") {
+			t.Errorf("%s: %q", tc.name, ckDetail(err))
+		}
+	}
+
+	in := DeployPublicInputV2{HostID: ckHost}
+	steps, err := deployPublicComposerV2{}.Steps(context.Background(), core.Env{}, in)
+	if err != nil || len(steps) != 2 {
+		t.Errorf("a deployment without ports has the steps %+v, %v; want the check and the deployment", steps, err)
+	}
+	out, err := deployPublicComposerV2{}.Output(context.Background(), core.Env{}, in, map[string]json.RawMessage{"deploy": json.RawMessage(`{"containerId":"c1"}`)})
+	if err != nil || out.PortsOpened {
+		t.Errorf("it answers %+v, %v; want no port opened", out, err)
+	}
+}

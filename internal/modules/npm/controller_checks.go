@@ -11,6 +11,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 )
 
 // ctlMinDockerMajor is the oldest Docker major version Nginx Proxy Manager runs on.
@@ -66,7 +67,13 @@ func (n nm) instanceCheckRead(ctx context.Context, env core.Env, in CheckInput) 
 		if err != nil {
 			return core.Revealed[CheckResult]{}, err
 		}
-		if in.Firewall != nil && st.Supported != *in.Firewall {
+		// Docker's nftables rules forward a container's port past UFW's incoming rules.
+		beside := d.Backend != nil && d.Backend.Strategy == dockerfw.BackendNFTables && !in.Integration
+		if beside && in.Firewall != nil && *in.Firewall {
+			return refuse(errcode.ModuleUnavailable, "UFW's incoming rules do not reach container ports while Docker uses its nftables backend: "+
+				"turn the Docker integration on, or deploy without opening ports")
+		}
+		if !beside && in.Firewall != nil && st.Supported != *in.Firewall {
 			return refuse(errcode.PlanStateChanged, fmt.Sprintf(
 				"the host's firewall support is now %s and was %s when the plan was made", ctlOnOff(st.Supported), ctlOnOff(*in.Firewall)))
 		}
