@@ -224,6 +224,7 @@ func TestCheckNowMeanwhile(t *testing.T) {
 			a.out.Results[1].Monitor.Address != "https://moved.example.com" || a.out.Results[1].Monitor.State != "up" {
 			t.Errorf("after a pause and an edit the answer is %s, %v", short(a.out), a.err)
 		}
+		f.pass(3 * time.Second) // so that no check of the next one ends at this very moment
 		waiting = f.ask(admin, ids[2])
 		f.run("monitor.delete", controller.IDInput{ID: ids[2]})
 		a = <-waiting
@@ -243,6 +244,7 @@ func TestCheckNowMeanwhile(t *testing.T) {
 		}
 
 		// The clock goes back, so nothing is checked until somebody vouches for it.
+		f.pass(3 * time.Second)
 		waiting = f.ask(admin, ids[3])
 		f.synced.Store(false)
 		f.wall.set(-time.Hour)
