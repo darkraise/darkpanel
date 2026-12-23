@@ -111,7 +111,7 @@ func TestReadmeNamesM13Modules(t *testing.T) {
 		t.Fatal("README.md has no Features section before Status")
 	}
 	features := strings.Join(strings.Fields(readme[start:end]), " ")
-	want := []string{"Security check", "Once a day", "(docs/user/modules/baseline.md)"}
+	want := []string{"Monitors", "certificates", "uptime", "(docs/user/modules/monitors.md)", "Security check", "Once a day", "(docs/user/modules/baseline.md)"}
 	for _, name := range dcMissing(features, want) {
 		t.Errorf("README.md's feature list does not name %q", name)
 	}

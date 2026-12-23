@@ -84,6 +84,13 @@ releases with automatic rollback.
   [charted](docs/user/metrics-and-alerts.md) for up to 90 days, and alert rules
   send [notifications](docs/user/notifications.md) to ntfy, Telegram, Discord,
   email or a webhook, as do failed changes and updates.
+- **Monitors.** Any host of the fleet can [watch websites, ports, certificates
+  and machines](docs/user/modules/monitors.md), every minute or as often as you
+  choose. A message says that a target is down or that its certificate is about
+  to end, and another that this is over; when the host that checks has lost its
+  own connection, one message says so instead of one for each target. Darkpanel
+  suggests the names it knows from its proxies, tunnels and relays, and shows
+  the uptime and response times of up to 90 days.
 - **Security check.** Once a day Darkpanel [checks each
   host](docs/user/modules/baseline.md) for what lets an attacker in or keeps a
   problem hidden: sign-in over SSH, accounts, updates, the firewall and open
