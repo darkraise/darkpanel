@@ -223,10 +223,9 @@ func (c answers) Apply(ctx context.Context, p core.Principal, planID string, opt
 	return c.edit(c.AgentClient.Apply(ctx, p, planID, opts))
 }
 
-// A module's record of what a host was asked to do says what the caller is
-// told: that it was sent, before the host is asked, and that it was not done
-// only when the answer is a refusal or a change that failed.
-func TestSentSaysWhatTheCallerIsTold(t *testing.T) {
+// A module's record says that a plan was sent from before its host is asked, and
+// that it was not done only once the host refused it.
+func TestSentUnlessTheHostRefused(t *testing.T) {
 	refused := func(code errcode.Code) func(core.ChangeView, error) (core.ChangeView, error) {
 		return func(core.ChangeView, error) (core.ChangeView, error) {
 			return core.ChangeView{}, errcode.New(code, "no")
@@ -244,7 +243,7 @@ func TestSentSaysWhatTheCallerIsTold(t *testing.T) {
 		{"failed", func(v core.ChangeView, err error) (core.ChangeView, error) {
 			v.State = core.StateFailed
 			return v, err
-		}, false, 1},
+		}, true, 1},
 		{"still running", func(v core.ChangeView, err error) (core.ChangeView, error) {
 			v.State = core.StateApplying
 			return v, err
@@ -300,6 +299,46 @@ func TestSentSaysWhatTheCallerIsTold(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A host can answer that a change failed, and a moment later, to whoever looks
+// at the change or applies its plan again, that it is done. The module's record
+// stands through all of it.
+func TestSentStandsWhateverAHostSaysOfItsChange(t *testing.T) {
+	recorded := false
+	h := newHarnessWith(t, noted{
+		planned: func(context.Context, *sql.Tx, string, string, json.RawMessage) error { return nil },
+		sent: func(_ context.Context, _ *sql.Tx, _, _ string, sent bool) error {
+			recorded = sent
+			return nil
+		},
+	})
+	d, err := New(h.config(&coretest.MemAudit{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	says := core.StateFailed
+	h.clients.Add(testHost, answers{AgentClient: h.rt, before: func() {}, edit: func(v core.ChangeView, err error) (core.ChangeView, error) {
+		v.State = says
+		return v, err
+	}})
+	planID := h.plan(d, testHost, refDrop, `{"name":"a"}`).PlanID
+	want := func(asked, state string, v core.ChangeView, err error) {
+		t.Helper()
+		if err != nil || v.State != state {
+			t.Fatalf("%s: %s, %v; want %s", asked, v.State, err, state)
+		}
+		if !recorded {
+			t.Errorf("%s: the host says %s, and the record that the plan was sent is gone", asked, state)
+		}
+	}
+	first, err := d.Apply(context.Background(), alice, testHost, refDrop, planID, core.ApplyOptions{})
+	want("applied", core.StateFailed, first, err)
+	v, err := d.Change(context.Background(), alice, first.ID)
+	want("looked at", core.StateCompleted, v, err)
+	says = core.StateCompleted
+	v, err = d.Apply(context.Background(), alice, testHost, refDrop, planID, core.ApplyOptions{})
+	want("applied again", core.StateCompleted, v, err)
 }
 
 func TestNoChangeOnlyForRefusalsBeforeACommit(t *testing.T) {

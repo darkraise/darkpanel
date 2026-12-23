@@ -112,7 +112,9 @@ each addition.
   host's list of its repositories never brings this back. That a host was asked
   to forget one the controller keeps itself, through `ActionSpec.Planned` and
   `ActionSpec.Sent`, because a host that is no longer trusted need not say so.
-  The host's refusal counts only as long as the credentials did not change.
+  The host's refusal counts only as long as the credentials did not change, and
+  its word that the forget failed not at all: it can be another one a moment
+  later.
   The ids of the controller's changes tell whether it was asked before or after
   a setup began. An update of the destination can end a setup without asking the
   host at all. A backup of the controller says nothing of what was given up after

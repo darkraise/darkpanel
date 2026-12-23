@@ -141,10 +141,10 @@ From then on the host is sent nothing, whatever it says of itself, until a fleet
 admin sets it up again. So when you no longer trust a host, forget its
 repository or revoke the host first, and change the credentials after that.
 
-A forget runs on the host. When the host refuses it or fails at it, nothing was
-given up, and the host is sent the next credentials as before. It is not when
-the destination was updated before the host answered: the plan of that update
-left the host out, and it stays so. When the answer is lost, the host counts as
+A forget runs on the host. When the host refuses it, nothing was given up, and
+the host is sent the next credentials as before. It is not when the destination
+was updated before the host answered: the plan of that update left the host out,
+and it stays so. When the forget failed or its answer is lost, the host counts as
 asked and is sent nothing: if it still has its repository, repeat the forget, or
 set the repository up again. A host that says that it has no repository cannot
 be asked to forget one, but would be sent the credentials once it says that it

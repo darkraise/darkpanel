@@ -580,8 +580,9 @@ func TestM12ForgetIsNotLost(t *testing.T) {
 }
 
 // TestM12ForgetThatDidNothing: the host refuses a forget, so it backs up as
-// before and is sent the next key. When its answer is lost nobody knows, and it
-// is sent none until an admin has settled that.
+// before and is sent the next key. When its answer is lost nobody knows, and
+// that a change failed only the host says: it is sent none until an admin has
+// settled that.
 func TestM12ForgetThatDidNothing(t *testing.T) {
 	const host = "h-1"
 	for name, c := range map[string]struct {
@@ -592,6 +593,7 @@ func TestM12ForgetThatDidNothing(t *testing.T) {
 		"a backup plan uses the repository": {errcode.New(errcode.BackupsRepoInUse, "the plans nightly use the repository"), 409, true},
 		"the agent is starting":             {errcode.New(errcode.Recovering, "recovery is still starting"), 409, true},
 		"the answer is lost":                {context.Canceled, 500, false},
+		"the host says that it failed":      {nil, 200, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var mu sync.Mutex
@@ -615,10 +617,13 @@ func TestM12ForgetThatDidNothing(t *testing.T) {
 					mu.Lock()
 					refused := id == forget
 					mu.Unlock()
-					if refused {
-						return core.ChangeView{}, c.answer
+					switch {
+					case !refused:
+						return apply(ctx, p, id, o)
+					case c.answer == nil:
+						return core.ChangeView{ID: "01FAILED", HostID: host, Action: "backups.repo.forget", Version: 1, State: core.StateFailed}, nil
 					}
-					return apply(ctx, p, id, o)
+					return core.ChangeView{}, c.answer
 				}
 			})
 			m12Run(e, e.admin(), "", "backups.destination.create", m12Settings("first-key"))

@@ -1145,8 +1145,8 @@ func (d checkHook) ReadInternal(ctx context.Context, p core.Principal, host stri
 	return raw, err
 }
 
-// A forget that its host refused or failed at took nothing: the host is sent
-// the next credentials like any other, also when a list of it came in between.
+// A forget that its host refused took nothing: the host is sent the next
+// credentials like any other, also when a list of it came in between.
 func TestForgetThatDidNothing(t *testing.T) {
 	r := newRepoRig(t)
 	r.setUp(repoHost, false)

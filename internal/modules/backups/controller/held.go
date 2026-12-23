@@ -195,9 +195,8 @@ func ForgetPlanned(ctx context.Context, tx *sql.Tx, hostID, planID string, input
 	if err := json.Unmarshal(input, &in); err != nil {
 		return fmt.Errorf("backups: read what plan %s forgets: %w", planID, err)
 	}
-	// A plan that was not applied in time leaves the index, and one the host
-	// failed to carry out is not sent again.
-	_, err := tx.ExecContext(ctx, `DELETE FROM backups_given_up WHERE at = '' AND origin NOT IN (SELECT plan_id FROM core_plan_index WHERE applied = 0)`)
+	// A plan that was not applied in time leaves the index.
+	_, err := tx.ExecContext(ctx, `DELETE FROM backups_given_up WHERE at = '' AND origin NOT IN (SELECT plan_id FROM core_plan_index)`)
 	if err == nil {
 		_, err = tx.ExecContext(ctx, `INSERT INTO backups_given_up (origin, host_id, destination_id) VALUES (?, ?, ?)`,
 			planID, hostID, in.Destination)
@@ -210,12 +209,12 @@ func ForgetPlanned(ctx context.Context, tx *sql.Tx, hostID, planID string, input
 
 // ForgetSent ends the setup of the repository that plan planID asks host hostID
 // to forget, from before the host is asked: whatever it answers, it is sent no
-// credentials. When it did not do so, by the answer the caller gets, the setup
-// stands as before. The host chooses when it says that, so it comes too late
-// once the credentials changed: whoever changed them was told that the host is
-// not sent them. It stays too late when the plan is sent once more. The host
-// counts as without the repository until it lists it again, since what it said
-// of it was before it was asked.
+// credentials. Only a refusal, which leaves no change, has the setup stand as
+// before. The host chooses when it refuses, so that comes too late once the
+// credentials changed: whoever changed them was told that the host is not sent
+// them. It stays too late when the plan is sent once more. The host counts as
+// without the repository until it lists it again, since what it said of it was
+// before it was asked.
 func ForgetSent(ctx context.Context, tx *sql.Tx, hostID, planID string, sent bool) error {
 	const version = `(SELECT credentials_version FROM backups_destinations WHERE id = destination_id)`
 	if !sent {

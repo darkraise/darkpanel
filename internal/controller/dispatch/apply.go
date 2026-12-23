@@ -21,8 +21,8 @@ import (
 // the host's cached availability of a's module, so the next request asks the
 // agent again. A returned view of another host, action or version is refused
 // before it is recorded. A repair plan whose target is a step of a composite
-// being released is core.change_busy. What the action's Sent records says the
-// same as the answer returned here.
+// being released is core.change_busy. The action's Sent records that the plan
+// was sent, and that it did nothing only when the answer is a refusal.
 func (d *Dispatcher) Apply(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, planID string, opts core.ApplyOptions) (core.ChangeView, error) {
 	if err := d.admitMutation(ctx); err != nil {
 		return core.ChangeView{}, err
@@ -74,8 +74,8 @@ func (d *Dispatcher) Apply(ctx context.Context, p core.Principal, hostID string,
 				return core.ChangeView{}, refused
 			}
 		}
-		if claimed {
-			d.takeBack(context.WithoutCancel(ctx), planID, hostID, def, v, err)
+		if claimed && v.ID == "" && noChange(err) {
+			d.takeBack(context.WithoutCancel(ctx), planID, hostID, def)
 		}
 		return v, err
 	}()
@@ -153,18 +153,13 @@ func (d *Dispatcher) markApplied(ctx context.Context, planID, hostID string, def
 	return claimed, nil
 }
 
-// takeBack records that planID did nothing, when the answer v and err says so:
-// it was refused, which also leaves the plan unmarked, or its change failed.
-func (d *Dispatcher) takeBack(ctx context.Context, planID, hostID string, def core.ActionDef, v core.ChangeView, err error) {
-	refused := v.ID == "" && noChange(err)
-	if !refused && v.State != core.StateFailed {
-		return
-	}
-	err = d.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
-		if refused {
-			if _, err := tx.ExecContext(ctx, "UPDATE core_plan_index SET applied = 0 WHERE plan_id = ?", planID); err != nil {
-				return err
-			}
+// takeBack unmarks planID, which was refused, and records that it did nothing.
+// A change that failed is no reason for that: only its host says that it did,
+// and it can say otherwise to whoever asks next.
+func (d *Dispatcher) takeBack(ctx context.Context, planID, hostID string, def core.ActionDef) {
+	err := d.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE core_plan_index SET applied = 0 WHERE plan_id = ?", planID); err != nil {
+			return err
 		}
 		if def.Spec.Sent == nil {
 			return nil

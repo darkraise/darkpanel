@@ -460,9 +460,9 @@ type ActionSpec struct {
 	//
 	// Sent runs in a transaction before the plan is sent to be applied, with
 	// sent true, and its error keeps the plan from being sent. It runs again
-	// with sent false when the caller is told that nothing was done: the apply
-	// was refused or the change failed. While nobody knows, as after a broken
-	// connection, the record stands.
+	// with sent false when the apply was refused, which leaves no change. The
+	// record stands otherwise: after a broken connection nobody knows, and that
+	// a change failed is its host's word, which can be another one later.
 	Planned func(ctx context.Context, tx *sql.Tx, hostID, planID string, input json.RawMessage) error
 	Sent    func(ctx context.Context, tx *sql.Tx, hostID, planID string, sent bool) error
 
