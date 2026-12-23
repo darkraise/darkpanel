@@ -71,3 +71,38 @@ func TestHostGoes(t *testing.T) {
 		}
 	})
 }
+
+// TestHostGoesWithMany shows a deletion that concerns more monitors than its plan names: what it says of them, their
+// number included, has to hold when it is applied.
+func TestHostGoesWithMany(t *testing.T) {
+	inFleet(t, func(f *fleet) {
+		for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+			f.at(name, "web-2", "ctl")
+		}
+		f.sql(`UPDATE core_hosts SET state = 'revoked' WHERE id = 'web-2'`)
+		eng := f.start(coreactions.Module(coreactions.Deps{}))
+		plan := func(want string) core.PlanView {
+			t.Helper()
+			p, err := eng.Plan(f.Context(), admin, core.ActionRef{Name: "core.host.delete", Version: 1}, json.RawMessage(`{"hostId":"web-2"}`), core.PlanOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(lines(p), want) {
+				t.Errorf("the plan says %q, want %q", lines(p), want)
+			}
+			return p
+		}
+		apply := func(p core.PlanView) error {
+			_, err := eng.Apply(f.Context(), admin, p.PlanID, core.ApplyOptions{Confirmation: "web-2"})
+			return err
+		}
+		p := plan("  monitors a, b, c, d, e and 1 more stay and belong to no host")
+		f.at("g", "web-2", "ctl")
+		if err := apply(p); errcode.From(err).Code != errcode.PlanStateChanged {
+			t.Errorf("a deletion after one more monitor was added answers %v", err)
+		}
+		if err := apply(plan("  monitors a, b, c, d, e and 2 more stay and belong to no host")); err != nil {
+			t.Error(err)
+		}
+	})
+}
