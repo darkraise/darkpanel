@@ -14,6 +14,7 @@ import {
   RadioTower,
   Server,
   Share2,
+  ShieldCheck,
   Waypoints,
   type LucideIcon,
 } from "lucide-react"
@@ -31,6 +32,7 @@ const icons: Record<string, { icon: LucideIcon; label: string }> = {
   cloudflare: { icon: Cloud, label: "Cloudflare" },
   panel: { icon: ExternalLink, label: "Panel exposure" },
   system: { icon: Server, label: "System" },
+  baseline: { icon: ShieldCheck, label: "Security" },
   container: { icon: Box, label: "Container" },
   image: { icon: Layers, label: "Image" },
   volume: { icon: Database, label: "Volume" },

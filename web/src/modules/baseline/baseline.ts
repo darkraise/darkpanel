@@ -5,6 +5,9 @@ import { moduleRegistry } from "@/modules/registry"
 import { useCanOnHost } from "@/session/can"
 import type { Acceptance, Attempt, Check, Finding, Report, ReportState, Row, Severities, Severity } from "./types"
 
+// What the pages read of the security check stands under this key.
+export const BASELINE_QUERY_KEY = ["baseline"] as const
+
 // Item is what a row of the tab opens: a finding, or a check without one.
 export interface Item {
   check: Check
@@ -36,7 +39,8 @@ export const isOld = (checkedAt: string, now: number = Date.now()) => now - Date
 
 export const isAccepted = (f: Finding) => f.acceptance?.ended === ""
 
-export type ReportTab = "open" | "accepted" | "unknown" | "passed" | "not-applicable"
+export const REPORT_TABS = ["open", "accepted", "unknown", "passed", "not-applicable"] as const
+export type ReportTab = (typeof REPORT_TABS)[number]
 
 // itemsOf is what a tab of the report lists; openRows is that of the open ones. A
 // check that has findings and a reason is unknown in part, and stands among the
@@ -77,6 +81,43 @@ export function openRows({ checks }: Report): OpenRow[] {
     if (more !== null) rows.push([rank(findings[findings.length - 1]?.severity ?? "low"), { check, more: openCount(more) }])
   }
   return rows.sort(([a], [b]) => a - b).map(([, row]) => row)
+}
+
+// itemIn is what report says of an item that an earlier one listed, or undefined
+// when it lists it no more.
+export function itemIn({ checks }: Report, { check, finding }: Item): Item | undefined {
+  const now = checks.find((c) => c.id === check.id)
+  if (now === undefined) return undefined
+  if (finding === undefined) return now.outcome === "finding" && now.reason === "" ? undefined : { check: now }
+  const found = now.findings.find((f) => f.object === finding.object)
+  return found && { check: now, finding: found }
+}
+
+const openObjects = (check: Check | undefined) => check?.findings.filter((f) => !isAccepted(f)).map((f) => f.object) ?? []
+const unlisted = (check: Check | undefined) => (check?.more ? openCount(check.more) : 0)
+
+// changesText says how many findings of after were not open in before, and how many
+// of those are gone. Where a check has more than are listed, only their numbers
+// are compared: one that moved up into the list is not new.
+export function changesText(before: Report, after: Report): string {
+  let added = 0
+  let fixed = 0
+  for (const check of after.checks) {
+    const last = before.checks.find((c) => c.id === check.id)
+    const [was, is] = [openObjects(last), openObjects(check)]
+    if (unlisted(last) + unlisted(check) > 0) {
+      const more = is.length + unlisted(check) - was.length - unlisted(last)
+      added += Math.max(more, 0)
+      fixed += Math.max(-more, 0)
+    } else {
+      added += is.filter((o) => !was.includes(o)).length
+      fixed += was.filter((o) => !is.includes(o)).length
+    }
+  }
+  const parts = []
+  if (added > 0) parts.push(`${added} new ${added === 1 ? "finding" : "findings"}`)
+  if (fixed > 0) parts.push(`${fixed} fixed`)
+  return parts.length === 0 ? "Nothing changed" : parts.join(", ")
 }
 
 // headline is what the last check comes to, in one word. It is green only while

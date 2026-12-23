@@ -15,6 +15,7 @@ import {
   RadioTower,
   Server,
   ShieldBan,
+  ShieldCheck,
   SlidersHorizontal,
   SquareTerminal,
   UserRound,
@@ -34,6 +35,14 @@ export const moduleRegistry: ModuleEntry[] = [
     icon: Server,
     routes: lazy(() => import("./system/routes")),
     unreported: lazy(() => import("./system/overview-tab").then((m) => ({ default: m.OverviewTab }))),
+  },
+  {
+    id: "baseline",
+    label: "Security",
+    icon: ShieldCheck,
+    routes: lazy(() => import("./baseline/routes")),
+    unreported: lazy(() => import("./baseline/agent-too-old").then((m) => ({ default: m.AgentTooOld }))),
+    off: { allows: "Turning it on checks this host once a day. It changes nothing." },
   },
   {
     id: "firewall",

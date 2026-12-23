@@ -8,7 +8,6 @@ import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
 import { StatTile } from "@/components/visual/stat-tile"
 import { formatAgo } from "@/lib/format"
-import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { aboutCheck, failureText, headline, SEVERITIES, useCanCheck, WORST_FIRST } from "./baseline"
 import { Results, type ResultsProps } from "./results"
 import type { Checking, Report } from "./types"
@@ -43,7 +42,7 @@ export function ReportHeader({ report, now, asking = false, onCheck }: ReportHea
           </div>
           {state !== "revoked" && <InfoTip label="About the security check">{aboutCheck(report)}</InfoTip>}
           {mayCheck && (
-            <BusyButton size="sm" variant="outline" busy={asking || checking !== ""} onClick={onCheck} {...{ [FALLBACK_FOCUS]: "" }}>
+            <BusyButton size="sm" variant="outline" busy={asking || checking !== ""} onClick={onCheck}>
               Check now
             </BusyButton>
           )}

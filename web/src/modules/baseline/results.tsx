@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatAgo, formatDay } from "@/lib/format"
+import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { checksText, isOld, itemsOf, openCount, openRows, SEVERITIES, unmadeText, type Item, type ReportTab } from "./baseline"
 import type { Report } from "./types"
@@ -193,7 +194,7 @@ export function Results({ report, now, tab, onTab, onOpen }: ResultsProps) {
     <Tabs value={tab} onValueChange={(v) => onTab(v as ReportTab)}>
       <TabsList ref={list} aria-label="Results" className="max-w-full justify-start overflow-x-auto">
         {tabs.map(([value, label, n]) => (
-          <TabsTrigger key={value} value={value} ref={value === "unknown" ? unknownTab : undefined}>
+          <TabsTrigger key={value} value={value} ref={value === "unknown" ? unknownTab : undefined} {...(value === tab && { [FALLBACK_FOCUS]: "" })}>
             {`${label} (${n})`}
           </TabsTrigger>
         ))}

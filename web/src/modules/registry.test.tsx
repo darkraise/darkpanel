@@ -82,6 +82,24 @@ describe("M11 tabs by role", () => {
     expect(moduleView(moduleRegistry, host, "jobs").kind).toBe("off")
   })
 
+  // The controller lists the modules that an older agent does not know as not enabled.
+  test("a module the agent never told of has no tab and no Enable", async () => {
+    const host = makeHost({ modules: ["baseline", "console", "jobs"].map((id) => ({ id, version: 1, enabled: false, available: false, reason: "not reported by the host yet", checkedAt: null })) })
+    expect(hostTabs(moduleRegistry, host, adminSession)).toEqual([])
+    expect(["baseline", "system", "console", "jobs"].map((id) => moduleView(moduleRegistry, host, id).kind)).toEqual(["unreported", "unreported", "not-enabled", "not-enabled"])
+    expect(moduleView(moduleRegistry, { ...host, state: "pending", agentVersion: null }, "baseline").kind).toBe("not-enabled")
+    stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [host] } } } })
+    renderWithProviders(
+      <Routes>
+        <Route path="/hosts/:hostId/:moduleId/*" element={<HostPage />} />
+      </Routes>,
+      { path: "/hosts/h1/baseline" },
+    )
+    expect(await screen.findByText("This host's agent is too old for the security check")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Open the overview" }).getAttribute("href")).toBe("/hosts/h1")
+    expect(screen.queryByRole("button", { name: "Enable" })).toBeNull()
+  })
+
   test.each<[string, string, Scope, Session, boolean]>([
     ["console for an admin", "console", "admin", adminSession, true],
     ["jobs for an admin", "jobs", "admin", adminSession, true],

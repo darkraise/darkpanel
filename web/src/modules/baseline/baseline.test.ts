@@ -4,12 +4,14 @@ import * as fx from "@/modules/baseline-fixtures"
 import {
   aboutCheck,
   acceptedText,
+  changesText,
   draftProblems,
   endedText,
   failureText,
   fleetCounts,
   headline,
   isOld,
+  itemIn,
   itemsOf,
   itemSummary,
   itemTitle,
@@ -29,6 +31,26 @@ const ago = (hours: number) => new Date(NOW - hours * HOUR).toISOString()
 
 // change is report with its check id as over says.
 const change = (report: Report, id: string, over: Partial<Report["checks"][number]>): Report => ({ ...report, checks: report.checks.map((c) => (c.id === id ? { ...c, ...over } : c)) })
+
+describe("two reports", () => {
+  const open = (n: number, of = fx.reportMany) => of.checks.find((c) => c.id === "files.setuid-unowned")!.findings.slice(0, n)
+  const listed = (n: number, more: number) => change(fx.reportMany, "files.setuid-unowned", { findings: open(n), more: more === 0 ? null : { critical: 0, high: more, medium: 0, low: 0 } })
+
+  test.each<[string, before: Report, after: Report, string]>([
+    ["alike", fx.reportDefault, fx.reportDefault, "Nothing changed"],
+    ["with everything repaired", fx.reportDefault, fx.reportClean, "10 fixed"],
+    ["with new findings", fx.reportClean, fx.reportReopened, "8 new findings"],
+    // Two of those listed are gone, so two others moved up into the list.
+    ["with more findings of a check than are listed", change(listed(50, 12), "files.setuid-unowned", { findings: [...open(48), { ...open(1)[0]!, object: "a" }, { ...open(1)[0]!, object: "b" }] }), listed(50, 10), "2 fixed"],
+    ["whose list grew beyond its end", listed(49, 0), listed(50, 1), "2 new findings"],
+  ])("%s", (_, before, after, said) => expect(changesText(before, after)).toBe(said))
+
+  test("an item is found again until its row goes", () => {
+    const [finding, unknown, partly] = [itemsOf(fx.reportDefault, "accepted")[0]!, itemsOf(fx.reportDefault, "unknown")[0]!, itemsOf(fx.reportReopened, "unknown")[0]!]
+    expect([itemIn(fx.reportClean, finding), itemIn(fx.reportClean, unknown)?.check.outcome]).toEqual([undefined, "passed"])
+    expect([itemIn(fx.reportReopened, partly)?.check.id, itemIn(change(fx.reportReopened, partly.check.id, { reason: "" }), partly)]).toEqual([partly.check.id, undefined])
+  })
+})
 
 describe("headline", () => {
   test.each<[string, Report, status: string, label: string]>([

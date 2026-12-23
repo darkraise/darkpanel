@@ -75,6 +75,12 @@ describe("the tab", () => {
     await expectNoAxeViolations(container)
   })
 
+  test("the chosen tab takes the focus of a dialog whose row has gone", async () => {
+    show(fx.reportDefault)
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Accepted (2)" }))
+    expect([...document.querySelectorAll(`[${FALLBACK_FOCUS}]`)].map((e) => e.textContent)).toEqual(["Accepted (2)"])
+  })
+
   test("each title is a button that opens its finding or check", async () => {
     const { onOpen } = show(fx.reportDefault)
     const user = userEvent.setup()
@@ -208,9 +214,8 @@ describe("with nothing open", () => {
 describe("Check now", () => {
   const button = () => screen.queryByRole("button", { name: "Check now" })
 
-  test("is for operators, and takes the focus of a dialog whose row has gone", async () => {
+  test("is for operators", async () => {
     const { onCheck } = show(fx.reportDefault, { scope: "operate" })
-    expect(button()!.hasAttribute(FALLBACK_FOCUS)).toBe(true)
     await userEvent.setup().click(button()!)
     expect(onCheck).toHaveBeenCalledOnce()
   })
