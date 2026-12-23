@@ -766,6 +766,7 @@ func (u *dpUnits) List(_ context.Context, pattern string) ([]core.UnitStatus, er
 type dpAgent struct {
 	Reads     map[string]func(input json.RawMessage) (any, error) // by "<name>/v<version>"
 	Resources map[string]any                                      // by resource name
+	Older     bool                                                // from before the headscale module
 	Calls     []string                                            // "<name>/v<version> <input JSON>" per Read
 
 	mu sync.Mutex
@@ -774,6 +775,13 @@ type dpAgent struct {
 // fake is the agent as a core.AgentClient.
 func (a *dpAgent) fake() *coretest.FakeAgent {
 	return &coretest.FakeAgent{
+		HelloFunc: func(context.Context) (core.AgentHello, error) {
+			hello := core.AgentHello{SchemaHashes: map[string]core.SchemaHash{"derp.cert.renew@1": {}}}
+			if !a.Older {
+				hello.SchemaHashes["headscale.server.status@1"] = core.SchemaHash{}
+			}
+			return hello, nil
+		},
 		ReadFunc: func(_ context.Context, _ core.Principal, ref core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
 			key := fmt.Sprintf("%s/v%d", ref.Name, ref.Version)
 			a.mu.Lock()

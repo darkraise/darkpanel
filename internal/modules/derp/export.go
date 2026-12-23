@@ -9,6 +9,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/known"
+	"github.com/darkraise/darkpanel/schemas"
 )
 
 // ListServers answers what derp.server.list does, for another module of the controller.
@@ -45,13 +46,28 @@ func unusedByHeadscale(ctx context.Context, env core.Env, hostID string) error {
 		"%s on %s uses this relay; take it out of its list first, or remove %s from the fleet if it no longer exists", servers[0].Domain, on, on)))
 }
 
-// usedBy are the names of those servers for the input of a step, where the engine would take "${" for the beginning of a
-// reference: an agent told them.
+// usedBy are the names of those servers for the input of derp.cert.renew, where the engine would take "${" for the
+// beginning of a reference: an agent told them. It names none to an agent that does not know the field, which came
+// together with the headscale module: the step would be refused there.
 func usedBy(ctx context.Context, env core.Env, hostID string) ([]string, error) {
 	servers, err := headscaleUsers(ctx, env, hostID)
-	var names []string
-	for _, s := range servers {
-		names = append(names, strings.ReplaceAll(s.Domain, "${", "$${"))
+	if err != nil || len(servers) == 0 {
+		return nil, err
 	}
-	return names, err
+	agent, err := env.Agents.Agent(ctx, hostID)
+	if err != nil {
+		return nil, err
+	}
+	hello, err := agent.Hello(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, knows := hello.SchemaHashes[schemas.HashKey(core.ActionRef{Name: "headscale.server.status", Version: 1})]; !knows {
+		return nil, nil
+	}
+	names := make([]string, len(servers))
+	for i, s := range servers {
+		names[i] = strings.ReplaceAll(s.Domain, "${", "$${")
+	}
+	return names, nil
 }
