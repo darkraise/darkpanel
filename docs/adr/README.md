@@ -34,8 +34,8 @@ Check the files with `bash scripts/check-adrs.sh --complete`.
   bounds the exceptions to ADR 0009 and extends ADR 0003 with duplex channels
 - [ADR 0021: Data services](0021-data-services.md); adds pinned tool
   downloads, kept owned trees and the untrusted stack policy to ADR 0009
-- [ADR 0022: Monitoring and audit](0022-monitoring-and-audit.md); classes the
-  reads of the security check, which came after ADR 0018
+- [ADR 0022: Monitoring and audit](0022-monitoring-and-audit.md); adds agent
+  reads without a route and classes the reads that came after ADR 0018
 - [ADR 0023: Data services follow-up](0023-data-services-follow-up.md); adds to
   ADR 0021 how a host signs in to container registries and whose rights a
   restored PostgreSQL dump has
