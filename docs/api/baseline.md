@@ -90,7 +90,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## baseline.host.facts v1
 
-Read what the security check judges: SSH, accounts, package sources, ports, containers, files that root runs and kernel settings. It changes nothing.
+Read what the security check judges: SSH, accounts, package sources, ports, containers, files that root runs and kernel settings. It writes nothing.
 
 | Operation | Request |
 |---|---|
@@ -145,7 +145,7 @@ Returned in the `output` field of the response.
 | `listeners[].addr` | string | yes |  |
 | `listeners[].own` | boolean | yes | It is Darkpanel's. |
 | `listeners[].port` | integer | yes |  |
-| `listeners[].process` | string | yes |  |
+| `listeners[].process` | string | yes | The programs that hold it, with a comma between them. |
 | `listeners[].proto` | string | yes | Values: tcp, udp. |
 | `listeners[].systemd` | boolean | yes | systemd holds it too: a socket unit opened it. |
 | `os` | object or null | yes |  |
@@ -166,7 +166,7 @@ Returned in the `output` field of the response.
 | `sudo` | array of object | yes | The sudo rules that allow every command as root on this host, in sudo's order: the last one that names an account decides for it. |
 | `sudo[].file` | string | yes |  |
 | `sudo[].password` | boolean | yes | sudo asks for a password. |
-| `sudo[].who` | array of string | yes | Whom it names, in the file's order: accounts, %groups, #user ids or ALL, each with the ! that stands in front of it. The last entry that fits an account decides; one with a ! leaves the account out of the rule. |
+| `sudo[].who` | array of string | yes | Whom it is for: accounts, %groups, #user ids or ALL. The last entry that fits an account decides; one with a ! in front leaves the account out of the rule. |
 | `sysctls` | array of object | yes | The kernel keys that were asked for. |
 | `sysctls[].interface` | string | yes | all or the interface that stands for the * of the key asked for; empty for a key without one. |
 | `sysctls[].key` | string | yes | Such as kernel/randomize_va_space or net/ipv4/conf/eth0/rp_filter. |

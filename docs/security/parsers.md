@@ -160,6 +160,21 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `check.parseEcho` | ICMP packets that reach the host while it pings | `./internal/modules/monitors/check` | `FuzzEcho` | - |
 | `check.find` | the answer of a monitored server | `./internal/modules/monitors/check` | `FuzzFinder` | - |
 | `controller.accepted` | what a host answers about the checks of monitors | `./internal/modules/monitors/controller` | `FuzzAnswer` | - |
+| `facts.parseMounts` | `/proc/self/mountinfo`, with its octal escapes | `./internal/modules/baseline/facts` | `FuzzMounts` | - |
+| `facts.(*sudoers).define` | the aliases and defaults of `/etc/sudoers` and the files it includes | `./internal/modules/baseline/facts` | `FuzzSudoers` | - |
+| `facts.(*sudoers).allowed` | the rules of `/etc/sudoers` and the files it includes | `./internal/modules/baseline/facts` | `FuzzSudoers` | - |
+| `facts.network` | an address or a network in a list of hosts of `/etc/sudoers` | `./internal/modules/baseline/facts` | `FuzzSudoers` | - |
+| `facts.unsignedLines` | `/etc/apt/sources.list` and `*.list` files | `./internal/modules/baseline/facts` | `FuzzSources` | - |
+| `facts.unsignedEntries` | `*.sources` files of apt | `./internal/modules/baseline/facts` | `FuzzSources` | - |
+| `facts.parseUnit` | unit files and drop-ins of systemd | `./internal/modules/baseline/facts` | `FuzzUnit` | - |
+| `facts.splitWords` | a command line in a unit file | `./internal/modules/baseline/facts` | `FuzzUnit` | - |
+| `facts.streamPorts` | the `ListenStream=` lines of a socket unit | `./internal/modules/baseline/facts` | `FuzzUnit` | - |
+| `facts.warnedAddresses` | the warnings of the Docker Engine about its own settings | `./internal/modules/baseline/facts` | `FuzzWarnings` | - |
+| `facts.assignments` | `/etc/os-release` and `/etc/default/ssh` | `./internal/modules/baseline/facts` | `FuzzHostFiles` | - |
+| `facts.namedPorts` | the ports in `sshd -T` output | `./internal/modules/baseline/facts` | `FuzzHostFiles` | - |
+| `facts.installedPackages` | `dpkg-query -W` output | `./internal/modules/baseline/facts` | `FuzzHostFiles` | - |
+| `facts.uncheckedSettings` | `apt-config dump` output | `./internal/modules/baseline/facts` | `FuzzHostFiles` | - |
+| `facts.mayMatch` | `/etc/ssh/sshd_config` and the files of `/etc/ssh/sshd_config.d`, for a `Match` block | `./internal/modules/baseline/facts` | `FuzzHostFiles` | - |
 
 ## Not fuzzed
 

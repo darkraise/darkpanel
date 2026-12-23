@@ -43,6 +43,9 @@ func (module) Manifest() core.Manifest {
 		DefaultEnabled: true,
 		Actions:        append([]core.ActionDef{facts.Action()}, controller.Actions()...),
 		Migrations:     map[core.Side]fs.FS{core.SideController: controllerMigrations()},
-		ExternalUnits:  []core.ExternalUnit{{Name: facts.SSHSocket, Ops: []string{core.UnitOpState}}},
+		ExternalUnits: []core.ExternalUnit{
+			{Name: facts.SSHSocket, Ops: []string{core.UnitOpState}},
+			{Name: facts.DockerSocket, Ops: []string{core.UnitOpState}},
+		},
 	}
 }

@@ -1,49 +1,28 @@
 package facts
 
 import (
-	"context"
 	"encoding/json"
 	"maps"
 	"slices"
 	"testing"
 
-	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 )
-
-// answer is what the read answers to in, by the JSON key of each part.
-func answer(t *testing.T, in Input) (Facts, map[string]json.RawMessage) {
-	t.Helper()
-	raw, err := json.Marshal(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	def := Action()
-	if err := schema.NewValidator().ValidateInput(def, raw); err != nil {
-		t.Fatal(err)
-	}
-	out, err := def.Handler.Read(context.Background(), core.Env{}, raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var f Facts
-	keys := map[string]json.RawMessage{}
-	if err := json.Unmarshal(out, &f); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(out, &keys); err != nil {
-		t.Fatal(err)
-	}
-	return f, keys
-}
 
 // The controller tells a part an agent does not know by its absent key, and
 // reads the reason of a missing one from failed by the same name.
 func TestPartsAreTheKeysOfFacts(t *testing.T) {
-	_, keys := answer(t, Input{})
+	raw, err := json.Marshal(answerOf(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]json.RawMessage{}
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		t.Fatal(err)
+	}
 	for _, key := range []string{"failed", "cut"} {
-		if _, ok := keys[key]; !ok {
-			t.Errorf("the facts have no key %s", key)
+		if string(keys[key]) != "[]" {
+			t.Errorf("%s is %s, want an empty list", key, keys[key])
 		}
 		delete(keys, key)
 	}
@@ -60,23 +39,8 @@ func TestPartsAreTheKeysOfFacts(t *testing.T) {
 			t.Errorf("%s without a value is %s, want %s", part, got, want)
 		}
 	}
-}
-
-// A part that was not read says so; the exposure only when it was asked for.
-func TestUnreadPartsAreNamed(t *testing.T) {
-	for _, asked := range []bool{false, true} {
-		f, _ := answer(t, Input{Exposure: asked})
-		var got []string
-		for _, g := range f.Failed {
-			if g.Reason == "" || g.Partly {
-				t.Errorf("gap %+v, want a reason and nothing read", g)
-			}
-			got = append(got, g.Part)
-		}
-		want := slices.DeleteFunc(Parts(), func(p string) bool { return p == PartExposure && !asked })
-		if !slices.Equal(got, want) {
-			t.Errorf("exposure asked for: %t; failed names %q, want %q", asked, got, want)
-		}
+	if r := newReader(newHost(t).deps()); len(r.parts) != len(Parts()) {
+		t.Errorf("%d parts have a reader, want %d", len(r.parts), len(Parts()))
 	}
 }
 

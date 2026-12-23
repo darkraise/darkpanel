@@ -728,7 +728,8 @@
             "type": "integer"
           },
           "process": {
-            "type": "string"
+            "type": "string",
+            "description": "The programs that hold it, with a comma between them."
           },
           "own": {
             "type": "boolean",
@@ -787,7 +788,8 @@
             "description": "Ubuntu Pro is attached."
           },
           "uptimeSeconds": {
-            "type": "integer"
+            "type": "integer",
+            "description": "How long the kernel has run; for a container, that of the machine around it."
           }
         },
         "type": "object",
@@ -870,14 +872,14 @@
               "type": "array"
             },
             "type": "object",
-            "description": "The settings that sshd prints: the values of each keyword, one for each line. Keywords that may hold free text are left out."
+            "description": "The settings that sshd prints for a connection that no Match block names: the values of each keyword, one for each line. Keywords that may hold free text are left out, and so is a hostkey whose file does not exist."
           },
           "passwords": {
             "items": {
               "$ref": "#/$defs/Password"
             },
             "type": "array",
-            "description": "The accounts that can sign in from the internet with a password alone."
+            "description": "The accounts that can sign in from the internet with a password alone, by user id."
           },
           "hostKeys": {
             "items": {
@@ -940,7 +942,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "Whom it names, in the file's order: accounts, %groups, #user ids or ALL, each with the ! that stands in front of it. The last entry that fits an account decides; one with a ! leaves the account out of the rule."
+            "description": "Whom it is for: accounts, %groups, #user ids or ALL. The last entry that fits an account decides; one with a ! in front leaves the account out of the rule."
           },
           "file": {
             "type": "string"

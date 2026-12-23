@@ -97,7 +97,7 @@ type OS struct {
 	Codename      string `json:"codename" jsonschema_description:"Such as trixie or noble."`
 	Container     string `json:"container" jsonschema_description:"The kind of container the host runs in, such as lxc; empty on a machine of its own."`
 	Pro           bool   `json:"pro" jsonschema_description:"Ubuntu Pro is attached."`
-	UptimeSeconds int64  `json:"uptimeSeconds"`
+	UptimeSeconds int64  `json:"uptimeSeconds" jsonschema_description:"How long the kernel has run; for a container, that of the machine around it."`
 }
 
 // SSH is what sshd answers when it is asked for its settings.
@@ -106,8 +106,8 @@ type SSH struct {
 	Refused   string              `json:"refused,omitempty" jsonschema_description:"Why sshd gave no settings, in its own words."`
 	Differs   string              `json:"differs,omitempty" jsonschema_description:"Why the running sshd may have other settings than these."`
 	Ports     []int               `json:"ports" jsonschema_description:"The TCP ports SSH listens on."`
-	Settings  map[string][]string `json:"settings" jsonschema_description:"The settings that sshd prints: the values of each keyword, one for each line. Keywords that may hold free text are left out."`
-	Passwords []Password          `json:"passwords" jsonschema_description:"The accounts that can sign in from the internet with a password alone."`
+	Settings  map[string][]string `json:"settings" jsonschema_description:"The settings that sshd prints for a connection that no Match block names: the values of each keyword, one for each line. Keywords that may hold free text are left out, and so is a hostkey whose file does not exist."`
+	Passwords []Password          `json:"passwords" jsonschema_description:"The accounts that can sign in from the internet with a password alone, by user id."`
 	HostKeys  []HostKey           `json:"hostKeys"`
 }
 
@@ -158,7 +158,7 @@ type Unread struct {
 
 // SudoRule is a sudo rule that allows every command as root.
 type SudoRule struct {
-	Who      []string `json:"who" jsonschema_description:"Whom it names, in the file's order: accounts, %groups, #user ids or ALL, each with the ! that stands in front of it. The last entry that fits an account decides; one with a ! leaves the account out of the rule."`
+	Who      []string `json:"who" jsonschema_description:"Whom it is for: accounts, %groups, #user ids or ALL. The last entry that fits an account decides; one with a ! in front leaves the account out of the rule."`
 	File     string   `json:"file"`
 	Password bool     `json:"password" jsonschema_description:"sudo asks for a password."`
 }
@@ -180,7 +180,7 @@ type Listener struct {
 	Proto   string `json:"proto" jsonschema:"enum=tcp,enum=udp"`
 	Addr    string `json:"addr"`
 	Port    int    `json:"port"`
-	Process string `json:"process"`
+	Process string `json:"process" jsonschema_description:"The programs that hold it, with a comma between them."`
 	Own     bool   `json:"own" jsonschema_description:"It is Darkpanel's."`
 	Systemd bool   `json:"systemd" jsonschema_description:"systemd holds it too: a socket unit opened it."`
 }

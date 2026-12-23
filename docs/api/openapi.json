@@ -5019,6 +5019,7 @@
             "type": "integer"
           },
           "process": {
+            "description": "The programs that hold it, with a comma between them.",
             "type": "string"
           },
           "proto": {
@@ -5077,6 +5078,7 @@
             "type": "boolean"
           },
           "uptimeSeconds": {
+            "description": "How long the kernel has run; for a container, that of the machine around it.",
             "type": "integer"
           },
           "version": {
@@ -5152,7 +5154,7 @@
             "type": "boolean"
           },
           "passwords": {
-            "description": "The accounts that can sign in from the internet with a password alone.",
+            "description": "The accounts that can sign in from the internet with a password alone, by user id.",
             "items": {
               "$ref": "#/components/schemas/baseline.host.facts.v1.output.Password"
             },
@@ -5176,7 +5178,7 @@
               },
               "type": "array"
             },
-            "description": "The settings that sshd prints: the values of each keyword, one for each line. Keywords that may hold free text are left out.",
+            "description": "The settings that sshd prints for a connection that no Match block names: the values of each keyword, one for each line. Keywords that may hold free text are left out, and so is a hostkey whose file does not exist.",
             "type": "object"
           }
         },
@@ -5237,7 +5239,7 @@
             "type": "boolean"
           },
           "who": {
-            "description": "Whom it names, in the file's order: accounts, %groups, #user ids or ALL, each with the ! that stands in front of it. The last entry that fits an account decides; one with a ! leaves the account out of the rule.",
+            "description": "Whom it is for: accounts, %groups, #user ids or ALL. The last entry that fits an account decides; one with a ! in front leaves the account out of the rule.",
             "items": {
               "type": "string"
             },
@@ -48647,7 +48649,7 @@
             "token": []
           }
         ],
-        "summary": "Read what the security check judges: SSH, accounts, package sources, ports, containers, files that root runs and kernel settings. It changes nothing."
+        "summary": "Read what the security check judges: SSH, accounts, package sources, ports, containers, files that root runs and kernel settings. It writes nothing."
       }
     },
     "/api/v1/hosts/{host}/actions/cloudflare.connector.list/v1/read": {

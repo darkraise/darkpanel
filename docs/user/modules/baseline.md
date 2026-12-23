@@ -67,6 +67,12 @@ reports are in the controller's database, and those of a host go when you delete
 the host. Turning the module off on a host stops its checks and keeps its last
 report and what was accepted.
 
+Docker is a special case. After `systemctl stop docker.service`, systemd still
+waits at Docker's socket and starts Docker again for the first program that asks
+it something. The check does not ask a stopped Docker for its containers, but to
+find out who reaches the host's ports Darkpanel does ask it. Stop
+`docker.socket` as well when Docker has to stay off.
+
 ## When something goes wrong
 
 | Code | What it means here | What you do |
