@@ -343,6 +343,29 @@ func TestRegistryRequest(t *testing.T) {
 	}
 }
 
+// Docker looks a sign-in up by the name that the image has, and Darkpanel stores
+// one to a large registry without its port.
+func TestRegistryRequestUnderAnotherName(t *testing.T) {
+	const asks = " refused it: it asks for a sign-in, or has no such image; "
+	for registry, step := range map[string]string{
+		"ghcr.io:443":              "no sign-in reaches it under this name: write ghcr.io in place of ghcr.io:443",
+		"registry.example.com:443": "an admin can sign in under Registries on the host's Docker tab",
+	} {
+		p := newRig(t).process()
+		p.put(t, login("ghcr.io", Accepted))
+		ref := registry + "/acme/app:1"
+		err := p.Ask(t.Context(), ref, func(auth dockerapi.RegistryAuth) error {
+			if auth != (dockerapi.RegistryAuth{}) {
+				t.Errorf("%s was asked for with the sign-in to %s", ref, auth.ServerAddress)
+			}
+			return &dockerapi.APIError{StatusCode: 403, Message: "denied"}
+		})
+		if got, want := errcode.From(err).Detail, registry+strings.Replace(asks, "it", ref, 1)+step; got != want {
+			t.Errorf("%s:\n got %q\nwant %q", ref, got, want)
+		}
+	}
+}
+
 // A sign-in that is made while a request is on its way is used for the same
 // request.
 func TestRegistryRequestSignInMeanwhile(t *testing.T) {

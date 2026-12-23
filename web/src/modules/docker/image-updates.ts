@@ -1,7 +1,7 @@
 import type { Status } from "@/components/visual/status"
 import { formatClock } from "@/lib/format"
 import type { Review } from "@/lib/reviews"
-import { registryName } from "./registry-name"
+import { normalizeRegistry, registryName } from "./registry-name"
 import type { DockerContainer, DockerProject } from "./types"
 
 export type ImageStatus = "" | "current" | "update_available" | "pinned" | "local" | "unknown"
@@ -84,7 +84,7 @@ export interface ImageState {
   // When its registry is asked about it again.
   again?: string
   offer?: Offer
-  // What else the label may mean.
+  // What else the label may mean, or what helps where no sign-in does.
   or?: string
 }
 
@@ -117,6 +117,13 @@ function offerOf({ ref, registry, reason }: ImageReference, chosenBy?: string): 
   }
 }
 
+// otherName is the name under which a sign-in to registry would be stored, when that is
+// another one. Docker looks a sign-in up by the name that the image has.
+function otherName(registry: string): string | undefined {
+  const stored = normalizeRegistry(registry).registry
+  return stored === registry ? undefined : stored
+}
+
 // stateOf names the registry of an image that it keeps back when named asks for it.
 function stateOf(image: ImageStatus, of?: ImageReference, chosenBy?: string, named = false): ImageState {
   const [status, label] = WORDS[image]
@@ -125,7 +132,10 @@ function stateOf(image: ImageStatus, of?: ImageReference, chosenBy?: string, nam
   if (of === undefined || image !== "unknown" || reason === "") return { image, status, label, again }
   const offer = offerOf(of, chosenBy)
   const what = named && offer !== undefined ? registryName(registry) : label
-  return { image, status, label: `${what}: ${reason}`, again, offer, or: reason === LACKS_ACCESS ? "or there is no such image" : undefined }
+  const state = { image, status, label: `${what}: ${reason}`, again }
+  const other = otherName(registry)
+  if (reason === NEEDS_SIGN_IN && other !== undefined) return { ...state, or: `no sign-in reaches it under this name: write ${other} in place of ${registry}` }
+  return { ...state, offer, or: reason === LACKS_ACCESS ? "or there is no such image" : undefined }
 }
 
 // writerOf is who names the images of a project, unless Darkpanel does as for a database.

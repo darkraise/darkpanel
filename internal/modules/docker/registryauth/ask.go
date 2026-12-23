@@ -221,6 +221,10 @@ func (h *Host) words(ctx context.Context, who, registry string, r refusal) strin
 	if h.moduleOff(ctx) {
 		step = enableModule
 	}
+	// Docker looks a sign-in up by the name that the image has.
+	if stored, _ := Normalize(registry); r == noneStored && stored != "" && stored != registry {
+		step = "no sign-in reaches it under this name: write " + stored + " in place of " + registry
+	}
 	return who + ": " + why + "; " + step
 }
 

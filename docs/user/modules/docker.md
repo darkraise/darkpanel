@@ -543,7 +543,8 @@ no more than that, and you can revoke this token without touching other hosts.
 - **Registry:** what stands before the first slash of the image's name, such as
   `ghcr.io` or `registry.example.com:5000`, and `docker.io` for Docker Hub. A path
   such as `ghcr.io/acme` is refused: Docker takes one sign-in for the whole
-  registry.
+  registry. It finds one only under the very name that stands in the image, so
+  write `ghcr.io/acme/app` there and not `ghcr.io:443/acme/app`.
 - **User** and **Password or token**. The password goes to the registry you
   named. The form says which one that is, and asks whether you mean another when
   the name looks like that of a well-known registry, as `ghrc.io`, `ghcr.com` and

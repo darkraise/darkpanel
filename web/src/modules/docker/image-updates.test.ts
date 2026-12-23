@@ -62,6 +62,17 @@ describe("an image that its registry keeps back", () => {
     expect(projectStates(kept, "api")[0]!.offer?.why).toContain("the Compose files of project api")
   })
 
+  test.each([
+    ["ghcr.io:443", "ghcr.io"],
+    ["hub.docker.com", "docker.io"],
+    ["registry.example.com:443", undefined],
+  ])("one named under %s gets no offer of a sign-in that Docker would not find for it", (registry, stored) => {
+    const named = { ...imagesRefused, references: imagesRefused.references.map((r) => (r.registry === "ghcr.io" ? { ...r, registry, ref: r.ref.replace("ghcr.io", registry) } : r)), containers: imagesRefused.containers.map((c) => ({ ...c, ref: c.ref.replace("ghcr.io", registry) })) }
+    const { label, offer, or } = containerState(named, "shop-web-1")
+    expect([label, offer?.registry, or]).toEqual(["Unknown: needs registry sign-in", ...(stored === undefined ? [registry, undefined] : [undefined, `no sign-in reaches it under this name: write ${stored} in place of ${registry}`])])
+    expect(projectStates(named, "shop")[0]!.label).toBe(`${registry}: needs registry sign-in`)
+  })
+
   test.each([-120, 0, 8 * 3600])("every image of a registry is asked about again after a sign-in there, whatever the browser's clock says (%i s)", (off) => {
     vi.useFakeTimers({ now: Date.parse(m12Now) + off * 1000, toFake: ["Date"] })
     const said = Object.entries(states(imagesAskedAgain)).flatMap(([name, { again }]) => (again === undefined ? [] : [[name, again]]))
