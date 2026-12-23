@@ -432,7 +432,6 @@ for (const theme of THEMES) {
 
       await journal.drop(page)
       await expect(page.getByText("Reconnecting…", { exact: true })).toBeVisible()
-      await snap(page, here, "journal", "reconnecting")
       await expect.poll(async () => (await journal.sources(page)).length, { timeout: 5000 }).toBe(2)
       await journal.drop(page)
       await expect.poll(async () => (await journal.sources(page)).length, { timeout: 8000 }).toBe(3)
@@ -440,6 +439,10 @@ for (const theme of THEMES) {
       const first = (at[1] ?? 0) - (at[0] ?? 0)
       const second = (at[2] ?? 0) - (at[1] ?? 0)
       expect(second, `the second reconnect waits longer than the first (${first} ms, then ${second} ms)`).toBeGreaterThan(first)
+      // The picture can take longer than the first tries, so it is of a later one.
+      await journal.drop(page)
+      await expect(page.getByText("Reconnecting…", { exact: true })).toBeVisible()
+      await snap(page, here, "journal", "reconnecting")
 
       await page.getByLabel("Follow").click()
       await expect(page.getByRole("log", { name: "Journal entries" })).toBeVisible()
