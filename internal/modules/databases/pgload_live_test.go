@@ -43,7 +43,7 @@ func TestPostgresLoadLive(t *testing.T) {
 				name string
 				run  func(*testing.T)
 			}{
-				{"same", pg.same}, {"superusers-own", pg.superusersOwn}, {"group", pg.group}, {"foreign-data", pg.foreignData},
+				{"same", pg.same}, {"superusers-own", pg.superusersOwn}, {"group", pg.group}, {"temporary", pg.temporary}, {"foreign-data", pg.foreignData},
 				{"changed", pg.changed}, {"encodings", pg.encodings}, {"names", pg.names}, {"leftover", pg.leftover}, {"no-inherit", pg.noInherit},
 				{"hostile", pg.hostile}, {"planted", pg.planted}, {"refused", pg.refused}, {"alone", pg.alone}, {"views", pg.views},
 				{"no-room", pg.noRoom}, {"limit", pg.limit}, {"cut-off", pg.cutOff}, {"held-up", pg.heldUp}, {"closed", pg.closed},
@@ -511,6 +511,27 @@ func (pg livePG) group(t *testing.T) {
 		}
 		wantSameText(t, db, pg.text(t, db), want)
 	}
+}
+
+// temporary has sessions with objects of their own in a database, which go
+// with them and are in no dump. They make nobody an owner of it.
+func (pg livePG) temporary(t *testing.T) {
+	pg.database(t, "temporary", "temporary_app")
+	pg.user(t, "temporary_reader", "temporary", AccessReadOnly)
+	pg.super(t, "temporary", "GRANT TEMPORARY ON DATABASE temporary TO temporary_reader; CREATE ROLE temporary_dba LOGIN SUPERUSER")
+	for _, user := range []string{"temporary_reader", "temporary_dba"} {
+		_, end := pg.hold(t, user, "temporary", `CREATE TEMP TABLE a (i serial PRIMARY KEY, t text); CREATE TEMP VIEW v AS SELECT i FROM a;
+CREATE TYPE pg_temp.e AS ENUM ('x'); CREATE FUNCTION pg_temp.f() RETURNS int LANGUAGE sql AS 'SELECT 1'; COMMIT AND CHAIN`)
+		eventually(t, "the server lists the session's objects among those of "+user, func() bool {
+			return pg.super(t, "temporary", "SELECT count(*) FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid WHERE r.rolname = '"+user+"' AND s.deptype = 'o'") == "5"
+		})
+		f, err := ReadLoadFacts(t.Context(), pg.api, pg.inst, "temporary", "temporary")
+		if err != nil || len(f.Owners) != 0 {
+			t.Errorf("beside a session of %s these own something: %q (%v), want nobody", user, f.Owners, err)
+		}
+		end()
+	}
+	pg.super(t, "postgres", "DROP ROLE temporary_dba")
 }
 
 // foreignData restores a server, a user mapping with a password and a foreign

@@ -158,11 +158,11 @@ const (
 	// there is no :db yet, because a new database is a copy of that one; :of
 	// is the database that was dumped. pg_shdepend does not list what the
 	// first superuser owns, so tables, functions and large objects are looked
-	// at themselves. A user is plain when neither it nor a role it is a
-	// member of has rights beyond the databases; of the server's own roles
-	// only the ones named here are known not to give any. A limit on a
-	// database's connections counts everybody's and holds all but the
-	// superuser.
+	// at themselves; what it lists of a session's temporary schema goes with
+	// the session. A user is plain when neither it nor a role it is a member
+	// of has rights beyond the databases; of the server's own roles only the
+	// ones named here are known not to give any. A limit on a database's
+	// connections counts everybody's and holds all but the superuser.
 	pgLoadFacts = `SELECT json_build_object(
   'owner', (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'db'),
   'bytes', COALESCE((SELECT pg_database_size(oid) FROM pg_database WHERE datname = :'of'), 0),
@@ -177,6 +177,8 @@ const (
   'owners', COALESCE((SELECT json_agg(DISTINCT pg_get_userbyid(o)::text) FROM (
       SELECT s.refobjid FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid
         WHERE d.datname = :'db' AND s.refclassid = 'pg_authid'::regclass AND s.deptype = 'o' AND s.classid <> 'pg_default_acl'::regclass
+          AND NOT EXISTS (SELECT FROM pg_depend t JOIN pg_namespace n ON n.oid = t.refobjid
+            WHERE t.classid = s.classid AND t.objid = s.objid AND t.refclassid = 'pg_namespace'::regclass AND n.nspname ~ '^pg_temp_')
       UNION SELECT c.owner FROM (SELECT tableoid, oid, relowner, relnamespace FROM pg_class
           UNION ALL SELECT tableoid, oid, proowner, pronamespace FROM pg_proc) c(class, oid, owner, space)
         JOIN pg_namespace n ON n.oid = c.space
