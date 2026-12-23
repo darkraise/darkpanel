@@ -948,8 +948,9 @@ func (m module) ready(ctx context.Context, env core.Env, st stackCtx) error {
 // restore puts stack r back to s, from before the deploy that is env's
 // change: its commit, then its images, and waits for the containers. A state
 // without a commit is a stack never deployed, whose containers are taken
-// down; volumes and data stay.
-func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s deployState) error {
+// down; volumes and data stay. After a deploy that failed with cause before its
+// up the containers are as they were, and nothing is started.
+func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s deployState, cause error) error {
 	if s.Commit == "" {
 		if _, err := m.takeDown(ctx, env, st); err != nil {
 			return err
@@ -963,6 +964,9 @@ func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s
 	}
 	if err := st.goBack(ctx, s.Commit, env.ChangeID, env.ChangeID+undoneSuffix, false); err != nil {
 		return err
+	}
+	if update.OnlyPulled(cause) {
+		return update.Retag(ctx, m.updateDeps(env), st.project, s.Images)
 	}
 	if err := m.ready(ctx, env, st); err != nil {
 		return err
@@ -1180,7 +1184,7 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 	code, detail := deployDetail(r.Name, cause)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.m.healthWait(r)+rollbackBudget)
 	defer cancel()
-	if rerr := h.m.restore(rctx, env, st, r, before); rerr != nil {
+	if rerr := h.m.restore(rctx, env, st, r, before, cause); rerr != nil {
 		// A failed row says the stack went back; with the rollback failed
 		// what runs is unknown, and the change, left with its intended
 		// effect, is what records that.
@@ -1347,7 +1351,7 @@ func (h deploy) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.
 	if err := h.checkImages(ctx, env, st, back); err != nil {
 		return core.InverseResult{}, err
 	}
-	if err := h.m.restore(ctx, env, st, r, back); err != nil {
+	if err := h.m.restore(ctx, env, st, r, back, nil); err != nil {
 		if core.IsDefinite(err) && back.Commit != "" && undone.Commit != "" {
 			// Nothing was started, but the previous commit is checked out.
 			if cerr := st.goBack(ctx, undone.Commit, env.ChangeID+undoneSuffix, env.ChangeID, false); cerr != nil {

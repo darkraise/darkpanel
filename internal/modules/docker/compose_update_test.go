@@ -18,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -311,6 +312,25 @@ func TestComposeUpdate(t *testing.T) {
 		}
 		if es := w.h.journal.effects(); len(es) != 1 || es[0].State != core.EffectSkipped {
 			t.Errorf("effects %+v, want the one effect skipped after the rollback", es)
+		}
+	})
+
+	// With pull_policy: always the up of a rollback would ask the registry too.
+	t.Run("a registry refuses the pull and would refuse an up", func(t *testing.T) {
+		w := newUpWorld(t)
+		denied := core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied("nginx:1.27")}
+		for _, verb := range [][]string{{"pull", "--", "web"}, {"up", "-d", "--no-build", "--no-deps", "--scale=web=1", "--", "web"}} {
+			w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, verb...))] = denied
+		}
+		_, err := w.task(t, w.env("chg1", ""), cuInput)
+		if e := errcode.From(err); e.Code != errcode.DockerRegistryRefused || !strings.Contains(e.Detail, "were put back") || strings.Contains(e.Detail, "failed too") {
+			t.Fatalf("Task = %v, want %s and the images put back", err, errcode.DockerRegistryRefused)
+		}
+		if i, _ := w.h.docker.findImage("nginx:1.27"); !slices.Equal(w.verbs(), []string{"pull"}) || w.image() != uwOld || i != uwOld {
+			t.Errorf("verbs %v, the container runs %s and nginx:1.27 names %s; want no up and the recorded image", w.verbs(), w.image(), i)
+		}
+		if es := w.h.journal.effects(); len(es) != 1 || es[0].State != core.EffectSkipped {
+			t.Errorf("effects %+v, want the one effect skipped, which frees the project", es)
 		}
 	})
 

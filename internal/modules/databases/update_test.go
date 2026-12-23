@@ -444,12 +444,12 @@ func TestInstanceUpdate(t *testing.T) {
 		rolledBack(t, r, im, j, "pull", up, up)
 	})
 
-	t.Run("a failed pull rolls back", func(t *testing.T) {
-		r, im, j, err := failing(t, 0, 40*time.Millisecond, func(r *rig, _ *fakeImages) { r.run.fail["pull"] = 18 })
+	t.Run("a failed pull puts the tag back and leaves the container", func(t *testing.T) {
+		r, im, j, err := failing(t, 0, 40*time.Millisecond, func(r *rig, _ *fakeImages) { r.run.fail["pull"], r.run.fail["up"] = 18, 18 })
 		if e := errcode.From(err); e.Code != errcode.DockerComposeUnavailable || !strings.Contains(e.Detail, "pull") {
 			t.Errorf("err = %v, want %s naming the pull", err, errcode.DockerComposeUnavailable)
 		}
-		rolledBack(t, r, im, j, "pull", up)
+		rolledBack(t, r, im, j, "pull")
 	})
 
 	t.Run("the change's deadline still rolls back", func(t *testing.T) {

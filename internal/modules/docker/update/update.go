@@ -398,12 +398,24 @@ func PullUp(ctx context.Context, d Deps, p Project, wait time.Duration) error {
 		pull = append(append(pull, "--"), p.Services...)
 	}
 	if err := Compose(ctx, d, p, pull...); err != nil {
-		return err
+		return pullError{err}
 	}
 	if err := up(ctx, d, p, p.Services); err != nil {
 		return err
 	}
 	return waitHealthy(ctx, d.Docker, p.Name, wait, d.poll(), p.Services...)
+}
+
+// pullError is the failure of the pull that comes before the up.
+type pullError struct{ error }
+
+func (e pullError) Unwrap() error { return e.error }
+
+// OnlyPulled reports whether err, that of a PullUp, came before its up: no
+// container was touched, and Retag puts back all that changed.
+func OnlyPulled(err error) bool {
+	var pull pullError
+	return errors.As(err, &pull)
 }
 
 // Down stops and removes p's containers and networks. Volumes stay: the
@@ -413,7 +425,7 @@ func Down(ctx context.Context, d Deps, p Project) error {
 }
 
 // Run is Capture, then PullUp. When PullUp fails the record is returned
-// with the error, for the caller's Rollback.
+// with the error, for the caller's Rollback or Retag.
 func Run(ctx context.Context, d Deps, p Project, wait time.Duration) (Record, error) {
 	rec, err := Capture(ctx, d, p)
 	if err != nil {
@@ -444,12 +456,19 @@ func CheckRollback(ctx context.Context, d Deps, p Project, r Record) error {
 	return err
 }
 
-// checkRollback is CheckRollback, which also answers when the image of each
-// service was built.
-func checkRollback(ctx context.Context, d Deps, p Project, r Record) (map[string]string, error) {
+// checkRollback is CheckRollback, which also answers the services of r in the
+// order in which their images go back.
+func checkRollback(ctx context.Context, d Deps, p Project, r Record) ([]string, error) {
 	if err := engine.CheckComposeRun(d.Lstat, d.ReadFile); err != nil {
 		return nil, core.Definite(err)
 	}
+	return oldestFirst(ctx, d, p, r)
+}
+
+// oldestFirst are the services of r by the age of their images, which are all on
+// the host. The newest image comes last, which leaves its reference where a pull
+// had moved it.
+func oldestFirst(ctx context.Context, d Deps, p Project, r Record) ([]string, error) {
 	built := map[string]string{}
 	for _, s := range slices.Sorted(maps.Keys(r.Services)) {
 		img := r.Services[s]
@@ -465,7 +484,37 @@ func checkRollback(ctx context.Context, d Deps, p Project, r Record) (map[string
 			built[s] = i.Created
 		}
 	}
-	return built, nil
+	return slices.SortedFunc(maps.Keys(r.Services), func(a, b string) int {
+		return cmp.Or(strings.Compare(built[a], built[b]), strings.Compare(a, b))
+	}), nil
+}
+
+// tag gives img, which service ran, its reference back.
+func (d Deps) tag(ctx context.Context, p Project, service string, img Image, repo, tag string) error {
+	if err := d.Docker.TagImage(ctx, img.ID, repo, tag); err != nil {
+		return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not tag image %s as %s for service %s of project %s: %v",
+			img.ID, img.Ref, service, p.Name, err))
+	}
+	return nil
+}
+
+// Retag is the Rollback of a PullUp that failed before its up: it gives each
+// recorded image its reference back, which the pull may have moved, and runs
+// nothing. An up would start what did not run before, and for a service that is
+// always pulled it would ask the registry that has just refused.
+func Retag(ctx context.Context, d Deps, p Project, r Record) error {
+	services, err := oldestFirst(ctx, d, p, r)
+	if err != nil {
+		return err
+	}
+	for _, s := range services {
+		if repo, tag, ok := splitRef(r.Services[s].Ref); ok {
+			if err := d.tag(ctx, p, s, r.Services[s], repo, tag); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Rollback tags each recorded image as the reference its service names
@@ -476,7 +525,7 @@ func checkRollback(ctx context.Context, d Deps, p Project, r Record) (map[string
 // runs another image than the recorded one. It does not wait: the caller
 // decides with WaitHealthy whether the result runs.
 func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
-	built, err := checkRollback(ctx, d, p, r)
+	rest, err := checkRollback(ctx, d, p, r)
 	if err != nil {
 		return err
 	}
@@ -485,11 +534,6 @@ func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 	if err := d.ready(ctx, true); err != nil {
 		return err
 	}
-	// The newest image comes last, which leaves its reference where a pull had
-	// moved it.
-	rest := slices.SortedFunc(maps.Keys(r.Services), func(a, b string) int {
-		return cmp.Or(strings.Compare(built[a], built[b]), strings.Compare(a, b))
-	})
 	var back []string
 	for first := true; first || len(rest) > 0; first = false {
 		var now, later []string
@@ -500,9 +544,8 @@ func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 				familiar, _ := imagecheck.Normalize(img.Ref)
 				ref := cmp.Or(familiar, img.Ref)
 				if tagged[ref] == "" {
-					if err := d.Docker.TagImage(ctx, img.ID, repo, tag); err != nil {
-						return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not tag image %s as %s for service %s of project %s: %v",
-							img.ID, img.Ref, s, p.Name, err))
+					if err := d.tag(ctx, p, s, img, repo, tag); err != nil {
+						return err
 					}
 					tagged[ref] = img.ID
 				}

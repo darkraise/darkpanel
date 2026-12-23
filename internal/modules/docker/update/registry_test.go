@@ -430,3 +430,52 @@ func TestRegistryComposeText(t *testing.T) {
 		t.Errorf("Down = %v after %q, want %s after the one run", err, r.verbs(), errcode.DockerComposeUnavailable)
 	}
 }
+
+// A pull that a registry refused has touched no container, but may have moved
+// some of the tags. Those go back without a run of Compose, which asks the
+// registry once more for a service that is always pulled and may not be allowed
+// at all. An up may have touched any container.
+func TestRegistryRetag(t *testing.T) {
+	ctx := t.Context()
+	const older, newer = "sha256:web1", "sha256:web2"
+	rec := Record{Services: map[string]Image{"db": {ID: "sha256:db1", Ref: shopDB}, "web": {ID: older, Ref: "nginx:1.27"}, "worker": {ID: newer, Ref: "nginx:1.27"}}}
+	api, run, d := shopRig()
+	api.images[newer], api.created = true, map[string]string{older: "2026-01-02T00:00:00Z", newer: "2026-02-01T00:00:00Z"}
+	run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
+		if verb == "config" {
+			return &core.CmdResult{Stdout: []byte(shopImages)}
+		}
+		api.tags["nginx:1.27"], api.tags[shopDB] = "sha256:pulled", "sha256:pulled"
+		return &core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied(shopDB)}
+	}
+	err := PullUp(ctx, d, shop, time.Second)
+	if err == nil || !OnlyPulled(err) {
+		t.Fatalf("PullUp = %v, of its pull: %t", err, OnlyPulled(err))
+	}
+	d.Lstat = func(string) (fs.FileInfo, error) { return nil, fs.ErrPermission }
+	ran := len(run.vectors())
+	if err := Retag(ctx, d, shop, rec); err != nil {
+		t.Fatal(err)
+	}
+	if got := run.vectors()[ran:]; len(got) != 0 {
+		t.Errorf("Retag ran %q", got)
+	}
+	if web, db := api.tags["nginx:1.27"], api.tags[shopDB]; web != newer || db != "sha256:db1" {
+		t.Errorf("the tags name %s and %s, want the newer image of the two that ran, and sha256:db1", web, db)
+	}
+	delete(api.images, "sha256:db1")
+	if err := Retag(ctx, d, shop, rec); errcode.From(err).Code != errcode.DockerImageGone {
+		t.Errorf("Retag without an image = %v, want %s", err, errcode.DockerImageGone)
+	}
+
+	for verb, only := range map[string]bool{"pull": true, "up": false} {
+		_, run, d := shopRig()
+		run.exit[verb] = 1
+		if err := PullUp(ctx, d, shop, time.Second); err == nil || OnlyPulled(err) != only {
+			t.Errorf("after a failed %s: %v, of the pull alone: %t", verb, err, OnlyPulled(err))
+		}
+	}
+	if OnlyPulled(nil) {
+		t.Error("no failure is one of the pull")
+	}
+}

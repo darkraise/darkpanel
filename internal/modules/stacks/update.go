@@ -171,8 +171,12 @@ func imageLine(runs string, next json.RawMessage) string {
 }
 
 // putBack runs the images of rec again: the policy check before the up, the
-// re-tag and up, and the wait.
-func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, rec update.Record) error {
+// re-tag and up, and the wait. After an update that failed with cause before its
+// up it is the re-tag alone.
+func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, rec update.Record, cause error) error {
+	if update.OnlyPulled(cause) {
+		return update.Retag(ctx, m.updateDeps(env), st.project, rec)
+	}
 	if err := m.freshEnv(ctx, env, st); err != nil {
 		return err
 	}
@@ -291,7 +295,7 @@ func (h stackUpdate) failed(ctx context.Context, env core.Env, st stackCtx, r ro
 	code, detail := updateDetail(r.Name, cause)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.m.healthWait(r)+rollbackBudget)
 	defer cancel()
-	if rerr := h.m.putBack(rctx, env, st, r, rec); rerr != nil {
+	if rerr := h.m.putBack(rctx, env, st, r, rec, cause); rerr != nil {
 		_, why := updateDetail(r.Name, rerr)
 		env.Log.Error("stacks: an update failed and putting its images back failed", "stack", r.Name, "update", cause, "rollback", rerr)
 		return errcode.New(code, detail+"; putting the images back failed too: "+why+"; undo this change, or check the stack on the host")
@@ -458,5 +462,5 @@ func (h stackUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (
 	if err := sameCommit(ctx, env, st, back.Commit); err != nil {
 		return core.InverseResult{}, err
 	}
-	return core.InverseResult{}, h.m.putBack(ctx, env, st, r, back.Images)
+	return core.InverseResult{}, h.m.putBack(ctx, env, st, r, back.Images, nil)
 }

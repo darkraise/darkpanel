@@ -504,9 +504,13 @@ func composeUpdateDetail(project string, err error) (errcode.Code, string) {
 	}
 }
 
-// putBack tags the images of rec again, runs up and waits.
-func (h composeUpdateHandler) putBack(ctx context.Context, env core.Env, p update.Project, rec update.Record) error {
+// putBack tags the images of rec again, runs up and waits, unless the update
+// that failed with cause did not come to its up.
+func (h composeUpdateHandler) putBack(ctx context.Context, env core.Env, p update.Project, rec update.Record, cause error) error {
 	d := h.k.updateDeps(env)
+	if update.OnlyPulled(cause) {
+		return update.Retag(ctx, d, p, rec)
+	}
 	if err := update.Rollback(ctx, d, p, rec); err != nil {
 		return err
 	}
@@ -520,7 +524,7 @@ func (h composeUpdateHandler) failed(ctx context.Context, env core.Env, p update
 	code, detail := composeUpdateDetail(p.Name, cause)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), composeHealthWait+composeRollbackBudget)
 	defer cancel()
-	if rerr := h.putBack(rctx, env, p, rec); rerr != nil {
+	if rerr := h.putBack(rctx, env, p, rec, cause); rerr != nil {
 		_, why := composeUpdateDetail(p.Name, rerr)
 		env.Log.Error("docker: an update failed and putting its images back failed", "project", p.Name, "update", cause, "rollback", rerr)
 		return errcode.New(code, detail+"; putting the images back failed too: "+why+"; undo this change, or check the project on the host")
@@ -676,5 +680,5 @@ func (h composeUpdateHandler) Inverse(ctx context.Context, env core.Env, e core.
 	if err != nil {
 		return core.InverseResult{}, err
 	}
-	return core.InverseResult{}, h.putBack(ctx, env, r.project(), rec)
+	return core.InverseResult{}, h.putBack(ctx, env, r.project(), rec, nil)
 }

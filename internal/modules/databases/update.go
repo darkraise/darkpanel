@@ -196,12 +196,16 @@ func (h updateHandler) plan(ctx context.Context, env core.Env, in UpdateInput) (
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
 }
 
-// restore rolls instance name back to rec and waits for its container, on
-// a context detached from ctx.
-func (h updateHandler) restore(ctx context.Context, env core.Env, name string, rec update.Record) error {
+// restore rolls instance name back to rec after an update that failed with
+// cause and waits for its container, on a context detached from ctx. When the
+// update did not come to its up, the container is the one it was.
+func (h updateHandler) restore(ctx context.Context, env core.Env, name string, rec update.Record, cause error) error {
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.m.d.healthWait+rollbackBudget)
 	defer cancel()
 	d, p := h.m.updateDeps(env), h.m.project(name)
+	if update.OnlyPulled(cause) {
+		return update.Retag(rctx, d, p, rec)
+	}
 	if err := update.Rollback(rctx, d, p, rec); err != nil {
 		return err
 	}
@@ -228,7 +232,7 @@ func updateDetail(name string, err error) (errcode.Code, string) {
 // update it follows did change the host.
 func (h updateHandler) failed(ctx context.Context, env core.Env, name string, seq int, rec update.Record, cause error) error {
 	code, detail := updateDetail(name, cause)
-	if rerr := h.restore(ctx, env, name, rec); rerr != nil {
+	if rerr := h.restore(ctx, env, name, rec, cause); rerr != nil {
 		_, why := updateDetail(name, rerr)
 		env.Log.Error("databases: an update failed and its rollback failed", "instance", name, "update", cause, "rollback", rerr)
 		return errcode.New(code, detail+"; the rollback failed too, so the instance may still run the new image: "+why+
