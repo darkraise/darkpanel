@@ -43,7 +43,7 @@ func (f fw) dockerEnable() core.ActionDef {
 					if _, err := f.exposureNet(&open); err != nil {
 						return change{}, fmt.Errorf("firewall: %w", err)
 					}
-					st.seen.open = openings(open, false)
+					st.seen.open = openings(open)
 				}
 				c, err := dockerEnableChange(env, cfg, cur, st)
 				if err != nil {

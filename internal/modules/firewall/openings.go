@@ -19,6 +19,14 @@ type opening struct {
 	container dockerfw.Container
 	port      dockerfw.Published
 	to        []netip.Addr // an address of each group that gets in
+	// routed is false for what docker-proxy serves for a container without an address
+	// of the family: UFW decides about that as about a port of the host, whatever
+	// becomes of Darkpanel's table.
+	routed bool
+}
+
+func routedOnly(open []opening) []opening {
+	return slices.DeleteFunc(slices.Clone(open), func(o opening) bool { return !o.routed })
 }
 
 func (o opening) String() string {
@@ -31,17 +39,15 @@ func (o opening) String() string {
 
 // openings lists the published ports of the containers of in that the loaded rules of
 // in let somebody in to. Beside a rule that nobody can evaluate, a port counts that a
-// manual route rule is there for. routed leaves out what docker-proxy serves for a
-// container without an address of the family: UFW decides about that as about a port
-// of the host, whatever becomes of Darkpanel's table.
-func openings(in exposureInput, routed bool) []opening {
+// manual route rule is there for.
+func openings(in exposureInput) []opening {
 	inputs, _ := exposureInputs(in)
 	allows := slices.DeleteFunc(manualRoutes(in.cfg), func(r model.Rule) bool { return !letsIn(r) })
 	var out []opening
 	for _, c := range in.st.facts.Containers {
 		for _, p := range c.Ports {
 			v4 := p.HostAddr.Unmap().Is4()
-			if !p.HostAddr.IsValid() || p.HostAddr.IsLoopback() || routed && !xvHasAddress(c, v4) {
+			if !p.HostAddr.IsValid() || p.HostAddr.IsLoopback() {
 				continue
 			}
 			to, unsure := exposure.Reaching(inputs[familyIndex(v4)], targetOf(p), nil)
@@ -49,7 +55,7 @@ func openings(in exposureInput, routed bool) []opening {
 				to = unsure
 			}
 			if to != nil {
-				out = append(out, opening{c, p, to})
+				out = append(out, opening{c, p, to, xvHasAddress(c, v4)})
 			}
 		}
 	}
@@ -167,7 +173,7 @@ func (f fw) openAfterwards(cfg fwstate.Config, cur fwstate.Loaded, st dockerStat
 		return nil, fmt.Errorf("firewall: %w", err)
 	}
 	var out []core.DiffLine
-	for _, o := range openings(in, true) {
+	for _, o := range routedOnly(openings(in)) {
 		line := core.DiffLine{Op: " ", Text: "but " + o.String() + " is open then: a rule of UFW lets it in"}
 		if !slices.Contains(out, line) {
 			out = append(out, line)

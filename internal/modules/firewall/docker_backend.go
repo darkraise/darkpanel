@@ -99,11 +99,15 @@ func (f fw) dockerSeen(ctx context.Context, env core.Env, cfg fwstate.Config, cu
 		return s
 	}
 	if !gateDecides(cur, st) && (st.gateLoaded || !routedPasses(cur)) {
-		s.open = openings(in, false)
+		s.open = openings(in)
 	}
-	if !opensWhenOff(cfg, cur, st) {
+	switch {
+	case opensWhenOff(cfg, cur, st):
+	case !st.gateLoaded:
+		s.openOff = routedOnly(s.open)
+	default:
 		in.cur.NFT = withGateText(cur.NFT, nil)
-		s.openOff = openings(in, true)
+		s.openOff = routedOnly(openings(in))
 	}
 	return s
 }

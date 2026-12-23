@@ -174,7 +174,7 @@ func (f fw) exposureOf(ctx context.Context, env core.Env, in exposureInput, ufw 
 		view.Notes = append(view.Notes, "Docker's nftables tables could not be read, so what they may decide is unknown: "+strings.Join(unlisted, ", "))
 	}
 	if dockerOnNFT(in.cur) && ufwAlone(in.cur) {
-		in.st.seen.open = openings(in, false)
+		in.st.seen.open = openings(in)
 	}
 	view.Notes = append(view.Notes, exposureManualNotes(in.cfg, in.cur, in.st)...)
 
