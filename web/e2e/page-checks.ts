@@ -150,6 +150,16 @@ export async function squeezed(page: Page): Promise<string[]> {
   })
 }
 
+// The chosen tabs that their list, which scrolls on a phone, does not show whole.
+export async function lostTabs(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("[role=tab][aria-selected=true]")].flatMap((tab) => {
+      const [box, list] = [tab, tab.closest("[role=tablist]")!].map((el) => el.getBoundingClientRect())
+      return box!.left >= list!.left - 1 && box!.right <= list!.right + 1 ? [] : [tab.textContent]
+    }),
+  )
+}
+
 // WCAG 2.1 A and AA through axe, colour contrast included.
 export async function axeScan(page: Page): Promise<string[]> {
   if (!(await page.evaluate(() => "axe" in window))) await page.addScriptTag({ path: axePath })
