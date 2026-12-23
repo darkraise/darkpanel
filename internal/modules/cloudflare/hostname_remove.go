@@ -22,7 +22,9 @@ const exposureRemoveParent = "panel.exposure.remove"
 func (c cf) hostnameRemove() core.ActionDef {
 	return core.DefineMutating[HostnameInput, HostnameView](core.ActionSpec{
 		Name: ID + ".hostname.remove", Summary: "Remove a public hostname's DNS record and ingress rule.", Version: 1,
-		Class: core.ClassCompensable, Side: core.SideController, LockKeys: []string{"cloudflare"},
+		Class: core.ClassCompensable, Side: core.SideController,
+		LockKeys: []string{"cloudflare"}, LockKeysFor: hostnameLockKeys, LockKeyPrefixes: []string{nameLockPrefix},
+		ApplyTimeout: changeTime, AnswerTimeout: planTime,
 		CompensatedBy: ID + ".hostname.add", Converges: true,
 	}, hostnameRemoveHandler{c: c, hostname: hostnameHandler{c: c}})
 }
@@ -124,6 +126,11 @@ func (h hostnameRemoveHandler) inspectRow(ctx context.Context, env core.Env, row
 
 // Plan shows the record and the rule the removal deletes. It only reads.
 func (h hostnameRemoveHandler) Plan(ctx context.Context, env core.Env, in HostnameInput) (core.PlanOutcome, error) {
+	if in.Hostname == "" {
+		return core.PlanOutcome{}, hostnameInvalid("/hostname", "the hostname is required")
+	}
+	ctx, cancel := within(ctx, env.Clock, planTime)
+	defer cancel()
 	r, found, err := h.inspect(ctx, env, in.Hostname)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -152,6 +159,11 @@ func (h hostnameRemoveHandler) Plan(ctx context.Context, env core.Env, in Hostna
 // Apply removes the hostname's DNS record and rule and then its row. A
 // hostname with no row is already removed.
 func (h hostnameRemoveHandler) Apply(ctx context.Context, env core.Env, in HostnameInput) (HostnameView, error) {
+	leave, err := h.c.gate.enter(ctx, env.Clock)
+	if err != nil {
+		return HostnameView{}, err
+	}
+	defer leave()
 	r, found, err := h.inspect(ctx, env, in.Hostname)
 	if err != nil {
 		return HostnameView{}, err
@@ -330,6 +342,11 @@ func (h hostnameRemoveHandler) Recover(ctx context.Context, env core.Env) (core.
 	switch len(removing) {
 	case 0:
 	case 1:
+		leave, err := h.c.gate.enter(ctx, env.Clock)
+		if err != nil {
+			return core.RecoveryOutcome{}, err
+		}
+		defer leave()
 		r, err := h.inspectRow(ctx, env, removing[0])
 		if err != nil {
 			return core.RecoveryOutcome{}, err

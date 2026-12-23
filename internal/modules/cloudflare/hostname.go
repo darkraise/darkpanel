@@ -134,6 +134,17 @@ func legacyIPv4(host string) (netip.Addr, bool) {
 	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}), true
 }
 
+// hostnameLockKeys lock the name against the changes of its DNS records.
+func hostnameLockKeys(input json.RawMessage) ([]string, error) {
+	var in struct {
+		Hostname string `json:"hostname"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return nil, err
+	}
+	return []string{nameLockPrefix + records.FoldName(in.Hostname)}, nil
+}
+
 // ingressResource names the ingress rule of hostname in a tunnel's
 // configuration.
 func ingressResource(tunnelID, hostname string) string {
@@ -372,6 +383,11 @@ func (h hostnameHandler) Inverse(ctx context.Context, env core.Env, e core.Effec
 // change's proxied CNAME to a tunnel, and moves the change's hostname row on
 // to removing its rule. A record already gone counts as removed.
 func (h hostnameHandler) removeRecord(ctx context.Context, env core.Env, a *api, e core.Effect, zoneID, id string) error {
+	leave, err := h.c.gate.enter(ctx, env.Clock)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	rec, err := a.DNSRecord(ctx, zoneID, id)
 	switch {
 	case hostnameAbsent(err):

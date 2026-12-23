@@ -49,9 +49,10 @@ func TestRegActions(t *testing.T) {
 		converges     bool
 		internal      bool
 		undo, recover bool
-		apply         time.Duration // the ApplyTimeout, of a long-running action but for the records; 0 for none
+		apply         time.Duration // the ApplyTimeout, of a long-running action unless it locks names; 0 for none
 		unwind        core.Unwind
-		record        bool // a change of a DNS record, which locks the names it touches
+		names         bool // it locks the DNS names it touches
+		record        bool // and nothing else
 	}{
 		{name: "cloudflare.account.connect", class: core.ClassCompensable, undo: true},
 		{name: "cloudflare.account.disconnect", class: core.ClassIrreversible},
@@ -61,16 +62,17 @@ func TestRegActions(t *testing.T) {
 		{name: "cloudflare.tunnel.list", class: core.ClassRead},
 		{name: "cloudflare.tunnel.token", class: core.ClassRead, internal: true},
 		{name: "cloudflare.tunnel.adopt", class: core.ClassCompensable, undo: true},
-		{name: "cloudflare.hostname.add", class: core.ClassCompensable, undo: true, recover: true},
-		{name: "cloudflare.hostname.remove", class: core.ClassCompensable, compensatedBy: "cloudflare.hostname.add", converges: true, recover: true},
+		{name: "cloudflare.hostname.add", class: core.ClassCompensable, undo: true, recover: true, apply: 45 * time.Second, names: true},
+		{name: "cloudflare.hostname.remove", class: core.ClassCompensable, compensatedBy: "cloudflare.hostname.add", converges: true, recover: true,
+			apply: 45 * time.Second, names: true},
 		{name: "cloudflare.hostname.list", class: core.ClassRead},
 		{name: "cloudflare.zone.list", class: core.ClassRead},
 		{name: "cloudflare.zone.get", class: core.ClassRead},
 		{name: "cloudflare.zone.export", class: core.ClassRead},
 		{name: "cloudflare.record.list", class: core.ClassRead},
-		{name: "cloudflare.record.create", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, record: true},
-		{name: "cloudflare.record.update", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, record: true},
-		{name: "cloudflare.record.delete", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, record: true},
+		{name: "cloudflare.record.create", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, names: true, record: true},
+		{name: "cloudflare.record.update", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, names: true, record: true},
+		{name: "cloudflare.record.delete", class: core.ClassCompensable, undo: true, apply: 45 * time.Second, names: true, record: true},
 		{name: "cloudflare.connector.run", class: core.ClassCompensable, agent: true, undo: true, apply: 10 * time.Minute},
 		{name: "cloudflare.connector.stop", class: core.ClassCompensable, agent: true, compensatedBy: "cloudflare.connector.run", converges: true},
 		{name: "cloudflare.connector.list", class: core.ClassRead, agent: true},
@@ -106,13 +108,16 @@ func TestRegActions(t *testing.T) {
 		}
 		var wantPrefixes []string
 		var answer time.Duration
-		if tt.record {
-			wantLocks, wantPrefixes, answer = nil, []string{"cloudflare.dns:"}, 8*time.Second
+		if tt.names {
+			wantPrefixes, answer = []string{"cloudflare.dns:"}, 8*time.Second
 		}
-		if !slices.Equal(s.LockKeys, wantLocks) || !slices.Equal(s.LockKeyPrefixes, wantPrefixes) || (s.LockKeysFor != nil) != tt.record {
+		if tt.record {
+			wantLocks = nil
+		}
+		if !slices.Equal(s.LockKeys, wantLocks) || !slices.Equal(s.LockKeyPrefixes, wantPrefixes) || (s.LockKeysFor != nil) != tt.names {
 			t.Errorf("%s: lock keys %v and those of %v, want %v and %v", tt.name, s.LockKeys, s.LockKeyPrefixes, wantLocks, wantPrefixes)
 		}
-		if long := tt.apply > 0 && !tt.record; s.LongRunning != long || s.ApplyTimeout != tt.apply || s.AnswerTimeout != answer {
+		if long := tt.apply > 0 && !tt.names; s.LongRunning != long || s.ApplyTimeout != tt.apply || s.AnswerTimeout != answer {
 			t.Errorf("%s: long-running %t apply timeout %s answer timeout %s, want %t %s %s",
 				tt.name, s.LongRunning, s.ApplyTimeout, s.AnswerTimeout, long, tt.apply, answer)
 		}

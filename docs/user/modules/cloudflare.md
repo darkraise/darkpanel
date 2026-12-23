@@ -206,6 +206,11 @@ made, its name included, when the hostname is still being added, and when the
 tunnel's configuration has drifted. Change such a record back or delete it at
 Cloudflare, then remove the hostname again.
 
+While a hostname is added or removed, no DNS record of that name changes, and
+the other way round: the second change is refused with `lock.held`. Darkpanel
+writes one DNS record at a time. A change that has waited 10 seconds for another
+one ends with `lock.held` too, and has written nothing.
+
 ### Expose a container
 
 `expose container` attaches the connector of the tunnel to the container's
@@ -265,5 +270,6 @@ before you uninstall.
 | `cloudflare.reserved` | The service of a hostname is in the panel network, and the change is not the panel exposure's. | Use the panel exposure, or another service. |
 | `cloudflare.unsupported_target` | The network is not a user-defined bridge network, or the container is not on it. | Connect the container to a user-defined network. |
 | `cloudflare.connector_missing` | No connector of the tunnel is deployed on the host, or its container does not exist. For the panel exposure, it also means that the container is not the module's or is not running. | Run `cloudflare connector deploy` for that host. |
+| `lock.held` | Another change holds the hostname or the name of the DNS record, or another DNS record was still being written after 10 seconds. | Try again when that change has ended. |
 | `request.invalid_input` | An input is wrong: for example the account ID, the token, a hostname, a service, or a second account. | The message names the field. Correct it. |
 | `docker.in_use` | An exposure still has the connector attached to a network. | Remove the exposure first. |

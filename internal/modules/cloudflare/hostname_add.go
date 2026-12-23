@@ -26,7 +26,9 @@ const exposureParent = "panel.exposure.add"
 func (c cf) hostnameAdd() core.ActionDef {
 	return core.DefineMutating[HostnameAddInput, HostnameView](core.ActionSpec{
 		Name: ID + ".hostname.add", Summary: "Route a public hostname to a service through a managed Cloudflare tunnel.", Version: 1,
-		Class: core.ClassCompensable, Side: core.SideController, LockKeys: []string{"cloudflare"},
+		Class: core.ClassCompensable, Side: core.SideController,
+		LockKeys: []string{"cloudflare"}, LockKeysFor: hostnameLockKeys, LockKeyPrefixes: []string{nameLockPrefix},
+		ApplyTimeout: changeTime, AnswerTimeout: planTime,
 	}, hostnameAddHandler{hostnameHandler{c: c}})
 }
 
@@ -194,6 +196,8 @@ func (ad hostnameAddition) stateHash() string {
 
 // Plan shows the rule and the record the add writes. It only reads.
 func (h hostnameAddHandler) Plan(ctx context.Context, env core.Env, in HostnameAddInput) (core.PlanOutcome, error) {
+	ctx, cancel := within(ctx, env.Clock, planTime)
+	defer cancel()
 	ad, err := h.inspect(ctx, env, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -222,6 +226,11 @@ func (h hostnameAddHandler) Apply(ctx context.Context, env core.Env, in Hostname
 	if env.ChangeID == "" {
 		return HostnameView{}, core.Definite(errors.New("cloudflare: hostname.add needs a change id"))
 	}
+	leave, err := h.c.gate.enter(ctx, env.Clock)
+	if err != nil {
+		return HostnameView{}, err
+	}
+	defer leave()
 	ad, err := h.inspect(ctx, env, in)
 	if err != nil {
 		// The checks only read, so nothing was written.
