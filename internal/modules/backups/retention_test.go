@@ -1295,17 +1295,21 @@ func TestRunMeasuresTheRepository(t *testing.T) {
 	r.clock.Advance(time.Second)
 	want("a day later", 6000, 4, 2)
 
-	// What cannot be read leaves the last one and the run succeeded; a size
-	// that failed is not asked for again the same day.
+	// What cannot be read leaves the last one and the run succeeded. A run that
+	// cannot reach the destination does not ask for the size, so the next one
+	// does; a size that failed is not asked for again the same day.
 	r.clock.Advance(day)
-	r.pipe.run = resticFails("stats", "Fatal: unable to load index")
 	r.pipe.list = func(cmd core.Cmd) (string, error) {
 		if values(cmd.Args, "--tag")[0] == "darkpanel" {
 			return "", errors.New("restic exited 1")
 		}
 		return "[]", nil
 	}
-	want("restic fails", 6000, 4, 3)
+	want("no destination", 6000, 4, 2)
+	r.clock.Advance(time.Hour)
+	r.pipe.run = resticFails("stats", "Fatal: unable to load index")
+	all(4)
+	want("an hour after no destination", 6000, 4, 3)
 	r.clock.Advance(time.Hour)
 	want("an hour after a failed size", 6000, 4, 3)
 	r.clock.Advance(day)
