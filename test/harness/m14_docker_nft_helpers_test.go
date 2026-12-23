@@ -181,7 +181,7 @@ func (r *dnftRun) on(t *testing.T, backend string) {
 	}
 	if b := st.Backend; !st.Available || b.Strategy != backend || b.Next != backend {
 		r.names(t, backend)
-		r.root(t, "systemctl restart docker")
+		r.root(t, dnftRestart)
 	}
 	r.until(t, time.Minute, func(st dnftStatus) error {
 		if b := st.Backend; !st.Available || !st.Supported || st.Enabled || b.Strategy != backend || b.Next != backend {
@@ -618,10 +618,14 @@ func (w *dnftWatch) ufw(t *testing.T, what string, ufw dnftUFW) time.Time {
 	return at
 }
 
+// dnftRestart restarts Docker. systemd refuses a fourth start within a minute, and
+// the steps restart it more often than an admin does.
+const dnftRestart = "systemctl reset-failed docker.service && systemctl restart docker"
+
 func (w *dnftWatch) restartDocker(t *testing.T) {
 	t.Helper()
 	w.event(t, "Docker restarts")
-	w.r.root(t, "systemctl restart docker")
+	w.r.root(t, dnftRestart)
 	w.event(t, "Docker is back")
 }
 

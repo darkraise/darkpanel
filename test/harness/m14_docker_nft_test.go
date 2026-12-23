@@ -478,7 +478,7 @@ func (r *dnftRun) memory(t *testing.T) {
 	m3dDockEnable(r.ctx, t, r.f)
 	before := r.weigh(t, dnftIPT)
 	r.names(t, dnftNFT)
-	r.root(t, "systemctl restart docker")
+	r.root(t, dnftRestart)
 	r.settles(t, dnftNFT)
 	after := r.weigh(t, dnftNFT)
 	t.Logf("the idle agent uses %+.2f MB with Docker on nftables", float64(after-before)/1e6)
@@ -540,7 +540,7 @@ func (r *dnftRun) pin(t *testing.T) {
 	const mine = "{\n\t\"shutdown-timeout\": 60,\n\t\"labels\": [ \"dnft=pin\" ]\n}"
 	r.root(t, "mkdir -p /etc/docker")
 	r.put(t, dockerfw.DaemonFile, "0644", []byte(mine))
-	r.root(t, "systemctl restart docker")
+	r.root(t, dnftRestart)
 	file := func(when, want string) {
 		t.Helper()
 		if got := m3Run(r.ctx, t, r.f.agent, "sudo cat "+dockerfw.DaemonFile); (got == mine) != (want == "unset") || strings.Contains(got, `"firewall-backend": "iptables"`) != (want == "darkpanel") {
