@@ -58,8 +58,10 @@ type stopDocker struct {
 	// that have never run, and paused those that a stop thaws.
 	// Those in gone were removed.
 	stopped, idle, paused, gone map[string]bool
-	// silent, when set, is a daemon that answers no list of containers.
+	// silent, when set, is a daemon that answers no list of containers, and
+	// stuck a container it cannot get hold of, whose inspection never ends.
 	silent bool
+	stuck  string
 	// stopping are those a stop is still taking down, which a start leaves
 	// as they are, each with a channel that its end closes.
 	stopping map[string]chan struct{}
@@ -299,6 +301,13 @@ func (r *runRig) useStopDocker() *stopDocker {
 		_ = json.NewEncoder(w).Encode(d.list(f["volume"], q.Get("all") == "1"))
 	})
 	mux.HandleFunc("GET /v1.49/containers/{id}/json", func(w http.ResponseWriter, req *http.Request) {
+		d.mu.Lock()
+		stuck := d.stuck
+		d.mu.Unlock()
+		if req.PathValue("id") == stuck {
+			<-req.Context().Done()
+			return
+		}
 		c, ok := d.inspect(req.PathValue("id"))
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)

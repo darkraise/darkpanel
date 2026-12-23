@@ -50,9 +50,17 @@ const (
 // that its engine is starting, as after a run that stopped it to read its
 // volume. It decides nothing: what the engine answers next says more.
 func awaitEngine(ctx context.Context, docker *dockerapi.Client, clock core.Clock, container string) {
-	for deadline := clock.Now().Add(engineStartFor); docker != nil && clock.Now().Before(deadline); {
+	if docker == nil {
+		return
+	}
+	starting := func() bool {
+		ctx, cancel := context.WithTimeout(ctx, lookLimit)
+		defer cancel()
 		c, err := docker.InspectContainer(ctx, container)
-		if err != nil || !c.State.Running || c.State.Health == nil || c.State.Health.Status != "starting" || sleep(ctx, clock, engineStartEvery) != nil {
+		return err == nil && c.State.Running && c.State.Health != nil && c.State.Health.Status == "starting"
+	}
+	for deadline := clock.Now().Add(engineStartFor); clock.Now().Before(deadline) && starting(); {
+		if sleep(ctx, clock, engineStartEvery) != nil {
 			return
 		}
 	}

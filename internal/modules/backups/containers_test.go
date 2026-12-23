@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -284,6 +285,58 @@ func TestRunWhileSomebodyMeddles(t *testing.T) {
 		}
 		if got := d.take(); !slices.Equal(got, []string{"stop c1 t=60", "stop c2 t=60", "start c1", "start c2"}) {
 			t.Errorf("events %q, want no snapshot and both containers started again", got)
+		}
+	})
+}
+
+// Docker does not answer for a container it has lost hold of. That neither
+// holds a run nor keeps down what it stopped.
+func TestContainerDockerIsStuckOn(t *testing.T) {
+	t.Run("before the stops", func(t *testing.T) {
+		shorten(t, &lookLimit, 100*time.Millisecond)
+		r := newRunRig(t)
+		d := r.useStopDocker()
+		d.create(dockerContainer("other", "web"), true)
+		d.stuck = "other"
+		r.apply("create", stopPlan("a", "/srv"))
+		rec := r.mustRun("a")
+		if s := rec.Snapshots; rec.State != RunPartial || len(s) != 2 || s[0].State != RunSucceeded || s[1].State != RunFailed || s[1].ErrorCode != string(errcode.DeadlineExceeded) {
+			t.Errorf("record %+v, want the path read and the volume failed with %s", rec, errcode.DeadlineExceeded)
+		}
+		if got, rows := d.take(), r.lockRows(); !slices.Equal(got, []string{"restic darkpanel,plan:a,run,kind:files"}) || len(rows) != 0 {
+			t.Errorf("events %q and lock rows %q, want no container stopped and no row", got, rows)
+		}
+	})
+	t.Run("while the volume was read", func(t *testing.T) {
+		shorten(t, &lookLimit, 100*time.Millisecond)
+		r := newRunRig(t)
+		d := r.useStopDocker()
+		r.apply("create", stopPlan("a"))
+		r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+			d.mu.Lock()
+			d.stuck = "c3"
+			d.mu.Unlock()
+			return summaryOK(cmd, stdout)
+		}
+		rec := r.mustRun("a")
+		if s := rec.Snapshots; len(s) != 1 || s[0].State != RunPartial || !strings.Contains(s[0].Cause, "Docker did not say which containers ran meanwhile") {
+			t.Errorf("record %+v, want the volume partial", rec)
+		}
+		if !d.runs("c1") || !d.runs("c2") {
+			t.Errorf("c1 runs: %t, c2 runs: %t; want both started again", d.runs("c1"), d.runs("c2"))
+		}
+	})
+	t.Run("at the plan of a plan", func(t *testing.T) {
+		shorten(t, &planLookLimit, 100*time.Millisecond)
+		r := newPlansOnDocker(t)
+		r.docker.create(dockerContainer("other", "web"), true)
+		r.docker.stuck = "other"
+		pv, err := r.planAs(agentAdmin, "create", stopPlan("a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "Docker did not say which containers a run would stop while it reads volume pgdata"; !strings.Contains(planText(pv), want) {
+			t.Errorf("the plan does not say %q:%s", want, planText(pv))
 		}
 	})
 }

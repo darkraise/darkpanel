@@ -81,6 +81,8 @@ func (c container) changes(running map[string]int) string {
 
 // containersOf are the containers that a list with opts has, in its order.
 func containersOf(ctx context.Context, docker *dockerapi.Client, opts dockerapi.ListContainersOptions) ([]container, error) {
+	ctx, cancel := context.WithTimeout(ctx, lookLimit)
+	defer cancel()
 	list, err := docker.ListContainers(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -124,6 +126,7 @@ type volumeUse struct {
 	cannot string
 }
 
+// usersOf looks who uses volume now.
 func usersOf(ctx context.Context, docker *dockerapi.Client, volume string) (volumeUse, error) {
 	v, err := docker.InspectVolume(ctx, volume)
 	if err != nil {
@@ -223,21 +226,20 @@ func writers(ctx context.Context, docker *dockerapi.Client, paths []string, stop
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(running, func(c container) bool {
-		if slices.Contains(ids(stop), c.ID) {
-			return true
+	writes := func(m dockerapi.MountPoint) bool {
+		if !m.RW || m.Source == "" {
+			return false
 		}
-		return !slices.ContainsFunc(c.Mounts, func(m dockerapi.MountPoint) bool {
-			at := ""
-			if m.RW {
-				at = hostPath(ctx, docker, m)
-			}
-			return at != "" && slices.ContainsFunc(paths, func(p string) bool { return nested(at, p) || nested(p, at) })
-		})
+		at := hostPath(ctx, docker, m)
+		return slices.ContainsFunc(paths, func(p string) bool { return nested(at, p) || nested(p, at) })
+	}
+	stopped := ids(stop)
+	return slices.DeleteFunc(running, func(c container) bool {
+		return slices.Contains(stopped, c.ID) || !slices.ContainsFunc(c.Mounts, writes)
 	}), nil
 }
 
-// hostPath is the directory or file of the host that m mounts, "" for none.
+// hostPath is the directory or file of the host that m mounts.
 func hostPath(ctx context.Context, docker *dockerapi.Client, m dockerapi.MountPoint) string {
 	if m.Type == "volume" {
 		if v, err := docker.InspectVolume(ctx, m.Name); err == nil {
@@ -343,6 +345,8 @@ func named(list []container) string {
 // stopLines say what a run would do to the containers of each volume with the
 // stop setting as they are now.
 func (m module) stopLines(ctx context.Context, volumes []VolumeSource) []core.DiffLine {
+	ctx, cancel := context.WithTimeout(ctx, planLookLimit)
+	defer cancel()
 	var out []core.DiffLine
 	for _, v := range volumes {
 		if !v.StopContainers {

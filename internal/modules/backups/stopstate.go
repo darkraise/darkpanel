@@ -41,6 +41,11 @@ var (
 	// putBackTimeout bounds starting containers again, which happens even
 	// after the run's own context ended.
 	putBackTimeout = 5 * time.Minute
+	// lookLimit bounds a look at the host's containers, and planLookLimit
+	// those of a backup plan's own plan. Docker does not answer for a
+	// container it has lost hold of, and those that are down wait meanwhile.
+	lookLimit     = time.Minute
+	planLookLimit = 10 * time.Second
 )
 
 // releaseTimeout bounds freeing a run's lock rows, which happens then too.
