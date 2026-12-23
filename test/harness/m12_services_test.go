@@ -523,6 +523,8 @@ func (r *m12Run) uninstall(t *testing.T) {
 		t.Fatal("no backup unit is installed before the uninstall")
 	}
 	r.root(t, "ls -d "+platform.ToolsDir)
+	r.plan(t, "m12-stack", r.s3, m12Never, backups.Sources{Paths: []string{m12StackDir(m12App) + "/data"}})
+	stackData := m12Snapshot(t, r.runNow(t, "m12-stack", 10*time.Minute), "files")
 	for _, name := range []string{m12PG.container(), m12My84.container(), m12My97.container(), m12App + "-app-1", m12Auto + "-app-1"} {
 		r.waitRunning(t, name, true, 2*time.Minute)
 	}
@@ -553,6 +555,7 @@ func (r *m12Run) uninstall(t *testing.T) {
 	}
 	t.Run("rebuilt-record", r.rebuiltRecord)
 	t.Run("rebuilt-host", r.rebuiltHost)
+	t.Run("rebuilt-stack", func(t *testing.T) { r.rebuiltStack(t, stackData) })
 	t.Run("rebuilt-plan", r.rebuiltPlan)
 }
 
@@ -624,6 +627,23 @@ func (r *m12Run) rebuiltHost(t *testing.T) {
 		r.restoreDB(t, m12PG, "database", source, name)
 		m12Same(t, "the old dump restored as "+name, r.super(t, m12PG, name, m12Items), r.pg.items)
 	}
+}
+
+// rebuiltStack: a Git stack comes back in the order of the user page: the
+// stack, its data directory from the snapshot, its first deploy.
+func (r *m12Run) rebuiltStack(t *testing.T, data string) {
+	dir := m12StackDir(m12App)
+	r.root(t, "docker rm -f "+m12App+"-app-1 && docker network rm "+m12App+"_default && rm -rf "+dir)
+	r.registry(t)
+	r.publish(t, "m12-stack", "1", "1", m12Forever)
+
+	r.stack(t, m12App, stacks.CreateInput{Name: m12App})
+	r.stepUp(t)
+	r.apply(t, "backups.restore.inplace", backups.RestoreInplaceInput{Repo: r.s3, Snapshot: data, Kind: "files"}, nil)
+	var f stacks.FetchOutput
+	r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: m12App}, &f)
+	r.deploy(t, m12App, f.Head)
+	r.stackKept(t, "the stack was brought back", f.Head)
 }
 
 // rebuiltPlan: a plan created again under its old name on the rebuilt host

@@ -388,7 +388,8 @@ random delay but does not set it; the API and the CLI do. Its settings:
   first. The check is by path component, so `/var/lib/darkpanel-data` is
   allowed. On a host where one of them lies behind a symbolic link, such as a
   `/var` that links to a data disk, the directory on that disk is refused as
-  well.
+  well. A [Git stack](stacks.md) keeps its data in
+  `/var/lib/darkpanel-data/stacks/<name>/data` and in its volumes.
 - **Excludes:** up to 50 restic exclude patterns. One that begins with `/`
   names something in a source, by the path the plan gives the source or by
   the one where it really is; a volume's path is its mount point. On a host
@@ -759,6 +760,9 @@ link, the restore and its pre-restore snapshot go to where that leads.
   the running ones that can write to the paths, as those of a volume that was
   read without the stop. Stop one that keeps files open there, as a database
   does, before you apply, and start it again afterwards.
+  The data directory of a Git stack is
+  restored after the stack was created again and before its first deploy; see
+  [Bringing a stack back](stacks.md#bringing-a-stack-back).
 - **Volume:** the snapshot of a volume read with "Stop containers while
   reading" replaces the volume's contents: files that the snapshot does not
   hold are deleted. The volume's own directory gets the owner, mode and time

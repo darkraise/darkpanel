@@ -444,6 +444,35 @@ containers of the project are left.
 While a fetch of the stack is running, a delete waits for it to end, up to 5
 minutes, and so does the undo of its create.
 
+### Bringing a stack back
+
+A stack's commits are in its repository. Its data is not: [back
+up](backups.md#plans) its data directory,
+`/var/lib/darkpanel-data/stacks/<name>/data`, and its volumes. Darkpanel keeps
+its settings, env values and deploy key on the host alone. On a host that you
+rebuilt, or after you deleted the stack, go in this order:
+
+1. [Create](#creating-a-stack) the stack again under its old name, with its env
+   values and its HTTPS user and token, and add its new deploy key to the
+   repository. Do not deploy it yet: leave the dialog with **Later**.
+2. [Restore the snapshot](backups.md#restoring-in-place) of its data directory
+   in place.
+3. Deploy the stack. Its containers start with the data they had.
+4. Restore the snapshots of its volumes in place. The first deploy made the
+   volumes, and the restore stops the containers that use them and replaces
+   what is in them.
+
+What the containers of a trusted stack [wrote in the
+checkout](#what-containers-write-in-the-checkout) is restored in step 2 too,
+once **Check now** has cloned the repository. A file that the repository has as
+well is moved to `replaced` by the deploy: stop the containers and copy it back
+from there.
+
+A data directory that is restored before the stack is created holds the name,
+and so does the directory that a deleted stack left: the create answers
+`stacks.name_taken`. Move the directory away, create the stack, and move what
+its `data` holds into the new data directory in place of step 2.
+
 ### Undo
 
 The undo of a create removes the stack's record, its deploy key and its
@@ -523,7 +552,7 @@ stack to lift it. Each refusal changes nothing.
 
 | Code | What it means |
 |---|---|
-| `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first. |
+| `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first ([Bringing a stack back](#bringing-a-stack-back) says how to keep its data). |
 | `stacks.url_refused` | The repository is not an `https://` or SSH URL, it carries credentials, or its host is neither a host name nor an IP address in its usual form. |
 | `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. Or the stack runs another commit than the update that is undone; deploy the commit you want instead. |
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |

@@ -502,9 +502,13 @@ sudo sh install.sh --role agent --token-file <token-file>
    nothing is pasted. Do this at each destination that the **Backup
    destinations** page shows this host at.
 5. Restore the snapshots you need, as a copy or in place. [Restoring a
-   snapshot](user/modules/backups.md#restoring-a-snapshot) explains both. A
-   database first needs its managed instance, with the users that own its
-   tables.
+   snapshot](user/modules/backups.md#restoring-a-snapshot) explains both. Two
+   kinds need something first:
+   - A database needs its managed instance, with the users that own its tables.
+   - The data directory of a Git stack needs the stack: create it again, restore
+     the directory, then deploy the stack, and restore its volumes last.
+     Restored first, the directory holds the stack's name. [Bringing a stack
+     back](user/modules/stacks.md#bringing-a-stack-back) has the steps.
 6. Create the backup plans again: they were on the old machine only. Their runs
    leave the snapshots from before alone, also those of a plan that had the same
    name. These stay until you
