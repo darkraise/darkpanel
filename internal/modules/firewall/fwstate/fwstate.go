@@ -62,6 +62,7 @@ type Loaded struct {
 	Unsupported []string           // foreign netfilter hooks found (2.1)
 	Neighbours  []Neighbour        // foreign tables known to be harmless, left out of Unsupported
 	Refuses     []Refusal          // the hooks at which a native base chain drops by default
+	NFT         *DockerNFT         // Docker's nftables tables and Darkpanel's own beside them; nil on a host without any
 }
 
 // Refusal is a hook at which a native nftables base chain drops by default,

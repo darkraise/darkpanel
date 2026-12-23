@@ -53,14 +53,14 @@ func (w *walker) module(t *netfilter.Table, m netfilter.Match) (tri, string) {
 	case "conntrack", "state":
 		// The raw table runs before connection tracking attaches a
 		// connection to the packet.
-		if t.Name == "raw" {
+		if w.early(t) {
 			return maybe, "the raw table runs before connection tracking"
 		}
 		return w.options(m, w.conntrackOption)
 	case "addrtype":
 		return w.options(m, w.addrtypeOption)
 	case "mark", "connmark":
-		if m.Module == "connmark" && t.Name == "raw" {
+		if m.Module == "connmark" && w.early(t) {
 			return maybe, "the raw table runs before connection tracking"
 		}
 		return w.markMatch(m)

@@ -65,7 +65,8 @@ var (
 //     is not enabled it returns cur.
 //   - TransNone returns cur.
 //
-// Sysctl and Unsupported are copied from cur. An unsupported
+// Sysctl and Unsupported are copied from cur, and so are the nftables tables,
+// which UFW never touches. An unsupported
 // configuration, a missing IPv4 ruleset and an unknown transition are
 // errors. cur is not modified.
 func Predict(cfg fwstate.Config, cur fwstate.Loaded, tr fwstate.Transition) (fwstate.Loaded, error) {
@@ -74,7 +75,7 @@ func Predict(cfg fwstate.Config, cur fwstate.Loaded, tr fwstate.Transition) (fws
 	}
 	out := fwstate.Loaded{
 		Variant: cur.Variant, V4: cloneRuleset(cur.V4), V6: cloneRuleset(cur.V6),
-		Sysctl: maps.Clone(cur.Sysctl), Unsupported: slices.Clone(cur.Unsupported),
+		Sysctl: maps.Clone(cur.Sysctl), Unsupported: slices.Clone(cur.Unsupported), NFT: cur.NFT,
 	}
 	var start bool
 	switch tr {

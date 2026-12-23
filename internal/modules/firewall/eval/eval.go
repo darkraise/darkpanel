@@ -60,6 +60,7 @@ type walker struct {
 	pkt   fwstate.Packet // the packet as the current hook sees it
 	in    string         // the in-interface the current hook sees, "" for none
 	out   string         // the out-interface the current hook sees, "" for none
+	base  string         // the built-in chain the current hook walks
 	res   fwstate.Result
 
 	origDst  netip.Addr // the destination before any DNAT
@@ -72,6 +73,8 @@ type walker struct {
 
 	hookBy   string // the rule or policy that accepted in the hook walked last
 	filterBy string // the rule or policy that accepted in the filter table's hook
+	dockerBy string // the rule or policy that accepted in Docker's nftables table when the packet was forwarded
+	gateBy   string // the rule of Darkpanel's nftables table that marked the packet
 	lastBy   string // the rule or policy that accepted in the last hook that had one
 }
 
@@ -118,6 +121,11 @@ func newWalker(rs *netfilter.Ruleset, p fwstate.Packet, route fwstate.Router) (*
 	return w, nil
 }
 
+// early reports whether the rules of t run before connection tracking now.
+func (w *walker) early(t *netfilter.Table) bool {
+	return t.Name == "raw" || w.base == "raw-PREROUTING"
+}
+
 func (w *walker) stop(v fwstate.Verdict, reason string) outcome {
 	w.res.Verdict, w.res.Reason = v, reason
 	return final
@@ -145,9 +153,10 @@ func (w *walker) hook(table, chain string) outcome {
 		return accept
 	}
 	// The kernel gives PREROUTING and INPUT no out-interface, and OUTPUT
-	// and POSTROUTING no in-interface, whatever the packet's path.
-	w.in, w.out = w.pkt.InIface, w.pkt.OutIface
-	switch chain {
+	// and POSTROUTING no in-interface, whatever the packet's path. Docker's
+	// base chains in nftables end in the name of their hook.
+	w.in, w.out, w.base = w.pkt.InIface, w.pkt.OutIface, chain
+	switch chain[strings.LastIndexByte(chain, '-')+1:] {
 	case "PREROUTING", "INPUT":
 		w.out = ""
 	case "OUTPUT", "POSTROUTING":
@@ -213,9 +222,12 @@ func (w *walker) walkChain(t *netfilter.Table, c *netfilter.Chain, depth int) ou
 // misses reports whether a rule outside the parser's contract surely misses
 // a source's first packet, because a match the walk can decide fails. An
 // option the parser refused may lack its value, so none of the rule's matches
-// is tried then. For any other packet the whole rule stays undecided.
+// is tried then. For any other packet the whole rule stays undecided. A rule of
+// nftables holds only matches that were understood, so there they count for
+// every packet.
 func (w *walker) misses(t *netfilter.Table, r *netfilter.Rule) bool {
-	if !w.pkt.First || slices.ContainsFunc(r.Unsupported, func(why string) bool { return strings.Contains(why, " option ") }) {
+	nft := t.Name == fwstate.DockerTable || t.Name == fwstate.GateTable
+	if !nft && (!w.pkt.First || slices.ContainsFunc(r.Unsupported, func(why string) bool { return strings.Contains(why, " option ") })) {
 		return false
 	}
 	m, _ := w.modules(t, r)
@@ -264,8 +276,11 @@ func (w *walker) target(t *netfilter.Table, r *netfilter.Rule, ref string, depth
 	case "DNAT", "SNAT", "MASQUERADE":
 		return w.natTarget(t, tg, ref)
 	case "MARK", "CONNMARK":
-		if tg.Name == "CONNMARK" && t.Name == "raw" {
+		if tg.Name == "CONNMARK" && w.early(t) {
 			return w.stopAt(fwstate.Unknown, ref, ref+": target CONNMARK in the raw table runs before connection tracking")
+		}
+		if sp, ok := parseMarkTarget(tg); ok && sp.setVal != 0 && t.Name == fwstate.GateTable {
+			w.gateBy = ref
 		}
 		return w.markTarget(tg, ref)
 	}

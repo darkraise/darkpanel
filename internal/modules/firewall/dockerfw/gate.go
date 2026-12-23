@@ -16,7 +16,7 @@ const (
 	// GateTable is Darkpanel's own nftables table, of the family inet. It does
 	// for a Docker that keeps its rules in nftables what the block does for one
 	// that uses iptables.
-	GateTable = "darkpanel_docker"
+	GateTable = fwstate.GateTable
 	// GateMark is the packet mark of what the gate lets through to and from
 	// Docker's networks.
 	GateMark uint32 = 1 << 24
