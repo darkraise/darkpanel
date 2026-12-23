@@ -32,6 +32,7 @@ func (t ts) statusRead(ctx context.Context, _ core.Env) (Status, error) {
 		Version:        s.Version,
 		BackendState:   s.BackendState,
 		ControlServer:  tslocal.ControlServer(prefs),
+		Connected:      connected(s),
 		MagicDNSSuffix: s.MagicDNSSuffix,
 		RunSSH:         prefs.RunSSH,
 		Prefs:          prefsFieldsOf(prefs),

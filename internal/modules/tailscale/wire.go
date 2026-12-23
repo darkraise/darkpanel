@@ -11,6 +11,7 @@ type Status struct {
 	Version        string      `json:"version" jsonschema_description:"The tailscaled version."`
 	BackendState   string      `json:"backendState" jsonschema_description:"The backend state: NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting or Running."`
 	ControlServer  string      `json:"controlServer" jsonschema_description:"The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login."`
+	Connected      bool        `json:"connected" jsonschema_description:"Whether tailscaled is connected to that server now. While it is not, the node can still be in the network of another one: it names a server as soon as a move there begins."`
 	Self           *Node       `json:"self" jsonschema:"nullable" jsonschema_description:"This node; null while logged out."`
 	Tailnet        string      `json:"tailnet" jsonschema_description:"The tailnet's name; empty when the node belongs to none."`
 	MagicDNSSuffix string      `json:"magicDNSSuffix" jsonschema_description:"The tailnet's MagicDNS suffix."`
@@ -199,7 +200,7 @@ type WhoisInput struct {
 // ControlServer is empty when no node holds the address.
 type Whois struct {
 	// ControlServer tells whose word the answer is: anybody who runs a control server gives its users any login name.
-	ControlServer string `json:"controlServer" jsonschema_description:"The control server of the network, as tailscale.status names it; empty when it changed during the lookup."`
+	ControlServer string `json:"controlServer" jsonschema_description:"The control server of the network that answered, as tailscale.status names it; empty while the node is not connected to it, and when it changed during the lookup."`
 
 	LoginName string   `json:"loginName" jsonschema_description:"The login name of the node's user; tagged-devices for a tagged node."`
 	UserID    int64    `json:"userId" jsonschema_description:"The id of the node's user; 0 when unknown."`

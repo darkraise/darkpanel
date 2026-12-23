@@ -59,6 +59,9 @@ seconds it waits, from 10 to 900. The default is 60 seconds.
 - the control server the node signs in to: `https://controlplane.tailscale.com`
   is Tailscale's own, anything else is a server such as Headscale. The page
   shows it as **Control server**, with a link when that server is one of yours;
+- whether the node is connected to that server now. While it is not, it can
+  still be in the network of another one, since it names a server as soon as a
+  move there begins;
 - the node itself: its Tailscale addresses, its MagicDNS name, its tags and its
   public key, and the tailnet it belongs to. There is no node while it is logged
   out;

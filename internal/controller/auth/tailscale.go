@@ -33,7 +33,7 @@ const AuditTailnetAction = "core.auth.tailnet-changed"
 // TailnetWhois is the whois answer for a request's tailnet address: the
 // output of tailscale.whois.get.
 type TailnetWhois struct {
-	// ControlServer is empty when the agent does not name it or it changed during the lookup.
+	// ControlServer is empty when the agent does not know which server answered, or does not say.
 	ControlServer string `json:"controlServer"`
 
 	LoginName string   `json:"loginName"`

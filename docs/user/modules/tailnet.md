@@ -183,7 +183,9 @@ The controller must be on the tailnet itself, and the tags must be within
 server, such as [Headscale](headscale.md), the join is refused at
 `/tailnetJoin`: the key would put the new host into the tailnet, where it never
 finds the controller. Enroll such a host first, then [add it to that
-network](headscale.md#add-a-host). The controller creates a one-use,
+network](headscale.md#add-a-host). It is refused too while the controller's host
+is not connected to Tailscale's server, since nobody can tell then which network
+that host is in. The controller creates a one-use,
 pre-authorized auth key with those tags and an expiry of one hour, the same as
 the enrollment token's. It puts the key in the bootstrap bundle that the command
 prints, together with the enrollment token and the controller's tailnet address.

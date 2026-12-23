@@ -206,7 +206,8 @@ For Headscale:
   the host names no server.
 - **Only Tailscale says who somebody is.** Whoever runs another control server
   gives its users any login. Sign-in by Tailscale identity therefore works only
-  while the controller's host is at Tailscale's own server. When that host moves
+  while the controller's host is connected to Tailscale's own server; the name in
+  its preferences alone says where it is about to go. When that host moves
   to another one, the linked ids of all users and all remembered devices are
   forgotten, since each server gives out ids of its own. This amends ADR 0018
   and [ADR 0019](0019-remembered-tailnet-devices.md).

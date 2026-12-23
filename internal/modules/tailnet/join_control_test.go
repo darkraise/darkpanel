@@ -22,7 +22,9 @@ func TestJoinOtherControlServer(t *testing.T) {
 		refused      bool
 	}{
 		{"a Headscale network", `{"controlServer":"https://hs.example.com",` + signedIn + `}`, nil, true},
-		{"Tailscale", `{"controlServer":"https://controlplane.tailscale.com",` + signedIn + `}`, nil, false},
+		{"Tailscale", `{"controlServer":"https://controlplane.tailscale.com","connected":true,` + signedIn + `}`, nil, false},
+		{"an older agent", `{"controlServer":"https://controlplane.tailscale.com",` + signedIn + `}`, nil, false},
+		{"a move to Tailscale that did not end", `{"controlServer":"https://controlplane.tailscale.com","connected":false,` + signedIn + `}`, nil, true},
 		{"an agent that names no server", `{` + signedIn + `}`, nil, false},
 		{"signed out, with a server left over", `{"controlServer":"https://hs.example.com","self":null}`, nil, false},
 		{"no answer", ``, errors.New("offline"), false},
@@ -56,8 +58,12 @@ func TestJoinOtherControlServer(t *testing.T) {
 					continue
 				}
 				c := jeCode(t, err)
-				if c.Code != errcode.InvalidInput || !jeHasField(c, "/tailnetJoin") || !core.IsDefinite(err) || !strings.Contains(c.Detail, "signed in to hs.example.com, not to Tailscale") {
-					t.Errorf("%s: %v, want a definite refusal at /tailnetJoin", what, err)
+				says := "signed in to hs.example.com, not to Tailscale"
+				if strings.Contains(tc.status, `"connected":false`) {
+					says = "not connected to Tailscale now, so it may be in another network"
+				}
+				if c.Code != errcode.InvalidInput || !jeHasField(c, "/tailnetJoin") || !core.IsDefinite(err) || !strings.Contains(c.Detail, says) {
+					t.Errorf("%s: %v, want a definite refusal at /tailnetJoin that says %q", what, err, says)
 				}
 			}
 			if n := jeCreates(e) + jeRows(t, e); tc.refused && n != 0 {

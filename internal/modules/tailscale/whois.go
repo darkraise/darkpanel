@@ -29,7 +29,7 @@ func (t ts) whoisRead(ctx context.Context, _ core.Env, in WhoisInput) (core.Reve
 	}
 	addr = addr.Unmap()
 	local := t.d.local()
-	before, err := local.Prefs(ctx)
+	before, err := networkServer(ctx, local)
 	if err != nil {
 		return core.Revealed[Whois]{}, statusLocalErr(ctx, err)
 	}
@@ -40,17 +40,35 @@ func (t ts) whoisRead(ctx context.Context, _ core.Env, in WhoisInput) (core.Reve
 	case err != nil:
 		return core.Revealed[Whois]{}, statusLocalErr(ctx, err)
 	}
-	after, err := local.Prefs(ctx)
+	after, err := networkServer(ctx, local)
 	if err != nil {
 		return core.Revealed[Whois]{}, statusLocalErr(ctx, err)
 	}
 	out := whoisOf(w)
 	// The answer says nothing of the network it is from, so a server that changed meanwhile is left out.
-	if server := tslocal.ControlServer(before); server == tslocal.ControlServer(after) {
-		out.ControlServer = server
+	if before == after {
+		out.ControlServer = before
 	}
 	return core.Revealed[Whois]{Identity: "tailscale whois for " + addr.String(), Value: out}, nil
 }
+
+// networkServer is the control server of the network that the node is in, "" while that is not certain. The preferences
+// name another server as soon as a move to it begins. Until the node has signed in there it stays in the network it was
+// in, whose people a whois goes on naming, also after a restart; but it is connected to neither server then.
+func networkServer(ctx context.Context, local localAPI) (string, error) {
+	st, err := local.Status(ctx)
+	if err != nil {
+		return "", err
+	}
+	p, err := local.Prefs(ctx)
+	if err != nil || !connected(st) {
+		return "", err
+	}
+	return tslocal.ControlServer(p), nil
+}
+
+// connected reports whether tailscaled is connected to its control server.
+func connected(st *tslocal.Status) bool { return st.Self != nil && st.Self.Online }
 
 // whoisOf is w in the read's shape; nil, or a node with no profile, leaves the missing fields empty.
 func whoisOf(w *tslocal.WhoIs) Whois {

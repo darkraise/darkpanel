@@ -78,7 +78,7 @@ func TestStLoggedInNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Status{
-		Version: "1.104.1", BackendState: "Running", ControlServer: tslocal.TailscaleControl,
+		Version: "1.104.1", BackendState: "Running", ControlServer: tslocal.TailscaleControl, Connected: true,
 		Self: &Node{ID: "n1", HostName: thHostname, DNSName: thHostname + ".example.ts.net", OS: "linux",
 			Addresses: []string{"100.64.0.7"}, Tags: []string{}, NodeKey: "nodekey:aa"},
 		Tailnet: "example.com", MagicDNSSuffix: "example.ts.net", PreferredDERP: "", RunSSH: false,

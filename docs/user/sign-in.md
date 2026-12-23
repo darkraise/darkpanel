@@ -75,8 +75,11 @@ Whoever runs a control server of their own, such as
 [Headscale](modules/headscale.md), gives its users any login they like, so what
 such a server says proves nothing about a person. Then the login page offers no
 Continue as, every attempt is refused, and the Sign-in page in Settings says
-whose network the host is in. The same goes while an agent of an older version
-does not name the server. Passwords with codes and OIDC work as before.
+whose network the host is in. The same goes while the host is not connected to
+Tailscale's server: it may still be in the network that it is about to leave, as
+during a move back to Tailscale whose sign-in nobody has finished. An agent of an
+older version that does not name the server is refused as well. Passwords with
+codes and OIDC work as before.
 
 ### Remembered devices
 

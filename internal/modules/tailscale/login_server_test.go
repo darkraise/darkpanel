@@ -515,15 +515,57 @@ func TestControlCheckRead(t *testing.T) {
 	}
 }
 
-// lsMoving changes the node's control server while it answers a whois.
+// lsMoving changes the node while it answers a whois.
 type lsMoving struct {
 	localAPI
-	h *tsHost
+	change func()
 }
 
 func (m lsMoving) WhoIs(ctx context.Context, addr netip.Addr) (*tslocal.WhoIs, error) {
-	m.h.local.Prefs = &tslocal.Prefs{}
+	m.change()
 	return m.localAPI.WhoIs(ctx, addr)
+}
+
+// TestWhoisInAMove: while the controller's host moves from a Headscale network to Tailscale, its preferences name
+// Tailscale from the first moment, and a whois answers from the Headscale network, whose admin gives users any name, until
+// the new sign-in has ended. No answer of that time names Tailscale.
+func TestWhoisInAMove(t *testing.T) {
+	h := newTSHost(t)
+	boss := netip.MustParseAddr("100.64.0.1")
+	h.local.Whois = map[netip.Addr]*tslocal.WhoIs{boss: {Node: &tslocal.WhoIsNode{StableID: "1"}, UserProfile: &tslocal.UserProfile{ID: 1, LoginName: "boss@example.com"}}}
+	node := func(server string, online bool) {
+		self := *h.local.Status.Self
+		self.Online = online
+		st := *h.local.Status
+		st.Self = &self
+		h.local.Status, h.local.Prefs = &st, &tslocal.Prefs{ControlURL: server, WantRunning: true}
+	}
+	asks := func(what, want string, during func()) {
+		t.Helper()
+		tt := h.ts()
+		if during != nil {
+			inner := tt.d.local
+			tt.d.local = func() localAPI { return lsMoving{inner(), during} }
+		}
+		_, raw, err := tt.whois().Handler.Reveal(context.Background(), h.env(""), json.RawMessage(`{"addr":"`+boss.String()+`"}`))
+		var got Whois
+		if err == nil {
+			err = json.Unmarshal(raw, &got)
+		}
+		if err != nil || got.LoginName != "boss@example.com" || got.ControlServer != want {
+			t.Errorf("%s: the whois answers %s, %v; want the server %q", what, raw, err, want)
+		}
+	}
+	node(lsServer, true)
+	asks("in the Headscale network", lsServer, nil)
+	asks("the move begins during the whois", "", func() { node(tslocal.TailscaleControl, false) })
+	asks("the move has begun", "", nil)
+	h.local.Status.BackendState = "NeedsLogin"
+	asks("tailscaled waits for the sign-in", "", nil)
+	asks("the move ends during the whois", "", func() { node(tslocal.TailscaleControl, true) })
+	asks("the move has ended", tslocal.TailscaleControl, nil)
+	h.local.Status.Self = nil
+	asks("tailscaled knows nothing of itself", "", nil)
 }
 
 func TestReadsNameTheControlServer(t *testing.T) {
@@ -540,7 +582,7 @@ func TestReadsNameTheControlServer(t *testing.T) {
 
 	tt := h.ts()
 	inner := tt.d.local
-	tt.d.local = func() localAPI { return lsMoving{inner(), h} }
+	tt.d.local = func() localAPI { return lsMoving{inner(), func() { h.local.Prefs = &tslocal.Prefs{} }} }
 	_, raw, err := tt.whois().Handler.Reveal(context.Background(), h.env(""), json.RawMessage(`{"addr":"100.64.0.9"}`))
 	if err != nil || !strings.Contains(string(raw), `"controlServer":""`) {
 		t.Errorf("a whois during which the server changed: %s, %v; want no server", raw, err)

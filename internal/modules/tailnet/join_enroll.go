@@ -57,7 +57,8 @@ const controllerNodeWait = 5 * time.Second
 
 // refuseOtherControl refuses a join while the controller's own host is signed in to another control server than
 // Tailscale's: the key would put the new host in the tailnet of the connected account, where it never finds the
-// controller. A host that does not answer, or an agent that does not name the server, holds up no join.
+// controller. While that host is not connected to the server it names, it can still be in the network of another one. A
+// host that does not answer, or an agent that does not say, holds up no join.
 func refuseOtherControl(ctx context.Context, env core.Env) error {
 	if env.Agents == nil {
 		return nil
@@ -82,14 +83,22 @@ func refuseOtherControl(ctx context.Context, env core.Env) error {
 	}
 	var node struct {
 		ControlServer string          `json:"controlServer"`
+		Connected     *bool           `json:"connected"`
 		Self          json.RawMessage `json:"self"`
 	}
-	if json.Unmarshal(raw, &node) != nil || node.ControlServer == "" || node.ControlServer == tslocal.TailscaleControl ||
-		len(node.Self) == 0 || string(node.Self) == "null" {
+	if json.Unmarshal(raw, &node) != nil || node.ControlServer == "" || len(node.Self) == 0 || string(node.Self) == "null" {
 		return nil
 	}
-	detail := "the controller's host is signed in to " + strings.TrimPrefix(node.ControlServer, "https://") +
-		", not to Tailscale; enrol the host first, then add it to that network"
+	var detail string
+	switch {
+	case node.ControlServer != tslocal.TailscaleControl:
+		detail = "the controller's host is signed in to " + strings.TrimPrefix(node.ControlServer, "https://") +
+			", not to Tailscale; enrol the host first, then add it to that network"
+	case node.Connected != nil && !*node.Connected:
+		detail = "the controller's host is not connected to Tailscale now, so it may be in another network; look at its Tailscale tab"
+	default:
+		return nil
+	}
 	return core.Definite(&errcode.Error{Code: errcode.InvalidInput, Detail: detail,
 		Fields: []errcode.FieldError{{Path: "/tailnetJoin", Message: detail}}})
 }

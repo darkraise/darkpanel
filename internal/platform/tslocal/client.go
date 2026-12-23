@@ -166,7 +166,7 @@ type PeerStatus struct {
 	RxBytes        int64
 	TxBytes        int64
 	LastHandshake  time.Time
-	Online         bool
+	Online         bool // connected to the control server; for Self that the node itself is
 	Active         bool
 	ExitNode       bool
 	ExitNodeOption bool
