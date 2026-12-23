@@ -210,6 +210,7 @@ func TestRcWatchStops(t *testing.T) {
 // when UFW's loaded Darkpanel chains differ from the files, firewall.containers.apply
 // when only the files or the container rules differ from what the stored rows
 // realize, and nothing otherwise or when the difference is not the integration's.
+// An unsupported host whose Docker uses nftables gets the gate alone.
 func TestRcPass(t *testing.T) {
 	user := fwstate.ChainDiff{Family: fwstate.V4, Table: "filter", Chain: "DOCKER-USER"}
 	deny := fwstate.ChainDiff{Family: fwstate.V4, Table: "filter", Chain: "darkpanel-docker-deny"}
@@ -220,7 +221,7 @@ func TestRcPass(t *testing.T) {
 	gone := plain
 	gone.available, gone.reason = false, "the Docker daemon is not running"
 	nftables := plain
-	nftables.det.Driver = "nftables"
+	nftables.det.Driver, nftables.det.Version, nftables.backend = "nftables", "29.4.1", dockerfw.BackendNFTables
 	apply := []rcApplied{{"firewall.containers.apply", `{"ops":[]}`}}
 	repair := []rcApplied{{"firewall.docker.repair", `{}`}}
 
@@ -242,7 +243,7 @@ func TestRcPass(t *testing.T) {
 		{"only a UFW chain differs", plain, &plain, []fwstate.ChainDiff{ufw}, nil},
 		{"a Darkpanel chain of another table differs", plain, &plain, []fwstate.ChainDiff{nat}, nil},
 		{"Docker unreachable", gone, nil, nil, nil},
-		{"unsupported combination", nftables, nil, nil, nil},
+		{"unsupported combination", nftables, nil, nil, []rcApplied{{"firewall.docker.repair", `{"gateOnly":true}`}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

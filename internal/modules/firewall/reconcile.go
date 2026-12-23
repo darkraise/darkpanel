@@ -34,7 +34,9 @@ func (f fw) reconcileTask() core.BackgroundTask {
 
 // reconcile is one pass. It changes nothing itself: what it finds out of
 // step it hands to tc.Apply as a recorded change. It never discards a
-// foreign DOCKER-USER rule, so it skips while one is loaded.
+// foreign DOCKER-USER rule, never takes the gate away but at the end of a change to
+// iptables, and leaves UFW's default for routed traffic and Docker's own settings to
+// a person.
 func (f fw) reconcile(ctx context.Context, tc core.TaskContext) error {
 	env := tc.Env
 	// The first pass after an agent start is what repeats a cleanup a crash
@@ -53,85 +55,101 @@ func (f fw) reconcile(ctx context.Context, tc core.TaskContext) error {
 }
 
 // reconcileRead reads, under the host-state lock for reading, what a pass
-// decides from: the configuration, the loaded state and the Docker state.
-// skip reports that the pass has nothing to do: the integration is off, UFW
-// is disabled, or DOCKER-USER holds a foreign rule. The lock is released
-// before the pass applies anything, because the change it applies takes the
-// lock again through the engine.
+// decides from: the configuration, the loaded state and the Docker state. skip
+// reports that the pass has nothing to do: the integration is off, or nothing
+// but the gate could be settled and the host has none, which is told without
+// asking Docker. The lock is released before the pass applies anything, because
+// the change it applies takes the lock again through the engine.
 func (f fw) reconcileRead(ctx context.Context, env core.Env) (cfg fwstate.Config, cur fwstate.Loaded, st dockerState, skip bool, err error) {
 	defer f.lockRead()()
+	fail := func(err error) (fwstate.Config, fwstate.Loaded, dockerState, bool, error) {
+		return cfg, cur, st, false, fmt.Errorf("firewall: reconcile: %w", err)
+	}
 	dc, err := readDockerConfig(ctx, env.DB)
 	if err != nil {
-		return cfg, cur, st, false, fmt.Errorf("firewall: reconcile: %w", err)
+		return fail(err)
 	}
 	if !dc.Enabled {
 		return cfg, cur, st, true, nil
 	}
-	cfg, err = f.d.readConfig(f.d.root)
+	if cfg, err = f.d.readConfig(f.d.root); err != nil {
+		return fail(err)
+	}
+	gate, err := f.hostGate()
 	if err != nil {
-		return cfg, cur, st, false, fmt.Errorf("firewall: reconcile: %w", err)
+		return fail(err)
 	}
 	// With UFW off no block is loaded; firewall.state.enable writes it.
-	if !cfg.Enabled {
+	if !cfg.Enabled && !gate.file.Present {
 		return cfg, cur, st, true, nil
 	}
-	cur, err = f.d.readLoaded(ctx, env)
-	if err != nil {
-		return cfg, cur, st, false, fmt.Errorf("firewall: reconcile: %w", err)
+	if cur, err = f.d.readLoaded(ctx, env); err != nil {
+		return fail(err)
 	}
-	if err := dockerUserInUse(cur, cfg, true); err != nil {
-		var inUse *errcode.Error
-		if errors.As(err, &inUse) && inUse.Code == errcode.FirewallDockerUserInUse {
-			env.Log.Warn("reconcile skipped: DOCKER-USER holds foreign rules", "error", err)
+	inUse, err := foreignInUse(cur, cfg)
+	if err != nil {
+		return fail(err)
+	}
+	if inUse != nil {
+		if st, err = f.dockerStored(ctx, env, cur); err != nil {
+			return fail(err)
+		}
+		if !st.onNFT() && !st.nftNext() && !st.gateLoaded && st.gateFile == nil {
+			env.Log.Warn("reconcile skipped: DOCKER-USER holds foreign rules", "error", inUse)
 			return cfg, cur, st, true, nil
 		}
-		return cfg, cur, st, false, fmt.Errorf("firewall: reconcile: %w", err)
 	}
-	st, err = f.dockerState(ctx, env, cur)
-	if err != nil {
-		return cfg, cur, st, false, fmt.Errorf("firewall: reconcile: %w", err)
+	if st, err = f.dockerState(ctx, env, cur); err != nil {
+		return fail(err)
 	}
 	return cfg, cur, st, false, nil
+}
+
+// foreignInUse is the refusal of dockerUserInUse, which is no failure of the pass.
+func foreignInUse(cur fwstate.Loaded, cfg fwstate.Config) (refusal, err error) {
+	err = dockerUserInUse(cur, cfg, true)
+	var e *errcode.Error
+	if errors.As(err, &e) && e.Code == errcode.FirewallDockerUserInUse {
+		return err, nil
+	}
+	return nil, err
 }
 
 // reconcileWith decides, from the configuration cfg, the loaded state cur
 // and the Docker state st, which action brings the host in step, the gate
 // included, and applies it. Only differences that are Darkpanel's own are
 // repaired: no automatic operation rewrites chains Darkpanel does not own, and a
-// change applied over such a difference would fail its plan's guard.
+// change applied over such a difference would fail its plan's guard. Where the pass
+// has to leave UFW alone, it still settles the gate that the host needs.
 func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.Config, cur fwstate.Loaded, st dockerState) error {
 	log := tc.Env.Log
-	if !st.available {
-		log.Warn("reconcile skipped: the integration is on and Docker is unavailable", "reason", st.reason)
-		return nil
-	}
-	if reasons := dockerUnsupported(st); len(reasons) > 0 {
-		log.Warn("reconcile skipped: unsupported Docker integration", "reasons", reasons)
-		return nil
-	}
-	diffs, err := f.syncDiffs(cfg, cur)
+	c, err := f.withGate(change{}, cfg, cur, st)
 	if err != nil {
 		return fmt.Errorf("firewall: reconcile: %w", err)
 	}
-	gate, err := f.gateDiffs(cur)
+	why, args, diffs, err := f.leavesUFW(cfg, cur, st)
 	if err != nil {
 		return fmt.Errorf("firewall: reconcile: %w", err)
 	}
 	var action string
 	var input any
-	if len(diffs)+len(gate) > 0 {
-		var outside []string
-		for _, d := range diffs {
-			if !ownedChainDiffs([]fwstate.ChainDiff{d}) {
-				outside = append(outside, string(d.Family)+" "+d.Table+" "+d.Chain)
-			}
+	switch {
+	case why != "" && c.gate != nil && c.gate.text != nil:
+		action, input = "firewall.docker.repair", DockerRepairInput{GateOnly: true}
+	case why != "":
+		if cfg.Enabled {
+			log.Warn("reconcile skipped: "+why, args...)
 		}
-		if len(outside) > 0 {
-			log.Warn("reconcile skipped: the host is out of sync outside the Docker integration's chains; firewall.state.repair is the operator's call", "chains", outside)
-			return nil
+		return nil
+	default:
+		gate, err := f.gateDiffs(cur)
+		if err != nil {
+			return fmt.Errorf("firewall: reconcile: %w", err)
 		}
-		action, input = "firewall.docker.repair", DockerRepairInput{}
-	} else {
+		if len(diffs)+len(gate) > 0 {
+			action, input = "firewall.docker.repair", DockerRepairInput{}
+			break
+		}
 		files, err := blockFiles(cfg, st, true)
 		if err != nil {
 			return fmt.Errorf("firewall: reconcile: %w", err)
@@ -140,12 +158,8 @@ func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.
 		if err != nil {
 			return fmt.Errorf("firewall: reconcile: %w", err)
 		}
-		c, err := f.withGate(change{}, cfg, cur, st)
-		if err != nil {
-			return fmt.Errorf("firewall: reconcile: %w", err)
-		}
 		inStep := len(ops) == 0 && c.gate == nil && !st.stray()
-		for _, p := range []string{"/etc/ufw/after.rules", "/etc/ufw/after6.rules"} {
+		for _, p := range cleanupFiles {
 			inStep = inStep && bytes.Equal(files[p], cfg.Files[p].Data)
 		}
 		if inStep {
@@ -159,6 +173,40 @@ func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.
 	}
 	log.Info("reconcile applied "+action, "action", action)
 	return nil
+}
+
+// leavesUFW says why a pass changes nothing of UFW's, with what belongs into the
+// log beside it; "" when it may. Then diffs are where the kernel differs from UFW's
+// files, all of it Darkpanel's own.
+func (f fw) leavesUFW(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) (why string, args []any, diffs []fwstate.ChainDiff, err error) {
+	if !cfg.Enabled {
+		return "UFW is off", nil, nil, nil
+	}
+	inUse, err := foreignInUse(cur, cfg)
+	switch {
+	case err != nil:
+		return "", nil, nil, err
+	case inUse != nil:
+		return "DOCKER-USER holds foreign rules", []any{"error", inUse}, nil, nil
+	case !st.available:
+		return "the integration is on and Docker is unavailable", []any{"reason", st.reason}, nil, nil
+	}
+	if reasons := append(dockerUnsupported(st), hostUnsupported(cfg, cur)...); len(reasons) > 0 {
+		return "unsupported Docker integration", []any{"reasons", reasons}, nil, nil
+	}
+	if diffs, err = f.syncDiffs(cfg, cur); err != nil {
+		return "", nil, nil, err
+	}
+	var outside []string
+	for _, d := range diffs {
+		if !ownedChainDiffs([]fwstate.ChainDiff{d}) {
+			outside = append(outside, string(d.Family)+" "+d.Table+" "+d.Chain)
+		}
+	}
+	if len(outside) > 0 {
+		return "the host is out of sync outside the Docker integration's chains; firewall.state.repair is the operator's call", []any{"chains", outside}, nil, nil
+	}
+	return "", nil, diffs, nil
 }
 
 // reconcileWatch wakes the task for each Docker event reconcileEvent
