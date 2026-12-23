@@ -133,7 +133,7 @@ test("delete and undo", async ({ page }) => {
   const newest = page.getByRole("dialog", { name: "Recent changes" }).getByRole("row").nth(1)
   await expect(newest).toContainText("Deleted A record")
   await expect(newest, "the first deletion is reverted").toContainText("Completed")
-  await newest.getByRole("link", { name: "View change of mail.example.com" }).click()
+  await newest.getByRole("link", { name: /^View change: Deleted A record mail\.example\.com, / }).click()
   await expect(undo).toBeVisible()
   expect(unhandled).toEqual([])
 })

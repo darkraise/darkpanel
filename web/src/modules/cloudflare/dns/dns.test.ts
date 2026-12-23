@@ -13,6 +13,7 @@ import {
   fullName,
   lockText,
   lockWords,
+  namesIn,
   noticesOf,
   proxyText,
   rowItems,
@@ -144,6 +145,26 @@ describe("a record", () => {
     expect(fx.domains.default.list.records.filter((r) => proxyText(r, zone) === null).map((r) => r.type)).toEqual(
       fx.domains.default.list.records.map((r) => r.type).filter((t) => !["A", "AAAA", "CNAME"].includes(t)),
     )
+  })
+
+  test("is called by its value too where another one of its kind has the name", () => {
+    const { records } = fx.domains.default.list
+    const called = namesIn(records)
+    expect(called(recordOf("A", "mail.example.com"))).toBe("mail.example.com")
+    expect(records.filter((r) => ["lists.example.com", "cdn.example.com"].includes(r.name) || (r.name === "example.com" && ["TXT", "CAA"].includes(r.type))).map(called).sort()).toEqual([
+      "cdn.example.com (203.0.113.21)",
+      "cdn.example.com (203.0.113.22)",
+      'example.com (0 iodef "mailto:security@example.com")',
+      'example.com (0 issue "letsencrypt.org")',
+      "example.com (google-site-verification=rXOx…9aKSWvsR1EbUSIQ)",
+      "example.com (v=spf1 include:_spf.mx.cloudflare.net ~all)",
+      "lists.example.com (10 mail.example.com)",
+      "lists.example.com (30 relay.example.com)",
+    ])
+    const alike = ["dns", "http"].map((method, i) => ({ ...recordOf("CAA", "example.com"), id: String(i), content: `0 issue "letsencrypt.org; validationmethods=${method}-01"` }))
+    expect(alike.map(namesIn(alike))).toEqual(['example.com (0 issue "letsencrypt.org; val…methods=dns-01")', 'example.com (0 issue "letsencrypt.org; val…ethods=http-01")'])
+    const hidden = { ...recordOf("TXT", "_dmarc.example.com"), content: '"a\u202eb"' }
+    expect(namesIn([hidden, { ...hidden, id: "2" }])(hidden)).toBe(String.raw`_dmarc.example.com ("a\u202eb")`)
   })
 
   test("has a TTL in the largest unit that it fills", () => {

@@ -80,7 +80,7 @@ describe("the records of a domain", () => {
     }
     expect(await tip("Why the CNAME record app.example.com is locked")).toEqual(["app.example.com is a tunnel host name", "lock"])
     expect(await tip("Why the A record panel.example.com is locked")).toEqual(["panel.example.com is in use by the panel", "lock"])
-    expect(await tip("Why a.sub.example.com is not answered here")).toEqual(["sub.example.com is delegated to other name servers.", "info"])
+    expect(await tip("Why the A record a.sub.example.com is not answered here")).toEqual(["sub.example.com is delegated to other name servers.", "info"])
     const marked = rows().filter((r) => r.querySelector("[data-status=warn]")?.textContent === "Not answered here")
     expect(marked).toEqual([row("A", "a.sub.example.com")])
     expect(screen.getAllByRole("button", { name: /is locked$/ })).toHaveLength(8)

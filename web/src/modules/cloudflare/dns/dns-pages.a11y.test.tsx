@@ -59,7 +59,29 @@ test("Tab goes from the domain to its records", async () => {
   expect(await tabSequence(user, 9)).toEqual([
     "All domains", "Add record", "Refresh", "Recent changes", "Download a copy", "Find records", "Type", "DNS records table", "Actions for the A record example.com",
   ])
-})
+}, 20_000)
+
+// namesTwice are the names that more than one button or link on the page has, which axe
+// does not mind.
+function namesTwice(): string[] {
+  const names: string[] = []
+  for (const role of ["button", "link"]) screen.queryAllByRole(role, { name: (name) => names.push(name) > 0 })
+  expect(names.length).toBeGreaterThan(10)
+  return names.filter((name, i) => name === "" || names.indexOf(name) !== i)
+}
+
+test("every control of a domain and of its recent changes has a name of its own", async () => {
+  // The second change of a record that day.
+  const { details } = fx.domains.default
+  const [first, ...rest] = details.changes
+  const changes = [{ ...first!, changeId: "01MA9N5CG00000000000000099", at: "2026-12-20T12:07:00Z" }, first!, ...rest]
+  const { user } = show(ZONE, { [actionPath("cloudflare.zone.get", "read")]: { body: { output: { ...details, changes } } } })
+  const open = await screen.findByRole("button", { name: "Recent changes" })
+  expect(namesTwice()).toEqual([])
+  await user.click(open)
+  await screen.findByRole("dialog", { name: "Recent changes" })
+  expect(namesTwice()).toEqual([])
+}, 20_000)
 
 test.each<[item: string, dialog: string]>([
   ["Details", "mail.example.com"],

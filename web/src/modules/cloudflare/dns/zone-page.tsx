@@ -16,7 +16,7 @@ import { useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { useReviews } from "@/lib/reviews"
 import { visible } from "@/lib/visible"
 import { ChangesList } from "./changes-list"
-import { FIRST_VIEW, reviewOf, viewWith, type RecordPick, type RecordReview } from "./dns"
+import { FIRST_VIEW, namesIn, reviewOf, viewWith, type RecordPick, type RecordReview } from "./dns"
 import { isNotConnected, readExport, recordsRead, zoneRead } from "./reads"
 import { RecordDetails } from "./record-details"
 import { RecordForm } from "./record-form"
@@ -92,13 +92,13 @@ export function ZonePage({ id }: { id: string }) {
       </>
     )
   }
-  const { zone, total, readAt } = list.data
+  const { zone, records, total, readAt } = list.data
   const form = dialogue?.kind === "add" || dialogue?.kind === "edit"
 
   function pick(record: DnsRecord, what: RecordPick) {
     if (what !== "delete") return setDialogue({ kind: what, record })
     const { type, name } = record
-    reviews.open(reviewOf("delete", type, name, { input: { zone: zone.id, record: record.id, name }, record }))
+    reviews.open(reviewOf("delete", type, namesIn(records)(record), { input: { zone: zone.id, record: record.id, name }, record }))
   }
 
   return (

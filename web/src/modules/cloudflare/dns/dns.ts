@@ -121,6 +121,19 @@ export const ownValue = ({ type, content }: DnsRecord) => (type === "TXT" ? show
 
 export const valueText = (record: DnsRecord) => `${record.priority === null ? "" : `${record.priority} `}${ownValue(record)}`
 
+// shorten leaves both ends of a long value, since those of one name often begin alike.
+const shorten = (value: string) => (value.length > 45 ? `${value.slice(0, 29)}…${value.slice(-15)}` : value)
+
+// namesIn answers what to call each of records among the others: its name, and its value
+// too where another one of its kind has the same name.
+export function namesIn(records: DnsRecord[]): (record: DnsRecord) => string {
+  const key = ({ type, name }: DnsRecord) => `${type} ${name}`
+  const seen = new Set<string>()
+  const shared = new Set<string>()
+  for (const r of records) (seen.has(key(r)) ? shared : seen).add(key(r))
+  return (r) => visible(shared.has(key(r)) ? `${r.name} (${shorten(valueText(r))})` : r.name)
+}
+
 // proxyText says whether visitors of a record's name pass the proxy, null for a kind
 // that cannot be proxied.
 export function proxyText({ type, proxied, throughProxy }: DnsRecord, { paused }: Zone): string | null {

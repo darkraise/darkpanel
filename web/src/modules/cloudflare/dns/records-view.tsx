@@ -14,7 +14,7 @@ import { StatusPill } from "@/components/visual/status-pill"
 import { FALLBACK_FOCUS, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { visible } from "@/lib/visible"
-import { beforeZone, findRecords, FIRST_VIEW, PAGE_SIZE, proxyText, rowItems, ttlText, valueText, whyLocked, type Filter, type RecordPick, type RowItem, type View } from "./dns"
+import { beforeZone, findRecords, FIRST_VIEW, namesIn, PAGE_SIZE, proxyText, rowItems, ttlText, valueText, whyLocked, type Filter, type RecordPick, type RowItem, type View } from "./dns"
 import type { DnsRecord, RecordList, Zone } from "./types"
 
 type OnPick = (record: DnsRecord, pick: RecordPick) => void
@@ -30,18 +30,20 @@ export function RowItemText({ label, reason }: RowItem) {
 
 interface RowProps {
   zone: Zone
+  // What to call a record in the name of a button.
+  called: (record: DnsRecord) => string
   onPick: OnPick
   // What takes the focus of a row that goes.
   next: RefObject<HTMLElement | null>
 }
 
-function RecordMenu({ record, zone, onPick, next }: RowProps & { record: DnsRecord }) {
+function RecordMenu({ record, zone, called, onPick, next }: RowProps & { record: DnsRecord }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((p: RecordPick) => onPick(record, p))
   useHandOver(trigger, next)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button ref={trigger} variant="ghost" size="icon" aria-label={`Actions for the ${record.type} record ${record.name}`}>
+        <Button ref={trigger} variant="ghost" size="icon" aria-label={`Actions for the ${record.type} record ${called(record)}`}>
           <MoreHorizontal aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -62,7 +64,8 @@ function RecordMenu({ record, zone, onPick, next }: RowProps & { record: DnsReco
   )
 }
 
-function Name({ record: { name, type, lock, hiddenBy }, zone }: { record: DnsRecord; zone: Zone }) {
+function Name({ record, zone, called }: Pick<RowProps, "zone" | "called"> & { record: DnsRecord }) {
+  const { name, type, lock, hiddenBy } = record
   const own = beforeZone(name, zone)
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-1 @max-3xl:justify-end">
@@ -71,14 +74,14 @@ function Name({ record: { name, type, lock, hiddenBy }, zone }: { record: DnsRec
         <span className={own === "" ? undefined : "font-normal text-muted-foreground"}>{own === "" ? name : name.slice(own.length)}</span>
       </span>
       {lock !== null && (
-        <InfoTip icon={Lock} label={`Why the ${type} record ${name} is locked`}>
+        <InfoTip icon={Lock} label={`Why the ${type} record ${called(record)} is locked`}>
           {whyLocked(lock)}
         </InfoTip>
       )}
       {hiddenBy !== "" && (
         <span className="inline-flex items-center">
           <StatusPill status="warn" label="Not answered here" />
-          <InfoTip label={`Why ${name} is not answered here`}>{`${hiddenBy} is delegated to other name servers.`}</InfoTip>
+          <InfoTip label={`Why the ${type} record ${called(record)} is not answered here`}>{`${hiddenBy} is delegated to other name servers.`}</InfoTip>
         </span>
       )}
     </div>
@@ -118,7 +121,7 @@ function Rows({ rows, zone, ...menu }: RowProps & { rows: DnsRecord[] }) {
           {rows.map((r) => (
             <TableRow key={r.id} className={STACKED_ROW}>
               <TableCell data-label="Name" className={`w-full whitespace-normal ${STACKED_CELL}`}>
-                <Name record={r} zone={zone} />
+                <Name record={r} zone={zone} called={menu.called} />
               </TableCell>
               <TableCell data-label="Type" className={STACKED_CELL}>
                 {r.type}
@@ -195,7 +198,7 @@ export function RecordsView({ list: { zone, records, total }, view, onView, onPi
         />
       ) : (
         <>
-          <Rows rows={found.slice(0, view.shown)} zone={zone} onPick={onPick} next={field} />
+          <Rows rows={found.slice(0, view.shown)} zone={zone} called={namesIn(records)} onPick={onPick} next={field} />
           <ShowMore shown={Math.min(view.shown, found.length)} of={total} thing="records" more={found.length > view.shown} onMore={() => onView({ ...view, shown: view.shown + PAGE_SIZE })} />
         </>
       )}

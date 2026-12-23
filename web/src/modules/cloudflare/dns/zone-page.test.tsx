@@ -162,6 +162,12 @@ test("facts that were never read are unknown, and say why", async () => {
   expect(screen.queryByRole("button", { name: "Recent changes" })).toBeNull()
 })
 
+test("a deletion says which of two records with one name it is", async () => {
+  const { user } = await show()
+  await remove(user, "A record cdn.example.com (203.0.113.22)")
+  expect(screen.getByRole("dialog", { name: "Delete A record cdn.example.com (203.0.113.22)" })).toBeTruthy()
+})
+
 test("the changes made here lead to their page, and the copy is a file with the domain's text", async () => {
   const { user } = await show()
   await waitFor(() => screen.getByRole("button", { name: "Recent changes" }))

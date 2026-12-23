@@ -46,7 +46,7 @@ export function ChangesList({ changes }: { changes: RecordChange[] }) {
                     <StatusPill status={stateStatus(c.state)} label={stateLabel(c.state)} />
                   </TableCell>
                   <TableCell className={STACKED_CELL}>
-                    <Link to={`/changes/${encodeURIComponent(c.changeId)}`} aria-label={`View change of ${c.name}`} className="underline underline-offset-4">
+                    <Link to={`/changes/${encodeURIComponent(c.changeId)}`} aria-label={`View change: ${changeText(c)} ${c.name}, ${formatTime(c.at)}`} className="underline underline-offset-4">
                       View change
                     </Link>
                   </TableCell>

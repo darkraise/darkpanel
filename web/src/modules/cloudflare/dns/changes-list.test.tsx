@@ -29,7 +29,7 @@ test("the changes stand with what they did, when, and how they ended, and lead t
     ].map(([name, change, state], i) => [name, change, formatTime(changes[i]!.at), state]),
   )
   expect(rows.map((r) => r.querySelector<HTMLElement>("[data-status]")!.dataset.status)).toEqual(["error", "ok", "ok", "ok", "ok", "ok", "off", "ok", "ok", "ok"])
-  expect(screen.getByRole("link", { name: "View change of vpn.example.com" }).getAttribute("href")).toBe(`/changes/${changes[0]!.changeId}`)
+  expect(screen.getByRole("link", { name: `View change: Add A record vpn.example.com, ${formatTime(changes[0]!.at)}` }).getAttribute("href")).toBe(`/changes/${changes[0]!.changeId}`)
   expect(screen.getByText("Changes made at Cloudflare are not listed.")).toBeTruthy()
   await expectNoAxeViolations(container)
 })
