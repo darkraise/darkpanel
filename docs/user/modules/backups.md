@@ -521,7 +521,9 @@ out: PostgreSQL's roles, or MySQL's accounts and grants except `root` and
 the `mysql.*` accounts. The run holds the instance's lock key while it dumps
 it, so no update recreates the container meanwhile; a key a change holds is
 asked for again for 10 minutes, after which the instance fails with
-`backups.busy`. A dump that fails leaves no snapshot of that database, and
+`backups.busy`. When the container was started a moment ago, as by a run that
+stopped it to read its volume, the dumps wait until its health check has
+passed, for 3 minutes at most. A dump that fails leaves no snapshot of that database, and
 the instance's "last dump" time moves only when every database and the
 globals were stored.
 
@@ -785,7 +787,8 @@ link, the restore and its pre-restore snapshot go to where that leads.
   snapshot.
 - **Database:** the dump of a database is loaded back into that database
   of its instance, which must be running, after a pre-restore dump of the
-  database as it is. Tables and other objects of the dump replace those of
+  database as it is. For an instance that is starting, the restore waits like a
+  run. Tables and other objects of the dump replace those of
   the same name; objects that the dump does not hold stay as they are. A
   database the instance no longer has is created and loaded, with no
   pre-restore dump. With a new name, the restore creates a database of that

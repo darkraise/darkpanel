@@ -472,6 +472,9 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 			return core.Definite(err)
 		}
 		run := inplaceRun{h: h, env: env, rc: rc, secrets: secrets, snap: snap, t: t, in: in}
+		if ofInstance(in.Kind) {
+			awaitEngine(ctx, docker, env.Clock, t.inst.Container)
+		}
 		switch in.Kind {
 		case restoreKindVolume:
 			out, err = run.volume(ctx, docker, unit)

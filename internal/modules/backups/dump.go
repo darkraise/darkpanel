@@ -15,6 +15,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // managedInstance reports whether the databases module records instance
@@ -36,6 +37,25 @@ func (d RunDeps) execer() databases.Execer {
 		return d.Docker
 	}
 	return nil
+}
+
+// How long an engine whose container was just started may take to accept
+// connections, and how often its health check is read meanwhile.
+const (
+	engineStartFor   = 3 * time.Minute
+	engineStartEvery = time.Second
+)
+
+// awaitEngine waits while the health check of an instance's container says
+// that its engine is starting, as after a run that stopped it to read its
+// volume. It decides nothing: what the engine answers next says more.
+func awaitEngine(ctx context.Context, docker *dockerapi.Client, clock core.Clock, container string) {
+	for deadline := clock.Now().Add(engineStartFor); docker != nil && clock.Now().Before(deadline); {
+		c, err := docker.InspectContainer(ctx, container)
+		if err != nil || !c.State.Running || c.State.Health == nil || c.State.Health.Status != "starting" || sleep(ctx, clock, engineStartEvery) != nil {
+			return
+		}
+	}
 }
 
 // instances dumps every database of each instance source and its globals
@@ -69,6 +89,7 @@ func (r *runner) instance(ctx context.Context, name string) []SnapshotRun {
 	}
 	defer r.releaseAfterDump(ctx, owner)
 
+	awaitEngine(ctx, r.d.Docker, r.d.Clock, inst.Container)
 	start := r.d.Clock.Now()
 	names, err := databases.DatabaseNames(ctx, api, inst)
 	if err != nil {

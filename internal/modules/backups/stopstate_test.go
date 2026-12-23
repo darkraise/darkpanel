@@ -68,6 +68,9 @@ type stopDocker struct {
 	starts  map[string]int
 	onStop  func(id string)
 	onStart func(id string)
+	// health, when set, is what the health check of a container says, "" for
+	// one without a check.
+	health func(id string) string
 	// answer, when set, may answer a stop before the container is down, as
 	// the daemon does when it gives up on one: true when it did.
 	answer func(w http.ResponseWriter, req *http.Request, id string) bool
@@ -197,6 +200,9 @@ func (d *stopDocker) inspect(id string) (dockerapi.ContainerJSON, bool) {
 		c = d.containers[i]
 	}
 	c.State.Running, c.State.Paused = runs, runs && d.paused[id]
+	if d.health != nil && d.health(id) != "" {
+		c.State.Health = &dockerapi.ContainerHealth{Status: d.health(id)}
+	}
 	c.State.StartedAt = time.Unix(int64(d.starts[id]), 0).UTC().Format(time.RFC3339Nano)
 	if d.idle[id] {
 		c.State.StartedAt = "0001-01-01T00:00:00Z"
