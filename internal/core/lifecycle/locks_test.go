@@ -215,6 +215,67 @@ func TestGiveBackOnlyWhileTheEpochIsTheRecordedOne(t *testing.T) {
 	}
 }
 
+// Whoever deletes what the changes of a key made ends their undo, and no change
+// of the key that fails or is undone later opens it again.
+func TestCloseUndoWindow(t *testing.T) {
+	u := newUfx(t)
+	ctx := context.Background()
+	closeWindow := func(key string) {
+		t.Helper()
+		if err := u.db.Write(ctx, func(tx *sql.Tx) error { return CloseUndoWindow(ctx, tx, key) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := u.change(ufxOp{ID: "a", Value: "1"})
+	u.sqlExec("UPDATE core_effects SET secret_ct = X'01' WHERE change_id = ?", first.ID)
+	closeWindow("another")
+	if n := u.count("SELECT count(*) FROM core_lock_epochs WHERE key = 'another'"); n != 0 {
+		t.Errorf("a key that no change took has %d epochs, want none", n)
+	}
+	if u.lockWindow(first.ID) != "" {
+		t.Fatal("the window of another key's change is closed")
+	}
+	closeWindow(ufxKey)
+	if got := u.lockWindow(first.ID); got != ufxKey {
+		t.Errorf("window = %q, want it closed by %s", got, ufxKey)
+	}
+	if _, err := u.eng.Undo(ctx, alice, first.ID, nil); errcode.From(err).Code != errcode.UndoConflict {
+		t.Errorf("Undo = %v, want %s", err, errcode.UndoConflict)
+	}
+	if err := u.db.Write(ctx, func(tx *sql.Tx) error { return giveBackEpochs(ctx, tx, first.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	second := u.change(ufxOp{ID: "b", Value: "1"})
+	if _, err := u.eng.Undo(ctx, alice, second.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := u.settled(second.ID); v.State != core.StateReverted {
+		t.Fatalf("the undo of the change after it ended %s", v.State)
+	}
+	if u.lockWindow(first.ID) == "" {
+		t.Error("the undo of a later change opened the window again")
+	}
+	if err := u.eng.Purge(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := u.count("SELECT count(*) FROM core_effects WHERE change_id = ? AND secret_ct IS NOT NULL", first.ID); n != 0 {
+		t.Error("the purge left the secret of an undo that is over")
+	}
+
+	third := u.change(ufxOp{ID: "c", Value: "1"})
+	u.setNeedsRepair(third.ID, ufxKey)
+	closeWindow(ufxKey)
+	if _, err := u.eng.Repair(ctx, alice, third.ID, core.RepairRequest{}); errcode.From(err).Code != errcode.UndoConflict {
+		t.Errorf("Repair = %v, want %s", err, errcode.UndoConflict)
+	}
+	if res, err := u.eng.Release(ctx, alice, third.ID, "what it made is gone", nil); err != nil || res.Change.State != core.StateAbandoned {
+		t.Errorf("Release = %s, %v", res.Change.State, err)
+	}
+	if v := u.change(ufxOp{ID: "d", Value: "1"}); v.State != core.StateCompleted {
+		t.Errorf("the next change of the key ended %s", v.State)
+	}
+}
+
 // The test module "lkx" computes lock keys: LockKeysFor gives compose:<id>
 // for every object its input names, and Plan adds the host-state keys
 // lkxHost.planKeys. lkx.item.change has an undo handler over ufxStore,

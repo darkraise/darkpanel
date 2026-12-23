@@ -313,6 +313,19 @@ func windowOpen(ctx context.Context, q queryer, changeID string) (string, error)
 	return "", nil
 }
 
+// CloseUndoWindow closes the undo window of every change that took key so far,
+// as a later change of key would, inside the caller's transaction. It is for a
+// module that deletes for good what those changes made, whoever holds key: no
+// undo has anything left to act on, and the next purge erases the secrets that
+// the changes kept for one. One of them that needs repair, which would be its
+// undo, can only be released then.
+func CloseUndoWindow(ctx context.Context, tx *sql.Tx, key string) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE core_lock_epochs SET epoch = epoch + 1 WHERE key = ?", key); err != nil {
+		return fmt.Errorf("lifecycle: close the undo window of %s: %w", key, err)
+	}
+	return nil
+}
+
 // nothingLeft reports whether no effect is left that a change may still have
 // made: none is intended, made, undoing or unresolved.
 func nothingLeft(effects []core.Effect) bool {
