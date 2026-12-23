@@ -44,10 +44,14 @@ const m12ProbeRef = "localhost:5000/probe:1"
 
 // TestM12DigestProbe records, on a fresh VM of -os and for each Docker image
 // store, the local image ID and RepoDigests of an image pulled by tag beside
-// the digest the Engine's distribution endpoint reports for the same tag.
+// the digest the Engine's distribution endpoint reports for the same tag. Under
+// each store it also runs TestDockerLiveRegistry.
 func TestM12DigestProbe(t *testing.T) {
 	if *osFlag == "" || !*m12Flag {
 		t.Skip("no -os or -m12 given: the VM tests run in .github/workflows/harness.yml")
+	}
+	if *dockerapiTestFlag == "" {
+		t.Fatal("harness: -dockerapi-test is required: the path of the dockerapi test binary the workflow builds")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), m12ProbeDeadline)
 	t.Cleanup(cancel)
@@ -88,6 +92,9 @@ func TestM12DigestProbe(t *testing.T) {
 			t.Fatalf("docker pull %s: %v", ref, err)
 		}
 	}
+	if err := h.CopyFile(ctx, *dockerapiTestFlag, m4lRemote, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	var records []m12DigestRecord
 	for _, snapshotter := range m12Stores {
@@ -113,6 +120,7 @@ func TestM12DigestProbe(t *testing.T) {
 				store = "containerd"
 			}
 		}
+		t.Run("registry-"+store, func(t *testing.T) { m12LiveRegistry(ctx, t, h) })
 
 		pull("registry:2")
 		pull("busybox:1.36")
@@ -171,6 +179,42 @@ func TestM12DigestProbe(t *testing.T) {
 	for _, r := range records {
 		if r.DistributionDigest == "" {
 			t.Errorf("%s: the distribution endpoint gave no digest", r.Store)
+		}
+	}
+}
+
+// m12LiveRegistry has the program at m4lRemote on h ask its Docker Engine about
+// registries that stand in for real ones. The output shows each answer and what
+// it is read as.
+func m12LiveRegistry(ctx context.Context, t *testing.T, h *vm.VM) {
+	t.Helper()
+	const test = "TestDockerLiveRegistry"
+	out, err := h.Run(ctx, "sudo env DARKPANEL_DOCKER_LIVE=1 "+m4lRemote+" -test.run '^"+test+"$' -test.v -test.timeout 9m 2>&1")
+	t.Logf("%s:\n%s", test, out)
+	if err != nil {
+		t.Fatalf("harness: %s: %v", test, err)
+	}
+	if err := m4lVerdict(test, out); err != nil {
+		t.Fatal(err)
+	}
+	// Without Compose on its path it passes on the Engine's answers alone.
+	if !strings.Contains(out, "Compose = ") {
+		t.Errorf("harness: %s tried no line of Compose, which the VM has", test)
+	}
+}
+
+// TestM12xProbeWorkflow: the job that runs TestM12DigestProbe hands it the
+// program that the build job compiles.
+func TestM12xProbeWorkflow(t *testing.T) {
+	b, err := os.ReadFile("../../.github/workflows/harness.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _ := m3dxExpoJob(string(b), "vm-m12")
+	step, _ := m4lStep(job, "Record image digests per store")
+	for _, want := range []string{"-run '^TestM12DigestProbe$'", `-dockerapi-test "$GITHUB_WORKSPACE/bin/harness/dockerapi.test"`} {
+		if !strings.Contains(step, want) {
+			t.Errorf("the probe's step of the job vm-m12 lacks %s:\n%s", want, step)
 		}
 	}
 }

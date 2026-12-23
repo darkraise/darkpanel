@@ -36,9 +36,10 @@ func TestM4lVerdict(t *testing.T) {
 		{"panic", "panic: runtime error\n", "panic:"},
 		{"empty", "", "no --- PASS"},
 		{"another test passed", "--- PASS: TestOther (0.00s)\nPASS\n", "no --- PASS"},
+		{"another test whose name begins the same passed", "--- PASS: TestDockerLiveRegistry (0.00s)\nPASS\n", "no --- PASS"},
 	}
 	for _, c := range cases {
-		err := m4lVerdict(c.out)
+		err := m4lVerdict("TestDockerLive", c.out)
 		switch {
 		case c.want == "" && err != nil:
 			t.Errorf("%s: %v, want it accepted", c.name, err)

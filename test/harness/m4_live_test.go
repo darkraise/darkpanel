@@ -33,22 +33,22 @@ func m4lCommand(binary, image string) string {
 		" -test.run '^TestDockerLive$' -test.v -test.timeout 5m 2>&1"
 }
 
-// m4lVerdict reads the -test.v output of TestDockerLive. A skipped test
+// m4lVerdict reads the -test.v output of the one test that ran. A skipped test
 // still ends with PASS, so only its --- PASS line counts.
-func m4lVerdict(out string) error {
+func m4lVerdict(test, out string) error {
 	passed := false
 	for _, line := range strings.Split(out, "\n") {
 		for _, bad := range []string{"--- SKIP", "--- FAIL", "FAIL", "panic:"} {
 			if strings.HasPrefix(line, bad) {
-				return fmt.Errorf("harness: TestDockerLive did not pass: %q\n%s", line, out)
+				return fmt.Errorf("harness: %s did not pass: %q\n%s", test, line, out)
 			}
 		}
-		if strings.HasPrefix(line, "--- PASS: TestDockerLive") {
+		if strings.HasPrefix(line, "--- PASS: "+test+" ") {
 			passed = true
 		}
 	}
 	if !passed {
-		return fmt.Errorf("harness: the output has no --- PASS: TestDockerLive line\n%s", out)
+		return fmt.Errorf("harness: the output has no --- PASS: %s line\n%s", test, out)
 	}
 	return nil
 }
@@ -101,7 +101,7 @@ func m4lLive(ctx context.Context, t *testing.T, f *fleet) {
 	if err != nil {
 		t.Fatalf("harness: TestDockerLive: %v", err)
 	}
-	if err := m4lVerdict(out); err != nil {
+	if err := m4lVerdict("TestDockerLive", out); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1166,9 +1166,11 @@ jobs:
     # TestM12DigestProbe boots one VM with the pinned Docker Engine and, under
     # the containerd image store and then the classic one, records which local
     # field of an image pulled by tag equals the registry's digest; the image
-    # update check compares against these recordings. TestM12 then boots a lab
-    # of its own for backups, databases, stacks, image updates and the
-    # uninstall. The limit is both steps' -timeout plus 20 minutes of setup.
+    # update check compares against these recordings. Under each store it also
+    # runs the dockerapi live test about registries that ask for a sign-in.
+    # TestM12 then boots a lab of its own for backups, databases, stacks, image
+    # updates, registry sign-ins and the uninstall. The limit is both steps'
+    # -timeout plus 20 minutes of setup.
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -1214,6 +1216,7 @@ jobs:
         run: >-
           go test -tags harness -timeout 30m -v -run '^TestM12DigestProbe$' ./test/harness/
           -args -os ${{ matrix.os }} -m12
+          -dockerapi-test "$GITHUB_WORKSPACE/bin/harness/dockerapi.test"
           -m12-record "$RUNNER_TEMP/m12-recordings"
           -workdir "$RUNNER_TEMP/harness-m12"
           -cache "$HOME/.cache/darkpanel-harness"
