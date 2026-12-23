@@ -12,27 +12,27 @@
       "packages": [
         {
           "name": "docker-ce",
-          "version": "5:29.9.1-1~ubuntu.22.04~jammy",
-          "url": "https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-ce_29.9.1-1~ubuntu.22.04~jammy_amd64.deb",
-          "sha256": "8ec2c2ad4b3bbac9bb9e1157911b1499b05377805335ba593874aa2ac15c552e"
+          "version": "5:29.10.2-1~ubuntu.22.04~jammy",
+          "url": "https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-ce_29.10.2-1~ubuntu.22.04~jammy_amd64.deb",
+          "sha256": "b4a492564bc5864f6e70aa7df2eaf91b0481e73d24d72c3286bcb7d2c4312b58"
         },
         {
           "name": "docker-ce-cli",
-          "version": "5:29.9.1-1~ubuntu.22.04~jammy",
-          "url": "https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-ce-cli_29.9.1-1~ubuntu.22.04~jammy_amd64.deb",
-          "sha256": "8cfb11697163f535846e36c0d2905a8c90605ea383af9e8a2c6d7896f2105c86"
+          "version": "5:29.10.2-1~ubuntu.22.04~jammy",
+          "url": "https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-ce-cli_29.10.2-1~ubuntu.22.04~jammy_amd64.deb",
+          "sha256": "ad4fac9c94958f6fda6fa4b9e8ccb1afe2ecf0598c139caf6f111fc1a013e8c3"
         },
         {
           "name": "containerd.io",
-          "version": "2.4.2-2~ubuntu.22.04~jammy",
-          "url": "https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/containerd.io_2.4.2-2~ubuntu.22.04~jammy_amd64.deb",
-          "sha256": "d14ab79a27f1e6f376d192ac340fea74efba2bee2e2a228a7aceece86e14a12b"
+          "version": "2.4.3-1~ubuntu.22.04~jammy",
+          "url": "https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/containerd.io_2.4.3-1~ubuntu.22.04~jammy_amd64.deb",
+          "sha256": "e49e757d3a1024951bf178edaff37f99d04bfe668700a02c989ffe63dfe17f4f"
         },
         {
           "name": "docker-compose-plugin",
-          "version": "5.6.0-1~ubuntu.22.04~jammy",
-          "url": "https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-compose-plugin_5.6.0-1~ubuntu.22.04~jammy_amd64.deb",
-          "sha256": "2389d885e90df60ef9dcee0e1fae16b70ffa392d6f29d742469aa8ea63eb1daa"
+          "version": "5.8.1-1~ubuntu.22.04~jammy",
+          "url": "https://download.docker.com/linux/ubuntu/dists/jammy/pool/stable/amd64/docker-compose-plugin_5.8.1-1~ubuntu.22.04~jammy_amd64.deb",
+          "sha256": "a6cfe0365fdaf767979b51531af2aa3e15b1f41181bca5cbd61ab3fc219e9ec1"
         },
         {
           "name": "tailscale",
@@ -53,27 +53,27 @@
       "packages": [
         {
           "name": "docker-ce",
-          "version": "5:29.9.1-1~ubuntu.24.04~noble",
-          "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce_29.9.1-1~ubuntu.24.04~noble_amd64.deb",
-          "sha256": "463a666215797c9f9ea7d0ad1751de5b2b3806a1b539a3550e16822ef34ccbfd"
+          "version": "5:29.10.2-1~ubuntu.24.04~noble",
+          "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce_29.10.2-1~ubuntu.24.04~noble_amd64.deb",
+          "sha256": "bb6a19b365f9ee2dd41f1498ae097c89b81bbaab32c0823567b9bd4e7ea15ace"
         },
         {
           "name": "docker-ce-cli",
-          "version": "5:29.9.1-1~ubuntu.24.04~noble",
-          "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce-cli_29.9.1-1~ubuntu.24.04~noble_amd64.deb",
-          "sha256": "961968342af4738eb5fb5fc03f9834106c1e454bd010d574cf1a6feae9905efc"
+          "version": "5:29.10.2-1~ubuntu.24.04~noble",
+          "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce-cli_29.10.2-1~ubuntu.24.04~noble_amd64.deb",
+          "sha256": "343ce3454629bf143d9a5f7adf0ada035e0cedfd77fd27c84fa0365fcfac4ff8"
         },
         {
           "name": "containerd.io",
-          "version": "2.4.2-2~ubuntu.24.04~noble",
-          "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/containerd.io_2.4.2-2~ubuntu.24.04~noble_amd64.deb",
-          "sha256": "7327ab23182425e94b46a91567e9ddf0183f9b3a5ed53d5e2489f000dbf9cfe2"
+          "version": "2.4.3-1~ubuntu.24.04~noble",
+          "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/containerd.io_2.4.3-1~ubuntu.24.04~noble_amd64.deb",
+          "sha256": "ae3acbe649ceb2bb957d4267a6bc685e40f601370d7aff06d82af340b57ab044"
         },
         {
           "name": "docker-compose-plugin",
-          "version": "5.6.0-1~ubuntu.24.04~noble",
-          "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-compose-plugin_5.6.0-1~ubuntu.24.04~noble_amd64.deb",
-          "sha256": "132266d499d9873aafcbe5b515997b8abd714914fa32a62ccac705c1ede7ca81"
+          "version": "5.8.1-1~ubuntu.24.04~noble",
+          "url": "https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-compose-plugin_5.8.1-1~ubuntu.24.04~noble_amd64.deb",
+          "sha256": "9929835b00e60dadf2e8e7b843c2cd3fc3920cc3ea7148db4d1f15c9287eae10"
         },
         {
           "name": "tailscale",
@@ -94,27 +94,27 @@
       "packages": [
         {
           "name": "docker-ce",
-          "version": "5:29.9.1-1~ubuntu.26.04~resolute",
-          "url": "https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce_29.9.1-1~ubuntu.26.04~resolute_amd64.deb",
-          "sha256": "cb283f77ac1a9e010d1dbe656be58063617e1360ca9f48e5ebe61cf72d2ac96b"
+          "version": "5:29.10.2-1~ubuntu.26.04~resolute",
+          "url": "https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce_29.10.2-1~ubuntu.26.04~resolute_amd64.deb",
+          "sha256": "82328d5c5afa300948b5618985289ff1e4eb75649b5450f96c24cb5c1918961b"
         },
         {
           "name": "docker-ce-cli",
-          "version": "5:29.9.1-1~ubuntu.26.04~resolute",
-          "url": "https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce-cli_29.9.1-1~ubuntu.26.04~resolute_amd64.deb",
-          "sha256": "3a72d12eccd38f5e0e7b4752ea1912ff36de7238acf7344badebe1c58ae36c82"
+          "version": "5:29.10.2-1~ubuntu.26.04~resolute",
+          "url": "https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-ce-cli_29.10.2-1~ubuntu.26.04~resolute_amd64.deb",
+          "sha256": "f36f02441bb0e0f32e96a8cc7fb342ad079911242c7cd2d59d1aa7e3990a6d05"
         },
         {
           "name": "containerd.io",
-          "version": "2.4.2-2~ubuntu.26.04~resolute",
-          "url": "https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/containerd.io_2.4.2-2~ubuntu.26.04~resolute_amd64.deb",
-          "sha256": "6bb52a00ac068d78f0fc090b69bb8e5efe355d2069b9f90d2ebbae23b9d5b36b"
+          "version": "2.4.3-1~ubuntu.26.04~resolute",
+          "url": "https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/containerd.io_2.4.3-1~ubuntu.26.04~resolute_amd64.deb",
+          "sha256": "55be999058a5fa8b5864d46bdc3c8be91fc38aaa76daac97733b2cc85cb0bb4b"
         },
         {
           "name": "docker-compose-plugin",
-          "version": "5.6.0-1~ubuntu.26.04~resolute",
-          "url": "https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-compose-plugin_5.6.0-1~ubuntu.26.04~resolute_amd64.deb",
-          "sha256": "a0b9c82230ed64bed886f7ac569641fd6aa4e30598c72318ce3bf94cfbe884e6"
+          "version": "5.8.1-1~ubuntu.26.04~resolute",
+          "url": "https://download.docker.com/linux/ubuntu/dists/resolute/pool/stable/amd64/docker-compose-plugin_5.8.1-1~ubuntu.26.04~resolute_amd64.deb",
+          "sha256": "c15670304afafe04c69459d8f1be629fbc398607d53fe8db4938af663ebf3210"
         },
         {
           "name": "tailscale",
@@ -135,27 +135,27 @@
       "packages": [
         {
           "name": "docker-ce",
-          "version": "5:29.9.1-1~debian.12~bookworm",
-          "url": "https://download.docker.com/linux/debian/dists/bookworm/pool/stable/amd64/docker-ce_29.9.1-1~debian.12~bookworm_amd64.deb",
-          "sha256": "040567cb82687a0439b1f4da0d4e121dcfef237e639ed2aaa3a99da2fb916650"
+          "version": "5:29.10.2-1~debian.12~bookworm",
+          "url": "https://download.docker.com/linux/debian/dists/bookworm/pool/stable/amd64/docker-ce_29.10.2-1~debian.12~bookworm_amd64.deb",
+          "sha256": "925975d8da0200d614bef652c25d72a4734077be4e24a28acceccc9c8c8776d8"
         },
         {
           "name": "docker-ce-cli",
-          "version": "5:29.9.1-1~debian.12~bookworm",
-          "url": "https://download.docker.com/linux/debian/dists/bookworm/pool/stable/amd64/docker-ce-cli_29.9.1-1~debian.12~bookworm_amd64.deb",
-          "sha256": "e96643506288cde4ce60ecbf84ec5c88d0969e9e717452442c86e33273bbfced"
+          "version": "5:29.10.2-1~debian.12~bookworm",
+          "url": "https://download.docker.com/linux/debian/dists/bookworm/pool/stable/amd64/docker-ce-cli_29.10.2-1~debian.12~bookworm_amd64.deb",
+          "sha256": "a6e5b68281f6410909cb248cfd11d934a4824f2aa69763b32c580c7a6c12f16a"
         },
         {
           "name": "containerd.io",
-          "version": "2.4.2-2~debian.12~bookworm",
-          "url": "https://download.docker.com/linux/debian/dists/bookworm/pool/stable/amd64/containerd.io_2.4.2-2~debian.12~bookworm_amd64.deb",
-          "sha256": "9100b99aad702b120e8bd5286e378f2fb13317745bd7afaf39be6d64f5bbf8b8"
+          "version": "2.4.3-1~debian.12~bookworm",
+          "url": "https://download.docker.com/linux/debian/dists/bookworm/pool/stable/amd64/containerd.io_2.4.3-1~debian.12~bookworm_amd64.deb",
+          "sha256": "c33a2fcf3d6bab55bf49567d0455dd463b8a0058eea71f45590261c03e0f1a14"
         },
         {
           "name": "docker-compose-plugin",
-          "version": "5.6.0-1~debian.12~bookworm",
-          "url": "https://download.docker.com/linux/debian/dists/bookworm/pool/stable/amd64/docker-compose-plugin_5.6.0-1~debian.12~bookworm_amd64.deb",
-          "sha256": "b3e0c6c950f7a08155e65a318ced8cf2314b7fdc0617cb807283bcef3d411c40"
+          "version": "5.8.1-1~debian.12~bookworm",
+          "url": "https://download.docker.com/linux/debian/dists/bookworm/pool/stable/amd64/docker-compose-plugin_5.8.1-1~debian.12~bookworm_amd64.deb",
+          "sha256": "cfb1c14e163b075f772f47c612ce703e8fc7d5db0bd827e1920ce35646f9b1a4"
         },
         {
           "name": "tailscale",
@@ -176,27 +176,27 @@
       "packages": [
         {
           "name": "docker-ce",
-          "version": "5:29.9.1-1~debian.13~trixie",
-          "url": "https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/docker-ce_29.9.1-1~debian.13~trixie_amd64.deb",
-          "sha256": "b33133205350e2765df0cc382f5a3ee44c2cfd4cdc3dc6ba32eca40839ac3574"
+          "version": "5:29.10.2-1~debian.13~trixie",
+          "url": "https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/docker-ce_29.10.2-1~debian.13~trixie_amd64.deb",
+          "sha256": "65d17c2375af8ad5279245b3aa47ffa353321d4de1c25eabe17f8b1e42519d4c"
         },
         {
           "name": "docker-ce-cli",
-          "version": "5:29.9.1-1~debian.13~trixie",
-          "url": "https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/docker-ce-cli_29.9.1-1~debian.13~trixie_amd64.deb",
-          "sha256": "c89d977d8073de91e7afcd099c82e16cef5506e4d446d006b240e77f78ba4b7d"
+          "version": "5:29.10.2-1~debian.13~trixie",
+          "url": "https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/docker-ce-cli_29.10.2-1~debian.13~trixie_amd64.deb",
+          "sha256": "30db99b3dd3b948e9c18749307fdcaf55724c26f5b7a6a7a029dc0eb1ec95f67"
         },
         {
           "name": "containerd.io",
-          "version": "2.4.2-2~debian.13~trixie",
-          "url": "https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/containerd.io_2.4.2-2~debian.13~trixie_amd64.deb",
-          "sha256": "a3e696cb98baafbb63895dc18b53f143088a2ead95c57820ac90dc5e1d61b05d"
+          "version": "2.4.3-1~debian.13~trixie",
+          "url": "https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/containerd.io_2.4.3-1~debian.13~trixie_amd64.deb",
+          "sha256": "2980f0c5ed7b2f2166032c378a1f9b51ffe06a69cdfc8b4a7f3c7d4d3e2c6bed"
         },
         {
           "name": "docker-compose-plugin",
-          "version": "5.6.0-1~debian.13~trixie",
-          "url": "https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/docker-compose-plugin_5.6.0-1~debian.13~trixie_amd64.deb",
-          "sha256": "500327ad3ca6c52f6d142225c7e6830c46a27ff0348a2b2291f0a143d99872ac"
+          "version": "5.8.1-1~debian.13~trixie",
+          "url": "https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/docker-compose-plugin_5.8.1-1~debian.13~trixie_amd64.deb",
+          "sha256": "94ba7becf78e18a02ce29f1d6d33a9baef0b71de040865130c5a37202387cf31"
         },
         {
           "name": "tailscale",
@@ -219,6 +219,18 @@
     {
       "name": "minio",
       "ref": "docker.io/pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372"
+    },
+    {
+      "name": "headscale",
+      "ref": "ghcr.io/juanfont/headscale:0.29.9@sha256:283bc78297214ae91da36c90ac0ee71c81a98afc2d47e0f4bd1eecde049ae1c8"
+    },
+    {
+      "name": "headscale-previous",
+      "ref": "ghcr.io/juanfont/headscale:0.29.8@sha256:f549a444481d7ab0ad8b506a7ee43cadb00001a20fbaec34b56f8ccb136735e0"
+    },
+    {
+      "name": "tailscale",
+      "ref": "docker.io/tailscale/tailscale:v1.104.1@sha256:87c55d6be56ad85b3d8bceca5f87f73de288c609131460dd1be1874c250cc41d"
     }
   ]
 }

@@ -42,6 +42,9 @@ func validContainers() []Container {
 		{Name: "pebble", Ref: "ghcr.io/letsencrypt/pebble:2.10.1@sha256:" + strings.Repeat("c", 64)},
 		{Name: "pebble-challtestsrv", Ref: "ghcr.io/letsencrypt/pebble-challtestsrv:2.10.1@sha256:" + strings.Repeat("d", 64)},
 		{Name: "minio", Ref: "docker.io/pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:" + strings.Repeat("e", 64)},
+		{Name: "headscale", Ref: "ghcr.io/juanfont/headscale:0.29.9@sha256:" + strings.Repeat("f", 64)},
+		{Name: "headscale-previous", Ref: "ghcr.io/juanfont/headscale:0.29.8@sha256:" + strings.Repeat("0", 64)},
+		{Name: "tailscale", Ref: "docker.io/tailscale/tailscale:v1.104.1@sha256:" + strings.Repeat("1", 64)},
 	}
 }
 
@@ -61,8 +64,8 @@ func validOS(id string) OS {
 			SHA256: strings.Repeat("a", 64),
 		},
 		Packages: []Package{
-			pkg("docker-ce", "5:29.9.1-1~debian.13~trixie"), pkg("docker-ce-cli", "5:29.9.1-1~debian.13~trixie"),
-			pkg("containerd.io", "2.4.2-2~debian.13~trixie"), pkg("docker-compose-plugin", "5.6.0-1~debian.13~trixie"),
+			pkg("docker-ce", "5:29.10.2-1~debian.13~trixie"), pkg("docker-ce-cli", "5:29.10.2-1~debian.13~trixie"),
+			pkg("containerd.io", "2.4.3-1~debian.13~trixie"), pkg("docker-compose-plugin", "5.8.1-1~debian.13~trixie"),
 			pkg("tailscale", "1.104.1"),
 		},
 	}
@@ -103,10 +106,10 @@ func TestPinChecks(t *testing.T) {
 		{"quote in a container ref", func(p *Pins) {
 			p.Containers[1].Ref = "ghcr.io/letsencrypt/pebble':2.10.1@sha256:" + strings.Repeat("d", 64)
 		}, "not <registry>/<repository>:<tag>@sha256"},
-		{"missing container", func(p *Pins) { p.Containers = p.Containers[:1] }, "want [pebble pebble-challtestsrv minio]"},
+		{"missing container", func(p *Pins) { p.Containers = p.Containers[:5] }, "want [pebble pebble-challtestsrv minio headscale headscale-previous tailscale]"},
 		{"containers out of order", func(p *Pins) {
 			p.Containers[0], p.Containers[1] = p.Containers[1], p.Containers[0]
-		}, "want [pebble pebble-challtestsrv minio]"},
+		}, "want [pebble pebble-challtestsrv minio headscale headscale-previous tailscale]"},
 	}
 	for _, c := range cases {
 		p := Pins{Scanner: "debian-13", OS: []OS{validOS("debian-13")}, Containers: validContainers()}

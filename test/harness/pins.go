@@ -28,10 +28,12 @@ var RequiredPackages = []string{"docker-ce", "docker-ce-cli", "containerd.io", "
 
 // RequiredContainers are the container images the pin file lists, in its
 // order: the ACME server Pebble and its DNS and challenge server, which
-// stand in for Let's Encrypt in the certificate tests, and the S3 server of
-// the backup tests, a maintained build of MinIO, whose own images are gone
-// from the registries.
-var RequiredContainers = []string{"pebble", "pebble-challtestsrv", "minio"}
+// stand in for Let's Encrypt in the certificate tests, the S3 server of the
+// backup tests, a maintained build of MinIO, whose own images are gone from
+// the registries, and for the Headscale tests the server, the release before
+// it, which they update from, and Tailscale's client, which stands in for a
+// laptop.
+var RequiredContainers = []string{"pebble", "pebble-challtestsrv", "minio", "headscale", "headscale-previous", "tailscale"}
 
 // Pins are the pinned images and packages of every operating system the
 // harness tests, and the container images its tests run on a target.
