@@ -155,9 +155,11 @@ Both pages were read on 2026-11-05 for heading order and for link text that name
 | Criterion | Level | Method | Evidence |
 |---|---|---|---|
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/baseline/report-page.a11y.test.tsx`, `web/src/modules/baseline/finding-sheet.a11y.test.tsx`, `web/src/modules/baseline/accept-dialog.a11y.test.tsx` |
-| 1.4.10 Reflow | AA | automated | `web/e2e/baseline-boards.pw.ts` (the findings, checks and hosts tables stack as cards at 375 px, no sideways scroll) |
-| 2.4.3 Focus order | A | automated | `web/src/modules/baseline/report-page.test.tsx` (a sheet opens on its title and gives the focus back to its row, or to the chosen tab when the row is gone; Check now keeps it while a check runs) |
-| 3.3.1 Error identification | A | automated | `web/src/modules/baseline/accept-fields.test.tsx` (the errors of the reason and the last day are tied to their fields) |
+| 1.4.3 Contrast (minimum) | AA | manual | `web/e2e/baseline-layout.pw.ts` (the tab, a sheet, the accept form, its review and the page Security, in both themes) |
+| 1.4.10 Reflow | AA | automated | `web/e2e/baseline-layout.pw.ts`, `web/e2e/baseline-boards.pw.ts` (the findings, checks and hosts tables stack as cards at 375 px, no sideways scroll, with 300 findings and 200 hosts as well) |
+| 2.1.1 Keyboard | A | automated | `web/e2e/baseline.pw.ts` (a finding opened, its command copied, accepted and withdrawn, and the page of a remedy opened and left with Back, by keyboard alone) |
+| 2.4.3 Focus order | A | automated | `web/src/modules/baseline/report-page.test.tsx`, `web/e2e/baseline.pw.ts` (a sheet opens on its title and gives the focus back to its row, or to the chosen tab when the row is gone; Check now keeps it while a check runs) |
+| 3.3.1 Error identification | A | automated | `web/src/modules/baseline/accept-fields.test.tsx`, `web/e2e/baseline.pw.ts` (the errors of the reason and the last day are tied to their fields, also for a day that is typed only in part) |
 | 4.1.2 Name, role, value | A | automated | `web/src/modules/baseline/report-page.a11y.test.tsx`, `web/src/modules/baseline/finding-sheet.a11y.test.tsx`, `web/src/modules/baseline/accept-dialog.a11y.test.tsx` |
 | 4.1.3 Status messages | AA | automated | `web/src/modules/baseline/report-view.test.tsx` (a check is a status message from its start to its failure, in one place and without the time that passes) |
 | 1.3.1 Info and relationships | A | automated | `web/src/modules/services/services-page.a11y.test.tsx` |
