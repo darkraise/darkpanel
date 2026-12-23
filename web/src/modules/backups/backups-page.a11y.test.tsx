@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, test, vi } from "vitest"
 import type { Change, Scope } from "@/api/types"
-import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreFailures, restoreNoSpace, restorePlans, restoreRefusals, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsRefused, snapshotsWorst } from "@/modules/m12-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
@@ -93,6 +93,26 @@ async function restored(title: string) {
   await screen.findByRole("dialog", { name: title })
 }
 
+const INPLACE = `${BASE}/backups.restore.inplace/v1`
+
+// databaseRoutes answers a restore of a database in place whose change reads as
+// over.
+function databaseRoutes(over: Partial<Change>): Record<string, StubHandler> {
+  const change = makeChange("backups.restore.inplace", null, { hostId: "h1", ...over })
+  return {
+    [`${INPLACE}/plan`]: { body: makePlan("backups.restore.inplace", { hostId: "h1", diff: restorePlans.worst }) },
+    [`${INPLACE}/apply`]: { status: 202, body: { ...change, state: "applying", output: null } },
+    "GET /api/v1/changes/c1": { body: change },
+  }
+}
+
+async function databaseRestored(title: string) {
+  await restore("4f9c2a1b", "Restore in place")
+  await press("Review change")
+  await press("Apply")
+  await screen.findByRole("dialog", { name: title })
+}
+
 // Each state: the answers that differ, the caller's scope and how to reach it.
 const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<unknown>][] => [
   ["loading", { [read("repo.list")]: hang }, "admin", () => screen.findByRole("status", { name: "Loading the repositories" })],
@@ -165,6 +185,40 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
       await screen.findByText("Enter a name")
     },
   ],
+  [
+    "restore refused for superuser rights",
+    { [`${INPLACE}/plan`]: { status: restoreRefusals.superuserWorst.status, body: restoreRefusals.superuserWorst } },
+    "admin",
+    async () => {
+      await restore("4f9c2a1b", "Restore in place")
+      await press("Review change")
+      await userEvent.setup().click(await screen.findByRole("checkbox", { name: "Restore with superuser rights" }))
+      await screen.findByRole("region", { name: "Objects that need superuser rights" })
+    },
+  ],
+  [
+    "restore after one that needed superuser rights",
+    { [read("snapshot.list")]: ok({ snapshots: snapshotsRefused }) },
+    "admin",
+    async () => {
+      await restore("4f9c2a1b", "Restore in place")
+      await screen.findByText("The last restore needed superuser rights")
+    },
+  ],
+  [
+    "restore review of a database",
+    databaseRoutes({}),
+    "admin",
+    async () => {
+      await restore("4f9c2a1b", "Restore in place")
+      await press("Review change")
+      await screen.findByText(/^users app, tenant_00/)
+    },
+  ],
+  ["restore that needed superuser rights", databaseRoutes({ state: "failed", error: restoreFailures.superuser }), "admin", async () => {
+    await databaseRestored("Restore a snapshot")
+    await screen.findByText("This dump needs superuser rights")
+  }],
   ["restore running", restoreRoutes({ state: "applying" }), "admin", () => restored("Restoring a copy")],
   ["restore finished", restoreRoutes({ output: restoreCopyResult }), "admin", () => restored("Restored a copy")],
   ["restore without room", restoreRoutes({ state: "failed", error: { code: restoreNoSpace.code, message: restoreNoSpace.detail } }), "admin", async () => {

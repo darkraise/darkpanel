@@ -25,7 +25,7 @@ import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_H
 import { applied } from "@/lib/users"
 import { isAdmin, useCanOnHost } from "@/session/can"
 import { useSession } from "@/session/use-session"
-import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourceName, sourcesSummary, type BackupPlan, type Repo, type RestoredCopy, type Snapshot } from "./backups"
+import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourceName, sourcesSummary, type BackupPlan, type Repo, type RestoredCopy, type Snapshot, type SnapshotPage } from "./backups"
 import { revealKit } from "./kit"
 import { PlanForm } from "./plan-form"
 import { RecoveryKitDialog } from "./recovery-kit"
@@ -345,7 +345,7 @@ function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]
   const list = useInfiniteQuery({
     queryKey: backupsKey(hostId, "snapshot.list", repo),
     initialPageParam: "",
-    queryFn: ({ pageParam }) => readAction<{ snapshots: Snapshot[]; cursor?: string }>("backups.snapshot.list", 1, { repo, ...(pageParam !== "" && { cursor: pageParam }) }, hostId),
+    queryFn: ({ pageParam }) => readAction<SnapshotPage>("backups.snapshot.list", 1, { repo, ...(pageParam !== "" && { cursor: pageParam }) }, hostId),
     getNextPageParam: (last) => ((last.cursor ?? "") === "" ? undefined : last.cursor),
   })
   const snapshots = list.data?.pages.flatMap((p) => p.snapshots) ?? []

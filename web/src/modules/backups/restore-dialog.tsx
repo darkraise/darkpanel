@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query"
 import { RotateCw } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
@@ -19,13 +19,22 @@ import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { lines } from "@/lib/form"
 import { formatBytes, formatTime } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
-import { backupsKey, KIND_TEXT, restoreKind, shortId, sourceName, type RestoredCopy, type RestoredInplace, type RestoreKind, type Snapshot } from "./backups"
+import { backupsKey, KIND_TEXT, restoreKind, shortId, sourceName, type RestoredCopy, type RestoredInplace, type RestoreKind, type Snapshot, type SnapshotPage } from "./backups"
+import { SuperuserChoice, type Needs } from "./superuser-choice"
 
 // What the agent accepts.
 const MAX_PATHS = 100
 const DATABASE_NAME = /^[a-z_][a-z0-9_]{0,62}$/
 // How many of the chosen paths the warning lists.
 const LISTED = 5
+
+const SUPERUSER_NEEDED = "backups.superuser_needed"
+
+// What a failed restore is called by the code of its error.
+const FAILED: Record<string, string> = {
+  "backups.no_space": "Not enough space",
+  [SUPERUSER_NEEDED]: "This dump needs superuser rights",
+}
 
 // RestoreOf is the snapshot to restore. A browser page opened by its address
 // knows the id alone, which is enough for a copy only.
@@ -169,9 +178,14 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   const [submitted, setSubmitted] = useState(false)
   // What the agent refused of the last plan, by field; "" is the rest.
   const [refused, setRefused] = useState<Record<string, string>>({})
+  // What the dump holds that needs superuser rights, and whether the restore is
+  // to have them. What else is refused later leaves both as they are.
+  const [needs, setNeeds] = useState<Needs | null>(null)
+  const [superuser, setSuperuser] = useState(false)
   const review = useReopenFocus(hidden)
 
   const named = picked !== "copy" && kind === "database"
+  const offered = named && (needs !== null || snapshot.superuserNeeded !== undefined)
   // A name turns a restore in place into one into a new database.
   const mode: Mode = named && newName !== "" ? "new" : picked
   const takesPaths = kind === null || kind === "files" || (kind === "volume" && mode === "copy")
@@ -188,9 +202,19 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
       const input = { repo, snapshot: snapshot.id, ...(paths.length > 0 && { paths }) }
       return mode === "copy"
         ? planAction("backups.restore.copy", 1, input, hostId)
-        : planAction("backups.restore.inplace", 1, { ...input, kind, ...(mode === "new" && { newName }) }, hostId)
+        : planAction("backups.restore.inplace", 1, { ...input, kind, ...(mode === "new" && { newName }), ...(offered && superuser && { superuser }) }, hostId)
     },
   })
+
+  // startOver is for a change of the mode or of the name, which make it another
+  // restore: nothing that was said or chosen about the one before holds for it,
+  // nor will what a plan of it still answers.
+  function startOver() {
+    plan.reset()
+    setRefused({})
+    setNeeds(null)
+    setSuperuser(false)
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -207,6 +231,10 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
       onError: (err) => {
         // The caller closed the step-up dialog.
         if (err instanceof ApiError && err.code === "auth.step_up_required") return
+        if (err instanceof ApiError && err.code === SUPERUSER_NEEDED) {
+          setNeeds((before) => ({ objects: err.fields.map((f) => f.message), times: (before?.times ?? 0) + 1 }))
+          return
+        }
         const next: Record<string, string> = {}
         for (const f of err instanceof ApiError ? err.fields : []) {
           if (takesPaths && f.path.startsWith("/paths")) next.paths ??= f.message
@@ -253,7 +281,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
               mode={picked}
               onMode={(m) => {
                 setPicked(m)
-                setRefused({})
+                startOver()
               }}
             />
           )}
@@ -286,7 +314,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
                 value={newName}
                 onChange={(e) => {
                   setNewName(e.target.value)
-                  setRefused({})
+                  startOver()
                 }}
                 className="font-mono text-xs"
                 autoComplete="off"
@@ -302,6 +330,9 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
           {mode === "copy" && <p className="text-sm wrap-anywhere">The copy goes to a new folder under /var/lib/darkpanel-data/restores.</p>}
           {mode === "inplace" && full !== null && kind !== null && <Overwritten snapshot={full} kind={kind} paths={paths} folder={kind === "volume" ? distinct(pathsText)[0] : undefined} />}
           {mode !== "copy" && <p className="text-xs text-muted-foreground">{`${WORDS[mode].doing} asks for your authenticator code first.`}</p>}
+          {offered && full !== null && (
+            <SuperuserChoice instance={full.source.slice(0, full.source.indexOf("/"))} needs={needs} before={snapshot.superuserNeeded} checked={superuser} onChange={setSuperuser} />
+          )}
           {refused[""] !== undefined && (
             <Alert variant="destructive" role="alert">
               <AlertDescription className="wrap-anywhere">{refused[""]}</AlertDescription>
@@ -383,7 +414,7 @@ function Progress({ mode, snapshot, ended, onClose }: { mode: Mode; snapshot: Re
             <>
               <SnapshotSummary snapshot={snapshot} />
               <Alert variant="destructive" role="alert">
-                <AlertTitle as="h3">{ended?.error?.code === "backups.no_space" ? "Not enough space" : "The restore failed"}</AlertTitle>
+                <AlertTitle as="h3">{FAILED[ended?.error?.code ?? ""] ?? "The restore failed"}</AlertTitle>
                 <AlertDescription className="wrap-anywhere">{failure}</AlertDescription>
               </Alert>
             </>
@@ -412,6 +443,15 @@ export function Restore({ hostId, of, onClose }: { hostId: string; of: RestoreOf
   const [left, setLeft] = useState(false)
 
   useChangeEnd(run?.id ?? null, (change) => {
+    const { error } = change
+    if (error?.code === SUPERUSER_NEEDED) {
+      // The list says so as well once it is read anew, which takes a while.
+      const told = (s: Snapshot) => (s.id === run?.snapshot.id ? { ...s, superuserNeeded: error.message } : s)
+      client.setQueriesData<InfiniteData<SnapshotPage>>(
+        { queryKey: backupsKey(hostId, "snapshot.list") },
+        (list) => list && { ...list, pages: list.pages.map((p) => ({ ...p, snapshots: p.snapshots.map(told) })) },
+      )
+    }
     for (const read of ["restore.list", "snapshot.list", "repo.list"]) void client.invalidateQueries({ queryKey: backupsKey(hostId, read) })
     if (!left || run === null) {
       setEnded(change)

@@ -69,6 +69,14 @@ export interface Snapshot {
   size: number
   preRestoreOf?: string
   unconfirmed?: boolean
+  // What PostgreSQL refused, for want of rights, in the last restore of it. Only
+  // an admin's answer has it.
+  superuserNeeded?: string
+}
+
+export interface SnapshotPage {
+  snapshots: Snapshot[]
+  cursor?: string
 }
 
 // RestoredCopy is what backups.restore.copy made and backups.restore.list lists.

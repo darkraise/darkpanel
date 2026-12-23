@@ -5,8 +5,7 @@ import { Route, Routes } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change } from "@/api/types"
-import { StepUpProvider } from "@/components/step-up-dialog"
-import { plansDefault, reposDefault, restoreCopyResult, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoresDefault, snapshotLs, snapshotsDefault, snapshotsRebuilt } from "@/modules/m12-fixtures"
+import { plansDefault, reposDefault, restoreCopyResult, restoreFailures, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoreRefusals, restoresDefault, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsRefused } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
 
@@ -56,12 +55,12 @@ function setup(routes: Record<string, StubHandler> = {}, route = "/hosts/h1/back
     ...routes,
   })
   const { client } = renderWithProviders(
-    <StepUpProvider>
+    <>
       <Routes>
         <Route path="/hosts/:hostId/backups/*" element={<BackupsRoutes hostId="h1" />} />
       </Routes>
       <Toaster />
-    </StepUpProvider>,
+    </>,
     { path: route, hostScope: scope },
   )
   const finish = async (over: Partial<Change>) => {
@@ -293,6 +292,307 @@ describe("an unconfirmed dump", () => {
     expect(within(form).getByText(/so it is restored only as a copy\./)).toBeTruthy()
     expect(screen.queryByRole("radio")).toBeNull()
   })
+})
+
+const SHOP = "4f9c2a1b"
+const INPLACE = `${HOST}/backups.restore.inplace/v1/plan`
+const SNAPSHOTS = `${HOST}/backups.snapshot.list/v1/read`
+const hang = () => new Promise<StubResponse>(() => {})
+const refusal = (body: { status: number }): StubResponse => ({ status: body.status, body })
+const planned = (): StubResponse => ({ body: makePlan("backups.restore.inplace", { hostId: "h1", confirmation: "nightly-files" }) })
+
+// refused is the alert of what was refused or failed; what is overwritten is told
+// in one too.
+const refused = () => document.querySelector<HTMLElement>("[role=alert][data-variant=destructive]")
+const findRefused = () => waitFor(() => refused() ?? expect.fail("nothing is refused"))
+
+// inTurn answers each plan of a restore in place with the next of answers, and
+// keeps what was asked for.
+function inTurn(...answers: StubHandler[]) {
+  const asked: unknown[] = []
+  const route: StubHandler = (c) => {
+    asked.push((c.body as { input: unknown }).input)
+    const next = answers.shift()
+    if (next === undefined) throw new Error("one plan too many was asked for")
+    return typeof next === "function" ? next(c) : next
+  }
+  return { asked, routes: { [INPLACE]: route } }
+}
+
+describe("superuser rights", () => {
+  const box = () => screen.queryByRole("checkbox", { name: "Restore with superuser rights" })
+  const ticked = () => box()?.getAttribute("aria-checked")
+  const objects = () => screen.queryByRole("region", { name: "Objects that need superuser rights" })
+  const ofShop = { repo: "dst-01", snapshot: "4f9c2a1b7d55", kind: "database" }
+  const newName = () => screen.getByLabelText("New database name (optional)")
+  const notBusy = () => waitFor(() => expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("false"))
+
+  async function refuse(user: User) {
+    await user.click(mode("Restore in place"))
+    await review(user)
+    await screen.findByText("This dump needs superuser rights")
+  }
+
+  test("are offered once a plan was refused for want of them", async () => {
+    const { asked, routes } = inTurn(refusal(restoreRefusals.superuser), planned())
+    const { user } = setup(routes)
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    expect(box()).toBeNull()
+    await review(user)
+    const alert = await findRefused()
+    expect(alert.textContent).toBe("This dump needs superuser rightsNothing was changed. The database's own users may not load 2 of its objects.")
+    expect([...objects()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["TABLE public.audit: belongs to postgres", "EXTENSION pg_stat_statements: only the superuser can create it"])
+    const note = document.getElementById(box()!.getAttribute("aria-describedby")!)!
+    expect(note.textContent).toContain("Every statement of the dump then runs as the superuser of shop-db.")
+    expect(note.children).toHaveLength(5)
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Review change" }))
+    // From the button, back over Cancel to the box and to the list.
+    const back: Element[] = []
+    for (let i = 0; i < 3; i++) {
+      await user.tab({ shift: true })
+      back.push(document.activeElement!)
+    }
+    expect(back).toEqual([screen.getByRole("button", { name: "Cancel" }), box(), objects()])
+    expect(ticked()).toBe("false")
+    await user.click(box()!)
+    await review(user)
+    await screen.findByRole("button", { name: "Apply" })
+    expect(asked).toEqual([ofShop, { ...ofShop, superuser: true }])
+  }, 20_000)
+
+  test("count the objects that a long list leaves out", async () => {
+    const { user } = setup(inTurn(refusal(restoreRefusals.superuserWorst)).routes)
+    await restore(user, SHOP)
+    await refuse(user)
+    expect(refused()!.textContent).toContain("may not load 332 of its objects.")
+    expect(within(objects()!).getByText("and 312 more")).toBeTruthy()
+  }, 20_000)
+
+  test("refused once more are read out once more", async () => {
+    const { user } = setup(inTurn(refusal(restoreRefusals.superuser), refusal(restoreRefusals.superuser)).routes)
+    await restore(user, SHOP)
+    await refuse(user)
+    const before = refused()!
+    await review(user)
+    await waitFor(() => expect(before.isConnected).toBe(false))
+    expect(refused()!.textContent).toBe(before.textContent)
+  }, 20_000)
+
+  test("are not offered where no PostgreSQL database is restored", async () => {
+    const all = snapshotsRebuilt.concat(snapshotsDefault).map((s, i) => ({ ...s, id: `${i}${s.id}`, unconfirmed: undefined, superuserNeeded: "refused" }))
+    const { user, planned } = setup({ [SNAPSHOTS]: ok({ snapshots: all }) })
+    for (const { id, kind, source } of all) {
+      await restore(user, id.slice(0, 8))
+      expect(box(), `a copy of ${source}`).toBeNull()
+      await user.click(mode("Restore in place"))
+      expect(box() !== null, `${source} in place`).toBe(kind === "db" && source.includes("/"))
+      if (box() === null) {
+        await review(user)
+        await screen.findByRole("button", { name: "Apply" })
+        await user.keyboard("{Escape}")
+      } else {
+        await user.click(box()!)
+        await user.click(mode("Restore a copy"))
+        await review(user)
+        await screen.findByRole("button", { name: "Apply" })
+        await user.keyboard("{Escape}")
+      }
+      await user.click(await screen.findByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    }
+    expect(planned).toHaveLength(all.length)
+    expect(planned.filter((p) => "superuser" in (p.input as object))).toEqual([])
+  }, 60_000)
+
+  test("go with another mode or name", async () => {
+    const { asked, routes } = inTurn(refusal(restoreRefusals.superuser), refusal(restoreRefusals.superuser), planned())
+    const { user } = setup(routes)
+    await restore(user, SHOP)
+    await refuse(user)
+    await user.click(box()!)
+    await user.type(newName(), "shop_copy")
+    expect(box()).toBeNull()
+    expect(objects()).toBeNull()
+    await user.clear(newName())
+    expect(box()).toBeNull()
+    await review(user)
+    await screen.findByText("This dump needs superuser rights")
+    expect(ticked()).toBe("false")
+    await user.click(box()!)
+    await user.click(mode("Restore a copy"))
+    expect(box()).toBeNull()
+    await user.click(mode("Restore in place"))
+    expect(box()).toBeNull()
+    await review(user)
+    await screen.findByRole("button", { name: "Apply" })
+    expect(asked).toEqual([ofShop, ofShop, ofShop])
+  }, 20_000)
+
+  test("that the last restore needed come back unticked with another mode or name", async () => {
+    const { user } = setup({ [SNAPSHOTS]: ok({ snapshots: snapshotsRefused }) })
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    const again = [() => user.type(newName(), "s"), () => user.clear(newName()), () => user.click(mode("Restore a copy")).then(() => user.click(mode("Restore in place")))]
+    for (const change of again) {
+      await user.click(box()!)
+      expect(ticked()).toBe("true")
+      await change()
+      expect(ticked()).toBe("false")
+    }
+  }, 20_000)
+
+  test("are not offered by the answer to a restore that is no longer asked for", async () => {
+    let answer: (r: StubResponse) => void = () => {}
+    const { asked, routes } = inTurn(() => new Promise<StubResponse>((resolve) => (answer = resolve)), planned())
+    const { user } = setup(routes)
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    await review(user)
+    await waitFor(() => expect(asked).toHaveLength(1))
+    await user.type(newName(), "shop_copy")
+    await notBusy()
+    await act(async () => answer(refusal(restoreRefusals.superuser)))
+    await review(user)
+    await screen.findByRole("button", { name: "Apply" })
+    await user.keyboard("{Escape}")
+    await screen.findByRole("dialog", { name: "Restore a snapshot" })
+    expect([box(), refused()]).toEqual([null, null])
+    expect(asked).toEqual([ofShop, { ...ofShop, newName: "shop_copy" }])
+  }, 20_000)
+
+  test.each([true, false])("stay as they were chosen, ticked %s, whatever is answered", async (on) => {
+    let elevated = true
+    let answer: (r: StubResponse) => void = () => {}
+    const code = () => (elevated ? planned() : problem(403, "auth.step_up_required", "Enter a code"))
+    const { asked, routes } = inTurn(refusal(restoreRefusals.superuser), refusal(restoreRefusals.users), code, () => new Promise<StubResponse>((resolve) => (answer = resolve)), planned())
+    const { user } = setup(routes)
+    await restore(user, SHOP)
+    await refuse(user)
+    if (on) await user.click(box()!)
+    const stands = (what: string) => {
+      expect([ticked(), objects()?.querySelectorAll("li").length], what).toEqual([String(on), 2])
+    }
+
+    await review(user)
+    expect(await screen.findByText(restoreRefusals.users.detail)).toBeTruthy()
+    stands("after another refusal")
+
+    elevated = false
+    await review(user)
+    await user.click(within(await screen.findByRole("dialog", { name: "Enter your authenticator code" })).getByRole("button", { name: "Cancel" }))
+    await notBusy()
+    stands("after a cancelled code")
+
+    await review(user)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("true"))
+    stands("while the plan is made")
+    answer(planned())
+    await screen.findByRole("button", { name: "Apply" })
+    await user.keyboard("{Escape}")
+    await screen.findByRole("dialog", { name: "Restore a snapshot" })
+    stands("after the review was closed")
+
+    await review(user)
+    await screen.findByRole("button", { name: "Apply" })
+    const input = on ? { ...ofShop, superuser: true } : ofShop
+    expect(asked).toEqual([ofShop, input, input, input, input])
+  }, 30_000)
+
+  const other = { ...snapshotsDefault[2]!, id: "0badc0de0001" }
+  // A slow destination: the first list comes at once, the next ones do not.
+  const slowList = () => {
+    let read = false
+    return () => {
+      if (read) return hang()
+      read = true
+      return ok({ snapshots: [...snapshotsDefault, other] })
+    }
+  }
+
+  test.each([true, false])("are offered after a load that failed for want of them, its dialog closed before: %s", async (closed) => {
+    const { asked, routes } = inTurn(planned(), planned())
+    const { user, finish } = setup({ ...routes, [SNAPSHOTS]: slowList() })
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    await review(user)
+    await apply(user, "nightly-files")
+    await screen.findByRole("dialog", { name: "Restoring in place" })
+    if (closed) await user.keyboard("{Escape}")
+    await finish({ state: "failed", error: restoreFailures.superuser })
+    if (closed) await waitFor(() => expect(toasted()).toContain(restoreFailures.superuser.message))
+    else {
+      expect((await findRefused()).textContent).toBe(`This dump needs superuser rights${restoreFailures.superuser.message}`)
+      await user.keyboard("{Escape}")
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+
+    await restore(user, "0badc0de")
+    await user.click(mode("Restore in place"))
+    expect(box(), "another snapshot").toBeNull()
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+
+    const form = await restore(user, SHOP)
+    expect(box(), "a copy").toBeNull()
+    await user.click(mode("Restore in place"))
+    expect(within(form).getByText("The last restore needed superuser rights").parentElement!.textContent).toContain(restoreFailures.superuser.message)
+    expect(refused(), "nothing was refused just now").toBeNull()
+    expect(ticked()).toBe("false")
+    await user.type(newName(), "shop_copy")
+    expect(ticked()).toBe("false")
+    await user.click(box()!)
+    await review(user)
+    await screen.findByRole("button", { name: "Apply" })
+    expect(asked).toEqual([ofShop, { ...ofShop, newName: "shop_copy", superuser: true }])
+  }, 30_000)
+
+  test("are offered from the list of snapshots, until the plan names the objects", async () => {
+    const { asked, routes } = inTurn(refusal(restoreRefusals.superuser), planned())
+    const { user } = setup({ ...routes, [SNAPSHOTS]: ok({ snapshots: snapshotsRefused }) })
+    const form = await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    expect(within(form).getByText("The last restore needed superuser rights").parentElement!.textContent).toContain(restoreFailures.superuser.superuserNeeded)
+    expect(ticked()).toBe("false")
+    await review(user)
+    await screen.findByText("This dump needs superuser rights")
+    expect(within(form).queryByText("The last restore needed superuser rights")).toBeNull()
+    await user.click(box()!)
+    await review(user)
+    await screen.findByRole("button", { name: "Apply" })
+    expect(asked).toEqual([ofShop, { ...ofShop, superuser: true }])
+  }, 20_000)
+})
+
+describe("a dump that cannot be loaded", () => {
+  test.each(["users", "newerRelease"] as const)("is refused in the agent's words: %s", async (why) => {
+    const { user } = setup(inTurn(refusal(restoreRefusals[why])).routes)
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    await review(user)
+    expect((await findRefused()).textContent).toBe(restoreRefusals[why].detail)
+    expect(screen.queryByRole("checkbox")).toBeNull()
+  })
+
+  test.each([
+    ["asItWas", "The restore failed"],
+    ["heldUp", "The restore failed"],
+    ["cutOff", "The restore failed"],
+    ["noRoom", "Not enough space"],
+  ] as const)("says how its load ended: %s", async (how, title) => {
+    const { user, finish } = setup()
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    await review(user)
+    await apply(user, "nightly-files")
+    await screen.findByRole("dialog", { name: "Restoring in place" })
+    await finish({ state: "failed", error: restoreFailures[how] })
+    expect((await findRefused()).textContent).toBe(`${title}${restoreFailures[how].message}`)
+    await user.keyboard("{Escape}")
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    expect(screen.queryByRole("checkbox")).toBeNull()
+  }, 20_000)
 })
 
 describe("from the snapshot browser", () => {
