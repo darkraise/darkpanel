@@ -330,12 +330,14 @@ The old snapshots are then restorable again. The repository holds no plans:
 create the backup plans again, after you have restored what you need.
 
 A second host can use the repository of another one in this way, for instance to
-restore something of it there. The plans of the two leave each other's
-snapshots alone, also when they have the same name. Both hosts hold the password,
-though, so whoever controls one of them can read and delete the backups of the
-other, and whoever may read one in Darkpanel sees the snapshots of both. The
-one-line command of the recovery kit restores the newest files of either host:
-list the snapshots and pick one by its host.
+restore something of it there. The change that takes the password names the
+hosts that have the repository already. The backup plans of the two leave each
+other's snapshots alone, also when they have the same name. Both hosts hold the
+password, though, so whoever controls one of them can read and delete the
+backups of the other, and whoever may read one in Darkpanel sees the snapshots
+of both. The one-line command of the recovery kit restores the newest files of
+either host: list the snapshots and pick one by its host. To move files from one
+host to another without that, restore a copy and copy it over.
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
 the host is online. The host answers its password, the repository's name and the
 restic version; the controller makes the rest, since a kit is pasted into a root

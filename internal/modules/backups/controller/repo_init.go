@@ -752,12 +752,13 @@ type adoption struct {
 	// pasted one takes the place of.
 	replaces bool
 	givenUp  string
+	others   []string // the other hosts that have the repository
 }
 
 // hash is the state hash of a plan made for a, of host hostID.
 func (a adoption) hash(hostID string) string {
-	return fmt.Sprintf("password of %s at %s: repository %s, recorded at %s, attached %t as %q, set up %t, given up by %q, replaces %t",
-		hostID, a.dest.ID, a.location, a.recorded, a.attached, a.attachment, a.setUp, a.givenUp, a.replaces)
+	return fmt.Sprintf("password of %s at %s: repository %s, recorded at %s, attached %t as %q, set up %t, given up by %q, replaces %t, also of %q",
+		hostID, a.dest.ID, a.location, a.recorded, a.attached, a.attachment, a.setUp, a.givenUp, a.replaces, a.others)
 }
 
 // check refuses while the host has the repository as an admin set it up, with
@@ -793,6 +794,9 @@ func (repoAdopt) check(ctx context.Context, env core.Env, in AdoptInput) (adopti
 	}
 	a.replaces = ok && held != in.Password
 	if a.givenUp, err = givenUp(ctx, q, in.HostID, hr.dest.ID); err != nil {
+		return adoption{}, err
+	}
+	if a.others, err = othersAt(ctx, q, in.HostID, hr.dest.ID, a.location); err != nil {
 		return adoption{}, err
 	}
 	d, err := dispatcher()
@@ -842,6 +846,10 @@ func (h repoAdopt) Plan(ctx context.Context, env core.Env, in AdoptInput) (core.
 	diff := []core.DiffLine{{Op: " ", Text: "check the pasted password on " + a.hostName + " with restic cat config at " + a.location}}
 	if a.location != a.recorded {
 		diff = append(diff, core.DiffLine{Op: "-", Text: "the controller looks for the repository at " + a.recorded})
+	}
+	if len(a.others) > 0 {
+		diff = append(diff, core.DiffLine{Op: "~", Text: "the repository also holds the backups of " + strings.Join(a.others, ", ") + ": whoever controls " + a.hostName +
+			" can then read and delete them, and the other way round; the runs of a host remove only its own snapshots"})
 	}
 	if a.replaces {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "the password the controller holds for it now is kept too: a setup that uses the existing repository tries both"})

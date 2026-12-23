@@ -905,6 +905,57 @@ func TestRepoAdoptOfAnAttachedRepository(t *testing.T) {
 	}
 }
 
+// The kit of one host's repository lets another host use it too. The plan that
+// takes the password says whose backups that one can then read and delete.
+func TestRepoAdoptOfAnotherHostsRepository(t *testing.T) {
+	r := newRepoRig(t)
+	r.run.repos = map[string]string{}
+	r.addHost("h2", "web-2")
+	r.addHost("h3", "web-3")
+	r.setUp(repoHost, false)
+	r.setUp("h3", false)
+	r.watch(&hostReads{})
+	in := controller.AdoptInput{HostID: "h2", Destination: r.destination, Password: r.kit(repoHost).Password, Location: "s3:https://minio:9000/b/p/web-1"}
+	plan := func(what string, in controller.AdoptInput, shared string) core.PlanView {
+		t.Helper()
+		pv, err := r.plan(admin, "adopt", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := diffText(pv); shared == "" && strings.Contains(text, "also holds") ||
+			shared != "" && !strings.Contains(text, "~ the repository also holds the backups of "+shared+": whoever controls web-2 can then read and delete them") {
+			t.Errorf("%s: the plan says\n%s\nwant it to name %q as sharing the repository", what, text, shared)
+		}
+		return pv
+	}
+	pv := plan("web-1 has it", in, "web-1")
+	own := in
+	own.Location = ""
+	plan("the host's own place", own, "")
+
+	// web-1 is told apart from a host that gave the repository up.
+	r.forget(repoHost)
+	r.watch(&hostReads{})
+	_, err := r.ctrl.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+	wantCode(t, "an adoption planned while web-1 had the repository", err, errcode.PlanStateChanged)
+	plan("web-1 gave it up", in, "")
+	r.setUp(repoHost, true)
+	r.watch(&hostReads{})
+	if _, cv, err := r.apply(admin, "adopt", in); err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	in.HostID, in.Password = "h3", r.kit(repoHost).Password
+	r.forget("h3")
+	r.watch(&hostReads{})
+	pv, err = r.plan(admin, "adopt", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := diffText(pv); !strings.Contains(text, "the backups of web-1, web-2: whoever controls web-3 can") {
+		t.Errorf("a third host: the plan says\n%s\nwant both others", text)
+	}
+}
+
 // A host that has its repository again by itself is sent no credentials. It
 // keeps the repository and what uses it when the admin gives the controller
 // the password from its kit, as for a host the controller did not set up.
