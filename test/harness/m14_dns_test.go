@@ -59,17 +59,21 @@ func (r *m14dRun) addresses(t *testing.T) {
 	t.Logf("Docker's bridge on the agent: %s", m3Run(r.ctx, t, r.f.agent, "ip -o -4 addr | grep ' 203.0.113.1/24 '"))
 	for _, h := range []struct {
 		name, id string
+		vm       *vm.VM
 		want     []string
 	}{
-		{"controller", r.f.localID, []string{targetIPv4, targetIPv6}},
-		{"agent", r.f.agentID, []string{agentIPv4, agentIPv6}},
+		{"controller", r.f.localID, r.f.controller, []string{targetIPv4, targetIPv6}},
+		{"agent", r.f.agentID, r.f.agent, []string{agentIPv4, agentIPv6}},
 	} {
+		// Those that the default routes send from come first, which the systems choose differently here.
+		from := m3Run(r.ctx, t, h.vm, "for a in 198.51.100.1 2001:db8:ffff::1; do ip -o route get $a 2>/dev/null; done; true")
+		slices.SortStableFunc(h.want, func(a, b string) int { return m14dSends(from, b) - m14dSends(from, a) })
 		var sum hostinfo.Summary
 		if err := r.f.api.Resource(r.ctx, h.id, "hostinfo.summary", &sum); err != nil {
 			t.Errorf("%s: %v", h.name, err)
 			continue
 		}
-		t.Logf("%s reports %s", h.name, m3JSON(sum.PublicAddresses))
+		t.Logf("%s reports %s; its routes:\n%s", h.name, m3JSON(sum.PublicAddresses), from)
 		if err := m14dAddresses(sum.PublicAddresses, h.want); err != nil {
 			t.Errorf("%s: %v", h.name, err)
 		}
@@ -137,6 +141,14 @@ func (r *m14dRun) logHosts(t *testing.T) {
 		}
 		t.Logf("%s:\n%s", h.name, out)
 	}
+}
+
+// m14dSends is 1 when one of routes, the answers of ip route get, sends from addr.
+func m14dSends(routes, addr string) int {
+	if strings.Contains(routes, " src "+addr+" ") {
+		return 1
+	}
+	return 0
 }
 
 // m14dAddresses checks the public addresses in a host's summary.
