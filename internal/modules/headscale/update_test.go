@@ -2,6 +2,7 @@ package headscale
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -337,6 +338,66 @@ func TestUpdateRecover(t *testing.T) {
 		}
 		r.serves(older, "laptop", "web-1", "web-2")
 	})
+}
+
+// TestReasonBeforeTheRecord: a change that fails before it has a record of its own says why, and one whose reason has no
+// place to be kept says that it did nothing.
+func TestReasonBeforeTheRecord(t *testing.T) {
+	// applied applies the plan of a change, and calls begun once the engine has planned it again.
+	applied := func(r *rig, name string, in any, begun func()) core.ChangeView {
+		t.Helper()
+		p, err := r.plan(name, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		begun()
+		c, err := r.engine.Apply(t.Context(), rigAdmin, p.PlanID, core.ApplyOptions{Confirmation: p.Confirmation})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ended(c.ID)
+	}
+	r := outdated(t)
+	if c := applied(r, "server.update", wire.UpdateInput{}, func() {
+		asked := 0
+		r.setStep(func(step string) error {
+			if step == "GET /api/v1/node" {
+				if asked++; asked > 1 {
+					return errSilent
+				}
+			}
+			return nil
+		})
+	}); c.State != core.StateFailed || c.Error.Code != string(errcode.HeadscaleNotReady) ||
+		c.Error.Message != "the container runs, but does not answer at 172.31.254.242:8080" {
+		t.Errorf("the update ended %s: %+v", c.State, c.Error)
+	}
+	r.setStep(nil)
+	r.done("server.update", wire.UpdateInput{})
+
+	r = newRig(t)
+	gone := &leaving{fakeDocker: r.docker, answers: 1 << 20}
+	r.m.d.docker = gone
+	r.open()
+	if c := applied(r, "server.run", wire.RunInput{Domain: rigDomain}, func() { gone.answers = 1 }); c.State != core.StateFailed || c.Error.Code != string(errcode.DockerEngineUnavailable) ||
+		c.Error.Message != "the change ended before it did anything; try again" || len(r.docker.left()) != 0 {
+		t.Errorf("the deployment ended %s: %+v", c.State, c.Error)
+	}
+	gone.answers = 1 << 20
+	r.deploy(wire.RunInput{Domain: rigDomain})
+}
+
+// leaving is a Docker Engine that cannot be reached any more once it has told of a volume that often.
+type leaving struct {
+	*fakeDocker
+	answers int
+}
+
+func (d *leaving) InspectVolume(ctx context.Context, name string) (dockerapi.Volume, error) {
+	if d.answers--; d.answers < 0 {
+		return dockerapi.Volume{}, dockerapi.ErrUnavailable
+	}
+	return d.fakeDocker.InspectVolume(ctx, name)
 }
 
 // TestUpdateLimits: what an update could not take back is refused while the server still runs.

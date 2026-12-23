@@ -244,7 +244,7 @@ func (h relaysHandler) Recover(ctx context.Context, env core.Env) (core.Recovery
 		return core.RecoveryOutcome{}, err
 	}
 	if len(effects) == 0 {
-		why, err := h.m.told(ctx, env, planAgain)
+		why, err := h.m.told(ctx, env, nothingDone)
 		return core.RecoveryOutcome{State: core.RecoveryFailed, Reason: why}, err
 	}
 	if effects[0].State == core.EffectMade {

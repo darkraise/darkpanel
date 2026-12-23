@@ -159,6 +159,7 @@ func (h updateHandler) Plan(ctx context.Context, env core.Env, _ wire.UpdateInpu
 func (h updateHandler) Task(ctx context.Context, env core.Env, _ wire.UpdateInput) (wire.Updated, error) {
 	b, err := h.prepare(ctx, env)
 	if err != nil {
+		h.m.explain(ctx, env, err, "the server did not answer within 20 minutes")
 		return wire.Updated{}, err
 	}
 	r := b.r

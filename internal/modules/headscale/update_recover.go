@@ -21,7 +21,8 @@ func (h updateHandler) Recover(ctx context.Context, env core.Env) (core.Recovery
 	case err != nil:
 		return core.RecoveryOutcome{}, err
 	case u == nil:
-		return core.RecoveryOutcome{State: core.RecoveryFailed, Reason: planAgain}, nil
+		why, err := h.m.told(ctx, env, nothingDone)
+		return core.RecoveryOutcome{State: core.RecoveryFailed, Reason: why}, err
 	case u.phase == updateDone:
 		out, err := json.Marshal(wire.Updated{From: releaseOf(u.from), To: releaseOf(u.to)})
 		return core.RecoveryOutcome{State: core.RecoveryCompleted, Output: out}, err
@@ -34,8 +35,8 @@ func (h updateHandler) Recover(ctx context.Context, env core.Env) (core.Recovery
 	return core.RecoveryOutcome{State: core.RecoveryFailed, Reason: why + "; the server runs Headscale " + releaseOf(u.from) + " as before"}, err
 }
 
-// planAgain is what a change says that found another host than its plan did.
-const planAgain = "this host changed since the plan was made; plan it again"
+// nothingDone is what a change says that ended before it did anything, when the reason is not on record.
+const nothingDone = "the change ended before it did anything; try again"
 
 // told is why the last change of the server failed, which nobody has to know a second time, or otherwise when that is
 // not on record.

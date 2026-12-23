@@ -444,7 +444,7 @@ func (h runHandler) Recover(ctx context.Context, env core.Env) (core.RecoveryOut
 		return core.RecoveryOutcome{}, err
 	}
 	if r == nil || r.ChangeID != env.ChangeID {
-		return core.RecoveryOutcome{State: core.RecoveryFailed, Reason: "this host changed since the plan was made; plan it again"}, nil
+		return core.RecoveryOutcome{State: core.RecoveryFailed, Reason: nothingDone}, nil
 	}
 	if r.Phase == wire.PhaseReady {
 		out, err := json.Marshal(runOf(r))
