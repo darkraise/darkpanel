@@ -117,6 +117,55 @@ func TestM14DockerNFTUnitWatchScript(t *testing.T) {
 	}
 }
 
+// TestM14DockerNFTUnitUFW: what docker-proxy serves may be reached while UFW is away,
+// has to be while it is off, and is a leak at any other time. What is forwarded is a
+// leak even then.
+func TestM14DockerNFTUnitUFW(t *testing.T) {
+	start := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	events := []dnftEvent{{at(5), "ufw reload", dnftUFWLoads}, {at(6), "it is over", dnftUFWOn}, {at(10), "UFW is off", dnftUFWIsOff}, {at(15), "UFW is on", dnftUFWOn}}
+	forwarded, served := len(dnftTargets)-2, len(dnftTargets)-1
+	in := func(target, from, to int) func(int, time.Duration, bool) bool {
+		return func(i int, after time.Duration, ok bool) bool {
+			return ok || i == target && after >= time.Duration(from)*time.Second && after < time.Duration(to)*time.Second
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		spoil func(int, time.Duration, bool) bool
+		want  string
+	}{
+		{"served while UFW is off", in(served, 10, 15), ""},
+		{"served from the reload on", in(served, 5, 15), "0 s after \"it is over\""},
+		{"served after UFW is on", in(served, 10, 16), "0.0 s after \"UFW is on\""},
+		{"never reached", in(served, 0, 0), "not reached while UFW was off"},
+		{"forwarded while UFW is off", func(i int, after time.Duration, ok bool) bool {
+			return in(served, 10, 15)(i, after, ok) || in(forwarded, 11, 12)(i, after, ok)
+		}, "the port on a network without IPv6, IPv4: 2 of 60 tries answered"},
+	} {
+		report, _, err := dnftJudge(dnftUnitLog(start, 30, c.spoil), events)
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q, report\n%s", c.name, err, c.want, report)
+		}
+	}
+}
+
+func TestM14DockerNFTUnitUnguarded(t *testing.T) {
+	status := func(published string, protected bool) (st dnftStatus) {
+		st.Available, st.Backend.Published = true, published
+		st.Networks = append(st.Networks, m3dDockNetwork{Name: "bridge", Protected: protected})
+		return st
+	}
+	if err := dnftUnguarded(status("open", false)); err != nil {
+		t.Error(err)
+	}
+	for name, st := range map[string]dnftStatus{"Darkpanel decides": status("darkpanel", false), "a protected network": status("open", true), "nothing is known": {}} {
+		if dnftUnguarded(st) == nil {
+			t.Errorf("%s: passed", name)
+		}
+	}
+}
+
 func TestM14DockerNFTUnitHolds(t *testing.T) {
 	rule := func(f fwstate.Family) string { return strings.Split(string(dockerfw.MarkBlock(f)), "\n")[1] }
 	state := func(backend string) string {

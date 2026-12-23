@@ -389,13 +389,21 @@ func (r *dnftRun) killed(t *testing.T) {
 // status asks for, and Docker's with the restart that health asks for.
 func (r *dnftRun) flush(t *testing.T) {
 	r.begin(t, dnftNFT)
+	open := func(when string) {
+		t.Helper()
+		if err := dnftUnguarded(r.until(t, time.Minute, func(dnftStatus) error { return nil })); err != nil {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
 	r.root(t, "nft flush ruleset")
+	open("after the flush")
 	began := time.Now()
 	r.eventually(t, 6*time.Minute, func(ctx context.Context) error {
 		_, err := r.f.agent.Run(ctx, "sudo nft list table inet "+dockerfw.GateTable+" >/dev/null")
 		return err
 	})
 	t.Logf("Darkpanel's table is back after %s", time.Since(began).Round(time.Second))
+	open("with Darkpanel's table back")
 	const incomplete, restart = "Docker's nftables rules are incomplete.", "sudo systemctl restart docker"
 	r.until(t, time.Minute, func(st dnftStatus) error {
 		if i := st.issue(incomplete); i.Level != "broken" || i.Command != restart {
@@ -404,6 +412,7 @@ func (r *dnftRun) flush(t *testing.T) {
 		return nil
 	})
 	m3WaitStatus(r.ctx, t, r.f.api, r.f.agentID, time.Minute, m3xOutOfSync)
+	open("just before the repair of UFW")
 	m3drApply(r.ctx, t, r.f, "firewall.state.repair", map[string]any{})
 	m3WaitStatus(r.ctx, t, r.f.api, r.f.agentID, time.Minute, m3Healthy)
 	r.scannedAll(t)

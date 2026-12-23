@@ -109,6 +109,21 @@ func dnftHealthy(backend string) func(dnftStatus) error {
 	}
 }
 
+// dnftUnguarded accepts what the page may say of a host whose UFW is gone from the
+// kernel: that Darkpanel's rules do not decide, and no network is protected.
+func dnftUnguarded(st dnftStatus) error {
+	var protected []string
+	for _, n := range st.Networks {
+		if n.Protected {
+			protected = append(protected, n.Name)
+		}
+	}
+	if b := st.Backend; !st.Available || len(st.Networks) == 0 || b.Published == "" || b.Published == "darkpanel" || len(protected) > 0 {
+		return fmt.Errorf("harness: Docker answers: %t, published ports are said to be %q, and of %d networks %q protected; want them not decided by Darkpanel, and none protected", st.Available, b.Published, len(st.Networks), protected)
+	}
+	return nil
+}
+
 // until reads firewall.docker of the host until check accepts it.
 func (r *dnftRun) until(t *testing.T, limit time.Duration, check func(dnftStatus) error) dnftStatus {
 	t.Helper()
