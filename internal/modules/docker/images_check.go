@@ -157,7 +157,7 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 			if ok {
 				results = append(results, p.Result)
 			}
-			if ctx.Err() == nil && failed == nil {
+			if failed == nil {
 				failed = engineError("image", ref, err)
 			}
 		case present:

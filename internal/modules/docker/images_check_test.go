@@ -294,6 +294,49 @@ func TestCheckRateLimit(t *testing.T) {
 	}
 }
 
+// endingDocker ends the caller's context when it is asked for ref's digest, as a
+// check that is cut off or runs out of time in the middle.
+type endingDocker struct {
+	dockerAPI
+	ref string
+	end context.CancelFunc
+}
+
+func (d endingDocker) DistributionInspect(ctx context.Context, ref string) (dockerapi.Descriptor, error) {
+	if ref == d.ref {
+		d.end()
+	}
+	if ctx.Err() != nil {
+		return dockerapi.Descriptor{}, ctx.Err()
+	}
+	return d.dockerAPI.DistributionInspect(ctx, ref)
+}
+
+// A check that ends in the middle is not recorded as one that was made. What it
+// asked for by then is kept.
+func TestCheckCutOffIsNoCheck(t *testing.T) {
+	h, k := icHost(t)
+	for _, ref := range []string{"a:1", "b:1", "c:1"} {
+		icImage(h, ref, icDigest(ref[0]), icDigest(ref[0]))
+		icContainer(h, ref[:1], ref, nil)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	whole := k.d.docker
+	k.d.docker = endingDocker{whole, "b:1", cancel}
+	if raw, err := k.imagesCheck().Handler.Read(ctx, h.env(""), json.RawMessage(`{}`)); !errors.Is(err, context.Canceled) {
+		t.Errorf("a check that was cut off answered %s, %v; want its context's error", raw, err)
+	}
+	k.d.docker = whole
+	if u := icUpdates(t, h, k); u.CheckedAt != "" || len(u.References) != 1 || u.References[0].Ref != "a:1" {
+		t.Errorf("after a check that was cut off: checked at %q with %+v; want no check, and what it asked for", u.CheckedAt, u.References)
+	}
+	asked := icRegistryCalls(h)
+	if u := icCheck(t, h, k, `{}`); u.CheckedAt == "" || len(u.References) != 3 || icRegistryCalls(h) != asked+2 {
+		t.Errorf("the next check: checked at %q with %d references and %d registry calls; want the other two asked for", u.CheckedAt, len(u.References), icRegistryCalls(h)-asked)
+	}
+}
+
 func TestCheckForgetsReferencesNoLongerUsed(t *testing.T) {
 	h, k := icHost(t)
 	icImage(h, "nginx:1.27", icDigest('d'), icDigest('d'))

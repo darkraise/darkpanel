@@ -351,7 +351,9 @@ keeps those with an update, or those whose state is unknown.
 | Not checked | The last check did not see the image, for example because the container is newer. |
 
 - **Check now** needs `operate`. It asks every registry again and can take
-  5 minutes. A host that was never checked says "Not checked yet".
+  5 minutes. A check that is cut off or needs longer keeps the answers it has,
+  but does not count as the last check. A host that was never checked says
+  "Not checked yet".
 - **Update** needs `operate` and is in **Projects**, on a project with an update.
   Above the plan, the dialog names each service that gets a new image. A
   container outside Compose has no **Update**: recreate it yourself.
