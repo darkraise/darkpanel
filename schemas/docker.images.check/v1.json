@@ -12,7 +12,7 @@
         "properties": {
           "force": {
             "type": "boolean",
-            "description": "Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours."
+            "description": "Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours, or 15 minutes when its registry has locked the host out after too many wrong sign-ins."
           }
         },
         "additionalProperties": false,
@@ -157,6 +157,10 @@
             "type": "string",
             "description": "When the reference is asked again ahead of its daily check: after a rate limit, or since the sign-in to its registry changed."
           },
+          "due": {
+            "type": "boolean",
+            "description": "The time in retryAfter has come by the host's clock: the check that the controller starts within seconds asks about the reference."
+          },
           "containers": {
             "items": {
               "type": "string"
@@ -270,7 +274,7 @@
           },
           "updateDue": {
             "type": "boolean",
-            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it."
+            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it began."
           },
           "lastAttempt": {
             "oneOf": [

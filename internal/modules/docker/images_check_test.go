@@ -959,25 +959,26 @@ func TestUpdatesNotDueForAttemptedDigests(t *testing.T) {
 func TestUpdatesReportAWaitThatIsOver(t *testing.T) {
 	h, k := icHost(t)
 	icImage(h, "redis:7", icDigest('1'), "")
+	icImage(h, "caddy:2", icDigest('2'), icDigest('2'))
 	h.docker.regErr["redis:7"] = &dockerapi.RegistryError{Status: 429}
 	icContainer(h, "cache", "redis:7", nil)
-	if u := icCheck(t, h, k, `{}`); u.RetryDue {
-		t.Error("a retry is due at once")
+	icContainer(h, "web", "caddy:2", nil)
+	is := func(when string, u ImageUpdates, due bool) {
+		t.Helper()
+		if u.RetryDue != due || icRef(t, u, "redis:7").Due != due || icRef(t, u, "caddy:2").Due {
+			t.Errorf("%s: a retry is due: %t, of redis:7: %t, of caddy:2: %t; want %t for redis:7 alone", when, u.RetryDue, icRef(t, u, "redis:7").Due, icRef(t, u, "caddy:2").Due, due)
+		}
 	}
+	is("at once", icCheck(t, h, k, `{}`), false)
 	h.clock.Advance(6*time.Hour - time.Second)
-	if icUpdates(t, h, k).RetryDue {
-		t.Error("a retry is due before its time")
-	}
+	is("before its time", icUpdates(t, h, k), false)
 	h.clock.Advance(time.Second)
-	if !icUpdates(t, h, k).RetryDue {
-		t.Error("no retry is due 6 h after the rate limit")
-	}
-	if u := icCheck(t, h, k, `{}`); u.RetryDue {
-		t.Error("a retry is due right after one was rate limited again")
-	}
+	is("6 h after the rate limit", icUpdates(t, h, k), true)
+	is("right after it was rate limited again", icCheck(t, h, k, `{}`), false)
 	delete(h.docker.regErr, "redis:7")
 	h.clock.Advance(6 * time.Hour)
-	if u := icCheck(t, h, k, `{}`); u.RetryDue || icRef(t, u, "redis:7").RetryAfter != "" {
+	u := icCheck(t, h, k, `{}`)
+	if is("after an answer", u, false); icRef(t, u, "redis:7").RetryAfter != "" {
 		t.Errorf("after an answer: %+v", u)
 	}
 }

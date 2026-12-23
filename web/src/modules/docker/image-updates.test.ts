@@ -1,8 +1,12 @@
-import { describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import { imagesAskedAgain, imagesCurrent, imagesEvery, imagesNeverChecked, imagesRefused, m12Now } from "@/modules/m12-fixtures"
-import { askedAgain, attemptWords, checkSummary, containerState, matches, newImages, projectStates, projectUpdate, updatable, updateOf, type ImageUpdates } from "./image-updates"
+import { attemptWords, checkSummary, containerState, matches, newImages, projectStates, projectUpdate, updatable, updateOf, type ImageUpdates } from "./image-updates"
 
 const every: ImageUpdates = imagesEvery
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe("the state of a container's image", () => {
   test.each([
@@ -24,7 +28,7 @@ describe("the state of a container's image", () => {
   })
 
   test("only a rate limited one says when it is asked again", () => {
-    expect(every.containers.filter((c) => containerState(every, c.name).retryAfter !== undefined).map((c) => c.name)).toEqual(["monitoring-prometheus-1"])
+    expect(every.containers.filter((c) => containerState(every, c.name).again !== undefined).map((c) => c.name)).toEqual(["monitoring-prometheus-1"])
   })
 
   test("a container made from an image ID follows no tag", () => {
@@ -47,9 +51,9 @@ describe("an image that its registry keeps back", () => {
     ])
   })
 
-  test("every image of a registry is asked about again after a sign-in there", () => {
-    const now = Date.parse(m12Now)
-    const said = Object.entries(states(imagesAskedAgain)).flatMap(([name, { retryAfter }]) => (retryAfter === undefined ? [] : [[name, askedAgain(retryAfter, now)]]))
+  test.each([-120, 0, 8 * 3600])("every image of a registry is asked about again after a sign-in there, whatever the browser's clock says (%i s)", (off) => {
+    vi.useFakeTimers({ now: Date.parse(m12Now) + off * 1000, toFake: ["Date"] })
+    const said = Object.entries(states(imagesAskedAgain)).flatMap(([name, { again }]) => (again === undefined ? [] : [[name, again]]))
     expect(said).toEqual([
       ["monitoring-prometheus-1", expect.stringMatching(/^Asked again at \d\d:\d\d$/)],
       ...["shop-status-1", "shop-web-1", "shop-worker-1"].map((name) => [name, "Checking again"]),

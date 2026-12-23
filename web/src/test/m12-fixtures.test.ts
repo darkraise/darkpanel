@@ -160,7 +160,8 @@ describe("the fixtures of the registry sign-ins", () => {
   test("after a sign-in the images of its registry are due, those that are known too, and no others", () => {
     const { references, retryDue } = fx.imagesAskedAgain
     expect(retryDue).toBe(true)
-    const due = references.filter((r) => r.retryAfter !== undefined && Date.parse(r.retryAfter) <= Date.parse(fx.m12Now))
+    const due = references.filter((r) => r.due)
+    expect(due).toEqual(references.filter((r) => r.retryAfter !== undefined && Date.parse(r.retryAfter) <= Date.parse(fx.m12Now)))
     expect([...new Set(due.map((r) => r.registry))]).toEqual(["ghcr.io"])
     expect(due).toEqual(references.filter((r) => r.registry === "ghcr.io"))
     expect(new Set(due.map((r) => r.status))).toEqual(new Set(["unknown", "current"]))

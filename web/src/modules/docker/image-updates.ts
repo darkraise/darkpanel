@@ -14,8 +14,10 @@ export interface ImageReference {
   // Why the status is unknown, in words.
   reason?: string
   registryDigest?: string
-  // When it is asked about again ahead of the daily check.
+  // When it is asked about again ahead of the daily check, and whether that time has
+  // come by the host's clock, from which the browser's may differ.
   retryAfter?: string
+  due?: boolean
   projects: string[]
 }
 
@@ -79,7 +81,8 @@ export interface ImageState {
   image: ImageStatus
   status: Status
   label: string
-  retryAfter?: string
+  // When its registry is asked about it again.
+  again?: string
   offer?: Offer
   // What else the label may mean.
   or?: string
@@ -113,15 +116,13 @@ function offerOf({ ref, registry, reason }: ImageReference): Offer | undefined {
 // stateOf names the registry of an image that it keeps back when named asks for it.
 function stateOf(image: ImageStatus, of?: ImageReference, named = false): ImageState {
   const [status, label] = WORDS[image]
-  const { reason = "", retryAfter } = of ?? {}
-  if (of === undefined || image !== "unknown" || reason === "") return { image, status, label, retryAfter }
+  const { reason = "", retryAfter, due = false } = of ?? {}
+  const again = retryAfter === undefined ? undefined : due ? "Checking again" : `Asked again at ${formatClock(retryAfter)}`
+  if (of === undefined || image !== "unknown" || reason === "") return { image, status, label, again }
   const offer = offerOf(of)
   const what = named && offer !== undefined ? registryName(offer.registry) : label
-  return { image, status, label: `${what}: ${reason}`, retryAfter, offer, or: reason === LACKS_ACCESS ? "or there is no such image" : undefined }
+  return { image, status, label: `${what}: ${reason}`, again, offer, or: reason === LACKS_ACCESS ? "or there is no such image" : undefined }
 }
-
-// askedAgain says when a registry is asked about an image again.
-export const askedAgain = (at: string, now: number = Date.now()) => (Date.parse(at) <= now ? "Checking again" : `Asked again at ${formatClock(at)}`)
 
 // containerState is how the image of the container called name stands. One
 // made from an image ID follows no tag.

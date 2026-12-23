@@ -64,6 +64,7 @@ type ImageReference struct {
 	RegistryDigest string   `json:"registryDigest,omitempty" jsonschema_description:"The digest the registry served for the reference."`
 	CheckedAt      string   `json:"checkedAt" jsonschema_description:"When the registry was last asked, or a pinned or local image last checked; empty before the first time."`
 	RetryAfter     string   `json:"retryAfter,omitempty" jsonschema_description:"When the reference is asked again ahead of its daily check: after a rate limit, or since the sign-in to its registry changed."`
+	Due            bool     `json:"due,omitempty" jsonschema_description:"The time in retryAfter has come by the host's clock: the check that the controller starts within seconds asks about the reference."`
 	Containers     []string `json:"containers" jsonschema_description:"The containers that use the reference."`
 	Projects       []string `json:"projects" jsonschema_description:"The Compose projects whose services use the reference."`
 }
@@ -478,10 +479,11 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		if s.status == imagecheck.Unknown {
 			c.Reason = cmp.Or(c.Reason, imagecheck.ReasonUnreadable)
 		}
-		out.RetryDue = out.RetryDue || !c.RetryAfter.IsZero() && !now.Before(c.RetryAfter)
+		due := !c.RetryAfter.IsZero() && !now.Before(c.RetryAfter)
+		out.RetryDue = out.RetryDue || due
 		out.References = append(out.References, ImageReference{
 			Ref: ref, Registry: registryauth.Of(ref), Status: s.status, Reason: c.Reason, LocalDigest: s.digest, RegistryDigest: c.RegistryDigest,
-			CheckedAt: checkTime(c.CheckedAt), RetryAfter: checkTime(c.RetryAfter), Containers: s.containers,
+			CheckedAt: checkTime(c.CheckedAt), RetryAfter: checkTime(c.RetryAfter), Due: due, Containers: s.containers,
 			Projects: append([]string{}, slices.Sorted(maps.Keys(s.projects))...),
 		})
 	}

@@ -16344,7 +16344,7 @@
         "additionalProperties": false,
         "properties": {
           "force": {
-            "description": "Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours.",
+            "description": "Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours, or 15 minutes when its registry has locked the host out after too many wrong sign-ins.",
             "type": "boolean"
           }
         },
@@ -16446,6 +16446,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "due": {
+            "description": "The time in retryAfter has come by the host's clock: the check that the controller starts within seconds asks about the reference.",
+            "type": "boolean"
           },
           "localDigest": {
             "description": "The digest of the image that status describes: of the containers' images, an outdated one first.",
@@ -16597,7 +16601,7 @@
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it.",
+            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it began.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -16794,6 +16798,10 @@
             },
             "type": "array"
           },
+          "due": {
+            "description": "The time in retryAfter has come by the host's clock: the check that the controller starts within seconds asks about the reference.",
+            "type": "boolean"
+          },
           "localDigest": {
             "description": "The digest of the image that status describes: of the containers' images, an outdated one first.",
             "type": "string"
@@ -16944,7 +16952,7 @@
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it.",
+            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it began.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -34813,7 +34821,7 @@
             "type": "boolean"
           },
           "autoDue": {
-            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it.",
+            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it began.",
             "type": "boolean"
           },
           "behind": {
@@ -35062,7 +35070,7 @@
             "type": "boolean"
           },
           "autoDue": {
-            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it.",
+            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it began.",
             "type": "boolean"
           },
           "behind": {

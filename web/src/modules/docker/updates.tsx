@@ -13,7 +13,7 @@ import { formatAgo } from "@/lib/format"
 import { FALLBACK_FOCUS, useHandOver } from "@/lib/return-focus"
 import { windowText } from "@/lib/update-window"
 import { Can } from "@/session/can"
-import { askedAgain, attemptWords, FILTERS, OWNERS, projectStates, updatable, type Filter, type ImageState, type ImageUpdates, type NewImage, type Offer, type ProjectUpdate, type UpdateAttempt } from "./image-updates"
+import { attemptWords, FILTERS, OWNERS, projectStates, updatable, type Filter, type ImageState, type ImageUpdates, type NewImage, type Offer, type ProjectUpdate, type UpdateAttempt } from "./image-updates"
 import { registryName } from "./registry-name"
 import type { ImageUpdatesView } from "./use-image-updates"
 
@@ -99,9 +99,9 @@ function OfferButton({ offer, of, onSignIn }: { offer: Offer } & OfferProps) {
 // ImageStateView is how an image stands, with the sign-in that may help where its registry
 // keeps it back. Once the registry is asked again, that takes the place of the offer.
 export function ImageStateView({ state, ...offers }: { state: ImageState } & OfferProps) {
-  const { status, label, or, retryAfter, offer } = state
+  const { status, label, or, again, offer } = state
   let next
-  if (retryAfter !== undefined) next = <span className="text-xs text-muted-foreground">{askedAgain(retryAfter)}</span>
+  if (again !== undefined) next = <span className="text-xs text-muted-foreground">{again}</span>
   else if (offer !== undefined) {
     next = (
       <Can need="admin">

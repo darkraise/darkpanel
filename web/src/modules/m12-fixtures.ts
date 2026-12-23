@@ -795,6 +795,7 @@ export interface M12ImageRef {
   registryDigest: string
   checkedAt: string
   retryAfter?: string
+  due?: boolean
   containers: string[]
   projects: string[]
 }
@@ -1125,7 +1126,7 @@ export const imagesRefused = stacksOf([
 export const imagesAskedAgain: M12ImageUpdates = {
   ...imagesRefused,
   retryDue: true,
-  references: imagesRefused.references.map((r) => (r.registry === "ghcr.io" ? { ...r, retryAfter: at(0) } : r)),
+  references: imagesRefused.references.map((r) => (r.registry === "ghcr.io" ? { ...r, retryAfter: at(0), due: true } : r)),
 }
 
 // imagesRefusedWorst is 200 containers in 20 projects, each with the images of a

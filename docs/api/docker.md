@@ -591,7 +591,7 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `force` | boolean | no | Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours. |
+| `force` | boolean | no | Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours, or 15 minutes when its registry has locked the host out after too many wrong sign-ins. |
 
 ### Output
 
@@ -614,13 +614,14 @@ Returned in the `output` field of the response.
 | `projects[].project` | string | yes |  |
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
 | `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count. |
-| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it began. |
 | `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
 | `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked; empty before the first time. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
+| `references[].due` | boolean | no | The time in retryAfter has come by the host's clock: the check that the controller starts within seconds asks about the reference. |
 | `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
 | `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, registry sign-in refused, registry sign-in lacks access, not found, rate limited, unreachable, Docker cannot read the image, Docker cannot read the container. |
@@ -669,13 +670,14 @@ Returned in the `output` field of the response.
 | `projects[].project` | string | yes |  |
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
 | `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count. |
-| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it began. |
 | `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
 | `references` | array of object | yes | Each image reference the last check found in use, ordered by reference. |
 | `references[].checkedAt` | string | yes | When the registry was last asked, or a pinned or local image last checked; empty before the first time. |
 | `references[].containers` | array of string | yes | The containers that use the reference. |
+| `references[].due` | boolean | no | The time in retryAfter has come by the host's clock: the check that the controller starts within seconds asks about the reference. |
 | `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
 | `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, registry sign-in refused, registry sign-in lacks access, not found, rate limited, unreachable, Docker cannot read the image, Docker cannot read the container. |
