@@ -316,7 +316,9 @@ These actions need a running instance and `admin` on the host.
   it. Both also reach the tables that the database's owners make later. On
   PostgreSQL the grant is for the tables of the schema `public`: every owner
   reads and writes those of the others, but only the user who made a table
-  can alter or drop it. The password leaves Darkpanel as the owner's does at
+  can alter or drop it. In a database whose schema `public` was dropped, the
+  user gets in and has no right on the tables of its other schemas until you
+  grant one. The password leaves Darkpanel as the owner's does at
   create: once, through `POST /api/v1/changes/{id}/output`, or printed by the
   CLI.
 - `databases.user.reset-password` replaces a user's password with a

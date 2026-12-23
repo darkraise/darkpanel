@@ -55,12 +55,17 @@ SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db', u) FROM json_array_el
 	// another. TRIGGER is not among them: a trigger runs with the rights of
 	// whoever writes to the table.
 	pgTableRights = `SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES`
+	// pgIfPublic skips what follows, up to \endif, in a database without the
+	// schema public, which an admin may have dropped.
+	pgIfPublic = `SELECT to_regnamespace('public') IS NOT NULL AS has_public \gset
+\if :has_public
+`
 	// pgOwnerGrant runs in :db. PostgreSQL gives a table to the user who made
 	// it and to nobody else, so this owner and the others are granted each
 	// other's, those there are and those made later, and the database's
 	// read-only users are let read what this one will make.
 	pgOwnerGrant = `GRANT CONNECT, CREATE, TEMPORARY ON DATABASE :"db" TO :"user";
-GRANT USAGE, CREATE ON SCHEMA public TO :"user";
+` + pgIfPublic + `GRANT USAGE, CREATE ON SCHEMA public TO :"user";
 GRANT ` + pgTableRights + ` ON ALL TABLES IN SCHEMA public TO :"user";
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO :"user";
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s TO %I', p.maker, g.given, p.other)
@@ -72,31 +77,34 @@ SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELEC
   FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a JOIN pg_roles r ON r.oid = a.grantee
   WHERE d.datname = :'db' AND a.privilege_type = 'CONNECT' AND r.rolcanlogin AND NOT r.rolsuper AND r.rolname <> :'user'
     AND NOT has_database_privilege(r.oid, d.oid, 'CREATE') \gexec
+\endif
 `
 	// pgReadOnlyGrant runs in :db. Tables made later are readable through
 	// the default privileges of the role that makes them: the database's
 	// owner, and every other user granted owner of it.
 	pgReadOnlyGrant = `GRANT CONNECT ON DATABASE :"db" TO :"user";
-GRANT USAGE ON SCHEMA public TO :"user";
+` + pgIfPublic + `GRANT USAGE ON SCHEMA public TO :"user";
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO :"user";
 SELECT pg_get_userbyid(datdba) AS owner FROM pg_database WHERE datname = :'db' \gset
 ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public GRANT SELECT ON TABLES TO :"user";
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT ON TABLES TO %I', r.rolname, :'user')
   FROM pg_database d JOIN pg_roles r ON r.oid <> d.datdba
   WHERE d.datname = :'db' AND r.rolcanlogin AND NOT r.rolsuper AND has_database_privilege(r.oid, d.oid, 'CREATE') \gexec
+\endif
 `
 	// pgRevokeIn runs in each database whose access list names :user and
 	// takes back what the two grants above gave there: the user's rights on the
 	// schema public, its tables and its sequences, and the default privileges
 	// that other roles hold for it and that it holds for others. The last count
 	// as objects it owns until they are gone.
-	pgRevokeIn = `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"user";
+	pgRevokeIn = pgIfPublic + `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"user";
 REVOKE ALL ON SCHEMA public FROM :"user";
 SELECT DISTINCT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON %s FROM %I',
     m.rolname, CASE a.defaclobjtype WHEN 'S' THEN 'SEQUENCES' ELSE 'TABLES' END, r.rolname)
   FROM pg_default_acl a JOIN pg_roles m ON m.oid = a.defaclrole CROSS JOIN LATERAL aclexplode(a.defaclacl) x JOIN pg_roles r ON r.oid = x.grantee
   WHERE a.defaclobjtype IN ('r', 'S') AND a.defaclnamespace = 'public'::regnamespace AND :'user' IN (m.rolname, r.rolname) AND m.oid <> r.oid \gexec
+\endif
 REVOKE ALL ON DATABASE :"db" FROM :"user";
 `
 	pgDropRole = `DROP ROLE :"user";

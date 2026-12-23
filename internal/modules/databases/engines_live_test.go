@@ -253,6 +253,24 @@ func TestPostgresAccessLive(t *testing.T) {
 	})
 }
 
+// An admin who keeps an application's tables in a schema of its own may have
+// dropped public. The users of such a database get in, and can be dropped.
+func TestPostgresUsersWithoutPublicLive(t *testing.T) {
+	liveMajors(t, EnginePostgres, func(t *testing.T, s liveServer) {
+		s.script(t, createDatabaseScript(EnginePostgres, "shop", "", nil))
+		s.user(t, "early", "shop", AccessOwner)
+		s.super(t, "shop", "DROP SCHEMA public CASCADE; CREATE SCHEMA app; CREATE TABLE app.orders (id int);")
+		s.user(t, "maker", "shop", AccessOwner)
+		s.user(t, "reader", "shop", AccessReadOnly)
+		s.must(t, "maker", "shop", "CREATE SCHEMA own; CREATE TABLE own.t (id int); DROP SCHEMA own CASCADE")
+		s.must(t, "reader", "shop", "SELECT 1")
+		s.denied(t, "reader", "shop", "SELECT * FROM app.orders")
+		for _, user := range []string{"early", "maker", "reader"} {
+			s.drop(t, user, "shop")
+		}
+	})
+}
+
 // restore restores dump, which was taken of db, over it. earlier is the record of
 // a restore before that did not give the users their rights back, "" when there
 // is none.
