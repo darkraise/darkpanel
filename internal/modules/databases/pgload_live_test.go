@@ -581,10 +581,11 @@ func (pg livePG) group(t *testing.T) {
 	pg.as(t, "grouped_app", "grouped", `CREATE TABLE a (i int); INSERT INTO a VALUES (1); ALTER TABLE a OWNER TO "Whole Group"`)
 	want, dump := pg.text(t, "grouped"), pg.dump(t, "grouped")
 	pg.as(t, "grouped_app", "grouped", "DROP TABLE a")
-	// The member may create in the database that was dumped, and so in a new one.
-	for db, makers := range map[string][]string{"grouped": nil, "grouped_new": {"grouped_app"}} {
-		if c := pg.mustRestore(t, dump, db, "grouped", false); !slices.Equal(c.Users, []string{"Whole Group"}) || !slices.Equal(c.Makers, makers) {
-			t.Errorf("%s is loaded by %q and %q may create in it, want the group and %q", db, c.Users, c.Makers, makers)
+	// The member could create in the database that was dumped, and can so in a
+	// new one.
+	for _, db := range []string{"grouped", "grouped_new"} {
+		if c := pg.mustRestore(t, dump, db, "grouped", false); !slices.Equal(c.Users, []string{"Whole Group"}) || !slices.Equal(c.Makers, []string{"grouped_app"}) {
+			t.Errorf("%s is loaded by %q and %q could create, want the group and its member", db, c.Users, c.Makers)
 		}
 	}
 	wantSameText(t, "in place", pg.text(t, "grouped"), want)
