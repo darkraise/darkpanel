@@ -391,16 +391,28 @@ func (p *nftParser) rule(toks []token, text string) []Rule {
 		if neg || word(i) == "==" {
 			i++
 		}
+		var value token
+		if i < len(toks) {
+			value = toks[i]
+		}
 		if word(i) == "{" {
 			end := slices.IndexFunc(toks[i:], func(t token) bool { return !t.quoted && t.text == "}" })
-			if end < 0 {
+			switch {
+			case end < 0:
 				return unread("nft set of " + strconv.Quote(what))
+			case what != "icmp type" && what != "icmpv6 type":
+				r.Unsupported = append(r.Unsupported, "nft set of "+strconv.Quote(what))
+				i += end + 1
+				continue
 			}
-			r.Unsupported = append(r.Unsupported, "nft set of "+strconv.Quote(what))
-			i += end + 1
-			continue
+			var types strings.Builder
+			for _, t := range toks[i+1 : i+end] {
+				types.WriteString(t.text)
+			}
+			value = token{text: types.String()}
+			i += end
 		}
-		if i >= len(toks) || !r.nftMatch(what, toks[i], neg) {
+		if value.text == "" || !r.nftMatch(what, value, neg) {
 			return unread("nft statement " + strconv.Quote(truncate(strings.TrimSpace(what))))
 		}
 		i++
@@ -439,22 +451,30 @@ func nftKey(word func(int) string, i int) int {
 	return 2
 }
 
-// nftMark reads what follows "meta mark" at a place, "& 0x2 == 0x2" or "set meta
-// mark | 0x2", and returns how many words that were. A rule that asks for the
-// mark and sets it is not understood, because its second part would ask again.
+// nftMark reads what follows "meta mark" at a place, "0x2", "& 0x2 == 0x2" or
+// "set meta mark | 0x2", and returns how many words that were. A rule that asks
+// for the mark and sets it is not understood, because its second part would ask
+// again.
 func (r *Rule) nftMark(word func(int) string, i int, goesOn func(Target)) (words int, ok bool) {
 	number := func(n int) (uint32, bool) {
 		v, err := strconv.ParseUint(word(i+n), 0, 32)
 		return uint32(v), err == nil
 	}
+	asks := func(val, mask uint32, neg bool) {
+		r.Matches = append(r.Matches, Match{Module: "mark", Options: []Option{
+			{Name: "mark", Neg: neg, Values: []string{fmt.Sprintf("%#x/%#x", val, mask)}}}})
+	}
 	asked := slices.ContainsFunc(r.Matches, func(m Match) bool { return m.Module == "mark" })
+	if val, plain := number(0); plain {
+		asks(val, ^uint32(0), false)
+		return 1, true
+	}
 	op := word(i + 2)
 	switch {
 	case word(i) == "&" && (op == "==" || op == "!="):
 		mask, okMask := number(1)
 		val, okVal := number(3)
-		r.Matches = append(r.Matches, Match{Module: "mark", Options: []Option{
-			{Name: "mark", Neg: op == "!=", Values: []string{fmt.Sprintf("%#x/%#x", val, mask)}}}})
+		asks(val, mask, op == "!=")
 		return 4, okMask && okVal
 	case word(i) == "set" && word(i+1) == "meta" && op == "mark" && !asked:
 		v, okVal := number(4)
@@ -528,6 +548,15 @@ func (r *Rule) nftMatch(what string, v token, neg bool) (ok bool) {
 	case "ct original proto-dst":
 		option("conntrack", "ctorigdstport", v.text)
 		return nftPort(v.text)
+	case "icmp type", "icmpv6 type":
+		// The evaluator tells no types apart, so those named here only have to
+		// keep every other protocol out.
+		proto, module := "icmp", "icmp"
+		if what == "icmpv6 type" {
+			proto, module = "ipv6-icmp", "icmp6"
+		}
+		option(module, strings.Replace(what, " ", "-", 1), v.text)
+		return r.nftProto(proto, false)
 	case "fib daddr type", "fib saddr type":
 		option("addrtype", map[string]string{"fib daddr type": "dst-type", "fib saddr type": "src-type"}[what], "LOCAL")
 		return v.text == "local"
