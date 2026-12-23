@@ -271,6 +271,13 @@ host makes afterwards. It then adds an entry `core.journal.put-back` with the
 error `journal.put_back` for the host, and keeps what the host sent before as
 well as what it sends from then on.
 
+Nothing deletes entries of the log, so it takes at most 64 MiB from one host at
+once and 4 MiB an hour after that. A host in use comes near neither. When one
+does write more, its row on the Hosts page says "Journal ingestion failing" with
+this reason, and its newest entries come late; the host keeps up to 10,000 of
+them until then. Look at what it wrote: a host that was broken into can write
+any number of entries.
+
 ## Updates and rollouts
 
 A host updates to a signed release on its channel. The

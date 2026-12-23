@@ -140,6 +140,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A downgrade to an unsupported protocol version.
 - A host that hides, claims or buries what belongs to other hosts or to the controller, with made-up ids, times or numbers of changes, or by answering nothing.
 - A host put back to an older image of its disk, whose journal then repeats numbers that the controller has read, so that what it does next is never recorded.
+- A host that fills the controller's disk through its journal.
 
 #### Mitigations
 
@@ -153,6 +154,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A caller is allowed to confirm, revert, undo, repair, release or resolve one change of one host and action, and only that one is acted on. When the id is found to be another host's by then, or of another action, the request is refused as `change.ambiguous` (`internal/controller/dispatch/ops.go`). A composite acts on its steps on the hosts it ran them on (`internal/controller/dispatch/children.go`).
 - A list of the changes of all hosts gives what only the host itself vouches for at most half of a page, and the page names a host that has more. It leaves out and names a host that answers wrongly or not in time, and nobody's journal waits for another's (`internal/controller/dispatch/changes.go`, `internal/controller/audit/ingest.go`).
 - The controller compares what a host's journal holds with what it has of it. When the journal went back, it keeps every entry it has, stores what follows as a new journal of that host, and writes the entry `core.journal.put-back` into the audit log (`internal/controller/audit/ingest.go`).
+- A host cannot fill the controller's disk through its journal. The audit log, which nothing deletes, takes 64 MiB from one host at once and 4 MiB an hour after that; beyond it the Hosts page says so, and the host keeps the rest (`internal/controller/audit/room.go`).
 - A connected host that does not answer holds up its update rollout, and the rollouts after it, for ten minutes, and then fails with the reason (`internal/controller/rollout/driver.go`).
 - A restored controller issues enrollment tokens only in quarantine and only for existing hosts (`internal/controller/backup`).
 
@@ -163,6 +165,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A host offline for longer than a certificate's life must enroll again.
 - What a host writes about itself is only as good as the host. The audit log has the changes on a host, and who made them, from that host's journal alone, and root there can leave out, change or make up entries before the controller reads them.
 - Hosts that act together can still fill the pages of the list of all changes, half a page each. The list names them, and `--host` lists any other host alone.
+- A host that was broken into can still add about 100 MiB a day to the audit log until somebody reads the warning on the Hosts page. An agent keeps 10,000 entries that the controller did not take, so on such a host older ones can be lost.
 - A host that learned by other means the id of a change that the controller has no record of can call it its own. The change is then refused until an admin revokes one of the two hosts. While the other one is offline the controller cannot tell, and believes the one that answers.
 - A host whose update was sent and that never answers again keeps its rollout draining until an admin cancels it with force: the update may still run.
 - The global enrollment budget is shared by every source, so a peer that reaches the agent listener can use it up and delay enrollment. The accepted risk is listed in Known residual risks.

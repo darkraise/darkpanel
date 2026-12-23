@@ -39,6 +39,12 @@ func (f *ingestFailure) Error() string { return f.msg }
 // errIngestTimeout ends a host's ingestion that IngestTimeout cut short.
 var errIngestTimeout = &ingestFailure{"audit: ingestion exceeded " + IngestTimeout.String()}
 
+// errNoRoom ends the ingestion of a host whose journal used up its room in the
+// log; see roomFull.
+var errNoRoom = &ingestFailure{fmt.Sprintf("audit: the host has written more than the audit log takes from one host at once. "+
+	"The log goes on with %d MiB of its journal an hour, and the host keeps the rest. "+
+	"Look at the host's newest entries: one that was broken into can write any number of them.", roomHourly>>20)}
+
 // errOffline ends the ingestion of a host that answered host.offline: it is
 // skipped, and its ingestion state stays as it was.
 var errOffline = errors.New("audit: host offline")
@@ -102,7 +108,8 @@ type IngesterConfig struct {
 // method ran it. Its methods are safe for concurrent use; the ingestions of one
 // host run one at a time, and no host waits for another.
 type Ingester struct {
-	cfg IngesterConfig
+	cfg  IngesterConfig
+	room roomLimit
 
 	mu      sync.Mutex // guards the fields below; never held while a host is asked
 	hosts   map[string]*hostJournal
@@ -118,12 +125,13 @@ type hostJournal struct {
 	mu    sync.Mutex
 	state *ingestState // the last result stored; nil before the first
 	sent  hostNotices  // what the journal sent
+	room  hostRoom     // what it may still add to the log
 }
 
 // NewIngester returns an ingester for cfg. Call Start to ingest every
 // IngestInterval.
 func NewIngester(cfg IngesterConfig) *Ingester {
-	return &Ingester{cfg: cfg, hosts: map[string]*hostJournal{}}
+	return &Ingester{cfg: cfg, room: roomLimit{full: roomFull, hourly: roomHourly}, hosts: map[string]*hostJournal{}}
 }
 
 // Notifier is the notifier the ingester records change notifications with.
@@ -333,6 +341,9 @@ func (in *Ingester) ingest(ctx context.Context, hostID string, j *hostJournal) e
 	}
 	page := journalPage
 	for more := true; more; {
+		if j.room = j.room.now(in.room, in.cfg.Clock.Now()); j.room.left <= 0 {
+			return cmp.Or(ack(), error(errNoRoom))
+		}
 		entries, err := agent.Journal(ctx, read, page)
 		if errors.Is(err, core.ErrAnswerTooLarge) && page > 1 {
 			page /= 2
@@ -368,11 +379,13 @@ func (in *Ingester) ingest(ctx context.Context, hostID string, j *hostJournal) e
 			if epoch, err = in.putBack(ctx, hostID, reported, cursor, entries[0].Seq); err != nil {
 				return err
 			}
+			j.room.left -= entryRoom
 		}
 		n := in.notices(j)
 		if err := in.cfg.Store.advance(ctx, hostID, epoch, entries, prev, n); err != nil {
 			return err
 		}
+		j.room.left -= sizeOf(entries)
 		in.keep(hostID, j, n)
 		if in.cfg.OnEntries != nil {
 			in.cfg.OnEntries(hostID, entries)
