@@ -1,15 +1,20 @@
 import type { Status } from "@/components/visual/status"
+import { formatClock } from "@/lib/format"
 import type { Review } from "@/lib/reviews"
+import { registryName } from "./registry-name"
 import type { DockerContainer, DockerProject } from "./types"
 
 export type ImageStatus = "" | "current" | "update_available" | "pinned" | "local" | "unknown"
 
 export interface ImageReference {
   ref: string
+  // docker.io for Docker Hub, empty for an image ID.
+  registry: string
   status: ImageStatus
   // Why the status is unknown, in words.
   reason?: string
   registryDigest?: string
+  // When it is asked about again ahead of the daily check.
   retryAfter?: string
   projects: string[]
 }
@@ -49,9 +54,24 @@ export interface ContainerUpdate {
 // ImageUpdates is what docker.images.updates and docker.images.check answer.
 export interface ImageUpdates {
   checkedAt: string // empty before the first check
+  // Whether that time has come for one of the references, which the controller then checks.
+  retryDue?: boolean
+  // The registries that no longer accept the sign-in stored for them.
+  refusedSignIns: string[]
   references: ImageReference[]
   projects: ProjectUpdate[]
   containers: ContainerUpdate[]
+}
+
+// Offer is the sign-in that may bring back an image which its registry keeps back.
+export interface Offer {
+  registry: string
+  // What its button says.
+  words: string
+  // Whether it takes the place of the one that is stored.
+  replace: boolean
+  // Why the image asks for it.
+  why: string
 }
 
 // ImageState is an image's status as a list shows it.
@@ -60,6 +80,9 @@ export interface ImageState {
   status: Status
   label: string
   retryAfter?: string
+  offer?: Offer
+  // What else the label may mean.
+  or?: string
 }
 
 const WORDS: Record<ImageStatus, [Status, string]> = {
@@ -71,11 +94,34 @@ const WORDS: Record<ImageStatus, [Status, string]> = {
   "": ["off", "Not checked"],
 }
 
-function stateOf(image: ImageStatus, of?: ImageReference): ImageState {
-  const [status, label] = WORDS[image]
-  if (image !== "unknown" || of?.reason === undefined || of.reason === "") return { image, status, label }
-  return { image, status, label: `${label}: ${of.reason}`, retryAfter: of.retryAfter }
+const LACKS_ACCESS = "registry sign-in lacks access"
+
+// offerOf is what helps when a registry keeps an image back. It answers the same for an
+// image that it does not have, so nothing of it is certain.
+function offerOf({ ref, registry, reason }: ImageReference): Offer | undefined {
+  const image = ref.startsWith(`${registry}/`) ? ref.slice(registry.length + 1) : ref
+  switch (reason) {
+    case "needs registry sign-in":
+      return { registry, words: "Sign in", replace: false, why: `${registryName(registry)} gives ${image} only to a signed-in account, or has no such image.` }
+    case "registry sign-in refused":
+      return { registry, words: "Sign in again", replace: true, why: `${registryName(registry)} no longer accepts the stored sign-in.` }
+    case LACKS_ACCESS:
+      return { registry, words: "Replace the sign-in", replace: true, why: `The stored sign-in may not read ${image}, or there is no such image.` }
+  }
 }
+
+// stateOf names the registry of an image that it keeps back when named asks for it.
+function stateOf(image: ImageStatus, of?: ImageReference, named = false): ImageState {
+  const [status, label] = WORDS[image]
+  const { reason = "", retryAfter } = of ?? {}
+  if (of === undefined || image !== "unknown" || reason === "") return { image, status, label, retryAfter }
+  const offer = offerOf(of)
+  const what = named && offer !== undefined ? registryName(offer.registry) : label
+  return { image, status, label: `${what}: ${reason}`, retryAfter, offer, or: reason === LACKS_ACCESS ? "or there is no such image" : undefined }
+}
+
+// askedAgain says when a registry is asked about an image again.
+export const askedAgain = (at: string, now: number = Date.now()) => (Date.parse(at) <= now ? "Checking again" : `Asked again at ${formatClock(at)}`)
 
 // containerState is how the image of the container called name stands. One
 // made from an image ID follows no tag.
@@ -86,12 +132,13 @@ export function containerState(updates: ImageUpdates, name: string): ImageState 
 }
 
 // projectStates are what there is to say of a project's images: an update,
-// and each reason why the state of one is unknown. Empty when all are known
+// and each reason why the state of one is unknown, with the registry that keeps
+// it back, since a project can have images of several. Empty when all are known
 // and none has an update.
 export function projectStates(updates: ImageUpdates, name: string): ImageState[] {
   const refs = updates.references.filter((r) => r.projects.includes(name))
   if (refs.length === 0) return [stateOf("")]
-  const states = refs.filter((r) => r.status === "unknown").map((r) => stateOf("unknown", r))
+  const states = refs.filter((r) => r.status === "unknown").map((r) => stateOf("unknown", r, true))
   if (projectUpdate(updates, name)?.updateAvailable === true) states.unshift(stateOf("update_available"))
   return states.filter((s, i) => states.findIndex((o) => o.label === s.label) === i)
 }

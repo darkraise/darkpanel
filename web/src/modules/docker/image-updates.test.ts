@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
-import { imagesCurrent, imagesEvery, imagesNeverChecked } from "@/modules/m12-fixtures"
-import { attemptWords, checkSummary, containerState, matches, newImages, projectStates, projectUpdate, updatable, updateOf, type ImageUpdates } from "./image-updates"
+import { imagesAskedAgain, imagesCurrent, imagesEvery, imagesNeverChecked, imagesRefused, m12Now } from "@/modules/m12-fixtures"
+import { askedAgain, attemptWords, checkSummary, containerState, matches, newImages, projectStates, projectUpdate, updatable, updateOf, type ImageUpdates } from "./image-updates"
 
 const every: ImageUpdates = imagesEvery
 
@@ -33,15 +33,44 @@ describe("the state of a container's image", () => {
   })
 })
 
+describe("an image that its registry keeps back", () => {
+  const states = (updates: ImageUpdates) => Object.fromEntries(updates.containers.map((c) => [c.name, containerState(updates, c.name)]))
+
+  test("asks for the sign-in that may help, and says why", () => {
+    const offers = Object.entries(states(imagesRefused)).flatMap(([name, { offer, or }]) => (offer === undefined ? [] : [[name, offer.registry, offer.words, offer.replace, offer.why, or]]))
+    const orNone = "or there is no such image"
+    expect(offers).toEqual([
+      ["billing-web-1", "docker.io", "Replace the sign-in", true, "The stored sign-in may not read acme/billing:2.1, or there is no such image.", orNone],
+      ["shop-payments-1", "registry.gitlab.com", "Sign in again", true, "registry.gitlab.com no longer accepts the stored sign-in.", undefined],
+      ["shop-web-1", "ghcr.io", "Sign in", false, "ghcr.io gives acme/shop-web:3.2 only to a signed-in account, or has no such image.", undefined],
+      ["shop-worker-1", "ghcr.io", "Sign in", false, "ghcr.io gives acme/shop-worker:3.2 only to a signed-in account, or has no such image.", undefined],
+    ])
+  })
+
+  test("every image of a registry is asked about again after a sign-in there", () => {
+    const now = Date.parse(m12Now)
+    const said = Object.entries(states(imagesAskedAgain)).flatMap(([name, { retryAfter }]) => (retryAfter === undefined ? [] : [[name, askedAgain(retryAfter, now)]]))
+    expect(said).toEqual([
+      ["monitoring-prometheus-1", expect.stringMatching(/^Asked again at \d\d:\d\d$/)],
+      ...["shop-status-1", "shop-web-1", "shop-worker-1"].map((name) => [name, "Checking again"]),
+    ])
+  })
+})
+
 describe("the state of a project's images", () => {
   const labels = (updates: ImageUpdates, name: string) => projectStates(updates, name).map((s) => s.label)
 
   test("tells an update, each reason once, or nothing", () => {
     expect(labels(every, "shop")).toEqual(["Update available"])
-    expect(labels(every, "api")).toEqual(["Unknown: needs registry sign-in"])
+    expect(labels(every, "api")).toEqual(["ghcr.io: needs registry sign-in"])
     expect(labels(imagesCurrent, "shop")).toEqual([])
     const mixed = { ...every, references: every.references.map((r) => ({ ...r, projects: ["shop"], reason: r.status === "unknown" ? "unreachable" : r.reason })) }
     expect(labels(mixed, "shop")).toEqual(["Update available", "Unknown: unreachable"])
+  })
+
+  test("a project with images of two registries that keep them back names both", () => {
+    expect(labels(imagesRefused, "shop")).toEqual(["ghcr.io: needs registry sign-in", "registry.gitlab.com: registry sign-in refused"])
+    expect(labels(imagesRefused, "billing")).toEqual(["Docker Hub: registry sign-in lacks access"])
   })
 
   test("a project whose images no check saw is not called current", () => {

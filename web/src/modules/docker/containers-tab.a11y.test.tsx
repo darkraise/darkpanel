@@ -25,7 +25,7 @@ const caWeb = dkContainer({ id: "c1", name: "web", state: "running", status: "Up
 const caDb = dkContainer({ id: "c2", name: "db", image: "postgres:17", state: "exited", status: "Exited (0) 3 days ago", ports: [], owner: undefined, usage: undefined })
 
 function CaTab() {
-  return <ContainersTab hostId="h1" updates={useImageUpdates("h1")} />
+  return <ContainersTab hostId="h1" updates={useImageUpdates("h1")} onSignIn={() => undefined} />
 }
 
 // caRender serves whatever list read() returns at the time of each request, so a test changes the

@@ -12,10 +12,11 @@ import { readResource } from "@/api/client"
 import { ReadState, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatBytes } from "@/lib/format"
+import { useHandOver } from "@/lib/return-focus"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
 import { DockerChange } from "./docker-change"
-import { containerState, matches, type Filter, type ImageState } from "./image-updates"
+import { containerState, matches, type Filter, type ImageState, type Offer } from "./image-updates"
 import { NoneYet } from "./none-yet"
 import { DOCKER_MODULE, containerStatus, dockerKey, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
 import { ImageStateView, UpdatesFrame } from "./updates"
@@ -60,9 +61,14 @@ interface ContainerRowProps {
   image: ImageState | undefined | null
   operator: boolean
   onChange: (p: Pending) => void
+  onSignIn: (offer: Offer) => void
 }
 
-function ContainerRow({ container: c, image, operator, onChange }: ContainerRowProps) {
+function ContainerRow({ container: c, image, operator, onChange, onSignIn }: ContainerRowProps) {
+  const name = useRef<HTMLAnchorElement>(null)
+  // A check can take the row out of the list that the filter leaves.
+  const row = useRef<HTMLTableRowElement>(null)
+  useHandOver(row)
   const running = c.state === "running"
   const owned = c.owner !== undefined && c.owner !== ""
   const act = (verb: string, action: string, Icon: LucideIcon) => {
@@ -83,10 +89,10 @@ function ContainerRow({ container: c, image, operator, onChange }: ContainerRowP
     )
   }
   return (
-    <TableRow data-container={c.id} className={STACKED_ROW}>
+    <TableRow ref={row} data-container={c.id} className={STACKED_ROW}>
       <TableCell data-label="Name" className={STACKED_CELL}>
         <div className="flex flex-col items-start gap-0.5 @max-3xl:items-end">
-          <Link to={`containers/${encodeURIComponent(c.id)}`} className="underline-offset-4 hover:underline">
+          <Link ref={name} to={`containers/${encodeURIComponent(c.id)}`} className="underline-offset-4 hover:underline">
             <Truncated text={c.name} width="22ch" />
           </Link>
           {project(c) !== "" && (
@@ -107,8 +113,8 @@ function ContainerRow({ container: c, image, operator, onChange }: ContainerRowP
           <Truncated text={c.image} width="24ch" />
         </span>
       </TableCell>
-      <TableCell data-label="Updates" className={STACKED_CELL}>
-        {image === undefined ? <Skeleton className="h-5 w-24" /> : image === null ? "—" : <ImageStateView state={image} />}
+      <TableCell data-label="Updates" className={`min-w-48 whitespace-normal ${STACKED_CELL}`}>
+        {image === undefined ? <Skeleton className="h-5 w-24" /> : image === null ? "—" : <ImageStateView state={image} of={name} onSignIn={onSignIn} />}
       </TableCell>
       <TableCell data-label="State" className={STACKED_CELL}>
         <span title={c.status} className="inline-flex">
@@ -142,9 +148,15 @@ function ContainerRow({ container: c, image, operator, onChange }: ContainerRowP
 
 const NO_MATCH: Record<Filter, string> = { all: "No containers", update_available: "No container has an update", unknown: "Every image could be checked" }
 
+interface ContainersTabProps {
+  hostId: string
+  updates: ImageUpdatesView
+  onSignIn: (offer: Offer) => void
+}
+
 // ContainersTab lists the host's Docker containers with the state of their
 // images, and starts, stops, restarts or removes one through the change dialog.
-export function ContainersTab({ hostId, updates }: { hostId: string; updates: ImageUpdatesView }) {
+export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps) {
   const operator = useCanOnHost("operate")
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>("all")
@@ -204,7 +216,7 @@ export function ContainersTab({ hostId, updates }: { hostId: string; updates: Im
               </TableHeader>
               <TableBody className={STACKED_BODY}>
                 {shown.map((c) => (
-                  <ContainerRow key={c.id} container={c} image={imageOf(c.name)} operator={operator} onChange={setPending} />
+                  <ContainerRow key={c.id} container={c} image={imageOf(c.name)} operator={operator} onChange={setPending} onSignIn={onSignIn} />
                 ))}
               </TableBody>
             </Table>

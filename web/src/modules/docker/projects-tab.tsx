@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
@@ -15,9 +15,10 @@ import { Fact } from "@/components/visual/fact"
 import type { Status } from "@/components/visual/status"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatTime } from "@/lib/format"
+import { useHandOver } from "@/lib/return-focus"
 import { Can } from "@/session/can"
 import { DockerChange } from "./docker-change"
-import { matches, OWNERS, projectOwner, projectStates, projectUpdate, updatable, type Filter, type ImageUpdates, type ProjectUpdate } from "./image-updates"
+import { matches, OWNERS, projectOwner, projectStates, projectUpdate, updatable, type Filter, type ImageUpdates, type Offer, type ProjectUpdate } from "./image-updates"
 import { NoneYet } from "./none-yet"
 import { DOCKER_MODULE, dockerKey, type DockerProject } from "./types"
 import { AutomaticUpdates, ProjectUpdates, UpdatesFrame } from "./updates"
@@ -61,9 +62,14 @@ interface ProjectCardProps {
   onChange: (pending: Pending) => void
   onUpdate: (update: ProjectUpdate) => void
   onWindow: (update: ProjectUpdate) => void
+  onSignIn: (offer: Offer) => void
 }
 
-function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, onWindow }: ProjectCardProps) {
+function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, onWindow, onSignIn }: ProjectCardProps) {
+  const name = useRef<HTMLSpanElement>(null)
+  // A check can take the project out of the list that the filter leaves.
+  const card = useRef<HTMLElement>(null)
+  useHandOver(card)
   const [typed, setTyped] = useState(project.profiles.join(", "))
   const profiles = parseProfiles(typed)
   const edited = !sameList(profiles, project.profiles)
@@ -82,12 +88,14 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
   const offered = update !== undefined && update.updateAvailable && updatable(update) && (owner !== "docker" || project.containers.length > 0)
 
   return (
-    <section aria-label={`Project ${project.name}`}>
+    <section ref={card} aria-label={`Project ${project.name}`}>
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="wrap-anywhere">{project.name}</span>
+              <span ref={name} className="wrap-anywhere">
+                {project.name}
+              </span>
               <StatusPill status={runningStatus(project)} label={`${project.running} of ${project.containers.length} running`} />
             </CardTitle>
             {offered && (
@@ -123,7 +131,7 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
               <Fact key={label} label={label} value={value} mono={label !== "Last run"} />
             ))}
           </div>
-          {updates !== undefined && <ProjectUpdates updates={updates} name={project.name} updating={updating} />}
+          {updates !== undefined && <ProjectUpdates updates={updates} name={project.name} updating={updating} of={name} onSignIn={onSignIn} />}
           {update !== undefined && <AutomaticUpdates hostId={hostId} update={update} onChange={() => onWindow(update)} />}
           {owner === "docker" && updatable({ owner, project: project.name }) && <Can need="admin">
           <div className="flex flex-col gap-2">
@@ -163,12 +171,13 @@ interface ProjectsTabProps {
   isUpdating: (update: ProjectUpdate) => boolean
   onUpdate: (update: ProjectUpdate) => void
   onWindow: (update: ProjectUpdate) => void
+  onSignIn: (offer: Offer) => void
 }
 
 // ProjectsTab lists the Compose projects found on the host with the state of
 // their images, and updates, starts, takes down, pulls or restarts one through
 // the change dialog.
-export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow }: ProjectsTabProps) {
+export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, onSignIn }: ProjectsTabProps) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>("all")
   const query = useQuery({
@@ -194,7 +203,7 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow }:
           <ul aria-label="Compose projects" className="flex flex-col gap-4">
             {shown.map((p) => (
               <li key={p.name}>
-                <ProjectCard hostId={hostId} project={p} updates={data} updating={updating(p.name)} onChange={setPending} onUpdate={onUpdate} onWindow={onWindow} />
+                <ProjectCard hostId={hostId} project={p} updates={data} updating={updating(p.name)} onChange={setPending} onUpdate={onUpdate} onWindow={onWindow} onSignIn={onSignIn} />
               </li>
             ))}
           </ul>

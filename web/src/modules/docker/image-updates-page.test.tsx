@@ -4,7 +4,7 @@ import { toast, Toaster } from "darkraise-ui/components/sonner"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope } from "@/api/types"
-import { imagesCurrent, imagesEvery, imagesNeverChecked } from "@/modules/m12-fixtures"
+import { imagesAskedAgain, imagesCurrent, imagesEvery, imagesNeverChecked, imagesRefused, m12Now, registryPlans, signInsDefault } from "@/modules/m12-fixtures"
 import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { dkContainer, dkProject } from "./fixtures"
 import type { ImageUpdates, ProjectUpdate } from "./image-updates"
@@ -69,10 +69,12 @@ async function project(user: UserEvent, name: string) {
 afterEach(() => {
   act(() => void toast.dismiss())
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe("the Containers tab", () => {
   test("shows each container's state in words and narrows the list by it", async () => {
+    vi.useFakeTimers({ now: Date.parse(m12Now), toFake: ["Date"] })
     const { user } = setup(imagesEvery)
     expect(await within(await table()).findByText("Unknown: rate limited")).toBeTruthy()
     expect(within(await table()).getByText(/^Asked again at \d\d:\d\d$/)).toBeTruthy()
@@ -153,6 +155,71 @@ describe("the Containers tab", () => {
     setup({ ...imagesEvery, containers: [{ name: `${long("project")}-web-1`, ref: "nginx:1.27", project: long("project"), status: "current", update: false, updatable: true }] })
     const containers = within(await table())
     for (const text of [`${long("project")}-web-1`, `${long("project")} / web`]) expect(containers.getByTitle(text).textContent).toBe(text)
+  })
+})
+
+describe("an image that its registry keeps back", () => {
+  const LOGIN = `${HOST}/actions/docker.registry.login/v1`
+  const offers = async () => within(await table()).queryAllByRole("button", { name: /^(Sign in|Sign in again|Replace the sign-in) to / }).map((b) => b.getAttribute("aria-label"))
+
+  test("offers an admin the sign-in, which makes way for the next check and leaves the focus in the row", async () => {
+    let updates: ImageUpdates = imagesRefused
+    const change = makeChange("docker.registry.login", { registry: "ghcr.io", user: "acme-bot", state: "accepted", replaced: false }, { id: "c-login", hostId: "h1" })
+    const { user } = setup(imagesRefused, {
+      routes: {
+        [READ]: () => ok(updates),
+        [`POST ${LOGIN}/plan`]: { body: { ...registryPlans.first, hostId: "h1" } },
+        [`POST ${LOGIN}/apply`]: () => {
+          updates = imagesAskedAgain
+          return { body: change }
+        },
+        "GET /api/v1/changes/c-login": { body: change },
+      },
+    })
+    await within(await table()).findByText("Unknown: rate limited")
+    expect(await offers()).toEqual(["Replace the sign-in to Docker Hub", "Sign in again to registry.gitlab.com", "Sign in to ghcr.io", "Sign in to ghcr.io"])
+    const row = within(await table()).getByRole("link", { name: "shop-web-1" }).closest("tr")!
+    const offer = within(row).getByRole("button", { name: "Sign in to ghcr.io" })
+    await user.click(offer)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("User")))
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(document.activeElement).toBe(offer)
+    await user.click(offer)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("User")))
+    await user.keyboard("acme-bot")
+    await user.type(screen.getByLabelText("Password or token"), "ghp_secret{Enter}")
+    const apply = await screen.findByRole("button", { name: "Apply" })
+    await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
+    await user.click(apply)
+    await toasted("Signed in to ghcr.io")
+    expect(await within(row).findByText("Checking again")).toBeTruthy()
+    expect(await offers()).toEqual(["Replace the sign-in to Docker Hub", "Sign in again to registry.gitlab.com"])
+    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("link", { name: "shop-web-1" })))
+  })
+
+  test("the offer of another password names the stored user", async () => {
+    const { user } = setup(imagesRefused, { routes: { [`POST ${HOST}/actions/docker.registry.list/v1/read`]: ok({ registries: signInsDefault }) } })
+    await user.click(await screen.findByRole("button", { name: "Sign in again to registry.gitlab.com" }))
+    const form = within(await screen.findByRole("dialog", { name: "Replace the sign-in to registry.gitlab.com" }))
+    expect(form.getByText("registry.gitlab.com no longer accepts the stored sign-in.")).toBeTruthy()
+    expect((form.getByLabelText("User") as HTMLInputElement).value).toBe("gitlab+deploy-token-17")
+  })
+
+  test("a row that a check takes out of the filtered list leaves the focus in the list", async () => {
+    let updates: ImageUpdates = imagesRefused
+    const { user, client } = setup(imagesRefused, { routes: { [READ]: () => ok(updates) } })
+    await user.click(await screen.findByRole("tab", { name: "Unknown" }))
+    within(await table()).getByRole("link", { name: "shop-web-1" }).focus()
+    updates = { ...imagesRefused, containers: imagesRefused.containers.map((c) => (c.name === "shop-web-1" ? { ...c, status: "current" } : c)) }
+    await act(() => client.invalidateQueries({ queryKey: dockerKey("h1", "updates") }))
+    expect(await names()).not.toContain("shop-web-1")
+    expect(document.activeElement).toBe(screen.getByRole("tabpanel", { name: "Unknown" }))
+  })
+
+  test.each<Scope>(["read", "operate"])("shows its state and no offer with %s", async (scope) => {
+    setup(imagesRefused, { scope })
+    expect(await within(await table()).findByText("or there is no such image")).toBeTruthy()
+    expect(await offers()).toEqual([])
   })
 })
 

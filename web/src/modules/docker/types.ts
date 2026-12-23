@@ -3,7 +3,7 @@ import type { Status } from "@/components/visual/status"
 export const DOCKER_MODULE = "docker"
 export const DOCKER_ACTION_VERSION = 1
 
-export function dockerKey(hostId: string, resource: "engine" | "containers" | "images" | "networks" | "volumes" | "projects" | "updates"): string[] {
+export function dockerKey(hostId: string, resource: "engine" | "containers" | "images" | "networks" | "volumes" | "projects" | "updates" | "registries"): string[] {
   return ["resource", hostId, "docker." + resource]
 }
 
@@ -93,6 +93,17 @@ export interface DockerProject {
   running: number
   firstSeen: string
   lastRun?: string
+}
+
+// RegistrySignIn is one sign-in of docker.registry.list. unchecked says that the registry
+// takes any password or did not say, and unreadable that the agent cannot open the stored
+// one.
+export interface RegistrySignIn {
+  registry: string
+  user: string
+  setAt: string
+  state: "accepted" | "unchecked" | "refused" | "unreadable"
+  stateAt: string
 }
 
 export interface ContainerState {

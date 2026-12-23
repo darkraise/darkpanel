@@ -1,13 +1,13 @@
-import { cleanup, screen, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
-import type { Change } from "@/api/types"
-import { ChangeDialog, type ChangeDialogProps } from "@/components/change-dialog"
+import type { Change, Scope } from "@/api/types"
+import { ChangeDialog } from "@/components/change-dialog"
 import DockerRoutes from "@/modules/docker/routes"
 import * as fx from "@/modules/m12-fixtures"
 import { ChangePage } from "@/pages/change"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { makeHost, memberSession, renderWithProviders, stubFetch } from "@/test/utils"
 import { App } from "@/app"
 import { dockerOf } from "../../e2e/fixtures"
 
@@ -85,6 +85,8 @@ const STATES: Record<string, Record<string, string[]>> = {
 }
 
 async function open(board: string) {
+  // The states tell times that count from this one, as the camera's clock does.
+  vi.useFakeTimers({ now: Date.parse(fx.m12Now), toFake: ["Date"] })
   stubFetch({ "GET /api/v1/auth/session": signedOut })
   renderWithProviders(<App />, { path: `/__boards/registry?board=${board}` })
   // The boards chunk loads lazily, which takes seconds on a slow CI runner.
@@ -158,13 +160,10 @@ describe("the boards of the registry sign-ins", () => {
     expect(pills("monitoring")).toEqual(["Unknown: rate limited"])
   }, 20_000)
 
-  // What the offers add to a row is left out on both sides, so a page without them is
-  // held to the rest.
-  test("both lists are drawn as the pages show them to an operator", async () => {
-    vi.useFakeTimers({ now: Date.parse(fx.m12Now), toFake: ["Date"] })
+  test.each([["admin", ""], ["operate", ", an operator"]] as const)("both lists are drawn as the pages show them to one with %s", async (hostScope, state) => {
     const offers = await open("offer")
-    const of = (list: Element) => [...list.querySelectorAll("tbody tr, li")].map((el) => el.textContent.replace("or there is no such image", "").replace(/(Unknown|Docker Hub|ghcr\.io|registry\.gitlab\.com): (?=needs registry|registry sign-in)/g, ""))
-    const drawn = [within(offers["Offer: containers, an operator"]!).getByRole("table"), within(offers["Offer: projects, an operator"]!).getByRole("list", { name: "Compose projects" })].map(of)
+    const of = (list: Element) => [...list.querySelectorAll("tbody tr, li")].map((el) => el.textContent)
+    const drawn = [within(offers[`Offer: containers${state}`]!).getByRole("table"), within(offers[`Offer: projects${state}`]!).getByRole("list", { name: "Compose projects" })].map(of)
     cleanup()
     const { containers, projects } = dockerOf(fx.imagesRefused)
     stubFetch({
@@ -176,7 +175,7 @@ describe("the boards of the registry sign-ins", () => {
       <Routes>
         <Route path="/hosts/:hostId/docker/*" element={<DockerRoutes hostId="h1" />} />
       </Routes>,
-      { path: "/hosts/h1/docker", hostScope: "operate" },
+      { path: "/hosts/h1/docker", hostScope },
     )
     await screen.findByText("Unknown: rate limited")
     const shown = [of(screen.getByRole("table", { name: "Docker containers" }))]
@@ -216,28 +215,33 @@ describe("the boards of the registry sign-ins", () => {
     const boards = await open("help")
     const dialogs = Object.entries(boards).map(([state, el]) => [state, textOf(within(el).getByRole("group", { name: "Deploy shop at 7786453" })), within(el).queryAllByRole("link", { name: "Registry sign-ins" }).length])
     cleanup()
-    const shown = async (change: Change, refusal?: ChangeDialogProps["refusal"]) => {
+    const shown = async (change: Change, scope: Scope, enabled: boolean) => {
       const path = `/api/v1/hosts/${change.hostId}/actions/${change.action}/v1`
-      stubFetch({
+      const docker = { id: "docker", version: 1, enabled, available: true, reason: null, checkedAt: null }
+      const calls = stubFetch({
         [`POST ${path}/apply`]: { body: change },
         [`GET /api/v1/changes/${change.id}`]: { body: change },
+        "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: change.hostId!, scope, modules: [docker] })] } } },
       })
       const { unmount } = renderWithProviders(
-        <ChangeDialog open onOpenChange={vi.fn()} title="Deploy shop at 7786453" target={{ name: change.action, version: 1, hostId: change.hostId! }} plan={{ ...fx.registryPlans.first, action: change.action }} refusal={refusal} />,
+        <ChangeDialog open onOpenChange={vi.fn()} title="Deploy shop at 7786453" target={{ name: change.action, version: 1, hostId: change.hostId! }} plan={{ ...fx.registryPlans.first, action: change.action }} />,
+        { session: memberSession() },
       )
       const dialog = screen.getByRole("dialog")
       await userEvent.click(within(dialog).getByRole("button", { name: "Apply" }))
       await within(dialog).findByRole("alert")
+      await waitFor(() => expect(calls.some((c) => c.path.includes("core.host.list"))).toBe(true))
+      if (scope === "admin" && enabled) await within(dialog).findByRole("link", { name: "Registry sign-ins" })
+      else await act(() => new Promise((done) => setTimeout(done, 20)))
       const text = textOf(dialog)
       unmount()
       return text
     }
     const { default: asks, moduleOff } = fx.refusedDeploys
-    const operator = await shown(asks)
     expect(dialogs).toEqual([
-      ["Help: a failed deploy, an admin", operator.replace("View change", "Registry sign-insView change"), 2],
-      ["Help: a failed deploy, an operator", operator, 0],
-      ["Help: a failed deploy, the Docker module off", await shown(moduleOff), 0],
+      ["Help: a failed deploy, an admin", await shown(asks, "admin", true), 2],
+      ["Help: a failed deploy, an operator", await shown(asks, "operate", true), 0],
+      ["Help: a failed deploy, the Docker module off", await shown(moduleOff, "admin", false), 0],
     ])
   }, 20_000)
 

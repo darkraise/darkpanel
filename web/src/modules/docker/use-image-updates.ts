@@ -5,6 +5,8 @@ import { checkSummary, type ImageUpdates } from "./image-updates"
 import { DOCKER_ACTION_VERSION, dockerKey } from "./types"
 
 const REFRESH_MS = 60_000
+// While images wait for a check that the controller starts within seconds.
+const DUE_REFRESH_MS = 5_000
 
 // useImageUpdates reads a host's last image check and runs a new one. It
 // belongs to the page, not to a tab of it, so a check outlasts a change of tab.
@@ -14,7 +16,7 @@ export function useImageUpdates(hostId: string) {
   const query = useQuery({
     queryKey,
     queryFn: () => readAction<ImageUpdates>("docker.images.updates", DOCKER_ACTION_VERSION, {}, hostId),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: (q) => (q.state.data?.retryDue === true ? DUE_REFRESH_MS : REFRESH_MS),
   })
   const check = useMutation({
     mutationFn: () => readAction<ImageUpdates>("docker.images.check", DOCKER_ACTION_VERSION, { force: true }, hostId),

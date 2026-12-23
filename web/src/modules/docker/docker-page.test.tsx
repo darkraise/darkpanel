@@ -1,11 +1,11 @@
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import type { Scope } from "@/api/types"
-import { makeHost, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
-import { imagesNeverChecked } from "@/modules/m12-fixtures"
+import { makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { imagesNeverChecked, refusedDeploys } from "@/modules/m12-fixtures"
 import { dkContainer, dkImage, dkNetwork, dkProject, dkVolume } from "./fixtures"
 import DockerRoutes from "./routes"
 import { dockerKey } from "./types"
@@ -37,12 +37,50 @@ function dpRender(path: string, routes: Record<string, StubHandler> = {}, hostSc
   return { calls, ...result }
 }
 
-test("the page opens on the containers tab and lists the five tabs", async () => {
-  dpRender("/hosts/h1/docker")
+test("the page opens on the containers tab and lists the tabs, the sign-ins for an admin only", async () => {
+  dpRender("/hosts/h1/docker", {}, "operate")
   expect((await screen.findByRole("table", { name: "Docker containers" })).tagName).toBe("TABLE")
   expect(within(screen.getByRole("tablist")).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Containers", "Images", "Networks", "Volumes", "Projects"])
   expect(screen.getByRole("tab", { name: "Containers", selected: true })).toBeTruthy()
   expect(screen.queryByRole("table", { name: "Docker images" })).toBeNull()
+  cleanup()
+  dpRender("/hosts/h1/docker")
+  expect(within(screen.getByRole("tablist", { name: "Docker" })).getAllByRole("tab").pop()!.textContent).toBe("Registries")
+})
+
+test.each<[string, Scope, string]>([
+  ["images", "read", "Images"],
+  ["registries", "admin", "Registries"],
+  ["registries", "operate", "Containers"],
+  ["nothing", "admin", "Containers"],
+])("?tab=%s opens, with %s, the tab %s, and another one that is chosen stands in the address", async (tab, scope, name) => {
+  dpRender(`/hosts/h1/docker?tab=${tab}&x=1`, {}, scope)
+  expect(within(screen.getByRole("tablist", { name: "Docker" })).getByRole("tab", { selected: true }).textContent).toBe(name)
+  await userEvent.setup().click(screen.getByRole("tab", { name: "Volumes" }))
+  expect(screen.getByRole("tab", { name: "Volumes", selected: true })).toBeTruthy()
+  expect(screen.getByTestId("location").textContent).toBe("/hosts/h1/docker?tab=volumes&x=1")
+})
+
+test("a refused project leads to the sign-ins on the same page, which has the focus then", async () => {
+  const change = { ...refusedDeploys.default, id: "c-up", hostId: "h1", action: "docker.compose.up" }
+  const up = "POST /api/v1/hosts/h1/actions/docker.compose.up/v1"
+  dpRender("/hosts/h1/docker?tab=projects", {
+    [`GET ${DP_BASE}/projects`]: { body: { projects: [dkProject()] } },
+    "GET /api/v1/hosts/h1/modules/docker/availability": { body: { module: "docker", available: true, reason: null, actions: [] } },
+    [`${up}/plan`]: { body: makePlan("docker.compose.up", { hostId: "h1" }) },
+    [`${up}/apply`]: { body: change },
+    "GET /api/v1/changes/c-up": { body: change },
+    "POST /api/v1/hosts/h1/actions/docker.registry.list/v1/read": { body: { output: { registries: [] } } },
+    ...dpHost([["docker", true]]),
+  })
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Up shop" }))
+  const apply = await screen.findByRole("button", { name: "Apply" })
+  await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
+  await user.click(apply)
+  await user.click(await screen.findByRole("link", { name: "Registry sign-ins" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sign in to a registry" })))
 })
 
 test("the Images tab shows the images", async () => {

@@ -32,7 +32,7 @@ function ptProjects(): DockerProject[] {
 }
 
 function PtTab() {
-  return <ProjectsTab hostId="h1" updates={useImageUpdates("h1")} isUpdating={() => false} onUpdate={() => {}} onWindow={() => {}} />
+  return <ProjectsTab hostId="h1" updates={useImageUpdates("h1")} isUpdating={() => false} onUpdate={() => {}} onWindow={() => {}} onSignIn={() => undefined} />
 }
 
 function ptRender(projects: DockerProject[] = ptProjects(), routes: Record<string, StubHandler> = {}) {

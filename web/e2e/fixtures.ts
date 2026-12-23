@@ -740,6 +740,7 @@ export const M12_READS: Record<string, (worstCase: boolean) => unknown> = {
   "stacks.stack.list": (worstCase) => ({ stacks: worstCase ? m12.stacksWorst : m12.stacksDefault }),
   "stacks.stack.get": (worstCase) => (worstCase ? m12.stackDetailWorst : m12.stackDetail),
   "docker.images.updates": (worstCase) => (worstCase ? m12.imagesEvery : m12.imagesCurrent),
+  "docker.registry.list": (worstCase) => ({ registries: worstCase ? m12.signInsWorst : m12.signInsDefault }),
 }
 
 const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemContext, withM11: M11) => unknown> = {

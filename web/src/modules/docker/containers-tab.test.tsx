@@ -20,7 +20,7 @@ function ctPlan(call: FetchCall): StubResponse {
 }
 
 function CtTab() {
-  return <ContainersTab hostId="h1" updates={useImageUpdates("h1")} />
+  return <ContainersTab hostId="h1" updates={useImageUpdates("h1")} onSignIn={() => undefined} />
 }
 
 function ctRender(containers: DockerContainer[], routes: Record<string, StubHandler> = {}) {

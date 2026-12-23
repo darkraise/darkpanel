@@ -114,7 +114,7 @@ describe("the fixtures of the registry sign-ins", () => {
   const plans = Object.entries(fx.registryPlans)
   const refusals = Object.entries(fx.signInRefusals)
   const propertiesOf = (action: string, side: "input" | "output", field: string) => Object.values(schemaOf(action, side).$defs!).find((d) => d.properties?.[field] !== undefined)!.properties!
-  const files = ["registry_login.go", "registry_logout.go", "registryauth/answer.go", "registryauth/file.go", "registryauth/host.go", "registryauth/reference.go"]
+  const files = ["registry_login.go", "registry_logout.go", ...["answer", "ask", "explain", "file", "host", "reference"].map((f) => `registryauth/${f}.go`)]
   const agent = files.map((f) => read(`internal/modules/docker/${f}`)).join("\n").replace(/" ?\+\s*"/g, "")
   // limit is a number that the agent keeps to.
   const limit = (name: string) => Number(new RegExp(`\\b${name}\\s+= (\\d+)`).exec(agent)?.[1])
@@ -195,7 +195,9 @@ describe("the fixtures of the registry sign-ins", () => {
     const literal = names.sort((a, b) => b.length - a.length).map((n) => n.replace(/[.$+]/g, "\\$&"))
     const variable = new RegExp(`${literal.join("|")}|\\b[a-z]+(?:-[a-z]+)*-[0-9]\\b|[0-9]+`)
     const texts = [...plans.flatMap(([, p]) => p.diff.map((d) => d.text)), ...refusals.flatMap(([, r]) => (r.errors.length === 0 ? [r.detail] : r.errors.map((e) => e.message)))]
-    expect(texts.flatMap((t) => t.split(variable)).filter((part) => !agent.includes(part))).toEqual([])
+    // A refused deploy is told in parts, which the agent puts together.
+    const parts = Object.values(fx.refusedDeploys).flatMap((c) => c.error!.message.split(/ghcr\.io|(?<= refused )|(?= of service )|web in project shop|: |; |(?= under )/))
+    expect([...texts.flatMap((t) => t.split(variable)), ...parts].filter((part) => !agent.includes(part))).toEqual([])
     expect([fx.signInRefusals.slow.detail, fx.signInRefusals.full.detail]).toEqual([
       expect.stringContaining(`within ${limit("registryAskLimit")} s`),
       expect.stringContaining(`holds ${limit("Max")} sign-ins`),

@@ -27,8 +27,8 @@ export interface ReviewsOptions<R> {
   // Called when the dialog closes on a change that went through or still runs:
   // the form that asked for it is done.
   onLeave: () => void
-  // Answers true for a completed change that ends in a dialog of its own; any
-  // other one is told in a toast.
+  // Answers true for a completed change whose end the page tells itself, such as in
+  // a dialog of its own; any other one is told in a toast.
   onCompleted?: (id: string, review: R) => boolean
   // What to expect of a change whose dialog closes while it runs.
   later?: (review: R) => string | undefined
