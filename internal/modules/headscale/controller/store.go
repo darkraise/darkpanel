@@ -190,6 +190,28 @@ func keepRenewal(ctx context.Context, env core.Env, hostID string, at time.Time,
 	return nil
 }
 
+// remember stores a server that a deployment has just made. So its name is taken and it stands in the list although the
+// service has not read its host yet, and may not get to read it.
+func remember(ctx context.Context, env core.Env, in wire.DeployInput, address string) error {
+	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		r, had, err := loadRecord(ctx, tx, in.HostID)
+		if err != nil {
+			return err
+		}
+		if !had || r.Domain != in.Domain || r.Phase != wire.PhaseReady {
+			r = record{hostID: in.HostID, public: wire.Public{State: wire.PublicUnknown}, checkedAt: env.Clock.Now(), Facts: wire.Facts{Deployed: true,
+				Phase: wire.PhaseReady, Domain: in.Domain, BaseDomain: in.BaseDomain, Address: address, Proxy: in.Proxy,
+				Container: wire.ContainerRunning, Healthy: true, Key: wire.KeyUnknown}}
+		}
+		r.recorded = true
+		return save(ctx, tx, r)
+	})
+	if err != nil {
+		return fmt.Errorf("headscale: store the server that was deployed on host %s: %w", in.HostID, err)
+	}
+	return nil
+}
+
 // made reports whether this controller's own history has a completed change that deployed or published a server of this
 // name on the host.
 func made(ctx context.Context, q querier, hostID, domain string) (found bool, err error) {

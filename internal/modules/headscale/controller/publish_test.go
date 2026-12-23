@@ -132,6 +132,41 @@ func TestDeployRefuses(t *testing.T) {
 	e.refused("an unknown host", err, errcode.NotFound, "no host h-none")
 }
 
+// A server that a deployment has just made is known before the service has read its host, and also when it never can: its
+// name is taken, and it stands in the list as one of this controller's.
+func TestDeployedIsKnownAtOnce(t *testing.T) {
+	e := newEnv(t)
+	e.pass()
+	in := wire.DeployInput{HostID: "h-web-2", Domain: domain, BaseDomain: "home.internal", Proxy: wire.ProxyOwn}
+	run := text(wire.Run{URL: origin, Address: "172.31.254.242"})
+	e.clock.Advance(5 * time.Second)
+	if _, err := e.handler("server.deploy").Output(t.Context(), e.core(admin), text(in), map[string]json.RawMessage{"server": run}); err != nil {
+		t.Fatal(err)
+	}
+	e.offline("web-2")
+	_, err := e.steps("server.deploy", deploy(wire.ProxyOwn))
+	e.refused("a second server of the name", err, errcode.HeadscaleNameTaken,
+		"hs.example.com is served by web-2; remove that server first, or remove web-2 from the fleet if it no longer exists")
+	got := e.list()["web-2"]
+	if !got.Deployed || !got.Recorded || got.URL != origin || got.BaseDomain != "home.internal" || got.Address != "172.31.254.242" || got.Proxy != wire.ProxyOwn ||
+		got.Phase != wire.PhaseReady || !got.Healthy || got.Public.State != wire.PublicUnknown || got.Error != "" {
+		t.Errorf("listed is %+v", got)
+	}
+
+	// The facts of a host that was read when its server was ready stay, those of one that was being set up do not.
+	for phase, version := range map[string]string{wire.PhaseReady: "0.29.9", wire.PhaseCreating: ""} {
+		e := newEnv(t)
+		e.says("web-2", status, server(func(st *wire.Status) { st.Phase = phase }))
+		e.pass()
+		if _, err := e.handler("server.deploy").Output(t.Context(), e.core(admin), text(in), map[string]json.RawMessage{"server": run}); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.list()["web-2"]; !got.Recorded || got.Phase != wire.PhaseReady || got.Version != version {
+			t.Errorf("after a reading in the phase %s listed is %+v", phase, got)
+		}
+	}
+}
+
 func TestPublish(t *testing.T) {
 	e := newEnv(t)
 	e.says("web-1", status, server(func(st *wire.Status) { st.Proxy = wire.ProxyOwn }))

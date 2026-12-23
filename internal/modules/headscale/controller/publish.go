@@ -102,10 +102,16 @@ func (deployComposer) Steps(ctx context.Context, env core.Env, in wire.DeployInp
 	return sequence(append([]part{publicCheck, server}, proxy...)...)
 }
 
-func (deployComposer) Output(_ context.Context, _ core.Env, _ wire.DeployInput, steps map[string]json.RawMessage) (wire.Deployed, error) {
+func (deployComposer) Output(ctx context.Context, env core.Env, in wire.DeployInput, steps map[string]json.RawMessage) (wire.Deployed, error) {
 	var server wire.Run
-	err := result(steps, "server", &server)
-	return wire.Deployed{URL: server.URL}, err
+	if err := result(steps, "server", &server); err != nil {
+		return wire.Deployed{}, err
+	}
+	// The server runs whatever becomes of this, and the service reads its host within a minute.
+	if err := remember(ctx, env, in, server.Address); err != nil {
+		env.Log.Warn("headscale: a server that was deployed is not in the list yet", "host", in.HostID, "error", err)
+	}
+	return wire.Deployed{URL: server.URL}, nil
 }
 
 // nameFree refuses a name that another host of the fleet serves. What is stored of that host can be a minute old, so it
