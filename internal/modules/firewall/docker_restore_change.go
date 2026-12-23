@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
@@ -185,7 +186,32 @@ func (f fw) restoreChange(ctx context.Context, env core.Env, c change, s snapsho
 	if cfg.Enabled && !next.Enabled {
 		return f.toGate(c, nil, cur)
 	}
+	if st, err = withSnapshotGate(&c, s, cur, st); err != nil {
+		return change{}, err
+	}
 	return f.withGate(c, next, cur, st)
+}
+
+// withSnapshotGate is st with the gate of snapshot s when c brings other container rules
+// back while Docker does not answer: nobody can tell then what the rules come to, and
+// the gate that is loaded has those of today. Without a gate in the snapshot the restore
+// is refused, because UFW's part of it has no line for the mark either and containers
+// would lose their connections. A repair has to end also then, and keeps today's gate.
+func withSnapshotGate(c *change, s snapshot, cur fwstate.Loaded, st dockerState) (dockerState, error) {
+	if st.available || !st.onNFT() && !st.nftNext() && !st.gateLoaded && st.gateFile == nil {
+		return st, nil
+	}
+	has := s.State.Gate != nil && s.State.Gate.File != nil
+	same := c.flag == nil && c.sources == nil && len(c.rowsAdd)+len(c.rowsDel) == 0
+	switch {
+	case has && same, !has && c.repair:
+		return st, nil
+	case has:
+		st.gateFile = s.State.Gate.File
+		c.notes = append(c.notes, core.DiffLine{Op: " ", Text: gateName + " is that of the snapshot, and follows the containers of today once Docker answers: " + st.reason})
+		return st, nil
+	}
+	return st, errcode.New(errcode.FirewallUnsupportedIntegration, "the snapshot cannot come back while the integration is on and Docker is unavailable: "+st.reason)
 }
 
 // forBackend is the configuration cfg of a snapshot with Darkpanel's rules for

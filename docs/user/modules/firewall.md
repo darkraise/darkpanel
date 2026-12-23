@@ -270,7 +270,14 @@ backend needs them. Where that is nftables and the integration is on afterwards,
 a default of `ACCEPT` for routed traffic in the snapshot becomes `DROP`, and the
 plan says so. The line that [keeps Docker on iptables](#keep-docker-on-iptables)
 is not part of a snapshot. A restore leaves it alone, unless the integration is
-off afterwards: then it goes.
+off afterwards: then it goes. The repair of a change with `restore` goes by the
+present backend in the same way.
+
+While Docker does not answer, nobody can tell what the snapshot's container rules
+come to. On a host with nftables the restore then loads Darkpanel's table as the
+snapshot holds it, and the plan says so. The table follows the containers of today
+once Docker answers. A snapshot without a table, from before Docker used
+nftables, is refused until then with `firewall.unsupported_integration`.
 
 ## Docker integration
 

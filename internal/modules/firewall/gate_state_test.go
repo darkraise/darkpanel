@@ -172,6 +172,58 @@ func TestRestoreAcrossBackends(t *testing.T) {
 	onNFT(h, "after the undo and a pass", false, false)
 }
 
+// TestRestoreSilentDocker: while Docker does not answer, a snapshot from before a port
+// was allowed closes that port with the gate it holds, and one with the container rules
+// of today keeps today's. One without a gate is refused.
+func TestRestoreSilentDocker(t *testing.T) {
+	const logging = "firewall.logging.set"
+	silence := func(h *gnHost) { h.docker.err = fmt.Errorf("dockerapi: %w", dockerapi.ErrUnavailable) }
+	open := func(h *gnHost) bool { return h.reaches(t, "198.51.100.9", 8443) }
+	h := gnOn(t)
+	deeConfirm(t, h.engine(t), logging, `{"level":"high"}`)
+	id, old := h.newest(t), h.read(t, gatePath)
+	h.clock.Advance(time.Minute)
+	deeConfirm(t, h.engine(t), gsAllow, gsSix)
+	h.clock.Advance(time.Minute)
+	if !open(h) {
+		t.Fatal("the allowed port is closed")
+	}
+	silence(h)
+	pv := h.expire(t, gsRestore, `{"manual":true,"id":"`+id+`"}`, func() {
+		if open(h) || h.read(t, gatePath) != old || slices.ContainsFunc(h.rows(t), func(r dockerfw.ContainerRule) bool { return r.Binding.HostPort == 8443 }) {
+			t.Errorf("restored: the port is open: %t, the rules are %+v and the gate is\n%s", open(h), h.rows(t), h.read(t, gatePath))
+		}
+	})
+	says := "Darkpanel's table for Docker is that of the snapshot, and follows the containers of today once Docker answers: the Docker daemon is not reachable"
+	if !slices.Contains(pv.Diff, core.DiffLine{Op: " ", Text: says}) {
+		t.Errorf("the plan %+v does not say %q", pv.Diff, says)
+	}
+	if !open(h) {
+		t.Error("undone: the port is closed")
+	}
+	text := h.read(t, gatePath)
+	h.expire(t, gsRestore, `{"manual":true,"id":"`+h.newest(t)+`"}`, func() {
+		if h.read(t, gatePath) != text || !open(h) {
+			t.Error("restored with the same container rules: the gate has changed")
+		}
+	})
+
+	h = gnSwitched(t)
+	h.docker.info.FirewallBackend.Driver = "iptables"
+	deeConfirm(t, h.engine(t), logging, `{"level":"high"}`)
+	before := h.newest(t)
+	h.docker.info.FirewallBackend.Driver = "nftables"
+	h.clock.Advance(time.Minute)
+	deeConfirm(t, h.engine(t), gnApply, gnNoOps)
+	h.clock.Advance(time.Minute)
+	silence(h)
+	_, err := h.plan(t, gsRestore, `{"manual":true,"id":"`+before+`"}`)
+	want := "the snapshot cannot come back while the integration is on and Docker is unavailable: the Docker daemon is not reachable"
+	if e := errcode.From(err); e.Code != errcode.FirewallUnsupportedIntegration || e.Detail != want {
+		t.Errorf("a snapshot without a gate: %v, want it refused with %q", err, want)
+	}
+}
+
 // gsRepair repairs the change c1 with outcome, or none for "".
 func gsRepair(t *testing.T, f fw, env core.Env, outcome string) error {
 	t.Helper()
