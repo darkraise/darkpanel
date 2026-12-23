@@ -414,16 +414,6 @@ func open(sealer core.Sealer, r row) (map[string]string, error) {
 	return s, nil
 }
 
-// Secrets opens destination id's sealed secrets, keyed by the Secret
-// constants, for a step that sends them to a host.
-func Secrets(ctx context.Context, q querier, sealer core.Sealer, id string) (map[string]string, error) {
-	r, err := load(ctx, q, id)
-	if err != nil {
-		return nil, err
-	}
-	return open(sealer, r)
-}
-
 const rowColumns = `id, name, kind, fields_json, secret_ct, secrets_tag, credentials_version, restored_version, public_key, created_at`
 
 func loadRows(ctx context.Context, q querier, id string) ([]row, error) {
