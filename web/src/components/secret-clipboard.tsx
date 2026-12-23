@@ -31,7 +31,9 @@ export function SecretClipboard({ value, children }: { value: string; children: 
 export function CopyField({ id, label, value }: { id: string; label: string; value: string }) {
   return (
     <SecretClipboard value={value}>
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className="wrap-anywhere">
+        {label}
+      </Label>
       <div className="flex min-w-0 items-center gap-2">
         <Input
           id={id}
