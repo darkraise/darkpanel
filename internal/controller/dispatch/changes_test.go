@@ -3,9 +3,11 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -276,10 +278,14 @@ func TestAHostThatFailsHoldsUpNoOther(t *testing.T) {
 		}, "disk I/O error"},
 		"of another host":       {lists(core.ChangeView{ID: "01A", HostID: testHost}), "answered for host " + testHost},
 		"none below the cursor": {lists(core.ChangeView{ID: "09Z", HostID: "h0"}), "at or above cursor 02"},
-		"never": {func(ctx context.Context, _ core.ChangeFilter) ([]core.ChangeView, error) {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		}, "host h0 did not answer within 50ms"},
+		"late": {func(ctx context.Context, _ core.ChangeFilter) ([]core.ChangeView, error) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(4 * hostAnswer):
+				return []core.ChangeView{{ID: "00Z", HostID: "h0"}}, nil
+			}
+		}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, d := newDispatcher(t)
@@ -301,7 +307,8 @@ func TestAHostThatFailsHoldsUpNoOther(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(ids(page.Changes), []string{v.ID}) || !reflect.DeepEqual(page.Missing, []string{"h0"}) {
 				t.Errorf("Changes = %v without %v, %v; want h1's change, and h0 named", ids(page.Changes), page.Missing, err)
 			}
-			if _, err := d.Changes(ctx, alice, core.ChangeFilter{HostID: "h0", Before: "02"}); err == nil || !strings.Contains(err.Error(), c.says) {
+			// Whoever asks for this host alone waits for it.
+			if _, err := d.Changes(ctx, alice, core.ChangeFilter{HostID: "h0", Before: "02"}); (err == nil) != (c.says == "") || err != nil && !strings.Contains(err.Error(), c.says) {
 				t.Errorf("Changes of h0 alone = %v, want an error containing %q", err, c.says)
 			}
 			if page, err := d.Changes(ctx, alice, core.ChangeFilter{Before: "02", Rows: &core.RowScope{HostIDs: []string{}}}); err != nil || len(page.Missing) != 0 {
@@ -340,6 +347,48 @@ func TestChangeRefusesAViewOfAnotherChange(t *testing.T) {
 	_ = wantCode(t, err, errcode.ChangeNotFound)
 	if n := h.count("SELECT count(*) FROM core_change_index"); n != 0 {
 		t.Errorf("index rows = %d, want none for a view of another change", n)
+	}
+}
+
+// Several hosts that take their time take no longer than one: a lookup asks
+// them all at once, as the list does.
+func TestHostsAreAskedAtOnce(t *testing.T) {
+	h, d := newDispatcher(t)
+	v := h.applyAgent(d, "a", core.ApplyOptions{})
+	if _, err := h.db.Writer().Exec("DELETE FROM core_change_index"); err != nil {
+		t.Fatal(err)
+	}
+	var asked sync.WaitGroup
+	asked.Add(2)
+	for _, id := range []string{"h0", "h2"} { // on either side of h1
+		h.addHost(id)
+		h.clients.Add(id, &coretest.FakeAgent{
+			HelloFunc: func(context.Context) (core.AgentHello, error) {
+				return core.AgentHello{ProtocolVersion: 1, HostID: id}, nil
+			},
+			SetModuleEnabledFunc: func(context.Context, string, bool) error { return nil },
+			ChangeFunc: func(context.Context, string) (core.ChangeView, error) {
+				asked.Done()
+				asked.Wait()
+				return core.ChangeView{}, errcode.New(errcode.ChangeNotFound, "none")
+			},
+		})
+	}
+	found := make(chan error, 1)
+	go func() {
+		got, err := d.Change(context.Background(), alice, v.ID)
+		if err == nil && got.ID != v.ID {
+			err = fmt.Errorf("found %+v", got)
+		}
+		found <- err
+	}()
+	select {
+	case err := <-found:
+		if err != nil {
+			t.Errorf("Change = %v, want the change on h1", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("one host is asked after the other")
 	}
 }
 

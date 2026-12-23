@@ -61,25 +61,26 @@ func (d *Dispatcher) find(ctx context.Context, changeID string) (string, core.Ag
 	if err != nil {
 		return "", nil, err
 	}
+	clients, views := make([]core.AgentClient, len(hosts)), make([]core.ChangeView, len(hosts))
+	errs := d.askAll(ctx, hosts, func(ctx context.Context, i int, c core.AgentClient) (err error) {
+		clients[i] = c
+		views[i], err = c.Change(ctx, changeID)
+		return err
+	})
 	var failed error
-	for _, hostID := range hosts {
-		c, v, err := d.changeOn(ctx, hostID, changeID)
-		switch {
+	for i, hostID := range hosts {
+		switch err := errs[i]; {
 		case isHostOffline(err):
 			d.cfg.Log.Debug("dispatch: offline host skipped", "host", hostID, "change", changeID)
-			continue
 		case isChangeNotFound(err):
-			continue
 		case err != nil:
 			if failed == nil {
 				failed = fmt.Errorf("dispatch: find change %s on host %s: %w", changeID, hostID, err)
 			}
-			continue
-		case v.HostID != hostID || v.ID != changeID:
-			continue
+		case views[i].HostID == hostID && views[i].ID == changeID:
+			d.index(ctx, hostID, views[i])
+			return hostID, clients[i], nil
 		}
-		d.index(ctx, hostID, v)
-		return hostID, c, nil
 	}
 	if failed != nil {
 		return "", nil, failed
@@ -87,32 +88,32 @@ func (d *Dispatcher) find(ctx context.Context, changeID string) (string, core.Ag
 	return "", nil, errcode.New(errcode.ChangeNotFound, fmt.Sprintf("no change %s", changeID))
 }
 
-func (d *Dispatcher) changeOn(ctx context.Context, hostID, changeID string) (core.AgentClient, core.ChangeView, error) {
-	var v core.ChangeView
-	c, err := d.askHost(ctx, hostID, func(ctx context.Context, c core.AgentClient) (err error) {
-		v, err = c.Change(ctx, changeID)
-		return err
-	})
-	return c, v, err
-}
-
 // hostAnswer is how long one host may keep whoever does not wait for it alone:
 // the reader of every host's changes, and the caller of a change that is done.
 // Tests shorten it.
 var hostAnswer = 5 * time.Second
 
-// askHost runs ask on hostID's client, both within hostAnswer.
-func (d *Dispatcher) askHost(ctx context.Context, hostID string, ask func(ctx context.Context, c core.AgentClient) error) (core.AgentClient, error) {
-	cut, cancel := context.WithTimeout(ctx, hostAnswer)
-	defer cancel()
-	c, err := d.cfg.Hosts.Agent(cut, hostID)
-	if err == nil {
-		err = ask(cut, c)
+// askAll runs ask with the client of each of hosts, all at once and each within
+// hostAnswer, and returns how each ended.
+func (d *Dispatcher) askAll(ctx context.Context, hosts []string, ask func(ctx context.Context, i int, c core.AgentClient) error) []error {
+	errs := make([]error, len(hosts))
+	var wg sync.WaitGroup
+	for i, hostID := range hosts {
+		wg.Go(func() {
+			cut, cancel := context.WithTimeout(ctx, hostAnswer)
+			defer cancel()
+			c, err := d.cfg.Hosts.Agent(cut, hostID)
+			if err == nil {
+				err = ask(cut, i, c)
+			}
+			if err != nil && ctx.Err() == nil && errors.Is(cut.Err(), context.DeadlineExceeded) {
+				err = errcode.Wrap(errcode.DeadlineExceeded, err, "host "+hostID+" did not answer within "+hostAnswer.String())
+			}
+			errs[i] = err
+		})
 	}
-	if err != nil && ctx.Err() == nil && errors.Is(cut.Err(), context.DeadlineExceeded) {
-		err = errcode.Wrap(errcode.DeadlineExceeded, err, "host "+hostID+" did not answer within "+hostAnswer.String())
-	}
-	return c, err
+	wg.Wait()
+	return errs
 }
 
 // checkChange refuses a view of another change than changeID, or of another
@@ -213,7 +214,11 @@ func (d *Dispatcher) Changes(ctx context.Context, _ core.Principal, f core.Chang
 		if !f.Rows.Shows(f.HostID) {
 			return page, nil
 		}
-		vs, err := d.changesOf(ctx, f.HostID, f)
+		c, err := d.cfg.Hosts.Agent(ctx, f.HostID)
+		if err != nil {
+			return core.ChangePage{}, err
+		}
+		vs, err := changesOf(ctx, f.HostID, c, f)
 		if err != nil {
 			return core.ChangePage{}, err
 		}
@@ -230,28 +235,23 @@ func (d *Dispatcher) Changes(ctx context.Context, _ core.Principal, f core.Chang
 		return core.ChangePage{}, err
 	}
 	hosts = slices.DeleteFunc(hosts, func(id string) bool { return !f.Rows.Shows(id) })
-	type listed struct {
-		changes []core.ChangeView
-		err     error
-	}
-	answers := make([]listed, len(hosts))
-	var wg sync.WaitGroup
-	for i, hostID := range hosts {
-		wg.Go(func() { answers[i].changes, answers[i].err = d.changesOf(ctx, hostID, f) })
-	}
-	wg.Wait()
+	lists := make([][]core.ChangeView, len(hosts))
+	errs := d.askAll(ctx, hosts, func(ctx context.Context, i int, c core.AgentClient) (err error) {
+		lists[i], err = changesOf(ctx, hosts[i], c, f)
+		return err
+	})
 	if ctx.Err() != nil {
 		return core.ChangePage{}, ctx.Err()
 	}
 	for i, hostID := range hosts {
-		switch err := answers[i].err; {
+		switch err := errs[i]; {
 		case isHostOffline(err):
 			d.cfg.Log.Debug("dispatch: offline host skipped", "host", hostID)
 		case err != nil:
 			d.cfg.Log.Warn("dispatch: a host's changes are missing from a list", "host", hostID, "error", err)
 			page.Missing = append(page.Missing, hostID)
 		default:
-			page.Changes = append(page.Changes, answers[i].changes...)
+			page.Changes = append(page.Changes, lists[i]...)
 		}
 	}
 	// Every source returned its newest f.Limit matches, so the newest f.Limit
@@ -263,14 +263,11 @@ func (d *Dispatcher) Changes(ctx context.Context, _ core.Principal, f core.Chang
 	return page, nil
 }
 
-// changesOf lists the changes of hostID that f asks for.
-func (d *Dispatcher) changesOf(ctx context.Context, hostID string, f core.ChangeFilter) ([]core.ChangeView, error) {
+// changesOf lists, through c, the changes of hostID that f asks for.
+func changesOf(ctx context.Context, hostID string, c core.AgentClient, f core.ChangeFilter) ([]core.ChangeView, error) {
 	f.HostID, f.Rows = hostID, nil
-	var vs []core.ChangeView
-	if _, err := d.askHost(ctx, hostID, func(ctx context.Context, c core.AgentClient) (err error) {
-		vs, err = c.Changes(ctx, f)
-		return err
-	}); err != nil {
+	vs, err := c.Changes(ctx, f)
+	if err != nil {
 		return nil, err
 	}
 	for _, v := range vs {
