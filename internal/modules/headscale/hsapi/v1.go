@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 const (
@@ -148,6 +149,21 @@ func (c *V1) Health(ctx context.Context) error {
 	return c.call(ctx, http.MethodGet, "/health", nil, nil, nil)
 }
 
+var (
+	releaseForm   = lazyregexp.New(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
+	publicKeyForm = lazyregexp.New(`^mkey:[0-9a-f]{64}$`)
+)
+
+// checked is what a server says of itself, when that has the form it must have: it goes on to the controller and to
+// people.
+func (id Identity) checked() (Identity, error) {
+	id.Version = strings.TrimPrefix(id.Version, "v")
+	if !releaseForm.MatchString(id.Version) || !publicKeyForm.MatchString(id.PublicKey) {
+		return Identity{}, errcode.Wrap(errcode.HeadscaleNotReady, errAnswered, "the server says something else of itself than its release and its public key")
+	}
+	return id, nil
+}
+
 // Identity asks for the server's release and its public key.
 func (c *V1) Identity(ctx context.Context) (Identity, error) {
 	var id Identity
@@ -157,8 +173,7 @@ func (c *V1) Identity(ctx context.Context) (Identity, error) {
 	if err := c.call(ctx, http.MethodGet, "/version", nil, nil, &id); err != nil {
 		return Identity{}, err
 	}
-	id.Version = strings.TrimPrefix(id.Version, "v")
-	return id, nil
+	return id.checked()
 }
 
 // Check asks for as little as a call with the key can.

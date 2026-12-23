@@ -89,6 +89,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `headscale.registrationCode` | the code or the link that an admin pastes to let a device in | `./internal/modules/headscale` | `FuzzRegistrationCode` | - |
 | `headscale.relayRegions` | Tailscale's list of public relays | `./internal/modules/headscale` | `FuzzRelayList` | - |
 | `headscale.whole` | the archive of a Headscale server's data that Docker makes before an update | `./internal/modules/headscale` | `FuzzCopy` | - |
+| `hsapi.(Identity).checked` | the release and the public key that a Headscale server names | `./internal/modules/headscale/hsapi` | `FuzzAnswer` | - |
 | `control.(*Result).classify` | what a control server answers to a probe | `./internal/modules/tailscale/control` | `FuzzProbeAnswer` | - |
 | `policy.Apply` | a tailnet policy file in HuJSON and the edits to patch into it | `./internal/modules/tailnet/policy` | `FuzzApply` | - |
 | `policy.pointerTokens` | a JSON pointer of a policy edit | `./internal/modules/tailnet/policy` | `FuzzApply` | - |

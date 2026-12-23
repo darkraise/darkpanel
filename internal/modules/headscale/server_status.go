@@ -117,6 +117,8 @@ func (m module) status(ctx context.Context, env core.Env, r *row) (wire.Status, 
 	out.Healthy = true
 	if id, err := api.Identity(ctx); err == nil {
 		out.Version, out.ServerKey = id.Version, id.PublicKey
+	} else {
+		out.LastError = said(m.answer(ctx, env, r, err))
 	}
 	if out.Key == wire.KeyRefused {
 		return out, nil

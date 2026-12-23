@@ -194,6 +194,16 @@ func TestRestoredConfig(t *testing.T) {
 	}
 }
 
+// TestHostileIdentity: a server that was broken into does not get what it says of itself to the controller.
+func TestHostileIdentity(t *testing.T) {
+	r := newRig(t)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	r.docker.server().SetRelease("0.29.9\x1b[2J\n" + strings.Repeat("x", 1<<20))
+	if s := r.status(); !s.Healthy || s.Version != releaseOf(Image) || s.ServerKey != "" || s.LastError != "the server says something else of itself than its release and its public key" {
+		t.Errorf("the version is %.40q, the key %q and the error %q", s.Version, s.ServerKey, s.LastError)
+	}
+}
+
 // TestAPIKeyNeverLeaves: the key to the server is in nothing that a change, a read, a record or a log says, also when
 // the command that makes it prints it where its errors go.
 func TestAPIKeyNeverLeaves(t *testing.T) {
