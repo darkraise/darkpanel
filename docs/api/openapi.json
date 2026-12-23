@@ -21751,7 +21751,7 @@
             "$ref": "#/components/schemas/firewall.state.repair.v1.input.GuardContext"
           },
           "manual": {
-            "description": "Confirms the manual rules a restore brings back or removes (spec 2.5).",
+            "description": "Confirms the manual rules a restore brings back or removes (spec 2.5), and that other traffic the host forwards stops where the Docker integration needs UFW's default for routed traffic at deny.",
             "type": "boolean"
           },
           "outcome": {

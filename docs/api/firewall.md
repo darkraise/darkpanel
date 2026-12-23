@@ -996,7 +996,7 @@ Sent in the `input` field of the request body.
 | `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
-| `manual` | boolean | no | Confirms the manual rules a restore brings back or removes (spec 2.5). |
+| `manual` | boolean | no | Confirms the manual rules a restore brings back or removes (spec 2.5), and that other traffic the host forwards stops where the Docker integration needs UFW's default for routed traffic at deny. |
 | `outcome` | string | no | Repairing a change: restore (the default) or keep. Values: restore, keep. |
 | `overrides` | array of string | no |  |
 

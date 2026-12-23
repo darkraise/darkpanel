@@ -3,6 +3,7 @@ package firewall
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 const (
@@ -212,8 +214,44 @@ func gsApplied(t *testing.T, f fw, env core.Env, name string) {
 // TestStateRepairGate: after an undo that failed, the repair of UFW's loaded state
 // loads the gate's file, and the repair of the change brings everything of its
 // snapshot back or keeps what the change left, but not once the gate's file is
-// another one.
+// another one. Where Docker has moved to nftables since the snapshot, bringing it back
+// leaves the host what it needs there.
 func TestStateRepairGate(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		for _, silent := range []bool{false, true} {
+			when := fmt.Sprintf("a conversion repaired, routed traffic allowed before %t, Docker silent %t", allowed, silent)
+			h := usSwitched(t)
+			note := ""
+			if allowed {
+				h.byHand(t, "default allow routed")
+				note = "allow"
+			}
+			gsApplied(t, h.fw(), h.env(), gnApply)
+			h.reboot(t)
+			text := h.read(t, gatePath)
+			if silent {
+				h.docker.err = fmt.Errorf("dockerapi: %w", dockerapi.ErrUnavailable)
+			}
+			if err := gsRepair(t, h.fw(), h.env(), outcomeRestore); err != nil {
+				t.Errorf("%s: %v", when, err)
+			}
+			h.docker.err = nil
+			h.hasLine(t, when, !silent)
+			h.routedIs(t, when, "DROP", note)
+			if h.read(t, gatePath) != text {
+				t.Errorf("%s: the gate is\n%s", when, h.read(t, gatePath))
+			}
+			for _, reboot := range []bool{false, true} {
+				if reboot {
+					h.reboot(t)
+				}
+				if got := h.lets(t); got[usDenied] || got[usUnruled] || !got[usAllowed] || got[usOut] == silent || !got[usSSH] {
+					t.Errorf("%s, reboot %t: what passes: %v", when, reboot, got)
+				}
+			}
+		}
+	}
+
 	h := rdAllow(t)
 	gsApplied(t, h.fw(), h.env(), pkOn)
 	h.load(t, h.ip, h.ip6, "")

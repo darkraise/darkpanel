@@ -59,6 +59,10 @@ only list.
   backend, the background pass changes Darkpanel's own rules, in both
   directions. That the integration is on is the consent to it. The pass never
   changes the default for routed traffic and overrides no guard.
+- **An undo opens nothing.** A restored snapshot and a repair write the rules for
+  the backend that Docker uses by then. The undo of a change leaves the table
+  loaded while the integration is on and Docker uses nftables, also when there was
+  none before the change.
 - **Darkpanel moves no host.** No action and no update changes the backend. The
   page and the user guide say how it is done by hand, and the page shows the
   commands that the host needs.

@@ -28,7 +28,7 @@ const (
 type RepairInput struct {
 	core.Guarded
 	Outcome string `json:"outcome,omitempty" jsonschema:"enum=restore,enum=keep" jsonschema_description:"Repairing a change: restore (the default) or keep."`
-	Manual  bool   `json:"manual,omitempty" jsonschema_description:"Confirms the manual rules a restore brings back or removes (spec 2.5)."`
+	Manual  bool   `json:"manual,omitempty" jsonschema_description:"Confirms the manual rules a restore brings back or removes (spec 2.5), and that other traffic the host forwards stops where the Docker integration needs UFW's default for routed traffic at deny."`
 }
 
 // stateRepair is firewall.state.repair (spec 2.3, 2.5): from the actual
@@ -90,8 +90,8 @@ func (f fw) stateRepair() core.ActionDef {
 // snapshot back, and keep reloads UFW from the files the change left, which
 // must still hash as it recorded them right after it applied. With the Docker
 // integration on afterwards a repair refuses an incoming policy of ACCEPT, and
-// a restore brings back the snapshot's Docker state with its gate; rewriting
-// the block is firewall.docker.repair's job.
+// a restore brings back the snapshot's Docker state with the rules and the gate that
+// Docker's present backend needs; rewriting the block is firewall.docker.repair's job.
 func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 	refuse := func(msg string) error {
 		return &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: "/outcome", Message: msg}}}
@@ -114,7 +114,7 @@ func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg 
 		return change{}, err
 	}
 	if in.Outcome != outcomeKeep {
-		return f.repairRestoreChange(ctx, env, s, cur)
+		return f.repairRestoreChange(ctx, env, s, cfg, cur)
 	}
 	if s.PostHashes == nil {
 		return change{}, refuse(fmt.Sprintf("change %s recorded no post-apply state; repair it with outcome restore", env.Call.RepairOf))

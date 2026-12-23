@@ -102,25 +102,12 @@ func (f fw) dockerRestoreChange(ctx context.Context, env core.Env, c change, s s
 }
 
 // repairRestoreChange is the change that repairs another one by bringing back its
-// snapshot s, with everything as it was before: also the gate, the note about UFW's
-// default for routed traffic and, where nothing speaks against it by now, the
-// setting that keeps Docker on iptables.
-func (f fw) repairRestoreChange(ctx context.Context, env core.Env, s snapshot, cur fwstate.Loaded) (change, error) {
-	c, err := f.dockerRestoreChange(ctx, env, change{repair: true, restore: &s}, s)
-	if err != nil {
-		return change{}, err
-	}
-	host, err := readDockerHost(ctx, env.DB)
-	if err != nil {
-		return change{}, err
-	}
-	c = c.noted(host, s.State.RoutedBefore)
-	switch was := s.State.Gate; {
-	case was == nil:
-		c, err = f.toGate(c, nil, cur)
-	case was.File != nil:
-		c, err = f.toGate(c, was.File, cur)
-	}
+// snapshot s: everything as it was before, but with the rules and the gate that
+// belong to the backend Docker uses by now. With them come the note about UFW's
+// default for routed traffic and, where nothing speaks against it, the setting that
+// keeps Docker on iptables.
+func (f fw) repairRestoreChange(ctx context.Context, env core.Env, s snapshot, cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
+	c, err := f.restoreChange(ctx, env, change{repair: true}, s, cfg, cur)
 	if err != nil {
 		return change{}, err
 	}
@@ -134,13 +121,23 @@ func (f fw) repairRestoreChange(ctx context.Context, env core.Env, s snapshot, c
 	return withPin(c, f.repinReason(ctx, env)), nil
 }
 
-// snapshotRestoreChange is the change that restores snapshot s on a host whose
-// Docker may use another backend by now. With the integration on afterwards, the
-// host gets the rules and the gate that belong to the backend in use. The setting
-// that keeps Docker on iptables goes when the integration ends off and is left
-// alone otherwise: a snapshot of last month does not write into Docker's file.
+// snapshotRestoreChange is the change that restores snapshot s. The setting that
+// keeps Docker on iptables goes when the integration ends off and is left alone
+// otherwise: a snapshot of last month does not write into Docker's file.
 func (f fw) snapshotRestoreChange(ctx context.Context, env core.Env, s snapshot, cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
-	c, err := f.dockerRestoreChange(ctx, env, change{restore: &s}, s)
+	c, err := f.restoreChange(ctx, env, change{}, s, cfg, cur)
+	if err != nil || s.State.Docker {
+		return c, err
+	}
+	return f.withoutPin(ctx, env, c)
+}
+
+// restoreChange is c as the change that restores snapshot s on a host whose Docker
+// may use another backend by now. With the integration on afterwards, the host gets
+// the rules and the gate that belong to the backend in use.
+func (f fw) restoreChange(ctx context.Context, env core.Env, c change, s snapshot, cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
+	c.restore = &s
+	c, err := f.dockerRestoreChange(ctx, env, c, s)
 	if err != nil {
 		return change{}, err
 	}
@@ -149,10 +146,7 @@ func (f fw) snapshotRestoreChange(ctx context.Context, env core.Env, s snapshot,
 		if err != nil {
 			return change{}, err
 		}
-		if c, err = f.toGate(c.noted(host, s.State.RoutedBefore), nil, cur); err != nil {
-			return change{}, err
-		}
-		return f.withoutPin(ctx, env, c)
+		return f.toGate(c.noted(host, s.State.RoutedBefore), nil, cur)
 	}
 	st, err := f.dockerState(ctx, env, cur)
 	if err != nil {
