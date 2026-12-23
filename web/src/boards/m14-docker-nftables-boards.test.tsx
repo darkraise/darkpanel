@@ -25,7 +25,7 @@ describe("the boards of Docker's firewall backend", () => {
       return line !== null && !cards.some((text) => text.includes(plain(line.text)))
     })
     expect(missing.map(([state]) => state)).toEqual([])
-    expect(cards).toHaveLength(33)
+    expect(cards).toHaveLength(35)
   }, 30_000)
 
   test("the guide is drawn in both directions, and where no step is given", async () => {
@@ -34,6 +34,7 @@ describe("the boards of Docker's firewall backend", () => {
       "Guide: to nftables": "Prepare now",
       "Guide: a later file turns forwarding off": "/etc/sysctl.d/99-sysctl.conf turns it off again at boot.",
       "Guide: Docker reads another file": "in /etc/docker/other.json, then check the file.",
+      "Guide: the table is not loaded at boot": "Prepare now",
       "Guide: prepared": "To stay on iptables, take",
       "Guide: Docker does not answer after the restart": "Docker does not answer. If that does not end, read why",
       "Guide: Darkpanel changes its rules": "Darkpanel is changing its rules",
@@ -55,8 +56,10 @@ describe("the boards of Docker's firewall backend", () => {
 
   test("the other pages have their states", async () => {
     const others = await open("others")
-    expect(Object.keys(others)).toHaveLength(7)
+    expect(Object.keys(others)).toHaveLength(9)
     expect(others["Elsewhere: Nginx Proxy Manager, ports open"]).toContain("Over IPv6 UFW closes them")
     expect(others["Elsewhere: the exposure of a host that cannot be judged"]).not.toContain("No listening ports")
+    expect(others["Elsewhere: Nginx Proxy Manager, some ports open"]).toContain("UFW opens 80 and 443 only where a rule says so")
+    expect(others["Elsewhere: removing Docker closes ports without a rule"]).toContain("Ports close unless a UFW rule opens them")
   }, 20_000)
 })
