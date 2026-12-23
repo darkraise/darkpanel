@@ -583,6 +583,34 @@ func TestComposeUpdateOfTheAPISocket(t *testing.T) {
 	}
 }
 
+// Compose reads the files that a project's own include, with the .env beside
+// each, and names none of them. No run of the project tells whether a value from
+// there is still the one that a container was given, so the refusal sends nobody
+// to one.
+func TestComposeUpdateOfFilesThatIncludeOthers(t *testing.T) {
+	const file = "include: [more/compose.yaml]\nservices:\n  plain: {image: \"nginx:1.27\"}\n"
+	const given = "  web: {image: \"nginx:1.27\", secrets: [s]}\n"
+	shop := func(t *testing.T, file string) *composeShop {
+		s := newComposeShop(t, "services: {}\n")
+		if err := os.Mkdir(filepath.Join(s.dir, "more"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		s.write("more/compose.yaml", "secrets:\n  s: {environment: V}\n")
+		s.write("more/.env", "V=one\n")
+		s.write("compose.yaml", file)
+		s.made(file)
+		return s
+	}
+	plain := shop(t, file)
+	if _, err := plain.plan(plain.k.composeUpdate()); err != nil {
+		t.Errorf("the update of a service that is given no value: %v", err)
+	}
+	text := shop(t, file+given).refused(errcode.DockerComposeUnavailable, "service web is given secret s by its value, and the project's files include others")
+	if strings.Contains(text, "docker.compose.up") || !strings.Contains(text, "docker compose pull") {
+		t.Errorf("the refusal %q does not say what helps", text)
+	}
+}
+
 // An up clears what one that was cut off left, or Compose can fail on it.
 func TestUpClearsWhatACutLeft(t *testing.T) {
 	w := newUpWorld(t)

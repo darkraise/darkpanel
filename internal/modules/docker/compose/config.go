@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"go.yaml.in/yaml/v4"
 )
 
 // MaxConfigBytes is the largest configuration Parse accepts.
@@ -61,6 +63,22 @@ func (s Service) Containers() int {
 	return *s.Scale
 }
 
+// GivenByValue is the first config or secret that service gets as a value and
+// not as a file, such as "secret key", and "" when there is none.
+func (c Config) GivenByValue(service string) string {
+	for _, key := range c.Services[service].Configs {
+		if c.Configs[key].File == "" {
+			return "config " + key
+		}
+	}
+	for _, key := range c.Services[service].Secrets {
+		if c.Secrets[key].File == "" {
+			return "secret " + key
+		}
+	}
+	return ""
+}
+
 // Object is one top-level network, volume, config or secret of a Config.
 type Object struct {
 	Keys     []string // every key of the object, sorted
@@ -68,6 +86,25 @@ type Object struct {
 	File     string   // of a config or a secret, "" when its value is given otherwise
 	External bool
 	Labels   map[string]string
+}
+
+// Includes reports whether file, a Compose file, takes in others with include.
+// Compose reads those, and a .env beside each, and names none of them in what it
+// prints. A file that is no YAML counts as one that does.
+func Includes(file []byte) bool {
+	dec := yaml.NewDecoder(bytes.NewReader(file))
+	for {
+		var doc struct {
+			Include yaml.Node `yaml:"include"`
+		}
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return false
+		}
+		if err != nil || !doc.Include.IsZero() {
+			return true
+		}
+	}
 }
 
 // ImageName is the image a service runs: its image member, else

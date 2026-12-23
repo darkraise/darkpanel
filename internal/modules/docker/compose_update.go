@@ -191,6 +191,10 @@ func (k dk) checkServices(ctx context.Context, env core.Env, r updateRun, instea
 		if stale[s] {
 			return refused("service %s runs a configuration other than the one the project's files declare now", s)
 		}
+		if given := r.Config.GivenByValue(s); given != "" && k.includes(r.Project) {
+			return composeUnavailable("service %s is given %s by its value, and the project's files include others, which Darkpanel does not compare, so nothing "+
+				"tells whether the value is still the same; run docker compose pull and docker compose up -d for project %s on the host", s, given, r.Project.Name)
+		}
 		cs := containersOf(r.Containers, s)
 		differs, err := k.drift(ctx, r.composeRun, s, cs)
 		if err != nil {

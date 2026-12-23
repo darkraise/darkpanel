@@ -140,6 +140,28 @@ func TestCPParseRecordsUnknownKeys(t *testing.T) {
 	}
 }
 
+func TestIncludes(t *testing.T) {
+	const services = "services: {web: {image: nginx, labels: {include: a}}}\n"
+	for file, want := range map[string]bool{
+		services:                           false,
+		"":                                 false,
+		"# include: [a.yaml]\n" + services: false,
+		"name: !reset null\n" + services:   false,
+		"include: [a.yaml]\n" + services:   true,
+		services + "\"include\":\n  - path: a.yaml\n": true,
+		`{"services": {}, "include": ["a.yaml"]}`:     true,
+		"  include: [a.yaml]\n":                       true,
+		services + "---\ninclude: [a.yaml]\n":         true,
+		"x-a: &a {include: [a.yaml]}\n<<: *a\n":       true,
+		"services: [\n":                               true,
+		"- a\n":                                       true,
+	} {
+		if got := Includes([]byte(file)); got != want {
+			t.Errorf("Includes(%q) = %v, want %v", file, got, want)
+		}
+	}
+}
+
 // TestCPParseNamedVolumes: only mounts of type volume with a source count,
 // once each.
 func TestCPParseNamedVolumes(t *testing.T) {

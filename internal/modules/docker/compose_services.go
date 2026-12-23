@@ -77,6 +77,15 @@ func updatedServices(cs []serviceContainer) map[string]bool {
 	return acts
 }
 
+// includes reports whether a Compose file of p takes in others, or cannot be
+// read.
+func (k dk) includes(p projectRow) bool {
+	return slices.ContainsFunc(p.Files, func(path string) bool {
+		file, err := k.d.readRegular(path, compose.MaxConfigBytes)
+		return err != nil || compose.Includes(file)
+	})
+}
+
 // drift says what the containers cs of service have otherwise than the files of
 // r declare it now, beside the configuration that Compose hashes: networks,
 // volumes, and the files and values of configs and secrets.

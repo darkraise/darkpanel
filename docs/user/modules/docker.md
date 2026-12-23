@@ -273,8 +273,9 @@ list of its own that you set, empty by default. Every run passes it as
 `--profile`, and the plan shows it. The projects tab has a Profiles field. The
 list `projects` also shows the config hash, and whether the project's files, its
 environment files included, changed since the last run, which the plan shows
-too. Versions up to 1.0.0-rc.5 kept no record of a `.env` that no label names, so
-a change of that file alone shows only after the next run.
+too. A file that one of them names in `include` is not compared. Versions up to
+1.0.0-rc.5 kept no record of a `.env` that no label names, so a change of that
+file alone shows only after the next run.
 
 ### What a project must satisfy
 
@@ -428,12 +429,14 @@ The update applies no configuration you have not reviewed. It refuses with
 - a job to run again has no container, for example after a prune;
 - the containers of one service run two images.
 
-Run `docker.compose.up` first, whose plan names what it changes. For a service
-with `use_api_socket` nothing tells whether its container runs what the files
-declare, so its project is refused with `docker.compose_unavailable`: update it
-with `docker compose pull` and `docker compose up -d` on the host. The update
-refuses with `docker.owned` a project named `darkpanel` or starting with it,
-which includes database instances, and a project in the stacks directory
+Run `docker.compose.up` first, whose plan names what it changes. For two kinds of
+service nothing tells whether the container runs what the files declare: one
+with `use_api_socket`, and one that is given a config or secret by its value
+while the project's files `include` others. Their project is refused with
+`docker.compose_unavailable`: update it with `docker compose pull` and
+`docker compose up -d` on the host. The update refuses with `docker.owned` a
+project named `darkpanel` or starting with it, which includes database
+instances, and a project in the stacks directory
 `/var/lib/darkpanel-data/stacks`, which `stacks.stack.update` updates.
 
 The undo restores the images, not data the new version wrote, and starts the
