@@ -47,8 +47,9 @@ func (f fw) stateEnable() core.ActionDef {
 	return f.stateAction("firewall.state.enable", "Enable UFW.", true)
 }
 
-// stateDisable is firewall.state.disable: stop UFW, a no-op when it is
-// disabled.
+// stateDisable is firewall.state.disable: stop UFW and then take the gate away, so
+// that Docker alone decides about published ports; a no-op when it is disabled and
+// there is no gate.
 func (f fw) stateDisable() core.ActionDef {
 	return f.stateAction("firewall.state.disable", "Disable UFW.", false)
 }
@@ -74,8 +75,8 @@ func (f fw) stateAction(name, summary string, enable bool) core.ActionDef {
 
 // stateChange is the change of firewall.state.enable (enable) and
 // firewall.state.disable: the transition alone while the Docker integration
-// is off, and with it on the after files with or without the Docker block
-// and, when stopping UFW, the owned-chain cleanup.
+// is off, and with it on the after files with or without the Docker block, the
+// gate and, when stopping UFW, the owned-chain cleanup.
 func (f fw) stateChange(ctx context.Context, env core.Env, enable bool, cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 	dc, err := readDockerConfig(ctx, env.DB)
 	if err != nil {
@@ -86,16 +87,30 @@ func (f fw) stateChange(ctx context.Context, env core.Env, enable bool, cfg fwst
 	}
 	// Disabling keeps the zero dockerState: removing the block needs no
 	// facts, and turning UFW off must not depend on the daemon answering.
-	var st dockerState
-	if enable {
-		if err := refuseOpenIncoming(true, cfg); err != nil {
+	if !enable {
+		c, err := integrationChange(false, cfg, dockerState{})
+		if err != nil {
 			return change{}, err
 		}
-		if st, err = f.dockerState(ctx, env, cur); err != nil {
-			return change{}, err
-		}
+		return f.toGate(c, nil, cur)
 	}
-	return integrationChange(enable, cfg, st)
+	if err := refuseOpenIncoming(true, cfg); err != nil {
+		return change{}, err
+	}
+	st, err := f.dockerState(ctx, env, cur)
+	if err != nil {
+		return change{}, err
+	}
+	c := change{enable: &enable}
+	if !st.gateAlone() {
+		c, err = integrationChange(true, cfg, st)
+	}
+	if err != nil || cfg.Enabled {
+		return c, err
+	}
+	on := cfg
+	on.Enabled = true
+	return f.withGate(c, on, cur, st)
 }
 
 // integrationChange is the transition to enable with the Docker integration

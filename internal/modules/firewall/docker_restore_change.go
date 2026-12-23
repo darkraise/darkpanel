@@ -8,6 +8,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 )
 
 // dockerRestoreSide is the Docker integration's logical state on one side of
@@ -80,12 +81,10 @@ func withDockerRestore(c change, now, want dockerRestoreSide) change {
 	return c
 }
 
-// dockerRestoreChange returns c with the changes that bring the stored
-// Docker state to snapshot s's. It refuses a restore after which the
-// integration, which is then the snapshot's flag, is on with an incoming
-// policy of ACCEPT. The setting that keeps Docker on iptables goes when the
-// integration ends off. Otherwise only the repair of a change, which c.repair
-// says, brings it back to what s notes.
+// dockerRestoreChange returns c, a restore of snapshot s, with the changes that
+// bring the stored Docker state to the snapshot's. It refuses a restore after which
+// the integration, which is then the snapshot's flag, is on with an incoming
+// policy of ACCEPT.
 func (f fw) dockerRestoreChange(ctx context.Context, env core.Env, c change, s snapshot) (change, error) {
 	want := snapshotDockerSide(s)
 	final, err := f.snapshotConfig(s)
@@ -99,16 +98,123 @@ func (f fw) dockerRestoreChange(ctx context.Context, env core.Env, c change, s s
 	if err != nil {
 		return change{}, err
 	}
-	c = withDockerRestore(c, now, want)
-	if !want.cfg.Enabled || c.repair && !s.State.Pinned {
-		return f.withoutPin(ctx, env, c)
+	return withDockerRestore(c, now, want), nil
+}
+
+// repairRestoreChange is the change that repairs another one by bringing back its
+// snapshot s, with everything as it was before: also the gate, the note about UFW's
+// default for routed traffic and, where nothing speaks against it by now, the
+// setting that keeps Docker on iptables.
+func (f fw) repairRestoreChange(ctx context.Context, env core.Env, s snapshot, cur fwstate.Loaded) (change, error) {
+	c, err := f.dockerRestoreChange(ctx, env, change{repair: true, restore: &s}, s)
+	if err != nil {
+		return change{}, err
 	}
-	if !c.repair {
-		return c, nil
+	host, err := readDockerHost(ctx, env.DB)
+	if err != nil {
+		return change{}, err
+	}
+	c = c.noted(host, s.State.RoutedBefore)
+	switch was := s.State.Gate; {
+	case was == nil:
+		c, err = f.toGate(c, nil, cur)
+	case was.File != nil:
+		c, err = f.toGate(c, was.File, cur)
+	}
+	if err != nil {
+		return change{}, err
+	}
+	if !s.State.Docker || !s.State.Pinned {
+		return f.withoutPin(ctx, env, c)
 	}
 	pin, err := f.pinNow(ctx, env)
 	if err != nil || pin.Darkpanel {
 		return c, err
 	}
 	return withPin(c, f.repinReason(ctx, env)), nil
+}
+
+// snapshotRestoreChange is the change that restores snapshot s on a host whose
+// Docker may use another backend by now. With the integration on afterwards, the
+// host gets the rules and the gate that belong to the backend in use. The setting
+// that keeps Docker on iptables goes when the integration ends off and is left
+// alone otherwise: a snapshot of last month does not write into Docker's file.
+func (f fw) snapshotRestoreChange(ctx context.Context, env core.Env, s snapshot, cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
+	c, err := f.dockerRestoreChange(ctx, env, change{restore: &s}, s)
+	if err != nil {
+		return change{}, err
+	}
+	if !s.State.Docker {
+		host, err := readDockerHost(ctx, env.DB)
+		if err != nil {
+			return change{}, err
+		}
+		if c, err = f.toGate(c.noted(host, s.State.RoutedBefore), nil, cur); err != nil {
+			return change{}, err
+		}
+		return f.withoutPin(ctx, env, c)
+	}
+	st, err := f.dockerState(ctx, env, cur)
+	if err != nil {
+		return change{}, err
+	}
+	next, err := f.snapshotConfig(s)
+	if err != nil {
+		return change{}, err
+	}
+	if c.files, next, err = f.forBackend(next, st.after(c), newULID(env)); err != nil {
+		return change{}, err
+	}
+	was := s.State.RoutedBefore
+	if st.onNFT() && next.DefaultForward == "ACCEPT" {
+		op, err := defaultOp("routed", "DROP")
+		if err != nil {
+			return change{}, err
+		}
+		if next, err = f.edit(next, op.Args); err != nil {
+			return change{}, err
+		}
+		was = routedAllow
+		c.notes = append(c.notes, core.DiffLine{Op: " ", Text: "the snapshot's default for routed traffic is allow, and becomes deny, which the Docker integration needs while Docker uses its nftables backend"})
+	}
+	if was == routedAllow && cfg.DefaultForward == "ACCEPT" {
+		if c.forwarded, err = f.forwardedOn(st); err != nil {
+			return change{}, err
+		}
+	}
+	c = c.noted(st.host, was)
+	c.restore = &s
+	s.Entries = slices.Clone(s.Entries)
+	for i, e := range s.Entries {
+		s.Entries[i] = next.Files[e.Path]
+	}
+	if cfg.Enabled && !next.Enabled {
+		return f.toGate(c, nil, cur)
+	}
+	return f.withGate(c, next, cur, st)
+}
+
+// forBackend is the configuration cfg of a snapshot with Darkpanel's rules for
+// Docker as the backend in use needs them, for the state st that the restore leads
+// to. files are the after files that change with that. A snapshot whose rules
+// belong to that backend already is left alone on iptables, where the background
+// pass brings them in step with the containers of today.
+func (f fw) forBackend(cfg fwstate.Config, st dockerState, newID func() string) (files map[string][]byte, next fwstate.Config, err error) {
+	if !cfg.Enabled || st.gateAlone() || !st.onNFT() && !marksIn(cfg) {
+		return nil, cfg, nil
+	}
+	if files, err = blockFiles(cfg, st, true); err != nil {
+		return nil, cfg, err
+	}
+	ops, err := containerRuleOps(cfg, realizedRules(st), newID)
+	if err != nil {
+		return nil, cfg, err
+	}
+	if next, err = overlayBlockFiles(cfg, files); err != nil {
+		return nil, cfg, err
+	}
+	if next, err = f.edit(next, vectors(ops)...); err != nil {
+		return nil, cfg, err
+	}
+	return files, next, nil
 }

@@ -323,10 +323,11 @@ func expectedHashes(snap snapshot, made []core.Effect) map[string]string {
 }
 
 // undoNewestFirst runs the inverses of the made effects not in conflicts,
-// newest first, stopping at the first failure, then reloads an active UFW
-// when a ufw inverse ran and the change ran a UFW transition.
+// newest first, stopping at the first failure, then reloads an active UFW when
+// a ufw inverse ran or a file came back and the change ran a UFW transition. A
+// before-image brings back what a file does without that.
 func undoNewestFirst(ctx context.Context, env core.Env, d deps, snap snapshot, made []core.Effect, conflicts map[int]core.EffectOutcome) error {
-	reload := false
+	reload, files := false, false
 	// A live change and a default change make no such effect: their inverses
 	// run live, or restart UFW through "ufw default" itself.
 	transition := slices.ContainsFunc(made, func(e core.Effect) bool { return e.Resource == resourceEnabled })
@@ -339,8 +340,14 @@ func undoNewestFirst(ctx context.Context, env core.Env, d deps, snap snapshot, m
 			return err
 		}
 		reload = reload || ufwEffect(e)
+		switch noun, _, _ := splitResource(e.Resource); noun {
+		case nounFile:
+			files = snap.State.Image == nil
+		case nounChains:
+			files = false // their inverse has reloaded UFW
+		}
 	}
-	if reload && transition {
+	if (reload || files) && transition {
 		return reloadIfActive(ctx, env, d)
 	}
 	return nil

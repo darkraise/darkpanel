@@ -837,7 +837,7 @@ Sent in the `input` field of the request body.
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
 | `id` | string | yes | The snapshot's id, as firewall.snapshots lists it. |
-| `manual` | boolean | no | Confirms the manual rules the restore adds or removes (spec 2.5). |
+| `manual` | boolean | no | Confirms the manual rules the restore adds or removes (spec 2.5), and that other traffic the host forwards stops where the Docker integration needs UFW's default for routed traffic at deny. |
 | `overrides` | array of string | no |  |
 
 ### Output

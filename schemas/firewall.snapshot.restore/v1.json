@@ -113,7 +113,7 @@
           },
           "manual": {
             "type": "boolean",
-            "description": "Confirms the manual rules the restore adds or removes (spec 2.5)."
+            "description": "Confirms the manual rules the restore adds or removes (spec 2.5), and that other traffic the host forwards stops where the Docker integration needs UFW's default for routed traffic at deny."
           }
         },
         "additionalProperties": false,

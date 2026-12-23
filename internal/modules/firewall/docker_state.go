@@ -77,6 +77,12 @@ func (st dockerState) nftNext() bool {
 	return cmp.Or(st.start.Backend, st.backend) == dockerfw.BackendNFTables
 }
 
+// gateAlone reports whether nothing but the gate is Darkpanel's to settle: Docker
+// uses nftables, and it does not answer or the integration cannot manage the host.
+func (st dockerState) gateAlone() bool {
+	return st.onNFT() && (!st.available || len(dockerUnsupported(st)) > 0)
+}
+
 // stray reports whether the kernel still holds rules of Darkpanel's that are for
 // Docker's other backend.
 func (st dockerState) stray() bool {

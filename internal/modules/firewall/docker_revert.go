@@ -23,7 +23,8 @@ type kfwPlan struct {
 	// known are the after files now and afterwards, IPv4 first, for
 	// keepForeign.
 	known [][]byte
-	// loads reports that the block's chains are loaded afterwards.
+	// loads reports that the block's chains are loaded afterwards, which the line
+	// for the gate's mark does not have.
 	loads bool
 	// next are, per family, the DOCKER-USER lines of the block loaded
 	// afterwards; a family without an entry loads -j RETURN only.
@@ -60,6 +61,7 @@ func kfwPlanOf(now, after map[string]core.RestoreEntry, enabled, ipv6, flush boo
 		}
 		if file := after[path]; file.Present {
 			afterBlock[fam], holds[fam] = kfwBlockRules(file.Data)
+			holds[fam] = holds[fam] && !holdsMark(file.Data, fam)
 		}
 	}
 	p.loads = enabled && (holds[fwstate.V4] || (ipv6 && holds[fwstate.V6]))
@@ -391,6 +393,12 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 	if slices.ContainsFunc(undone, func(e core.Effect) bool { return e.Resource == blockChainsResource }) {
 		p.dropNextWithoutChains(snap.State.Image)
 	}
+	undo := func() error {
+		if err := body(); err != nil {
+			return err
+		}
+		return f.dropStayed(ctx, env, cfg)
+	}
 	owner := "revert:" + env.ChangeID
 	// A record an earlier attempt left that failed to load holds rules no
 	// longer in the chain, so only keepForeign's merge loads them again.
@@ -399,9 +407,9 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 		return err
 	}
 	if !p.keep && !held {
-		return body()
+		return undo()
 	}
-	interleaved, err := f.keepForeign(ctx, env, owner, p.known, p.next, body)
+	interleaved, err := f.keepForeign(ctx, env, owner, p.known, p.next, undo)
 	if err != nil {
 		// A failed body leaves the flushed foreign rules in this owner's
 		// record. A restore of the change's snapshot adopts the record; when

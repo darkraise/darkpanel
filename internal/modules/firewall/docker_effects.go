@@ -345,11 +345,17 @@ func (f fw) predictBlockChains(tg *target, l blockLoad, cur fwstate.Loaded) erro
 // marksIn reports whether the Docker block of cfg is the line for the gate's mark.
 func marksIn(cfg fwstate.Config) bool {
 	for _, after := range statusAfterFiles {
-		if block, ok, err := dockerfw.BlockOf(cfg.Files[after.path].Data); err == nil && ok && dockerfw.IsMarkBlock(block, after.family) {
+		if holdsMark(cfg.Files[after.path].Data, after.family) {
 			return true
 		}
 	}
 	return false
+}
+
+// holdsMark says that of the after file of one family.
+func holdsMark(file []byte, family fwstate.Family) bool {
+	block, ok, err := dockerfw.BlockOf(file)
+	return err == nil && ok && dockerfw.IsMarkBlock(block, family)
 }
 
 // chainsStay reports whether st, the state after UFW has restarted with cfg, holds
@@ -358,6 +364,27 @@ func marksIn(cfg fwstate.Config) bool {
 // refusing traffic until the host starts again.
 func chainsStay(cfg fwstate.Config, st fwstate.Loaded) bool {
 	return marksIn(cfg) && blockChainsLeft(st)
+}
+
+// dropStayed removes such chains after the undo of a change. was is the
+// configuration before it, whose block they are.
+func (f fw) dropStayed(ctx context.Context, env core.Env, was fwstate.Config) error {
+	cfg, err := f.d.readConfig(f.d.root)
+	if err != nil {
+		return fmt.Errorf("firewall: read the configured state after the undo: %w", err)
+	}
+	st, err := f.d.readLoaded(ctx, env)
+	if err != nil {
+		return fmt.Errorf("firewall: read the loaded state after the undo: %w", err)
+	}
+	if !cfg.Enabled || !chainsStay(cfg, st) {
+		return nil
+	}
+	inputs, err := f.blockChainInputs(blockLoad{before: was, cfg: cfg}, st)
+	if err != nil {
+		return err
+	}
+	return runChainInputs(ctx, env, st.Variant, inputs)
 }
 
 // applyBlockInputs replaces each family of st that inputs names with the
@@ -409,19 +436,21 @@ func loadBlockChains(ctx context.Context, env core.Env, d deps, st fwstate.Loade
 		Kind:     core.EffectModify,
 		Resource: blockChainsResource,
 		After:    blockChainsState(after),
-		apply: func(ctx context.Context, env core.Env) error {
-			for _, fam := range preserveFamilies {
-				input, ok := inputs[fam]
-				if !ok {
-					continue
-				}
-				cmd := core.Cmd{Path: restoreProgram(fam, st.Variant), Args: []string{"-n"}, Stdin: input}
-				res, err := env.Exec.Run(ctx, cmd)
-				if err != nil || res.ExitCode != 0 {
-					return fmt.Errorf("firewall: load the %s Docker chains: %w", fam, runFailure(cmd, res, err))
-				}
-			}
-			return nil
-		},
+		apply:    func(ctx context.Context, env core.Env) error { return runChainInputs(ctx, env, st.Variant, inputs) },
 	})
+}
+
+func runChainInputs(ctx context.Context, env core.Env, variant string, inputs map[fwstate.Family][]byte) error {
+	for _, fam := range preserveFamilies {
+		input, ok := inputs[fam]
+		if !ok {
+			continue
+		}
+		cmd := core.Cmd{Path: restoreProgram(fam, variant), Args: []string{"-n"}, Stdin: input}
+		res, err := env.Exec.Run(ctx, cmd)
+		if err != nil || res.ExitCode != 0 {
+			return fmt.Errorf("firewall: load the %s Docker chains: %w", fam, runFailure(cmd, res, err))
+		}
+	}
+	return nil
 }

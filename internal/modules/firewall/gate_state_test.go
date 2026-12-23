@@ -1,0 +1,297 @@
+package firewall
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
+)
+
+const (
+	gsOn      = "firewall.state.enable"
+	gsOff     = "firewall.state.disable"
+	gsAllow   = "firewall.container.allow"
+	gsRestore = "firewall.snapshot.restore"
+	gsSix     = `{"binding":{"selector":"six","hostPort":8443,"proto":"tcp"}}`
+)
+
+// TestStateGate: the gate is loaded before UFW starts and goes once UFW is off. One
+// that is there while UFW is off by hand is kept in step until somebody turns UFW
+// off through Darkpanel.
+func TestStateGate(t *testing.T) {
+	h := gnOn(t)
+	deeConfirm(t, h.engine(t), gsOff, `{}`)
+	gnOrder(t, "UFW turned off", h.log, false)
+	h.hasGate(t, "UFW turned off", false)
+	if c, err := readDockerConfig(t.Context(), h.db); err != nil || !c.Enabled {
+		t.Errorf("the integration is on: %t, %v; want it to stay on", c.Enabled, err)
+	}
+	deeConfirm(t, h.engine(t), gsAllow, gsSix)
+	h.hasGate(t, "a port allowed while UFW is off", false)
+	h.log = nil
+	deeConfirm(t, h.engine(t), gsOn, `{}`)
+	gnOrder(t, "UFW turned on", h.log, true)
+	h.hasGate(t, "UFW turned on", true)
+	h.hasLine(t, "UFW turned on", true)
+
+	h.byHand(t, "disable")
+	before := h.read(t, gatePath)
+	for _, change := range [][2]string{{"firewall.container.deny", `{"binding":{"selector":"web","hostPort":8080,"proto":"tcp"},"from":"192.0.2.0/24"}`}, {pkRepair, `{}`}, {repairAction, `{}`}} {
+		deeConfirm(t, h.engine(t), change[0], change[1])
+		h.hasGate(t, change[0]+" with UFW off by hand", true)
+	}
+	if h.read(t, gatePath) == before {
+		t.Error("the rule added while UFW was off is not in the gate")
+	}
+	deeConfirm(t, h.engine(t), gsOff, `{}`)
+	h.hasGate(t, "UFW turned off again", false)
+
+	// A host that the integration cannot manage gets the gate and nothing of UFW.
+	h = gnOn(t)
+	deeConfirm(t, h.engine(t), gsOff, `{}`)
+	h.docker.info.ServerVersion = "29.4.1"
+	deeConfirm(t, h.engine(t), gsOn, `{}`)
+	h.hasGate(t, "UFW turned on beside an older Docker", true)
+	h.hasLine(t, "UFW turned on beside an older Docker", false)
+}
+
+// newest is the id of the newest snapshot.
+func (h *gnHost) newest(t *testing.T) string {
+	t.Helper()
+	list, err := listSnapshots(t.Context(), h.db, snapshotFilter{Limit: 1})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("snapshots %+v, %v", list, err)
+	}
+	return list[0].ID
+}
+
+func gsRoutes(h *gnHost) []string {
+	var out []string
+	for _, r := range deeContainerRules(h.config()) {
+		if r.Direction == model.DirRoute {
+			out = append(out, r.To+" port "+r.ToPort)
+		}
+	}
+	return out
+}
+
+// TestRestoreAcrossBackends: a restored snapshot gives the host the rules of the
+// backend that Docker uses now, whichever it used when the snapshot was taken, and
+// its undo what was there before.
+func TestRestoreAcrossBackends(t *testing.T) {
+	const logging = "firewall.logging.set"
+	onNFT := func(h *gnHost, when string, is bool) {
+		t.Helper()
+		h.hasGate(t, when, is)
+		h.hasLine(t, when, is)
+		routes, chains := gsRoutes(h), deeOwnedChains(h.deeHost)
+		if is != (len(routes) == 0) || is != (len(chains) == 0) || is == (deeBindingLine(h.deeHost, h.deeAddr(t, "web")) != "") {
+			t.Errorf("%s: routed rules %q, chains %q; want those of nftables: %t", when, routes, chains, is)
+		}
+	}
+	for policy, note := range map[string]string{"DROP": "", "ACCEPT": "allow"} {
+		h := gnOnIPTables(t)
+		if policy == "ACCEPT" {
+			h.byHand(t, "default allow routed")
+		}
+		deeConfirm(t, h.engine(t), gsAllow, `{"binding":`+deeBinding+`}`)
+		h.clock.Advance(time.Minute)
+		deeConfirm(t, h.engine(t), logging, `{"level":"high"}`)
+		id := h.newest(t)
+		h.toNFT(t)
+		before, files := h.loaded, h.config().Files
+		pv := h.expire(t, gsRestore, `{"id":"`+id+`"}`, func() {
+			onNFT(h, "restored on nftables", true)
+			h.routedIs(t, "restored on nftables", "DROP", note)
+			gnOrder(t, "restored on nftables", h.log, true)
+		})
+		says := "the snapshot's default for routed traffic is allow, and becomes deny, which the Docker integration needs while Docker uses its nftables backend"
+		if slices.Contains(pv.Diff, core.DiffLine{Op: " ", Text: says}) != (note != "") {
+			t.Errorf("restore a snapshot with %s: plan %+v", policy, pv.Diff)
+		}
+		onNFT(h, "undone", false)
+		h.routedIs(t, "undone", policy, "")
+		if diffs := deeKernelDiffs(before, h.loaded); len(diffs) > 0 {
+			t.Errorf("undone: the kernel's chains differ: %+v", diffs)
+		}
+		for p, e := range h.config().Files {
+			if string(e.Data) != string(files[p].Data) {
+				t.Errorf("undone: %s is not as before", p)
+			}
+		}
+	}
+
+	h := gnSwitched(t)
+	deeConfirm(t, h.engine(t), gnApply, gnNoOps)
+	h.clock.Advance(time.Minute)
+	deeConfirm(t, h.engine(t), logging, `{"level":"high"}`)
+	id, text := h.newest(t), h.read(t, gatePath)
+	h.toIPTables()
+	const edited = "/etc/ufw/before.rules"
+	for when, meanwhile := range map[string]func(){
+		"undone as a whole":   func() {},
+		"undone step by step": func() { h.write(edited, append(h.config().Files[edited].Data, "# edited\n"...)) },
+	} {
+		h.log = nil
+		h.expire(t, gsRestore, `{"id":"`+id+`","manual":true}`, func() {
+			onNFT(h, "restored on iptables", false)
+			gnOrder(t, "restored on iptables", h.log, false)
+			meanwhile()
+		})
+		h.hasLine(t, when, true)
+		if h.read(t, gatePath) != text || !gateIsLoaded(h.loaded.NFT) || gateDiffers([]byte(text), h.loaded.NFT) != "" {
+			t.Errorf("%s: the gate is not back", when)
+		}
+		if chains := deeOwnedChains(h.deeHost); len(chains) > 0 {
+			t.Errorf("%s: the chains %q are left", when, chains)
+		}
+		if s, err := h.fw().status(t.Context(), h.env()); err != nil || !s.InSync {
+			t.Errorf("%s: the host is out of sync: %+v, %v", when, s.OutOfSync, err)
+		}
+	}
+	h.passes(t, "after the undo", []rcApplied{{gnApply, gnNoOps}})
+	onNFT(h, "after the undo and a pass", false)
+}
+
+// gsRepair repairs the change c1 with outcome, or none for "".
+func gsRepair(t *testing.T, f fw, env core.Env, outcome string) error {
+	t.Helper()
+	ctx, handler := t.Context(), f.stateRepair().Handler
+	env.ChangeID, env.Effects, env.Call.RepairOf = "c2", &fhJournal{}, "c1"
+	in := json.RawMessage(`{"manual":true}`)
+	if outcome != "" {
+		in = json.RawMessage(`{"manual":true,"outcome":"` + outcome + `"}`)
+	}
+	if out, err := handler.Plan(ctx, env, in); err != nil || !out.Guards[0].OK {
+		return err
+	}
+	_, err := handler.Snapshot(ctx, env, in)
+	var out json.RawMessage
+	if err == nil {
+		out, err = handler.Apply(ctx, env, in)
+	}
+	if err == nil {
+		err = handler.Verify(ctx, env, in, out)
+	}
+	return err
+}
+
+// gsApplied makes a change as c1 without its end.
+func gsApplied(t *testing.T, f fw, env core.Env, name string) {
+	t.Helper()
+	ctx := t.Context()
+	env.ChangeID, env.Effects = "c1", &fhJournal{}
+	i := slices.IndexFunc(f.actions(), func(d core.ActionDef) bool { return d.Spec.Name == name })
+	handler, in := f.actions()[i].Handler, json.RawMessage(`{}`)
+	_, err := handler.Snapshot(ctx, env, in)
+	if err == nil {
+		_, err = handler.Apply(ctx, env, in)
+	}
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+}
+
+// TestStateRepairGate: after an undo that failed, the repair of UFW's loaded state
+// loads the gate's file, and the repair of the change brings everything of its
+// snapshot back or keeps what the change left, but not once the gate's file is
+// another one.
+func TestStateRepairGate(t *testing.T) {
+	h := rdAllow(t)
+	gsApplied(t, h.fw(), h.env(), pkOn)
+	h.load(t, h.ip, h.ip6, "")
+	if err := gsRepair(t, h.fw(), h.env(), outcomeKeep); err != nil {
+		t.Errorf("keep: %v", err)
+	}
+	h.hasGate(t, "kept", true)
+	h.load(t, h.ip, h.ip6, "")
+	deeConfirm(t, h.engine(t), repairAction, `{}`)
+	h.hasGate(t, "repaired on its own", true)
+
+	text := h.read(t, gatePath)
+	h.write(gatePath, []byte(strings.Replace(text, "ip saddr 203.0.113.0/24 jump deny", "ip saddr 203.0.113.0/25 jump deny", 1)))
+	h.load(t, h.ip, h.ip6, h.read(t, gatePath))
+	if err := gsRepair(t, h.fw(), h.env(), outcomeKeep); errcode.From(err).Code != errcode.InvalidInput || !strings.Contains(err.Error(), gatePath) {
+		t.Errorf("keep with another file: %v, want it refused for the file", err)
+	}
+	if err := gsRepair(t, h.fw(), h.env(), ""); err != nil {
+		t.Errorf("restore: %v", err)
+	}
+	h.hasGate(t, "enabling repaired", false)
+	h.routedIs(t, "enabling repaired", "ACCEPT", "")
+
+	h = rdAllow(t)
+	deeConfirm(t, h.engine(t), pkOn, `{}`)
+	gsApplied(t, h.fw(), h.env(), rdOff)
+	h.routedIs(t, "disabled", "ACCEPT", "")
+	if err := gsRepair(t, h.fw(), h.env(), outcomeRestore); err != nil {
+		t.Errorf("restore after disabling: %v", err)
+	}
+	h.hasGate(t, "disabling repaired", true)
+	h.hasLine(t, "disabling repaired", true)
+	h.routedIs(t, "disabling repaired", "DROP", "allow")
+
+	pinned := pkNewHost(t, pkBefore)
+	deeConfirm(t, pinned.engine(t), pkOn, pkEnable)
+	gsApplied(t, pinned.fw(), pinned.env(), rdOff)
+	pinned.is(t, "disabled", pkBefore, false)
+	if err := gsRepair(t, pinned.fw(), pinned.env(), ""); err != nil {
+		t.Errorf("restore the pin: %v", err)
+	}
+	pinned.is(t, "disabling repaired", pkAfter, true)
+}
+
+// TestSnapshotFields: an older agent reads a snapshot with what this one adds, and
+// a snapshot without that restores no gate and no note.
+func TestSnapshotFields(t *testing.T) {
+	// The type of the last release.
+	type released struct {
+		Enabled        bool                     `json:"enabled"`
+		Sysctl         map[string]string        `json:"sysctl"`
+		Guard          *core.GuardContext       `json:"guard,omitempty"`
+		Image          *beforeImage             `json:"beforeImage,omitempty"`
+		Docker         bool                     `json:"docker"`
+		Live           bool                     `json:"live,omitempty"`
+		DockerSettings *dockerfw.Settings       `json:"dockerSettings,omitempty"`
+		ContainerRules []dockerfw.ContainerRule `json:"containerRules,omitempty"`
+	}
+	ctx := context.Background()
+	h := rdAllow(t)
+	deeConfirm(t, h.engine(t), pkOn, `{}`)
+	raw, err := capture(ctx, h.env(), h.fw().d, nil, imageNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := getSnapshot(ctx, h.db, string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := s.State.Gate; g == nil || !g.Unit || string(g.File) != h.read(t, gatePath) || s.State.RoutedBefore != "allow" {
+		t.Fatalf("the snapshot holds the gate %+v and the note %q", g, s.State.RoutedBefore)
+	}
+	state := string(mustJSON(s.State))
+	var old released
+	if err := json.Unmarshal([]byte(state), &old); err != nil || !old.Docker || !old.Enabled || len(old.ContainerRules) != len(s.State.ContainerRules) || old.DockerSettings == nil || len(old.Sysctl) == 0 {
+		t.Errorf("the last release reads %+v, %v", old, err)
+	}
+	if _, err := h.fw().snapshotConfig(s); err != nil {
+		t.Errorf("the entries are not UFW's files alone: %v", err)
+	}
+
+	s.State = snapshotState{}
+	if err := json.Unmarshal(mustJSON(old), &s.State); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restore(ctx, h.env(), h.fw().d, s); err != nil {
+		t.Fatal(err)
+	}
+	h.hasGate(t, "an older snapshot restored", false)
+	h.routedIs(t, "an older snapshot restored", "DROP", "")
+}

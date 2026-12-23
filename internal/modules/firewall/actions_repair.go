@@ -84,14 +84,14 @@ func (f fw) stateRepair() core.ActionDef {
 	})
 }
 
-// repairChange is the repair's change. Without a repaired change it reloads
-// (or stops) UFW from its configuration and loads the gate's file where another
-// gate or none is loaded. Repairing a change, restore brings
-// the change's snapshot back, and keep reloads UFW from the files the
-// change left, which must still hash as it recorded them right after it
-// applied. With the Docker integration on afterwards a repair refuses an
-// incoming policy of ACCEPT, and a restore brings back the snapshot's
-// Docker state; rewriting the block is firewall.docker.repair's job.
+// repairChange is the repair's change. Without a repaired change it reloads (or
+// stops) UFW from its configuration and loads the gate's file where another
+// gate or none is loaded. Repairing a change, restore brings the change's
+// snapshot back, and keep reloads UFW from the files the change left, which
+// must still hash as it recorded them right after it applied. With the Docker
+// integration on afterwards a repair refuses an incoming policy of ACCEPT, and
+// a restore brings back the snapshot's Docker state with its gate; rewriting
+// the block is firewall.docker.repair's job.
 func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 	refuse := func(msg string) error {
 		return &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: "/outcome", Message: msg}}}
@@ -114,7 +114,7 @@ func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg 
 		return change{}, err
 	}
 	if in.Outcome != outcomeKeep {
-		return f.dockerRestoreChange(ctx, env, change{repair: true, restore: &s}, s)
+		return f.repairRestoreChange(ctx, env, s, cur)
 	}
 	if s.PostHashes == nil {
 		return change{}, refuse(fmt.Sprintf("change %s recorded no post-apply state; repair it with outcome restore", env.Call.RepairOf))
@@ -125,7 +125,11 @@ func (f fw) repairChange(ctx context.Context, env core.Env, in RepairInput, cfg 
 		return change{}, refuse(fmt.Sprintf("%s differ from what change %s left; repair it with outcome restore",
 			strings.Join(paths, ", "), env.Call.RepairOf))
 	}
-	return f.repairReload(ctx, env, cfg)
+	c, err := f.repairReload(ctx, env, cfg)
+	if err != nil {
+		return change{}, err
+	}
+	return f.withGateFile(ctx, env, c, cfg, cur)
 }
 
 // repairReload is the change of a repair that reloads UFW from cfg, the

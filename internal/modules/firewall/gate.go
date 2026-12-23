@@ -127,6 +127,12 @@ func (f fw) withGate(c change, cfg fwstate.Config, cur fwstate.Loaded, st docker
 	case len(text) > maxGateText:
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration, fmt.Sprintf("%s would be larger than %d MiB", gateName, maxGateText>>20))
 	}
+	return f.toGate(c, text, cur)
+}
+
+// toGate is c with what it does to the gate, so that the host ends with that of
+// text, or without one for nil.
+func (f fw) toGate(c change, text []byte, cur fwstate.Loaded) (change, error) {
 	now, err := f.hostGate()
 	if err != nil {
 		return change{}, err
