@@ -372,34 +372,54 @@ func (r *m12Run) images(t *testing.T) {
 	}
 }
 
+// imageUpdate updates a project whose service app has files of values and of
+// labels, and its network used by the service beside. The service idle was
+// stopped, and spare is to have no container: an update leaves both.
 func (r *m12Run) imageUpdate(t *testing.T, project string) {
-	const ref = m12Registry + "/m12-image:1"
+	const ref, idle = m12Registry + "/m12-image:1", m12Registry + "/m12-idle:1"
 	r.registry(t)
 	r.publish(t, "m12-image", "1", "1", m12Forever)
+	r.publish(t, "m12-idle", "1", "1", m12Forever)
 	dir := m12Dir + "/" + project
-	m4cWrite(r.ctx, t, r.f.agent, dir+"/compose.yaml", m12StackFile(ref))
+	m4cWrite(r.ctx, t, r.f.agent, dir+"/app.env", "M12=1\n")
+	m4cWrite(r.ctx, t, r.f.agent, dir+"/app.labels", "m12.team=ops\n")
+	m4cWrite(r.ctx, t, r.f.agent, dir+"/compose.yaml", m12StackFile(ref, "    env_file: [app.env]", "    label_file: [app.labels]")+
+		"  beside: {image: \""+ref+"\", init: true, network_mode: \"service:app\"}\n"+
+		"  idle: {image: \""+idle+"\", init: true}\n"+
+		"  spare: {image: \""+ref+"\", scale: 0}\n")
 	compose := "docker compose --project-directory " + dir + " -p " + project + " -f " + dir + "/compose.yaml "
-	r.root(t, compose+"up -d 2>/dev/null")
+	r.root(t, compose+"up -d 2>/dev/null && "+compose+"stop idle 2>/dev/null")
 	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo "+compose+"down") })
 	r.imageStatus(t, project, ref, "current")
+	runs := func(when, version string) {
+		t.Helper()
+		for _, service := range []string{"app", "beside"} {
+			r.waitRunning(t, project+"-"+service+"-1", true, time.Minute)
+			if got := r.version(t, project+"-"+service+"-1"); got != version {
+				t.Errorf("%s service %s runs version %q, want %s", when, service, got, version)
+			}
+		}
+		r.waitRunning(t, project+"-idle-1", false, time.Minute)
+		if got := r.version(t, project+"-idle-1"); got != "1" {
+			t.Errorf("%s service idle has version %q, want 1", when, got)
+		}
+	}
 
 	r.publish(t, "m12-image", "2", "1", m12Forever)
+	r.publish(t, "m12-idle", "2", "1", m12Forever)
 	r.imageStatus(t, project, ref, "update_available")
-	if got := r.version(t, project+"-app-1"); got != "1" {
-		t.Errorf("before the update the project runs version %q, want 1", got)
-	}
+	runs("before the update", "1")
 	var out docker.ComposeUpdated
 	id := r.acrossRestart(t, "docker.compose.update", docker.ComposeUpdateInput{Project: project}, &out)
-	if got := r.version(t, project+"-app-1"); got != "2" || !slices.Equal(out.Changed, []string{"app"}) {
-		t.Errorf("the update changed %q and the project runs version %q, want app and 2", out.Changed, got)
+	if want := []string{"app", "beside"}; !slices.Equal(out.Services, want) || !slices.Equal(out.Changed, want) {
+		t.Errorf("the update acted on %q and changed %q, want %q", out.Services, out.Changed, want)
 	}
+	runs("after the update", "2")
 	r.imageStatus(t, project, ref, "current")
 	if err := m4Undo(r.ctx, r.f.api, id); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.version(t, project+"-app-1"); got != "1" {
-		t.Errorf("after the undo the project runs version %q, want 1", got)
-	}
+	runs("after the undo", "1")
 	r.imageStatus(t, project, ref, "update_available")
 
 	// A window that is not open now, so nothing updates by itself.
