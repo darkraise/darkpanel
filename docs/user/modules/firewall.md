@@ -959,10 +959,15 @@ Then:
 | `the Docker integration needs UFW's default for routed traffic to be deny or reject while Docker uses its nftables backend` | `firewall.defaults.set` cannot set it to `ACCEPT` there. Allow the traffic that you want to forward with routed rules, or turn the integration off first. |
 | `Docker's backend cannot be kept in /etc/docker/daemon.json: <reason>` | [Keep Docker on iptables](#keep-docker-on-iptables) lists the reasons. |
 | `there is nothing to prepare: Docker uses iptables, and its next start does not use nftables` | `gateOnly` is for a host that is about to change, or has. Do step 2 of [Change to nftables](#change-to-nftables) first. |
+| `there is nothing to prepare: UFW is off` | Darkpanel loads its table only beside UFW. Turn UFW on first. |
+| `the Docker integration is off, so there is nothing to repair` | `firewall.docker.repair` works for an integration that is on. Turn it on with `firewall.docker.enable`. |
+| `install the nftables package: without the program nft neither Docker nor Darkpanel can use nftables` | Run `sudo apt install nftables`, then try again. |
 | `UFW's default for routed traffic changes to deny, and this traffic stops: <from> to <to>; set manual: true to go on` | See [UFW's default for routed traffic](#ufws-default-for-routed-traffic). |
 | `the Docker integration has set UFW's default for routed traffic to deny, and this traffic stops: <from> to <to>; set manual: true to go on` | You are turning UFW on. See [UFW's default for routed traffic](#ufws-default-for-routed-traffic). |
 | `the snapshot cannot come back while the integration is on and Docker is unavailable: <reason>` | Docker uses nftables, or will at its next start, and the snapshot is from before that. Start Docker, then restore the snapshot. |
 | `Darkpanel's table for Docker differs after the change: chain <name>` | The change was reverted. Something else writes to the table `inet darkpanel_docker`, or the change is one to report. |
+| `load Darkpanel's table for Docker: <first line of nft>` | The program `nft` did not take the table, and says why. Nothing is loaded half: the table from before stays, and the change is undone. An error about the kernel can mean that the host still runs a kernel from before an update: restart it. |
+| `Darkpanel's table for Docker would be larger than 2 MiB` | There are too many container rules for one table. Allow or deny ranges in place of single addresses. |
 
 ### What the Docker card says
 

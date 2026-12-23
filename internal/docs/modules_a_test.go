@@ -1,9 +1,14 @@
 package docs_test
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -154,9 +159,17 @@ func TestDmDockerBackends(t *testing.T) {
 	dcMentions(t, page, "`pinBackend`", "`gateOnly`", "--pin-backend", "--gate-only", "`--manual`",
 		`{"firewall-backend": "iptables"}`, "--firewall-backend", "older than 29.0", "29.10.0", "net/ipv6/conf/eth0.100/accept_ra = 2",
 		"ufw route allow in on wg0 out on eth0 keeps it", "[Darkpanel Docker table]", "[Docker nftables]", "request.invalid_input")
+	code := dmLiterals(t, "../modules/firewall", "../modules/firewall/dockerfw")
+	// A row stands on the page, and its text in the code: "<…>" and "{…}" are what the
+	// code fills in, of which the page shows the second as it is.
 	row := func(texts ...string) (rows []string) {
 		for _, text := range texts {
-			rows = append(rows, "\n| `"+text+"` | ")
+			for _, part := range regexp.MustCompile(`<[^>]*>|\{[^}]*\}`).Split(text, -1) {
+				if !strings.Contains(code, part) {
+					t.Errorf("no text of the firewall module has %q, which the page explains in %q", part, text)
+				}
+			}
+			rows = append(rows, "\n| `"+strings.NewReplacer("{", "", "}", "").Replace(text)+"` | ")
 		}
 		return rows
 	}
@@ -164,28 +177,33 @@ func TestDmDockerBackends(t *testing.T) {
 		`Docker <version> uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in <file> and restart Docker`,
 		"Docker Swarm is on, which Darkpanel does not support with Docker's nftables backend",
 		`Docker's firewall rules are switched off ("iptables": false in <file>)`,
-		"the packet mark 0x1000000 is used by a rule that is not Darkpanel's: <rule>",
-		`interface "<name>" is not Docker's, and Darkpanel's table would take it for Docker's: its name has other characters than letters, digits, '_', '-' and '.'`,
+		"the packet mark {0x1000000} is used by a rule that is not Darkpanel's: <rule>",
+		`interface {"}<name>{"} is not Docker's, and Darkpanel's table would take it for Docker's: its name has other characters than letters, digits, '_', '-' and '.'`,
 
 		"the Docker integration is not supported on this host: <reasons>",
 		"the Docker integration needs UFW's default for routed traffic to be deny or reject while Docker uses its nftables backend",
-		"Docker's backend cannot be kept in /etc/docker/daemon.json: <reason>",
+		"Docker's backend cannot be kept in {/etc/docker/daemon.json}: <reason>",
 		"there is nothing to prepare: Docker uses iptables, and its next start does not use nftables",
-		"UFW's default for routed traffic changes to deny, and this traffic stops: <from> to <to>; set manual: true to go on",
-		"the Docker integration has set UFW's default for routed traffic to deny, and this traffic stops: <from> to <to>; set manual: true to go on",
+		"UFW's default for routed traffic changes to deny{}, and this traffic stops{: }<from> to <to>; set manual: true to {go on}",
+		"the Docker integration has set UFW's default for routed traffic to deny{}, and this traffic stops{: }<from> to <to>; set manual: true to {go on}",
 		"the snapshot cannot come back while the integration is on and Docker is unavailable: <reason>",
-		"Darkpanel's table for Docker differs after the change: chain <name>",
+		"{Darkpanel's table for Docker} differs after the change: chain <name>",
+		"there is nothing to prepare: UFW is off",
+		"install the nftables package: without the program nft neither Docker nor Darkpanel can use nftables",
+		"the Docker integration is off, so there is nothing to repair",
+		"load {Darkpanel's table for Docker: }<first line of nft>",
+		"{Darkpanel's table for Docker} would be larger than {2} MiB",
 
 		"Darkpanel's table for Docker is not loaded.",
 		"Darkpanel's table for Docker differs from the stored rules.",
-		"UFW lacks the rule for traffic that Darkpanel's table allows (IPv4).",
-		"UFW lacks the rule for replies to containers (IPv4).",
+		"UFW lacks the rule for traffic that Darkpanel's table allows ({IPv4}).",
+		"UFW lacks the rule for replies to containers ({IPv4}).",
 		"Docker's nftables rules are incomplete.",
 		"IPv4 forwarding is off.",
 		"IPv6 forwarding is off.",
 		"IPv4 forwarding is not turned on at boot.",
 		"IPv6 forwarding is not turned on at boot.",
-		"eth0 loses its IPv6 route when forwarding is turned on.",
+		"{eth0} loses its IPv6 route when forwarding is turned on.",
 		"UFW lets routed traffic pass by default.",
 		"Darkpanel's table is not loaded at boot: its unit is missing or off.",
 		`Docker does not start again: "firewall-backend" is set twice.`,
@@ -199,13 +217,97 @@ func TestDmDockerBackends(t *testing.T) {
 		"UFW is off.",
 	)...)
 
+	// And the other way round: each issue of a Docker on nftables is on the page.
+	_, issues, _ := strings.Cut(dcRead(t, page), "\n### What the Docker card says\n")
+	reasons := dmIssues(t, "../modules/firewall/dockerfw/health_nft.go")
+	if len(reasons) < 15 {
+		t.Errorf("only %d issues are found in the code: %q", len(reasons), reasons)
+	}
+	for _, parts := range reasons {
+		for _, part := range parts {
+			if !strings.Contains(issues, part) {
+				t.Errorf("%s does not explain the issue with %q", page, part)
+			}
+		}
+	}
+
 	const off, remove = "sudo systemctl disable --now darkpanel-docker-gate.service", "sudo nft delete table inet darkpanel_docker"
 	dcMentions(t, page, off, remove, "/etc/ufw/darkpanel-docker.nft", "# BEGIN DARKPANEL docker")
 	dcMentions(t, "docs/user/lockout-recovery.md", off, remove)
 	dcMentions(t, "docs/user/uninstall.md", "sudo ufw default allow routed", "/etc/ufw/darkpanel-docker.nft")
 	dcMentions(t, dmPages["docker"], "`pinBackend`", `Docker may change its firewall backend with this update. To stay on iptables, choose "Keep iptables" on the Firewall page first`)
 	dcMentions(t, dmPages["system"], "`pinBackend`", "`manual`")
-	dcMentions(t, "docs/user/modules/npm.md", "UFW's incoming rules do not reach container ports while Docker uses its nftables backend: turn the Docker integration on, or deploy without opening ports")
+	dcMentions(t, "docs/user/modules/npm.md", "UFW's incoming rules open no container port over IPv4 while Docker uses its nftables backend: turn the Docker integration on, or deploy without opening ports")
+}
+
+// dmLiterals returns the text of every string in the Go files of dirs, tests left out.
+func dmLiterals(t *testing.T, dirs ...string) string {
+	t.Helper()
+	var out strings.Builder
+	for _, dir := range dirs {
+		files, err := filepath.Glob(dir + "/*.go")
+		if err != nil || len(files) == 0 {
+			t.Fatalf("docs: no Go files in %s: %v", dir, err)
+		}
+		for _, file := range files {
+			if !strings.HasSuffix(file, "_test.go") {
+				out.WriteString(strings.Join(dmStrings(t, dmParse(t, file)), "\x00") + "\x00")
+			}
+		}
+	}
+	return out.String()
+}
+
+func dmParse(t *testing.T, file string) *ast.File {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// dmStrings returns the string literals below a node in their order.
+func dmStrings(t *testing.T, n ast.Node) (out []string) {
+	t.Helper()
+	ast.Inspect(n, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			text, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, text)
+		}
+		return true
+	})
+	return out
+}
+
+// dmIssues returns the literals of each health issue's reason in a Go file: the first
+// text that its function add gets, or the field Reason of an Issue.
+func dmIssues(t *testing.T, file string) (out [][]string) {
+	t.Helper()
+	ast.Inspect(dmParse(t, file), func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if name, ok := n.Fun.(*ast.Ident); ok && name.Name == "add" {
+				for _, arg := range n.Args {
+					if parts := dmStrings(t, arg); len(parts) > 0 {
+						out = append(out, parts)
+						break
+					}
+				}
+			}
+		case *ast.KeyValueExpr:
+			if name, ok := n.Key.(*ast.Ident); ok && name.Name == "Reason" {
+				if parts := dmStrings(t, n.Value); len(parts) > 0 {
+					out = append(out, parts)
+				}
+			}
+		}
+		return true
+	})
+	return out
 }
 
 func TestDmDocker(t *testing.T) {
