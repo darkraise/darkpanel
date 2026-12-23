@@ -1,0 +1,314 @@
+{
+  "plans": {
+    "inPlace": [
+      {
+        "op": "~",
+        "text": "database shop of instance shop-db is overwritten with its state in snapshot 4f9c2a1b of 2026-12-12T03:40:00Z"
+      },
+      {
+        "op": " ",
+        "text": "users app and web load the dump, in one transaction: when a statement fails, nothing is changed"
+      },
+      {
+        "op": " ",
+        "text": "while it loads, code in the dump can use the rights of each of them: app, web"
+      },
+      {
+        "op": "-",
+        "text": "partitions that the dump does not hold are deleted with their rows, because it holds their table: public.orders_2026_12"
+      },
+      {
+        "op": " ",
+        "text": "tables that the dump holds get its indexes, triggers, policies and other parts, and lose those made since; tables, functions and other objects that it does not hold stay as they are, except these partitions"
+      },
+      {
+        "op": " ",
+        "text": "the database keeps what it has of these: extension pgcrypto"
+      },
+      {
+        "op": " ",
+        "text": "2 rights and comments are left out: they belong to the superuser, or to users who own nothing here"
+      },
+      {
+        "op": " ",
+        "text": "applications that use database shop wait until the load ends; stop them first: the load is given up when one of them holds it up for 2 minutes, or when both wait for each other"
+      },
+      {
+        "op": " ",
+        "text": "2 transactions are open in database shop now"
+      },
+      {
+        "op": "+",
+        "text": "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from"
+      }
+    ],
+    "newDatabase": [
+      {
+        "op": "+",
+        "text": "database shop_copy is created in instance shop-db and loaded from the dump of shop in snapshot 4f9c2a1b of 2026-12-12T03:40:00Z"
+      },
+      {
+        "op": " ",
+        "text": "database shop is not touched"
+      },
+      {
+        "op": " ",
+        "text": "users app and web load the dump, statement by statement: what fails is named, and the rest stays"
+      },
+      {
+        "op": " ",
+        "text": "while it loads, code in the dump can use the rights of each of them: app, web"
+      },
+      {
+        "op": " ",
+        "text": "it belongs to app, and web may open it and create in it; nobody else can: add a user for it on the Databases tab"
+      }
+    ],
+    "superuser": [
+      {
+        "op": "~",
+        "text": "database shop of instance shop-db is overwritten with its state in snapshot 4f9c2a1b of 2026-12-12T03:40:00Z"
+      },
+      {
+        "op": " ",
+        "text": "the superuser loads the dump, in one transaction: when a statement fails, database shop is not changed"
+      },
+      {
+        "op": "~",
+        "text": "every statement of the dump runs as the superuser of instance shop-db: whoever made the dump, or owned something in the database, can take over the instance with its 2 databases and run programs in its container"
+      },
+      {
+        "op": " ",
+        "text": "tables that the dump holds get its indexes, triggers, policies and other parts, and lose those made since; tables, functions and other objects that it does not hold stay as they are"
+      },
+      {
+        "op": " ",
+        "text": "applications that use database shop wait until the load ends; stop them first: the load is given up when one of them holds it up for 2 minutes, or when both wait for each other"
+      },
+      {
+        "op": "+",
+        "text": "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from"
+      }
+    ],
+    "worst": [
+      {
+        "op": "~",
+        "text": "database shop of instance shop-db is overwritten with its state in snapshot 4f9c2a1b of 2026-12-12T03:40:00Z"
+      },
+      {
+        "op": " ",
+        "text": "users app, tenant_00_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_01_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_02_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_03_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_04_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_05_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_06_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_07_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_08_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm and 31 more load the dump, in one transaction: when a statement fails, nothing is changed"
+      },
+      {
+        "op": " ",
+        "text": "while it loads, code in the dump can use the rights of each of them: app, tenant_00_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_01_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_02_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_03_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_04_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_05_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_06_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_07_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm, tenant_08_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm and 31 more"
+      },
+      {
+        "op": "-",
+        "text": "partitions that the dump does not hold are deleted with their rows, because it holds their table: public.orders_2026_00_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_01_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_02_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_03_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_04_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_05_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_06_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_07_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_08_segmentsegmentsegmentsegmentsegmentsegmentsegmen, public.orders_2026_09_segmentsegmentsegmentsegmentsegmentsegmentsegmen and 30 more"
+      },
+      {
+        "op": " ",
+        "text": "tables that the dump holds get its indexes, triggers, policies and other parts, and lose those made since; tables, functions and other objects that it does not hold stay as they are, except these partitions"
+      },
+      {
+        "op": " ",
+        "text": "2 rights and comments are left out: they belong to the superuser, or to users who own nothing here"
+      },
+      {
+        "op": " ",
+        "text": "database shop holds objects of postgres now, so going back to its present state will need superuser rights"
+      },
+      {
+        "op": " ",
+        "text": "applications that use database shop wait until the load ends; stop them first: the load is given up when one of them holds it up for 2 minutes, or when both wait for each other"
+      },
+      {
+        "op": " ",
+        "text": "12 transactions are open in database shop now"
+      },
+      {
+        "op": " ",
+        "text": "the load takes about 9,500 locks and the instance is sure of 6,400; when they run out, nothing is changed. To be sure, raise max_locks_per_transaction to 128 first, as the user page shows under \"Restoring large databases\""
+      },
+      {
+        "op": " ",
+        "text": "the load needs about 82,876 MiB on the instance's disk, which has 1,126 MiB free; it is refused unless there is room by then"
+      },
+      {
+        "op": " ",
+        "text": "the temporary user darkpanel-restore-00000000000000000000000000 of an earlier restore is removed first, if that works"
+      },
+      {
+        "op": "+",
+        "text": "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from"
+      }
+    ]
+  },
+  "refusals": {
+    "newerRelease": {
+      "type": "about:blank",
+      "title": "Dump cannot be loaded",
+      "status": 409,
+      "detail": "the dump was written by a newer PostgreSQL than instance shop-db runs (17): restore a copy and load it into an instance of that release, as the user page shows under \"Loading a dump by hand\"",
+      "code": "backups.load_refused"
+    },
+    "superuser": {
+      "type": "about:blank",
+      "title": "Superuser rights needed",
+      "status": 422,
+      "detail": "2 objects of this dump need the superuser's rights, so nothing was changed",
+      "code": "backups.superuser_needed",
+      "errors": [
+        {
+          "path": "/superuser",
+          "message": "TABLE public.audit: belongs to postgres"
+        },
+        {
+          "path": "/superuser",
+          "message": "EXTENSION pg_stat_statements: only the superuser can create it"
+        }
+      ]
+    },
+    "superuserWorst": {
+      "type": "about:blank",
+      "title": "Superuser rights needed",
+      "status": 422,
+      "detail": "332 objects of this dump need the superuser's rights, so nothing was changed",
+      "code": "backups.superuser_needed",
+      "errors": [
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_00_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_01_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_02_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_03_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_04_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_05_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_06_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_07_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_08_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_09_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_10_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_11_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_12_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_13_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_14_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_15_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_16_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_17_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_18_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "FUNCTION public.function_19_segmentsegmentsegmentsegmentsegmentsegmentsegmentse(character varying, character varying, character varying, character varying, character varying, character varying, charac"
+        },
+        {
+          "path": "/superuser",
+          "message": "and 312 more"
+        }
+      ]
+    },
+    "users": {
+      "type": "about:blank",
+      "title": "Dump cannot be loaded",
+      "status": 409,
+      "detail": "instance shop-db has no user bi, reports, to whom the dump gives objects or rights: create them, or restore the instance's users and grants first",
+      "code": "backups.load_refused"
+    }
+  },
+  "failures": {
+    "asItWas": {
+      "code": "databases.engine_refused",
+      "message": "cannot drop table public.orders because other objects depend on it: view public.newer depends on table public.orders; database shop is as it was before; drop them first, or restore into a new database; snapshot 9e7b1c04aa3f5d2286c1f07be94a3d5810b7c6e2f4a98d31705ebc8264fd19a3 holds what was there before"
+    },
+    "cutOff": {
+      "code": "internal",
+      "message": "the restore was cut off and its load was rolled back: database shop is as it was before; snapshot 9e7b1c04aa3f5d2286c1f07be94a3d5810b7c6e2f4a98d31705ebc8264fd19a3 holds what was there before"
+    },
+    "gained": {
+      "code": "unavailable",
+      "message": "the dump was loaded into shop-db/shop, and user app gained rights over the whole instance meanwhile, such as a superuser's. Unless you wanted that, treat the instance as taken over: make a new one and restore into it; snapshot 9e7b1c04aa3f5d2286c1f07be94a3d5810b7c6e2f4a98d31705ebc8264fd19a3 holds what was there before"
+    },
+    "heldUp": {
+      "code": "unavailable",
+      "message": "session 4711 of user app held the load up for 2 minutes, so database shop is as it was before: stop that application, or end its transaction, and restore again; snapshot 9e7b1c04aa3f5d2286c1f07be94a3d5810b7c6e2f4a98d31705ebc8264fd19a3 holds what was there before"
+    },
+    "newDatabase": {
+      "code": "databases.engine_refused",
+      "message": "database shop_copy holds the dump except for: the rows of table orders: new row for relation …; ALTER TABLE ONLY public.carts: insert or update on table …"
+    },
+    "noRoom": {
+      "code": "backups.no_space",
+      "message": "the restore stopped when less than 512 MiB were left on the disk of instance shop-db, so database shop is as it was before: make room there, and restore again; snapshot 9e7b1c04aa3f5d2286c1f07be94a3d5810b7c6e2f4a98d31705ebc8264fd19a3 holds what was there before"
+    },
+    "superuser": {
+      "code": "backups.superuser_needed",
+      "message": "users app and web may not load this dump: permission denied for language c (CREATE FUNCTION public.c(text) RETURNS integer); database shop is as it was before. To load it, restore it again with superuser rights. A restore into a new database needs none; it lacks this and whatever depends on it, and names what fails; snapshot 9e7b1c04aa3f5d2286c1f07be94a3d5810b7c6e2f4a98d31705ebc8264fd19a3 holds what was there before",
+      "superuserNeeded": "permission denied for language c (CREATE FUNCTION public.c(text) RETURNS integer)"
+    },
+    "superuserNewDatabase": {
+      "code": "backups.superuser_needed",
+      "message": "database shop_copy holds the dump except for: CREATE FUNCTION public.c(text) RETURNS integer: permission denied for language c. To load that too, drop the database and restore it again with superuser rights",
+      "superuserNeeded": "CREATE FUNCTION public.c(text) RETURNS integer: permission denied for language c"
+    },
+    "worst": {
+      "code": "databases.engine_refused",
+      "message": "database shop_copy holds the dump except for: ALTER TABLE ONLY public.orders_00_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm ADD CONSTRAINT orders_00_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm_fkey FOREIGN KEY (customer_00_seg: a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that th; ALTER TABLE ONLY public.orders_01_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm ADD CONSTRAINT orders_01_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm_fkey FOREIGN KEY (customer_01_seg: a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that th; ALTER TABLE ONLY public.orders_02_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm ADD CONSTRAINT orders_02_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm_fkey FOREIGN KEY (customer_02_seg: a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that th; ALTER TABLE ONLY public.orders_03_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm ADD CONSTRAINT orders_03_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm_fkey FOREIGN KEY (customer_03_seg: a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that th; ALTER TABLE ONLY public.orders_04_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm ADD CONSTRAINT orders_04_segmentsegmentsegmentsegmentsegmentsegmentsegmentsegm_fkey FOREIGN KEY (customer_04_seg: a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that this row violates a constraint that th and 35 more"
+    }
+  }
+}

@@ -5,6 +5,8 @@
 // plan slugs and stack names, whose patterns stop there). A test holds every
 // export to the schema of the action that answers it.
 
+import restoreTexts from "./backups/restore-texts.json" with { type: "json" }
+
 const NOW = "2026-12-12T09:40:00Z"
 const LONG = (prefix: string, length: number) => (prefix + "-segment".repeat(Math.ceil(length / 8))).slice(0, length)
 const at = (minutesAgo: number) => new Date(Date.parse(NOW) - minutesAgo * 60_000).toISOString().replace(".000", "")
@@ -381,6 +383,7 @@ export interface M12Snapshot {
   size: number
   preRestoreOf?: string
   unconfirmed?: boolean
+  superuserNeeded?: string
 }
 
 export const snapshotsDefault: M12Snapshot[] = [
@@ -397,6 +400,10 @@ export const snapshotsRebuilt: M12Snapshot[] = [
   { ...snapshotsDefault[2]!, unconfirmed: true },
   { id: "7d20b6ce91f8", time: at(60 * 6), plan: "databases", kind: "db", source: "shop-db globals", size: 4_100, unconfirmed: true },
 ]
+
+// snapshotsRefused has a dump of which PostgreSQL refused something in its last
+// restore.
+export const snapshotsRefused: M12Snapshot[] = snapshotsDefault.map((s) => (s.kind === "db" ? { ...s, superuserNeeded: restoreTexts.failures.superuser.superuserNeeded } : s))
 
 const KINDS = ["files", "volume", "db"] as const
 // snapshotsWorst is 500 snapshots with 60-character sources; a read answers
@@ -455,10 +462,15 @@ export const restoreInplaceResult = { snapshot: "a81d33e0f2c4", kind: "files", t
 // A dump loaded into a new database replaces nothing, so it has no
 // pre-restore snapshot.
 export const restoreNewDatabaseResult = { snapshot: "4f9c2a1b7d55", kind: "database", targets: ["shop-db/shop_restored"] }
+export const restoreEmptyViewsResult = { snapshot: "4f9c2a1b7d55", kind: "database", targets: ["shop-db/shop"], preRestoreSnapshot: "9e7b1c04aa3f", viewsNotFilled: ["public.monthly_sales", "reports.stock"] }
 export const restoreNoSpace = {
   code: "backups.no_space",
   detail: `the copy needs 4015 MiB and ${RESTORES} has 1126 MiB free, of which a restore leaves 1024 MiB`,
 }
+
+// How the agent plans, refuses and ends the restore of a PostgreSQL database, in
+// its own words: TestWebTexts of internal/modules/backups writes them.
+export const { plans: restorePlans, refusals: restoreRefusals, failures: restoreFailures } = restoreTexts
 
 // The restored copies still on the host (backups.restore.list).
 export const restoresDefault: M12Restore[] = [
@@ -525,7 +537,16 @@ export const instancesUnhealthy: M12Instance[] = [
   { ...instancesDefault.instances[1]!, state: "exited", health: "", dataBytes: null, dataBytesNote: "the instance is not running" },
 ]
 
-export const instanceDetail = {
+export interface M12InstanceDetail {
+  name: string
+  engine: string
+  host: string
+  port: number
+  databases: { name: string; bytes: number }[]
+  users: { name: string; role?: "superuser" | "temporary"; grants: { database: string; access: string }[] }[]
+}
+
+export const instanceDetail: M12InstanceDetail = {
   name: "shop-db",
   engine: "postgres",
   host: "darkpanel-db-shop-db",
@@ -537,6 +558,19 @@ export const instanceDetail = {
   users: [
     { name: "shop", grants: [{ database: "shop", access: "owner" }] },
     { name: "reporting", grants: [{ database: "shop", access: "read-only" }, { database: "shop_staging", access: "read-only" }] },
+  ],
+}
+
+const LEFT_USER = "darkpanel-restore-01KD4T2W8ZC5N9V3H7Q1RJ6XME"
+
+// instanceDetailMarked has users that are no ordinary ones: a superuser made by
+// hand, and one that a restore could not remove.
+export const instanceDetailMarked: M12InstanceDetail = {
+  ...instanceDetail,
+  users: [
+    ...instanceDetail.users,
+    { name: "dba", role: "superuser", grants: instanceDetail.databases.map((d) => ({ database: d.name, access: "owner" })) },
+    { name: LEFT_USER, role: "temporary", grants: [{ database: "shop", access: "owner" }] },
   ],
 }
 
@@ -577,13 +611,15 @@ const LONGEST = (i: number) => `tenant_${String(i).padStart(2, "0")}_${"segment"
 
 // Names of 63 characters, a user of every database, one of none, and names
 // made by hand that the module's actions do not take.
-export const instanceDetailWorst: typeof instanceDetail = {
+export const instanceDetailWorst: M12InstanceDetail = {
   ...instanceDetail,
   databases: [...Array.from({ length: 20 }, (_, i) => ({ name: LONGEST(i), bytes: 9_400_000_000 * (i + 1) })), { name: "Legacy-Shop", bytes: 8_000_000 }],
   users: [
     { name: LONGEST(0), grants: Array.from({ length: 20 }, (_, i) => ({ database: LONGEST(i), access: i === 0 ? "owner" : "read-only" })) },
     { name: LONGEST(1), grants: [] },
     { name: "App-User", grants: [{ database: "Legacy-Shop", access: "read-only" }] },
+    { name: LONGEST(2), role: "superuser", grants: Array.from({ length: 20 }, (_, i) => ({ database: LONGEST(i), access: "owner" })) },
+    { name: LEFT_USER, role: "temporary", grants: Array.from({ length: 20 }, (_, i) => ({ database: LONGEST(i), access: "read-only" })) },
   ],
 }
 

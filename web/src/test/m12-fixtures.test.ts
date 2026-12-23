@@ -16,8 +16,9 @@ function choices(action: string, field: string): unknown[] {
 }
 
 // The exports that are no whole output: texts and errors the tests below hold,
-// and TestQuotedTexts of web/m12_fixtures_test.go.
-const PARTS = ["m12Now", "sftpPublicKey", "sftpKnownHosts", "planRestored", "planWithheld", "withholdRefusal", "newKeyPairRefusal", "locationRefusal", "destinationTests", "restoreNoSpace", "restrictedRefusal"]
+// TestQuotedTexts of web/m12_fixtures_test.go and TestWebTexts of
+// internal/modules/backups.
+const PARTS = ["m12Now", "sftpPublicKey", "sftpKnownHosts", "planRestored", "planWithheld", "withholdRefusal", "newKeyPairRefusal", "locationRefusal", "destinationTests", "restoreNoSpace", "restorePlans", "restoreRefusals", "restoreFailures", "restrictedRefusal"]
 
 describe("M12 fixtures", () => {
   // Each fixture by its export's name, as the output it stands in.
@@ -35,16 +36,19 @@ describe("M12 fixtures", () => {
     scheduleNext: ["backups.schedule.check", fx.scheduleNext],
     snapshotsDefault: ["backups.snapshot.list", { snapshots: fx.snapshotsDefault }],
     snapshotsRebuilt: ["backups.snapshot.list", { snapshots: fx.snapshotsRebuilt }],
+    snapshotsRefused: ["backups.snapshot.list", { snapshots: fx.snapshotsRefused }],
     snapshotsWorst: ["backups.snapshot.list", { snapshots: fx.snapshotsWorst }],
     snapshotLs: ["backups.snapshot.ls", fx.snapshotLs],
     restoreCopyResult: ["backups.restore.copy", fx.restoreCopyResult],
     restoreInplaceResult: ["backups.restore.inplace", fx.restoreInplaceResult],
     restoreNewDatabaseResult: ["backups.restore.inplace", fx.restoreNewDatabaseResult],
+    restoreEmptyViewsResult: ["backups.restore.inplace", fx.restoreEmptyViewsResult],
     restoresDefault: ["backups.restore.list", { restores: fx.restoresDefault }],
     restoresWorst: ["backups.restore.list", { restores: fx.restoresWorst }],
     instancesDefault: ["databases.instance.list", fx.instancesDefault],
     instancesUnhealthy: ["databases.instance.list", { instances: fx.instancesUnhealthy, keptVolumes: [], offered: [] }],
     instanceDetail: ["databases.instance.get", fx.instanceDetail],
+    instanceDetailMarked: ["databases.instance.get", fx.instanceDetailMarked],
     instanceCreated: ["databases.instance.create", fx.instanceCreated],
     instancesWorst: ["databases.instance.list", fx.instancesWorst],
     instanceDetailWorst: ["databases.instance.get", fx.instanceDetailWorst],
