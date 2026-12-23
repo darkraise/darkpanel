@@ -418,6 +418,58 @@ func TestSrPassKeepsAServerItCannotRead(t *testing.T) {
 	}
 }
 
+// TestSrPassHoldsUpNoOtherHost: an answer that cannot be stored, or that nobody could read back, is an error of its
+// host alone; the pass stores what the others answered, and the list goes on.
+func TestSrPassHoldsUpNoOtherHost(t *testing.T) {
+	year10000 := time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("", -3600))
+	for name, answer := range map[string]ServerStatus{
+		"a time of the year 10000 in UTC": {Installed: true, Mode: "ip", HostName: srIP, DerperVersion: "v1.104.1", UnitActive: true, CertName: srPin, CertNotAfter: &year10000},
+		"a mode that there is not":        {Installed: true, Mode: "letsdecrypt", HostName: "derp.example.com", DerperVersion: "v1.104.1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := srWorld(t)
+			old := h.clock.Now().Add(-3 * time.Minute)
+			stored := serverRecord{HostID: "h1", Mode: "ip", HostName: srIP, DerperVersion: "v1.100.0", CertName: srPin, CertNotAfter: srNotAfter(h),
+				UnitActive: true, CheckedAt: old}
+			srPut(t, h, stored)
+			srServe(h, "h1", answer)
+			srPass(t, h)
+			stored.Error = "the agent's answer makes no sense"
+			if got, ok := srLoad(t, h, "h1"); !ok || !srSame(got, stored) {
+				t.Errorf("record of h1 = %+v (found %v), want the stored fields with error %q", got, ok, stored.Error)
+			}
+			if got, ok := srLoad(t, h, "h2"); !ok || !got.CheckedAt.Equal(h.clock.Now()) {
+				t.Errorf("record of h2 = %+v (found %v), want it of this pass", got, ok)
+			}
+			if servers, _ := srList(t, h); len(servers.Servers) != 2 {
+				t.Errorf("%d servers listed, want both", len(servers.Servers))
+			}
+		})
+	}
+}
+
+// TestSrStoredTimeNobodyReads: a time that an earlier version stored and nobody can read counts as none, and the
+// next good answer replaces it.
+func TestSrStoredTimeNobodyReads(t *testing.T) {
+	h := srWorld(t)
+	srPass(t, h)
+	exec := func(query string) {
+		t.Helper()
+		err := h.ctlDB.Write(context.Background(), func(tx *sql.Tx) error { _, err := tx.Exec(query); return err })
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE derp_servers SET cert_not_after = '10000-01-01T00:59:59.000000000Z' WHERE host_id = 'h1'`)
+	if got, ok := srLoad(t, h, "h1"); !ok || !got.CertNotAfter.IsZero() {
+		t.Errorf("record of h1 = %+v (found %v), want it without a time", got, ok)
+	}
+	srPass(t, h)
+	if got, _ := srLoad(t, h, "h1"); !got.CertNotAfter.Equal(srNotAfter(h)) {
+		t.Errorf("after a good read the certificate ends %v, want %v", got.CertNotAfter, srNotAfter(h))
+	}
+}
+
 // TestSrPassReadsAsTheServiceActor: the status reads carry the service's own admin principal.
 func TestSrPassReadsAsTheServiceActor(t *testing.T) {
 	h := newDPHost(t)

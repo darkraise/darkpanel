@@ -10,6 +10,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/derp/artifact"
+	"github.com/darkraise/darkpanel/internal/modules/derp/server"
 )
 
 const (
@@ -268,6 +269,9 @@ func (d dp) readServerStatuses(ctx context.Context, env core.Env, hosts []probeH
 			timer := env.Clock.AfterFunc(serversReadWait, cancel)
 			defer timer.Stop()
 			st, err := readStatus(rctx, env, h.ID, nil)
+			if err == nil {
+				err = storable(st)
+			}
 			results[i] = result{status: st, err: err}
 		}()
 	}
@@ -285,6 +289,24 @@ func (d dp) readServerStatuses(ctx context.Context, env core.Env, hosts []probeH
 		statuses[h.ID] = results[i].status
 	}
 	return statuses, unreadable, nil
+}
+
+// storable refuses an answer that the table does not take, or that nobody could read back: a time is stored in UTC,
+// where it can lie in another year than in its own zone. Either would end the pass, and what it stores of every
+// other host with it.
+func storable(st ServerStatus) error {
+	if !st.Installed {
+		return nil
+	}
+	sound := st.Mode == server.ModeIP || st.Mode == server.ModeLetsEncrypt
+	if st.CertNotAfter != nil {
+		_, err := parseStoreTime(storeTime(*st.CertNotAfter))
+		sound = sound && err == nil
+	}
+	if !sound {
+		return errcode.New(errcode.ModuleUnavailable, "the agent's answer makes no sense")
+	}
+	return nil
 }
 
 // serversReadFailure is the client-safe text stored for a host whose status read failed: the detail of a coded

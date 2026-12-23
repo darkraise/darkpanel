@@ -257,9 +257,11 @@ func serverRecordScan(row rowScanner) (serverRecord, error) {
 		&r.UnitActive, &checked, &r.Error); err != nil {
 		return serverRecord{}, err
 	}
-	if err := errors.Join(scanTime(&r.CertNotAfter, "cert not after", notAfter), scanTime(&r.CheckedAt, "checked at", checked)); err != nil {
+	if err := scanTime(&r.CheckedAt, "checked at", checked); err != nil {
 		return serverRecord{}, err
 	}
+	// The host names this time. One that nobody can read counts as none, so that it hides no other server.
+	r.CertNotAfter, _ = parseStoreTime(notAfter)
 	return r, nil
 }
 
