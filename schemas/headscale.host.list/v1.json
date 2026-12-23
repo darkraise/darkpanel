@@ -54,7 +54,7 @@
           },
           "server": {
             "type": "string",
-            "description": "The control server it is signed in to; empty when it is signed out or was not asked."
+            "description": "The control server it is signed in to, or was when its sign-in ended there; empty when it is logged out or was not asked."
           },
           "node": {
             "type": "string",
@@ -65,7 +65,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; agentOverTailnet: its agent last reached the controller through this network."
+            "description": "What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; expired: its sign-in at another server ended and could still be renewed there, until it joins; agentOverTailnet: its agent last reached the controller through this network."
           }
         },
         "type": "object",

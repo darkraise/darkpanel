@@ -379,7 +379,9 @@ Returned in the `output` field of the response.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `backendState` | string | yes | The backend state: NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting or Running. |
+| `connected` | boolean | yes | Whether tailscaled is connected to that server now. While it is not, the node can still be in the network of another one: it names a server as soon as a move there begins. |
 | `controlServer` | string | yes | The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login. |
+| `expired` | boolean | yes | Whether the node is signed out but still holds the key of its last sign-in, as after that expired or an admin of the network ended it. |
 | `health` | array of string | yes | The health warnings tailscaled reports. |
 | `magicDNSSuffix` | string | yes | The tailnet's MagicDNS suffix. |
 | `peers` | array of object | yes | The tailnet's other nodes, sorted by DNS name, then id. |

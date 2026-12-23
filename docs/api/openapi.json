@@ -22086,14 +22086,14 @@
             "type": "string"
           },
           "notes": {
-            "description": "What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; agentOverTailnet: its agent last reached the controller through this network.",
+            "description": "What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; expired: its sign-in at another server ended and could still be renewed there, until it joins; agentOverTailnet: its agent last reached the controller through this network.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "server": {
-            "description": "The control server it is signed in to; empty when it is signed out or was not asked.",
+            "description": "The control server it is signed in to, or was when its sign-in ended there; empty when it is logged out or was not asked.",
             "type": "string"
           },
           "state": {
@@ -24163,7 +24163,7 @@
             "type": "string"
           },
           "state": {
-            "description": "unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it.",
+            "description": "unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it, or one that is turned off.",
             "enum": [
               "unknown",
               "ok",
@@ -24568,7 +24568,7 @@
             "type": "string"
           },
           "state": {
-            "description": "unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it.",
+            "description": "unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it, or one that is turned off.",
             "enum": [
               "unknown",
               "ok",
@@ -38333,9 +38333,17 @@
             "description": "The backend state: NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting or Running.",
             "type": "string"
           },
+          "connected": {
+            "description": "Whether tailscaled is connected to that server now. While it is not, the node can still be in the network of another one: it names a server as soon as a move there begins.",
+            "type": "boolean"
+          },
           "controlServer": {
             "description": "The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login.",
             "type": "string"
+          },
+          "expired": {
+            "description": "Whether the node is signed out but still holds the key of its last sign-in, as after that expired or an admin of the network ended it.",
+            "type": "boolean"
           },
           "health": {
             "description": "The health warnings tailscaled reports.",
@@ -38391,6 +38399,8 @@
           "version",
           "backendState",
           "controlServer",
+          "connected",
+          "expired",
           "self",
           "tailnet",
           "magicDNSSuffix",
@@ -67921,7 +67931,7 @@
             "token": []
           }
         ],
-        "summary": "Sign a device out at once. The undo lets it back in by itself."
+        "summary": "Sign a device out at once. The undo lets it back in by itself, or once Tailscale restarts on it."
       }
     },
     "/api/v1/hosts/{host}/actions/headscale.node.expire/v1/plan": {
@@ -67979,7 +67989,7 @@
             "token": []
           }
         ],
-        "summary": "Sign a device out at once. The undo lets it back in by itself."
+        "summary": "Sign a device out at once. The undo lets it back in by itself, or once Tailscale restarts on it."
       }
     },
     "/api/v1/hosts/{host}/actions/headscale.node.list/v1/read": {

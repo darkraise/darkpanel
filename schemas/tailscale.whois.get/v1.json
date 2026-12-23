@@ -31,7 +31,7 @@
         "properties": {
           "controlServer": {
             "type": "string",
-            "description": "The control server of the network, as tailscale.status names it; empty when it changed during the lookup."
+            "description": "The control server of the network that answered, as tailscale.status names it; empty while the node is not connected to it, and when it changed during the lookup."
           },
           "loginName": {
             "type": "string",

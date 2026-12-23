@@ -242,6 +242,14 @@
             "type": "string",
             "description": "The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login."
           },
+          "connected": {
+            "type": "boolean",
+            "description": "Whether tailscaled is connected to that server now. While it is not, the node can still be in the network of another one: it names a server as soon as a move there begins."
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "Whether the node is signed out but still holds the key of its last sign-in, as after that expired or an admin of the network ended it."
+          },
           "self": {
             "oneOf": [
               {
@@ -293,6 +301,8 @@
           "version",
           "backendState",
           "controlServer",
+          "connected",
+          "expired",
           "self",
           "tailnet",
           "magicDNSSuffix",

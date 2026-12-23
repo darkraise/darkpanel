@@ -114,8 +114,8 @@ Returned in the `output` field of the response.
 | `hosts[].hostId` | string | yes | Id of the host. |
 | `hosts[].name` | string | yes | The host's name. |
 | `hosts[].node` | string | yes | Its device's id at this server; empty when it has not joined. |
-| `hosts[].notes` | array of string | yes | What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; agentOverTailnet: its agent last reached the controller through this network. |
-| `hosts[].server` | string | yes | The control server it is signed in to; empty when it is signed out or was not asked. |
+| `hosts[].notes` | array of string | yes | What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; expired: its sign-in at another server ended and could still be renewed there, until it joins; agentOverTailnet: its agent last reached the controller through this network. |
+| `hosts[].server` | string | yes | The control server it is signed in to, or was when its sign-in ended there; empty when it is logged out or was not asked. |
 | `hosts[].state` | string | yes | joined: it is in this network; ready: it can join; missing: Tailscale is not installed; elsewhere: it is signed in to another server, or to an earlier one of this name; starting: Tailscale is still starting; old: its agent does not know the module; off: the Tailscale module is turned off there. Values: joined, ready, missing, elsewhere, starting, offline, old, off. |
 | `unread` | string | yes | Why the server's devices could not be listed, empty when they could. Until then no host has its device's id here, and one that does not answer may lack the note agentOverTailnet. |
 
@@ -267,7 +267,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## headscale.node.expire v1
 
-Sign a device out at once. The undo lets it back in by itself.
+Sign a device out at once. The undo lets it back in by itself, or once Tailscale restarts on it.
 
 | Operation | Request |
 |---|---|
@@ -775,7 +775,7 @@ Returned in the `output` field of the response.
 | `public` | object | yes | What the server's name leads to, seen from the controller. |
 | `public.checkedAt` | string (date-time) or null | yes |  |
 | `public.detail` | string | yes | More about it, such as: the certificate expired on 3 Dec 2026. |
-| `public.state` | string | yes | unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it. Values: unknown, ok, dns, unreachable, certificate, upgrade, proxy, other, cloudflare, unpublished. |
+| `public.state` | string | yes | unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it, or one that is turned off. Values: unknown, ok, dns, unreachable, certificate, upgrade, proxy, other, cloudflare, unpublished. |
 | `recorded` | boolean | yes | Whether this controller deployed or published the server. |
 | `relayDrift` | array of object | yes | The relays in the server's list that are no longer what it says. |
 | `relayDrift[].name` | string | yes | The relay's name in the list. |
@@ -872,7 +872,7 @@ Returned in the `output` field of the response.
 | `servers[].public` | object | yes | What the server's name leads to, seen from the controller. |
 | `servers[].public.checkedAt` | string (date-time) or null | yes |  |
 | `servers[].public.detail` | string | yes | More about it, such as: the certificate expired on 3 Dec 2026. |
-| `servers[].public.state` | string | yes | unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it. Values: unknown, ok, dns, unreachable, certificate, upgrade, proxy, other, cloudflare, unpublished. |
+| `servers[].public.state` | string | yes | unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it, or one that is turned off. Values: unknown, ok, dns, unreachable, certificate, upgrade, proxy, other, cloudflare, unpublished. |
 | `servers[].recorded` | boolean | yes | Whether this controller deployed or published the server. |
 | `servers[].relayDrift` | array of object | yes | The relays in the server's list that are no longer what it says. |
 | `servers[].relayDrift[].name` | string | yes | The relay's name in the list. |
