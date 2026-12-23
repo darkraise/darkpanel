@@ -400,6 +400,88 @@ func TestAcDisconnectWithCleanupPending(t *testing.T) {
 	}
 }
 
+// TestAcDisconnectDuringRecordChange: the account stays while a DNS record is
+// being changed, and while nobody knows whether one was.
+func TestAcDisconnectDuringRecordChange(t *testing.T) {
+	r := newDNSRig(t)
+	const input = `{}`
+	early, err := r.eng.Plan(t.Context(), acAdmin, core.ActionRef{Name: "cloudflare.account.disconnect", Version: 1}, json.RawMessage(input), core.PlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when, reason string) {
+		t.Helper()
+		_, _, err := acRun(t, r.eng, "cloudflare.account.disconnect", input)
+		if e := errcode.From(err); e.Code != errcode.CloudCleanupPending || e.Detail != "cleanup is pending: "+reason {
+			t.Errorf("%s: %v\nwant %s: cleanup is pending: %s", when, err, errcode.CloudCleanupPending, reason)
+		}
+		_, err = r.eng.Apply(t.Context(), acAdmin, early.PlanID, core.ApplyOptions{Confirmation: early.Confirmation})
+		if dnsCode(err) != errcode.CloudCleanupPending {
+			t.Errorf("%s, by a plan from before: %v, want %s", when, err, errcode.CloudCleanupPending)
+		}
+	}
+
+	pv := r.mustPlan("create", `"name":"api.example.com","type":"A","content":"203.0.113.10"`)
+	arrived, release := r.srv.Cloud().Hold(http.MethodPost, r.path("/dns_records"))
+	a := r.start(pv)
+	dnsWait(t, "the creation", arrived)
+	id := r.onlyChange()
+	refused("during a creation", "change "+id+" (cloudflare.record.create) is applying")
+	release()
+	if got := a.end(t); got != core.StateCompleted {
+		t.Fatalf("the creation: %s", got)
+	}
+
+	arrived, release = r.srv.Cloud().Hold(http.MethodDelete, r.path("/dns_records/"+r.recordID(id)))
+	if _, err := r.eng.Undo(t.Context(), acAdmin, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	dnsWait(t, "the deletion", arrived)
+	refused("during its undo", "change "+id+" (cloudflare.record.create) is undoing")
+	release()
+	if v := r.settled(id, core.StateUndoing); v.State != core.StateReverted {
+		t.Fatalf("the undo: %s", dnsOutcome(v, nil))
+	}
+
+	lost := r.applyLost(r.mustPlan("create", `"name":"www.example.com","type":"A","content":"203.0.113.10"`), http.MethodPost, "/dns_records")
+	refused("after a write without an answer", "unresolved effect "+lost.ID+"#1 on "+r.effect(lost.ID).Resource)
+	if err := r.resolve(lost.ID, core.ResolutionReconcile); err != nil {
+		t.Fatal(err)
+	}
+	// The change still needs repair, for which a better token may be the way.
+	if _, cv, err := acRun(t, r.eng, "cloudflare.account.disconnect", input); err != nil || cv.State != core.StateCompleted {
+		t.Errorf("once the write is settled: %s", dnsOutcome(cv, err))
+	}
+}
+
+// TestAcRecordChangesInProgress: a change of a record keeps the account in every
+// state in which it can still write, and in no other. Changes of another kind
+// hold the lock of the account.
+func TestAcRecordChangesInProgress(t *testing.T) {
+	r := newDNSRig(t)
+	var want []string
+	for i, state := range []string{
+		core.StateApplying, core.StateUndoing, core.StateRecovering, core.StateReleasing,
+		core.StateCompleted, core.StateFailed, core.StateNeedsRepair, core.StateReverted, core.StateKept, core.StateInterrupted,
+	} {
+		id := fmt.Sprintf("01J0000000000000000000AP%02d", i)
+		r.journal(id, "cloudflare.record.update", state, core.Effect{Kind: core.EffectModify, Resource: "cloudflare.record:z/r", State: core.EffectMade})
+		if i < 4 {
+			want = append(want, fmt.Sprintf("change %s (cloudflare.record.update) is %s", id, state))
+		}
+	}
+	r.journal("01J0000000000000000000AP99", "cloudflare.hostname.add", core.StateApplying,
+		core.Effect{Kind: core.EffectModify, Resource: "cloudflare.ingress:t/h", State: core.EffectMade})
+	var got []string
+	cfWrite(t, r.h.db, func(ctx context.Context, tx *sql.Tx) (err error) {
+		got, err = cleanupPending(ctx, tx)
+		return err
+	})
+	if !slices.Equal(got, want) {
+		t.Errorf("pending %q, want %q", got, want)
+	}
+}
+
 func TestAcGet(t *testing.T) {
 	srv := fake.New(t)
 	h := newCFHost(t)

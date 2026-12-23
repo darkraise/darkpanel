@@ -154,9 +154,9 @@ tunnels, the hostnames and the connectors in place, but while no account is
 connected every change that needs Cloudflare refuses with `cloud.not_connected`.
 It refuses with `cloud.cleanup_pending` while Darkpanel still has a cleanup
 pending on the account, and lists each item: a hostname that is not in the phase
-`active`, which means an add or a removal is in progress, and an unresolved
-effect of a Cloudflare change. Finish them first, or give them up with
-`--abandon-cleanup`.
+`active`, which means an add or a removal is in progress, a change of a DNS
+record that is in progress, and an unresolved effect of a Cloudflare change.
+Finish them first, or give them up with `--abandon-cleanup`.
 
 ### Tunnels and connectors
 

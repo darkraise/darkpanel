@@ -347,10 +347,11 @@ func deleteHostname(ctx context.Context, tx *sql.Tx, hostname string) error {
 }
 
 // cleanupPending names what blocks deleting the account row (spec 1.9): each
-// hostname row not in phase active, and each unresolved effect whose
-// resource starts with "cloudflare.". An intended effect does not count, as
-// the disconnecting change holds one while it checks. It reads through tx,
-// so it sees the transaction's own writes.
+// hostname row not in phase active, each unresolved effect whose resource
+// starts with "cloudflare.", and each change of a DNS record in progress,
+// which does not hold the lock of the account. An intended effect does not
+// count, as the disconnecting change holds one while it checks. It reads
+// through tx, so it sees the transaction's own writes.
 func cleanupPending(ctx context.Context, tx *sql.Tx) ([]string, error) {
 	var out []string
 	hosts, err := tx.QueryContext(ctx, `SELECT hostname, phase FROM cloudflare_hostnames
@@ -369,8 +370,8 @@ func cleanupPending(ctx context.Context, tx *sql.Tx) ([]string, error) {
 	if err := hosts.Err(); err != nil {
 		return nil, fmt.Errorf("cloudflare: cleanup pending hostnames: %w", err)
 	}
-	// Both queries share the transaction's one connection, so the hostname
-	// rows are closed before the effects are queried.
+	// The queries share the transaction's one connection, so the rows of one
+	// are closed before the next.
 	if err := hosts.Close(); err != nil {
 		return nil, fmt.Errorf("cloudflare: cleanup pending hostnames: %w", err)
 	}
@@ -394,6 +395,26 @@ func cleanupPending(ctx context.Context, tx *sql.Tx) ([]string, error) {
 	}
 	if err := effects.Err(); err != nil {
 		return nil, fmt.Errorf("cloudflare: cleanup pending effects: %w", err)
+	}
+	if err := effects.Close(); err != nil {
+		return nil, fmt.Errorf("cloudflare: cleanup pending effects: %w", err)
+	}
+
+	changes, err := tx.QueryContext(ctx, `SELECT id, action, state FROM core_changes
+		WHERE substr(action, 1, 18) = 'cloudflare.record.' AND state IN ('applying', 'undoing', 'recovering', 'releasing') ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("cloudflare: cleanup pending record changes: %w", err)
+	}
+	defer func() { _ = changes.Close() }()
+	for changes.Next() {
+		var id, action, state string
+		if err := changes.Scan(&id, &action, &state); err != nil {
+			return nil, fmt.Errorf("cloudflare: cleanup pending record changes: %w", err)
+		}
+		out = append(out, fmt.Sprintf("change %s (%s) is %s", id, action, state))
+	}
+	if err := changes.Err(); err != nil {
+		return nil, fmt.Errorf("cloudflare: cleanup pending record changes: %w", err)
 	}
 	return out, nil
 }
