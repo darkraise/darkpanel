@@ -3,6 +3,7 @@
 package harness
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -38,7 +39,14 @@ const (
 	// load of the other lasts 20 seconds.
 	m12oLedger = "ledger"
 	m12oSlow   = "slow"
+
+	// m12oWorker is an owner of app_db who has made nothing in it.
+	m12oWorker = "worker"
 )
+
+// m12oLive are the tests of the databases test binary that the steps begin
+// with: loading a dump, and the rights of the users after it.
+var m12oLive = []string{"TestPostgresLoadLive", "TestPostgresRightsOutlastALoadLive"}
 
 // The statements of the databases' owners.
 const (
@@ -53,7 +61,7 @@ CREATE TABLE events_1 PARTITION OF events FOR VALUES FROM (1) TO (10);
 INSERT INTO events VALUES (1, 'one'), (9, 'nine');
 CREATE TABLE closed (v text);
 INSERT INTO closed VALUES ('for its owner alone');
-REVOKE ALL ON closed FROM ` + m12Reader + `, ` + m12Other + `;
+REVOKE ALL ON closed FROM ` + m12Reader + `, ` + m12Other + `, ` + m12oWorker + `;
 CREATE MATERIALIZED VIEW totals AS SELECT count(*) AS n FROM orders;
 SELECT lo_from_bytea(4711, 'a large object');
 CREATE FUNCTION grab() RETURNS void LANGUAGE plpgsql AS $f$
@@ -73,6 +81,7 @@ INSERT INTO prices VALUES (1), (2);`
 	m12oDamage = `UPDATE orders SET v = 'changed';
 DROP TABLE lines;
 DROP TABLE prices;
+DROP TABLE closed;
 SELECT lo_unlink(4711);
 CREATE TABLE events_2 PARTITION OF events FOR VALUES FROM (10) TO (20);
 INSERT INTO events VALUES (11, 'eleven');
@@ -112,8 +121,9 @@ FROM pg_roles r WHERE r.rolname !~ '^pg_' ORDER BY 1;`
 // m12oRun is what the steps of dbOwner share.
 type m12oRun struct {
 	*m12Run
-	d m12DB
-	u *m12Users // the two owners of app_db and its read-only user
+	d      m12DB
+	u      *m12Users // the two owners of app_db with tables, and its read-only user
+	worker m12Login
 	// dumps are the snapshots of the databases, and was and roles the databases
 	// and the instance's users as they were then.
 	dumps, was map[string]string
@@ -146,8 +156,8 @@ func (r *m12Run) dbOwner(t *testing.T) {
 	})
 }
 
-// dbOwnerLive runs TestPostgresLoadLive on the agent, against the pinned
-// Docker Engine and today's image of major.
+// dbOwnerLive runs m12oLive on the agent, against the pinned Docker Engine and
+// today's image of major.
 func (r *m12Run) dbOwnerLive(t *testing.T, major string) {
 	if *databasesTestFlag == "" {
 		t.Fatal("harness: -databases-test is required: the path of the databases test binary the workflow builds")
@@ -157,8 +167,8 @@ func (r *m12Run) dbOwnerLive(t *testing.T, major string) {
 	}
 	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo rm -f "+m12oRemote) })
 	out, err := r.f.agent.Run(r.ctx, "sudo env DARKPANEL_DOCKER_LIVE=1 "+m12oRemote+
-		" -test.run '^TestPostgresLoadLive$/^"+major+"$' -test.v -test.timeout 20m 2>&1")
-	t.Logf("TestPostgresLoadLive on the agent:\n%s", out)
+		" -test.run '^("+strings.Join(m12oLive, "|")+")$/^"+major+"$' -test.v -test.timeout 20m 2>&1")
+	t.Logf("the live tests of the databases on the agent:\n%s", out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,14 +177,16 @@ func (r *m12Run) dbOwnerLive(t *testing.T, major string) {
 	}
 }
 
-// m12oLiveVerdict reads the -test.v output of TestPostgresLoadLive, which ends
-// with PASS also when the test skipped itself or no release matched.
+// m12oLiveVerdict reads the -test.v output of m12oLive, which ends with PASS
+// also when a test skipped itself or no release matched.
 func m12oLiveVerdict(out, major string) error {
-	switch {
-	case strings.Contains(out, "--- SKIP"):
-		return errors.New("harness: TestPostgresLoadLive or a step of it was skipped")
-	case !strings.Contains(out, "--- PASS: TestPostgresLoadLive/"+major+" ("):
-		return fmt.Errorf("harness: TestPostgresLoadLive did not pass on PostgreSQL %s", major)
+	if strings.Contains(out, "--- SKIP") {
+		return errors.New("harness: a live test of the databases or a step of it was skipped")
+	}
+	for _, name := range m12oLive {
+		if !strings.Contains(out, "--- PASS: "+name+"/"+major+" (") {
+			return fmt.Errorf("harness: %s did not pass on PostgreSQL %s", name, major)
+		}
 	}
 	return nil
 }
@@ -185,6 +197,7 @@ func (o *m12oRun) fill(t *testing.T) {
 	t.Helper()
 	o.u.reader = o.user(t, o.d, m12Reader, m12AppDB, databases.AccessReadOnly)
 	o.u.other = o.user(t, o.d, m12Other, m12AppDB, databases.AccessOwner)
+	o.worker = o.user(t, o.d, m12oWorker, m12AppDB, databases.AccessOwner)
 	o.must(t, o.d, o.u.owner, m12oShop)
 	o.must(t, o.d, o.u.other, "CREATE TABLE pages (id int PRIMARY KEY, v text); INSERT INTO pages VALUES (1, 'home'); REVOKE ALL ON pages FROM "+m12Owner+";")
 	o.super(t, o.d, "postgres", "CREATE DATABASE "+m12oLedger+" OWNER "+m12Owner+"; CREATE DATABASE "+m12oSlow+" OWNER "+m12Owner+";")
@@ -293,8 +306,9 @@ func (o *m12oRun) risk(t *testing.T) {
 }
 
 // inPlace: a restore over the database brings back its rows, keys, partitions,
-// large object, owners and rights. It takes the partition made since, which its
-// plan names, and nothing else.
+// large object, owners and rights, and closes a dropped table to whom it was
+// closed. It takes the partition made since, which its plan names, and nothing
+// else: a table that another owner has now stays his.
 func (o *m12oRun) inPlace(t *testing.T) {
 	o.must(t, o.d, o.u.owner, m12oDamage)
 	o.super(t, o.d, m12AppDB, "ALTER TABLE pages OWNER TO "+m12Owner+";")
@@ -316,21 +330,34 @@ func (o *m12oRun) inPlace(t *testing.T) {
 	}
 	o.sameUsers(t, "after the restore")
 	m12Same(t, "the table made since the dump", o.must(t, o.d, o.u.owner, "SELECT v FROM later; DROP TABLE later;"), "stays")
+	m12Same(t, "the owner of table pages", o.super(t, o.d, m12AppDB,
+		"SELECT tableowner FROM pg_tables WHERE tablename = 'pages'; ALTER TABLE pages OWNER TO "+m12Other+";"), m12Owner)
 	o.same(t, m12AppDB, "after the restore", o.was[m12AppDB])
 	o.denied(t, o.d, o.u.reader, "SELECT v FROM closed;", m12NoWrite)
 }
 
-// newDatabase: both owners write to a database that a restore made, and nobody
-// else can open it.
+// newDatabase: every owner writes to a database that a restore made, also the
+// one who had made nothing in it. The read-only user can open it when it was
+// lost and comes back, and no copy of it.
 func (o *m12oRun) newDatabase(t *testing.T) {
-	const db = "app_new"
-	o.stepUp(t)
-	o.apply(t, m12oRestore, o.restore(m12AppDB, db), nil)
-	o.sameUsers(t, "after the restore")
-	o.same(t, db, "after the restore", o.was[m12AppDB])
-	o.must(t, o.d, o.in(db), "INSERT INTO orders (v) VALUES ('new'); CREATE TABLE more (i int);")
-	o.must(t, o.d, m12Login{m12Other, o.u.other.password, db}, "INSERT INTO pages VALUES (2, 'new'); CREATE TABLE much_more (i int);")
-	o.denied(t, o.d, m12Login{m12Reader, o.u.reader.password, db}, "SELECT 1;", m12NoDatabase)
+	o.apply(t, "databases.database.drop", databases.DatabaseInput{Name: o.d.name, Database: m12AppDB}, nil)
+	for _, newName := range []string{"", "app_new"} {
+		db := cmp.Or(newName, m12AppDB)
+		o.stepUp(t)
+		o.apply(t, m12oRestore, o.restore(m12AppDB, newName), nil)
+		o.sameUsers(t, "after the restore of "+db)
+		o.same(t, db, "after the restore", o.was[m12AppDB])
+		o.must(t, o.d, o.in(db), "INSERT INTO orders (v) VALUES ('new'); CREATE TABLE more (i int);")
+		o.must(t, o.d, m12Login{m12Other, o.u.other.password, db}, "INSERT INTO pages VALUES (2, 'new'); CREATE TABLE much_more (i int);")
+		o.must(t, o.d, m12Login{m12oWorker, o.worker.password, db}, "INSERT INTO pages VALUES (3, 'newer'); INSERT INTO more VALUES (1); CREATE TABLE most (i int);")
+		reader := m12Login{m12Reader, o.u.reader.password, db}
+		if newName != "" {
+			o.denied(t, o.d, reader, "SELECT 1;", m12NoDatabase)
+			continue
+		}
+		m12Same(t, "the rows that the read-only user finds", o.must(t, o.d, reader, "SELECT count(*) FROM pages; SELECT count(*) FROM most;"), "3\n0")
+		o.denied(t, o.d, reader, "SELECT v FROM closed;", m12NoWrite)
+	}
 }
 
 // fails: a table made since refers to one of the dump, which can then not be
@@ -471,14 +498,16 @@ func TestM12oMajors(t *testing.T) {
 }
 
 func TestM12oLiveVerdict(t *testing.T) {
-	const passed = "=== RUN   TestPostgresLoadLive/17\n--- PASS: TestPostgresLoadLive (81.30s)\n    --- PASS: TestPostgresLoadLive/17 (81.20s)\nPASS\n" //nolint:gosec // G101: what go test prints, not a credential
+	const loaded = "=== RUN   TestPostgresLoadLive/17\n--- PASS: TestPostgresLoadLive (81.30s)\n    --- PASS: TestPostgresLoadLive/17 (81.20s)\n"         //nolint:gosec // G101: what go test prints, not a credential
+	const passed = loaded + "--- PASS: TestPostgresRightsOutlastALoadLive (41.30s)\n    --- PASS: TestPostgresRightsOutlastALoadLive/17 (41.20s)\nPASS\n" //nolint:gosec // G101: what go test prints, not a credential
 	if err := m12oLiveVerdict(passed, "17"); err != nil {
 		t.Error(err)
 	}
 	for name, out := range map[string]string{
 		"the test skipped itself": "--- SKIP: TestPostgresLoadLive (0.00s)\nPASS\n",
 		"a step skipped itself":   passed + "        --- SKIP: TestPostgresLoadLive/17/log (0.00s)\n",
-		"no release matched":      "--- PASS: TestPostgresLoadLive (0.00s)\nPASS\n",
+		"no release matched":      "--- PASS: TestPostgresLoadLive (0.00s)\n--- PASS: TestPostgresRightsOutlastALoadLive (0.00s)\nPASS\n",
+		"the rights did not run":  loaded + "PASS\n",
 		"another release passed":  strings.ReplaceAll(passed, "/17", "/18"),
 	} {
 		if m12oLiveVerdict(out, "17") == nil {

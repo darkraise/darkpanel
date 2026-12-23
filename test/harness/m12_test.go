@@ -1071,7 +1071,9 @@ func (r *m12Run) dbNewInstance(t *testing.T, u *m12Users) {
 // dbNewPostgres: a PostgreSQL instance made anew has another superuser
 // password than the dumps of the removed one. It keeps that password through
 // a restore of their roles, and the owner signs in with the one it had. A
-// database of the instance opens only to the users it was granted there.
+// database of the instance opens only to the users it was granted there: the
+// plan names the others who could open the dumped one, and the grant that it
+// speaks of lets them in.
 func (r *m12Run) dbNewPostgres(t *testing.T, u *m12Users) {
 	d := m12PG
 	was := r.superuser(t, d, "postgres").password
@@ -1086,9 +1088,23 @@ func (r *m12Run) dbNewPostgres(t *testing.T, u *m12Users) {
 	if got := r.super(t, d, "postgres", "SELECT current_user;"); got != "postgres" {
 		t.Errorf("the superuser signs in as %q after the globals restore", got)
 	}
+	r.stepUp(t)
+	p, err := m4Plan(r.ctx, r.f.api, r.f.agentID, "backups.restore.inplace",
+		backups.RestoreInplaceInput{Repo: r.s3, Snapshot: r.dump(t, d.name+"/"+m12AppDB), Kind: "database"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(p.Diff, func(l core.DiffLine) bool {
+		who, rest, _ := strings.Cut(l.Text, " could open the database that was dumped and may not open database "+m12AppDB+" now")
+		return slices.Contains(strings.FieldsFunc(who, func(c rune) bool { return c == ',' || c == ' ' }), m12Reader) && strings.Contains(rest, "GRANT CONNECT")
+	}) {
+		t.Errorf("the plan does not name %s as a user whom database %s does not let in: %s", m12Reader, m12AppDB, m3JSON(p.Diff))
+	}
 	r.restoreDB(t, d, "database", d.name+"/"+m12AppDB, "")
 	m12Same(t, "what the owner reads in the new instance", r.must(t, d, u.owner, m12Items), u.items)
 	r.denied(t, d, u.reader, "SELECT 1;", m12NoDatabase)
+	r.super(t, d, "postgres", "GRANT CONNECT ON DATABASE "+m12AppDB+" TO "+m12Reader+";")
+	m12Same(t, "what the read-only user reads once it is let in", r.must(t, d, u.reader, m12Items), u.items)
 }
 
 // dbUpdate: the agent restarts while an update pulls the instance's image;
