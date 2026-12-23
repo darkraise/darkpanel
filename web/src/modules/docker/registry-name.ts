@@ -74,7 +74,7 @@ function oneLetterOff(a: string, b: string): boolean {
 }
 
 const withoutEnding = (name: string) => name.replace(/\.[a-z]+$/, "")
-const parts = (name: string) => `-${name.replaceAll(".", "-")}-`
+const parts = (name: string) => `-${name.replace(/\./g, "-")}-`
 
 // meantRegistry is the well-known registry that registry looks like, whose owner would get
 // the password that was meant for the other: it is one letter away, ends otherwise, or holds

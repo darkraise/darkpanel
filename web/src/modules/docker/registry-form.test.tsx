@@ -136,7 +136,7 @@ describe("the form of a sign-in", () => {
   test("a password that is changed while the registry is asked gets a plan of its own, and that alone a review", async () => {
     const answers: ((r: StubResponse) => void)[] = []
     const { fill, review, onReview, planned } = setup({}, { [PLAN]: () => new Promise<StubResponse>((r) => answers.push(r)) })
-    const answer = (planId: string) => act(async () => answers.at(-1)!({ body: { ...registryPlans.first, planId } }))
+    const answer = (planId: string) => act(async () => answers[answers.length - 1]!({ body: { ...registryPlans.first, planId } }))
     await fill({ ...FIELDS, "Password or token": "ghp_writes" })
     await review()
     await waitFor(() => expect(asking()).toBe("Asking ghcr.io, up to 15 s"))
