@@ -29,26 +29,34 @@ func containerRuleOps(cfg fwstate.Config, desired []model.Rule, newID func() str
 	if err != nil {
 		return nil, fmt.Errorf("firewall: container rule operations: %w", err)
 	}
-	var ops []ufwOp
+	if len(steps) == 0 {
+		return nil, nil
+	}
+	rules := map[string][]ruleGroup{}
+	for _, g := range ruleGroups(cfg) {
+		rules[g.Rule.ID] = append(rules[g.Rule.ID], g)
+	}
+	ops := make([]ufwOp, 0, len(steps))
 	for _, s := range steps {
+		var op ufwOp
 		switch {
 		case s.Delete != "":
-			found := findRules(cfg, s.Delete)
+			found := rules[s.Delete]
 			if len(found) != 1 {
 				return nil, fmt.Errorf("firewall: container rule operations: %d rules carry the id %s", len(found), s.Delete)
 			}
-			ops = append(ops, deleteRuleOp(found[0].Rule))
+			op = deleteRuleOp(found[0].Rule)
 		case s.Insert == 0:
-			op, err := addRuleOp(*s.Add)
-			if err != nil {
+			if op, err = addRuleOp(*s.Add); err != nil {
 				return nil, err
 			}
-			ops = append(ops, op)
 		default:
 			// An insert is journaled as an add: the rule's tag, not its
 			// position, is what recovery and the inverse find it by.
-			ops = append(ops, ufwOp{Kind: core.EffectCreate, Resource: ruleResource(s.Add.ID), Args: model.InsertArgs(s.Insert, *s.Add)})
+			op = ufwOp{Kind: core.EffectCreate, Resource: ruleResource(s.Add.ID), Args: model.InsertArgs(s.Insert, *s.Add)}
 		}
+		op.container = true
+		ops = append(ops, op)
 	}
 	return ops, nil
 }

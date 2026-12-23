@@ -160,8 +160,8 @@ func TestRunUfwOutcomes(t *testing.T) {
 			// test replaces it only for the run itself.
 			d := h.deps()
 			predict := d.edit
-			d.edit = func(cfg fwstate.Config, args []string) (fwstate.Config, error) {
-				next, err := predict(cfg, args)
+			d.edit = func(cfg fwstate.Config, vectors ...[]string) (fwstate.Config, error) {
+				next, err := predict(cfg, vectors...)
 				if c.script != nil {
 					h.ufw[key] = c.script
 				}

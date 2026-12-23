@@ -69,44 +69,35 @@ var (
 	reloadArgs  = []string{"reload"}
 )
 
-// predictTarget predicts change c from the configuration cfg0 and the
-// loaded state cur (spec 2.3), in the predictor's order: each command
-// edits the configuration; then the IPv6 refusal and the prediction of the
-// transition use the configuration from before the transition's own
-// command, whose edit gives the final configuration. The transition
-// follows UFW's state before and after: a start, a stop, a live apply when
-// only ufw commands change a running UFW that stays active (UFW loads its
-// user rules itself, without the stop of a reload that leaves the built-in
-// policies at ACCEPT; a "default" command restarts UFW itself, so it
-// predicts a reload that Darkpanel does not run), the same live apply with
-// the Docker block's chains loaded when its files change a running UFW, a
-// reload when a restore or a repair changes an active UFW, or none. After
-// "ufw --force enable", Apply also reloads when UFW never started (its
-// first start loads the package's template files, which it rewrites only
-// afterwards) and when UFW's chains are loaded already (ufw-init then loads
-// nothing). The sysctl values are the prediction of UFW's sysctl file for
-// the transition, with a restore's values over them for every key that
-// still exists.
+// predictTarget predicts change c from the configuration cfg0 and the loaded
+// state cur (spec 2.3), in the order in which Apply makes it: a restore's
+// configuration, the after files, then the edit of each command; then the IPv6
+// refusal and the prediction of the transition use the configuration from
+// before the transition's own command, whose edit gives the final
+// configuration. The transition follows UFW's state before and after: a start,
+// a stop, a live apply when only ufw commands change a running UFW that stays
+// active (UFW loads its user rules itself, without the stop of a reload that
+// leaves the built-in policies at ACCEPT; a "default" command restarts UFW
+// itself, with the files as they are by then, so it predicts a reload that
+// Darkpanel does not run), the same live apply with the Docker block's chains
+// loaded when its files change a running UFW, a reload when a restore or a
+// repair changes an active UFW, or none. After "ufw --force enable", Apply also
+// reloads when UFW never started (its first start loads the package's template
+// files, which it rewrites only afterwards) and when UFW's chains are loaded
+// already (ufw-init then loads nothing). The sysctl values are the prediction
+// of UFW's sysctl file for the transition, with a restore's values over them
+// for every key that still exists.
 //
 // The after files a change writes replace the configured ones, also over a
-// restore's configuration, since Apply writes them after a restore's files
-// and before the ufw commands. Writing them changes nothing loaded until
-// their chains load, so only reload, never files alone, makes a change to
-// an active UFW load them. The owned-chain cleanup runs before the transition
-// commands, so every prediction starts from the loaded state without
-// Darkpanel's chains, which a reload alone leaves loaded. The gate is in the
-// prediction as its text says, in both of Docker's strategies.
+// restore's configuration. Writing them changes nothing loaded until their
+// chains load, so only reload, never files alone, makes a change to an active
+// UFW load them. The owned-chain cleanup runs before the transition commands,
+// so every prediction starts from the loaded state without Darkpanel's chains,
+// which a reload alone leaves loaded. The gate is in the prediction as its text
+// says, in both of Docker's strategies.
 func (f fw) predictTarget(cfg0 fwstate.Config, cur fwstate.Loaded, c change) (target, error) {
 	tg := target{cfgN: cfg0}
-	for _, op := range c.ops {
-		next, err := f.d.edit(tg.cfgN, op.Args)
-		if err != nil {
-			return target{}, errcode.New(errcode.InvalidInput,
-				fmt.Sprintf("Darkpanel cannot predict ufw %s: %v", strings.Join(op.Args, " "), err))
-		}
-		tg.cfgN = next
-	}
-	want := tg.cfgN.Enabled
+	want := cfg0.Enabled
 	var restored map[string]string
 	if c.restore != nil {
 		cfgS, err := f.snapshotConfig(*c.restore)
@@ -121,6 +112,17 @@ func (f fw) predictTarget(cfg0 fwstate.Config, cur fwstate.Loaded, c change) (ta
 			return target{}, err
 		}
 		tg.cfgN = cfgF
+	}
+	if len(c.ops) > 0 {
+		next, err := f.d.edit(tg.cfgN, vectors(c.ops)...)
+		if err != nil {
+			what := "the ufw commands"
+			if len(c.ops) == 1 {
+				what = "ufw " + strings.Join(c.ops[0].Args, " ")
+			}
+			return target{}, errcode.New(errcode.InvalidInput, fmt.Sprintf("Darkpanel cannot predict %s: %v", what, err))
+		}
+		tg.cfgN = next
 	}
 	if c.enable != nil {
 		want = *c.enable
@@ -212,6 +214,15 @@ func (f fw) selfTransition(tg *target, cur fwstate.Loaded, tr fwstate.Transition
 	return nil
 }
 
+// vectors are the argument vectors of ops.
+func vectors(ops []ufwOp) [][]string {
+	out := make([][]string, len(ops))
+	for i, op := range ops {
+		out[i] = op.Args
+	}
+	return out
+}
+
 // hasDefaultOp reports whether some command of c is "ufw default …".
 func hasDefaultOp(c change) bool {
 	return slices.ContainsFunc(c.ops, func(op ufwOp) bool {
@@ -253,11 +264,15 @@ func (f fw) start(tg *target, cur fwstate.Loaded, running bool) error {
 	return nil
 }
 
-// edit predicts a transition command's edit of the configuration.
-func (f fw) edit(cfg fwstate.Config, args []string) (fwstate.Config, error) {
-	next, err := f.d.edit(cfg, args)
+// edit predicts what ufw commands make of the configuration.
+func (f fw) edit(cfg fwstate.Config, vectors ...[]string) (fwstate.Config, error) {
+	next, err := f.d.edit(cfg, vectors...)
 	if err != nil {
-		return fwstate.Config{}, fmt.Errorf("firewall: predict ufw %s: %w", strings.Join(args, " "), err)
+		what := "the ufw commands"
+		if len(vectors) == 1 {
+			what = "ufw " + strings.Join(vectors[0], " ")
+		}
+		return fwstate.Config{}, fmt.Errorf("firewall: predict %s: %w", what, err)
 	}
 	return next, nil
 }

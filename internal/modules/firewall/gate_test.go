@@ -29,6 +29,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/predict"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
 const (
@@ -50,8 +51,9 @@ const (
 type gnHost struct {
 	*nbHost
 	log     []string
-	refuses string // what nft says instead of taking a text
-	locked  bool   // the lockout guard finds the admin shut out, for an undo
+	refuses string              // what nft says instead of taking a text
+	locked  bool                // the lockout guard finds the admin shut out, for an undo
+	more    []netstat.Interface // further interfaces, or others of the same name
 }
 
 // gnNewHost is the recorded host on nftables with the integration off: nothing of
@@ -97,19 +99,50 @@ func gnOn(t *testing.T) *gnHost {
 	return h
 }
 
-// gnSwitched is a host with the integration on and one port allowed whose Docker
-// has been switched to nftables, before Darkpanel has done anything about it.
-func gnSwitched(t *testing.T) *gnHost {
+// gnOnIPTables is a host with the integration on whose Docker uses iptables and
+// could use nftables.
+func gnOnIPTables(t *testing.T) *gnHost {
 	t.Helper()
 	h := &gnHost{nbHost: &nbHost{deeHost: deeNewHost(t), ip: nbRecorded(t, "nft/ip-docker-bridges.txt"), ip6: nbRecorded(t, "nft/ip6-docker-bridges.txt")}}
 	h.write(nftPath, nil)
 	deeConfirm(t, h.engine(t), pkOn, `{}`)
-	deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
 	h.hasGate(t, "on iptables", false)
+	h.clock.Advance(time.Minute)
+	return h
+}
+
+// gnSwitched is that host with one port allowed whose Docker has been switched to
+// nftables, before Darkpanel has done anything about it.
+func gnSwitched(t *testing.T) *gnHost {
+	t.Helper()
+	h := gnOnIPTables(t)
+	deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+	h.toNFT(t)
+	return h
+}
+
+// toNFT switches Docker to nftables, and toIPTables back.
+func (h *gnHost) toNFT(t *testing.T) {
+	t.Helper()
 	h.docker.info.ServerVersion, h.docker.info.FirewallBackend.Driver = "29.10.2", "nftables"
 	h.load(t, h.ip, h.ip6, "")
 	h.log = nil
-	return h
+	h.clock.Advance(time.Minute)
+}
+
+func (h *gnHost) toIPTables() {
+	h.docker.info.FirewallBackend.Driver = "iptables"
+	h.loaded.NFT.Docker4, h.loaded.NFT.Docker6 = nil, nil
+	h.log = nil
+	h.clock.Advance(time.Minute)
+}
+
+// byHand runs ufw as the admin does.
+func (h *gnHost) byHand(t *testing.T, args string) {
+	t.Helper()
+	if res := h.ufw(strings.Fields(args)); res.ExitCode != 0 {
+		t.Fatalf("ufw %s: %s", args, res.Stderr)
+	}
 }
 
 func (h *gnHost) rows(t *testing.T) []dockerfw.ContainerRule {
@@ -137,6 +170,8 @@ func (h *gnHost) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) 
 		return h.nft(cmd)
 	case cmd.Path == ufwPath:
 		h.log = append(h.log, "ufw "+strings.Join(cmd.Args, " "))
+	case strings.HasSuffix(cmd.Path, "-restore") && bytes.Contains(cmd.Stdin, []byte("### RULES ###")):
+		h.log = append(h.log, "rules")
 	case strings.HasSuffix(cmd.Path, "-restore"):
 		h.log = append(h.log, "chains")
 	}
@@ -237,6 +272,13 @@ func (u gnUnits) Disable(_ context.Context, names ...string) error {
 
 func (h *gnHost) fw() fw {
 	f := h.nbHost.fw()
+	f.d.interfaces = func() ([]netstat.Interface, error) {
+		out, err := h.interfaces()
+		for _, m := range h.more {
+			out = append(slices.DeleteFunc(out, func(i netstat.Interface) bool { return i.Name == m.Name }), m)
+		}
+		return out, err
+	}
 	if h.locked {
 		f.d.lockout = func(context.Context, core.Env, fwstate.Loaded, *core.GuardContext) (bool, string, error) {
 			return false, "cut", nil
@@ -448,9 +490,7 @@ func TestGateOrder(t *testing.T) {
 	if left := deeOwnedChains(h.deeHost); len(left) > 0 {
 		t.Errorf("to nftables: the chains %q are left", left)
 	}
-	h.log = nil
-	h.docker.info.FirewallBackend.Driver = "iptables"
-	h.loaded.NFT.Docker4, h.loaded.NFT.Docker6 = nil, nil
+	h.toIPTables()
 	deeConfirm(t, h.engine(t), gnApply, gnNoOps)
 	gnOrder(t, "back to iptables", h.log, false)
 	if block, rule := slices.Index(h.log, "chains"), slices.IndexFunc(h.log, ufw); rule < 0 || block < rule || !strings.Contains(h.log[rule], route) {
@@ -888,5 +928,42 @@ func TestGateInSync(t *testing.T) {
 	}
 	if b := h.status(t).Backend; b.Table != dockerfw.TableMissing {
 		t.Errorf("without table and file: the card says %q", b.Table)
+	}
+}
+
+// pass runs the background task once and returns what it applied, every change of
+// which has to hold.
+func (h *gnHost) pass(t *testing.T) []rcApplied {
+	t.Helper()
+	eng, system := h.engine(t), core.Principal{Actor: "system:firewall.reconcile", Scope: core.ScopeAdmin}
+	env := h.env()
+	env.Principal = system
+	var applied []rcApplied
+	tc := core.TaskContext{Env: env, Apply: func(ctx context.Context, action string, input any) (core.ChangeView, error) {
+		raw, err := json.Marshal(input)
+		if err != nil {
+			return core.ChangeView{}, err
+		}
+		applied = append(applied, rcApplied{action, string(raw)})
+		cv, err := eng.ApplySystem(ctx, system, core.ActionRef{Name: action, Version: 1}, raw)
+		if err == nil && cv.State != core.StateConfirmed {
+			err = fmt.Errorf("%s ended %s: %+v", action, cv.State, cv.Error)
+		}
+		return cv, err
+	}}
+	if err := (module{f: h.fw()}).BackgroundTasks()[0].Run(t.Context(), tc); err != nil {
+		t.Fatalf("the pass after %+v: %v", applied, err)
+	}
+	return applied
+}
+
+// passes runs it twice: once to apply want, and once to find nothing more.
+func (h *gnHost) passes(t *testing.T, when string, want []rcApplied) {
+	t.Helper()
+	if got := h.pass(t); !slices.Equal(got, want) {
+		t.Errorf("%s: the pass applied %+v, want %+v", when, got, want)
+	}
+	if got := h.pass(t); len(got) > 0 {
+		t.Errorf("%s: a second pass applied %+v", when, got)
 	}
 }

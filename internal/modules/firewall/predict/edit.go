@@ -16,8 +16,9 @@ const (
 	afterRules6 = "/etc/ufw/after6.rules"
 )
 
-// Edit returns the configured state after ufw runs one argument vector on
-// cfg (spec 2.3, 2.5): the tuples, Enabled, LogLevel and Default* as UFW
+// Edit returns the configured state after ufw runs argument vectors on
+// cfg, one after the other (spec 2.3, 2.5): the tuples, Enabled, LogLevel and
+// Default* as UFW
 // 0.36 leaves them, and in Files the bytes of every file the command
 // writes (user.rules and user6.rules as Files renders them, ufw.conf and
 // /etc/default/ufw as set_default edits them, after.rules and after6.rules
@@ -27,34 +28,50 @@ const (
 // accepts; any other vector, and a command ufw would fail (an invalid
 // position, an IPv6 rule with IPv6 off, a file it must write that is
 // missing), is an error. cfg is not modified.
-func Edit(cfg fwstate.Config, args []string) (fwstate.Config, error) {
-	v, err := parseVector(args)
-	if err != nil {
-		return fwstate.Config{}, err
-	}
-	if err := checkRenderable(cfg); err != nil {
-		return fwstate.Config{}, err
-	}
+func Edit(cfg fwstate.Config, vectors ...[]string) (fwstate.Config, error) {
 	out := cloneConfig(cfg)
-	e := editor{cfg: &out}
-	switch v.kind {
-	case vecRule:
-		err = e.rule(v)
-	case vecDefault:
-		err = e.setPolicy(v.policy, v.chain)
-	case vecLogging:
-		err = e.setLogging(v.level)
-	case vecEnable:
-		err = e.enable()
-	case vecDisable:
-		err = e.disable()
-	case vecReload:
-		err = e.reload()
-	}
-	if err != nil {
-		return fwstate.Config{}, fmt.Errorf("predict: ufw %s: %w", strings.Join(args, " "), err)
+	e := &editor{cfg: &out}
+	for i, args := range vectors {
+		v, err := parseVector(args)
+		if err != nil {
+			return fwstate.Config{}, err
+		}
+		if err := checkRenderable(out); err != nil {
+			return fwstate.Config{}, err
+		}
+		// The other commands read or write what a rule command has written.
+		if v.kind != vecRule {
+			err = e.writeStale()
+		}
+		if err == nil {
+			err = e.run(v)
+		}
+		if err == nil && i == len(vectors)-1 {
+			err = e.writeStale()
+		}
+		if err != nil {
+			return fwstate.Config{}, fmt.Errorf("predict: ufw %s: %w", strings.Join(args, " "), err)
+		}
 	}
 	return out, nil
+}
+
+func (e *editor) run(v vector) error {
+	switch v.kind {
+	case vecRule:
+		return e.rule(v)
+	case vecDefault:
+		return e.setPolicy(v.policy, v.chain)
+	case vecLogging:
+		return e.setLogging(v.level)
+	case vecEnable:
+		return e.enable()
+	case vecDisable:
+		return e.disable()
+	case vecReload:
+		return e.reload()
+	}
+	return nil
 }
 
 func cloneConfig(c fwstate.Config) fwstate.Config {
@@ -64,12 +81,31 @@ func cloneConfig(c fwstate.Config) fwstate.Config {
 	return c
 }
 
-// editor applies one command to a configuration it owns.
-type editor struct{ cfg *fwstate.Config }
+// editor applies commands to a configuration it owns.
+type editor struct {
+	cfg *fwstate.Config
+	// stale4 and stale6 say that a rule command has changed the rules of a family
+	// and its file has yet to be written: hundreds of them in a row would each
+	// write the whole file.
+	stale4, stale6 bool
+}
+
+// writeStale writes the files that rule commands have left behind.
+func (e *editor) writeStale() error {
+	var err error
+	if e.stale4 {
+		err = e.writeUser(false)
+	}
+	if e.stale6 && err == nil {
+		err = e.writeUser(true)
+	}
+	e.stale4, e.stale6 = false, false
+	return err
+}
 
 // write replaces a file's bytes, keeping its mode and owner. UFW rewrites
 // a file in place and fails when it is missing.
-func (e editor) write(path string, data []byte) error {
+func (e *editor) write(path string, data []byte) error {
 	entry, ok := e.cfg.Files[path]
 	if !ok || !entry.Present {
 		return fmt.Errorf("%s is missing", path)
@@ -81,7 +117,7 @@ func (e editor) write(path string, data []byte) error {
 
 // writeUser is _write_rules for one family. With IPv6 off UFW holds no
 // IPv6 rules, so writing user6.rules empties it.
-func (e editor) writeUser(v6 bool) error {
+func (e *editor) writeUser(v6 bool) error {
 	if v6 && !e.cfg.IPv6 {
 		e.cfg.Rules6 = nil
 	}
@@ -100,20 +136,20 @@ func (e editor) writeUser(v6 bool) error {
 }
 
 // updateLogging is update_logging's file part: both rule files rewritten.
-func (e editor) updateLogging() error {
+func (e *editor) updateLogging() error {
 	if err := e.writeUser(false); err != nil {
 		return err
 	}
 	return e.writeUser(true)
 }
 
-func (e editor) setConf(path, key, value string) error {
+func (e *editor) setConf(path, key, value string) error {
 	return e.write(path, setDefault(e.cfg.Files[path].Data, key, value))
 }
 
 // setLogging is set_loglevel: "on" keeps the level, or chooses low when
 // logging is off; the rule files are rewritten whether or not UFW runs.
-func (e editor) setLogging(level string) error {
+func (e *editor) setLogging(level string) error {
 	if level == "on" {
 		level = e.cfg.LogLevel
 		if level == "off" {
@@ -132,7 +168,7 @@ func (e editor) setLogging(level string) error {
 
 // enable is set_enabled(True): ENABLED is written when it changes, and
 // start_firewall rewrites the rule files.
-func (e editor) enable() error {
+func (e *editor) enable() error {
 	if !e.cfg.Enabled {
 		if err := e.setConf(ufwConf, "ENABLED", "yes"); err != nil {
 			return err
@@ -143,7 +179,7 @@ func (e editor) enable() error {
 }
 
 // disable is set_enabled(False): stopping UFW writes no rule file.
-func (e editor) disable() error {
+func (e *editor) disable() error {
 	if !e.cfg.Enabled {
 		return nil
 	}
@@ -156,7 +192,7 @@ func (e editor) disable() error {
 
 // reload is a disable and an enable when UFW is enabled, and nothing
 // otherwise.
-func (e editor) reload() error {
+func (e *editor) reload() error {
 	if !e.cfg.Enabled {
 		return nil
 	}
@@ -170,7 +206,7 @@ func (e editor) reload() error {
 // catch-all log prefixes in after.rules and after6.rules switch between
 // "UFW BLOCK" and "UFW ALLOW" whichever chain changed, and an enabled UFW
 // restarts, which rewrites the rule files.
-func (e editor) setPolicy(policy, chain string) error {
+func (e *editor) setPolicy(policy, chain string) error {
 	value, from, to := "DROP", "UFW ALLOW", "UFW BLOCK"
 	switch policy {
 	case "allow":
@@ -203,7 +239,7 @@ func (e editor) setPolicy(policy, chain string) error {
 // rule is the frontend's set_rule for one rule that names no application:
 // the families the rule belongs to, and for an insert the position in each
 // family's list, then the backend's set_rule per family.
-func (e editor) rule(v vector) error {
+func (e *editor) rule(v vector) error {
 	num4, num6 := ruleCount(e.cfg.Rules4), 0
 	if e.cfg.IPv6 {
 		num6 = ruleCount(e.cfg.Rules6)
@@ -305,7 +341,7 @@ func ruleCount(rules []model.Tuple) int {
 // otherPosition is find_other_position: the 1-based position in the other
 // family's list of the rule that matches the rule at the given user
 // position of one family's list, or 0 when none matches.
-func (e editor) otherPosition(position int, v6 bool) (int, error) {
+func (e *editor) otherPosition(position int, v6 bool) (int, error) {
 	rules, others, fam := e.cfg.Rules4, e.cfg.Rules6, model.FamilyV6
 	if v6 {
 		rules, others, fam = e.cfg.Rules6, e.cfg.Rules4, model.FamilyV4
@@ -395,10 +431,10 @@ func Holder(rules []model.Tuple, r model.Rule, fam model.Family, counts func(mod
 // setRule is the backend's set_rule for one family: the new list is built
 // as UFW builds it (an insert skipped when the rule exists, an add that
 // only changes the action, log type or comment replacing the rule, a
-// delete without a comment matching any comment), and the family's file is
+// delete without a comment matching any comment), and the family's file has to be
 // rewritten only when the list changes. Existing rules are normalized as
 // UFW normalizes them.
-func (e editor) setRule(v vector, fam model.Family, position int) error {
+func (e *editor) setRule(v vector, fam model.Family, position int) error {
 	rules := &e.cfg.Rules4
 	if fam == model.FamilyV6 {
 		rules = &e.cfg.Rules6
@@ -463,5 +499,10 @@ func (e editor) setRule(v vector, fam model.Family, position int) error {
 		}
 	}
 	*rules = newRules
-	return e.writeUser(fam == model.FamilyV6)
+	if fam == model.FamilyV6 {
+		e.stale6 = true
+	} else {
+		e.stale4 = true
+	}
+	return nil
 }

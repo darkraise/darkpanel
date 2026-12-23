@@ -435,7 +435,7 @@ func TestDenDisableChange(t *testing.T) {
 					t.Errorf("%s still has the block", p)
 				}
 			}
-			wantOps := []ufwOp{{Kind: core.EffectDelete, Resource: ruleResource(denTag1), Args: model.DeleteArgs(current[1])}}
+			wantOps := []ufwOp{{Kind: core.EffectDelete, Resource: ruleResource(denTag1), Args: model.DeleteArgs(current[1]), container: true}}
 			if !reflect.DeepEqual(c.ops, wantOps) {
 				t.Errorf("operations %+v, want the delete of the tagged rule only, not the manual one: %+v", c.ops, wantOps)
 			}

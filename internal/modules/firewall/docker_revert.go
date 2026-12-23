@@ -383,7 +383,7 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 			}
 		}
 		switch noun {
-		case nounRule, nounDefault, nounLogging, nounState, nounChains:
+		case nounRule, nounRealized, nounDefault, nounLogging, nounState, nounChains:
 			flush = true
 		}
 	}

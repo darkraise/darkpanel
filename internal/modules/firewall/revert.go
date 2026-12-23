@@ -346,11 +346,11 @@ func undoNewestFirst(ctx context.Context, env core.Env, d deps, snap snapshot, m
 	return nil
 }
 
-// ufwEffect reports whether undoing e runs ufw for a rule, a default or the
+// ufwEffect reports whether undoing e changes a rule of UFW, a default or the
 // logging level.
 func ufwEffect(e core.Effect) bool {
 	noun, _, err := splitResource(e.Resource)
-	return err == nil && (noun == nounRule || noun == nounDefault || noun == nounLogging)
+	return err == nil && (noun == nounRule || noun == nounRealized || noun == nounDefault || noun == nounLogging)
 }
 
 // reloadIfActive runs "ufw reload" when the configuration says UFW is

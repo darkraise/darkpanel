@@ -339,13 +339,15 @@ func (h *fakeHost) deps() deps {
 			}
 			return h.loaded, h.predictErr
 		},
-		edit: func(cfg fwstate.Config, args []string) (fwstate.Config, error) {
-			f, ok := h.ufw[strings.Join(args, " ")]
-			if !ok {
-				return fwstate.Config{}, fmt.Errorf("fake: unscripted vector %q", args)
-			}
+		edit: func(cfg fwstate.Config, vectors ...[]string) (fwstate.Config, error) {
 			s := fhStateOf(cfg)
-			f(&s)
+			for _, args := range vectors {
+				f, ok := h.ufw[strings.Join(args, " ")]
+				if !ok {
+					return fwstate.Config{}, fmt.Errorf("fake: unscripted vector %q", args)
+				}
+				f(&s)
+			}
 			root := h.t.TempDir()
 			for p, e := range cfg.Files {
 				if e.Present {

@@ -336,7 +336,7 @@ func TestCtrChangeIntegrationOn(t *testing.T) {
 			t.Fatal(err)
 		}
 		current := model.Merge(cfg.Rules4, cfg.Rules6)
-		wantOps := []ufwOp{{Kind: core.EffectDelete, Resource: ruleResource(ctrTag1), Args: model.DeleteArgs(current[0])}}
+		wantOps := []ufwOp{{Kind: core.EffectDelete, Resource: ruleResource(ctrTag1), Args: model.DeleteArgs(current[0]), container: true}}
 		if !slices.Equal(c.rowsDel, []string{ctrRow1}) || !c.reload || len(c.ops) != 1 || c.ops[0].Resource != wantOps[0].Resource ||
 			!slices.Equal(c.ops[0].Args, wantOps[0].Args) || c.ops[0].Kind != core.EffectDelete {
 			t.Errorf("change %+v, want the row deleted, its UFW rule deleted and the block rewritten", c)

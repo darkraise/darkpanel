@@ -15,22 +15,20 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
 
-// inverse undoes one made effect (spec 2.5) from the journal alone, never
-// from the change's input: a rule added is deleted by the tuples in its
-// Post; a rule deleted is inserted again at its place among the
-// snapshot's rules, the IPv4 and IPv6 halves of a both-family rule
-// separately, because ufw puts the other half of one insert at the end; a
-// default, the logging
-// level or the enabled state is set back to its Before (after an enable or
-// disable, with the snapshot's values of the sysctl keys not edited by hand
-// since written back, since UFW's start applies its sysctl file); a file
-// gets the snapshot's entry whose
-// hash is its Before; a sysctl key gets its Before; the Docker flag and
-// settings get their Before, a container rule created is deleted as its
-// Post records it and one deleted is inserted again from its Before, and
-// Darkpanel's Docker chains are cleaned up again or reloaded (undoDocker).
-// The resource is then observed, and anything but its Before's State is an
-// error.
+// inverse undoes one made effect (spec 2.5) from the journal alone, never from
+// the change's input: a rule added is deleted by the tuples in its Post; a rule
+// deleted is inserted again at its place among the snapshot's rules, the IPv4
+// and IPv6 halves of a both-family rule separately, because ufw puts the other
+// half of one insert at the end; many rules for containers go and come back in
+// the files at once; a default, the logging level or the enabled state is set
+// back to its Before (after an enable or disable, with the snapshot's values of
+// the sysctl keys not edited by hand since written back, since UFW's start
+// applies its sysctl file); a file gets the snapshot's entry whose hash is its
+// Before; a sysctl key gets its Before; the Docker flag and settings get their
+// Before, a container rule created is deleted as its Post records it and one
+// deleted is inserted again from its Before, and Darkpanel's Docker chains are
+// cleaned up again or reloaded (undoDocker). The resource is then observed, and
+// anything but its Before's State is an error.
 func inverse(ctx context.Context, env core.Env, d deps, snap snapshot, e core.Effect) error {
 	noun, ident, err := splitResource(e.Resource)
 	if err != nil {
@@ -89,6 +87,8 @@ func inverse(ctx context.Context, env core.Env, d deps, snap snapshot, e core.Ef
 				}
 			}
 		}
+	case nounRealized:
+		err = fw{d: d}.undoRealized(ctx, env, snap, e)
 	case nounFile:
 		err = restoreFile(ctx, env, snap, ident, e.Before)
 	case nounSysctl:
@@ -388,7 +388,7 @@ func reinsert(ctx context.Context, env core.Env, d deps, snap snapshot, e core.E
 			cur, offset, file = cfg.Rules6, len(cfg.Rules4), "/etc/ufw/user6.rules"
 		}
 		place := half.pos
-		if p, ok := snapshotPlace(snap, file, half.v6, half.tuples[0].Raw, cur); ok {
+		if p, ok := placeAmong(snapshotTuples(snap, file, half.v6), half.tuples[0].Raw, cur); ok {
 			place = p
 		}
 		args := model.AddArgs(r)
@@ -402,11 +402,8 @@ func reinsert(ctx context.Context, env core.Env, d deps, snap snapshot, e core.E
 	return nil
 }
 
-// snapshotPlace returns the 1-based place among cur at which the tuple line
-// raw goes to keep its order in the snapshot's copy of file: after the
-// nearest tuple before it there that cur still holds, or first when cur
-// holds none of them. ok is false when the snapshot does not hold raw.
-func snapshotPlace(snap snapshot, file string, v6 bool, raw string, cur []model.Tuple) (place int, ok bool) {
+// snapshotTuples are the tuple lines of the snapshot's copy of file.
+func snapshotTuples(snap snapshot, file string, v6 bool) []string {
 	var lines []string
 	for _, e := range snap.Entries {
 		if e.Path != file || !e.Present {
@@ -421,6 +418,14 @@ func snapshotPlace(snap snapshot, file string, v6 bool, raw string, cur []model.
 			}
 		}
 	}
+	return lines
+}
+
+// placeAmong returns the 1-based place among cur at which the tuple line raw goes
+// to keep its order in lines: after the nearest tuple before it there that cur
+// still holds, or first when cur holds none of them. ok is false when lines does
+// not hold raw.
+func placeAmong(lines []string, raw string, cur []model.Tuple) (place int, ok bool) {
 	i := slices.Index(lines, raw)
 	if i < 0 {
 		return 0, false

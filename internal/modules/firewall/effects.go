@@ -25,6 +25,8 @@ type ufwOp struct {
 	Kind     core.EffectKind
 	Resource string   // the resource as made: firewall.rule:<id>, firewall.default:<direction>, firewall.logging:level, firewall.state:enabled
 	Args     []string // the argument vector after ufwPath
+	// container says that it adds or deletes one of the rules for containers.
+	container bool
 }
 
 // addRuleOp adds a Darkpanel rule (effect "rule added"). r must be valid

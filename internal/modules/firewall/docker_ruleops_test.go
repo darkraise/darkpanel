@@ -110,13 +110,13 @@ func TestDroContainerRuleOps(t *testing.T) {
 		t.Fatalf("the fixture's rules are %+v, want the manual rule and the two tagged ones", current)
 	}
 	wantDelete := func(r model.Rule) ufwOp {
-		return ufwOp{Kind: core.EffectDelete, Resource: ruleResource(r.ID), Args: model.DeleteArgs(r)}
+		return ufwOp{Kind: core.EffectDelete, Resource: ruleResource(r.ID), Args: model.DeleteArgs(r), container: true}
 	}
 	wantAdd := func(r model.Rule) ufwOp {
-		return ufwOp{Kind: core.EffectCreate, Resource: ruleResource(r.ID), Args: model.AddArgs(r)}
+		return ufwOp{Kind: core.EffectCreate, Resource: ruleResource(r.ID), Args: model.AddArgs(r), container: true}
 	}
 	wantInsert := func(pos int, r model.Rule) ufwOp {
-		return ufwOp{Kind: core.EffectCreate, Resource: ruleResource(r.ID), Args: model.InsertArgs(pos, r)}
+		return ufwOp{Kind: core.EffectCreate, Resource: ruleResource(r.ID), Args: model.InsertArgs(pos, r), container: true}
 	}
 	kept := []model.Rule{droRoute(model.ActionAllow, model.Any, row1), droRoute(model.ActionDeny, "203.0.113.0/24", row2)}
 	fresh := droRoute(model.ActionAllow, "198.51.100.0/24", row3)

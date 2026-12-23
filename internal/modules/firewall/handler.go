@@ -310,10 +310,8 @@ func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 			return err
 		}
 	}
-	for _, op := range p.c.ops {
-		if err := runUfw(ctx, env, f.d, op); err != nil {
-			return err
-		}
+	if err := f.runOps(ctx, env, p.c.ops); err != nil {
+		return err
 	}
 	if live && !marks {
 		if err := f.loadChains(ctx, env, block); err != nil {

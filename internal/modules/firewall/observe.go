@@ -149,8 +149,8 @@ func policyOf(cfg fwstate.Config, dir string) (string, error) {
 	return "", fmt.Errorf("firewall: default direction %q is not incoming, outgoing or routed", dir)
 }
 
-// ufwDoc is the StateDoc of a ufw resource (a rule, a default, the logging
-// level, the enabled state) or a file in cfg; hashes are the ufwFiles
+// ufwDoc is the StateDoc of a ufw resource (a rule, the rules for containers
+// together, a default, the logging level, the enabled state) or a file in cfg; hashes are the ufwFiles
 // hashes for the Version. For a rule it also returns the rules the id
 // matches.
 func ufwDoc(cfg fwstate.Config, hashes map[string]string, resource string) (core.StateDoc, []ruleGroup, error) {
@@ -185,6 +185,8 @@ func ufwDoc(cfg fwstate.Config, hashes map[string]string, resource string) (core
 			return core.StateDoc{}, nil, fmt.Errorf("firewall: effect resource %q is not %s", resource, resourceEnabled)
 		}
 		return core.StateDoc{State: mustJSON(cfg.Enabled), Version: mustJSON(version)}, nil, nil
+	case nounRealized:
+		return realizedDoc(cfg), nil, nil
 	case nounFile:
 		e, ok := cfg.Files[ident]
 		if !ok {

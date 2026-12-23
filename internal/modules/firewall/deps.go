@@ -18,7 +18,7 @@ type deps struct {
 	readConfig func(root string) (fwstate.Config, error)
 	readLoaded func(ctx context.Context, env core.Env) (fwstate.Loaded, error)
 	predict    func(cfg fwstate.Config, cur fwstate.Loaded, tr fwstate.Transition) (fwstate.Loaded, error)
-	edit       func(cfg fwstate.Config, args []string) (fwstate.Config, error)
+	edit       func(cfg fwstate.Config, vectors ...[]string) (fwstate.Config, error)
 	files      func(cfg fwstate.Config) (map[string][]byte, error)
 	compare    func(a, b fwstate.Loaded, keep func(f fwstate.Family, table, chain string) bool) []fwstate.ChainDiff
 	sysctl     func(cfg fwstate.Config, cur map[string]string, tr fwstate.Transition) (map[string]string, error)
