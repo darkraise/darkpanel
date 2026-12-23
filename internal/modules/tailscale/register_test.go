@@ -31,7 +31,7 @@ type regAction struct {
 var regActions = []regAction{
 	{name: "tailscale.prefs.set", class: core.ClassRevertible, available: true, guarded: true, repairedBy: "tailscale.prefs.repair"},
 	{name: "tailscale.prefs.repair", class: core.ClassRevertible, available: true, guarded: true, repairedBy: "tailscale.prefs.repair"},
-	{name: "tailscale.node.login", class: core.ClassCompensable, available: true, guarded: true, undoer: true},
+	{name: "tailscale.node.login", class: core.ClassCompensable, apply: 45 * time.Second, available: true, guarded: true, undoer: true},
 	{name: "tailscale.node.logout", class: core.ClassIrreversible, available: true, guarded: true},
 	{name: "tailscale.package.install", class: core.ClassCompensable, task: true, apply: 15 * time.Minute, undoer: true},
 	{name: "tailscale.package.update", class: core.ClassIrreversible, task: true, apply: 15 * time.Minute, available: true},

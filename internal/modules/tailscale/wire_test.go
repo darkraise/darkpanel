@@ -36,12 +36,12 @@ func TestTHWireJSON(t *testing.T) {
 		v    any
 		want string
 	}{
-		{"status logged out", Status{Version: "1.104.1", BackendState: "NeedsLogin", ControlServer: "https://hs.example.com", Peers: []Peer{}, Health: []string{}},
-			`{"version":"1.104.1","backendState":"NeedsLogin","controlServer":"https://hs.example.com","self":null,"tailnet":"","magicDNSSuffix":"","preferredDerp":"","runSSH":false,"prefs":{},"peers":[],"health":[]}`},
-		{"status running", Status{Version: "1.104.1", BackendState: "Running",
+		{"status logged out", Status{Version: "1.104.1", BackendState: "NeedsLogin", ControlServer: "https://hs.example.com", Expired: true, Peers: []Peer{}, Health: []string{}},
+			`{"version":"1.104.1","backendState":"NeedsLogin","controlServer":"https://hs.example.com","connected":false,"expired":true,"self":null,"tailnet":"","magicDNSSuffix":"","preferredDerp":"","runSSH":false,"prefs":{},"peers":[],"health":[]}`},
+		{"status running", Status{Version: "1.104.1", BackendState: "Running", Connected: true,
 			Self:    &Node{ID: "n1", HostName: "web", DNSName: "web.example.ts.net", OS: "linux", Addresses: []string{"100.64.0.1"}, Tags: []string{}, NodeKey: "nodekey:aa"},
 			Tailnet: "example.com", MagicDNSSuffix: "example.ts.net", PreferredDERP: "nyc", RunSSH: true, Prefs: PrefsFields{RunSSH: &yes}, Peers: []Peer{}, Health: []string{"a warning"}},
-			`{"version":"1.104.1","backendState":"Running","controlServer":"","self":{"id":"n1","hostName":"web","dnsName":"web.example.ts.net","os":"linux","addresses":["100.64.0.1"],"tags":[],"nodeKey":"nodekey:aa"},` +
+			`{"version":"1.104.1","backendState":"Running","controlServer":"","connected":true,"expired":false,"self":{"id":"n1","hostName":"web","dnsName":"web.example.ts.net","os":"linux","addresses":["100.64.0.1"],"tags":[],"nodeKey":"nodekey:aa"},` +
 				`"tailnet":"example.com","magicDNSSuffix":"example.ts.net","preferredDerp":"nyc","runSSH":true,"prefs":{"runSSH":true},"peers":[],"health":["a warning"]}`},
 		{"peer", Peer{Node: Node{ID: "n2", HostName: "db", DNSName: "db.example.ts.net", OS: "linux", Addresses: []string{"100.64.0.2"}, Tags: []string{"tag:db"}, NodeKey: "nodekey:bb"},
 			Online: true, Connection: "direct", Endpoint: "203.0.113.5:41641", ExitNodeOption: true, LastHandshake: &handshake},
