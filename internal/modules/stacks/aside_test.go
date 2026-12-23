@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -628,6 +629,28 @@ func TestSetAsideIsAllOrNothing(t *testing.T) {
 	r.wantHeld("the checkout", repoDir, before)
 	if got := r.held(replacedDir); got != nil {
 		t.Errorf("%q is left", got)
+	}
+}
+
+// A container that may write to the checkout can point its branch at a commit
+// that is not there. That ends the look, and does not begin it again.
+func TestStagedWithoutTheBranchsCommit(t *testing.T) {
+	r := newGitRig(t)
+	ids, _ := r.used()
+	st, gone := r.checkoutCtx(), strings.Repeat("1", 40)
+	if _, err := st.staged(context.Background(), gone); err != nil {
+		t.Errorf("a commit that a fresh clone lacks: %v, want a look against the branch instead", err)
+	}
+	write(t, r.repo("shop"), map[string]string{".git/refs/remotes/origin/main": gone + "\n"})
+	for _, commit := range []string{gone, ""} {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if _, err := st.staged(ctx, commit); err == nil || !strings.Contains(err.Error(), "bad object") {
+			t.Errorf("staged against %q: %v, want what git says", commit, err)
+		}
+		cancel()
+	}
+	if _, err := st.staged(context.Background(), ids[0]); err != nil {
+		t.Errorf("staged against the commit that is there: %v", err)
 	}
 }
 

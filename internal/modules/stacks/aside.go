@@ -160,8 +160,8 @@ func (st stackCtx) indexAgainst(ctx context.Context, commit string, f func(e ind
 // Without a commit, Darkpanel has put nothing into the index, and what is there
 // is held against the branch as the last fetch found it.
 func (st stackCtx) staged(ctx context.Context, commit string) (map[string]bool, error) {
-	out := map[string]bool{}
-	if commit == "" {
+	out, ofBranch := map[string]bool{}, commit == ""
+	if ofBranch {
 		if _, err := st.tree.Stat(st.inRepo(".git/index")); errors.Is(err, fs.ErrNotExist) {
 			return out, nil
 		}
@@ -176,7 +176,7 @@ func (st stackCtx) staged(ctx context.Context, commit string) (map[string]bool, 
 			out[p] = true
 		}
 	})
-	if err != nil && strings.Contains(err.Error(), "bad object "+commit) {
+	if err != nil && !ofBranch && strings.Contains(err.Error(), "bad object "+commit) {
 		// Somebody removed the checkout, and a fetch cloned it anew.
 		return st.staged(ctx, "")
 	}
