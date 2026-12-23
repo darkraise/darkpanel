@@ -110,27 +110,36 @@ var known = []struct {
 	{"requested tags", errcode.InvalidInput, ""},
 }
 
+// words are the server's own about a refusal.
+type words string
+
+func (w words) Error() string { return "hsapi: the server refused: " + string(w) }
+
+// Is has Answered recognise them.
+func (w words) Is(target error) bool { return target == errAnswered }
+
 // refusal is what the server said instead of doing what it was asked. Most of its refusals have the status 500, so only
 // the text tells them apart.
 func refusal(answer []byte) error {
-	var said struct{ Message string }
-	_ = json.Unmarshal(answer, &said) // what is no JSON says nothing
-	if strings.Contains(said.Message, "acl policy not found") {
+	var in struct{ Message string }
+	_ = json.Unmarshal(answer, &in) // what is no JSON says nothing
+	if strings.Contains(in.Message, "acl policy not found") {
 		return ErrNoPolicy
 	}
-	text := Line(said.Message)
+	text := Line(in.Message)
 	if text == "" {
 		text = "the server gave no reason"
 	}
+	said := words(text)
 	for _, k := range known {
-		if strings.Contains(said.Message, k.text) {
+		if strings.Contains(in.Message, k.text) {
 			if k.detail != "" {
 				text = k.detail
 			}
-			return errcode.Wrap(k.code, errAnswered, text)
+			return errcode.Wrap(k.code, said, text)
 		}
 	}
-	return errcode.Wrap(errcode.HeadscaleRefused, errAnswered, text)
+	return errcode.Wrap(errcode.HeadscaleRefused, said, text)
 }
 
 // Health asks whether the server serves.
@@ -319,11 +328,11 @@ func (c *V1) Policy(ctx context.Context) (Policy, error) {
 	return out, err
 }
 
-// invalid is a refusal of a policy: whatever the server says then is about the text.
+// invalid is a refusal of a policy: whatever the server says then is about the text, also that it does not find a user.
 func invalid(err error) error {
-	var coded *errcode.Error
-	if errors.As(err, &coded) && coded.Code == errcode.HeadscaleRefused {
-		return errcode.Wrap(errcode.HeadscalePolicyInvalid, errAnswered, coded.Detail)
+	var said words
+	if errors.As(err, &said) {
+		return errcode.Wrap(errcode.HeadscalePolicyInvalid, said, string(said))
 	}
 	return err
 }

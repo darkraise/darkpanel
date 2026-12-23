@@ -180,6 +180,10 @@ func (r run) nodes() {
 	if got, err := r.api.SetExpiry(ctx, laptop.ID, nil); err != nil || got.Expires != nil {
 		t.Errorf("the device expires at %v, %v, want never", got.Expires, err)
 	}
+	past := time.Now().Add(-time.Minute).Truncate(time.Second).UTC()
+	if got, err := r.api.SetExpiry(ctx, phone.ID, &past); err != nil || got.Expires == nil || !got.Expires.Equal(past) {
+		t.Errorf("the device that was signed out expires at %v, %v, want %v", got.Expires, err, past)
+	}
 	_, err = r.api.SetExpiry(ctx, nobody, nil)
 	r.refused("an expiry for an unknown device", err, errcode.NotFound, "device")
 
@@ -205,6 +209,8 @@ func (r run) nodes() {
 	if err != nil || len(got) != 2 || got[0].ID != laptop.ID || got[0].Name != "web-1" || got[0].User != "" || len(got[0].Tags) != 2 ||
 		got[1].ID != phone.ID || got[1].User != "alice" || got[1].NodeKey != phone.NodeKey {
 		t.Errorf("the devices are %+v, %v, want web-1 with two tags and alice's phone", got, err)
+	} else if !got[0].CreatedAt.Equal(laptop.CreatedAt) || !got[1].CreatedAt.Equal(phone.CreatedAt) || got[1].Expires == nil || !got[1].Expires.Equal(past) {
+		t.Errorf("the list has other times than the answers: %+v, want %v, %v and %v", got, laptop.CreatedAt, phone.CreatedAt, past)
 	}
 	for _, id := range []string{laptop.ID, phone.ID} {
 		if err := r.api.DeleteNode(ctx, id); err != nil {
