@@ -389,6 +389,35 @@ func TestLoginStaysInItsTime(t *testing.T) {
 	}
 }
 
+// TestLoginEndsAnEarlierSignIn: the plan says what is lost with a sign-in that ended but could still be renewed, and says
+// nothing of one that is gone already.
+func TestLoginEndsAnEarlierSignIn(t *testing.T) {
+	const says = "its last sign-in at https://old.example.com ended and could still be renewed there; " +
+		"after this login, even a failed one, the host notices that only when Tailscale restarts on it"
+	for name, tc := range map[string]struct {
+		state, link string
+		key, want   bool
+	}{
+		"its key expired":                   {state: "NeedsLogin", key: true, want: true},
+		"tailscaled asks for a visit":       {state: "NeedsLogin", key: true, link: lsOther + "/register/x"},
+		"logged out":                        {state: "NeedsLogin"},
+		"signed in, for a login once again": {state: "Running", key: true},
+	} {
+		h, tt := liSetup(t, tc.state, tslocal.Prefs{ControlURL: lsOther}, 0)
+		h.local.Status.HaveNodeKey, h.local.Status.AuthURL = tc.key, tc.link
+		plan, err := tt.nodeLogin().Handler.Plan(context.Background(), h.env(""), lsInput(t, LoginInput{AuthKey: lsKey, Relogin: true}))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := slices.Contains(plan.Diff, core.DiffLine{Op: " ", Text: says}); got != tc.want {
+			t.Errorf("%s: the plan says so: %v; diff %+v", name, got, plan.Diff)
+		}
+		if st, _, err := stRead(t, h); err != nil || st.Expired != (tc.key && tc.state == "NeedsLogin") {
+			t.Errorf("%s: the status says expired: %v, %v", name, st.Expired, err)
+		}
+	}
+}
+
 // The control server is gone, refuses, or takes the logout and says nothing.
 func TestLogoutWithoutServer(t *testing.T) {
 	ctx := context.Background()

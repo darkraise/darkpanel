@@ -131,7 +131,7 @@ func TestJoinRefuses(t *testing.T) {
 
 func TestHostListNotes(t *testing.T) {
 	e := joining(t)
-	for _, host := range []string{"other", "earlier", "gone", "away", "off", "old", "starting", "hung"} {
+	for _, host := range []string{"other", "earlier", "gone", "away", "off", "old", "starting", "hung", "lapsed", "lapsed-here"} {
 		e.host(host)
 	}
 	e.sql(`INSERT INTO core_hosts (id, name, state, created_at) VALUES ('h-revoked', 'revoked', 'revoked', '2026-12-23T12:00:00Z')`)
@@ -142,6 +142,12 @@ func TestHostListNotes(t *testing.T) {
 	e.says("earlier", node, signedIn(origin, "nodekey:dd"))
 	e.says("starting", node, signedOut(func(st *tailscale.Status) { st.BackendState = "NoState" }))
 	e.says("hung", node, errors.New("no answer"))
+	// The key of a sign-in that ended in another network is still there, and a join would replace it.
+	expired := func(server string) func(*tailscale.Status) {
+		return func(st *tailscale.Status) { st.ControlServer, st.Expired = server, true }
+	}
+	e.says("lapsed", node, signedOut(expired("https://hs.other.com")))
+	e.says("lapsed-here", node, signedOut(expired(origin)))
 	e.offline("away")
 	e.sql(`UPDATE core_module_state SET enabled = 0 WHERE host_id = 'h-off' AND module_id = 'tailscale'`)
 	e.sql(`UPDATE core_module_state SET available = 0, reason = 'not reported by the host yet' WHERE host_id = 'h-old' AND module_id = 'headscale'`)
@@ -169,6 +175,8 @@ func TestHostListNotes(t *testing.T) {
 		"earlier elsewhere https://hs.example.com",
 		"gone missing",
 		"hung offline",
+		"lapsed ready https://hs.other.com  expired",
+		"lapsed-here ready https://hs.example.com",
 		"off off",
 		"old old",
 		"other elsewhere https://controlplane.tailscale.com  ssh",

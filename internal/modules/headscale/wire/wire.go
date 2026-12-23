@@ -73,6 +73,7 @@ const (
 	NoteController       = "controller"       // the controller runs there
 	NoteServerHost       = "serverHost"       // the Headscale server runs there
 	NoteClient           = "client"           // its Tailscale loses its addresses when it restarts while the server is down
+	NoteExpired          = "expired"          // its sign-in at another server ended, and could still be renewed there
 	NoteAgentOverTailnet = "agentOverTailnet" // its agent last reached the controller through this network
 )
 
@@ -496,7 +497,7 @@ type Host struct {
 	HostID string   `json:"hostId" jsonschema_description:"Id of the host."`
 	Name   string   `json:"name" jsonschema_description:"The host's name."`
 	State  string   `json:"state" jsonschema:"enum=joined,enum=ready,enum=missing,enum=elsewhere,enum=starting,enum=offline,enum=old,enum=off" jsonschema_description:"joined: it is in this network; ready: it can join; missing: Tailscale is not installed; elsewhere: it is signed in to another server, or to an earlier one of this name; starting: Tailscale is still starting; old: its agent does not know the module; off: the Tailscale module is turned off there."`
-	Server string   `json:"server" jsonschema_description:"The control server it is signed in to; empty when it is signed out or was not asked."`
+	Server string   `json:"server" jsonschema_description:"The control server it is signed in to, or was when its sign-in ended there; empty when it is logged out or was not asked."`
 	Node   string   `json:"node" jsonschema_description:"Its device's id at this server; empty when it has not joined."`
-	Notes  []string `json:"notes" jsonschema_description:"What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; agentOverTailnet: its agent last reached the controller through this network."`
+	Notes  []string `json:"notes" jsonschema_description:"What to know before it joins or leaves. ssh: Tailscale SSH is on, so the server's policy decides who gets a shell; controller: the controller runs there; serverHost: the server itself runs there; client: its Tailscale is older than 1.104 and loses its addresses when it restarts while the server is down; expired: its sign-in at another server ended and could still be renewed there, until it joins; agentOverTailnet: its agent last reached the controller through this network."`
 }

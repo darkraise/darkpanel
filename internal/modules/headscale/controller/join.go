@@ -248,7 +248,7 @@ func (n network) view(h, server host, node tailscale.Status, err error, linked [
 		v.State = wire.HostMissing
 	}
 	asked := err == nil && !h.tailscaleOff
-	if asked && node.BackendState != "NeedsLogin" && node.BackendState != "NoState" {
+	if asked && (node.Expired || node.BackendState != "NeedsLogin" && node.BackendState != "NoState") {
 		v.Server = node.ControlServer
 	}
 	var addresses []string
@@ -269,6 +269,7 @@ func (n network) view(h, server host, node tailscale.Status, err error, linked [
 		{h.local, wire.NoteController},
 		{h.id == server.id, wire.NoteServerHost},
 		{asked && tailscale.ClientForgets(node.Version), wire.NoteClient},
+		{asked && node.Expired && node.ControlServer != n.origin, wire.NoteExpired},
 		{overlap(addresses, linked), wire.NoteAgentOverTailnet},
 	} {
 		if note.applies {

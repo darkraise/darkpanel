@@ -12,6 +12,7 @@ type Status struct {
 	BackendState   string      `json:"backendState" jsonschema_description:"The backend state: NoState, NeedsLogin, NeedsMachineAuth, Stopped, Starting or Running."`
 	ControlServer  string      `json:"controlServer" jsonschema_description:"The server that the node signs in to, such as https://hs.example.com; https://controlplane.tailscale.com is Tailscale's own. A node that is logged out names the server of its last login."`
 	Connected      bool        `json:"connected" jsonschema_description:"Whether tailscaled is connected to that server now. While it is not, the node can still be in the network of another one: it names a server as soon as a move there begins."`
+	Expired        bool        `json:"expired" jsonschema_description:"Whether the node is signed out but still holds the key of its last sign-in, as after that expired or an admin of the network ended it."`
 	Self           *Node       `json:"self" jsonschema:"nullable" jsonschema_description:"This node; null while logged out."`
 	Tailnet        string      `json:"tailnet" jsonschema_description:"The tailnet's name; empty when the node belongs to none."`
 	MagicDNSSuffix string      `json:"magicDNSSuffix" jsonschema_description:"The tailnet's MagicDNS suffix."`

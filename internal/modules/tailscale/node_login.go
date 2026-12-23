@@ -271,6 +271,11 @@ func (h nodeLoginHandler) Plan(ctx context.Context, env core.Env, in LoginInput)
 	if loggedIn {
 		change.Kind = "relogin"
 		diff = []core.DiffLine{{Op: "-", Text: "node: logged in as " + nodeLoginSelfName(st)}, {Op: "+", Text: "node: logged in again with an auth key"}}
+	} else if st.HaveNodeKey && st.AuthURL == "" {
+		// tailscaled is still connected and comes back when its network takes the end back. Started for a login it waits for a
+		// visit to a link instead, also after the login was taken back.
+		diff = append(diff, core.DiffLine{Op: " ", Text: "its last sign-in at " + stored + " ended and could still be renewed there; " +
+			"after this login, even a failed one, the host notices that only when Tailscale restarts on it"})
 	}
 	g, err := h.t.linkGuard(ctx, env, in.Guarded, lp, change)
 	if err != nil {

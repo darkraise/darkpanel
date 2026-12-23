@@ -136,6 +136,7 @@ type Status struct {
 	Version        string
 	BackendState   string
 	AuthURL        string
+	HaveNodeKey    bool // it holds the key of a sign-in, which may have expired
 	TailscaleIPs   []netip.Addr
 	Self           *PeerStatus
 	Health         []string

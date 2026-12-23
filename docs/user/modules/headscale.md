@@ -178,6 +178,9 @@ All this is found before a key is made. When the sign-in itself fails, the key
 is deleted, Tailscale is removed again if the join installed it, and the host is
 as it was before.
 
+A host whose sign-in in another network has ended can be added as well. The
+dialog says so, because extending its key there no longer brings it back then.
+
 The controller adds hosts only to a server that it deployed or published itself,
 because a host that was broken into could name a server of somebody else. The
 list marks any other one with **Not deployed by this controller**: one that
@@ -306,7 +309,7 @@ one does.
 | `headscale.node.set-tags` | `darkpanel headscale node set-tags` | Compensable | Gives a device tags. On a person's device this cannot be undone. |
 | `headscale.node.set-routes` | `darkpanel headscale node set-routes` | Compensable | Says which of the networks a device offers others may reach through it, the internet included. |
 | `headscale.node.set-expiry` | `darkpanel headscale node set-expiry` | Compensable | Says when a device has to sign in again, or that it never has to. |
-| `headscale.node.expire` | `darkpanel headscale node expire` | Compensable | Signs a device out at once. You type its name. The undo lets it back in by itself. |
+| `headscale.node.expire` | `darkpanel headscale node expire` | Compensable | Signs a device out at once. You type its name. The undo [lets it back in](#users-devices-and-keys). |
 | `headscale.node.delete` | `darkpanel headscale node delete` | Irreversible | Deletes a device with its name and addresses. You type its name. |
 | `headscale.key.list` | `darkpanel headscale key list` | Read | Lists the keys that sign devices in, by their first characters. |
 | `headscale.key.create` | `darkpanel headscale key create` | Compensable | Creates a key, which is shown once. The undo deletes it. |
@@ -412,9 +415,12 @@ A tag must stand in `tagOwners` of the access policy before a device or a key
 can have it. A route can be allowed only when the device offers it.
 
 Signing in again is needed only where you set an expiry. A device that you sign
-out keeps its name and its addresses. One that you delete is a new device when
-it comes back. A device that signs in again with a code for the same user is
-known as before; the undo of that signs it out and does not delete it.
+out keeps its name and its addresses, and is back by itself within seconds when
+you undo that. If Tailscale restarted on it meanwhile, or somebody tried to sign
+it in again, it is back once Tailscale restarts on it after the undo. One that
+you delete is a new device when it comes back. A device that signs in again with
+a code for the same user is known as before; the undo of that signs it out and
+does not delete it.
 
 Each change holds only the user, device or key that it changes, so several can
 run side by side, and a change of one device never ends the undo of another's.

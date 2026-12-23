@@ -62,6 +62,8 @@ seconds it waits, from 10 to 900. The default is 60 seconds.
 - whether the node is connected to that server now. While it is not, it can
   still be in the network of another one, since it names a server as soon as a
   move there begins;
+- whether the node is signed out but still holds the key of its last sign-in, as
+  after that expired or an admin of its network ended it;
 - the node itself: its Tailscale addresses, its MagicDNS name, its tags and its
   public key, and the tailnet it belongs to. There is no node while it is logged
   out;
@@ -190,6 +192,11 @@ network** and asks which. See [Add a host](headscale.md#add-a-host).
 A login ends after 20 seconds, or as soon as the same error has stood for three.
 The node is then as it was before, the key is unused, and the change fails with
 `tailscale.login_failed` and the last error.
+
+One thing changes for a node whose key expired, or that an admin of its network
+signed out. It would come back by itself once that is taken back there. After a
+login, even a failed one, it does so only when Tailscale restarts on it, as with
+`systemctl restart tailscaled`. The plan says so.
 
 `tailscale.node.logout` is irreversible: you type the host name, and the guard
 checks it as it checks a stop. The control server has 10 seconds to take the

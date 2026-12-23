@@ -33,6 +33,7 @@ func (t ts) statusRead(ctx context.Context, _ core.Env) (Status, error) {
 		BackendState:   s.BackendState,
 		ControlServer:  tslocal.ControlServer(prefs),
 		Connected:      connected(s),
+		Expired:        s.BackendState == "NeedsLogin" && s.HaveNodeKey,
 		MagicDNSSuffix: s.MagicDNSSuffix,
 		RunSSH:         prefs.RunSSH,
 		Prefs:          prefsFieldsOf(prefs),

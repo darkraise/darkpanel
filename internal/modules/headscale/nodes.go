@@ -40,7 +40,7 @@ func (m module) nodeActions() []core.ActionDef {
 			changing("node.set-expiry", "Say when a device has to sign in again.", core.ClassCompensable, core.ActionSpec{}),
 			func(in wire.NodeExpiryInput) []string { return []string{nodeLock + in.Node} }, nodeLock), m.nodeExpiry()),
 		core.DefineMutating[wire.NodeInput, wire.Node](locking(
-			changing("node.expire", "Sign a device out at once. The undo lets it back in by itself.", core.ClassCompensable, core.ActionSpec{TypedConfirmation: true}),
+			changing("node.expire", "Sign a device out at once. The undo lets it back in by itself, or once Tailscale restarts on it.", core.ClassCompensable, core.ActionSpec{TypedConfirmation: true}),
 			node, nodeLock), m.nodeExpire()),
 		core.DefineMutating[wire.NodeInput, wire.Node](locking(
 			changing("node.delete", "Delete a device, which signs it out and forgets its name and addresses.", core.ClassIrreversible, core.ActionSpec{}),
@@ -402,7 +402,7 @@ func (m module) nodeExpiry() setting[wire.NodeExpiryInput, *time.Time] {
 		check: func(_ context.Context, env core.Env, _ tailnet, n hsapi.Node, at *time.Time) ([]core.DiffLine, error) {
 			diff := []core.DiffLine{line("-", "%s", signInAgain(n.Expires)), line("+", "%s", signInAgain(at))}
 			if signedOut(n, env.Clock.Now()) {
-				diff = []core.DiffLine{line("+", "%s; it is signed out now and comes back by itself", signInAgain(at))}
+				diff = []core.DiffLine{line("+", "%s; it is signed out now and comes back by itself, or once Tailscale restarts on it", signInAgain(at))}
 			}
 			return diff, nil
 		},
@@ -418,7 +418,7 @@ func (m module) nodeExpire() setting[wire.NodeInput, *time.Time] {
 				return nil, invalid("/node", n.Name+" is signed out already")
 			}
 			return []core.DiffLine{line("-", "its sign-in: it leaves the network at once and keeps its name and addresses"),
-				line(" ", "it comes back when it signs in again, or by itself when this change is undone")}, nil
+				line(" ", "it comes back when it signs in again, or when this change is undone: by itself, or once Tailscale restarts on it")}, nil
 		},
 	}
 }
