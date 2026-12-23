@@ -146,7 +146,7 @@ func PrintError(w io.Writer, err error) {
 	if err == nil || errors.As(err, &exit) && exit.err == nil {
 		return
 	}
-	_, _ = fmt.Fprintf(w, "darkpanel: %s\n", sanitize(err.Error()))
+	_, _ = fmt.Fprintf(w, "darkpanel: %s\n", sanitizeLines(err.Error()))
 	var problem *problemError
 	if errors.As(err, &problem) {
 		for _, f := range problem.Fields {
@@ -174,6 +174,17 @@ func sanitize(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// sanitizeLines is sanitize for a message that can have several lines, such as
+// one that quotes apt. Every line after the first is indented, so none of an
+// answer can pass for a line of the CLI's own.
+func sanitizeLines(s string) string {
+	lines := strings.Split(strings.ReplaceAll(strings.TrimRight(s, "\r\n"), "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = sanitize(line)
+	}
+	return strings.Join(lines, "\n    ")
 }
 
 func isFormatHazard(r rune) bool {

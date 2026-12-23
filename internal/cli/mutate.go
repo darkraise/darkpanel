@@ -530,7 +530,7 @@ func printChange(w io.Writer, ch changeWire, secrets []string) error {
 				cause = ", caused by " + ch.Error.Cause
 			}
 			if _, err := fmt.Fprintf(w, "Needs repair: %s (%s%s)\n",
-				sanitize(ch.Error.Message), sanitize(ch.Error.Code), sanitize(cause)); err != nil {
+				sanitizeLines(ch.Error.Message), sanitize(ch.Error.Code), sanitize(cause)); err != nil {
 				return err
 			}
 		}
