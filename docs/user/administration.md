@@ -309,10 +309,16 @@ seconds to end. A page or a command that still waits then gets "Unavailable"
 (`unavailable`): ask again a moment later. A change goes on where it runs, and
 applying its plan again shows the change and does nothing twice. A change of
 several steps, such as the setup of a repository, is undone or waits for its
-repair if a step was still to come. A fetch of a stack that was due, and an
-automatic deploy or image update that had not started, follow within a minute,
-and an image check the next day or when you press "Check now". Terminals and file
-transfers end.
+repair if a step was still to come. One that the controller makes itself, such as
+that of a DNS record or a monitor, can be cut off with it: its page then says what
+was done.
+
+A fetch of a stack that was due, and an automatic deploy or image update that had
+not started, follow within a minute, and an image check the next day or when you
+press "Check now". [Monitors](modules/monitors.md) are not checked while the
+controller is away, and none goes down in the two minutes after it is back. A
+[security check](modules/baseline.md) that was due meanwhile is made up. Terminals
+and file transfers end.
 
 - `core.update.apply`: `darkpanel update apply --host <host> --version <version> --channel <channel>`
   needs `operate`. It updates one host to a signed release. The change
