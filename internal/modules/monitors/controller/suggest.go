@@ -76,6 +76,20 @@ func derpSites(ctx context.Context, env core.Env, hosts map[string]string) (site
 	return sites, err
 }
 
+// headscaleSites is the health of each server, for which it asks its database: its other pages answer without that.
+func headscaleSites(ctx context.Context, env core.Env, hosts map[string]string) (sites []site, err error) {
+	out, err := ask[struct {
+		Servers []struct{ HostID, Domain string }
+	}](ctx, env, "", "headscale.server.list")
+	for _, s := range out.Servers {
+		if s.Domain == "" {
+			continue // the host has only the data of an earlier server
+		}
+		sites = append(sites, site{source: "Headscale server on " + hosts[s.HostID], host: s.HostID, url: address("https", s.Domain, "/health")})
+	}
+	return sites, err
+}
+
 func tunnelSites(ctx context.Context, env core.Env, _ map[string]string) (sites []site, err error) {
 	out, err := ask[struct {
 		Hostnames []struct{ Hostname, Service, Phase string }
@@ -180,7 +194,7 @@ func (suggestionList) Read(ctx context.Context, env core.Env, _ NoInput) (Sugges
 	out := SuggestionList{Suggestions: []Suggestion{}, Unreadable: []string{}}
 	var sites []site
 	// The best source comes first: its address is the one that is suggested.
-	for _, source := range []func(context.Context, core.Env, map[string]string) ([]site, error){panelSites, derpSites, tunnelSites} {
+	for _, source := range []func(context.Context, core.Env, map[string]string) ([]site, error){panelSites, derpSites, headscaleSites, tunnelSites} {
 		more, err := source(ctx, env, hosts)
 		if err != nil {
 			return SuggestionList{}, err

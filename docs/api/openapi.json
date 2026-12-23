@@ -52900,7 +52900,7 @@
             "token": []
           }
         ],
-        "summary": "List the websites Darkpanel knows and no monitor watches: proxy hosts, tunnel hostnames, DERP servers and the panel itself."
+        "summary": "List the websites Darkpanel knows and no monitor watches: proxy hosts, tunnel hostnames, DERP and Headscale servers and the panel itself."
       }
     },
     "/api/v1/actions/notify.channel.create/v1/apply": {

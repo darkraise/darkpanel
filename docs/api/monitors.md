@@ -541,7 +541,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## monitors.suggestion.list v1
 
-List the websites Darkpanel knows and no monitor watches: proxy hosts, tunnel hostnames, DERP servers and the panel itself.
+List the websites Darkpanel knows and no monitor watches: proxy hosts, tunnel hostnames, DERP and Headscale servers and the panel itself.
 
 | Operation | Request |
 |---|---|

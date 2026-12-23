@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare"
 	"github.com/darkraise/darkpanel/internal/modules/derp"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/controller"
 	"github.com/darkraise/darkpanel/internal/modules/npm"
 	"github.com/darkraise/darkpanel/internal/modules/panel"
@@ -24,10 +25,11 @@ import (
 
 // known is what the modules answer that know names: by the action, and for that of npm by the host.
 type known struct {
-	panel   panel.StatusOutput
-	derp    derp.Servers
-	tunnels cloudflare.HostnameList
-	npm     map[string]func(ctx context.Context) (any, error)
+	panel     panel.StatusOutput
+	derp      derp.Servers
+	headscale wire.Servers
+	tunnels   cloudflare.HostnameList
+	npm       map[string]func(ctx context.Context) (any, error)
 }
 
 // suggestions reads what is suggested when the modules know k. Every host of k.npm has that module on.
@@ -46,6 +48,8 @@ func (e *env) suggestions(k known) controller.SuggestionList {
 			out = k.panel
 		case host == "" && a.Name == "derp.server.list":
 			out = k.derp
+		case host == "" && a.Name == "headscale.server.list":
+			out = k.headscale
 		case host == "" && a.Name == "cloudflare.hostname.list":
 			out = k.tunnels
 		case a.Name == "npm.proxyhost.list" && k.npm[host] != nil:
@@ -90,6 +94,8 @@ func TestSuggestionsJoin(t *testing.T) {
 			{HostID: "ctl", HostName: "all.example.com", Mode: "letsencrypt"},
 			{HostID: "web-1", HostName: "203.0.113.7", Mode: "ip"}, {HostID: "web-2", HostName: "2001:db8::7", Mode: "ip"},
 		}},
+		headscale: wire.Servers{Servers: []wire.Server{{HostID: "web-1", KeptDomain: "old.example.com"},
+			{HostID: "web-2", Facts: wire.Facts{Deployed: true, Domain: "hs.example.com"}}}},
 		tunnels: cloudflare.HostnameList{Hostnames: []cloudflare.HostnameView{
 			{Hostname: "all.example.com", Service: "http://npm:80", Phase: "active"}, {Hostname: "both.example.com", Service: "https://web:443", Phase: "active"},
 		}},
@@ -97,7 +103,7 @@ func TestSuggestionsJoin(t *testing.T) {
 			"ctl": proxies(npm.ProxyHostView{Domains: []string{"all.example.com"}, AccessListID: 3}, npm.ProxyHostView{Domains: []string{"two.example.com"}}),
 			"web-1": proxies(npm.ProxyHostView{Domains: []string{"Both.example.com", "secure.example.com"}, CertificateID: 4},
 				npm.ProxyHostView{Domains: []string{"closed.example.com"}, CertificateID: 4, AccessListID: 3}),
-			"web-2": proxies(npm.ProxyHostView{Domains: []string{"two.example.com"}, CertificateID: 1}),
+			"web-2": proxies(npm.ProxyHostView{Domains: []string{"two.example.com"}, CertificateID: 1}, npm.ProxyHostView{Domains: []string{"hs.example.com"}, CertificateID: 2}),
 		},
 	})
 	e.wantSuggestions(got,
@@ -106,6 +112,7 @@ func TestSuggestionsJoin(t *testing.T) {
 		`all.example.com: https://all.example.com/healthz of "ctl" (ctl), status "200-299,401,403", accepts any certificate false, from This panel, DERP server on ctl, Cloudflare tunnel, Nginx Proxy Manager on ctl`,
 		`both.example.com: https://both.example.com/ of "web-1" (Web 1), status "", accepts any certificate false, from Cloudflare tunnel, Nginx Proxy Manager on Web 1`,
 		`closed.example.com: https://closed.example.com/ of "web-1" (Web 1), status "200-299,401,403", accepts any certificate false, from Nginx Proxy Manager on Web 1`,
+		`hs.example.com: https://hs.example.com/health of "web-2" (web-2), status "", accepts any certificate false, from Headscale server on web-2, Nginx Proxy Manager on web-2`,
 		`secure.example.com: https://secure.example.com/ of "web-1" (Web 1), status "", accepts any certificate false, from Nginx Proxy Manager on Web 1`,
 		`two.example.com: http://two.example.com/ of "" (), status "", accepts any certificate false, from Nginx Proxy Manager on ctl, Nginx Proxy Manager on web-2`,
 	)
@@ -119,8 +126,8 @@ func TestSuggestionsJoin(t *testing.T) {
 		in.Monitors = append(in.Monitors, controller.Added{Name: s.Name, Target: s.Target, HostID: s.HostID, ExpectStatus: s.ExpectStatus, AcceptUntrusted: s.AcceptUntrusted})
 	}
 	e.run("suggestion.add", in)
-	if n := e.number(`SELECT count(*) FROM monitors_monitors`); n != 7 {
-		t.Errorf("%d of 7 suggestions were added", n)
+	if n := e.number(`SELECT count(*) FROM monitors_monitors`); n != 8 {
+		t.Errorf("%d of 8 suggestions were added", n)
 	}
 }
 

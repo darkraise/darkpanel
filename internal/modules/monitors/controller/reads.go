@@ -55,7 +55,7 @@ func reads() []core.ActionDef {
 		core.DefineRead[NoInput, SuggestionList](core.ActionSpec{
 			Name: moduleID + ".suggestion.list", Version: 1, Side: core.SideController, HostData: core.HostDataFleet,
 			MinScope: core.ScopeAdmin,
-			Summary:  "List the websites Darkpanel knows and no monitor watches: proxy hosts, tunnel hostnames, DERP servers and the panel itself.",
+			Summary:  "List the websites Darkpanel knows and no monitor watches: proxy hosts, tunnel hostnames, DERP and Headscale servers and the panel itself.",
 		}, suggestionList{}),
 	}
 }
