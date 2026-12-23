@@ -56,7 +56,7 @@ type fpRun struct {
 
 // TestFootprint is the footprint gate of spec section 9 (R76, S6) and of the M10 spec's OP-5 (A46): the real agent
 // of an enrolled VM, idle with every module enabled, the metrics sampler among them, and with one backup plan, one
-// database instance and one stack, stays within fpAgentMax of resident memory, and the controller, which manages its own host, that VM and fpExtraAgents harness-only agents
+// database instance, one stack and one WireGuard network, stays within fpAgentMax of resident memory, and the controller, which manages its own host, that VM and fpExtraAgents harness-only agents
 // on that VM, holds fpFixtureMinutes minute rows and fpFixtureHours hour rows of metrics for each of those
 // fpExtraAgents+1 hosts and has its host list requested every fpHostsEvery, stays within fpControllerMax. Both are sampled every fpSampleEvery for fpWindow after fpWarmup. The workflow
 // selects it with -run, -os, -m2 and -fp.
@@ -81,6 +81,7 @@ func TestFootprint(t *testing.T) {
 	}{
 		{"extra-agents", true, r.extraAgents},
 		{"data-services", true, r.dataServices},
+		{"wireguard", true, r.wireguard},
 		{"metrics-fixture", true, r.metricsFixture},
 		{"warm-up", true, r.warmUp},
 		{"window", true, r.window},
@@ -185,6 +186,18 @@ func (r *fpRun) dataServices(t *testing.T) {
 	m.deploy(t, "fp-stack", commit)
 	m.plan(t, "fp-plan", m.sftp, m12Never, backups.Sources{Instances: []string{"fp-pg"}, Volumes: []backups.VolumeSource{{Name: "fp-stack_data"}}})
 	m.runNow(t, "fp-plan", 10*time.Minute)
+}
+
+// wireguard connects the real agent's host to the controller's through a network.
+func (r *fpRun) wireguard(t *testing.T) {
+	w := &m14wRun{ctx: r.ctx, f: r.f}
+	defer func() {
+		if t.Failed() {
+			w.look(t)
+		}
+	}()
+	m3Run(r.ctx, t, r.f.controller, m6pAgentPortCommand())
+	w.connect(t, "fp", "", "")
 }
 
 // metricsFixture preloads the metrics history of the real agent's host and the extra hosts through the controller
