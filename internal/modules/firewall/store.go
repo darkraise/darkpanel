@@ -92,6 +92,12 @@ type snapshotState struct {
 	// Gate is Darkpanel's nftables table for Docker with its file and unit; nil
 	// for a host without one, and in the snapshot of an older agent.
 	Gate *snapshotGate `json:"gate,omitempty"`
+
+	// NoBlock says that UFW was off and the Docker block of its files not in the
+	// kernel. After "ufw disable" by hand it still is and keeps published ports
+	// closed, so a snapshot of an older agent, which does not say, counts as one with
+	// the block.
+	NoBlock bool `json:"noBlock,omitempty"`
 }
 
 // snapshotFilter narrows listSnapshots.

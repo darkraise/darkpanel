@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -91,6 +92,51 @@ func kfwPlanOf(now, after map[string]core.RestoreEntry, known [][]byte, loaded, 
 	}
 	p.cleanup = !p.loads && (len(cleanupOwned(before.V4)) > 0 || len(cleanupOwned(before.V6)) > 0)
 	return p
+}
+
+// loadsBlock reports whether the kernel holds the Docker block of the files of s once s
+// is back: UFW loads it, or UFW was off and the block still there.
+func (s snapshot) loadsBlock() bool { return s.State.Enabled || !s.State.NoBlock }
+
+// settleKeptBlock makes the Docker block in the kernel, for a UFW that goes off again,
+// what it was when s was taken: there, although UFW was off, or not. It comes before
+// "ufw disable", which leaves the block alone and with it the chain of UFW's that the
+// block leads to. An attempt that was cut off may have run that already; the block then
+// comes with the chain, which is empty.
+func (f fw) settleKeptBlock(ctx context.Context, env core.Env, s snapshot) error {
+	cfg, err := f.snapshotConfig(s)
+	if err != nil {
+		return err
+	}
+	st, err := f.d.readLoaded(ctx, env)
+	if err != nil {
+		return fmt.Errorf("firewall: read the loaded state to settle the Docker block: %w", err)
+	}
+	inputs := map[fwstate.Family][]byte{}
+	for i, fam := range preserveFamilies {
+		rs := familyRules(st, fam)
+		_, holds, err := dockerfw.BlockOf(cfg.Files[cleanupFiles[i]].Data)
+		if err != nil {
+			return fmt.Errorf("firewall: read the Docker block of %s: %w", cleanupFiles[i], err)
+		}
+		if !(holds && s.loadsBlock()) && len(cleanupOwned(rs)) > 0 {
+			inputs[fam] = dockerfw.CleanupInput(rs)
+		}
+	}
+	if s.loadsBlock() && !marksIn(cfg) {
+		loads, err := f.blockChainInputs(blockLoad{before: cfg, cfg: cfg}, st)
+		if err != nil {
+			return err
+		}
+		for fam, input := range loads {
+			user := map[fwstate.Family]string{fwstate.V4: "ufw-user-forward", fwstate.V6: "ufw6-user-forward"}[fam]
+			if chainOf(familyRules(st, fam), "filter", user) == nil && bytes.Contains(input, []byte("-j "+user+"\n")) {
+				input = bytes.Replace(input, []byte("*filter\n"), []byte("*filter\n:"+user+" - [0:0]\n"), 1)
+			}
+			inputs[fam] = input
+		}
+	}
+	return runChainInputs(ctx, env, st.Variant, inputs)
 }
 
 // dropNextWithoutChains removes the block's DOCKER-USER lines of each family
@@ -411,7 +457,7 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 			}
 		case nounState:
 			if e.Resource == resourceEnabled {
-				enabled = snap.State.Enabled
+				enabled = snap.loadsBlock()
 			}
 		}
 		switch noun {

@@ -516,8 +516,9 @@ containers, with both backends.
 Two commands need care:
 
 - `ufw disable`, typed on the host, leaves Darkpanel's table loaded. Published
-  ports stay filtered, and all other ports of the host are open. When you turn
-  UFW off through Darkpanel the table goes, and Docker alone decides.
+  ports stay filtered, and all other ports of the host are open. That is so with
+  iptables, too, until the next start of the host. When you turn UFW off through
+  Darkpanel its rules go, and Docker alone decides.
 - `nft flush ruleset`, and a stop or restart of `nftables.service`, take away
   the rules of UFW, Docker and Darkpanel at once. Every port of the host is then
   open. Run `firewall.state.repair`, and restart Docker, which does not complete

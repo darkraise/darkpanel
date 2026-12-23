@@ -88,7 +88,13 @@ func inverse(ctx context.Context, env core.Env, d deps, snap snapshot, e core.Ef
 		if err = beforeValue(e, &enabled); err == nil {
 			var target map[string]string
 			if target, err = sysctlTarget(ctx, env, d, snap, e); err == nil {
-				if err = ufw(ctx, env, enableOp(enabled).Args); err == nil {
+				if !enabled {
+					err = fw{d: d}.settleKeptBlock(ctx, env, snap)
+				}
+				if err == nil {
+					err = ufw(ctx, env, enableOp(enabled).Args)
+				}
+				if err == nil {
 					err = writeBackLive(ctx, env, d, target)
 				}
 			}

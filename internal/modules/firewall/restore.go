@@ -204,7 +204,7 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 		return rep, err
 	}
 	cfgS, startErr := snapshotStart(snap)
-	kp := kfwPlanOf(onDisk, restored, known, snap.State.Enabled, startErr == nil && cfgS.IPv6, true, before)
+	kp := kfwPlanOf(onDisk, restored, known, snap.loadsBlock(), startErr == nil && cfgS.IPv6, true, before)
 	// A declaration of DOCKER-USER flushes the chain, and with no block loaded
 	// afterwards nothing would load its foreign rules back.
 	if snap.State.Live && !kp.loads {
@@ -248,6 +248,14 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 			plan, err = loadImage(ctx, env, img, before)
 			rep.Excluded = plan.Excluded
 			return err
+		}
+		if !snap.State.Enabled && kp.loads {
+			if err := f.settleKeptBlock(ctx, env, snap); err != nil {
+				return err
+			}
+			if before, err = d.readLoaded(ctx, env); err != nil {
+				return fmt.Errorf("firewall: restore: %w", err)
+			}
 		}
 		if args := transitionArgs(tr); args != nil {
 			if res, err := env.Exec.Run(ctx, core.Cmd{Path: ufwPath, Args: args}); err != nil || res.ExitCode != 0 {

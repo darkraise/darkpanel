@@ -118,6 +118,7 @@ func capture(ctx context.Context, env core.Env, d deps, gc *core.GuardContext, k
 		Pinned:         pin.Darkpanel,
 		RoutedBefore:   host.RoutedBefore,
 		Gate:           gate,
+		NoBlock:        !cfg.Enabled && !blockChainsLeft(st),
 	}
 	if state.Sysctl == nil {
 		state.Sysctl = map[string]string{}
