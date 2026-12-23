@@ -129,6 +129,14 @@ Nobody can open a repository without its password, so save the
 above all: **Reveal recovery kit** in the menu of the repository's card shows
 it. Or uninstall with `--keep-data`.
 
+A [Headscale](modules/headscale.md) server runs on, with its container, its
+network and its volume, and so does the Nginx Proxy Manager that serves its
+name: its devices would lose their network otherwise. Only the key with which
+Darkpanel asks it goes, and the copy of its data from before the last update.
+After a later install, [deploy it
+again](modules/headscale.md#go-on-with-the-data-of-an-earlier-server) with its
+data. A host stays in the network it is signed in to.
+
 Scheduled jobs go with the rest: the uninstall stops and disables every job
 timer, then removes the job units, their scripts and their directory.
 

@@ -2,8 +2,9 @@
 
 The `tailscale` module manages the Tailscale node on one host. It installs the
 Tailscale package from Tailscale's own repository, logs the node in and out of
-a tailnet, changes the node's preferences, and shows its status, its peers and
-its latency to Tailscale's relay servers. It protects you from cutting your own
+a tailnet or the network of a [Headscale](headscale.md) server, changes the
+node's preferences, and shows its status, its peers and its latency to the relay
+servers. It protects you from cutting your own
 access with a guard, and it can pin the package to one version. It runs in the
 agent on each host. Its page in the web interface is `/hosts/<id>/tailscale`,
 with the status, peers, latency, preferences and the install or update panel.
@@ -57,7 +58,8 @@ seconds it waits, from 10 to 900. The default is 60 seconds.
 - the backend state: `NoState`, `NeedsLogin`, `NeedsMachineAuth`, `Stopped`,
   `Starting` or `Running`;
 - the control server the node signs in to: `https://controlplane.tailscale.com`
-  is Tailscale's own, anything else is a server such as Headscale;
+  is Tailscale's own, anything else is a server such as Headscale. The page
+  shows it as **Control server**, with a link when that server is one of yours;
 - the node itself: its Tailscale addresses, its MagicDNS name, its tags and its
   public key, and the tailnet it belongs to. There is no node while it is logged
   out;
@@ -167,6 +169,21 @@ With `loginServer` the plan also checks from the host that a device could sign
 in there, as `tailscale.control.check` does, and that Tailscale on the host is
 1.80 or later. A node that is signed in stays in its network: log it out before
 you sign it in at another server.
+
+Whoever runs that server has a say over the host from then on. The plan says
+what you give away: the server decides about the host's network, its DNS names
+and its access rules, and while Tailscale SSH is on, who gets a shell. On the
+controller's host, sign-in to Darkpanel by [Tailscale
+identity](../sign-in.md#tailscale-identity) stops, and new hosts can no longer
+[join the tailnet](tailnet.md#join-a-host-to-the-tailnet) while they are
+enrolled. A Tailscale older than 1.104 loses its addresses when it restarts
+while the server is down.
+
+In the web, the **Tailscale** tab of a host that is signed out has the field
+**Control server (optional)** beside the auth key, for admins. When this
+controller deployed a Headscale server, the button **Join hs.example.com** there
+makes the key itself; with more than one server it reads **Join a Headscale
+network** and asks which. See [Add a host](headscale.md#add-a-host).
 
 A login ends after 20 seconds, or as soon as the same error has stood for three.
 The node is then as it was before, the key is unused, and the change fails with

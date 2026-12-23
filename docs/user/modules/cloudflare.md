@@ -210,8 +210,8 @@ DNS record. It checks for drift first.
 A new hostname takes its name out of the wildcard record that answers it, such
 as `*.example.com`, and puts it behind Cloudflare's proxy. So the add refuses
 with `cloudflare.record_locked` a hostname that agents dial, that a DERP server
-has, or that the panel is exposed at, and one that would take the address away
-from such a name below it. It also refuses while it cannot read which names are
+or a [Headscale](headscale.md) server has, or that the panel is exposed at, and
+one that would take the address away from such a name below it. It also refuses while it cannot read which names are
 in use. A name that only offline hosts dial can be taken, and the plan says so.
 It also names the hosts whose agents do not say which address they dial. The
 [panel exposure](panel.md) shows no such lines, so it refuses a name of offline
@@ -246,6 +246,12 @@ networks of other drivers do not qualify. Otherwise the change refuses with
 `cloudflare.unsupported_target`: connect the container to a user-defined network
 first. Attachments are claim based, as for [Nginx Proxy Manager](npm.md):
 removing one exposure never detaches a network that another exposure uses.
+
+A Headscale server cannot be reached through a tunnel, which removes the upgrade
+that its devices sign in with. So the change also refuses with
+`cloudflare.unsupported_target` its container, `darkpanel-headscale`, and a
+hostname whose service leads to it by name or by address. [Publish
+it](headscale.md#deploy-a-server) through Nginx Proxy Manager instead.
 
 `cloudflare.reserved` refuses a hostname whose service is an address in the panel
 network `172.31.255.0/24`, or a name that resolves into it, or a name whose
@@ -366,14 +372,17 @@ helps:
 - The record of a tunnel hostname is changed on the **Hostnames** page, and that
   of the panel's own tunnel with the [panel exposure](panel.md).
 - Something in Darkpanel needs the name: the panel is exposed at it, connected
-  agents dial it, or a DERP server has a Let's Encrypt certificate for it. A
-  change that would leave such a name none of its addresses is refused, also
-  when they come from a wildcard or a CNAME. So is one that puts a name of
-  agents or of a DERP server behind the proxy, which passes only HTTP and HTTPS.
-  The TTL and the comment of such a record can be changed.
+  agents dial it, a DERP server has a Let's Encrypt certificate for it, or it
+  leads to a [Headscale](headscale.md) server. A change that would leave such a
+  name none of its addresses is refused, also when they come from a wildcard or
+  a CNAME. So is one that puts a name of agents, of a DERP server or of a
+  Headscale server behind the proxy, which passes neither the traffic of the
+  first two nor the upgrade that devices of the last sign in with. The TTL and
+  the comment of such a record can be changed.
 
-When all the hosts that dial a name are offline, nobody can be cut off, and the
-guard `cloudflare.names` fails instead. An agent of an older version does not
+When all the hosts that dial a name are offline, or a Headscale server's name
+does not lead to it, nobody can be cut off, and the guard `cloudflare.names`
+fails instead. An agent of an older version does not
 say which address it dials. The plan then names its host: update that agent
 first, or make sure that the name is not the one it dials.
 
@@ -495,7 +504,7 @@ before you uninstall.
 | `cloudflare.record_locked` | A DNS record cannot be changed here, or a hostname cannot be taken: Cloudflare or something in Darkpanel depends on it, the domain cannot be changed here, or the token may not write to it. | Read the message. It names who needs the record or the hostname, and what helps. |
 | `cloudflare.record_quota` | The domain holds as many DNS records as its Cloudflare plan allows, so a record cannot be added, nor a deletion undone. | Delete records that nobody needs, or change the domain's plan at Cloudflare. |
 | `cloudflare.reserved` | The service of a hostname is in the panel network, and the change is not the panel exposure's. | Use the panel exposure, or another service. |
-| `cloudflare.unsupported_target` | The network is not a user-defined bridge network, or the container is not on it. | Connect the container to a user-defined network. |
+| `cloudflare.unsupported_target` | The network is not a user-defined bridge network, or the container is not on it. Or the target is a Headscale server, whose devices cannot sign in through a tunnel. | Connect the container to a user-defined network. Publish a Headscale server through Nginx Proxy Manager. |
 | `cloudflare.connector_missing` | No connector of the tunnel is deployed on the host, or its container does not exist. For the panel exposure, it also means that the container is not the module's or is not running. | Run `cloudflare connector deploy` for that host. |
 | `lock.held` | Another change holds the hostname or the name of the DNS record, or another DNS record was still being written after 10 seconds. | Try again when that change has ended. |
 | `request.invalid_input` | An input is wrong: for example the account ID, the token, a hostname, a service, or a second account. | The message names the field. Correct it. |

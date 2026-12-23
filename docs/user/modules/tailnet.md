@@ -179,7 +179,11 @@ darkpanel host create --name <name> --tailnet-join --tags <tag>
 ```
 
 The controller must be on the tailnet itself, and the tags must be within
-`tagsAllowed`. The controller creates a one-use, pre-authorized auth key with
+`tagsAllowed`. While the controller's host is signed in to another control
+server, such as [Headscale](headscale.md), the join is refused at
+`/tailnetJoin`: the key would put the new host into the tailnet, where it never
+finds the controller. Enroll such a host first, then [add it to that
+network](headscale.md#add-a-host). The controller creates a one-use, pre-authorized auth key with
 those tags and an expiry of one hour, the same as the enrollment token's. It
 puts the key in the bootstrap bundle that the command prints, together with the
 enrollment token and the controller's tailnet address. The bundle is a

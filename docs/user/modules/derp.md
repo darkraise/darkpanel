@@ -8,7 +8,8 @@ traffic through it. The `derp` module installs derper on a host as a systemd
 service of its own system user, opens its ports, and publishes the server as a
 region in your tailnet's DERP map. The controller does the publishing: it edits
 the tailnet policy through the tailnet module, so the tailnet account must be
-connected for that step.
+connected for that step. A [Headscale](headscale.md) server of your own can use
+the relay as well, and [that needs no tailnet](#relays-of-a-headscale-network).
 
 Derper starts with `-verify-clients`. It admits only nodes of your tailnet: it
 checks each client's node key with the `tailscaled` of its own host, and it
@@ -227,6 +228,24 @@ host keeps a management path that does not use that region: its link to the
 controller does not run over the tailnet, or the tailnet keeps Tailscale's
 default regions, or another custom region's server passes the probe. If none
 holds, they refuse with `derp.no_fallback`.
+
+### Relays of a Headscale network
+
+A [Headscale](headscale.md#relays) server keeps its own list of relays, so a
+DERP server for its network needs no region in a tailnet policy:
+
+1. Add the DERP host to the server's network. Derper asks the `tailscaled` of
+   its own host who a client is, so it admits nobody from a network that this
+   host is not in. A host is in one network at a time, and so serves one.
+2. Run `derp server deploy`. The access policy of that server has to give every
+   device a way to this host, or this host a way to the device, as the first
+   policy of a server does. Derper refuses a device that its host cannot see.
+3. Add the relay under **Relays** in the menu of the Headscale server, or with
+   `headscale relays set`.
+
+`derp cert rotate` does not change that list: its plan names the Headscale
+servers whose devices refuse the relay until you update their lists. `derp
+server remove` is refused with `headscale.in_use` while a list has the relay.
 
 ## What it changes on the host
 

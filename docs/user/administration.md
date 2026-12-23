@@ -191,6 +191,14 @@ A host is pending until its agent enrolls, then enrolled, and revoked after
   `beta`, and its weekly two-hour update window in UTC, or none for updates on
   demand only. Undo it by setting the old policy.
 
+A [Headscale](modules/headscale.md) server on a host that is revoked or deleted
+runs on, and its devices keep their network. The plan of `core.host.revoke` says
+that Darkpanel no longer looks after the server until the host is enrolled again.
+The plan of `core.host.delete` says that Darkpanel forgets it, and its name is
+free for another host from then on. A host that is in such a network stays in it,
+whatever happens to its record here: delete its device on the server's page, or
+log it out on the host.
+
 [Monitors](modules/monitors.md#changing-monitors) outlive their hosts. The plan
 of `core.host.revoke` names those that the host checks: they are not measured
 until it is enrolled again or you choose another host to check them. The plan of

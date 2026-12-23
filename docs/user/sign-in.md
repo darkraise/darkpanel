@@ -70,6 +70,14 @@ itself; a host whose agent connects over a LAN or public address is not known
 listed but no longer signs in. If Darkpanel is not listening on the tailnet,
 the Sign-in page says so.
 
+It also works only while the controller's host is signed in to Tailscale itself.
+Whoever runs a control server of their own, such as
+[Headscale](modules/headscale.md), gives its users any login they like, so what
+such a server says proves nothing about a person. Then the login page offers no
+Continue as, every attempt is refused, and the Sign-in page in Settings says
+whose network the host is in. The same goes while an agent of an older version
+does not name the server. Passwords with codes and OIDC work as before.
+
 ### Remembered devices
 
 Each user sees their remembered devices in Settings, then Tailscale devices,
@@ -81,6 +89,12 @@ Tailscale devices in that user's row menu on the Users page.
 A user's devices are forgotten when an admin resets their code, when they
 start an enrollment, and when their tailnet login changes. Deleting a user
 removes them; disabling keeps them, and a disabled user cannot sign in.
+
+All of them are forgotten once when the controller's host moves to another
+control server, since each server gives out ids of its own. The audit log then
+has the entry `core.auth.tailnet-changed`, with both servers and what was
+forgotten. The tailnet logins of the users and the switches in Settings stay.
+When the host is back at Tailscale, each device asks for the code once more.
 
 ## Require the code
 
@@ -99,7 +113,7 @@ sign in without a code.
 |---|---|
 | No Darkpanel user is linked to this account. Ask an admin to add you. | No user has that email or tailnet login. |
 | This sign-in method is off. Use your username, password and code. | An admin turned the method off. |
-| The sign-in was refused. Try again, or use your username, password and code. | The provider or the tailnet check failed, the user is disabled, the provider account is linked to another user, or the device is neither remembered nor allowed to ask for the code. An invited user must enroll first when OIDC requires the code; Tailscale never signs in an invited user. |
+| The sign-in was refused. Try again, or use your username, password and code. | The provider or the tailnet check failed, the controller's host is not in a network of Tailscale, the user is disabled, the provider account is linked to another user, or the device is neither remembered nor allowed to ask for the code. An invited user must enroll first when OIDC requires the code; Tailscale never signs in an invited user. |
 
 Every sign-in, refused or not, is in the audit log with its method.
 
