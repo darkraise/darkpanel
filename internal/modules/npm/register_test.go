@@ -145,6 +145,9 @@ func TestRegManifestDeclaresTheActions(t *testing.T) {
 		delete(got, want.key())
 		s := a.Spec
 		wantLocks := []string{"npm"}
+		if want.name == "npm.instance.upgrade" || want.name == "npm.instance.remove" {
+			wantLocks = []string{"npm", "container:darkpanel-npm"}
+		}
 		switch want.class {
 		case core.ClassRead:
 			wantLocks = nil

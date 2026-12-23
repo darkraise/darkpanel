@@ -195,18 +195,6 @@ func certificateUsers(ctx context.Context, api npmAPI, id int) ([]string, error)
 	return users, nil
 }
 
-// certificateRemovalOf is the composite that may remove what owner reserved, or "" when there is none.
-func certificateRemovalOf(owner string) string {
-	switch owner {
-	case "npm.admin.expose":
-		return "npm.admin.unexpose"
-	case "panel.exposure.add":
-		return "panel.exposure.remove"
-	default:
-		return ""
-	}
-}
-
 // certificateReservedBy refuses with a Definite npm.reserved the removal of a reserved certificate outside its owner's
 // removal; found is true when the certificate is reserved and the removal is that owner's.
 func certificateReservedBy(ctx context.Context, env core.Env, id int) (reservedRow, bool, error) {
@@ -217,7 +205,7 @@ func certificateReservedBy(ctx context.Context, env core.Env, id int) (reservedR
 	if !found {
 		return reservedRow{}, false, nil
 	}
-	if env.Call.ParentAction != certificateRemovalOf(row.Owner) {
+	if removal, known := proxyHostEditRemoval[row.Owner]; !known || env.Call.ParentAction != removal {
 		return reservedRow{}, false, core.Definite(errcode.New(errcode.NPMReserved, fmt.Sprintf("certificate %d belongs to the exposure %s", id, row.Exposure)))
 	}
 	return row, true, nil

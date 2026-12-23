@@ -431,7 +431,7 @@ func TestUpDeclaration(t *testing.T) {
 	def := newTHHost(t).nm().instanceUpgrade()
 	s, hd := def.Spec, def.Handler
 	if s.Name != "npm.instance.upgrade" || s.Version != 1 || s.Class != core.ClassCompensable || s.Side != core.SideAgent ||
-		!slices.Equal(s.LockKeys, []string{"npm"}) || s.ApplyTimeout != 20*time.Minute || !s.LongRunning || s.Task || s.Converges ||
+		!slices.Equal(s.LockKeys, []string{"npm", "container:darkpanel-npm"}) || s.ApplyTimeout != 20*time.Minute || !s.LongRunning || s.Task || s.Converges ||
 		s.Internal || s.Reveal || s.MinScope != "" || s.Available != nil || len(s.Guards) != 0 || s.Summary == "" {
 		t.Errorf("spec %+v, want a long-running compensable agent action locking npm for 20 minutes", s)
 	}

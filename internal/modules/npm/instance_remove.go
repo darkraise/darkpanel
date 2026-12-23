@@ -28,7 +28,7 @@ func (n nm) instanceRemove() core.ActionDef {
 		Version:  1,
 		Class:    core.ClassIrreversible,
 		Side:     core.SideAgent,
-		LockKeys: []string{lockKey},
+		LockKeys: []string{lockKey, containerLock},
 	}, instanceRemoveHandler{n: n})
 }
 

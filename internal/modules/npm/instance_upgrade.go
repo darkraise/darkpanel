@@ -58,7 +58,7 @@ func (n nm) instanceUpgrade() core.ActionDef {
 		Version:      1,
 		Class:        core.ClassCompensable,
 		Side:         core.SideAgent,
-		LockKeys:     []string{lockKey},
+		LockKeys:     []string{lockKey, containerLock},
 		ApplyTimeout: 20 * time.Minute,
 		LongRunning:  true,
 	}, instanceUpgradeHandler{n: n})

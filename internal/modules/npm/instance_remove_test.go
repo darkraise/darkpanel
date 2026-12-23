@@ -486,7 +486,7 @@ func TestRmDefinition(t *testing.T) {
 	def := h.nm().instanceRemove()
 	s := def.Spec
 	if s.Name != "npm.instance.remove" || s.Version != 1 || s.Class != core.ClassIrreversible || s.Side != core.SideAgent ||
-		!slices.Equal(s.LockKeys, []string{"npm"}) {
+		!slices.Equal(s.LockKeys, []string{"npm", "container:darkpanel-npm"}) {
 		t.Errorf("spec %+v", s)
 	}
 	if def.Handler.Inverse != nil || def.Handler.Observe == nil {

@@ -133,6 +133,15 @@ func claimantProblem(claimant string) string {
 	return ""
 }
 
+// claimReserved refuses with a Definite npm.reserved a change to the claim of the host's Headscale server outside the
+// composites that may make it.
+func claimReserved(env core.Env, claimant string, composites ...string) error {
+	if claimant != headscaleClaimant || slices.Contains(composites, env.Call.ParentAction) {
+		return nil
+	}
+	return core.Definite(errcode.New(errcode.NPMReserved, "the claim "+claimant+" belongs to the publication of the Headscale server"))
+}
+
 // networkInvalid is the Definite invalid_input refusal of the fields.
 func networkInvalid(fields []errcode.FieldError) error {
 	msgs := make([]string, len(fields))
@@ -271,6 +280,9 @@ func (h networkAttachHandler) targetEndpoints(ctx context.Context, in AttachInpu
 // guard of a join; Apply runs its own after the reload before the join instead.
 func (h networkAttachHandler) check(ctx context.Context, env core.Env, in AttachInput, guard bool) (networkAttachCheck, error) {
 	if err := h.validate(in); err != nil {
+		return networkAttachCheck{}, err
+	}
+	if err := claimReserved(env, in.Claimant, headscaleDeploy, headscaleOwner); err != nil {
 		return networkAttachCheck{}, err
 	}
 	if _, ok, err := loadInstance(ctx, env.DB.Read()); err != nil {
@@ -508,6 +520,9 @@ func (h networkDetachHandler) check(ctx context.Context, env core.Env, in Detach
 	}
 	if len(fields) > 0 {
 		return networkDetachCheck{}, networkInvalid(fields)
+	}
+	if err := claimReserved(env, in.Claimant, headscaleRemoval); err != nil {
+		return networkDetachCheck{}, err
 	}
 	db := env.DB.Read()
 	var removed []claimRow

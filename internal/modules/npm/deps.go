@@ -34,6 +34,8 @@ import (
 const (
 	// lockKey is the lock every mutating npm action takes.
 	lockKey = "npm"
+	// containerLock is the lock of whatever stops or removes the container, as a backup run that holds it still does.
+	containerLock = "container:" + containerName
 	// commitWait is how long the Engine or NPM may still commit a call whose answer was lost: Engine calls, proxy hosts
 	// and access lists.
 	commitWait = 2 * time.Minute

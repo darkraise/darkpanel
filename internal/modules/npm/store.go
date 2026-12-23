@@ -122,7 +122,7 @@ func deleteInstance(ctx context.Context, tx *sql.Tx) error {
 type reservedRow struct {
 	Kind     string // "proxy_host" | "access_list" | "certificate"
 	ObjectID int
-	Owner    string // the owning action: "npm.admin.expose" | "panel.exposure.add"
+	Owner    string // the owning action: "npm.admin.expose" | "panel.exposure.add" | "headscale.server.publish"
 	Exposure string // the exposure's host name
 	ChangeID string
 }

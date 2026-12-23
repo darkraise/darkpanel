@@ -13,8 +13,8 @@ import (
 )
 
 // proxyHostWebsocketsRepair maps each owning composite to the composite whose children may change the WebSocket flag
-// of the proxy host it reserved.
-var proxyHostWebsocketsRepair = map[string]string{proxyhostAddPanelOwner: "panel.websockets.repair"}
+// of the proxy host it reserved. That of a Headscale server has none: an admin turns the flag on directly.
+var proxyHostWebsocketsRepair = map[string]string{proxyhostAddPanelOwner: "panel.websockets.repair", headscaleOwner: ""}
 
 // ProxyHostWebsocketsInput is the input of npm.proxyhost.websockets: the proxy host serving Domain and the WebSocket
 // flag it should have.
@@ -86,6 +86,10 @@ func (h proxyHostWebsocketsHandler) check(ctx context.Context, env core.Env, in 
 	owner, err := h.refuse(ctx, env, host.ID)
 	if err != nil {
 		return nil, npmapi.ProxyHost{}, npmapi.ProxyHostBody{}, "", err
+	}
+	if owner == headscaleOwner && !in.Websockets {
+		return nil, npmapi.ProxyHost{}, npmapi.ProxyHostBody{}, "", core.Definite(errcode.New(errcode.NPMReserved,
+			fmt.Sprintf("%s is a Headscale server; without WebSocket upgrades no device could sign in there", in.Domain)))
 	}
 	body := proxyHostEditBody(host)
 	body.AllowWebsocketUpgrade = in.Websockets

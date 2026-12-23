@@ -24,11 +24,29 @@ import (
 )
 
 const (
-	// proxyhostAddAdminOwner and proxyhostAddPanelOwner are the composites that own what they create through
-	// npm.proxyhost.add; npm_reserved records it.
+	// proxyhostAddAdminOwner, proxyhostAddPanelOwner and headscaleOwner are the composites that own what they create
+	// through npm.proxyhost.add; npm_reserved records it.
 	proxyhostAddAdminOwner = "npm.admin.expose"
 	proxyhostAddPanelOwner = "panel.exposure.add"
+	headscaleOwner         = "headscale.server.publish"
+	// headscaleDeploy publishes the server that it deploys, for headscaleOwner.
+	headscaleDeploy = "headscale.server.deploy"
+	// headscaleRemoval takes away what headscaleOwner owns.
+	headscaleRemoval = "headscale.server.unpublish"
+	// headscaleClaimant claims the network of the Headscale server for headscaleOwner.
+	headscaleClaimant = "headscale"
 )
+
+// reservingOwner is the composite that owns what a step of parent creates, or "" when nothing is reserved for it.
+func reservingOwner(parent string) string {
+	switch parent {
+	case proxyhostAddAdminOwner, proxyhostAddPanelOwner, headscaleOwner:
+		return parent
+	case headscaleDeploy:
+		return headscaleOwner
+	}
+	return ""
+}
 
 var (
 	// proxyhostAddLabel is one label of a proxy host's domain.
@@ -573,7 +591,7 @@ func (h proxyhostAddHandler) Plan(ctx context.Context, env core.Env, in ProxyHos
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: hex.EncodeToString(sum[:])}, nil
 }
 
-// Apply creates the proxy host and, under an owning composite, records it and its certificate as that composite's.
+// Apply creates the proxy host and, under a composite with an owner, records it and its certificate as that owner's.
 func (h proxyhostAddHandler) Apply(ctx context.Context, env core.Env, in ProxyHostInput) (ProxyHostView, error) {
 	found, api, err := h.check(ctx, env, in)
 	if err != nil {
@@ -593,11 +611,10 @@ func (h proxyhostAddHandler) Apply(ctx context.Context, env core.Env, in ProxyHo
 	if err != nil {
 		return ProxyHostView{}, err
 	}
-	reserved := ""
-	if parent == proxyhostAddAdminOwner || parent == proxyhostAddPanelOwner {
-		reserved = parent
+	reserved := reservingOwner(parent)
+	if reserved != "" {
 		err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-			row := reservedRow{Kind: "proxy_host", ObjectID: created.ID, Owner: parent, Exposure: in.Domains[0], ChangeID: env.ChangeID}
+			row := reservedRow{Kind: "proxy_host", ObjectID: created.ID, Owner: reserved, Exposure: in.Domains[0], ChangeID: env.ChangeID}
 			if err := addReserved(ctx, tx, row); err != nil {
 				return err
 			}

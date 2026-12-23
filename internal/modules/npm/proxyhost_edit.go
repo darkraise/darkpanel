@@ -21,6 +21,7 @@ import (
 var proxyHostEditRemoval = map[string]string{
 	proxyhostAddAdminOwner: "npm.admin.unexpose",
 	proxyhostAddPanelOwner: "panel.exposure.remove",
+	headscaleOwner:         headscaleRemoval,
 }
 
 // proxyhostUpdate is npm.proxyhost.update: it replaces the settings of a proxy host through NPM's API.
