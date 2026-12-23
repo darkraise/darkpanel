@@ -72,19 +72,9 @@ func readRecord(name string, b []byte) (record, error) {
 // cannot be read is left out: nobody can tell whose it is, and the next change of
 // the network of that name writes it anew.
 func (h host) records(env core.Env) ([]record, error) {
-	entries, err := os.ReadDir(h.dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("wireguard: %w", err)
-	}
+	names, err := h.names()
 	var out []record
-	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !mesh.ValidName(name) { // such as the saved addresses
-			continue
-		}
+	for _, name := range names {
 		var r record
 		file, err := os.ReadFile(filepath.Join(h.dir, recordFile(name)))
 		if err == nil {
@@ -95,6 +85,21 @@ func (h host) records(env core.Env) ([]record, error) {
 			out = append(out, r)
 		case !errors.Is(err, fs.ErrNotExist): // a removal may have come between
 			env.Log.Warn("wireguard: a network is left out", "network", name, "error", err)
+		}
+	}
+	return out, err
+}
+
+// names are those of all records of this host.
+func (h host) names() ([]string, error) {
+	entries, err := os.ReadDir(h.dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("wireguard: %w", err)
+	}
+	var out []string
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && mesh.ValidName(name) { // the saved addresses have a second dot
+			out = append(out, name)
 		}
 	}
 	return out, nil

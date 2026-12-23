@@ -413,7 +413,8 @@ in, because that host cannot be told. The line below it names the host:
 
   This ends all connections of the network `office` on that host, not only the
   phone's. When the agent is back, Darkpanel sets the interface up again,
-  without the phone.
+  without the phone. If the unit was not running, the command leaves the
+  interface: `sudo ip link delete wg-office` takes it down then.
 - **WireGuard is turned off there.** Turn it on in the host's **WireGuard** tab.
 
 A host that was revoked takes no more changes either. Take the interface down in
