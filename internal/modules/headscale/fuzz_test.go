@@ -38,10 +38,12 @@ func FuzzLogLine(f *testing.F) {
 	})
 }
 
-// FuzzPolicyFacts: a policy without the attribute never counts as one with it.
+// FuzzPolicyFacts: a policy without the attribute never counts as one with it, and one that got it has all of its text
+// still.
 func FuzzPolicyFacts(f *testing.F) {
 	for _, s := range []string{firstPolicy, `{}`, `{"nodeAttrs": [{"target": ["autogroup:member"], "attr": ["cache-network-maps"]}]}`,
-		`{"nodeAttrs": [{"target": ["*"], "attr": ["cache-network-maps",]}], "tagOwners": {"tag:a": [], "tag:b": ["alice@"]}}`, `{"tagOwners": 1}`, `// nothing`} {
+		`{"nodeAttrs": [{"target": ["*"], "attr": ["cache-network-maps",]}], "tagOwners": {"tag:a": [], "tag:b": ["alice@"]}}`, `{"tagOwners": 1}`, `// nothing`, `{"nodeAttrs": null}`,
+		`{"nodeAttrs": []}`, `[]`} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
@@ -51,6 +53,29 @@ func FuzzPolicyFacts(f *testing.F) {
 		}
 		if cacheLine && !strings.Contains(text, "cache") && !strings.Contains(text, `\u`) {
 			t.Errorf("%q has no such attribute", text)
+		}
+		if out, err := addCacheLine(text); err == nil {
+			if _, there, err := policyFacts(out); err != nil || !there || len(out) <= len(text) {
+				t.Errorf("%q with the line is %q, %v", text, out, err)
+			}
+		}
+	})
+}
+
+// FuzzRegistrationCode: what is pasted is taken for a code only when it is one, whole, and the name in a link is one.
+func FuzzRegistrationCode(f *testing.F) {
+	code := "hskey-authreq-" + strings.Repeat("aB3_", 6)
+	for _, s := range []string{code, " " + code + "\n", "https://hs.example.com/register/" + code, "https://HS.example.com:443/register/" + code + "?a=b",
+		"https://hs.example.com:8443/register/" + code, "https://a@hs.example.com/" + code, "hskey-auth-" + code, "https://hs.example.com/", "//" + code, "%zz", ""} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		code, server, ok := registrationCode(text)
+		if ok && (len(code) != 38 || !strings.HasPrefix(code, "hskey-authreq-") || !strings.Contains(text, code) || strings.ContainsFunc(code, unicode.IsSpace)) {
+			t.Errorf("%q is read as the code %q", text, code)
+		}
+		if strings.ContainsAny(server, "/@ \n") || strings.HasSuffix(server, ":443") {
+			t.Errorf("%q names the server %q", text, server)
 		}
 	})
 }

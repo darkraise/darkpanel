@@ -1,0 +1,122 @@
+{
+  "name": "headscale.key.create",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/KeyCreateInput",
+    "$defs": {
+      "KeyCreateInput": {
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "description": "The tags of the devices it signs in, each tag:\u003cname\u003e and in the policy's tagOwners. Give these or a user."
+          },
+          "user": {
+            "type": "string",
+            "maxLength": 31,
+            "description": "The name of the user whose devices it signs in."
+          },
+          "reusable": {
+            "type": "boolean",
+            "description": "Let it work more than once."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "Remove a device that signed in with it once it has been offline for 30 minutes."
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "maximum": 7776000,
+            "minimum": 300,
+            "description": "How long it works: 5 minutes to 90 days."
+          },
+          "forHost": {
+            "type": "string",
+            "description": "Id of the host of the fleet that signs in with it, so that keys for several hosts can be made side by side."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expiresInSeconds"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NewJoinKey",
+    "$defs": {
+      "NewJoinKey": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The key's id."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Its first characters."
+          },
+          "user": {
+            "type": "string",
+            "description": "The name of the user whose devices it signs in; empty for a key with tags."
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The tags of the devices it signs in; empty for a key of a user."
+          },
+          "reusable": {
+            "type": "boolean",
+            "description": "Whether it works more than once."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "Whether a device that signed in with it is removed when it goes offline."
+          },
+          "used": {
+            "type": "boolean",
+            "description": "Whether a device has signed in with it."
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it stops working."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was made."
+          },
+          "key": {
+            "type": "string",
+            "description": "The key itself, which is told this once.",
+            "x-secret": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "prefix",
+          "user",
+          "tags",
+          "reusable",
+          "ephemeral",
+          "used",
+          "expires",
+          "createdAt",
+          "key"
+        ]
+      }
+    }
+  }
+}

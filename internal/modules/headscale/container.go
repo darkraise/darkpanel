@@ -254,19 +254,26 @@ func (m module) relays(ctx context.Context, env core.Env, v *dockerapi.Volume) (
 		"this host cannot read "+relayList+", and Headscale does not start without a relay")
 }
 
+// errUnsent marks a call that never left for the server.
+var errUnsent = errors.New("headscale: nothing was sent to the server")
+
 // toServer opens connections to the server of r and to nobody else who has its address: before each one Docker says
 // that the module's own container runs and holds it. So the API key reaches no other program, and a call answers at once
 // while the container is stopped.
 func (m module) toServer(r *row) hsapi.Dial {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		c, err := m.d.docker.InspectContainer(ctx, containerName)
-		switch {
-		case err != nil:
-			return nil, err
-		case !c.State.Running || c.State.Restarting || c.Config.Labels[core.LabelModule] != ID || holds(&c) != r.Address:
-			return nil, errors.New("headscale: the server's container does not run, or another one has its place")
+		if err == nil && (!c.State.Running || c.State.Restarting || c.Config.Labels[core.LabelModule] != ID || holds(&c) != r.Address) {
+			err = errors.New("its container does not run, or another one has its place")
 		}
-		return m.d.dial(ctx, network, address)
+		var conn net.Conn
+		if err == nil {
+			conn, err = m.d.dial(ctx, network, address)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errUnsent, err)
+		}
+		return conn, nil
 	}
 }
 

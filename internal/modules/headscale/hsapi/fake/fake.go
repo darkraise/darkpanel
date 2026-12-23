@@ -66,6 +66,8 @@ type Server struct {
 	waiting map[string]*node // by the code that the device shows
 	policy  string           // "" for none
 	stored  time.Time        // when the policy was
+	inUse   string           // the policy that devices go by
+	refusal string           // why the next policy is refused once it is in use
 	made    map[string]int   // the last id of each kind
 	signed  int              // how many requests carried an accepted key
 }
@@ -152,6 +154,65 @@ func (s *Server) Join(name string, online bool, tags ...string) {
 		s.users = append(s.users, n.user)
 	}
 	s.admit(n)
+}
+
+// Wait has a device wait for its admission, one of this name that the server knows or else a new one, and returns the
+// code that it shows.
+func (s *Server) Wait(name string) (code string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	code = "hskey-authreq-" + random(12)
+	s.waiting[code] = s.named(name)
+	if s.waiting[code] == nil {
+		s.waiting[code] = &node{name: name}
+	}
+	return code
+}
+
+// SetOnline connects a device or takes it off the network, as it does itself.
+func (s *Server) SetOnline(name string, online bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.named(name)
+	n.online, n.seen = online, time.Now()
+}
+
+// Offer has a device offer a way to these networks.
+func (s *Server) Offer(name string, routes ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.named(name).offered = routes
+}
+
+// UseKeys has a device sign in with every key.
+func (s *Server) UseKeys() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range s.keys {
+		k.used = true
+	}
+}
+
+// RefusePolicy has the server refuse the next policy for this reason after it took effect, as one whose SSH rules it
+// cannot resolve.
+func (s *Server) RefusePolicy(reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusal = reason
+}
+
+// PolicyInUse is the policy that devices go by.
+func (s *Server) PolicyInUse() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inUse
+}
+
+func (s *Server) named(name string) *node {
+	if i := slices.IndexFunc(s.nodes, func(n *node) bool { return n.given == name }); i >= 0 {
+		return s.nodes[i]
+	}
+	return nil
 }
 
 func (s *Server) next(kind string) int {
@@ -468,8 +529,16 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		internal(w, "node not found in registration cache")
 	default:
 		delete(s.waiting, in.AuthID)
-		n.user = u
-		s.admit(n)
+		switch {
+		case n.id != 0 && (n.user == u || len(n.tags) > 0):
+			n.key, n.expires, n.tags, n.user = "nodekey:"+random(32), nil, nil, u
+		case n.id != 0: // a device of somebody else is there twice from now on
+			n = &node{name: n.name, user: u}
+			s.admit(n)
+		default:
+			n.user = u
+			s.admit(n)
+		}
 		changed(w, n)
 	}
 }
@@ -564,6 +633,12 @@ func (s *Server) setPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	if f := fault(in.Policy); f != "" {
 		internal(w, "setting policy: "+f)
+		return
+	}
+	s.inUse = in.Policy
+	if s.refusal != "" {
+		internal(w, "verifying SSH rules: "+s.refusal)
+		s.refusal = ""
 		return
 	}
 	s.policy, s.stored = in.Policy, time.Now()

@@ -90,6 +90,527 @@ Returned in the `output` field of the response.
 | `hosts[].server` | string | yes | The control server it is signed in to; empty when it is signed out or was not asked. |
 | `hosts[].state` | string | yes | joined: it is in this network; ready: it can join; missing: Tailscale is not installed; elsewhere: it is signed in to another server, or to an earlier one of this name; starting: Tailscale is still starting; old: its agent does not know the module; off: the Tailscale module is turned off there. Values: joined, ready, missing, elsewhere, starting, offline, old, off. |
 
+## headscale.key.create v1
+
+Create a key that signs a device in, for a user or with tags. The key is in the completed change's output, taken once.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.key.create/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.key.create/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ephemeral` | boolean | no | Remove a device that signed in with it once it has been offline for 30 minutes. |
+| `expiresInSeconds` | integer | yes | How long it works: 5 minutes to 90 days. |
+| `forHost` | string | no | Id of the host of the fleet that signs in with it, so that keys for several hosts can be made side by side. |
+| `reusable` | boolean | no | Let it work more than once. |
+| `tags` | array of string | no | The tags of the devices it signs in, each tag:\<name\> and in the policy's tagOwners. Give these or a user. |
+| `user` | string | no | The name of the user whose devices it signs in. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `createdAt` | string (date-time) | yes | When it was made. |
+| `ephemeral` | boolean | yes | Whether a device that signed in with it is removed when it goes offline. |
+| `expires` | string (date-time) | yes | When it stops working. |
+| `id` | string | yes | The key's id. |
+| `key` | string | yes | The key itself, which is told this once. Secret. |
+| `prefix` | string | yes | Its first characters. |
+| `reusable` | boolean | yes | Whether it works more than once. |
+| `tags` | array of string | yes | The tags of the devices it signs in; empty for a key of a user. |
+| `used` | boolean | yes | Whether a device has signed in with it. |
+| `user` | string | yes | The name of the user whose devices it signs in; empty for a key with tags. |
+
+## headscale.key.list v1
+
+List the keys that sign devices in, without what they are.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/headscale.key.list/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `keys` | array of object | yes | The keys, the newest first. |
+| `keys[].createdAt` | string (date-time) | yes | When it was made. |
+| `keys[].ephemeral` | boolean | yes | Whether a device that signed in with it is removed when it goes offline. |
+| `keys[].expires` | string (date-time) | yes | When it stops working. |
+| `keys[].id` | string | yes | The key's id. |
+| `keys[].prefix` | string | yes | Its first characters. |
+| `keys[].reusable` | boolean | yes | Whether it works more than once. |
+| `keys[].tags` | array of string | yes | The tags of the devices it signs in; empty for a key of a user. |
+| `keys[].used` | boolean | yes | Whether a device has signed in with it. |
+| `keys[].user` | string | yes | The name of the user whose devices it signs in; empty for a key with tags. |
+| `truncated` | boolean | yes | Whether there are more than the 1,000 listed. |
+
+## headscale.key.revoke v1
+
+Revoke a key. Devices that signed in with it stay.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.key.revoke/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.key.revoke/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | yes | The key's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The id of the key, which the server no longer knows. |
+
+## headscale.node.delete v1
+
+Delete a device, which signs it out and forgets its name and addresses.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.node.delete/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.node.delete/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `node` | string | yes | The device's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of string | yes | Its addresses in the network, IPv4 first. |
+| `createdAt` | string (date-time) | yes | When it first signed in. |
+| `exitNode` | object | yes | Whether other devices may reach the internet through it. |
+| `exitNode.approved` | boolean | yes | Whether an admin allowed it. |
+| `exitNode.offered` | boolean | yes | Whether the device offers it. |
+| `expires` | string (date-time) or null | yes |  |
+| `hostname` | string | yes | The name it gives itself. |
+| `id` | string | yes | The device's id. |
+| `lastSeen` | string (date-time) or null | yes |  |
+| `name` | string | yes | Its name in the network. |
+| `nodeKey` | string | yes | Its public key, which changes when it signs in again. |
+| `online` | boolean | yes | Whether it is connected to the server. |
+| `routes` | array of object | yes | The networks it offers a way to or is allowed to, without the internet as a whole. |
+| `routes[].approved` | boolean | yes | Whether an admin allowed it. |
+| `routes[].prefix` | string | yes | The network, such as 10.0.0.0/24. |
+| `routes[].serving` | boolean | yes | Whether other devices use this device for it now. |
+| `tags` | array of string | yes | Its tags; empty for a device that belongs to a user. |
+| `user` | string | yes | The name of the user it belongs to; empty for a device with tags. |
+
+## headscale.node.expire v1
+
+Sign a device out at once. The undo lets it back in by itself.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.node.expire/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.node.expire/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `node` | string | yes | The device's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of string | yes | Its addresses in the network, IPv4 first. |
+| `createdAt` | string (date-time) | yes | When it first signed in. |
+| `exitNode` | object | yes | Whether other devices may reach the internet through it. |
+| `exitNode.approved` | boolean | yes | Whether an admin allowed it. |
+| `exitNode.offered` | boolean | yes | Whether the device offers it. |
+| `expires` | string (date-time) or null | yes |  |
+| `hostname` | string | yes | The name it gives itself. |
+| `id` | string | yes | The device's id. |
+| `lastSeen` | string (date-time) or null | yes |  |
+| `name` | string | yes | Its name in the network. |
+| `nodeKey` | string | yes | Its public key, which changes when it signs in again. |
+| `online` | boolean | yes | Whether it is connected to the server. |
+| `routes` | array of object | yes | The networks it offers a way to or is allowed to, without the internet as a whole. |
+| `routes[].approved` | boolean | yes | Whether an admin allowed it. |
+| `routes[].prefix` | string | yes | The network, such as 10.0.0.0/24. |
+| `routes[].serving` | boolean | yes | Whether other devices use this device for it now. |
+| `tags` | array of string | yes | Its tags; empty for a device that belongs to a user. |
+| `user` | string | yes | The name of the user it belongs to; empty for a device with tags. |
+
+## headscale.node.list v1
+
+List the devices in the network of this host's Headscale server.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/headscale.node.list/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `nodes` | array of object | yes | The devices by name. |
+| `nodes[].addresses` | array of string | yes | Its addresses in the network, IPv4 first. |
+| `nodes[].createdAt` | string (date-time) | yes | When it first signed in. |
+| `nodes[].exitNode` | object | yes | Whether other devices may reach the internet through it. |
+| `nodes[].exitNode.approved` | boolean | yes | Whether an admin allowed it. |
+| `nodes[].exitNode.offered` | boolean | yes | Whether the device offers it. |
+| `nodes[].expires` | string (date-time) or null | yes |  |
+| `nodes[].hostname` | string | yes | The name it gives itself. |
+| `nodes[].id` | string | yes | The device's id. |
+| `nodes[].lastSeen` | string (date-time) or null | yes |  |
+| `nodes[].name` | string | yes | Its name in the network. |
+| `nodes[].nodeKey` | string | yes | Its public key, which changes when it signs in again. |
+| `nodes[].online` | boolean | yes | Whether it is connected to the server. |
+| `nodes[].routes` | array of object | yes | The networks it offers a way to or is allowed to, without the internet as a whole. |
+| `nodes[].routes[].approved` | boolean | yes | Whether an admin allowed it. |
+| `nodes[].routes[].prefix` | string | yes | The network, such as 10.0.0.0/24. |
+| `nodes[].routes[].serving` | boolean | yes | Whether other devices use this device for it now. |
+| `nodes[].tags` | array of string | yes | Its tags; empty for a device that belongs to a user. |
+| `nodes[].user` | string | yes | The name of the user it belongs to; empty for a device with tags. |
+| `truncated` | boolean | yes | Whether there are more than the 1,000 listed. |
+
+## headscale.node.register v1
+
+Let a device in that waits for it, by the code or the link it shows.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.node.register/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.node.register/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `code` | string | yes | The code that the device shows, or the whole link. |
+| `createUser` | boolean | no | Add the user first. |
+| `user` | string | yes | The name of the user it shall belong to. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of string | yes | Its addresses in the network, IPv4 first. |
+| `again` | boolean | yes | Whether the server knew the device before. It keeps its name and its addresses then. |
+| `createdAt` | string (date-time) | yes | When it first signed in. |
+| `exitNode` | object | yes | Whether other devices may reach the internet through it. |
+| `exitNode.approved` | boolean | yes | Whether an admin allowed it. |
+| `exitNode.offered` | boolean | yes | Whether the device offers it. |
+| `expires` | string (date-time) or null | yes |  |
+| `hostname` | string | yes | The name it gives itself. |
+| `id` | string | yes | The device's id. |
+| `lastSeen` | string (date-time) or null | yes |  |
+| `name` | string | yes | Its name in the network. |
+| `nodeKey` | string | yes | Its public key, which changes when it signs in again. |
+| `online` | boolean | yes | Whether it is connected to the server. |
+| `routes` | array of object | yes | The networks it offers a way to or is allowed to, without the internet as a whole. |
+| `routes[].approved` | boolean | yes | Whether an admin allowed it. |
+| `routes[].prefix` | string | yes | The network, such as 10.0.0.0/24. |
+| `routes[].serving` | boolean | yes | Whether other devices use this device for it now. |
+| `tags` | array of string | yes | Its tags; empty for a device that belongs to a user. |
+| `user` | string | yes | The name of the user it belongs to; empty for a device with tags. |
+
+## headscale.node.rename v1
+
+Give a device another name in the network.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.node.rename/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.node.rename/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | Its new name: lower-case letters, digits and hyphens, at most 63. |
+| `node` | string | yes | The device's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of string | yes | Its addresses in the network, IPv4 first. |
+| `createdAt` | string (date-time) | yes | When it first signed in. |
+| `exitNode` | object | yes | Whether other devices may reach the internet through it. |
+| `exitNode.approved` | boolean | yes | Whether an admin allowed it. |
+| `exitNode.offered` | boolean | yes | Whether the device offers it. |
+| `expires` | string (date-time) or null | yes |  |
+| `hostname` | string | yes | The name it gives itself. |
+| `id` | string | yes | The device's id. |
+| `lastSeen` | string (date-time) or null | yes |  |
+| `name` | string | yes | Its name in the network. |
+| `nodeKey` | string | yes | Its public key, which changes when it signs in again. |
+| `online` | boolean | yes | Whether it is connected to the server. |
+| `routes` | array of object | yes | The networks it offers a way to or is allowed to, without the internet as a whole. |
+| `routes[].approved` | boolean | yes | Whether an admin allowed it. |
+| `routes[].prefix` | string | yes | The network, such as 10.0.0.0/24. |
+| `routes[].serving` | boolean | yes | Whether other devices use this device for it now. |
+| `tags` | array of string | yes | Its tags; empty for a device that belongs to a user. |
+| `user` | string | yes | The name of the user it belongs to; empty for a device with tags. |
+
+## headscale.node.set-expiry v1
+
+Say when a device has to sign in again.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.node.set-expiry/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.node.set-expiry/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `expires` | string (date-time) or null | yes |  |
+| `node` | string | yes | The device's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of string | yes | Its addresses in the network, IPv4 first. |
+| `createdAt` | string (date-time) | yes | When it first signed in. |
+| `exitNode` | object | yes | Whether other devices may reach the internet through it. |
+| `exitNode.approved` | boolean | yes | Whether an admin allowed it. |
+| `exitNode.offered` | boolean | yes | Whether the device offers it. |
+| `expires` | string (date-time) or null | yes |  |
+| `hostname` | string | yes | The name it gives itself. |
+| `id` | string | yes | The device's id. |
+| `lastSeen` | string (date-time) or null | yes |  |
+| `name` | string | yes | Its name in the network. |
+| `nodeKey` | string | yes | Its public key, which changes when it signs in again. |
+| `online` | boolean | yes | Whether it is connected to the server. |
+| `routes` | array of object | yes | The networks it offers a way to or is allowed to, without the internet as a whole. |
+| `routes[].approved` | boolean | yes | Whether an admin allowed it. |
+| `routes[].prefix` | string | yes | The network, such as 10.0.0.0/24. |
+| `routes[].serving` | boolean | yes | Whether other devices use this device for it now. |
+| `tags` | array of string | yes | Its tags; empty for a device that belongs to a user. |
+| `user` | string | yes | The name of the user it belongs to; empty for a device with tags. |
+
+## headscale.node.set-routes v1
+
+Say which networks a device may offer a way to, the internet included.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.node.set-routes/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.node.set-routes/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `node` | string | yes | The device's id. |
+| `routes` | array of string | yes | All networks it may offer a way to, such as 10.0.0.0/24; empty for none. 0.0.0.0/0 and ::/0 go together and stand for the internet. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of string | yes | Its addresses in the network, IPv4 first. |
+| `createdAt` | string (date-time) | yes | When it first signed in. |
+| `exitNode` | object | yes | Whether other devices may reach the internet through it. |
+| `exitNode.approved` | boolean | yes | Whether an admin allowed it. |
+| `exitNode.offered` | boolean | yes | Whether the device offers it. |
+| `expires` | string (date-time) or null | yes |  |
+| `hostname` | string | yes | The name it gives itself. |
+| `id` | string | yes | The device's id. |
+| `lastSeen` | string (date-time) or null | yes |  |
+| `name` | string | yes | Its name in the network. |
+| `nodeKey` | string | yes | Its public key, which changes when it signs in again. |
+| `online` | boolean | yes | Whether it is connected to the server. |
+| `routes` | array of object | yes | The networks it offers a way to or is allowed to, without the internet as a whole. |
+| `routes[].approved` | boolean | yes | Whether an admin allowed it. |
+| `routes[].prefix` | string | yes | The network, such as 10.0.0.0/24. |
+| `routes[].serving` | boolean | yes | Whether other devices use this device for it now. |
+| `tags` | array of string | yes | Its tags; empty for a device that belongs to a user. |
+| `user` | string | yes | The name of the user it belongs to; empty for a device with tags. |
+
+## headscale.node.set-tags v1
+
+Give a device tags in place of its owner or of other tags.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.node.set-tags/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.node.set-tags/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `node` | string | yes | The device's id. |
+| `tags` | array of string | yes | All tags it shall have, each tag:\<name\> and in the policy's tagOwners. A device of a user no longer belongs to the user then. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of string | yes | Its addresses in the network, IPv4 first. |
+| `createdAt` | string (date-time) | yes | When it first signed in. |
+| `exitNode` | object | yes | Whether other devices may reach the internet through it. |
+| `exitNode.approved` | boolean | yes | Whether an admin allowed it. |
+| `exitNode.offered` | boolean | yes | Whether the device offers it. |
+| `expires` | string (date-time) or null | yes |  |
+| `hostname` | string | yes | The name it gives itself. |
+| `id` | string | yes | The device's id. |
+| `lastSeen` | string (date-time) or null | yes |  |
+| `name` | string | yes | Its name in the network. |
+| `nodeKey` | string | yes | Its public key, which changes when it signs in again. |
+| `online` | boolean | yes | Whether it is connected to the server. |
+| `routes` | array of object | yes | The networks it offers a way to or is allowed to, without the internet as a whole. |
+| `routes[].approved` | boolean | yes | Whether an admin allowed it. |
+| `routes[].prefix` | string | yes | The network, such as 10.0.0.0/24. |
+| `routes[].serving` | boolean | yes | Whether other devices use this device for it now. |
+| `tags` | array of string | yes | Its tags; empty for a device that belongs to a user. |
+| `user` | string | yes | The name of the user it belongs to; empty for a device with tags. |
+
+## headscale.policy.get v1
+
+Show the access policy of the Headscale server of this host.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/headscale.policy.get/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cacheLine` | boolean | yes | Whether it lets a device keep its addresses when it restarts while the server is down. |
+| `hash` | string | yes | Stands for this text; headscale.policy.set takes it as base. |
+| `tags` | array of string | yes | The tags a device can have: the names in its tagOwners. |
+| `text` | string | yes | The access policy, as HuJSON. |
+| `updatedAt` | string (date-time) | yes | When it was stored. |
+
+## headscale.policy.set v1
+
+Replace the access policy of the Headscale server of this host, or add the line that lets devices keep their addresses while it is down.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.policy.set/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.policy.set/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addCacheLine` | boolean | no | Add the line to the present policy that lets a device keep its addresses when it restarts while the server is down. |
+| `base` | string | yes | The hash of the policy that the change starts from. The change is refused when the server holds another one. |
+| `text` | string | no | The new policy, as HuJSON of at most 256 KiB. Give this or addCacheLine. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cacheLine` | boolean | yes | Whether it lets a device keep its addresses when it restarts while the server is down. |
+| `hash` | string | yes | Stands for this text; headscale.policy.set takes it as base. |
+| `tags` | array of string | yes | The tags a device can have: the names in its tagOwners. |
+| `text` | string | yes | The access policy, as HuJSON. |
+| `updatedAt` | string (date-time) | yes | When it was stored. |
+
 ## headscale.server.check v1
 
 Read the Headscale server of a host now, and check what its name leads to.
@@ -482,3 +1003,92 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `domain` | string | yes | The name that Nginx Proxy Manager no longer serves. |
+
+## headscale.user.create v1
+
+Add a user, who can own laptops and phones.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.user.create/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.user.create/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | A lower-case letter, then at most 30 lower-case letters, digits or hyphens. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `createdAt` | string (date-time) | yes | When the user was added. |
+| `devices` | integer | yes | How many devices belong to the user. |
+| `id` | string | yes | The user's id. |
+| `name` | string | yes | The user's name, which the policy writes with an @ after it. |
+
+## headscale.user.delete v1
+
+Delete a user without devices, and the user's keys.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/headscale.user.delete/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/headscale.user.delete/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `user` | string | yes | The user's id. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `createdAt` | string (date-time) | yes | When the user was added. |
+| `devices` | integer | yes | How many devices belong to the user. |
+| `id` | string | yes | The user's id. |
+| `name` | string | yes | The user's name, which the policy writes with an @ after it. |
+
+## headscale.user.list v1
+
+List the users of the Headscale server of this host.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/headscale.user.list/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `truncated` | boolean | yes | Whether there are more than the 1,000 listed. |
+| `users` | array of object | yes | The users by name. |
+| `users[].createdAt` | string (date-time) | yes | When the user was added. |
+| `users[].devices` | integer | yes | How many devices belong to the user. |
+| `users[].id` | string | yes | The user's id. |
+| `users[].name` | string | yes | The user's name, which the policy writes with an @ after it. |

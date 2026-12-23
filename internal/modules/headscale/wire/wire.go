@@ -265,7 +265,7 @@ type Node struct {
 	Online    bool       `json:"online" jsonschema_description:"Whether it is connected to the server."`
 	LastSeen  *time.Time `json:"lastSeen" jsonschema:"nullable" jsonschema_description:"When it was last connected; null when the server does not know."`
 	Expires   *time.Time `json:"expires" jsonschema:"nullable" jsonschema_description:"When it has to sign in again, or had to; null for never."`
-	Routes    []Route    `json:"routes" jsonschema_description:"The networks it offers a way to, without the internet as a whole."`
+	Routes    []Route    `json:"routes" jsonschema_description:"The networks it offers a way to or is allowed to, without the internet as a whole."`
 	ExitNode  ExitNode   `json:"exitNode" jsonschema_description:"Whether other devices may reach the internet through it."`
 	CreatedAt time.Time  `json:"createdAt" jsonschema_description:"When it first signed in."`
 }

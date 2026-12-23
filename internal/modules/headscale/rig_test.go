@@ -24,10 +24,12 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi/fake"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/npm"
@@ -42,6 +44,9 @@ var (
 )
 
 const rigDomain = "hs.example.com"
+
+// With these a step has a request of the server end without an answer, and with the second the server did what it asks.
+var errSilent, errLost = errors.New("silent"), errors.New("lost")
 
 // rigRelays is a relay list as Tailscale publishes it.
 const rigRelays = `{"Regions": {"1": {"RegionID": 1, "RegionCode": "nyc", "RegionName": "New York City", "Latitude": 40.7128, "Longitude": -74.006,
@@ -62,6 +67,8 @@ type fakeDocker struct {
 	srv *httptest.Server
 	// step is told each call that changes something and each request of the server before it is done, and fails it.
 	step func(name string) error
+	// hang holds a lost answer back, once the server did what was asked.
+	hang func()
 
 	mu         sync.Mutex
 	made       int
@@ -107,7 +114,16 @@ func (d *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if c == nil || !c.State.Running || v == nil {
 		panic(http.ErrAbortHandler)
 	}
-	if err := d.do(r.Method + " " + r.URL.Path); err != nil {
+	switch err := d.do(r.Method + " " + r.URL.Path); {
+	case errors.Is(err, errSilent):
+		panic(http.ErrAbortHandler)
+	case errors.Is(err, errLost):
+		v.server.ServeHTTP(httptest.NewRecorder(), r)
+		if d.hang != nil {
+			d.hang()
+		}
+		panic(http.ErrAbortHandler)
+	case err != nil:
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, `{"code":2,"message":"`+err.Error()+`","details":[]}`)
 		return
@@ -454,6 +470,8 @@ type rig struct {
 	// relays is what the read of Tailscale's list answers, and leads what a look at a name does.
 	relays func() ([]byte, error)
 	leads  func() ([]netip.Addr, bool, error)
+	// viaTailnet is set when the agent reaches its controller through a tailnet.
+	viaTailnet bool
 }
 
 type syncBuffer struct {
@@ -492,8 +510,9 @@ func newRig(t *testing.T) *rig {
 		interfaces: func() ([]netstat.Interface, error) {
 			return []netstat.Interface{{Name: "eth0", Up: true, Addrs: []netip.Prefix{host}}}, nil
 		},
-		sources:    func() []netip.Addr { return []netip.Addr{host.Addr()} },
-		healthWait: 100 * time.Millisecond, healthPoll: time.Millisecond,
+		sources:        func() []netip.Addr { return []netip.Addr{host.Addr()} },
+		linkViaTailnet: func() (bool, error) { return r.viaTailnet, nil },
+		healthWait:     100 * time.Millisecond, healthPoll: time.Millisecond, answerWait: 5 * time.Second, lastLook: 10 * time.Millisecond,
 	}}
 	ctx := context.Background()
 	var err error
@@ -641,4 +660,77 @@ func text(p core.PlanView) string {
 		b.WriteString(l.Op + " " + l.Text + "\n")
 	}
 	return b.String()
+}
+
+// done applies a change that has to go through.
+func (r *rig) done(name string, in any) core.ChangeView {
+	r.t.Helper()
+	c := r.apply(name, in)
+	if c.State != core.StateCompleted {
+		r.t.Fatalf("%s ended %s: %+v", name, c.State, c.Error)
+	}
+	return c
+}
+
+// undone undoes a change that can be undone.
+func (r *rig) undone(c core.ChangeView) {
+	r.t.Helper()
+	if u, err := r.undo(c.ID); err != nil || u.State != core.StateReverted {
+		r.t.Fatalf("the undo of %s ended %s, %v: %+v", c.Action, u.State, err, u.Error)
+	}
+}
+
+func decoded[T any](r *rig, raw json.RawMessage) (out T) {
+	r.t.Helper()
+	if err := json.Unmarshal(raw, &out); err != nil {
+		r.t.Fatalf("%s: %v", raw, err)
+	}
+	return out
+}
+
+func read[T any](r *rig, name string) T {
+	r.t.Helper()
+	raw, err := r.engine.Read(context.Background(), rigAdmin, action(name), json.RawMessage(`{}`))
+	if err != nil {
+		r.t.Fatalf("%s: %v", name, err)
+	}
+	return decoded[T](r, raw)
+}
+
+// device is the device of that name as the list has it.
+func (r *rig) device(name string) wire.Node {
+	r.t.Helper()
+	for _, n := range read[wire.Nodes](r, "node.list").Nodes {
+		if n.Name == name {
+			return n
+		}
+	}
+	r.t.Fatalf("there is no device %s", name)
+	return wire.Node{}
+}
+
+// peopled is a server with a host web-1 that offers two networks, a host web-2, and a laptop of the user laptop.
+func peopled(t *testing.T) *rig {
+	t.Helper()
+	r := newRig(t)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	s := r.docker.server()
+	s.Join("web-1", true, "tag:server")
+	s.Offer("web-1", "10.0.0.0/24", "10.1.0.0/24", "0.0.0.0/0", "::/0")
+	s.Join("web-2", true, "tag:server")
+	s.Join("laptop", true)
+	return r
+}
+
+// somebody asks the server beside Darkpanel, as a person with a shell in its container does.
+func (r *rig) somebody() hsapi.API {
+	return hsapi.New(r.docker.srv.URL, r.docker.server().NewAPIKey(time.Hour), (&net.Dialer{}).DialContext)
+}
+
+// refuses checks that err has this code and says this.
+func refuses(t *testing.T, what string, err error, code errcode.Code, words string) {
+	t.Helper()
+	if e := errcode.From(err); err == nil || e.Code != code || !strings.Contains(e.Detail, words) {
+		t.Errorf("%s: %v, want %s with %q", what, err, code, words)
+	}
 }

@@ -1,0 +1,181 @@
+{
+  "name": "headscale.node.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NodeListInput",
+    "$defs": {
+      "NodeListInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Nodes",
+    "$defs": {
+      "ExitNode": {
+        "properties": {
+          "offered": {
+            "type": "boolean",
+            "description": "Whether the device offers it."
+          },
+          "approved": {
+            "type": "boolean",
+            "description": "Whether an admin allowed it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "offered",
+          "approved"
+        ]
+      },
+      "Node": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The device's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name in the network."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "The name it gives itself."
+          },
+          "user": {
+            "type": "string",
+            "description": "The name of the user it belongs to; empty for a device with tags."
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Its tags; empty for a device that belongs to a user."
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Its addresses in the network, IPv4 first."
+          },
+          "nodeKey": {
+            "type": "string",
+            "description": "Its public key, which changes when it signs in again."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Whether it is connected to the server."
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it was last connected; null when the server does not know."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it has to sign in again, or had to; null for never."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/$defs/Route"
+            },
+            "type": "array",
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole."
+          },
+          "exitNode": {
+            "$ref": "#/$defs/ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it first signed in."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt"
+        ]
+      },
+      "Nodes": {
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/$defs/Node"
+            },
+            "type": "array",
+            "description": "The devices by name."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether there are more than the 1,000 listed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "nodes",
+          "truncated"
+        ]
+      },
+      "Route": {
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "description": "The network, such as 10.0.0.0/24."
+          },
+          "approved": {
+            "type": "boolean",
+            "description": "Whether an admin allowed it."
+          },
+          "serving": {
+            "type": "boolean",
+            "description": "Whether other devices use this device for it now."
+          }
+        },
+        "type": "object",
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ]
+      }
+    }
+  }
+}

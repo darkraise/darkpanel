@@ -116,7 +116,8 @@ func TestAPIKeyNeverLeaves(t *testing.T) {
 	if s.Key != wire.KeyOK {
 		t.Fatalf("the last deployment left the server as %+v", s)
 	}
-	said = append(said, s, r.apply("server.restart", wire.RestartInput{}))
+	said = append(said, s, r.apply("user.create", wire.UserCreateInput{Name: "alice"}), r.apply("key.create", wire.KeyCreateInput{User: "alice", ExpiresInSeconds: 3600}),
+		read[wire.JoinKeys](r, "key.list"), read[wire.Policy](r, "policy.get"), r.apply("server.restart", wire.RestartInput{}))
 	p, err := r.plan("server.remove", wire.RemoveInput{})
 	if err != nil {
 		t.Fatal(err)

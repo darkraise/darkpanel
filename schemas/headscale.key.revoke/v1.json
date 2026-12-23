@@ -1,0 +1,45 @@
+{
+  "name": "headscale.key.revoke",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/KeyRevokeInput",
+    "$defs": {
+      "KeyRevokeInput": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "The key's id."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/KeyRevoked",
+    "$defs": {
+      "KeyRevoked": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the key, which the server no longer knows."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  }
+}

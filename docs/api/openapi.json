@@ -22093,6 +22093,1666 @@
         ],
         "type": "object"
       },
+      "headscale.key.create.v1.input": {
+        "$ref": "#/components/schemas/headscale.key.create.v1.input.KeyCreateInput"
+      },
+      "headscale.key.create.v1.input.KeyCreateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "ephemeral": {
+            "description": "Remove a device that signed in with it once it has been offline for 30 minutes.",
+            "type": "boolean"
+          },
+          "expiresInSeconds": {
+            "description": "How long it works: 5 minutes to 90 days.",
+            "maximum": 7776000,
+            "minimum": 300,
+            "type": "integer"
+          },
+          "forHost": {
+            "description": "Id of the host of the fleet that signs in with it, so that keys for several hosts can be made side by side.",
+            "type": "string"
+          },
+          "reusable": {
+            "description": "Let it work more than once.",
+            "type": "boolean"
+          },
+          "tags": {
+            "description": "The tags of the devices it signs in, each tag:\u003cname\u003e and in the policy's tagOwners. Give these or a user.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user whose devices it signs in.",
+            "maxLength": 31,
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresInSeconds"
+        ],
+        "type": "object"
+      },
+      "headscale.key.create.v1.output": {
+        "$ref": "#/components/schemas/headscale.key.create.v1.output.NewJoinKey"
+      },
+      "headscale.key.create.v1.output.NewJoinKey": {
+        "properties": {
+          "createdAt": {
+            "description": "When it was made.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ephemeral": {
+            "description": "Whether a device that signed in with it is removed when it goes offline.",
+            "type": "boolean"
+          },
+          "expires": {
+            "description": "When it stops working.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The key's id.",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key itself, which is told this once.",
+            "type": "string",
+            "x-secret": true
+          },
+          "prefix": {
+            "description": "Its first characters.",
+            "type": "string"
+          },
+          "reusable": {
+            "description": "Whether it works more than once.",
+            "type": "boolean"
+          },
+          "tags": {
+            "description": "The tags of the devices it signs in; empty for a key of a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "used": {
+            "description": "Whether a device has signed in with it.",
+            "type": "boolean"
+          },
+          "user": {
+            "description": "The name of the user whose devices it signs in; empty for a key with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prefix",
+          "user",
+          "tags",
+          "reusable",
+          "ephemeral",
+          "used",
+          "expires",
+          "createdAt",
+          "key"
+        ],
+        "type": "object"
+      },
+      "headscale.key.list.v1.input": {
+        "$ref": "#/components/schemas/headscale.key.list.v1.input.KeyListInput"
+      },
+      "headscale.key.list.v1.input.KeyListInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "headscale.key.list.v1.output": {
+        "$ref": "#/components/schemas/headscale.key.list.v1.output.JoinKeys"
+      },
+      "headscale.key.list.v1.output.JoinKey": {
+        "properties": {
+          "createdAt": {
+            "description": "When it was made.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ephemeral": {
+            "description": "Whether a device that signed in with it is removed when it goes offline.",
+            "type": "boolean"
+          },
+          "expires": {
+            "description": "When it stops working.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The key's id.",
+            "type": "string"
+          },
+          "prefix": {
+            "description": "Its first characters.",
+            "type": "string"
+          },
+          "reusable": {
+            "description": "Whether it works more than once.",
+            "type": "boolean"
+          },
+          "tags": {
+            "description": "The tags of the devices it signs in; empty for a key of a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "used": {
+            "description": "Whether a device has signed in with it.",
+            "type": "boolean"
+          },
+          "user": {
+            "description": "The name of the user whose devices it signs in; empty for a key with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prefix",
+          "user",
+          "tags",
+          "reusable",
+          "ephemeral",
+          "used",
+          "expires",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.key.list.v1.output.JoinKeys": {
+        "properties": {
+          "keys": {
+            "description": "The keys, the newest first.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.key.list.v1.output.JoinKey"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "Whether there are more than the 1,000 listed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keys",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "headscale.key.revoke.v1.input": {
+        "$ref": "#/components/schemas/headscale.key.revoke.v1.input.KeyRevokeInput"
+      },
+      "headscale.key.revoke.v1.input.KeyRevokeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The key's id.",
+            "pattern": "^[0-9]{1,20}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "headscale.key.revoke.v1.output": {
+        "$ref": "#/components/schemas/headscale.key.revoke.v1.output.KeyRevoked"
+      },
+      "headscale.key.revoke.v1.output.KeyRevoked": {
+        "properties": {
+          "id": {
+            "description": "The id of the key, which the server no longer knows.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "headscale.node.delete.v1.input": {
+        "$ref": "#/components/schemas/headscale.node.delete.v1.input.NodeInput"
+      },
+      "headscale.node.delete.v1.input.NodeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "node": {
+            "description": "The device's id.",
+            "pattern": "^[0-9]{1,20}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "headscale.node.delete.v1.output": {
+        "$ref": "#/components/schemas/headscale.node.delete.v1.output.Node"
+      },
+      "headscale.node.delete.v1.output.ExitNode": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "offered": {
+            "description": "Whether the device offers it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "headscale.node.delete.v1.output.Node": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses in the network, IPv4 first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "description": "When it first signed in.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exitNode": {
+            "$ref": "#/components/schemas/headscale.node.delete.v1.output.ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again, or had to; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostname": {
+            "description": "The name it gives itself.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The device's id.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "description": "When it was last connected; null when the server does not know.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Its name in the network.",
+            "type": "string"
+          },
+          "nodeKey": {
+            "description": "Its public key, which changes when it signs in again.",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether it is connected to the server.",
+            "type": "boolean"
+          },
+          "routes": {
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.delete.v1.output.Route"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "description": "Its tags; empty for a device that belongs to a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user it belongs to; empty for a device with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.node.delete.v1.output.Route": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "description": "The network, such as 10.0.0.0/24.",
+            "type": "string"
+          },
+          "serving": {
+            "description": "Whether other devices use this device for it now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "headscale.node.expire.v1.input": {
+        "$ref": "#/components/schemas/headscale.node.expire.v1.input.NodeInput"
+      },
+      "headscale.node.expire.v1.input.NodeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "node": {
+            "description": "The device's id.",
+            "pattern": "^[0-9]{1,20}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "headscale.node.expire.v1.output": {
+        "$ref": "#/components/schemas/headscale.node.expire.v1.output.Node"
+      },
+      "headscale.node.expire.v1.output.ExitNode": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "offered": {
+            "description": "Whether the device offers it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "headscale.node.expire.v1.output.Node": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses in the network, IPv4 first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "description": "When it first signed in.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exitNode": {
+            "$ref": "#/components/schemas/headscale.node.expire.v1.output.ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again, or had to; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostname": {
+            "description": "The name it gives itself.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The device's id.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "description": "When it was last connected; null when the server does not know.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Its name in the network.",
+            "type": "string"
+          },
+          "nodeKey": {
+            "description": "Its public key, which changes when it signs in again.",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether it is connected to the server.",
+            "type": "boolean"
+          },
+          "routes": {
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.expire.v1.output.Route"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "description": "Its tags; empty for a device that belongs to a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user it belongs to; empty for a device with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.node.expire.v1.output.Route": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "description": "The network, such as 10.0.0.0/24.",
+            "type": "string"
+          },
+          "serving": {
+            "description": "Whether other devices use this device for it now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "headscale.node.list.v1.input": {
+        "$ref": "#/components/schemas/headscale.node.list.v1.input.NodeListInput"
+      },
+      "headscale.node.list.v1.input.NodeListInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "headscale.node.list.v1.output": {
+        "$ref": "#/components/schemas/headscale.node.list.v1.output.Nodes"
+      },
+      "headscale.node.list.v1.output.ExitNode": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "offered": {
+            "description": "Whether the device offers it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "headscale.node.list.v1.output.Node": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses in the network, IPv4 first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "description": "When it first signed in.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exitNode": {
+            "$ref": "#/components/schemas/headscale.node.list.v1.output.ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again, or had to; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostname": {
+            "description": "The name it gives itself.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The device's id.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "description": "When it was last connected; null when the server does not know.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Its name in the network.",
+            "type": "string"
+          },
+          "nodeKey": {
+            "description": "Its public key, which changes when it signs in again.",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether it is connected to the server.",
+            "type": "boolean"
+          },
+          "routes": {
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.list.v1.output.Route"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "description": "Its tags; empty for a device that belongs to a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user it belongs to; empty for a device with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.node.list.v1.output.Nodes": {
+        "properties": {
+          "nodes": {
+            "description": "The devices by name.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.list.v1.output.Node"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "Whether there are more than the 1,000 listed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nodes",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "headscale.node.list.v1.output.Route": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "description": "The network, such as 10.0.0.0/24.",
+            "type": "string"
+          },
+          "serving": {
+            "description": "Whether other devices use this device for it now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "headscale.node.register.v1.input": {
+        "$ref": "#/components/schemas/headscale.node.register.v1.input.NodeRegisterInput"
+      },
+      "headscale.node.register.v1.input.NodeRegisterInput": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The code that the device shows, or the whole link.",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "createUser": {
+            "description": "Add the user first.",
+            "type": "boolean"
+          },
+          "user": {
+            "description": "The name of the user it shall belong to.",
+            "maxLength": 31,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "user"
+        ],
+        "type": "object"
+      },
+      "headscale.node.register.v1.output": {
+        "$ref": "#/components/schemas/headscale.node.register.v1.output.Registered"
+      },
+      "headscale.node.register.v1.output.ExitNode": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "offered": {
+            "description": "Whether the device offers it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "headscale.node.register.v1.output.Registered": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses in the network, IPv4 first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "again": {
+            "description": "Whether the server knew the device before. It keeps its name and its addresses then.",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "description": "When it first signed in.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exitNode": {
+            "$ref": "#/components/schemas/headscale.node.register.v1.output.ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again, or had to; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostname": {
+            "description": "The name it gives itself.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The device's id.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "description": "When it was last connected; null when the server does not know.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Its name in the network.",
+            "type": "string"
+          },
+          "nodeKey": {
+            "description": "Its public key, which changes when it signs in again.",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether it is connected to the server.",
+            "type": "boolean"
+          },
+          "routes": {
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.register.v1.output.Route"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "description": "Its tags; empty for a device that belongs to a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user it belongs to; empty for a device with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt",
+          "again"
+        ],
+        "type": "object"
+      },
+      "headscale.node.register.v1.output.Route": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "description": "The network, such as 10.0.0.0/24.",
+            "type": "string"
+          },
+          "serving": {
+            "description": "Whether other devices use this device for it now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "headscale.node.rename.v1.input": {
+        "$ref": "#/components/schemas/headscale.node.rename.v1.input.NodeRenameInput"
+      },
+      "headscale.node.rename.v1.input.NodeRenameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Its new name: lower-case letters, digits and hyphens, at most 63.",
+            "maxLength": 63,
+            "type": "string"
+          },
+          "node": {
+            "description": "The device's id.",
+            "pattern": "^[0-9]{1,20}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "name"
+        ],
+        "type": "object"
+      },
+      "headscale.node.rename.v1.output": {
+        "$ref": "#/components/schemas/headscale.node.rename.v1.output.Node"
+      },
+      "headscale.node.rename.v1.output.ExitNode": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "offered": {
+            "description": "Whether the device offers it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "headscale.node.rename.v1.output.Node": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses in the network, IPv4 first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "description": "When it first signed in.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exitNode": {
+            "$ref": "#/components/schemas/headscale.node.rename.v1.output.ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again, or had to; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostname": {
+            "description": "The name it gives itself.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The device's id.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "description": "When it was last connected; null when the server does not know.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Its name in the network.",
+            "type": "string"
+          },
+          "nodeKey": {
+            "description": "Its public key, which changes when it signs in again.",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether it is connected to the server.",
+            "type": "boolean"
+          },
+          "routes": {
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.rename.v1.output.Route"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "description": "Its tags; empty for a device that belongs to a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user it belongs to; empty for a device with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.node.rename.v1.output.Route": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "description": "The network, such as 10.0.0.0/24.",
+            "type": "string"
+          },
+          "serving": {
+            "description": "Whether other devices use this device for it now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-expiry.v1.input": {
+        "$ref": "#/components/schemas/headscale.node.set-expiry.v1.input.NodeExpiryInput"
+      },
+      "headscale.node.set-expiry.v1.input.NodeExpiryInput": {
+        "additionalProperties": false,
+        "properties": {
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node": {
+            "description": "The device's id.",
+            "pattern": "^[0-9]{1,20}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "expires"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-expiry.v1.output": {
+        "$ref": "#/components/schemas/headscale.node.set-expiry.v1.output.Node"
+      },
+      "headscale.node.set-expiry.v1.output.ExitNode": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "offered": {
+            "description": "Whether the device offers it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-expiry.v1.output.Node": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses in the network, IPv4 first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "description": "When it first signed in.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exitNode": {
+            "$ref": "#/components/schemas/headscale.node.set-expiry.v1.output.ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again, or had to; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostname": {
+            "description": "The name it gives itself.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The device's id.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "description": "When it was last connected; null when the server does not know.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Its name in the network.",
+            "type": "string"
+          },
+          "nodeKey": {
+            "description": "Its public key, which changes when it signs in again.",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether it is connected to the server.",
+            "type": "boolean"
+          },
+          "routes": {
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.set-expiry.v1.output.Route"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "description": "Its tags; empty for a device that belongs to a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user it belongs to; empty for a device with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-expiry.v1.output.Route": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "description": "The network, such as 10.0.0.0/24.",
+            "type": "string"
+          },
+          "serving": {
+            "description": "Whether other devices use this device for it now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-routes.v1.input": {
+        "$ref": "#/components/schemas/headscale.node.set-routes.v1.input.NodeRoutesInput"
+      },
+      "headscale.node.set-routes.v1.input.NodeRoutesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "node": {
+            "description": "The device's id.",
+            "pattern": "^[0-9]{1,20}$",
+            "type": "string"
+          },
+          "routes": {
+            "description": "All networks it may offer a way to, such as 10.0.0.0/24; empty for none. 0.0.0.0/0 and ::/0 go together and stand for the internet.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "node",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-routes.v1.output": {
+        "$ref": "#/components/schemas/headscale.node.set-routes.v1.output.Node"
+      },
+      "headscale.node.set-routes.v1.output.ExitNode": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "offered": {
+            "description": "Whether the device offers it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-routes.v1.output.Node": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses in the network, IPv4 first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "description": "When it first signed in.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exitNode": {
+            "$ref": "#/components/schemas/headscale.node.set-routes.v1.output.ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again, or had to; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostname": {
+            "description": "The name it gives itself.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The device's id.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "description": "When it was last connected; null when the server does not know.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Its name in the network.",
+            "type": "string"
+          },
+          "nodeKey": {
+            "description": "Its public key, which changes when it signs in again.",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether it is connected to the server.",
+            "type": "boolean"
+          },
+          "routes": {
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.set-routes.v1.output.Route"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "description": "Its tags; empty for a device that belongs to a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user it belongs to; empty for a device with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-routes.v1.output.Route": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "description": "The network, such as 10.0.0.0/24.",
+            "type": "string"
+          },
+          "serving": {
+            "description": "Whether other devices use this device for it now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-tags.v1.input": {
+        "$ref": "#/components/schemas/headscale.node.set-tags.v1.input.NodeTagsInput"
+      },
+      "headscale.node.set-tags.v1.input.NodeTagsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "node": {
+            "description": "The device's id.",
+            "pattern": "^[0-9]{1,20}$",
+            "type": "string"
+          },
+          "tags": {
+            "description": "All tags it shall have, each tag:\u003cname\u003e and in the policy's tagOwners. A device of a user no longer belongs to the user then.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "node",
+          "tags"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-tags.v1.output": {
+        "$ref": "#/components/schemas/headscale.node.set-tags.v1.output.Node"
+      },
+      "headscale.node.set-tags.v1.output.ExitNode": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "offered": {
+            "description": "Whether the device offers it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-tags.v1.output.Node": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses in the network, IPv4 first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "description": "When it first signed in.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exitNode": {
+            "$ref": "#/components/schemas/headscale.node.set-tags.v1.output.ExitNode",
+            "description": "Whether other devices may reach the internet through it."
+          },
+          "expires": {
+            "oneOf": [
+              {
+                "description": "When it has to sign in again, or had to; null for never.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hostname": {
+            "description": "The name it gives itself.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The device's id.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "oneOf": [
+              {
+                "description": "When it was last connected; null when the server does not know.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "Its name in the network.",
+            "type": "string"
+          },
+          "nodeKey": {
+            "description": "Its public key, which changes when it signs in again.",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether it is connected to the server.",
+            "type": "boolean"
+          },
+          "routes": {
+            "description": "The networks it offers a way to or is allowed to, without the internet as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.node.set-tags.v1.output.Route"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "description": "Its tags; empty for a device that belongs to a user.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user": {
+            "description": "The name of the user it belongs to; empty for a device with tags.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "user",
+          "tags",
+          "addresses",
+          "nodeKey",
+          "online",
+          "lastSeen",
+          "expires",
+          "routes",
+          "exitNode",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.node.set-tags.v1.output.Route": {
+        "properties": {
+          "approved": {
+            "description": "Whether an admin allowed it.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "description": "The network, such as 10.0.0.0/24.",
+            "type": "string"
+          },
+          "serving": {
+            "description": "Whether other devices use this device for it now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "approved",
+          "serving"
+        ],
+        "type": "object"
+      },
+      "headscale.policy.get.v1.input": {
+        "$ref": "#/components/schemas/headscale.policy.get.v1.input.PolicyInput"
+      },
+      "headscale.policy.get.v1.input.PolicyInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "headscale.policy.get.v1.output": {
+        "$ref": "#/components/schemas/headscale.policy.get.v1.output.Policy"
+      },
+      "headscale.policy.get.v1.output.Policy": {
+        "properties": {
+          "cacheLine": {
+            "description": "Whether it lets a device keep its addresses when it restarts while the server is down.",
+            "type": "boolean"
+          },
+          "hash": {
+            "description": "Stands for this text; headscale.policy.set takes it as base.",
+            "type": "string"
+          },
+          "tags": {
+            "description": "The tags a device can have: the names in its tagOwners.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "The access policy, as HuJSON.",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When it was stored.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "hash",
+          "updatedAt",
+          "tags",
+          "cacheLine"
+        ],
+        "type": "object"
+      },
+      "headscale.policy.set.v1.input": {
+        "$ref": "#/components/schemas/headscale.policy.set.v1.input.PolicySetInput"
+      },
+      "headscale.policy.set.v1.input.PolicySetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "addCacheLine": {
+            "description": "Add the line to the present policy that lets a device keep its addresses when it restarts while the server is down.",
+            "type": "boolean"
+          },
+          "base": {
+            "description": "The hash of the policy that the change starts from. The change is refused when the server holds another one.",
+            "type": "string"
+          },
+          "text": {
+            "description": "The new policy, as HuJSON of at most 256 KiB. Give this or addCacheLine.",
+            "maxLength": 262144,
+            "type": "string"
+          }
+        },
+        "required": [
+          "base"
+        ],
+        "type": "object"
+      },
+      "headscale.policy.set.v1.output": {
+        "$ref": "#/components/schemas/headscale.policy.set.v1.output.Policy"
+      },
+      "headscale.policy.set.v1.output.Policy": {
+        "properties": {
+          "cacheLine": {
+            "description": "Whether it lets a device keep its addresses when it restarts while the server is down.",
+            "type": "boolean"
+          },
+          "hash": {
+            "description": "Stands for this text; headscale.policy.set takes it as base.",
+            "type": "string"
+          },
+          "tags": {
+            "description": "The tags a device can have: the names in its tagOwners.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "The access policy, as HuJSON.",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When it was stored.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "hash",
+          "updatedAt",
+          "tags",
+          "cacheLine"
+        ],
+        "type": "object"
+      },
       "headscale.server.check.v1.input": {
         "$ref": "#/components/schemas/headscale.server.check.v1.input.HostInput"
       },
@@ -23639,6 +25299,161 @@
         },
         "required": [
           "domain"
+        ],
+        "type": "object"
+      },
+      "headscale.user.create.v1.input": {
+        "$ref": "#/components/schemas/headscale.user.create.v1.input.UserCreateInput"
+      },
+      "headscale.user.create.v1.input.UserCreateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "A lower-case letter, then at most 30 lower-case letters, digits or hyphens.",
+            "maxLength": 31,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "headscale.user.create.v1.output": {
+        "$ref": "#/components/schemas/headscale.user.create.v1.output.User"
+      },
+      "headscale.user.create.v1.output.User": {
+        "properties": {
+          "createdAt": {
+            "description": "When the user was added.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices belong to the user.",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The user's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The user's name, which the policy writes with an @ after it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "devices",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.user.delete.v1.input": {
+        "$ref": "#/components/schemas/headscale.user.delete.v1.input.UserInput"
+      },
+      "headscale.user.delete.v1.input.UserInput": {
+        "additionalProperties": false,
+        "properties": {
+          "user": {
+            "description": "The user's id.",
+            "pattern": "^[0-9]{1,20}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "type": "object"
+      },
+      "headscale.user.delete.v1.output": {
+        "$ref": "#/components/schemas/headscale.user.delete.v1.output.User"
+      },
+      "headscale.user.delete.v1.output.User": {
+        "properties": {
+          "createdAt": {
+            "description": "When the user was added.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices belong to the user.",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The user's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The user's name, which the policy writes with an @ after it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "devices",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.user.list.v1.input": {
+        "$ref": "#/components/schemas/headscale.user.list.v1.input.UserListInput"
+      },
+      "headscale.user.list.v1.input.UserListInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "headscale.user.list.v1.output": {
+        "$ref": "#/components/schemas/headscale.user.list.v1.output.Users"
+      },
+      "headscale.user.list.v1.output.User": {
+        "properties": {
+          "createdAt": {
+            "description": "When the user was added.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices belong to the user.",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The user's id.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The user's name, which the policy writes with an @ after it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "devices",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "headscale.user.list.v1.output.Users": {
+        "properties": {
+          "truncated": {
+            "description": "Whether there are more than the 1,000 listed.",
+            "type": "boolean"
+          },
+          "users": {
+            "description": "The users by name.",
+            "items": {
+              "$ref": "#/components/schemas/headscale.user.list.v1.output.User"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "users",
+          "truncated"
         ],
         "type": "object"
       },
@@ -65055,6 +66870,1274 @@
         "summary": "Delete the data that a removed Headscale server left on this host."
       }
     },
+    "/api/v1/hosts/{host}/actions/headscale.key.create/v1/apply": {
+      "post": {
+        "operationId": "headscale.key.create.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a key that signs a device in, for a user or with tags. The key is in the completed change's output, taken once."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.key.create/v1/plan": {
+      "post": {
+        "operationId": "headscale.key.create.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.key.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a key that signs a device in, for a user or with tags. The key is in the completed change's output, taken once."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.key.list/v1/read": {
+      "post": {
+        "operationId": "headscale.key.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.key.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/headscale.key.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the keys that sign devices in, without what they are."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.key.revoke/v1/apply": {
+      "post": {
+        "operationId": "headscale.key.revoke.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Revoke a key. Devices that signed in with it stay."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.key.revoke/v1/plan": {
+      "post": {
+        "operationId": "headscale.key.revoke.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.key.revoke.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Revoke a key. Devices that signed in with it stay."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.delete/v1/apply": {
+      "post": {
+        "operationId": "headscale.node.delete.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a device, which signs it out and forgets its name and addresses."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.delete/v1/plan": {
+      "post": {
+        "operationId": "headscale.node.delete.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.node.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a device, which signs it out and forgets its name and addresses."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.expire/v1/apply": {
+      "post": {
+        "operationId": "headscale.node.expire.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Sign a device out at once. The undo lets it back in by itself."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.expire/v1/plan": {
+      "post": {
+        "operationId": "headscale.node.expire.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.node.expire.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Sign a device out at once. The undo lets it back in by itself."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.list/v1/read": {
+      "post": {
+        "operationId": "headscale.node.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.node.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/headscale.node.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the devices in the network of this host's Headscale server."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.register/v1/apply": {
+      "post": {
+        "operationId": "headscale.node.register.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Let a device in that waits for it, by the code or the link it shows."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.register/v1/plan": {
+      "post": {
+        "operationId": "headscale.node.register.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.node.register.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Let a device in that waits for it, by the code or the link it shows."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.rename/v1/apply": {
+      "post": {
+        "operationId": "headscale.node.rename.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a device another name in the network."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.rename/v1/plan": {
+      "post": {
+        "operationId": "headscale.node.rename.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.node.rename.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a device another name in the network."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.set-expiry/v1/apply": {
+      "post": {
+        "operationId": "headscale.node.set-expiry.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Say when a device has to sign in again."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.set-expiry/v1/plan": {
+      "post": {
+        "operationId": "headscale.node.set-expiry.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.node.set-expiry.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Say when a device has to sign in again."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.set-routes/v1/apply": {
+      "post": {
+        "operationId": "headscale.node.set-routes.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Say which networks a device may offer a way to, the internet included."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.set-routes/v1/plan": {
+      "post": {
+        "operationId": "headscale.node.set-routes.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.node.set-routes.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Say which networks a device may offer a way to, the internet included."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.set-tags/v1/apply": {
+      "post": {
+        "operationId": "headscale.node.set-tags.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a device tags in place of its owner or of other tags."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.node.set-tags/v1/plan": {
+      "post": {
+        "operationId": "headscale.node.set-tags.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.node.set-tags.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a device tags in place of its owner or of other tags."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.policy.get/v1/read": {
+      "post": {
+        "operationId": "headscale.policy.get.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.policy.get.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/headscale.policy.get.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show the access policy of the Headscale server of this host."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.policy.set/v1/apply": {
+      "post": {
+        "operationId": "headscale.policy.set.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace the access policy of the Headscale server of this host, or add the line that lets devices keep their addresses while it is down."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.policy.set/v1/plan": {
+      "post": {
+        "operationId": "headscale.policy.set.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.policy.set.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace the access policy of the Headscale server of this host, or add the line that lets devices keep their addresses while it is down."
+      }
+    },
     "/api/v1/hosts/{host}/actions/headscale.server.remove/v1/apply": {
       "post": {
         "operationId": "headscale.server.remove.v1.apply",
@@ -65440,6 +68523,286 @@
           }
         ],
         "summary": "Show the Headscale server of this host, and what it says of itself."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.user.create/v1/apply": {
+      "post": {
+        "operationId": "headscale.user.create.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a user, who can own laptops and phones."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.user.create/v1/plan": {
+      "post": {
+        "operationId": "headscale.user.create.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.user.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a user, who can own laptops and phones."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.user.delete/v1/apply": {
+      "post": {
+        "operationId": "headscale.user.delete.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a user without devices, and the user's keys."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.user.delete/v1/plan": {
+      "post": {
+        "operationId": "headscale.user.delete.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.user.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a user without devices, and the user's keys."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/headscale.user.list/v1/read": {
+      "post": {
+        "operationId": "headscale.user.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/headscale.user.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/headscale.user.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the users of the Headscale server of this host."
       }
     },
     "/api/v1/hosts/{host}/actions/jobs.job.create/v1/apply": {

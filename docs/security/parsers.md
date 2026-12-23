@@ -81,10 +81,12 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `control.ParseServer` | a control server, as a person typed it | `./internal/modules/tailscale/control` | `FuzzParseServer` | - |
 | `hsapi.decode` | the answers of a Headscale server | `./internal/modules/headscale/hsapi` | `FuzzAnswer` | - |
 | `hsapi.refusal` | the answers of a Headscale server | `./internal/modules/headscale/hsapi` | `FuzzAnswer` | - |
+| `headscale.addCacheLine` | the access policy of a Headscale server | `./internal/modules/headscale` | `FuzzPolicyFacts` | - |
 | `headscale.apiKeyOf` | what `headscale apikeys create` prints | `./internal/modules/headscale` | `FuzzAPIKeyOutput` | - |
 | `headscale.lastErrorLine` | the log of the Headscale container | `./internal/modules/headscale` | `FuzzLogLine` | - |
 | `headscale.policyFacts` | the access policy of a Headscale server | `./internal/modules/headscale` | `FuzzPolicyFacts` | - |
 | `headscale.readMarker` | `darkpanel.json` on a volume that an earlier server or a backup left | `./internal/modules/headscale` | `FuzzMarker` | - |
+| `headscale.registrationCode` | the code or the link that an admin pastes to let a device in | `./internal/modules/headscale` | `FuzzRegistrationCode` | - |
 | `headscale.relayRegions` | Tailscale's list of public relays | `./internal/modules/headscale` | `FuzzRelayList` | - |
 | `control.(*Result).classify` | what a control server answers to a probe | `./internal/modules/tailscale/control` | `FuzzProbeAnswer` | - |
 | `policy.Apply` | a tailnet policy file in HuJSON and the edits to patch into it | `./internal/modules/tailnet/policy` | `FuzzApply` | - |

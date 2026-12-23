@@ -46,12 +46,68 @@ container has to join the network `darkpanel-headscale` first.
 | `headscale.server.restart` | `darkpanel headscale server restart` | Compensable, no undo | Restarts the server, and makes its container anew when it is gone. |
 | `headscale.server.remove` | `darkpanel headscale server remove` | Irreversible | Removes the server. Its data stays unless `deleteData` is set. |
 | `headscale.data.delete` | `darkpanel headscale data delete` | Irreversible | Deletes the data that a removed server left. |
+| `headscale.user.list` | `darkpanel headscale user list` | Read | Lists the users and how many devices each has. |
+| `headscale.user.create` | `darkpanel headscale user create` | Compensable | Adds a user. The undo is refused once the user has a device. |
+| `headscale.user.delete` | `darkpanel headscale user delete` | Irreversible | Deletes a user without devices, and the user's keys. |
+| `headscale.node.list` | `darkpanel headscale node list` | Read | Lists the devices: name, owner or tags, addresses, whether each is connected, when it expires, its routes. |
+| `headscale.node.register` | `darkpanel headscale node register` | Compensable | Lets a device in by the code or the link it shows. |
+| `headscale.node.rename` | `darkpanel headscale node rename` | Compensable | Gives a device another name. |
+| `headscale.node.set-tags` | `darkpanel headscale node set-tags` | Compensable | Gives a device tags. On a person's device this cannot be undone. |
+| `headscale.node.set-routes` | `darkpanel headscale node set-routes` | Compensable | Says which of the networks a device offers others may reach through it, the internet included. |
+| `headscale.node.set-expiry` | `darkpanel headscale node set-expiry` | Compensable | Says when a device has to sign in again, or that it never has to. |
+| `headscale.node.expire` | `darkpanel headscale node expire` | Compensable | Signs a device out at once. The undo lets it back in by itself. |
+| `headscale.node.delete` | `darkpanel headscale node delete` | Irreversible | Deletes a device with its name and addresses. |
+| `headscale.key.list` | `darkpanel headscale key list` | Read | Lists the keys that sign devices in, by their first characters. |
+| `headscale.key.create` | `darkpanel headscale key create` | Compensable | Creates a key, which is shown once. The undo deletes it. |
+| `headscale.key.revoke` | `darkpanel headscale key revoke` | Compensable, no undo | Deletes a key. Devices that signed in with it stay. |
+| `headscale.policy.get` | `darkpanel headscale policy get` | Read | Shows the access policy, and the hash that a change of it starts from. |
+| `headscale.policy.set` | `darkpanel headscale policy set` | Compensable | Replaces the access policy, or adds the line that keeps addresses. |
 
 Each needs `admin` on the host. The
 [Headscale API reference](../../api/headscale.md) lists every input and output.
 
 A new server starts with an access policy that lets people's devices reach
 everything, and servers reach each other but not people's devices.
+
+### Users, devices and keys
+
+A laptop or a phone belongs to a user. A host has tags instead of an owner, and
+needs no user. To add a laptop, start the sign-in on it and hand the link it
+shows to the server:
+
+```sh
+darkpanel headscale node register --host web-1 --user alice --create-user \
+  --code https://hs.example.com/register/hskey-authreq-abcdefghijklmnopqrstuvwx
+```
+
+Whoever sent you a code gets into your network with it, so register only a
+device that you have in front of you. A code works once, for 15 minutes. A
+device that the server knows keeps its name and its addresses when it signs in
+again for the same user; the undo then signs it out and does not delete it.
+
+A key signs a device in without a code. It is made for a user or for tags, works
+once unless you ask for more, and lives between 5 minutes and 90 days. Darkpanel
+does not keep it.
+
+A tag must stand in `tagOwners` of the access policy before a device or a key can
+have it. A route can be allowed only when the device offers it.
+
+Each change holds only the user, device or key that it changes, so several can
+run side by side, and a change of one device never ends the undo of another's.
+When the server's answer is lost, Darkpanel looks at what the server holds and
+records the change as made or as failed by that. A key whose answer is lost is
+deleted again, since nobody knows it.
+
+### The access policy
+
+`policy get` answers the text with its hash. `policy set` takes that hash as
+`--base`, and is refused when somebody else changed the policy meanwhile. The
+server checks the text first; its comments are kept, and the undo brings back the
+text before.
+
+The attribute `cache-network-maps` lets a device keep its addresses when it
+restarts while the server is down. The plan warns of a policy that does not give
+it to every device, and `--add-cache-line` puts it back.
 
 ### Go on with the data of an earlier server
 
