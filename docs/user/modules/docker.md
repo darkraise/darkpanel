@@ -395,9 +395,9 @@ connected it to by hand, and the plan says so, with the image each service
 runs. A container that uses the network, processes, IPC or volumes of another
 service's container, such as one behind a VPN container, is recreated with it.
 
-An update changes images alone. A service that does not run, one with
-`scale: 0`, and a container of a service that the files no longer declare stay
-as they are, and the plan names them. A service that was scaled by hand, or
+An update changes images alone. A service that does not run or is paused, one
+with `scale: 0`, and a container of a service that the files no longer declare
+stay as they are, and the plan names them. A service that was scaled by hand, or
 whose number of replicas was edited since, keeps the containers it has. While
 no service of the project runs, the update is refused with
 `docker.compose_unavailable`: start the project first.

@@ -139,7 +139,7 @@ func (k dk) prepareUpdate(ctx context.Context, env core.Env, project string) (up
 	var cs []serviceContainer
 	for _, c := range r.Containers {
 		if _, ok := r.Config.Services[serviceOf(c.Config.Labels)]; ok {
-			cs = append(cs, serviceContainer{c.Config.Labels, c.State.Running})
+			cs = append(cs, serviceContainer{c.Config.Labels, c.State.Running && !c.State.Paused})
 		}
 	}
 	acts := updatedServices(cs)

@@ -707,7 +707,7 @@ func TestUpdatesLeaveOutWhatDoesNotRun(t *testing.T) {
 	}
 	u := icUpdates(t, h, k)
 	for name, want := range map[string][2]bool{ // has an update, and is due
-		"jobs": {true, true}, "part": {false, false}, "idle": {false, false}, "loop": {true, true}, "held": {true, true}, "blog": {true, true},
+		"jobs": {true, true}, "part": {false, false}, "idle": {false, false}, "loop": {true, true}, "held": {false, false}, "blog": {true, true},
 		// A project without containers starts from the image that its tag names.
 		"gone": {true, false},
 	} {
@@ -716,7 +716,7 @@ func TestUpdatesLeaveOutWhatDoesNotRun(t *testing.T) {
 		}
 	}
 	for name, updatable := range map[string]bool{"jobs-migrate-1": true, "jobs-seed-1": false, "part-worker-1": false, "idle-web-1": false,
-		"loop-web-1": true, "held-web-1": true, "blog-worker-1": true} {
+		"loop-web-1": true, "held-web-1": false, "blog-worker-1": true} {
 		if c := icContainerOf(u, name); !c.Update || c.Updatable != updatable {
 			t.Errorf("container %s = %+v, want its update reported and updatable %t", name, c, updatable)
 		}

@@ -373,8 +373,7 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 	}
 	made := map[string][]serviceContainer{}
 	for _, c := range containers {
-		running := slices.Contains([]string{"running", "paused", "restarting"}, c.State)
-		made[c.Labels[projectLabelName]] = append(made[c.Labels[projectLabelName]], serviceContainer{c.Labels, running})
+		made[c.Labels[projectLabelName]] = append(made[c.Labels[projectLabelName]], serviceContainer{c.Labels, c.State == "running" || c.State == "restarting"})
 	}
 	acts := map[string]map[string]bool{}
 	for project, cs := range made {

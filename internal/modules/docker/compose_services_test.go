@@ -47,7 +47,8 @@ func csArgs(w *upWorld, verb string) []string {
 func TestComposeUpdateActsOnWhatRuns(t *testing.T) {
 	ctx := context.Background()
 	w := newUpWorld(t)
-	w.declare(`{"job": `+csNginx+`, "prep": `+csNginx+`, "seed": `+csNginx+`, "spare": {"image": "nginx:1.27", "scale": 0}, "web": `+csNginx+`, "worker": `+csNginx+`}`, "")
+	w.declare(`{"held": `+csNginx+`, "job": `+csNginx+`, "prep": `+csNginx+`, "seed": `+csNginx+`, "spare": {"image": "nginx:1.27", "scale": 0}, "web": `+csNginx+`, "worker": `+csNginx+`}`, "")
+	w.add("held", 1, dkRunning, func(c *dockerapi.ContainerJSON) { c.State.Status, c.State.Paused = "paused", true })
 	const webWaits = "job:service_completed_successfully:false,seed:service_started:false,worker:service_started:true"
 	w.add("web", 1, dkRunning, waits(webWaits))
 	w.add("web", 2, dkRunning, waits(webWaits))
@@ -70,7 +71,7 @@ func TestComposeUpdateActsOnWhatRuns(t *testing.T) {
 	if got, want := csLines(out), []string{
 		pulled("job"), "+container shop-job-1" + csStarts, pulled("prep"), "+container shop-prep-1" + csStarts,
 		pulled("web"), "+container shop-web-3" + csStarts,
-		" service seed" + csLeaves, " service spare" + csLeaves, " service worker" + csLeaves,
+		" service held" + csLeaves, " service seed" + csLeaves, " service spare" + csLeaves, " service worker" + csLeaves,
 		" container shop-gone-1 stays as it is: the project's files declare no service gone with its profiles",
 	}; !slices.Equal(got, want) {
 		t.Errorf("the plan says\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

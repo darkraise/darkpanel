@@ -52,7 +52,7 @@ type serviceContainer struct {
 
 // updatedServices are the services of a project with the containers cs that an
 // update acts on: those that run, and the jobs whose end one of them waits for,
-// which run again with it.
+// which run again with it. A paused one does not run: an up fails on it.
 func updatedServices(cs []serviceContainer) map[string]bool {
 	acts := map[string]bool{}
 	var add func(service string)
