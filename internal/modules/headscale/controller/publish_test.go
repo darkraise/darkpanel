@@ -38,14 +38,18 @@ func TestDeploySteps(t *testing.T) {
 
 	// Of the certificates for exactly this name the one that ends last is used again, unless it ends within a week.
 	ends := func(id int, days float64, domains ...string) npm.CertificateView {
-		return npm.CertificateView{ID: id, Domains: domains, ExpiresOn: t0.Add(time.Duration(days * 24 * float64(time.Hour))).Format(time.DateTime)}
+		layout := "2006-01-02T15:04:05.000Z"
+		if id%2 == 0 {
+			layout = time.DateTime // as of another database behind Nginx Proxy Manager
+		}
+		return npm.CertificateView{ID: id, Domains: domains, ExpiresOn: t0.Add(time.Duration(days * 24 * float64(time.Hour))).Format(layout)}
 	}
 	unread := npm.CertificateView{ID: 9, Domains: []string{domain}, ExpiresOn: "soon"}
 	for _, tt := range []struct {
 		held []npm.CertificateView
 		id   string // "" when a new one is requested
 	}{
-		{[]npm.CertificateView{ends(4, 8, domain), ends(5, 60, "HS.example.com"), ends(6, 30, domain), ends(7, 90, domain, "www.example.com"), ends(8, 90, "example.com"), unread}, "5"},
+		{[]npm.CertificateView{ends(4, 8, domain), ends(6, 30, domain), ends(5, 60, "HS.example.com"), ends(7, 90, domain, "www.example.com"), ends(8, 90, "example.com"), unread}, "5"},
 		{[]npm.CertificateView{ends(4, 6.9, domain), unread}, ""},
 	} {
 		e.says("web-1", certs, npm.CertificateList{Items: tt.held})

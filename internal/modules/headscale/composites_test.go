@@ -21,7 +21,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/npm"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale"
-	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // things are what the changes of other modules made on the hosts, such as "h1 certificate".
@@ -194,23 +193,14 @@ func newFleet(t *testing.T) *fleet {
 	proxy, client := npm.Module(), tailscale.Module()
 	joins := func(there bool) {
 		f.docker.change(func() {
-			if n := f.docker.networks[networkName]; there {
-				n.Containers["npm"] = dockerapi.NetworkContainer{Name: "darkpanel-npm"}
-			} else if n != nil {
-				delete(n.Containers, "npm")
+			if there {
+				f.docker.proxy("darkpanel-npm")
+			} else {
+				delete(f.docker.containers, "darkpanel-npm")
 			}
 		})
 	}
-	own := f.m.Manifest().Actions
-	if !slices.ContainsFunc(own, func(a core.ActionDef) bool { return a.Spec.Name == "headscale.key.create" }) {
-		own = append(own, core.DefineMutating[wire.KeyCreateInput, wire.NewJoinKey](core.ActionSpec{Name: "headscale.key.create", Version: 1, Summary: "Make a join key.",
-			Class: core.ClassCompensable, Side: core.SideAgent, MinScope: core.ScopeAdmin, AdminRecord: true, LockKeys: []string{"headscale.key"}},
-			maker[wire.KeyCreateInput, wire.NewJoinKey]{w: f.things, action: "headscale.key.create", thing: "join key",
-				out: func(in wire.KeyCreateInput) wire.NewJoinKey {
-					return wire.NewJoinKey{JoinKey: wire.JoinKey{ID: "1", Tags: in.Tags}, Key: "hskey-auth-secret"}
-				}}))
-	}
-	reg, err := core.NewRegistry(acting{ID, own}, acting{npm.ID, []core.ActionDef{
+	reg, err := core.NewRegistry(f.m, acting{npm.ID, []core.ActionDef{
 		declared(proxy, "npm.public.check"),
 		makes(proxy, "npm.network.attach", maker[npm.AttachInput, npm.Attachment]{w: f.things, thing: "claim", made: joins,
 			out: func(in npm.AttachInput) npm.Attachment {
@@ -229,7 +219,7 @@ func newFleet(t *testing.T) *fleet {
 			out: func(tailscale.PackageInstallInput) tailscale.PackageInstalled { return tailscale.PackageInstalled{} }}),
 		makes(client, "tailscale.node.login", maker[tailscale.LoginInput, tailscale.LoginResult]{w: f.things, thing: "sign-in",
 			out: func(in tailscale.LoginInput) tailscale.LoginResult {
-				if in.AuthKey != "hskey-auth-secret" || in.LoginServer != "https://"+rigDomain {
+				if !strings.HasPrefix(in.AuthKey, "hskey-auth-") || in.LoginServer != "https://"+rigDomain {
 					t.Errorf("signed in with %q at %s", in.AuthKey, in.LoginServer)
 				}
 				return tailscale.LoginResult{DNSName: "h2.tailnet.internal", Addresses: []string{"100.64.0.2"}}
@@ -399,6 +389,14 @@ func TestDeployUnwinds(t *testing.T) {
 
 func TestJoinUnwinds(t *testing.T) {
 	f := newFleet(t)
+	keys := func() int {
+		raw, err := f.engine.Read(t.Context(), rigAdmin, action("key.list"), json.RawMessage(`{}`))
+		var out wire.JoinKeys
+		if err = errors.Join(err, json.Unmarshal(raw, &out)); err != nil {
+			t.Fatal(err)
+		}
+		return len(out.Keys)
+	}
 	f.deploy(wire.RunInput{Domain: rigDomain})
 	f.says["h2 tailscale.control.check"] = tailscale.ControlCheck{State: "ok", ServerKey: f.status().ServerKey}
 	in := wire.JoinInput{ServerHostID: "h1", HostID: "h2", Tags: []string{"tag:server"}}
@@ -410,16 +408,16 @@ func TestJoinUnwinds(t *testing.T) {
 			f.says["h2 tailscale.status"] = errcode.New(errcode.TailscaleUnavailable, "tailscaled does not answer on its socket")
 		}
 		f.failed(f.compose("host.join", in), "tailscale.login_failed: tailscaled could not sign in: authkey expired")
-		if made := f.things.all(); len(made) != 0 {
-			t.Errorf("after a join that failed, with install %v, there are %v", install, made)
+		if made := f.things.all(); len(made)+keys() != 0 {
+			t.Errorf("after a join that failed, with install %v, there are %v and %d keys", install, made, keys())
 		}
 	}
 	delete(f.things.fail, "tailscale.node.login")
 	if c := f.compose("host.join", in); c.State != core.StateCompleted || string(c.Output) != `{"addresses":["100.64.0.2"],"dnsName":"h2.tailnet.internal"}` {
 		t.Errorf("the next join ended %s with %s: %+v", c.State, c.Output, c.Error)
 	}
-	if made := f.things.all(); !slices.Equal(made, []string{"h2 package", "h1 join key", "h2 sign-in"}) {
-		t.Errorf("made are %v", made)
+	if made := f.things.all(); !slices.Equal(made, []string{"h2 package", "h2 sign-in"}) || keys() != 1 {
+		t.Errorf("made are %v and %d keys", made, keys())
 	}
 }
 
