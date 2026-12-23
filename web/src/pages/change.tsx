@@ -32,6 +32,7 @@ import { statusText, type Status } from "@/components/visual/status"
 import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
+import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { ChangeActions } from "./change-actions"
@@ -149,31 +150,43 @@ function Steps({ changeId }: { changeId: string }) {
   return (
     <section aria-label="Steps" className="flex flex-col gap-2">
       <h2 className="text-lg font-semibold">Steps</h2>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>#</TableHead>
-            <TableHead>Step</TableHead>
-            <TableHead>Action</TableHead>
-            <TableHead>State</TableHead>
-            <TableHead>Change</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {[...steps.data].sort((a, b) => a.ordinal - b.ordinal).map((s) => (
-            <TableRow key={s.id}>
-              <TableCell>{s.ordinal}</TableCell>
-              <TableCell className="font-mono">{s.id}</TableCell>
-              <TableCell className="font-mono">{s.action}</TableCell>
-              <TableCell>
-                <StateText state={s.error !== null ? "failed" : s.state} text={stateLabel(s.state)} />
-                {s.error !== null && <p className="text-xs text-destructive-text">{s.error.message}</p>}
-              </TableCell>
-              <TableCell>{s.childChangeId === "" ? "—" : <ChangeLink id={s.childChangeId} />}</TableCell>
+      <div className={STACKED_FRAME}>
+        <Table aria-label="Steps" ref={focusableScroller("Steps table")} className={STACKED_TABLE}>
+          <TableHeader className={STACKED_HEAD}>
+            <TableRow>
+              <TableHead>#</TableHead>
+              <TableHead>Step</TableHead>
+              <TableHead>Action</TableHead>
+              <TableHead>State</TableHead>
+              <TableHead>Change</TableHead>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody className={STACKED_BODY}>
+            {[...steps.data].sort((a, b) => a.ordinal - b.ordinal).map((s) => (
+              <TableRow key={s.id} className={STACKED_ROW}>
+                <TableCell data-label="#" className={STACKED_CELL}>
+                  {s.ordinal}
+                </TableCell>
+                <TableCell data-label="Step" className={STACKED_CELL}>
+                  <span className="font-mono">{s.id}</span>
+                </TableCell>
+                <TableCell data-label="Action" className={STACKED_CELL}>
+                  <span className="font-mono">{s.action}</span>
+                </TableCell>
+                <TableCell data-label="State" className={`whitespace-normal ${STACKED_CELL}`}>
+                  <div className="min-w-0">
+                    <StateText state={s.error !== null ? "failed" : s.state} text={stateLabel(s.state)} />
+                    {s.error !== null && <p className="text-xs text-destructive-text">{s.error.message}</p>}
+                  </div>
+                </TableCell>
+                <TableCell data-label="Change" className={`whitespace-normal ${STACKED_CELL}`}>
+                  {s.childChangeId === "" ? "—" : <ChangeLink id={s.childChangeId} />}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </section>
   )
 }
@@ -311,42 +324,48 @@ function Effects({ change }: { change: Change }) {
       {effects.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">This change recorded no effects.</p>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>#</TableHead>
-              <TableHead>Kind</TableHead>
-              <TableHead>Resource</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead>Resolution</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {effects.data.map((e) => (
-              <TableRow key={`${e.changeId}-${e.seq}`}>
-                <TableCell>{e.seq}</TableCell>
-                <TableCell>
-                  <EffectKindCell kind={e.kind} />
-                </TableCell>
-                <TableCell className="font-mono">{e.resource}</TableCell>
-                <TableCell>
-                  <StateText state={e.state} text={e.reason === "" ? stateLabel(e.state) : `${stateLabel(e.state)}: ${e.reason}`} />
-                </TableCell>
-                <TableCell>
-                  {e.state === "unresolved" && admin ? (
-                    <Button size="sm" variant="outline" onClick={() => setResolving(e)}>
-                      {`Preview effect ${e.seq}`}
-                    </Button>
-                  ) : e.resolution === "" ? (
-                    "—"
-                  ) : (
-                    `${e.resolution} by ${e.resolvedBy}`
-                  )}
-                </TableCell>
+        <div className={STACKED_FRAME}>
+          <Table aria-label="Effects" ref={focusableScroller("Effects table")} className={STACKED_TABLE}>
+            <TableHeader className={STACKED_HEAD}>
+              <TableRow>
+                <TableHead>#</TableHead>
+                <TableHead>Kind</TableHead>
+                <TableHead>Resource</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead>Resolution</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody className={STACKED_BODY}>
+              {effects.data.map((e) => (
+                <TableRow key={`${e.changeId}-${e.seq}`} className={STACKED_ROW}>
+                  <TableCell data-label="#" className={STACKED_CELL}>
+                    {e.seq}
+                  </TableCell>
+                  <TableCell data-label="Kind" className={STACKED_CELL}>
+                    <EffectKindCell kind={e.kind} />
+                  </TableCell>
+                  <TableCell data-label="Resource" className={`whitespace-normal ${STACKED_CELL}`}>
+                    <span className="font-mono wrap-anywhere">{e.resource}</span>
+                  </TableCell>
+                  <TableCell data-label="State" className={STACKED_CELL}>
+                    <StateText state={e.state} text={e.reason === "" ? stateLabel(e.state) : `${stateLabel(e.state)}: ${e.reason}`} />
+                  </TableCell>
+                  <TableCell data-label="Resolution" className={STACKED_CELL}>
+                    {e.state === "unresolved" && admin ? (
+                      <Button size="sm" variant="outline" onClick={() => setResolving(e)}>
+                        {`Preview effect ${e.seq}`}
+                      </Button>
+                    ) : e.resolution === "" ? (
+                      "—"
+                    ) : (
+                      `${e.resolution} by ${e.resolvedBy}`
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
       {resolving !== null && <ResolveDialog effect={resolving} onClose={() => setResolving(null)} />}
     </section>

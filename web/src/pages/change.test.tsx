@@ -73,6 +73,21 @@ test("a composite lists its steps in order with links to their changes", async (
   expect(within(section).getByRole("link", { name: "k1" }).getAttribute("href")).toBe("/changes/k1")
 })
 
+// Where a table stands as cards, this label is all that names a value.
+test("each value of the steps and effects carries the name of its column", async () => {
+  const step: Step = { id: "network", ordinal: 1, host: "h1", action: "cdx.net.create/v1", state: "applied", attempt: 1, childChangeId: "", earlierChildChangeIds: null, childDeadline: null, error: null }
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange({ class: "composite" }) },
+    "GET /api/v1/changes/c1/steps": { body: { steps: [step] } },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [cpgEffect()] } },
+  })
+  for (const name of ["Steps", "Effects"]) {
+    const [head, row] = (await screen.findByRole<HTMLTableElement>("table", { name })).rows
+    const columns = [...head!.cells].map((c) => c.textContent)
+    expect([columns.length, [...row!.cells].map((c) => c.dataset.label)]).toEqual([5, columns])
+  }
+})
+
 test("an unresolved effect is previewed before it is accepted", async () => {
   const calls = cpgRender({
     "GET /api/v1/changes/c1": { body: cpgChange() },
