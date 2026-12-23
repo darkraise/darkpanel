@@ -604,12 +604,15 @@ var resticCommands = map[string]struct {
 			return nil
 		},
 	},
-	"dump": {check: func(ops []string, _ map[string][]string) error {
-		if len(ops) != 2 || !resticSnapshotID.MatchString(ops[0]) || !execCleanAbs(ops[1]) {
-			return errExecVector
-		}
-		return nil
-	}},
+	"dump": {
+		flags: map[string]resticFlag{"--no-lock": resticNoLock},
+		check: func(ops []string, _ map[string][]string) error {
+			if len(ops) != 2 || !resticSnapshotID.MatchString(ops[0]) || !execCleanAbs(ops[1]) {
+				return errExecVector
+			}
+			return nil
+		},
+	},
 }
 
 // execMatchRestic allows [global options] <command> [options and

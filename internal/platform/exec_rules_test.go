@@ -258,6 +258,7 @@ func TestResticShapes(t *testing.T) {
 		with(s3, "restore", id, "--target", "/var/lib/darkpanel-data/restores/r1"),
 		with(s3, "restore", id+":/srv/data", "--target", "/srv/data", "--include", "/srv/data/a", "--delete"),
 		with(s3, "dump", id, "/app.sql"),
+		with(s3, "dump", "--no-lock", id, "/app.sql"),
 		with(s3[:4], "--json", "snapshots", "--no-lock"),
 	}
 	for _, args := range allowed {
@@ -335,6 +336,9 @@ func TestResticShapes(t *testing.T) {
 		"restore delete all":       with(s3, "restore", id, "--target", "/srv/data", "--delete"),
 		"restore delete onto root": with(s3, "restore", id+":/srv/data", "--target", "/", "--delete"),
 		"dump relative":            with(s3, "dump", id, "app.sql"),
+		"dump to a file":           with(s3, "dump", "--target", "/etc/app.sql", id, "/app.sql"),
+		"dump another archive":     with(s3, "dump", "--no-lock", "--archive", "zip", id, "/app"),
+		"dump no path":             with(s3, "dump", "--no-lock", id),
 		"command option first":     with(s3, "--no-lock", "snapshots"),
 		"double dash":              with(s3, "backup", "--", "/etc"),
 		"empty":                    {},
