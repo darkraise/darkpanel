@@ -256,8 +256,8 @@ func TestCauseHidesTheRepository(t *testing.T) {
 		{"a source file", hiddenS3, `{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/srv/203.0.113.7/lookup.log"}`,
 			"/srv/203.0.113.7/lookup.log: permission denied"},
 		{"files it could not read", hiddenS3, `{"message_type":"error","error":{"message":"openfile for readdirnames failed: open /srv/a: permission denied"},"during":"scan","item":"/srv/a"}` + "\n" +
-			`{"message_type":"error","error":{"message":"/srv/b: open /srv/b: input/output error"},"during":"archival","item":"/srv/b"}` + "\n" +
-			`{"message_type":"exit_error","code":3,"message":"Warning: at least one source file could not be read"}` + "\n", "/srv/b: open /srv/b: input/output error"},
+			`{"message_type":"error","error":{"message":"failed to save /srv/b: read /srv/b: input/output error"},"during":"archival","item":"/srv/b"}` + "\n" +
+			`{"message_type":"exit_error","code":3,"message":"Warning: at least one source file could not be read"}` + "\n", "failed to save /srv/b: read /srv/b: input/output error"},
 		{"an error of no file", hiddenS3, `{"message_type":"error","error":{"message":"the scan was cut off"},"during":"scan"}`, "the scan was cut off"},
 		{"files it does not name", hiddenS3, "Warning: at least one source file could not be read\n", "Warning: at least one source file could not be read"},
 		{"nothing but the location", hiddenS3, "Is there a repository at the following location?\n" + hiddenS3.Location("web-1"), "restic failed without a message"},

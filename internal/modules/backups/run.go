@@ -827,7 +827,7 @@ func lastMessage(stderr, location string) string {
 			switch {
 			case m.Type == "exit_error":
 				line = lastMessage(m.Message, location)
-			case m.Type == "error" && m.Item != "" && !strings.HasPrefix(m.Error.Message, m.Item+": "):
+			case m.Type == "error" && !strings.Contains(m.Error.Message, m.Item):
 				line = m.Item + ": " + m.Error.Message
 			case m.Type == "error":
 				line = m.Error.Message
