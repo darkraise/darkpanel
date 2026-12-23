@@ -115,7 +115,10 @@ These need more than the action's own scope:
   `netfilter-persistent.service`, `firewalld.service`): every action needs
   admin and the unit name typed as `--confirmation`. The guard
   `services.module_change` refuses while the managing module has a change
-  applying or awaiting confirmation.
+  applying or awaiting confirmation. A stop or restart of Docker also waits for
+  every other change that works with containers, such as the deploy of a stack or
+  the restore of a database, and for a backup that stopped containers or dumps a
+  database.
 - A unit whose `FailureAction`, `JobTimeoutAction` or `StartLimitAction` is not
   `none`: admin and the unit name typed.
 - The network units `networking`, `systemd-networkd`, `NetworkManager` and

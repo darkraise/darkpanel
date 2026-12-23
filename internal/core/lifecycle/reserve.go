@@ -156,11 +156,20 @@ func (h Holder) String() string {
 }
 
 // Holders lists every holder but owner, by id: all that has not finished on a
-// host. Each action that changes one has a lock key, and its change keeps the
-// locks in every state it can still leave.
-func Holders(ctx context.Context, db *store.DB, owner string) ([]Holder, error) {
-	rows, err := db.Read().QueryContext(ctx, `SELECT DISTINCT l.owner, coalesce(c.action, ''), coalesce(c.state, '')
-		FROM core_locks l LEFT JOIN core_changes c ON c.id = l.owner WHERE l.owner <> ? ORDER BY l.owner`, owner)
+// host, or, given prefixes, what holds a key that begins with one. Each action
+// that changes a host has a lock key, and its change keeps the locks in every
+// state it can still leave.
+func Holders(ctx context.Context, db *store.DB, owner string, prefixes ...string) ([]Holder, error) {
+	query := `SELECT DISTINCT l.owner, coalesce(c.action, ''), coalesce(c.state, '')
+		FROM core_locks l LEFT JOIN core_changes c ON c.id = l.owner WHERE l.owner <> ?`
+	args := []any{owner}
+	if len(prefixes) > 0 {
+		query += " AND (" + strings.TrimSuffix(strings.Repeat("instr(l.key, ?) = 1 OR ", len(prefixes)), " OR ") + ")"
+		for _, p := range prefixes {
+			args = append(args, p)
+		}
+	}
+	rows, err := db.Read().QueryContext(ctx, query+" ORDER BY l.owner", args...)
 	if err != nil {
 		return nil, fmt.Errorf("lifecycle: read who holds a lock: %w", err)
 	}

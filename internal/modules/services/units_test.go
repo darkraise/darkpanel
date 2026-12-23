@@ -177,6 +177,14 @@ func (r *rig) pending(action, state string) {
 	RecordChange(r.t, r.db, testHost, action, state)
 }
 
+// lock has owner hold the lock key.
+func (r *rig) lock(key, owner string) {
+	r.t.Helper()
+	if _, err := r.db.Writer().Exec("INSERT INTO core_locks (key, owner) VALUES (?, ?)", key, owner); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 // RecordChange records a change of action in state on hostID, as the
 // lifecycle would. It is exported for the services_test acceptance tests.
 func RecordChange(t testing.TB, db *store.DB, hostID, action, state string) {

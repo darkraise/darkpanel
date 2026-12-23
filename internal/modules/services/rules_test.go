@@ -143,6 +143,56 @@ func TestGuardedUnits(t *testing.T) {
 		}
 	})
 
+	// What other modules and a backup do with containers fails without Docker,
+	// and what they did cannot be undone then.
+	t.Run("whoever needs Docker", func(t *testing.T) {
+		units := []core.UnitInfo{unit("docker.service"), unit("docker.socket"), unit("containerd.service"), unit("ssh.service")}
+		fails := func(r *rig, o op, name string) string {
+			t.Helper()
+			out, err := r.plan(o, adminP, name)
+			g, ok := guard(out, GuardModuleChange)
+			if err != nil || !ok {
+				t.Fatalf("%s %s: %+v, %v; want %s", o, name, out.Guards, err, GuardModuleChange)
+			}
+			if g.OK {
+				return ""
+			}
+			return g.Message
+		}
+		for key, holder := range map[string]string{
+			"compose:shop": "stacks.stack.deploy", "container:darkpanel-headscale": "headscale.server.update", "npm": "npm.instance.upgrade", "compose:db": "",
+		} {
+			r := newRig(t, units...)
+			owner, want := "backup-run:nightly", "backup run nightly"
+			if holder != "" {
+				r.pending(holder, core.StateApplying)
+				owner, want = "c-"+holder+"-"+core.StateApplying, holder
+			}
+			r.lock(key, owner)
+			for _, name := range []string{"docker.service", "docker.socket", "containerd.service"} {
+				for _, o := range []op{opStop, opRestart} {
+					if got := fails(r, o, name); !strings.Contains(got, want) {
+						t.Errorf("%s %s during %s: %q, want it refused for that", o, name, want, got)
+					}
+				}
+				if got := fails(r, opStart, name); got != "" {
+					t.Errorf("start %s during %s: %q, want it let through", name, want, got)
+				}
+			}
+			if got := fails(r, opRestart, "ssh.service"); got != "" {
+				t.Errorf("restart ssh.service during %s: %q, want it let through", want, got)
+			}
+		}
+		r := newRig(t, units...)
+		r.pending("stacks.stack.deploy", core.StateNeedsRepair)
+		r.lock("compose:shop", "c-stacks.stack.deploy-"+core.StateNeedsRepair)
+		r.pending("system.packages.upgrade", core.StateApplying)
+		r.lock("system.apt", "c-system.packages.upgrade-"+core.StateApplying)
+		if got := fails(r, opRestart, "docker.service"); got != "" {
+			t.Errorf("restart docker.service with a deploy to repair: %q, want it let through, since the repair may need it", got)
+		}
+	})
+
 	t.Run("triggered units", func(t *testing.T) {
 		r := newRig(t, unit("docker.socket", func(u *core.UnitInfo) { u.Triggers = []string{"docker.service"} }), unit("docker.service"),
 			unit("reboot-check.timer", func(u *core.UnitInfo) { u.Triggers = []string{"reboot-check.service"} }),

@@ -8,6 +8,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 )
 
 // The guards of the mutating actions; none is overridable.
@@ -58,8 +59,8 @@ var networkUnits = []string{"networking.service", "systemd-networkd.service", "N
 // module; the firewall module owns the firewall loaders.
 var managedUnits = map[string]string{
 	"ssh.service": "users", "ssh.socket": "users", "sshd.service": "users",
-	"tailscaled.service": "tailscale", "docker.service": "docker", "docker.socket": "docker",
-	"containerd.service": "docker", "ufw.service": "firewall", "fail2ban.service": "fail2ban",
+	"tailscaled.service": "tailscale", "docker.service": dockerModule, "docker.socket": dockerModule,
+	"containerd.service": dockerModule, "ufw.service": "firewall", "fail2ban.service": "fail2ban",
 	"nftables.service": "firewall", "netfilter-persistent.service": "firewall", "firewalld.service": "firewall",
 }
 
@@ -313,6 +314,39 @@ func moduleBusy(ctx context.Context, env core.Env, module string) (bool, error) 
 	return n > 0, nil
 }
 
+const dockerModule = "docker"
+
+// dockerKeys begin the lock keys of whatever works with containers: a change of
+// Docker, of a project, of a container or of Nginx Proxy Manager, and a backup
+// that stopped containers or dumps a database.
+var dockerKeys = []string{dockerModule, "compose:", "container:", "npm"}
+
+// endsDocker reports whether o on u, or what it brings about, takes Docker away
+// for a while or for good.
+func endsDocker(u core.UnitInfo, o op, pulled []pulledUnit) bool {
+	ends := func(u core.UnitInfo, o op) bool {
+		m, _ := managedBy(u)
+		return m == dockerModule && (o == opStop || o == opRestart)
+	}
+	return ends(u, o) || slices.ContainsFunc(pulled, func(p pulledUnit) bool { return ends(p.u, p.op) })
+}
+
+// needDocker names what is under way on this host and fails without Docker. A
+// change that needs a repair is not: a restart of Docker may be what it takes.
+func needDocker(ctx context.Context, env core.Env) ([]string, error) {
+	holders, err := lifecycle.Holders(ctx, env.DB, env.ChangeID, dockerKeys...)
+	if err != nil {
+		return nil, fmt.Errorf("services: %w", err)
+	}
+	var out []string
+	for _, h := range holders {
+		if h.State == "" || slices.Contains(pendingStates, h.State) {
+			out = append(out, h.String())
+		}
+	}
+	return out, nil
+}
+
 // guards are the guards o on u reports, and a warning line for the diff.
 func (m module) guards(ctx context.Context, env core.Env, u core.UnitInfo, o op, d demands) ([]core.Guard, []core.DiffLine, error) {
 	guards := []core.Guard{}
@@ -339,6 +373,14 @@ func (m module) guards(ctx context.Context, env core.Env, u core.UnitInfo, o op,
 			Message: fmt.Sprintf("module %s has no change in flight", strings.Join(d.modules, ", "))}
 		if len(busy) > 0 {
 			g.Message = fmt.Sprintf("module %s has a change applying or awaiting confirmation; let it finish first", strings.Join(busy, ", "))
+		} else if endsDocker(u, o, d.pulled) {
+			users, err := needDocker(ctx, env)
+			if err != nil {
+				return nil, nil, err
+			}
+			if len(users) > 0 {
+				g.OK, g.Message = false, fmt.Sprintf("Docker is in use by %s; let it finish first", strings.Join(users, ", "))
+			}
 		}
 		guards = append(guards, g)
 	}
