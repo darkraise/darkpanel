@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,22 @@ func startServer(t *testing.T, engine, major string) liveServer {
 	}
 }
 
+// liveMajors runs test on a server of each series of engine.
+func liveMajors(t *testing.T, engine string, test func(*testing.T, liveServer)) {
+	for _, m := range Majors {
+		if m.Engine == engine {
+			t.Run(m.Version, func(t *testing.T) { test(t, startServer(t, engine, m.Version)) })
+		}
+	}
+}
+
+func (s liveServer) script(t *testing.T, sc script) {
+	t.Helper()
+	if _, err := run(t.Context(), s.api, s.inst, sc); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // super runs sql in db as the superuser and answers what it printed.
 func (s liveServer) super(t *testing.T, db, sql string) string {
 	t.Helper()
@@ -69,6 +86,42 @@ func (s liveServer) super(t *testing.T, db, sql string) string {
 		t.Fatalf("%s: %v", sql, err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// user creates user as databases.user.create does; its password is pw and
+// its name.
+func (s liveServer) user(t *testing.T, name, db, access string) {
+	t.Helper()
+	lit, err := sqlSecret("pw" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.script(t, createUserScript(s.inst.Engine, name, lit, db, access))
+}
+
+// as signs user in over TCP and runs sql in db.
+func (s liveServer) as(t *testing.T, user, db, sql string) (string, error) {
+	t.Helper()
+	ec := dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", user, "-d", db, "-c", sql},
+		Env: []string{"PGPASSWORD=pw" + user}}
+	if s.inst.Engine == EngineMySQL {
+		ec = dockerapi.ExecCreate{Cmd: []string{"mysql", "-h", "127.0.0.1", "-u", user, "--batch", "--skip-column-names", db, "-e", sql}, Env: []string{"MYSQL_PWD=pw" + user}}
+	}
+	var out bytes.Buffer
+	code, tail, err := s.api.ExecAttach(t.Context(), s.inst.Container, ec, nil, &out)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("%s: %s", user, bytes.TrimSpace(tail))
+	}
+	return strings.TrimSpace(out.String()), err
+}
+
+func (s liveServer) must(t *testing.T, user, db, sql string) string {
+	t.Helper()
+	out, err := s.as(t, user, db, sql)
+	if err != nil {
+		t.Errorf("%s: %v", sql, err)
+	}
+	return out
 }
 
 func (s liveServer) dump(t *testing.T, db string) []byte {
@@ -117,4 +170,43 @@ func TestMySQLDumpsLoadLive(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A MySQL user who defined something that runs with its rights is told from
+// one who did not.
+func TestMySQLDefinersLive(t *testing.T) {
+	liveMajors(t, EngineMySQL, func(t *testing.T, s liveServer) {
+		s.super(t, "", "CREATE DATABASE shop; SET GLOBAL log_bin_trust_function_creators = 1;\n")
+		s.user(t, "app", "shop", AccessOwner)
+		s.user(t, "dev", "shop", AccessOwner)
+		s.must(t, "app", "shop", "CREATE TABLE orders (id int PRIMARY KEY)")
+		defined := func() []string {
+			t.Helper()
+			out, err := run(t.Context(), s.api, s.inst, factsScript(EngineMySQL, "dev", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := parseFacts(EngineMySQL, out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.Sorted(slices.Values(f.Defined))
+		}
+		s.must(t, "dev", "shop", "CREATE TABLE own (id int); CREATE SQL SECURITY INVOKER VIEW asked AS SELECT id FROM orders;\n"+
+			"CREATE FUNCTION two() RETURNS int DETERMINISTIC SQL SECURITY INVOKER RETURN 2")
+		if got := defined(); len(got) != 0 {
+			t.Errorf("dev defines %q, want nothing that runs with its rights", got)
+		}
+		s.must(t, "dev", "shop", "CREATE VIEW recent AS SELECT id FROM orders; CREATE TRIGGER touch BEFORE INSERT ON orders FOR EACH ROW SET NEW.id = NEW.id;\n"+
+			"CREATE FUNCTION one() RETURNS int DETERMINISTIC RETURN 1; CREATE PROCEDURE tidy() SELECT 1; CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO SELECT 1")
+		want := []string{"event shop.nightly", "function shop.one", "procedure shop.tidy", "trigger shop.touch", "view shop.recent"}
+		if got := defined(); !slices.Equal(got, want) {
+			t.Errorf("dev defines %q, want %q", got, want)
+		}
+		s.super(t, "shop", "DROP VIEW recent; DROP TRIGGER touch; DROP FUNCTION one; DROP PROCEDURE tidy; DROP EVENT nightly;\n")
+		for _, sc := range dropUserScripts(EngineMySQL, "dev", nil) {
+			s.script(t, sc)
+		}
+		s.must(t, "app", "shop", "INSERT INTO orders VALUES (1); INSERT INTO own VALUES (1); SELECT COUNT(*), two() FROM asked")
+	})
 }

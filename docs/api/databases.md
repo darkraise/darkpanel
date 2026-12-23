@@ -417,7 +417,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## databases.user.drop v1
 
-Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything, or has rights that Darkpanel did not give it, is refused.
+Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything, or has rights that Darkpanel did not give it, is refused, and so is a MySQL user with whose rights a view, trigger, routine or event runs.
 
 | Operation | Request |
 |---|---|

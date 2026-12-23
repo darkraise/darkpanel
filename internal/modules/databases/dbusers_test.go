@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -167,6 +168,22 @@ func TestUserDropRules(t *testing.T) {
 	r.answer(facts{User: 1, Super: 1})
 	if _, err := r.planOf(refUserDrop, UserInput{Name: "pg1", User: "dba"}); errcode.From(err).Code != errcode.InvalidInput {
 		t.Errorf("drop of a superuser role: %v, want %s", err, errcode.InvalidInput)
+	}
+	if got := r.changes(); len(got) != 0 {
+		t.Errorf("a refused drop changed the engine: %q", got)
+	}
+
+	// A MySQL user with whose rights stored objects run is refused too: they
+	// would fail for everybody who uses them.
+	many := []string{"view shop.recent", "trigger shop.touch"}
+	for i := range maxObjects {
+		many = append(many, fmt.Sprintf("function shop.f%d", i))
+	}
+	r.answer(facts{User: 1, Defined: many})
+	_, err = r.planOf(refUserDrop, UserInput{Name: "my1", User: "dev"})
+	wantRefusal(t, err, errcode.DatabasesUserOwnsObjects, "")
+	if msg := errcode.From(err).Detail; !strings.Contains(msg, "function shop.f0, function shop.f1") || !strings.Contains(msg, "and 2 more of instance my1") {
+		t.Errorf("the refusal %q does not name the first %d objects and count the rest", msg, maxObjects)
 	}
 	if got := r.changes(); len(got) != 0 {
 		t.Errorf("a refused drop changed the engine: %q", got)

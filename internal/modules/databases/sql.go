@@ -248,6 +248,9 @@ type facts struct {
 	// pattern, which covers the database and every other name it matches;
 	// without one it is the grant Grantees already lists.
 	Wildcards []string `json:"wildcards"`
+	// Defined are the MySQL views, triggers, routines and events that run with
+	// the user's rights, whoever uses them, and fail once it is gone.
+	Defined []string `json:"defined"`
 }
 
 // factsScript asks for facts about user and db; either may be empty.
@@ -258,6 +261,11 @@ func factsScript(engine, user, db string) script {
 	return script{text: "SELECT HEX(CAST(JSON_OBJECT(\n" +
 		"  'user', (SELECT COUNT(*) FROM mysql.user WHERE user = '" + user + "' AND host = '%'),\n" +
 		"  'database', (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '" + db + "'),\n" +
+		"  'defined', (SELECT COALESCE(JSON_ARRAYAGG(o.name), JSON_ARRAY()) FROM (\n" +
+		"    SELECT CONCAT('view ', table_schema, '.', table_name) AS name FROM information_schema.views WHERE security_type = 'DEFINER' AND definer = '" + user + "@%'\n" +
+		"    UNION ALL SELECT CONCAT('trigger ', trigger_schema, '.', trigger_name) FROM information_schema.triggers WHERE definer = '" + user + "@%'\n" +
+		"    UNION ALL SELECT CONCAT(LOWER(routine_type), ' ', routine_schema, '.', routine_name) FROM information_schema.routines WHERE security_type = 'DEFINER' AND definer = '" + user + "@%'\n" +
+		"    UNION ALL SELECT CONCAT('event ', event_schema, '.', event_name) FROM information_schema.events WHERE definer = '" + user + "@%') o),\n" +
 		"  'grantees', (SELECT COALESCE(JSON_ARRAYAGG(user), JSON_ARRAY()) FROM mysql.db WHERE host = '%' AND db = " + mysqlStoredDB(db) + "),\n" +
 		"  'wildcards', (SELECT COALESCE(JSON_ARRAYAGG(user), JSON_ARRAY()) FROM mysql.db WHERE host = '%' AND db = '" + db + "')) AS CHAR));\n"}
 }

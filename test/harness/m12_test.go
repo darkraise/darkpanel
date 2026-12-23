@@ -676,7 +676,7 @@ func (r *m12Run) databases(t *testing.T) {
 			return
 		}
 	}
-	pg, my := users[m12PG.name], users[m12My84.name]
+	pg, my, my97 := users[m12PG.name], users[m12My84.name], users[m12My97.name]
 	r.pg = pg
 	m12Steps(t, []m12Step{
 		{"network", false, func(t *testing.T) { r.dbNetwork(t, pg) }},
@@ -686,11 +686,12 @@ func (r *m12Run) databases(t *testing.T) {
 		{"runbook", false, func(t *testing.T) { r.runbook(t, users) }},
 		{"restore-postgres", false, func(t *testing.T) { r.dbRestore(t, m12PG, pg) }},
 		{"restore-mysql", false, func(t *testing.T) { r.dbRestore(t, m12My84, my) }},
-		{"restore-mysql97", false, func(t *testing.T) { r.dbRestore(t, m12My97, users[m12My97.name]) }},
+		{"restore-mysql97", false, func(t *testing.T) { r.dbRestore(t, m12My97, my97) }},
 		{"new-instance-postgres", false, func(t *testing.T) { r.dbNewPostgres(t, pg) }},
 		{"new-instance-mysql", false, func(t *testing.T) { r.dbNewInstance(t, my) }},
 		{"update", false, func(t *testing.T) { r.dbUpdate(t, pg) }},
 		{"user-rights", false, r.dbUserRights},
+		{"user-definer", false, func(t *testing.T) { r.dbUserDefiner(t, my97) }},
 	})
 }
 
@@ -1112,4 +1113,23 @@ func (r *m12Run) dbUserRights(t *testing.T) {
 	}
 	r.apply(t, "databases.user.drop", drop, nil)
 	r.denied(t, m12PG, l, "SELECT 1;", m12BadPassword)
+}
+
+// dbUserDefiner: a MySQL view runs with the rights of the user who made it,
+// so the drop of that user is refused while it would break the view for
+// everybody.
+func (r *m12Run) dbUserDefiner(t *testing.T, u *m12Users) {
+	const user, view = "view_maker", "SELECT id FROM recent ORDER BY id;"
+	l := r.user(t, m12My97, user, m12AppDB, databases.AccessOwner)
+	r.must(t, m12My97, l, "CREATE VIEW recent AS SELECT id FROM items;")
+	want := r.must(t, m12My97, u.reader, view)
+	drop := databases.UserInput{Name: m12My97.name, User: user}
+	_, err := m4Plan(r.ctx, r.f.api, r.f.agentID, "databases.user.drop", drop)
+	if err := m11xRefused(err, string(errcode.DatabasesUserOwnsObjects)); err != nil {
+		t.Errorf("the drop of a user with whose rights a view runs: %v", err)
+	}
+	m12Same(t, "the view after the refused drop", r.must(t, m12My97, u.reader, view), want)
+	r.must(t, m12My97, u.owner, "DROP VIEW recent;")
+	r.apply(t, "databases.user.drop", drop, nil)
+	r.denied(t, m12My97, l, "SELECT 1;", m12BadPassword)
 }
