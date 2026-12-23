@@ -14,6 +14,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 )
 
@@ -635,5 +636,56 @@ func TestCheckedFilesNameCheckedPaths(t *testing.T) {
 	}
 	if !maps.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("files named: %v, want %v", got, want)
+	}
+}
+
+// The Docker configuration of the Compose runs holds the passwords of the
+// host's registries. Whatever way an untrusted stack names it, no Compose runs.
+func TestRegistryFileOutOfReach(t *testing.T) {
+	const (
+		dir     = engine.DockerConfigDir
+		service = "services:\n  web:\n    image: nginx:1\n"
+	)
+	r := newDeployRig(t)
+	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
+	r.mustDeploy("shop", c1)
+	// What a container of the stack can leave in its data.
+	if err := os.Symlink(dir, filepath.Join(r.treeDir, "shop", dataDir, "db", "conf")); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]string{
+		"the Engine's socket":        service + "    use_api_socket: true\n",
+		"a bind":                     service + "    volumes: [\"" + dir + ":/x:ro\"]\n",
+		"a bind of what is above it": service + "    volumes: [\"" + filepath.Dir(dir) + ":/x:ro\"]\n",
+		"a bind through the data":    service + "    volumes: [\"../data/db/conf:/x:ro\"]\n",
+	}
+	for _, path := range []string{"~/config.json", "~/../docker-config/config.json", "${DOCKER_CONFIG}/config.json", dir + "/config.json", "../data/db/conf/config.json"} {
+		cases["env_file "+path] = service + "    env_file: [{path: \"" + path + "\", format: raw}]\n"
+		cases["secret "+path] = service + "secrets:\n  s: {file: \"" + path + "\"}\n"
+		cases["config "+path] = service + "configs:\n  c: {file: \"" + path + "\"}\n"
+		cases["include "+path] = "include: [\"" + path + "\"]\n" + service
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			r.w.commit(c2, map[string]string{"compose.yaml": body})
+			at := r.w.mark()
+			_, err := r.planDeploy("shop", c2)
+			wantCode(t, err, errcode.StacksRestricted)
+			_, _, err = r.deploy("shop", c2)
+			wantCode(t, err, errcode.StacksRestricted)
+			if got := r.w.since(at); hasEvent(got, "config ") || hasEvent(got, "pull") || hasEvent(got, "up ") {
+				t.Errorf("events = %q, want Compose not to run", got)
+			}
+		})
+	}
+
+	repo, data := r.repo("shop"), filepath.Join(r.treeDir, "shop", dataDir)
+	for name, service := range map[string]string{
+		"the Engine's socket": `"use_api_socket":true`,
+		"a bind":              `"volumes":[{"type":"bind","source":"` + dir + `","target":"/x","read_only":true}]`,
+	} {
+		if vs := CheckResolved([]byte(`{"name":"shop","services":{"web":{"image":"nginx:1",`+service+`}}}`), repo, data); len(vs) == 0 {
+			t.Errorf("%s passes in the resolved configuration", name)
+		}
 	}
 }
