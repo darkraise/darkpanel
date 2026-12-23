@@ -111,7 +111,7 @@ export const destinationsRestored: M12Destination[] = [
 // newKeyPairRefusal is what the controller says at /newKeyPair of an edit that
 // keeps the key of the last of these destinations.
 export const newKeyPairRefusal =
-  "newer credentials than the controller's are on db-1, mail-1, as after it was restored from a backup: make a new key pair and add its public key to the server"
+  "newer credentials than the controller's are on db-1, mail-1, by the word of the hosts, as after the controller was restored from a backup: make a new key pair and add its public key to the server, or name in withhold a host that is to be sent none"
 
 // Destination test results (backups.destination.test), in words (UX-2).
 export const destinationTests = [

@@ -181,8 +181,11 @@ describe("an edit while a host holds newer credentials", () => {
     expect(within(form).getByText("Darkpanel holds an older key than 4 hosts. Enter the current one.")).toBeTruthy()
   })
 
-  test("keeps what is stored when only hosts that are sent nothing hold them", async () => {
-    stub([{ ...s3, newerCredentials: ["web-1"], credentialsWithheld: ["web-1"] }])
+  test.each([
+    ["has no setup", { credentialsWithheld: ["web-1"] }],
+    ["is not enrolled", { cannotForget: ["web-1"] }],
+  ])("keeps what is stored when the host that holds them is sent nothing, since it %s", async (_why, over) => {
+    stub([{ ...s3, newerCredentials: ["web-1"], ...over }])
     renderWithProviders(<BackupDestinationsPage />)
     const form = await openForm(userEvent.setup(), "Offsite S3")
     expect(within(form).getByText("Stored")).toBeTruthy()
@@ -400,12 +403,15 @@ describe("how the hosts stand", () => {
     ["out of date", { outOfDate: ["db-2"] }],
     ["without a setup", { credentialsWithheld: ["db-2"], withoutPassword: ["db-2"] }],
     ["elsewhere", { elsewhere: ["db-2"] }],
+    ["with newer credentials", { newerCredentials: ["db-2"] }],
   ])("nothing is asked for a host that is not enrolled: %s", async (_state, over) => {
     expect(lines(await told({ hosts: ["db-2"], cannotForget: ["db-2"], ...over }))).toEqual([])
   })
 
-  test("the key an edit has to bring is asked for, also when the host that holds it is not enrolled", async () => {
-    expect(lines(await told({ hosts: ["db-2"], cannotForget: ["db-2"], newerCredentials: ["db-2"] }))).toEqual([expect.stringMatching(/^Newer credentials on db-2/)])
+  test("a host that is behind may have to wait for an edit, as after a restore of Darkpanel", async () => {
+    const row = await told({ outOfDate: ["db-2"] })
+    await userEvent.setup().click(within(row).getByRole("button", { name: "About: Credentials out of date on db-2" }))
+    expect((await screen.findAllByText("Darkpanel sends the new ones as soon as it reaches the host. After it was restored from a backup, it first waits for an edit.")).length).toBeGreaterThan(0)
   })
 })
 

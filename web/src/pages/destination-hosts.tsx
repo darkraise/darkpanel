@@ -95,13 +95,13 @@ export function DestinationHosts({ destination, hosts, onEdit }: DestinationHost
             </State>
           )}
           {newer.length > 0 && (
-            <State label={`Newer credentials on ${who(newer)}`} tip="The key Darkpanel holds is older, as after it was restored from a backup.">
+            <State label={`Newer credentials on ${who(newer)}`} tip="The host says that its key is newer than the one Darkpanel holds, as after Darkpanel was restored from a backup.">
               <EditButton destination={destination} onEdit={onEdit} />
               {newer.length > 1 && <span className="text-muted-foreground">{`Newer: ${listed(newer)}`}</span>}
             </State>
           )}
           {behind.length > 0 && (
-            <State label={`Credentials out of date on ${who(behind)}`} tip="Darkpanel sends the new ones as soon as it reaches the host.">
+            <State label={`Credentials out of date on ${who(behind)}`} tip="Darkpanel sends the new ones as soon as it reaches the host. After it was restored from a backup, it first waits for an edit.">
               {behind.length > 1 && <span className="text-muted-foreground">{`Out of date: ${listed(behind)}`}</span>}
             </State>
           )}

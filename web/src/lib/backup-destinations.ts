@@ -55,13 +55,13 @@ const without = (hosts: string[] = [], ...others: (string[] | undefined)[]) => h
 // hostStates are the hosts at d that their admin has to know something about,
 // the worst first and each under what to settle first: where its repository
 // lies, before it is set up again, and that, before the age of its credentials
-// matters. Of a host that is not enrolled only newer credentials count, since
-// they refuse an edit without the current key.
+// matters. None is one that is not enrolled: it is sent nothing, and what it
+// said last holds nothing up.
 export function hostStates(d: BackupDestination) {
   return {
     elsewhere: without(d.elsewhere, d.cannotForget),
     withheld: without(d.credentialsWithheld, d.cannotForget, d.elsewhere),
-    newer: without(d.newerCredentials, d.credentialsWithheld),
+    newer: without(d.newerCredentials, d.cannotForget, d.credentialsWithheld),
     behind: without(d.outOfDate, d.credentialsWithheld, d.cannotForget, d.elsewhere),
   }
 }
