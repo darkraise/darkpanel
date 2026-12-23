@@ -107,6 +107,7 @@ const short = (commit: string) => commit.slice(0, 7)
 const deployPlan = (commits: { hash: string; subject: string }[]) => [
   { op: "+", text: `commit ${short(m12.stackDetail.deployed)} → ${short(commits[0]!.hash)}: ${commits.length} commits` },
   ...commits.map((c) => ({ op: " ", text: `${short(c.hash)} ${c.subject}` })),
+  { op: "~", text: `commit ${short(commits[0]!.hash)} takes the place of what a container or somebody on the host wrote in the checkout: conf/app.ini, state.json; it is moved to /var/lib/darkpanel-data/stacks/shop/replaced first, and back by a rollback or an undo` },
   { op: "+", text: "service api: configuration changed (healthcheck, volumes)" },
   { op: "+", text: "service redis: image changed" },
   { op: " ", text: "service web is unchanged" },
@@ -352,6 +353,9 @@ for (const theme of THEMES) {
       await answers({ snapshots: { snapshots: m12.snapshotsRebuilt } })
       await expect(page.getByText("Not confirmed complete")).toHaveCount(2)
       await shot("unconfirmed")
+      await answers({ snapshots: { snapshots: [m12.snapshotsShared[0]!, ...m12.snapshotsIncomplete, { ...m12.snapshotsWorst[0]!, otherHost: true, incomplete: true }] } })
+      await expect(page.getByText("Other host", { exact: true })).toHaveCount(2)
+      await shot("marked")
 
       await answers({ repos: { repos: m12.reposWorst }, plans: { plans: m12.plansWorst }, snapshots: { snapshots: m12.snapshotsWorst.slice(0, 200), cursor: "page-2" } })
       await expect(page.getByRole("button", { name: "Show more" })).toBeVisible()
@@ -462,6 +466,9 @@ for (const theme of THEMES) {
       await page.getByLabel("Schedule").fill("*-*-* 25:30")
       await expect(page.getByText("systemd cannot read this schedule: hour 25 is out of range")).toBeVisible()
       await tall("plan-form-invalid")
+      await page.getByLabel("Daily").fill("3")
+      await expect(page.getByText(/^The next run removes what this no longer keeps/)).toBeVisible()
+      await tall("plan-form-fewer")
       await page.unroute(/\/actions\/backups\.schedule\.check\/v1\/read$/)
       await page.unroute(/\/resources\/docker\/volumes$/)
       await answers({ repos: { repos: m12.reposWorst }, plans: { plans: [{ ...m12.plansWorst[0]!, repo: "dst-01" }] } })
@@ -565,6 +572,9 @@ for (const theme of THEMES) {
       await tall("files-worst")
       await open("c02e9f17", "Restore in place")
       await tall("volume")
+      await open("c02e9f17", "Restore in place", [{ ...m12.snapshotsIncomplete[1]!, otherHost: true }])
+      await tall("volume-incomplete")
+      await open("c02e9f17", "Restore in place")
       await review()
       await expect(page.getByLabel("Type nightly-files to confirm")).toBeVisible()
       await tall("review")
@@ -1004,8 +1014,10 @@ for (const theme of THEMES) {
           { op: "-", text: "3 containers of project shop, stopped and removed with the project's networks" },
           { op: "-", text: "volume shop_uploads and everything in it; it cannot be restored" },
           { op: " ", text: "last successful backup of volume shop_uploads: never backed up" },
-          { op: "-", text: "/var/lib/darkpanel-agent/stacks/shop/data and everything in it; it cannot be restored" },
-          { op: " ", text: "last successful backup of /var/lib/darkpanel-agent/stacks/shop/data: 2026-12-12 02:31 UTC" },
+          { op: "-", text: "/var/lib/darkpanel-data/stacks/shop/data and everything in it; it cannot be restored" },
+          { op: " ", text: "last successful backup of /var/lib/darkpanel-data/stacks/shop/data: 2026-12-12 02:31 UTC" },
+          { op: "-", text: "/var/lib/darkpanel-data/stacks/shop/repo cannot be restored from git alone: a container or somebody on the host wrote in it: cache/, state.json" },
+          { op: " ", text: "last successful backup of /var/lib/darkpanel-data/stacks/shop/repo: never backed up" },
         ],
       }
       await boot(page, here, true)
@@ -1083,8 +1095,8 @@ for (const theme of THEMES) {
       await menu("shop", "Delete")
       await shot("delete")
       await page.getByRole("checkbox", { name: "Also delete the volumes" }).click()
-      await page.getByRole("checkbox", { name: "Also delete the data directory" }).click()
-      await expect(page.getByText("The volumes and the data directory cannot be restored")).toBeVisible()
+      await page.getByRole("checkbox", { name: "Also delete the stack's data" }).click()
+      await expect(page.getByText("The volumes and the data cannot be restored")).toBeVisible()
       await shot("delete-data")
       await page.getByRole("button", { name: "Review change" }).click()
       await expect(page.getByLabel("Type shop to confirm")).toBeVisible()

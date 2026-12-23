@@ -451,7 +451,7 @@ func TestNobodyWaitsForAJournal(t *testing.T) {
 			return h.rt.Revert(ctx, p, id)
 		}})
 	within(5*time.Second, "a revert whose caller hung up", func() error {
-		_, err := d.Revert(hungUp, alice, v.ID)
+		_, err := d.Revert(hungUp, alice, v.Ref())
 		return err
 	})
 }

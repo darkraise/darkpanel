@@ -121,10 +121,11 @@ func gitBranchOK(b string) bool { return gitBranch.MatchString(b) && !strings.Co
 
 func gitURLOK(u string) bool { return gitURL.MatchString(u) && !strings.Contains(u, "::") }
 
-// execMatchGit allows the six shapes of spec 4: a clone without checkout,
-// a fetch of one branch from the stack's URL, rev-parse, log of a commit
-// range, archive and a detached checkout of one commit, each in a stack's
-// checkout. Nothing sets configuration on the vector.
+// execMatchGit allows the shapes of spec 4: a clone without checkout, a fetch
+// of one branch from the stack's URL, rev-parse, log of a commit range,
+// archive and a detached checkout of one commit, and the two listings that
+// tell what that checkout would replace, each in a stack's checkout. Nothing
+// sets configuration on the vector.
 func execMatchGit(args []string) error {
 	if len(args) == 9 && args[0] == "clone" {
 		if !gitBranchOK(args[2]) || !gitURLOK(args[7]) || !gitCheckout.MatchString(args[8]) {
@@ -175,6 +176,13 @@ func execMatchGit(args []string) error {
 			return errExecVector
 		}
 		return execOneOf(rest, []string{"checkout", "--force", "--detach", rest[3]})
+	case "ls-files":
+		return execOneOf(rest, []string{"ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"})
+	case "diff-index":
+		if len(rest) != 6 || !gitCommit.MatchString(rest[5]) {
+			return errExecVector
+		}
+		return execOneOf(rest, []string{"diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", rest[5]})
 	}
 	return errExecVector
 }
@@ -304,10 +312,16 @@ func aptStagedDeb(deb string) bool {
 // whole, so up may remove the containers their files no longer declare.
 var composeOrphanTrees = []string{"/var/lib/darkpanel-data/stacks/", "/var/lib/darkpanel-data/databases/"}
 
+var (
+	composeServicePattern = lazyregexp.New(`^[a-zA-Z0-9._-]+$`)
+	composeScalePattern   = lazyregexp.New(`^--scale=[a-zA-Z0-9._-]+=[0-9]+$`)
+)
+
 // execMatchDocker allows compose --project-directory <dir> -p <name>
 // (-f <file>)+ (--env-file <f>)* (--profile <p>)* <verb>, every path
 // absolute and clean; up --remove-orphans only for a directory in
-// composeOrphanTrees; config --hash only with the literal "*".
+// composeOrphanTrees; config --hash only with the literal "*"; an up or a pull
+// of some services as execComposeServices has it.
 func execMatchDocker(args []string) error {
 	if len(args) < 5 || args[0] != "compose" || args[1] != "--project-directory" || !execCleanAbs(args[2]) ||
 		args[3] != "-p" || args[4] == "" {
@@ -332,7 +346,37 @@ func execMatchDocker(args []string) error {
 	if slices.ContainsFunc(composeOrphanTrees, func(tree string) bool { return strings.HasPrefix(args[2], tree) }) {
 		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"})
 	}
-	return execOneOf(rest, verbs...)
+	verb, err := execComposeServices(rest)
+	if err != nil {
+		return err
+	}
+	return execOneOf(verb, verbs...)
+}
+
+// execComposeServices is the verb of args without the services it names:
+// pull -- <service>+, or up ... --no-deps (--scale=<service>=<n>)* --
+// <service>+. A name comes after --, so none is an option.
+func execComposeServices(args []string) ([]string, error) {
+	i := slices.Index(args, "--")
+	if i < 1 {
+		return args, nil
+	}
+	verb, names := args[:i], args[i+1:]
+	if len(names) == 0 || slices.ContainsFunc(names, func(n string) bool { return !composeServicePattern.MatchString(n) }) {
+		return nil, errExecVector
+	}
+	if verb[0] == "up" {
+		for composeScalePattern.MatchString(verb[len(verb)-1]) {
+			verb = verb[:len(verb)-1]
+		}
+		if last := len(verb) - 1; verb[last] == "--no-deps" {
+			return verb[:last], nil
+		}
+	}
+	if verb[0] == "pull" {
+		return verb, nil
+	}
+	return nil, errExecVector
 }
 
 // The programs of the users module's login accounts (M11 spec section 3).
@@ -474,7 +518,7 @@ var (
 	// configuration, a key and known_hosts written into a runtime directory,
 	// and strict host key checking (spec 2.3).
 	resticSFTPCommand = lazyregexp.New(`^sftp\.command=ssh -F /dev/null [a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9.:-]{1,253} ` +
-		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes ` +
+		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes ` +
 		`-o UserKnownHostsFile=(/run/[A-Za-z0-9._/-]+) -s sftp$`)
 )
 
@@ -584,6 +628,16 @@ var resticCommands = map[string]struct {
 			"--group-by": {value: resticGroupBy.MatchString},
 		},
 		check: func(ops []string, _ map[string][]string) error { return resticAll(ops, resticSnapshotID.MatchString) },
+	},
+	// Without an id restic would change every snapshot of the repository.
+	"tag": {
+		flags: map[string]resticFlag{"--add": resticTags, "--retry-lock": resticRetryLock},
+		check: func(ops []string, given map[string][]string) error {
+			if len(ops) == 0 {
+				return errExecVector
+			}
+			return resticWith(given, "--add", resticAll(ops, resticSnapshotID.MatchString))
+		},
 	},
 	"prune": {flags: map[string]resticFlag{"--retry-lock": resticRetryLock}, check: resticNoOperands},
 	"check": {flags: map[string]resticFlag{"--retry-lock": resticRetryLock}, check: resticNoOperands},

@@ -52,16 +52,18 @@ func icImage(h *dkHost, ref, digest, served string) {
 
 // icContainer puts a container of ref on the host that runs the image ref
 // tags now.
-func icContainer(h *dkHost, name, ref string, labels map[string]string) {
-	h.docker.put(dkContainer(name, func(c *dockerapi.ContainerJSON) {
+func icContainer(h *dkHost, name, ref string, labels map[string]string, opts ...func(*dockerapi.ContainerJSON)) {
+	h.docker.put(dkContainer(name, append([]func(*dockerapi.ContainerJSON){dkRunning, func(c *dockerapi.ContainerJSON) {
 		c.Config.Image = ref
 		c.Config.Labels = labels
 		familiar, _ := imagecheck.Normalize(ref)
 		if id, ok := h.docker.findImage(familiar); ok {
 			c.Image = id
 		}
-	}))
+	}}, opts...)...))
 }
+
+func icStopped(c *dockerapi.ContainerJSON) { c.State = dockerapi.ContainerState{Status: "exited"} }
 
 // icRun has the container name run the image id, as a recreation does.
 func icRun(t *testing.T, h *dkHost, name, id string) {
@@ -93,7 +95,8 @@ func icContainerOf(u ImageUpdates, name string) ContainerUpdate {
 }
 
 func icLabels(project string) map[string]string {
-	return map[string]string{projectLabelName: project, projectLabelDir: "/srv/" + project, projectLabelFiles: "/srv/" + project + "/compose.yaml"}
+	return map[string]string{projectLabelName: project, projectLabelDir: "/srv/" + project, projectLabelFiles: "/srv/" + project + "/compose.yaml",
+		serviceLabel: "cache"}
 }
 
 // icBuilt puts the image that the client's recording of a local build under
@@ -174,7 +177,7 @@ func icStatuses(t *testing.T, h *dkHost) {
 	h.docker.regErr["ghcr.io/acme/busy:1"] = &dockerapi.RegistryError{Status: 429}
 	h.docker.regErr["ghcr.io/acme/far:1"] = errors.New("dial tcp 203.0.113.9:443: connect: connection refused")
 	icImage(h, "nginx:1.27", icDigest('d'), icDigest('d'))
-	icContainer(h, "web", "nginx:1.27", nil) // stopped
+	icContainer(h, "web", "nginx:1.27", nil, icStopped)
 	icImage(h, "redis:7", icDigest('e'), icDigest('f'))
 	icContainer(h, "cache-1", "redis:7", nil)
 	icContainer(h, "cache-2", "docker.io/library/redis:7", nil)
@@ -296,12 +299,55 @@ func TestCheckRateLimit(t *testing.T) {
 	}
 }
 
+// endingDocker ends the caller's context when it is asked for ref's digest, as a
+// check that is cut off or runs out of time in the middle.
+type endingDocker struct {
+	dockerAPI
+	ref string
+	end context.CancelFunc
+}
+
+func (d endingDocker) DistributionInspect(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (dockerapi.Descriptor, error) {
+	if ref == d.ref {
+		d.end()
+	}
+	if ctx.Err() != nil {
+		return dockerapi.Descriptor{}, ctx.Err()
+	}
+	return d.dockerAPI.DistributionInspect(ctx, ref, auth)
+}
+
+// A check that ends in the middle is not recorded as one that was made. What it
+// asked for by then is kept.
+func TestCheckCutOffIsNoCheck(t *testing.T) {
+	h, k := icHost(t)
+	for _, ref := range []string{"a:1", "b:1", "c:1"} {
+		icImage(h, ref, icDigest(ref[0]), icDigest(ref[0]))
+		icContainer(h, ref[:1], ref, nil)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	whole := k.d.docker
+	k.d.docker = endingDocker{whole, "b:1", cancel}
+	if raw, err := k.imagesCheck().Handler.Read(ctx, h.env(""), json.RawMessage(`{}`)); !errors.Is(err, context.Canceled) {
+		t.Errorf("a check that was cut off answered %s, %v; want its context's error", raw, err)
+	}
+	k.d.docker = whole
+	if u := icUpdates(t, h, k); u.CheckedAt != "" || len(u.References) != 1 || u.References[0].Ref != "a:1" {
+		t.Errorf("after a check that was cut off: checked at %q with %+v; want no check, and what it asked for", u.CheckedAt, u.References)
+	}
+	asked := icRegistryCalls(h)
+	if u := icCheck(t, h, k, `{}`); u.CheckedAt == "" || len(u.References) != 3 || icRegistryCalls(h) != asked+2 {
+		t.Errorf("the next check: checked at %q with %d references and %d registry calls; want the other two asked for", u.CheckedAt, len(u.References), icRegistryCalls(h)-asked)
+	}
+}
+
 func TestCheckForgetsReferencesNoLongerUsed(t *testing.T) {
 	h, k := icHost(t)
 	icImage(h, "nginx:1.27", icDigest('d'), icDigest('d'))
 	icContainer(h, "web", "nginx:1.27", nil)
 	icCheck(t, h, k, `{}`)
-	if err := h.docker.RemoveContainer(context.Background(), dkID("web"), dockerapi.RemoveContainerOptions{}); err != nil {
+	if err := h.docker.RemoveContainer(context.Background(), dkID("web"), dockerapi.RemoveContainerOptions{Force: true}); err != nil {
 		t.Fatal(err)
 	}
 	if u := icCheck(t, h, k, `{}`); len(u.References) != 0 {
@@ -367,7 +413,7 @@ func jsonEqual(t *testing.T, a, b any) bool {
 func TestUpdatesAutoFields(t *testing.T) {
 	ctx := context.Background()
 	h, k := icHost(t) // the clock reads 12:00 UTC
-	shop := map[string]string{projectLabelName: "shop", projectLabelDir: "/srv/shop", projectLabelFiles: "/srv/shop/compose.yaml"}
+	shop := icLabels("shop")
 	icImage(h, "redis:7", icDigest('e'), icDigest('f'))
 	icContainer(h, "shop-cache-1", "redis:7", shop)
 	icImage(h, "caddy:2", icDigest('g'), icDigest('a'))
@@ -453,7 +499,7 @@ func TestNoUpdateIsDueWhileItsProjectIsHeld(t *testing.T) {
 	dirs := map[string]string{"shop": "/srv/shop", "blog": "/var/lib/darkpanel-data/stacks/blog/repo", "darkpanel-db-pg1": "/var/lib/darkpanel-data/databases/pg1"}
 	for name, dir := range dirs {
 		icImage(h, name+":1", icDigest('1'), icDigest('2'))
-		icContainer(h, name+"-app-1", name+":1", map[string]string{projectLabelName: name, projectLabelDir: dir, projectLabelFiles: dir + "/compose.yaml"})
+		icContainer(h, name+"-app-1", name+":1", map[string]string{projectLabelName: name, projectLabelDir: dir, projectLabelFiles: dir + "/compose.yaml", serviceLabel: "app"})
 		if err := autoupdate.SetWindow(ctx, h.db, name, autoupdate.Window{Start: "11:30", End: "12:30"}); err != nil {
 			t.Fatal(err)
 		}
@@ -670,6 +716,61 @@ func TestUpdatesLeaveOneOffRunsOut(t *testing.T) {
 	}
 	if c := icContainerOf(u, "shop-cache-run-1"); !c.Update || c.Updatable {
 		t.Errorf("the one-off run = %+v, want its update reported and updatable false", c)
+	}
+}
+
+// An update leaves a service that does not run as it is, so neither its project
+// nor its window waits for it. A job that a service which runs waits for is
+// updated with that. The owner of a stack updates all of it.
+func TestUpdatesLeaveOutWhatDoesNotRun(t *testing.T) {
+	ctx := context.Background()
+	h, k := icHost(t)
+	icImage(h, "redis:7", icDigest('1'), icDigest('2'))
+	icImage(h, "nginx:1.27", icDigest('3'), icDigest('3'))
+	put := func(project, service, ref, dependsOn string, opts ...func(*dockerapi.ContainerJSON)) {
+		l := icLabels(project)
+		l[serviceLabel], l[dependsLabel] = service, dependsOn
+		if project == "blog" {
+			l[projectLabelDir] = "/var/lib/darkpanel-data/stacks/blog/repo"
+			l[projectLabelFiles] = l[projectLabelDir] + "/compose.yaml"
+		}
+		icContainer(h, project+"-"+service+"-1", ref, l, opts...)
+	}
+	put("jobs", "web", "nginx:1.27", "migrate:service_completed_successfully:false,seed:service_started:false")
+	put("jobs", "migrate", "redis:7", "", icStopped)
+	put("jobs", "seed", "redis:7", "", icStopped)
+	put("part", "web", "nginx:1.27", "")
+	put("part", "worker", "redis:7", "", icStopped)
+	put("idle", "web", "redis:7", "", icStopped)
+	put("loop", "web", "redis:7", "", func(c *dockerapi.ContainerJSON) { c.State.Status, c.State.Restarting = "restarting", true })
+	put("held", "web", "redis:7", "", func(c *dockerapi.ContainerJSON) { c.State.Status, c.State.Paused = "paused", true })
+	put("blog", "worker", "redis:7", "", icStopped)
+	p := ccProject(t, h, "gone")
+	ccConfig(h, p, p.Profiles, `{"name":"gone","services":{"cache":{"image":"redis:7"}}}`)
+	icCheck(t, h, k, `{}`)
+	for _, name := range []string{"jobs", "part", "idle", "loop", "held", "blog", "gone"} {
+		if err := autoupdate.SetWindow(ctx, h.db, name, autoupdate.Window{Start: "11:30", End: "12:30"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := icUpdates(t, h, k)
+	for name, want := range map[string][2]bool{ // has an update, and is due
+		"jobs": {true, true}, "part": {false, false}, "idle": {false, false}, "loop": {true, true}, "held": {false, false}, "blog": {true, true},
+		// A project without containers starts from the image that its tag names.
+		"gone": {true, false},
+	} {
+		if p := icProject(u, name); p.UpdateAvailable != want[0] || (p.Digest != "") != want[0] || p.UpdateDue != want[1] {
+			t.Errorf("project %s = %+v, want an update available and due %v", name, p, want)
+		}
+	}
+	for name, updatable := range map[string]bool{"jobs-migrate-1": true, "jobs-seed-1": false, "part-worker-1": false, "idle-web-1": false,
+		"loop-web-1": true, "held-web-1": false, "blog-worker-1": true} {
+		if c := icContainerOf(u, name); !c.Update || c.Updatable != updatable {
+			t.Errorf("container %s = %+v, want its update reported and updatable %t", name, c, updatable)
+		}
+	}
+	if r := icRef(t, u, "redis:7"); r.Status != "update_available" || len(r.Containers) != 7 {
+		t.Errorf("redis:7 = %+v, want an update available for the containers that do not run too", r)
 	}
 }
 

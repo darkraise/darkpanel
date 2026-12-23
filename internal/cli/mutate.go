@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -63,30 +62,55 @@ type changeErrorWire struct {
 }
 
 // changePoll is how often the CLI reads a change it waits for (spec 1.6:
-// every second). It is a variable so tests can shorten it.
-var changePoll = time.Second
+// every second), and changeSilence how long it goes on when nobody answers, as
+// while the host or the controller starts again. They are variables so tests
+// can shorten them.
+var (
+	changePoll    = time.Second
+	changeSilence = 10 * time.Minute
+)
 
-// waitChange reads change ch again every changePoll while its state is one
-// of busy, and returns its last view and JSON.
-func waitChange(ctx context.Context, c *client, ch changeWire, raw json.RawMessage, busy ...string) (changeWire, json.RawMessage, error) {
-	for slices.Contains(busy, ch.State) {
-		t := time.NewTimer(changePoll)
+// changeReader reads change id and returns it with its JSON.
+type changeReader func(ctx context.Context, id string) (changeWire, json.RawMessage, error)
+
+// waitChange reads change ch again every changePoll until nothing but a person
+// moves it any more, and returns its last view and JSON. It says on standard
+// error that the change recovers, or that nobody answers.
+func waitChange(cmd *cobra.Command, read changeReader, ch changeWire, raw json.RawMessage) (changeWire, json.RawMessage, error) {
+	ctx, answered, said := cmd.Context(), time.Now(), ""
+	say := func(format string, args ...any) {
+		if s := sanitize(fmt.Sprintf(format, args...)); s != said {
+			said = s
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), s)
+		}
+	}
+	for {
+		switch ch.State {
+		case core.StateApplying, core.StateUndoing:
+		case core.StateRecovering:
+			say("Change %s is recovering: waiting for it to end.", ch.ID)
+		default:
+			return ch, raw, nil
+		}
 		select {
 		case <-ctx.Done():
-			t.Stop()
 			return changeWire{}, nil, ctx.Err()
-		case <-t.C:
+		case <-time.After(changePoll):
 		}
-		var next json.RawMessage
-		if err := c.do(ctx, http.MethodGet, "/api/v1/changes/"+url.PathEscape(ch.ID), nil, &next); err != nil {
-			return changeWire{}, nil, err
+		next, nextRaw, err := read(ctx, ch.ID)
+		var refusal *problemError
+		switch {
+		case err == nil:
+			ch, raw, answered = next, nextRaw, time.Now()
+		case ctx.Err() != nil:
+			return changeWire{}, nil, ctx.Err()
+		case errors.As(err, &refusal) && refusal.Status < http.StatusInternalServerError, time.Since(answered) >= changeSilence:
+			return changeWire{}, nil, fmt.Errorf("change %s was %s and may still run: %w; see how it ended with: darkpanel change show %s",
+				ch.ID, ch.State, err, ch.ID)
+		default:
+			say("%v. Change %s may still run: waiting up to %s for an answer.", err, ch.ID, changeSilence)
 		}
-		if err := json.Unmarshal(next, &ch); err != nil {
-			return changeWire{}, nil, fmt.Errorf("decode the change: %w", err)
-		}
-		raw = next
 	}
-	return ch, raw, nil
 }
 
 // addMutatingFlags adds --yes, --confirmation for an action whose plan names
@@ -228,7 +252,7 @@ func (a *app) applyAndShow(cmd *cobra.Command, calls actionCalls, input any, sec
 			changePath(ch.ID, "output"))
 		return takeErr
 	}
-	return changeOutcome(ch)
+	return changeOutcome(ch, appliedStates...)
 }
 
 // takeSecrets puts the unredacted output of completed change ch, taken
@@ -273,8 +297,9 @@ func takeSecrets(cmd *cobra.Command, calls actionCalls, ch changeWire, raw json.
 }
 
 // actionCalls are the plan and apply of one action, on the controller API
-// or on the agent socket. apply returns the change and its JSON; a zero
-// confirmTimeout leaves the server's default.
+// or on the agent socket. apply returns the change, which may still be
+// applying and which change reads again, and its JSON; a zero confirmTimeout
+// leaves the server's default.
 type actionCalls struct {
 	// undoable is true for a compensable action, or a composite with
 	// CompositeUndo, that still asks for its confirmation phrase
@@ -283,6 +308,7 @@ type actionCalls struct {
 	undoable bool
 	plan     func(ctx context.Context, input any) (planWire, error)
 	apply    func(ctx context.Context, planID, confirmation string, confirmNow bool, confirmTimeout time.Duration) (changeWire, json.RawMessage, error)
+	change   changeReader
 	// take returns a completed change's unredacted output, once. It is set
 	// for an action whose apply answers before its handler ran (LongRunning
 	// or a composite), whose recorded output is redacted; nil otherwise, and
@@ -305,6 +331,7 @@ func apiCalls(c *client, def core.ActionDef, host string) actionCalls {
 	}
 	return actionCalls{
 		take:     take,
+		change:   c.readChange,
 		undoable: def.Spec.Class == core.ClassCompensable || def.Spec.CompositeUndo,
 		plan: func(ctx context.Context, input any) (planWire, error) {
 			var plan planWire
@@ -327,23 +354,19 @@ func apiCalls(c *client, def core.ActionDef, host string) actionCalls {
 			if err := c.waiting(def.Spec).do(ctx, http.MethodPost, actionPath(def, host, "apply"), body, &raw); err != nil {
 				return changeWire{}, nil, err
 			}
-			var ch changeWire
-			if err := json.Unmarshal(raw, &ch); err != nil {
-				return changeWire{}, nil, fmt.Errorf("decode the change: %w", err)
-			}
-			// An apply that answered 202 is still applying (spec 1.3).
-			return waitChange(ctx, c, ch, raw, core.StateApplying)
+			ch, err := decodeChange(raw)
+			return ch, raw, err
 		},
 	}
 }
 
-// planAndApply plans with input, shows the plan, asks, and applies. An
-// invalid --confirm-timeout refuses before the plan; a failing guard, a
-// declined question or a wrong phrase refuses before anything is applied.
-// The plan goes to standard output, or to standard error with --json.
-// agreed skips the Apply? [y/N] question, as --yes does, for a step of a
-// flow the operator already agreed to; it never skips the confirmation
-// phrase.
+// planAndApply plans with input, shows the plan, asks, applies, and waits for
+// the end of the change. An invalid --confirm-timeout refuses before the plan;
+// a failing guard, a declined question or a wrong phrase refuses before
+// anything is applied. The plan goes to standard output, or to standard error
+// with --json. agreed skips the Apply? [y/N] question, as --yes does, for a
+// step of a flow the operator already agreed to; it never skips the
+// confirmation phrase.
 func (a *app) planAndApply(cmd *cobra.Command, calls actionCalls, input any, agreed bool) (changeWire, json.RawMessage, error) {
 	ctx := cmd.Context()
 	info := cmd.OutOrStdout()
@@ -377,7 +400,22 @@ func (a *app) planAndApply(cmd *cobra.Command, calls actionCalls, input any, agr
 		}
 	}
 	now, _ := cmd.Flags().GetBool("confirm")
-	return calls.apply(ctx, plan.PlanID, phrase, now, timeout)
+	ch, raw, err := calls.apply(ctx, plan.PlanID, phrase, now, timeout)
+	var refusal *problemError
+	switch {
+	case err == nil:
+		return waitChange(cmd, calls.change, ch, raw)
+	case ctx.Err() != nil, errors.As(err, &refusal) && refusal.Code != errcode.Internal:
+		return changeWire{}, nil, err
+	}
+	// Whoever was asked may still finish an apply whose answer is lost, so
+	// running the command again could apply the change twice.
+	host := ""
+	if plan.HostID != nil {
+		host = " --host " + *plan.HostID
+	}
+	return changeWire{}, nil, fmt.Errorf("%w; whether plan %s was applied is unknown: see darkpanel change list%s before you apply it again",
+		err, plan.PlanID, host)
 }
 
 // askApply asks Apply? [y/N] unless --yes or agreed; without a terminal it
@@ -453,8 +491,8 @@ func printPlan(w io.Writer, p planWire) {
 	}
 }
 
-// printChange writes a change's state, how to confirm a pending one, who
-// owns it, how it was repaired, how to repair one that needs it, and its
+// printChange writes a change's state, how to confirm one that waits for it,
+// who owns it, how it was repaired, how to repair one that needs it, and its
 // output with the note on secret outputs.
 func printChange(w io.Writer, ch changeWire, secrets []string) error {
 	if _, err := fmt.Fprintf(w, "Change %s: %s\n", sanitize(ch.ID), sanitize(ch.State)); err != nil {
@@ -463,6 +501,11 @@ func printChange(w io.Writer, ch changeWire, secrets []string) error {
 	if ch.State == core.StatePending && ch.RevertDeadline != nil {
 		if _, err := fmt.Fprintf(w, "Confirm it before %s with: darkpanel change confirm %s\nUnless confirmed by then, it is reverted.\n",
 			ch.RevertDeadline.UTC().Format(time.RFC3339), sanitize(ch.ID)); err != nil {
+			return err
+		}
+	}
+	if ch.State == core.StateAwaitingConfirmation {
+		if _, err := fmt.Fprintf(w, "Confirm it with: darkpanel change confirm %s\nUnless confirmed in time, it is undone.\n", sanitize(ch.ID)); err != nil {
 			return err
 		}
 	}
@@ -506,13 +549,16 @@ func printChange(w io.Writer, ch changeWire, secrets []string) error {
 	return nil
 }
 
-// changeOutcome is the error of a change that did not end well: failed,
-// reverted or interrupted. Apply answers such changes with status 200
-// (spec section 12), so the CLI decides the exit code from the state.
-func changeOutcome(ch changeWire) error {
-	switch ch.State {
-	case core.StateFailed, core.StateReverted, core.StateInterrupted:
-	default:
+// appliedStates are the states of a change that was applied; a person still
+// has to confirm the last two.
+var appliedStates = []string{core.StateCompleted, core.StateConfirmed, core.StatePending, core.StateAwaitingConfirmation}
+
+// changeOutcome is the error of a change that did not end in one of good. The
+// API answers such a change with status 200 (spec section 12), so the CLI
+// decides the exit code from the state, and a state it does not know is an
+// error.
+func changeOutcome(ch changeWire, good ...string) error {
+	if slices.Contains(good, ch.State) {
 		return nil
 	}
 	if ch.Error != nil {

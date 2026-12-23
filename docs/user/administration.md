@@ -22,6 +22,21 @@ prefix: `core.audit.list` is `darkpanel audit list`. The
   controller's host. They are marked below and work when the web interface and
   the API do not.
 
+A command that changes something waits until its change has ended, also while the
+host or the controller starts again. It says how the change ended, and so does
+its exit status:
+
+| Status | Meaning |
+|---|---|
+| 0 | The change is completed or confirmed, or it waits for you to confirm it. |
+| 1 | The change ended in any other way, such as `failed` or `needs_repair`, or its end is not known. That is so when nobody has answered for 10 minutes: the change may still run, and the command says how to look at it. |
+| 2 | The command line is wrong. |
+| 3 | Nothing was applied: a guard failed, or you did not agree. |
+| 4 | The sign-in or the token was refused. |
+
+`darkpanel change undo`, `repair`, `confirm` and `revert` wait too. Their
+status is 0 when the change is undone, repaired, confirmed or reverted.
+
 ## Users
 
 The first admin is created on the controller's host, as
@@ -202,6 +217,26 @@ A module is enabled per host. A disabled module's actions and resources answer
   needs `admin`. It disables the module on the host. Undo it with
   `core.module.enable`.
 
+## Changes
+
+What you apply becomes a change. A host keeps its own changes, and the
+controller keeps those it makes itself. These commands reach all that you may
+see.
+
+- `darkpanel change list` lists them, newest first. `--state <state>` shows
+  those in one state, `--host <host>` those of one host, and `--before <id>`
+  those before the last one shown. The list says when it lacks changes of a
+  host: the host did not answer as it should, or it has many changes that the
+  controller did not send it. Of those, one host fills at most half of the list,
+  so they never push out the changes of other hosts. `--host` shows them, or why
+  the host does not answer.
+- `darkpanel change show <id>` shows one. The error `change.ambiguous` means that
+  more than one host calls the change its own: one of them is a copy of the
+  other, or not to be trusted. The controller's log names them. Revoke the one
+  that is wrong, and the change is the other's. A confirm, a revert, an undo or
+  another act on a change gets this error too when the change is found on another
+  host than a moment before, and then changes nothing.
+
 ## Audit log
 
 - `core.audit.list`: `darkpanel audit list` needs `read`. It lists audit log
@@ -209,6 +244,16 @@ A module is enabled per host. A disabled module's actions and resources answer
   `--action`. Secret fields are redacted when an entry is recorded. Below
   `admin`, the whole input reads `[redacted]` for an action that records what
   only admins may read, such as where backups go or what a monitor checks.
+
+The log keeps the order in which the controller received its entries. The time
+of an entry comes from the clock of its host, so the entries of a host that was
+offline, or whose clock is wrong, can show times that do not fit that order.
+
+When the disk of a host is put back to an older image, the host's own record of
+its changes goes back with it. The controller notices at the first entry the
+host makes afterwards. It then adds an entry `core.journal.put-back` with the
+error `journal.put_back` for the host, and keeps what the host sent before as
+well as what it sends from then on.
 
 ## Updates and rollouts
 
@@ -231,6 +276,27 @@ begin after the window closed. "Cancel rollout" ends the wait and leaves the
 host at its version. A change that needs a person, to confirm or to repair it,
 is not waited for: it fails the host with `update.unconfirmed_changes`, and
 the rollout stops.
+
+A host that is connected but does not answer is asked for 10 minutes, and its
+row says so. Then it fails with `host.no_answer`, and the rollout stops. If the
+host was sent its update before that, the update may still run. The rollout then
+stops as well, but it stays "Draining" until the host says how the update ended.
+"Cancel rollout" ends that too, with "Cancel without waiting for the host that
+is updating". A host that cannot read the list of releases fails at once with
+`update.index_unavailable`, and its row says what is in the way.
+
+An update restarts the host's agent, and on the controller's host the
+controller too. Each ends within 10 seconds, whatever it waits for, so a host, a
+Git server, a registry or a backup destination that is slow or does not answer
+holds up no update and causes no rollback. A request to the controller has 2
+seconds to end. A page or a command that still waits then gets "Unavailable"
+(`unavailable`): ask again a moment later. A change goes on where it runs, and
+applying its plan again shows the change and does nothing twice. A change of
+several steps, such as the setup of a repository, is undone or waits for its
+repair if a step was still to come. A fetch of a stack that was due, and an
+automatic deploy or image update that had not started, follow within a minute,
+and an image check the next day or when you press "Check now". Terminals and file
+transfers end.
 
 - `core.update.apply`: `darkpanel update apply --host <host> --version <version> --channel <channel>`
   needs `operate`. It updates one host to a signed release. The change

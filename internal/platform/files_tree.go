@@ -378,6 +378,41 @@ func (t *tree) RemoveAll(rel string) error {
 	return syncDirFD(dfd, t.full(rel))
 }
 
+// Rename moves the entry from to to, with everything below it; a symlink is
+// moved itself. The directory of to must exist, and to must not.
+func (t *tree) Rename(from, to string) error {
+	defer runtime.KeepAlive(t.dir)
+	from, err := t.treeRel(from, false)
+	if err != nil {
+		return err
+	}
+	if to, err = t.treeRel(to, false); err != nil {
+		return err
+	}
+	ffd, fname, err := t.parent(from)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(ffd) }()
+	tfd, tname, err := t.parent(to)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(tfd) }()
+	// Not RENAME_NOREPLACE, which not every file system knows.
+	var st unix.Stat_t
+	switch err := unix.Fstatat(tfd, tname, &st, unix.AT_SYMLINK_NOFOLLOW); {
+	case err == nil:
+		return fmt.Errorf("platform: move %s: %s: %w", t.full(from), t.full(to), fs.ErrExist)
+	case !errors.Is(err, unix.ENOENT):
+		return fmt.Errorf("platform: stat %s: %w", t.full(to), err)
+	}
+	if err := unix.Renameat(ffd, fname, tfd, tname); err != nil {
+		return fmt.Errorf("platform: move %s to %s: %w", t.full(from), t.full(to), err)
+	}
+	return errors.Join(syncDirFD(tfd, t.full(to)), syncDirFD(ffd, t.full(from)))
+}
+
 // RemoveTree removes the directory root with everything below it, as an
 // owned tree is removed: a symlink in any component of root is refused, one
 // below it is unlinked and never followed, and a missing root is not an

@@ -91,6 +91,9 @@ func (r *dbRig) text(in RestoreInplaceInput, code errcode.Code) (core.ChangeView
 const othersStay = "  tables that the dump holds get its indexes, triggers, policies and other parts, and lose those made since; " +
 	"tables, functions and other objects that it does not hold stay as they are"
 
+// rightsStay is the line about who may use the tables that such a load makes.
+const rightsStay = "  the users database shop has now keep their rights on the tables of its schema public"
+
 func TestPlanLoadsAsOwners(t *testing.T) {
 	const from = "snapshot 00000000 of 2026-12-06T11:00:00Z"
 	alone := holding("1259 TABLE public orders app")
@@ -108,12 +111,12 @@ func TestPlanLoadsAsOwners(t *testing.T) {
 			"~ database shop of instance pg1 is overwritten with its state in " + from,
 			"  users app and web load the dump, in one transaction: when a statement fails, nothing is changed",
 			"  while it loads, code in the dump can use the rights of each of them: app, web",
-			othersStay, wait, pre,
+			othersStay, rightsStay, wait, pre,
 		}},
 		{"in place, of one user", overShop, []func(*dbRig){alone, mine}, []string{
 			"~ database shop of instance pg1 is overwritten with its state in " + from,
 			"  user app loads the dump, in one transaction: when a statement fails, nothing is changed",
-			othersStay, wait, pre,
+			othersStay, rightsStay, wait, pre,
 		}},
 		{"into a new database", intoCopy, nil, []string{
 			"+ database shop_copy is created in instance pg1 and loaded from the dump of shop in " + from,
@@ -538,14 +541,14 @@ func TestRestoreSteps(t *testing.T) {
 		want   []string
 	}{
 		{"in place", overShop, []func(*dbRig){holding(withViews...)}, []string{
-			"exists shop", "facts shop", "list", "dump shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "views shop", "remove LOADER"}},
+			"exists shop", "facts shop", "list", "dump shop", "rights shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop", "views shop", "remove LOADER"}},
 		{"in place, without public", overShop, []func(*dbRig){onPG(func(p *pgFake) { p.facts.Schemas = p.facts.Schemas[1:] })}, []string{
-			"exists shop", "facts shop", "list", "dump shop", "public shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "remove LOADER"}},
+			"exists shop", "facts shop", "list", "dump shop", "rights shop", "public shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop", "remove LOADER"}},
 		{"in place, with a user of an earlier restore", overShop, []func(*dbRig){onPG(func(p *pgFake) { p.facts.Left = []string{oldLoader} })}, []string{
-			"exists shop", "facts shop", "list", "remove " + oldLoader, "dump shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "remove LOADER"}},
+			"exists shop", "facts shop", "list", "remove " + oldLoader, "dump shop", "rights shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop", "remove LOADER"}},
 		{"in place, with one that the dump names", overShop, []func(*dbRig){holding("1259 TABLE public orders app", "1259 TABLE public its_own "+oldLoader)}, []string{
-			"exists shop", "facts shop", "list", "dump shop", `user ` + oldLoader + ` of ["app","web"]`, `user LOADER of ["app","web","` + oldLoader + `"]`, "load shop as LOADER in place",
-			"remove LOADER", "remove " + oldLoader}},
+			"exists shop", "facts shop", "list", "dump shop", "rights shop", `user ` + oldLoader + ` of ["app","web"]`, `user LOADER of ["app","web","` + oldLoader + `"]`, "load shop as LOADER in place",
+			"give back 5b5d in shop", "remove LOADER", "remove " + oldLoader}},
 		{"into a new database", intoCopy, []func(*dbRig){holding(withViews...)}, []string{
 			"exists shop_copy", "facts shop_copy", "list", `create shop_copy of app for ["web"]`, `user LOADER of ["app","web"]`, "load shop_copy as LOADER", "views shop_copy", "remove LOADER"}},
 	} {
@@ -616,7 +619,7 @@ func TestRestoreAgain(t *testing.T) {
 	if done := r.until(id, ended); done.State != core.StateCompleted {
 		t.Fatalf("change %s: %+v", done.State, done.Error)
 	}
-	if got, want := r.inst.pg.done(false), []string{`user LOADER of ["app","web"]`, "load shop as LOADER in place", "remove LOADER"}; !slices.Equal(got, want) || len(r.fake.ran("backup")) != 0 {
+	if got, want := r.inst.pg.done(false), []string{`user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop anew", "remove LOADER"}; !slices.Equal(got, want) || len(r.fake.ran("backup")) != 0 {
 		t.Errorf("the restore did %q and took %d snapshots, want %q and none", got, len(r.fake.ran("backup")), want)
 	}
 	if got, want := r.row(id), "database pg1/shop [] "+first+" succeeded"; got != want {
@@ -645,7 +648,7 @@ func TestRestoreAsSuperuser(t *testing.T) {
 	// A user of an earlier restore that the dump names is made all the same.
 	r := newPGRig(t, holding("1259 TABLE public orders app", "1259 TABLE public its_own "+oldLoader))
 	r.restored(asSuperuser(overShop))
-	if got, want := r.inst.pg.done(false), []string{"dump shop", "user " + oldLoader + ` of ["app","web"]`, "load shop as postgres in place", "remove " + oldLoader}; !slices.Equal(got, want) {
+	if got, want := r.inst.pg.done(false), []string{"dump shop", "user " + oldLoader + ` of ["app","web"]`, "load shop as postgres in place", "give back 5b5d in shop", "remove " + oldLoader}; !slices.Equal(got, want) {
 		t.Errorf("the restore did %q, want %q", got, want)
 	}
 }
@@ -1493,6 +1496,106 @@ func TestLoadOutcome(t *testing.T) {
 			}
 		}))
 		r.restored(overShop)
+	})
+}
+
+// tableRights is what the records of the restores say that the users have to get
+// back.
+func (r *dbRig) tableRights() (rights string) {
+	r.t.Helper()
+	if err := r.db.Read().QueryRow(`SELECT COALESCE(group_concat(rights, ''), 'none') FROM backups_restores`).Scan(&rights); err != nil {
+		r.t.Error(err)
+	}
+	return rights
+}
+
+// A load in place makes the tables anew, with the rights of the dump. What the
+// users of today may do with them is read before it, and given back after one
+// that is committed or may be.
+func TestUsersKeepTheirRights(t *testing.T) {
+	const load, given = "load shop as LOADER in place", "give back 5b7b7d5d in shop"
+	const back = "; " + itsWayBack
+	has := onPG(func(p *pgFake) { p.rights = "5b7b7d5d" })
+	r := newPGRig(t, has)
+	var during string
+	r.inst.pg.onDo = func(what string) {
+		if strings.HasPrefix(what, "load ") {
+			during = r.tableRights()
+		}
+	}
+	r.restored(overShop)
+	if did := r.inst.pg.done(false); !slices.Equal(did[len(did)-3:], []string{load, given, "remove LOADER"}) {
+		t.Errorf("the restore did %q, want the rights given back as soon as the load has ended", did)
+	}
+	if after := r.tableRights(); during != "5b7b7d5d" || after != "" {
+		t.Errorf("the record holds the rights %q during the load and %q after it, want them only until the users have them", during, after)
+	}
+
+	broke := errors.New("connection reset by peer")
+	ends := func(state string) func(p *pgFake) {
+		return func(p *pgFake) {
+			p.ends = state
+			p.load = func(context.Context, *pgCall) (int, string, error) { return 0, "", broke }
+			p.watch = func() (string, []databases.Blocker) { return "77", nil }
+		}
+	}
+	refuses := func(p *pgFake) { p.fails[given] = &failing{-1, "ERROR:  boom"} }
+	const why = "a statement in darkpanel-db-pg1 failed with exit status 3: ERROR:  boom"
+	const cut, broken = "pg_restore in darkpanel-db-pg1 did not take the dump: connection reset by peer; ", "the connection to the load broke: connection reset by peer"
+	const eitherWay = "it is not known whether the load ended: database shop is either as it was before or holds the whole dump"
+	for _, tt := range []struct {
+		name   string
+		change []func(p *pgFake)
+		given  bool
+		code   errcode.Code
+		says   string
+	}{
+		{"a load that is rolled back", []func(*pgFake){ends("aborted")}, false, errcode.Unavailable, cut + "database shop is as it was before" + back},
+		{"a statement that fails", []func(*pgFake){stderr("pg_restore: error: boom\n")}, false, errcode.DatabasesEngineRefused, "boom; database shop is as it was before" + back},
+		{"a load that is committed", []func(*pgFake){ends("committed")}, true, errcode.Unavailable, "database shop holds the whole dump, but " + broken + back},
+		{"a load that nobody knows of", []func(*pgFake){ends("unknown")}, true, errcode.Unavailable, cut + eitherWay + back},
+		{"a load that nobody knows of, and no rights", []func(*pgFake){ends("unknown"), refuses}, true, errcode.Unavailable,
+			cut + eitherWay + ", without the rights that its users had on its tables" + back},
+		{"no rights", []func(*pgFake){refuses}, true, errcode.DatabasesEngineRefused,
+			"database shop holds the whole dump, but its users did not get their rights on its tables back: " + why + back},
+		{"a broken load and no rights", []func(*pgFake){ends("committed"), refuses}, true, errcode.DatabasesEngineRefused,
+			"database shop holds the whole dump, but its users did not get their rights on its tables back: " + why + "; " + broken + back},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newPGRig(t, has)
+			for _, change := range tt.change {
+				r.inst.pg.set(change)
+			}
+			if _, msg := r.text(overShop, tt.code); msg != tt.says {
+				t.Errorf("the error says\n%s\nwant\n%s", msg, tt.says)
+			}
+			if did := r.inst.pg.done(false); slices.Contains(did, given) != tt.given || !slices.Contains(did, "remove LOADER") {
+				t.Errorf("the restore did %q; want the rights given back: %t", did, tt.given)
+			}
+			if left := r.tableRights(); left != "" {
+				t.Errorf("the record still holds the rights %q", left)
+			}
+		})
+	}
+
+	t.Run("unless they cannot be read", func(t *testing.T) {
+		r := newPGRig(t, onPG(func(p *pgFake) { p.fails["rights shop"] = &failing{-1, "ERROR:  boom"} }))
+		cv, msg := r.text(overShop, errcode.DatabasesEngineRefused)
+		if want := "what the users of database shop may do with its tables could not be read, so nothing was restored: " + why; msg != want {
+			t.Errorf("the error says\n%s\nwant\n%s", msg, want)
+		}
+		if did := r.inst.pg.done(false); !slices.Equal(did, []string{"dump shop"}) || r.row(cv.ID) != "" {
+			t.Errorf("the restore did %q and recorded %q, want no more than the dump", did, r.row(cv.ID))
+		}
+	})
+	t.Run("in a new database there are none", func(t *testing.T) {
+		r := newPGRig(t, has)
+		r.restored(intoCopy)
+		if did := r.inst.pg.done(true); slices.ContainsFunc(did, func(what string) bool {
+			return strings.HasPrefix(what, "rights ") || strings.HasPrefix(what, "give back ")
+		}) {
+			t.Errorf("the restore did %q", did)
+		}
 	})
 }
 

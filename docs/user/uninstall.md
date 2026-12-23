@@ -120,7 +120,14 @@ The data services keep their data. `/var/lib/darkpanel-data`, with restored
 backup copies, managed database files and stacks, stays in place and the
 uninstall says so, as do the Docker volumes of managed databases and stacks
 and the backups at their destinations. The backup units, restic and its cache
-go with the rest; a repository's recovery kit is what restores it later.
+go with the rest.
+
+The passwords of the backup repositories go too, on the controller's host also
+those that the controller holds for every other host. The plan names them.
+Nobody can open a repository without its password, so save the
+[recovery kits](modules/backups.md#host-repositories) first, that of this host
+above all: **Reveal recovery kit** in the menu of the repository's card shows
+it. Or uninstall with `--keep-data`.
 
 Scheduled jobs go with the rest: the uninstall stops and disables every job
 timer, then removes the job units, their scripts and their directory.

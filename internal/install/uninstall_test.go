@@ -493,6 +493,94 @@ func TestDescribeUninstall(t *testing.T) {
 	}
 }
 
+// lossModule tells what goes with the databases it is handed.
+type lossModule struct{ err error }
+
+func (lossModule) Manifest() core.Manifest { return core.Manifest{ID: "loss", Version: 1} }
+
+func (m lossModule) LostWithData(ctx context.Context, agent, controller *sql.DB) ([]string, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	var out []string
+	for side, db := range map[string]*sql.DB{"agent": agent, "controller": controller} {
+		if db == nil {
+			continue
+		}
+		var tables int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name = 'core_migrations'`).Scan(&tables); err != nil {
+			return nil, err
+		}
+		if _, err := db.ExecContext(ctx, `CREATE TABLE written (x)`); err == nil {
+			return nil, errors.New("the database can be written")
+		}
+		out = append(out, fmt.Sprintf("lost with the %s's database: %d", side, tables))
+	}
+	return out, nil
+}
+
+// The plan says what nobody can get back once the databases are gone, which
+// planning it does not touch.
+func TestUninstallPlanSaysWhatIsLost(t *testing.T) {
+	for _, role := range []Role{RoleController, RoleAgent} {
+		t.Run(string(role), func(t *testing.T) {
+			h, m := installHost(t, role)
+			p := h.layout.Paths
+			if role == RoleController {
+				db, err := store.Open(context.Background(), p.ControllerDB())
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = db.Writer().Exec(`CREATE TABLE core_migrations (x)`)
+				if err := errors.Join(err, db.Close()); err != nil {
+					t.Fatal(err)
+				}
+				if os.Geteuid() == 0 {
+					if err := os.Chown(p.ControllerDB(), 65534, 65534); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			plan := func(keepData bool, loss lossModule) string {
+				t.Helper()
+				cfg := h.uninstallConfig(m, keepData)
+				cfg.Modules = append(cfg.Modules, loss)
+				u, err := PlanUninstall(context.Background(), cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = u.Close() }()
+				var out bytes.Buffer
+				u.Describe(&out)
+				_, data, _ := strings.Cut(out.String(), ". data\n")
+				return data
+			}
+			if got := plan(false, lossModule{}); !strings.Contains(got, "lost with the agent's database: 1") ||
+				strings.Contains(got, "lost with the controller's database: 1") != (role == RoleController) {
+				t.Errorf("the data step says\n%s\nwant what is lost with each database of the host", got)
+			}
+			if got := plan(true, lossModule{}); strings.Contains(got, "lost") {
+				t.Errorf("with --keep-data the data step says\n%s", got)
+			}
+			if got := plan(false, lossModule{errors.New("no such table")}); !strings.Contains(got, "module loss could not tell what is lost with its data: no such table") {
+				t.Errorf("the data step says\n%s\nwant that it is not known", got)
+			}
+			// The controller goes on when the plan is not wanted, so the files
+			// SQLite put beside its database are its own.
+			if role == RoleController {
+				for _, suffix := range []string{"-wal", "-shm"} {
+					var db, beside unix.Stat_t
+					if err := errors.Join(unix.Stat(p.ControllerDB(), &db), unix.Stat(p.ControllerDB()+suffix, &beside)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+						t.Fatal(err)
+					} else if err == nil && beside.Uid != db.Uid {
+						t.Errorf("controller.db%s belongs to %d, want %d as controller.db", suffix, beside.Uid, db.Uid)
+					}
+				}
+			}
+		})
+	}
+}
+
 // kindsModule declares a managed directory outside the data directory and one
 // inside it, a service directory with the subdirectory certs, a unit, a
 // restore file and a kernel parameter.

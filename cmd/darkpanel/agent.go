@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -172,7 +171,7 @@ func openAgent(ctx context.Context, p paths.Paths, log *slog.Logger) (*agentHost
 		Paths: p, DB: db, Systemd: sd, Clock: core.SystemClock{}, Log: log,
 		Version: buildinfo.Version, Arch: goruntime.GOARCH,
 		BaseURL: trustedkeys.BaseURL(), Keys: trustedKeys(),
-		Index:  update.NewIndexSource(trustedkeys.BaseURL(), &http.Client{Timeout: 30 * time.Second}, core.SystemClock{}),
+		Index:  update.NewIndexSource(trustedkeys.BaseURL(), &http.Client{}, core.SystemClock{}),
 		Probes: probes,
 	}
 	// A rollback on the controller's host must not leave enrolled agents
@@ -293,7 +292,9 @@ func newAgentRunCmd() *cobra.Command {
 				cfg.Runtime.Shell = nil
 				cfg.Runtime.ConsoleFS = nil
 			}
-			return errors.Join(startupCancelled(ctx, daemonRun(ctx, cfg)), host.Close())
+			return endInTime(ctx, log, func() error {
+				return errors.Join(startupCancelled(ctx, daemonRun(ctx, cfg)), host.Close())
+			})
 		},
 	}
 	addDevFlag(cmd, &dev)

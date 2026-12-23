@@ -164,20 +164,24 @@ func accDispatcher(h *harness) {
 	d.ApplyFunc = func(_ context.Context, _ core.Principal, hostID string, a core.ActionRef, _ string, _ core.ApplyOptions) (core.ChangeView, error) {
 		return core.ChangeView{ID: "c-new", HostID: hostID, Action: a.Name, Version: a.Version, State: core.StatePending}, nil
 	}
-	d.ChangeFunc, d.ConfirmFunc, d.RevertFunc, d.UndoFunc = change, change, change, change
+	d.ChangeFunc = change
+	act := func(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+		return change(ctx, p, ch.ID)
+	}
+	d.ConfirmFunc, d.RevertFunc, d.UndoFunc = act, act, act
 	d.ChangesFunc = func(context.Context, core.Principal, core.ChangeFilter) (core.ChangePage, error) {
 		return core.ChangePage{Changes: []core.ChangeView{changes["c-g"], changes["c-x"]}}, nil
 	}
-	d.EffectsFunc = func(context.Context, core.Principal, string) ([]core.EffectView, error) { return nil, nil }
-	d.StepsFunc = func(context.Context, core.Principal, string) ([]core.StepView, error) { return nil, nil }
-	d.ReleaseFunc = func(ctx context.Context, p core.Principal, id, _ string) (core.ReleaseResult, error) {
-		v, err := change(ctx, p, id)
+	d.EffectsFunc = func(context.Context, core.Principal, core.ChangeRef) ([]core.EffectView, error) { return nil, nil }
+	d.StepsFunc = func(context.Context, core.Principal, core.ChangeRef) ([]core.StepView, error) { return nil, nil }
+	d.ReleaseFunc = func(ctx context.Context, p core.Principal, ch core.ChangeRef, _ string) (core.ReleaseResult, error) {
+		v, err := act(ctx, p, ch)
 		return core.ReleaseResult{Change: v}, err
 	}
-	d.ObserveFunc = func(context.Context, core.Principal, string, int) (core.ObserveResult, error) {
+	d.ObserveFunc = func(context.Context, core.Principal, core.ChangeRef, int) (core.ObserveResult, error) {
 		return core.ObserveResult{}, nil
 	}
-	d.ResolveFunc = func(context.Context, core.Principal, string, int, core.ResolveRequest) (core.EffectView, error) {
+	d.ResolveFunc = func(context.Context, core.Principal, core.ChangeRef, int, core.ResolveRequest) (core.EffectView, error) {
 		return core.EffectView{}, nil
 	}
 	d.RevealFunc = func(context.Context, core.Principal, string, core.ActionRef, json.RawMessage) (json.RawMessage, error) {

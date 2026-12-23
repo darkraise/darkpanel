@@ -10,15 +10,16 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 )
 
 // inplaceRecord is what the module recorded of a restore in place.
 type inplaceRecord struct {
-	kind, snapshot, target, pre, outcome, xid string
-	paths                                     []string
-	superuser                                 bool
+	kind, snapshot, target, pre, outcome, xid, rights string
+	paths                                             []string
+	superuser                                         bool
 }
 
 // loadInplace is the record of the restore in place that change id made, nil
@@ -26,9 +27,9 @@ type inplaceRecord struct {
 func loadInplace(ctx context.Context, q querier, id string) (*inplaceRecord, error) {
 	var r inplaceRecord
 	var paths string
-	err := q.QueryRowContext(ctx, `SELECT kind, snapshot, target, path, pre_restore_snapshot, outcome, load_xid, superuser
+	err := q.QueryRowContext(ctx, `SELECT kind, snapshot, target, path, pre_restore_snapshot, outcome, load_xid, rights, superuser
 		FROM backups_restores WHERE id = ? AND kind != '`+restoreKindCopy+`'`, id).
-		Scan(&r.kind, &r.snapshot, &r.target, &paths, &r.pre, &r.outcome, &r.xid, &r.superuser)
+		Scan(&r.kind, &r.snapshot, &r.target, &paths, &r.pre, &r.outcome, &r.xid, &r.rights, &r.superuser)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -83,7 +84,7 @@ func (h restoreInplace) cutOff(ctx context.Context, env core.Env, why string) (t
 	}
 	defer func() {
 		if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET outcome = ? WHERE id = ?`, RunFailed, env.ChangeID)
+			_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET outcome = ?, rights = '' WHERE id = ?`, RunFailed, env.ChangeID)
 			return err
 		}); err != nil {
 			env.Log.Warn("backups: record the outcome of a restore that was cut off", "restore", env.ChangeID, "error", err)
@@ -118,16 +119,25 @@ func putBackStopped(ctx context.Context, env core.Env) error {
 	}
 	docker := newDocker()
 	defer docker.Close()
-	return putBackNow(ctx, RunDeps{DB: env.DB, Docker: docker, Clock: env.Clock}, tree, file, st)
+	gone, err := putBackNow(ctx, RunDeps{DB: env.DB, Docker: docker, Clock: env.Clock}, tree, file, st)
+	if err == nil && len(gone) > 0 {
+		err = fmt.Errorf("container %s no longer exists", strings.Join(gone, ", "))
+	}
+	return err
 }
 
 // cutOffLoad ends the load of r into database db, which goes on without its
-// client, asks PostgreSQL what became of it, and removes the users who loaded.
+// client, asks PostgreSQL what became of it, gives the database's users their
+// rights back, and removes the users who loaded.
 func (h restoreInplace) cutOffLoad(ctx context.Context, env core.Env, r *inplaceRecord, inst databases.Instance, db string) string {
 	docker := newDocker()
 	defer docker.Close()
 	tidy := tidyUp{clock: env.Clock, api: instanceExecer(docker), inst: inst, loader: databases.LoaderName(env.ChangeID), secrets: []string{inst.SuperPassword}}
 	state := tidy.end(ctx, r.xid)
+	var noRights error
+	if r.rights != "" && state != "aborted" {
+		noRights = tidy.giveBack(ctx, db, r.rights, false)
+	}
 	// The restore can also have made users of earlier restores again, and no
 	// other one runs on this host.
 	loaders := []string{tidy.loader}
@@ -167,6 +177,13 @@ func (h restoreInplace) cutOffLoad(ctx context.Context, env core.Env, r *inplace
 		text = "the restore was cut off and its load was rolled back: " + name + " is as it was before"
 	default:
 		text = "the restore was cut off, and it is not known whether the load ended: " + name + " is either as it was before or holds the whole dump"
+	}
+	if noRights != nil {
+		code, cause := failure(noRights, tidy.secrets)
+		text += "; its users did not get their rights on its tables back"
+		if !errcode.Code(code).AdminDetail() {
+			text += ": " + cause
+		}
 	}
 	if r.superuser && begun {
 		text += "; statements of the dump ran as the superuser and may have changed something outside it"

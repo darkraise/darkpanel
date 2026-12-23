@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -188,7 +189,7 @@ func (r *inplaceRig) row(id string) string {
 }
 
 // stopFiles are the names of the stop-state files.
-func (r *inplaceRig) stopFiles() []string {
+func (r *planRig) stopFiles() []string {
 	r.t.Helper()
 	entries, err := os.ReadDir(r.stateDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -243,7 +244,7 @@ func TestInplaceFiles(t *testing.T) {
 		if got := operands(b); !slices.Equal(got, []string{"/srv/a"}) {
 			t.Errorf("the pre-restore snapshot reads %q, want the one target that exists, /srv/a", got)
 		}
-		if host, _ := optionValue(b, "--host"); host != "h1" {
+		if host, _ := optionValue(b, "--host"); host != runHost {
 			t.Errorf("the pre-restore snapshot has --host %q, want this host's id", host)
 		}
 		if ex := values(b, "--exclude"); !slices.Equal(ex, fixedExcludes) {
@@ -984,7 +985,7 @@ func TestRecoveryKitTakesARunsFiles(t *testing.T) {
 	kit := controller.KitOf(s3Target(), s3Target().Location("web-1"), repoPassword, resticVersion())
 	asked := strings.Split(strings.Join(values(strings.Fields(kit.RestoreCommand), "--tag"), " "), ",")
 	takes := func(c core.Cmd) bool {
-		tags := strings.Split(strings.Join(values(c.Args, "--tag"), " "), ",")
+		tags := strings.Split(strings.Join(values(c.Args, "--tag"), ","), ",")
 		return !slices.ContainsFunc(asked, func(tag string) bool { return !slices.Contains(tags, tag) })
 	}
 	if !takes(runs[0]) {
@@ -1017,8 +1018,10 @@ func TestRunbookKnowsTheSnapshotsOfARun(t *testing.T) {
 	}
 	_, section, _ := strings.Cut(string(page), "\n### Without Darkpanel\n")
 	list, rest, _ := strings.Cut(section, "\n4. ")
+	items := strings.Split(list, "\n   - `")
+	everyRun := items[0]
 	said := map[string][]string{} // the tags that the list explains, by the kind
-	for _, item := range strings.Split(list, "\n   - `")[1:] {
+	for _, item := range items[1:] {
 		spans := strings.Split(item, "`")
 		for i := 2; i < len(spans); i += 2 {
 			if tag, _, ok := strings.Cut(spans[i], ":<"); ok {
@@ -1039,7 +1042,7 @@ func TestRunbookKnowsTheSnapshotsOfARun(t *testing.T) {
 				continue
 			}
 			wrote[kind] = append(wrote[kind], name)
-			if name != "plan" && !slices.Contains(said[kind], name) {
+			if !strings.Contains(everyRun, "`"+name+":<") && !slices.Contains(said[kind], name) {
 				t.Errorf("the runbook does not say what the tag %s of a snapshot of %s is", tag, kind)
 			}
 		}
@@ -1269,14 +1272,9 @@ func TestInplaceVolume(t *testing.T) {
 	t.Run("a container that starts using the volume meanwhile", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
-		var lists atomic.Int32
-		r.docker.users = func() string {
-			// The plan, apply's plan and the task list c1; after the stop, c9 runs.
-			if lists.Add(1) <= 3 {
-				return `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
-			}
-			return `[{"Id":"c1","State":"exited","Labels":{"com.docker.compose.project":"shop"}},` +
-				`{"Id":"c9","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
+		r.docker.has(dockerContainer("c1", "shop", "pgdata"))
+		r.docker.onStop = func(string) {
+			r.docker.has(dockerContainer("c1", "shop", "pgdata"), dockerContainer("c9", "shop", "pgdata"))
 		}
 		cv, err := r.act("inplace", in)
 		if cv.State != core.StateFailed || !strings.Contains(fmt.Sprint(err), "c9") {
@@ -1483,6 +1481,84 @@ func TestInplacePlanNamesTheOwner(t *testing.T) {
 	}
 }
 
+// The snapshot of another host at the repository can have this host's plan and
+// paths, so the plan of a restore in place says whose it is.
+func TestInplacePlanTellsAnotherHostsSnapshot(t *testing.T) {
+	r := newInplaceRig(t)
+	line := func() string {
+		t.Helper()
+		pv, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: restoreKindFiles})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range pv.Diff {
+			if strings.Contains(l.Text, "host id") {
+				return l.Op + " " + l.Text
+			}
+		}
+		return ""
+	}
+	if got := line(); got != "" {
+		t.Errorf("of this host's own snapshot the plan says %q", got)
+	}
+	r.fake.snap["hostname"] = otherHost
+	if got, want := line(), "~ snapshot "+snapID(0)[:8]+" is of another host, or of this one before it was enrolled anew: its host id is "+otherHost; got != want {
+		t.Errorf("the plan says %q\nwant %q", got, want)
+	}
+}
+
+// TestPlansTellOfAnIncompleteSnapshot: a snapshot that lacks files restores
+// what it has, and the plan says before what becomes of the rest.
+func TestPlansTellOfAnIncompleteSnapshot(t *testing.T) {
+	r := newInplaceRig(t)
+	files := r.fake.snap
+	r.volumeSnapshot("/var/lib/docker/volumes/pgdata/_data")
+	volume := r.fake.snap
+	tell := func(verb string, in any) string {
+		t.Helper()
+		pv, err := r.planRestore(verb, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range pv.Diff {
+			if strings.Contains(l.Text, "incomplete") {
+				return l.Op + " " + l.Text
+			}
+		}
+		return ""
+	}
+	inFiles := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: restoreKindFiles}
+	inVolume := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: restoreKindVolume}
+	aCopy := RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)[:12]}
+	check := func(what, why string) {
+		t.Helper()
+		start := "snapshot " + snapID(0)[:8] + " is incomplete: restic could not read every file when it was taken"
+		r.fake.snap = files
+		if got, want := tell("inplace", inFiles), "  "+start+why+"; those stay as they are on this host"; got != want {
+			t.Errorf("%s, files in place: %q\nwant %q", what, got, want)
+		}
+		r.fake.snap = volume
+		if got, want := tell("inplace", inVolume), "- "+start+", or a container used the volume meanwhile"+why+"; files that it lacks are deleted from the volume, and only the pre-restore snapshot has them then"; got != want {
+			t.Errorf("%s, a volume in place: %q\nwant %q", what, got, want)
+		}
+	}
+	for _, s := range []map[string]any{files, volume} {
+		s["tags"] = append(slices.Clone(s["tags"].([]string)), "incomplete")
+	}
+	check("the tag alone", "")
+	r.addRun("nightly", agentT0, SnapshotRun{ID: snapID(0), Kind: "files", Source: "/srv", State: RunPartial, Incomplete: true, Cause: "/srv/a: permission denied"})
+	check("with this host's record", " (/srv/a: permission denied)")
+	if got, want := tell("copy", aCopy), "  snapshot "+snapID(0)[:8]+" is incomplete: restic could not read every file when it was taken (/srv/a: permission denied); so is the copy"; got != want {
+		t.Errorf("a copy: %q\nwant %q", got, want)
+	}
+	r.exec(`UPDATE backups_runs SET snapshots_json = replace(snapshots_json, '"incomplete":true,', '')`)
+	files["tags"], volume["tags"] = []string{"darkpanel", "plan:nightly", "run", "kind:files"}, []string{"darkpanel", "plan:nightly", "run", "kind:volume", "volume:pgdata"}
+	r.fake.snap = files
+	if got := tell("inplace", inFiles) + tell("copy", aCopy); got != "" {
+		t.Errorf("a whole snapshot of a run that ended partial: %q, want nothing", got)
+	}
+}
+
 // restic puts a directory where the host has a link to one, as is left when
 // data moves to a bigger disk, and stores the link alone before that.
 func TestInplacePlanTellsOfLinks(t *testing.T) {
@@ -1574,9 +1650,7 @@ func TestInplaceGuards(t *testing.T) {
 	id := snapID(0)
 	in := RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "volume"}
 	ctx := context.Background()
-	shop := `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}}]`
-	blog := `[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"shop"}},` +
-		`{"Id":"c4","State":"running","Labels":{"com.docker.compose.project":"blog"}}]`
+	shop, blog := dockerContainer("c1", "shop", "pgdata"), dockerContainer("c4", "blog", "pgdata")
 
 	// The controller refuses the plan and the apply of a StepUp action to a
 	// session outside its 15-minute window and to every API token, before
@@ -1615,7 +1689,7 @@ func TestInplaceGuards(t *testing.T) {
 	t.Run("the planned keys name the volume's projects", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
-		r.docker.users = func() string { return blog }
+		r.docker.has(shop, blog)
 		pv, err := r.planRestore("inplace", in)
 		if err != nil {
 			t.Fatal(err)
@@ -1640,13 +1714,12 @@ func TestInplaceGuards(t *testing.T) {
 	t.Run("a project that changed before the apply", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
-		answer := shop
-		r.docker.users = func() string { return answer }
+		r.docker.has(shop)
 		pv, err := r.planRestore("inplace", in)
 		if err != nil {
 			t.Fatal(err)
 		}
-		answer = blog
+		r.docker.has(shop, blog)
 		if _, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation}); errcode.From(err).Code != errcode.PlanStateChanged {
 			t.Errorf("apply after project blog began using the volume: %v, want %s", err, errcode.PlanStateChanged)
 		}
@@ -1658,13 +1731,9 @@ func TestInplaceGuards(t *testing.T) {
 	t.Run("a project that changed before the task", func(t *testing.T) {
 		r := newInplaceRig(t)
 		r.volumeSnapshot(pgdataPath)
-		var lists atomic.Int32
-		r.docker.users = func() string {
-			if lists.Add(1) <= 2 { // the plan and apply's plan
-				return shop
-			}
-			return blog
-		}
+		r.docker.has(shop)
+		// The task alone asks restic what the snapshot holds.
+		r.fake.onList = func() { r.docker.has(shop, blog) }
 		cv, err := r.act("inplace", in)
 		if cv.State != core.StateFailed || errcode.From(err).Code != errcode.PlanStateChanged {
 			t.Errorf("change %s, %v; want failed with %s", cv.State, err, errcode.PlanStateChanged)
@@ -1914,6 +1983,51 @@ func TestRunWhileARestoreWaits(t *testing.T) {
 			}
 			if rows := r.lockRows(); len(rows) != 0 {
 				t.Errorf("lock rows after the restore %q, want none", rows)
+			}
+		})
+	}
+}
+
+// restart is a new agent process, whose start takes the restore that waits
+// over: its task goes on, and its change is recovering from then on.
+func (r *inplaceRig) restart(id string) {
+	r.t.Helper()
+	r.eng.Close()
+	r.eng = r.open(true)
+	if err := r.eng.Recover(context.Background()); err != nil {
+		r.t.Fatal(err)
+	}
+	if v, err := r.eng.Change(context.Background(), id); err != nil || v.State != core.StateRecovering {
+		r.t.Fatalf("after the restart the restore is %s, %v; want it recovering", v.State, err)
+	}
+}
+
+// The agent restarts while a restore waits for the host's backup lock. The run
+// that has it borrows the restore's keys all the same, before the restart and
+// after it, and gives them back.
+func TestRunWhileARestoreWaitsThroughARestart(t *testing.T) {
+	for name, during := range map[string]bool{"before the run": false, "while the run has the key": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newInplaceRig(t)
+			r.volumeSnapshot(pgdataPath)
+			r.apply("create", stopPlan("a"))
+			id, release := r.waiting(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+			restart := sync.OnceFunc(func() { r.restart(id) })
+			if during {
+				r.docker.onStop = func(string) { restart() }
+			} else {
+				restart()
+			}
+			if rec, waited := r.runWaiting("a"); rec.State != RunSucceeded || waited != 0 {
+				t.Errorf("the run waited %s and is recorded %+v, want it to go on at once and succeed", waited, rec)
+			}
+			r.docker.onStop = nil
+			if rows, want := r.lockRows(), []string{RestoreLockKey + " " + id, "compose:shop " + id}; !slices.Equal(rows, want) {
+				t.Errorf("lock rows after the run %q, want the restore to have its key back: %q", rows, want)
+			}
+			release()
+			if done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateRecovering }); done.State != core.StateCompleted {
+				t.Errorf("the restore ends %s: %+v", done.State, done.Error)
 			}
 		})
 	}

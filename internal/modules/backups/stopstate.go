@@ -41,6 +41,11 @@ var (
 	// putBackTimeout bounds starting containers again, which happens even
 	// after the run's own context ended.
 	putBackTimeout = 5 * time.Minute
+	// lookLimit bounds a look at the host's containers, and planLookLimit
+	// those of a backup plan's own plan. Docker does not answer for a
+	// container it has lost hold of, and those that are down wait meanwhile.
+	lookLimit     = time.Minute
+	planLookLimit = 10 * time.Second
 )
 
 // releaseTimeout bounds freeing a run's lock rows, which happens then too.
@@ -48,14 +53,16 @@ const releaseTimeout = 30 * time.Second
 
 const composeProjectLabel = "com.docker.compose.project"
 
-// stopState is a stop-state file: the unit whose process wrote it and the
-// containers it stopped, which must be started again once that unit is
-// gone. Stopping is the one of them that Docker is taking down, "" for none,
-// and Started when Docker says that one was started: with another time there
-// it has been started since. No clock is read for it, since that of a host
-// that lost its power may be behind.
+// stopState is a stop-state file: the unit whose process wrote it, the volume
+// it reads or restores and the containers it stopped for that, which must be
+// started again once that unit is gone. Volume is "" once it is done with it
+// and only containers that would not start are left. Stopping is the one of
+// them that Docker is taking down, "" for none, and Started when Docker says
+// that one was started: with another time there it has been started since. No
+// clock is read for it, since that of a host that lost its power may be behind.
 type stopState struct {
 	Unit       string   `json:"unit"`
+	Volume     string   `json:"volume,omitempty"`
 	Containers []string `json:"containers"`
 	Stopping   string   `json:"stopping,omitempty"`
 	Started    string   `json:"started,omitempty"`
@@ -64,7 +71,7 @@ type stopState struct {
 // The stop-state files a run and a restore write.
 var (
 	runStopFile     = lazyregexp.New(`^([a-z0-9][a-z0-9-]{0,39})\.stopped$`)
-	restoreStopFile = lazyregexp.New(`^restore-[0-9A-Za-z-]{1,64}\.restore-stopped$`)
+	restoreStopFile = lazyregexp.New(`^restore-([0-9A-Za-z-]{1,64})\.restore-stopped$`)
 )
 
 // Seams for tests.
@@ -91,9 +98,9 @@ func (r *runner) volumes(ctx context.Context) {
 	}
 }
 
-// stoppedVolume holds compose:<project> for every project whose containers
-// mount volume name, lists the running ones in the plan's stop-state file
-// before stopping any, stops them, takes the snapshot, then starts them
+// stoppedVolume holds compose:<project> for every project that uses volume
+// name, lists the containers that have to go down in the plan's stop-state
+// file before stopping any, stops them, takes the snapshot, then starts them
 // again, clears the file and releases the rows (spec 2.4 step 4).
 func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	source := "volume " + name
@@ -118,48 +125,63 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	if left, ok, err := readStopState(tree, file); err != nil {
 		return failed(err)
 	} else if ok {
-		if err := putBackNow(ctx, r.d, tree, file, left); err != nil {
+		if _, err := putBackNow(ctx, r.d, tree, file, left); err != nil {
 			return failed(fmt.Errorf("containers stopped earlier for plan %s did not start again, so volume %s was not read: %w", r.plan.Slug, name, err))
 		}
 	}
-	running, err := r.holdProjects(ctx, name, owner)
+	use, err := r.holdProjects(ctx, name, owner)
 	if err != nil {
 		r.release(ctx, owner)
 		return failed(err)
 	}
-	st := stopState{Unit: serviceName(r.plan.Slug), Containers: running}
-	if len(running) > 0 {
-		if err := writeStopState(tree, file, st); err != nil {
-			r.release(ctx, owner)
-			return failed(err)
-		}
+	st := stopState{Unit: serviceName(r.plan.Slug), Volume: name, Containers: ids(use.stop)}
+	if err := writeStopState(tree, file, st); err != nil {
+		r.release(ctx, owner)
+		return failed(err)
 	}
 	var snap SnapshotRun
-	for _, id := range running {
+	for _, c := range use.down() {
 		err := ctx.Err()
 		if err == nil {
-			err = stopListed(ctx, r.d.Docker, tree, file, &st, id)
+			err = stopListed(ctx, r.d.Docker, tree, file, &st, c.ID)
 		}
 		if err != nil {
-			snap = failed(fmt.Errorf("stop container %s: %w", id, err))
+			snap = failed(fmt.Errorf("stop container %s: %w", c.name(), err))
 			break
 		}
 	}
+	quiet := watch{docker: r.d.Docker, volume: name}
 	if snap.State == "" {
-		snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []place{from})
-	}
-	if len(running) > 0 {
-		if err := putBackNow(ctx, r.d, tree, file, st); err != nil {
-			// The file and the rows stay for finish, which tries again.
-			code, cause := failure(fmt.Errorf("the containers of volume %s did not start again: %w", name, err), r.secrets())
-			if snap.State == RunSucceeded {
-				snap.State, snap.ErrorCode, snap.Cause = RunPartial, code, cause
-			} else {
-				// Keep the snapshot's own failure first.
-				snap.Cause = clip(snap.Cause + "; " + cause)
-			}
-			return snap
+		if err := quiet.look(ctx, "volume "+name+" was not read"); err != nil {
+			snap = failed(err)
+		} else {
+			snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []place{from})
 		}
+	}
+	// also records what else went wrong; the snapshot's own failure stays first.
+	also := func(err error) {
+		code, cause := failure(err, r.secrets())
+		if snap.State == RunSucceeded {
+			snap.State, snap.ErrorCode, snap.Cause = RunPartial, code, cause
+		} else {
+			snap.Cause = clip(snap.Cause + "; " + cause)
+		}
+	}
+	if snap.ID != "" {
+		if err := quiet.look(ctx, "the files of volume "+name+" may not fit together"); err != nil {
+			also(err)
+			// Retention marks it, so that it takes the place of no whole one.
+			snap.Incomplete = true
+		}
+	}
+	gone, err := putBackNow(ctx, r.d, tree, file, st)
+	if err != nil {
+		// The file and the rows stay for finish, which tries again.
+		also(fmt.Errorf("the containers of volume %s did not start again: %w", name, err))
+		return snap
+	}
+	if len(gone) > 0 {
+		also(errcode.New(errcode.NotFound, "the containers of volume "+name+" did not start again: "+use.missing(gone)))
 	}
 	r.release(ctx, owner)
 	return snap
@@ -177,41 +199,43 @@ func (r *runner) release(ctx context.Context, owner string) {
 }
 
 // holdProjects takes compose:<project> as a lock row of owner for every
-// project whose containers mount volume name, and returns the running
-// containers that mount it, listed once the rows are held. A key another
-// owner holds is asked for again every 5 s; after 10 minutes the volume
-// fails with backups.busy. No row is held while it waits.
-func (r *runner) holdProjects(ctx context.Context, name, owner string) ([]string, error) {
+// project that uses volume name, and returns its use, read once the rows are
+// held. A key another owner holds is asked for again every 5 s; after 10
+// minutes the volume fails with backups.busy. No row is held while it waits.
+// One with a container that cannot go down fails at once.
+func (r *runner) holdProjects(ctx context.Context, name, owner string) (volumeUse, error) {
 	deadline := r.d.Clock.Now().Add(lockRetryFor)
 	var held []string
 	for {
-		list, err := r.d.Docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"volume": {name}}})
+		use, err := usersOf(ctx, r.d.Docker, name)
 		if err != nil {
-			return nil, fmt.Errorf("list the containers that mount volume %s: %w", name, err)
+			return use, err
 		}
-		keys := projectKeys(list)
-		if isSubset(keys, held) {
-			return runningIDs(list), nil
+		if use.cannot != "" {
+			return use, errcode.New(errcode.DockerInUse, "volume "+name+" was not read: "+use.cannot)
 		}
-		busy, err := holdKeys(ctx, r.d, keys, owner)
+		if isSubset(use.keys, held) {
+			return use, nil
+		}
+		busy, err := holdKeys(ctx, r.d, use.keys, owner)
 		if err != nil {
-			return nil, err
+			return use, err
 		}
 		if busy == "" {
-			// List again: a container of another project may have
+			// Look again: a container of another project may have
 			// started mounting the volume meanwhile.
-			held = keys
+			held = use.keys
 			continue
 		}
 		if err := returnKeys(ctx, r.d, owner); err != nil {
-			return nil, err
+			return use, err
 		}
 		held = nil
 		if !r.d.Clock.Now().Before(deadline) {
-			return nil, errcode.New(errcode.BackupsBusy, fmt.Sprintf("%s was held by a change for 10 minutes, so volume %s was not read", busy, name))
+			return use, errcode.New(errcode.BackupsBusy, fmt.Sprintf("%s was held by a change for 10 minutes, so volume %s was not read", busy, name))
 		}
 		if err := sleep(ctx, r.d.Clock, lockRetryEvery); err != nil {
-			return nil, err
+			return use, err
 		}
 	}
 }
@@ -251,29 +275,6 @@ func isSubset(keys, of []string) bool {
 		}
 	}
 	return true
-}
-
-// projectKeys are the compose:<project> keys of the containers' projects,
-// sorted.
-func projectKeys(list []dockerapi.ContainerSummary) []string {
-	var keys []string
-	for _, c := range list {
-		if p := c.Labels[composeProjectLabel]; p != "" {
-			keys = append(keys, "compose:"+p)
-		}
-	}
-	slices.Sort(keys)
-	return slices.Compact(keys)
-}
-
-func runningIDs(list []dockerapi.ContainerSummary) []string {
-	var ids []string
-	for _, c := range list {
-		if c.State == "running" {
-			ids = append(ids, c.ID)
-		}
-	}
-	return ids
 }
 
 // sleep waits d on clock, or until ctx ends.
@@ -366,7 +367,7 @@ func awaitStop(ctx context.Context, docker *dockerapi.Client, st *stopState, wai
 // putBackNow is putBack at the end of what the containers were stopped for.
 // Its time begins now, however long that took, and it goes on when ctx has
 // ended: a run or restore past its timeout still puts the host back.
-func putBackNow(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState) error {
+func putBackNow(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState) (gone []string, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), putBackTimeout)
 	defer cancel()
 	return putBack(ctx, d, tree, name, st)
@@ -374,14 +375,14 @@ func putBackNow(ctx context.Context, d RunDeps, tree core.TreeFiles, name string
 
 // putBack starts every container st lists, one that was being stopped once it
 // is down, and removes the file name. A container that no longer exists needs
-// no start. When one will not go down or start, the file is rewritten to list
-// those left and an error names them.
-func putBack(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState) error {
+// no start, and is in gone. When one will not go down or start, the file is
+// rewritten to list those left and an error names them.
+func putBack(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState) (gone []string, err error) {
 	return putBackWithin(ctx, d, tree, name, st, stopLimit)
 }
 
 // putBackWithin is putBack with wait for the stop that may be under way.
-func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState, wait time.Duration) error {
+func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState, wait time.Duration) (gone []string, err error) {
 	var left []string
 	var errs []error
 	start := func(id string) error {
@@ -400,7 +401,15 @@ func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 			left = append(left, id)
 			continue
 		}
-		if err := start(id); err != nil && !dockerapi.IsNotFound(err) {
+		err := start(id)
+		if dockerapi.IsNotFound(err) {
+			// Docker says so of a network that the container is to join, too.
+			if _, err := d.Docker.InspectContainer(ctx, id); dockerapi.IsNotFound(err) {
+				gone = append(gone, id)
+				continue
+			}
+		}
+		if err != nil {
 			left = append(left, id)
 			errs = append(errs, err)
 		}
@@ -409,11 +418,52 @@ func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 		errs = append(errs, errors.New("this host has no Docker to start containers "+strings.Join(left, ", ")+" with"))
 	}
 	if len(left) > 0 {
-		st.Containers = left
-		return errors.Join(append(errs, writeStopState(tree, name, st))...)
+		st.Volume, st.Containers = "", left
+		return gone, errors.Join(append(errs, writeStopState(tree, name, st))...)
 	}
 	if err := tree.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove stop-state file %s: %w", name, err)
+		return gone, fmt.Errorf("remove stop-state file %s: %w", name, err)
+	}
+	return gone, nil
+}
+
+// Held refuses with backups.busy while a run or a restore keeps container
+// stopped, or works on one of volumes, and names it. Only the process that has
+// the host's backup lock does: the stop-state file of one that was killed is
+// left over, and its containers wait for nothing but their start.
+func Held(ctx context.Context, container string, volumes ...string) error {
+	release, err := HostLock(ctx, 0)
+	if err == nil {
+		release()
+		return nil
+	}
+	if errcode.From(err).Code != errcode.BackupsBusy {
+		return err
+	}
+	tree, err := openStateTree()
+	if err != nil {
+		return err
+	}
+	entries, err := tree.ReadDir(".")
+	if err != nil {
+		return fmt.Errorf("backups: read the stop-state files: %w", err)
+	}
+	for _, e := range entries {
+		var by string
+		if m := runStopFile.FindStringSubmatch(e.Name()); m != nil {
+			by = "the run of backup plan " + m[1]
+		} else if m := restoreStopFile.FindStringSubmatch(e.Name()); m != nil {
+			by = "the restore of change " + m[1]
+		} else {
+			continue
+		}
+		st, _, err := readStopState(tree, e.Name())
+		if err != nil {
+			return err
+		}
+		if st.Volume != "" && (slices.Contains(st.Containers, container) || slices.Contains(volumes, st.Volume)) {
+			return errcode.New(errcode.BackupsBusy, by+" keeps the containers of volume "+st.Volume+" stopped until it ends")
+		}
 	}
 	return nil
 }
@@ -437,7 +487,7 @@ func Finish(ctx context.Context, d RunDeps, slug string) error {
 		return err
 	}
 	if ok {
-		if err := putBack(ctx, d, tree, name, st); err != nil {
+		if _, err := putBack(ctx, d, tree, name, st); err != nil {
 			return fmt.Errorf("backups: finish plan %s: %w", slug, err)
 		}
 	}
@@ -528,7 +578,7 @@ func reconcileFile(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 	if err != nil || !off {
 		return false, err
 	}
-	if err := putBackWithin(ctx, d, tree, name, st, agentStopWait); err != nil {
+	if _, err := putBackWithin(ctx, d, tree, name, st, agentStopWait); err != nil {
 		return false, fmt.Errorf("backups: put back %s: %w", name, err)
 	}
 	return true, nil
@@ -560,7 +610,7 @@ func (module) Uninstall(ctx context.Context, env core.Env, _ bool, _ map[string]
 		}
 		st, ok, err := readStopState(tree, name)
 		if err == nil && ok {
-			err = putBackNow(ctx, d, tree, name, st)
+			_, err = putBackNow(ctx, d, tree, name, st)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("containers that a backup or a restore stopped are still down: %w; start them, or remove %s/%s to leave "+

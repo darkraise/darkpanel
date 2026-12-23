@@ -106,6 +106,32 @@ type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+// LostWithData names the repositories whose passwords go with the databases.
+func (module) LostWithData(ctx context.Context, agent, controllerDB *sql.DB) ([]string, error) {
+	var out []string
+	if agent != nil {
+		if err := eachText(ctx, agent, `SELECT location FROM backups_repos ORDER BY location`, func(at string) error {
+			out = append(out, "delete this host's password of the backup repository "+at)
+			return nil
+		}); err != nil {
+			return nil, fmt.Errorf("backups: read the repositories: %w", err)
+		}
+	}
+	if controllerDB != nil {
+		hosts, err := controller.PasswordsOf(ctx, controllerDB)
+		if err != nil {
+			return out, err
+		}
+		if len(hosts) > 0 {
+			out = append(out, "delete the controller's passwords of the backup repositories of "+strings.Join(hosts, ", "))
+		}
+	}
+	if len(out) > 0 {
+		out = append(out, "without its recovery kit or another copy of its password nobody can open a backup repository again: save the kits first, or use --keep-data")
+	}
+	return out, nil
+}
+
 func loadRepo(ctx context.Context, q querier, dest string) (repoRow, error) {
 	var r repoRow
 	var target, created string

@@ -5,7 +5,6 @@ import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
-import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Lock, Play, RotateCw, Square, Trash2, type LucideIcon } from "lucide-react"
 import { readResource } from "@/api/client"
@@ -227,7 +226,7 @@ export function ContainersTab({ hostId, updates, onSignIn }: ContainersTabProps)
   }
   return (
     <div ref={group} role="group" aria-label="Containers" tabIndex={-1} className="flex flex-col gap-4">
-      <ReadState what="the containers" read={query} loading={<Spinner aria-label="Loading the containers" />} />
+      <ReadState what="the containers" read={query} />
       {list}
       {pending ? (
         <DockerChange

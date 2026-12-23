@@ -152,8 +152,8 @@ func TestIngestHostStoresAdvancesAndAcks(t *testing.T) {
 		t.Fatal(err)
 	}
 	acks, reads := m.state()
-	if !reflect.DeepEqual(acks, []int64{3}) || !reflect.DeepEqual(reads, []int64{0, 3}) {
-		t.Errorf("acks %v reads %v, want acks [3] and reads [0 3]", acks, reads)
+	if !reflect.DeepEqual(acks, []int64{3}) || !reflect.DeepEqual(reads, []int64{0, 0}) {
+		t.Errorf("acks %v reads %v, want acks [3] and all that the journal holds read twice", acks, reads)
 	}
 	got, _ := list(t, e.store, core.AuditQuery{HostID: "h1", Limit: 1})
 	if len(got) != 1 || got[0].Seq != 3 || got[0].Source != "192.0.2.1" || got[0].HostID != "h1" {
@@ -177,7 +177,7 @@ func TestIngestHostReadsEveryPage(t *testing.T) {
 	}
 }
 
-func TestIngestAcksTheStoredCursorAfterARestart(t *testing.T) {
+func TestIngestAcksWhatTheLogHasAfterARestart(t *testing.T) {
 	e := newIngestEnv(t)
 	ctx := context.Background()
 	m := e.host(t, "h1")
@@ -193,8 +193,8 @@ func TestIngestAcksTheStoredCursorAfterARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	acks, reads := m.state()
-	if !reflect.DeepEqual(acks, []int64{5}) || !reflect.DeepEqual(reads, []int64{5}) {
-		t.Errorf("acks %v reads %v, want the stored cursor acknowledged once", acks, reads)
+	if !reflect.DeepEqual(acks, []int64{5}) || !reflect.DeepEqual(reads, []int64{0}) {
+		t.Errorf("acks %v reads %v, want the stored entries read again and acknowledged", acks, reads)
 	}
 	if n := count(t, e.db, "SELECT count(*) FROM core_audit"); n != 5 {
 		t.Errorf("audit rows = %d, want 5", n)
@@ -203,21 +203,15 @@ func TestIngestAcksTheStoredCursorAfterARestart(t *testing.T) {
 
 func TestIngestRefusesASequenceThatDoesNotAdvance(t *testing.T) {
 	e := newIngestEnv(t)
-	addHost(t, e.db, "h1")
+	m := e.host(t, "h1")
+	m.add(journalPage)
 	e.hosts["h1"] = &coretest.FakeAgent{
-		JournalFunc: func(context.Context, int64, int) ([]core.JournalEntry, error) {
-			return []core.JournalEntry{journalEntry(1, t0)}, nil
-		},
-		AckFunc: func(context.Context, int64) error { return nil },
+		JournalFunc: func(context.Context, int64, int) ([]core.JournalEntry, error) { return m.entries, nil },
 	}
-	ctx := context.Background()
-	if err := e.ingester.IngestHost(ctx, "h1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.ingester.IngestHost(ctx, "h1"); err != nil {
+	if err := e.ingester.IngestHost(context.Background(), "h1"); err != nil {
 		t.Fatalf("IngestHost = %v, want the failure reported, not returned", err)
 	}
-	if got := ingestStatus(t, e.db, "h1"); !strings.Contains(got, "sequence 1 after 1") {
+	if got := ingestStatus(t, e.db, "h1"); !strings.Contains(got, "sequence 1 after 500") {
 		t.Errorf("ingestion status = %q, want a refused sequence", got)
 	}
 }
@@ -384,6 +378,10 @@ func TestAMuteHostHoldsUpNoOther(t *testing.T) {
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 			n := count(t, e.db, "SELECT count(*) FROM core_audit WHERE host_id = 'h2'")
 			if n == want {
+				// A tick passes over a host whose last ingestion still runs.
+				j := e.ingester.journal("h2")
+				j.mu.Lock()
+				defer j.mu.Unlock()
 				return
 			}
 			if time.Now().After(deadline) {

@@ -223,7 +223,7 @@ func TestProductionRulesEnv(t *testing.T) {
 func TestResticShapes(t *testing.T) {
 	s3 := []string{"--repo", "s3:https://s3.example.com/bucket/prefix/host-a", "--cache-dir", ResticCacheDir, "--json"}
 	sftpCmd := "sftp.command=ssh -F /dev/null backup@nas.example.com -p 22 -i /run/darkpanel-backup-a/key " +
-		"-o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/darkpanel-backup-a/known_hosts -s sftp"
+		"-o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/darkpanel-backup-a/known_hosts -s sftp"
 	sftp := []string{"-o", sftpCmd, "--repo", "sftp:backup@nas.example.com:/srv/backups/host-a", "--cache-dir", ResticCacheDir}
 	ipv6 := []string{"-o", strings.ReplaceAll(sftpCmd, "nas.example.com", "2001:db8::1"),
 		"--repo", "sftp://backup@[2001:db8::1]//srv/backups/host-a", "--cache-dir", ResticCacheDir}
@@ -253,6 +253,7 @@ func TestResticShapes(t *testing.T) {
 		with(s3, "forget", "--keep-daily", "7", "--keep-weekly", "4", "--tag", "plan:daily",
 			"--group-by", "host,tags", "--prune", "--retry-lock", "30m"),
 		with(s3, "forget", "--retry-lock", "30m", id, "89abcdef"),
+		with(s3, "tag", "--add", "incomplete", "--retry-lock", "30m", id),
 		with(s3, "prune", "--retry-lock", "30m"),
 		with(s3, "check", "--retry-lock", "30m"),
 		with(s3, "restore", id, "--target", "/var/lib/darkpanel-data/restores/r1"),
@@ -324,6 +325,11 @@ func TestResticShapes(t *testing.T) {
 		"forget bad keep":          with(s3, "forget", "--keep-daily", "x"),
 		"forget unknown option":    with(s3, "forget", "--keep-tag", "x"),
 		"forget keep within":       with(s3, "forget", "--keep-within", "30d", "--tag", "pre-restore"),
+		"tag every snapshot":       with(s3, "tag", "--add", "incomplete"),
+		"tag nothing":              with(s3, "tag", id),
+		"tag bad id":               with(s3, "tag", "--add", "incomplete", "latest"),
+		"tag takes tags away":      with(s3, "tag", "--add", "x", "--remove", "plan:daily", id),
+		"tag replaces tags":        with(s3, "tag", "--set", "x", id),
 		"check read data":          with(s3, "check", "--read-data"),
 		"restore no target":        with(s3, "restore", id),
 		"restore relative target":  with(s3, "restore", id, "--target", "srv"),
@@ -418,6 +424,52 @@ func TestComposeRemoveOrphans(t *testing.T) {
 	}
 }
 
+// TestComposeServices: up and pull may name services, only after --, so that
+// none is read as an option. An up of some leaves out what they depend on, and
+// may keep how many containers each has.
+func TestComposeServices(t *testing.T) {
+	const srv, stack = "/srv/shop", "/var/lib/darkpanel-data/stacks/shop/repo"
+	for _, tc := range []struct {
+		dir, verb string
+		ok        bool
+	}{
+		{srv, "pull -- web", true},
+		{srv, "pull -- web db.v1_x-2", true},
+		{srv, "pull -- --all -v", true}, // names, as Compose allows them
+		{srv, "pull --", false},
+		{srv, "pull web", false},
+		{srv, "pull --no-deps -- web", false},
+		{srv, "up -d --no-build --no-deps -- web db", true},
+		{srv, "up -d --no-build --no-deps --scale=web=3 --scale=db=1 -- web db", true},
+		{srv, "up -d --no-build --no-deps", false},
+		{srv, "up -d --no-build --no-deps --", false},
+		{srv, "up -d --no-build --no-deps --scale=web=3", false},
+		{srv, "up -d --no-build -- web", false},
+		{srv, "up -d --no-build web", false},
+		{srv, "up -d --no-deps -- web", false},
+		{srv, "up -d --no-build --no-deps --scale=web -- web", false},
+		{srv, "up -d --no-build --no-deps --scale=web=3=4 -- web", false},
+		{srv, "up -d --no-build --no-deps --scale=web=-1 -- web", false},
+		{srv, "up -d --no-build --no-deps --build -- web", false},
+		{srv, "up -d --no-build --scale=web=3 --no-deps -- web", false},
+		{srv, "up -d --no-build --no-deps -- we/b", false},
+		{srv, "up -d --no-build --remove-orphans --no-deps -- web", false},
+		{stack, "up -d --no-build --remove-orphans --no-deps -- web", true},
+		{srv, "down --no-deps -- web", false},
+		{srv, "down -- web", false},
+		{srv, "restart -- web", false},
+		{srv, "config --format json -- web", false},
+	} {
+		args := append([]string{"compose", "--project-directory", tc.dir, "-p", "shop", "-f", tc.dir + "/compose.yaml"}, strings.Fields(tc.verb)...)
+		if got := execAllowed("/usr/bin/docker", args...); got != tc.ok {
+			t.Errorf("%q allowed = %v, want %v", args, got, tc.ok)
+		}
+	}
+	if execAllowed("/usr/bin/docker", "compose", "--project-directory", srv, "-p", "shop", "-f", srv+"/compose.yaml", "pull", "--", "") {
+		t.Error("a pull that names an empty service is allowed")
+	}
+}
+
 // TestComposeConfigHash: config --hash takes only the literal "*", so a
 // run hashes every service and names no other argument.
 func TestComposeConfigHash(t *testing.T) {
@@ -439,7 +491,7 @@ func TestComposeConfigHash(t *testing.T) {
 	}
 }
 
-// TestGitShapes: git runs only the stacks module's six shapes, on a
+// TestGitShapes: git runs only the stacks module's shapes, on a
 // checkout in the stacks tree, with the stack's URL and an explicit refspec.
 func TestGitShapes(t *testing.T) {
 	const dir = "/var/lib/darkpanel-data/stacks/shop/repo"
@@ -465,6 +517,8 @@ func TestGitShapes(t *testing.T) {
 		{"-C", dir, "log", GitLogFormat, "-n", "50", sha + ".." + sha2},
 		{"-C", dir, "archive", "--format=tar", sha},
 		{"-C", dir, "checkout", "--force", "--detach", sha},
+		{"-C", dir, "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"},
+		{"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", sha},
 	}
 	for _, args := range allowed {
 		if !execAllowed(GitPath, args...) {
@@ -510,6 +564,10 @@ func TestGitShapes(t *testing.T) {
 		"checkout of a path":       {"-C", dir, "checkout", "--force", "--detach", sha, "--", "compose.yaml"},
 		"short sha":                {"-C", dir, "checkout", "--force", "--detach", "0123abcd"},
 		"config":                   {"-C", dir, "config", "core.hooksPath", "/tmp"},
+		"listing elsewhere":        {"-C", "/etc", "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"},
+		"listing by a file":        {"-C", dir, "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--exclude-from=/etc/shadow"},
+		"diff-index of a ref":      {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", "HEAD"},
+		"diff-index with a patch":  {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-p", sha},
 		"no arguments":             {},
 	}
 	for name, args := range refused {

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -88,6 +89,9 @@ type Deployed struct {
 	Name string `json:"name"`
 	From string `json:"from" jsonschema_description:"The commit the stack ran before, empty for its first deploy."`
 	To   string `json:"to" jsonschema_description:"The commit the stack runs now."`
+	// Replaced is set when a container of the stack, or somebody on the host,
+	// wrote in the checkout.
+	Replaced string `json:"replaced,omitempty" jsonschema_description:"The directory that holds what the deploy moved out of the way in the checkout, when there was anything."`
 }
 
 func (m module) deployAction() core.ActionDef {
@@ -444,6 +448,18 @@ func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit st
 		diff = append(diff, core.DiffLine{Op: " ", Text: "Compose file " + f + " is not in the archive of commit " + short(commit) +
 			", so this preview leaves it out; the deploy checks the checkout, which may hold it"})
 	}
+	lost, err := st.inTheWay(ctx, commit)
+	if err != nil {
+		return nil, core.Definite(err)
+	}
+	if len(lost) > 0 {
+		text := "commit " + short(commit) + " takes the place of what a container or somebody on the host wrote in the checkout: " +
+			firstNames(plainNames(lost)) + "; it is moved to " + st.replacedPath("") + " first"
+		if from != "" {
+			text += ", and back by a rollback or an undo"
+		}
+		diff = append(diff, core.DiffLine{Op: "~", Text: text})
+	}
 	if st.trusted {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "stack " + r.Name + " is trusted with root: the untrusted stack policy is not checked"})
 	} else {
@@ -758,6 +774,13 @@ func changedLine(service string, keys []string) core.DiffLine {
 	return core.DiffLine{Op: "+", Text: "service " + cut(service) + ": configuration changed (" + firstNames(keys) + ")"}
 }
 
+// sameValue reports whether a and b are the same value. Compose indents its
+// JSON and orders keys in its own way, and rebase does neither.
+func sameValue(a, b json.RawMessage) bool {
+	var x, y any
+	return bytes.Equal(a, b) || json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
+}
+
 // serviceDiff names the services added, removed and changed between old
 // and next, and the keys that changed: never a value.
 func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLine {
@@ -771,7 +794,7 @@ func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLin
 		now := next[name]
 		var changed []string
 		for _, k := range slices.Sorted(maps.Keys(now)) {
-			if k != "image" && !bytes.Equal(was[k], now[k]) {
+			if k != "image" && !sameValue(was[k], now[k]) {
 				changed = append(changed, k)
 			}
 		}
@@ -780,14 +803,14 @@ func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLin
 				changed = append(changed, k)
 			}
 		}
-		if !bytes.Equal(was["image"], now["image"]) {
+		if !sameValue(was["image"], now["image"]) {
 			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": image changed"})
 		}
 		if len(changed) > 0 {
 			slices.Sort(changed)
 			diff = append(diff, changedLine(name, changed))
 		}
-		if bytes.Equal(was["image"], now["image"]) && len(changed) == 0 {
+		if sameValue(was["image"], now["image"]) && len(changed) == 0 {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "service " + cut(name) + " is unchanged"})
 		}
 	}
@@ -913,21 +936,19 @@ func checkout(ctx context.Context, st stackCtx, commit string) error {
 	return err
 }
 
-// prepare checks commit out and readies it for an up: the .env file, then
-// checkBeforeUp.
-func (m module) prepare(ctx context.Context, env core.Env, st stackCtx, commit string) error {
-	if err := checkout(ctx, st, commit); err != nil {
-		return err
-	}
+// ready makes the commit that is checked out ready for an up: the .env file,
+// then checkBeforeUp.
+func (m module) ready(ctx context.Context, env core.Env, st stackCtx) error {
 	if err := m.freshEnv(ctx, env, st); err != nil {
 		return err
 	}
 	return checkBeforeUp(ctx, st)
 }
 
-// restore puts stack r back to s: its commit, then its images, and waits
-// for the containers. A state without a commit is a stack never deployed,
-// whose containers are taken down; volumes and data stay.
+// restore puts stack r back to s, from before the deploy that is env's
+// change: its commit, then its images, and waits for the containers. A state
+// without a commit is a stack never deployed, whose containers are taken
+// down; volumes and data stay.
 func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s deployState) error {
 	if s.Commit == "" {
 		if _, err := m.takeDown(ctx, env, st); err != nil {
@@ -940,7 +961,10 @@ func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s
 		}
 		return nil
 	}
-	if err := m.prepare(ctx, env, st, s.Commit); err != nil {
+	if err := st.goBack(ctx, s.Commit, env.ChangeID, env.ChangeID+undoneSuffix, false); err != nil {
+		return err
+	}
+	if err := m.ready(ctx, env, st); err != nil {
 		return err
 	}
 	if err := update.Rollback(ctx, m.updateDeps(env), st.project, s.Images); err != nil {
@@ -1091,8 +1115,16 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	}
 	next := st
 	next.commit = in.Commit
-	if err := h.m.prepare(ctx, env, next, in.Commit); err != nil {
-		return Deployed{}, h.refused(ctx, env, st, r, seq, from, in.Commit, err)
+	broken := false
+	if err = next.setAside(ctx, in.Commit, env.ChangeID); err == nil {
+		err = checkout(ctx, next, in.Commit)
+		broken = err != nil
+	}
+	if err == nil {
+		err = h.m.ready(ctx, env, next)
+	}
+	if err != nil {
+		return Deployed{}, h.refused(ctx, env, st, r, seq, from, in.Commit, broken, err)
 	}
 	p := st.project
 	if from != "" && from != in.Commit {
@@ -1113,22 +1145,23 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	if err := env.Effects.Made(ctx, seq, resource, deployState{Commit: in.Commit, Images: now}.doc()); err != nil {
 		return Deployed{}, err
 	}
-	return Deployed{Name: r.Name, From: from, To: in.Commit}, nil
+	return Deployed{Name: r.Name, From: from, To: in.Commit, Replaced: st.replaced(env.ChangeID)}, nil
 }
 
 // refused ends a deploy whose commit could not be readied for an up: the
 // checkout failed, or the policy or a data directory refused it. Nothing
-// was pulled or started; the previous commit is checked out again.
-func (h deploy) refused(ctx context.Context, env core.Env, st stackCtx, r row, seq int, from, to string, cause error) error {
+// was pulled or started; the previous commit is checked out again. broken says
+// that the checkout failed half way.
+func (h deploy) refused(ctx context.Context, env core.Env, st stackCtx, r row, seq int, from, to string, broken bool, cause error) error {
 	code, detail := deployDetail(r.Name, cause)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackBudget)
 	defer cancel()
 	if from != "" {
-		if err := checkout(rctx, st, from); err != nil {
+		if err := st.goBack(rctx, from, env.ChangeID, env.ChangeID+undoneSuffix, broken); err != nil {
 			env.Log.Error("stacks: a deploy was refused and the previous checkout was not restored", "stack", r.Name, "error", err)
 			_ = recordDeploy(ctx, env, r.Name, env.Principal.Actor, from, to, deployFailed)
 			return errcode.New(code, detail+"; commit "+short(from)+" could not be checked out again, so the checkout may hold commit "+
-				short(to)+"; nothing was started")
+				short(to)+"; nothing was started"+st.replacedNote(env.ChangeID))
 		}
 	}
 	if err := env.Effects.Skipped(rctx, seq); err != nil {
@@ -1137,7 +1170,7 @@ func (h deploy) refused(ctx context.Context, env core.Env, st stackCtx, r row, s
 	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, from, to, deployFailed); err != nil {
 		return err
 	}
-	return errcode.New(code, detail+"; nothing was pulled or started")
+	return errcode.New(code, detail+"; nothing was pulled or started"+st.replacedNote(env.ChangeID))
 }
 
 // failed rolls back a deploy whose pull, up or wait failed with cause, and
@@ -1153,7 +1186,8 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 		// effect, is what records that.
 		_, why := deployDetail(r.Name, rerr)
 		env.Log.Error("stacks: a deploy failed and its rollback failed", "stack", r.Name, "deploy", cause, "rollback", rerr)
-		return errcode.New(code, detail+"; the rollback failed too: "+why+"; undo this change, or check the stack on the host")
+		return errcode.New(code, detail+"; the rollback failed too: "+why+"; undo this change, or check the stack on the host"+
+			st.replacedNote(env.ChangeID))
 	}
 	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, before.Commit, to, deployFailed); err != nil {
 		return err
@@ -1163,9 +1197,11 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 		return fmt.Errorf("stacks: journal the rolled back deploy of %s: %w", r.Name, err)
 	}
 	if before.Commit == "" {
-		return errcode.New(code, detail+"; docker compose down removed the stack's containers again, keeping its volumes and data")
+		return errcode.New(code, detail+"; docker compose down removed the stack's containers again, keeping its volumes and data"+
+			st.replacedNote(env.ChangeID))
 	}
-	return errcode.New(code, detail+"; commit "+short(before.Commit)+" and the images the services ran were put back")
+	return errcode.New(code, detail+"; commit "+short(before.Commit)+" and the images the services ran were put back"+
+		st.replacedNote(env.ChangeID+undoneSuffix))
 }
 
 // Verify checks that the stack's newest deploy row names the commit and
@@ -1314,12 +1350,15 @@ func (h deploy) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.
 	if err := h.m.restore(ctx, env, st, r, back); err != nil {
 		if core.IsDefinite(err) && back.Commit != "" && undone.Commit != "" {
 			// Nothing was started, but the previous commit is checked out.
-			if cerr := checkout(ctx, st, undone.Commit); cerr != nil {
+			if cerr := st.goBack(ctx, undone.Commit, env.ChangeID+undoneSuffix, env.ChangeID, false); cerr != nil {
 				return core.InverseResult{}, fmt.Errorf("stacks: the undo of %s was refused (%s) and commit %s was not checked out again: %w",
 					r.Name, err.Error(), short(undone.Commit), cerr)
 			}
 		}
 		return core.InverseResult{}, err
+	}
+	if dir := st.replaced(env.ChangeID + undoneSuffix); dir != "" {
+		env.Log.Info("stacks: the undo of a deploy moved what was written in the checkout since", "stack", r.Name, "directory", dir)
 	}
 	return core.InverseResult{}, recordDeploy(ctx, env, r.Name, env.Principal.Actor, back.Commit, undone.Commit, deployUndone)
 }

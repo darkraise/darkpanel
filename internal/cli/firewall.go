@@ -172,7 +172,7 @@ func (a *app) firewallRestore(cmd *cobra.Command, c *api.Client, ch core.ChangeV
 	} else if err := printChange(cmd.OutOrStdout(), restored, nil); err != nil {
 		return err
 	}
-	return firewallOutcome(restored, core.StateConfirmed)
+	return endedIn(restored, core.StateConfirmed)
 }
 
 // firewallSnapshotOf returns the id of the snapshot the firewall took
@@ -216,17 +216,5 @@ func firewallShow(cmd *cobra.Command, ch changeWire, want string) error {
 	} else if err := printChange(cmd.OutOrStdout(), ch, nil); err != nil {
 		return err
 	}
-	return firewallOutcome(ch, want)
-}
-
-// firewallOutcome is the error of a rollback whose change did not end in
-// state want.
-func firewallOutcome(ch changeWire, want string) error {
-	if ch.State == want {
-		return nil
-	}
-	if ch.Error != nil {
-		return fmt.Errorf("change %s is %s, not %s: %s (%s)", ch.ID, ch.State, want, ch.Error.Message, ch.Error.Code)
-	}
-	return fmt.Errorf("change %s is %s, not %s", ch.ID, ch.State, want)
+	return endedIn(ch, want)
 }

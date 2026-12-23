@@ -82,7 +82,8 @@ func TestRecoverDatabase(t *testing.T) {
 		{"and nobody knows of the load", overShop, "load shop as LOADER in place", false, []func(*dbRig){unknown},
 			"the restore was cut off, and it is not known whether the load ended: database shop is either as it was before or holds the whole dump" + back, "shop [] " + preRestoreID + " failed"},
 		{"and the instance is gone", overShop, "load shop as LOADER in place", true, []func(*dbRig){says("aborted")},
-			"the restore was cut off, and it is not known whether the load ended: database shop is either as it was before or holds the whole dump" + stays + back, "shop [] " + preRestoreID + " failed"},
+			"the restore was cut off, and it is not known whether the load ended: database shop is either as it was before or holds the whole dump" +
+				"; its users did not get their rights on its tables back: databases: run a statement in darkpanel-db-pg1: connection refused" + stays + back, "shop [] " + preRestoreID + " failed"},
 		{"and PostgreSQL keeps its user", overShop, "load shop as LOADER in place", false, []func(*dbRig){says("aborted"), onPG(func(p *pgFake) {
 			p.fails["remove LOADER"] = &failing{-1, `ERROR:  role "x" cannot be dropped because some objects depend on it`}
 		})}, "the restore was cut off and its load was rolled back: database shop is as it was before; the temporary user LOADER could not be removed; " +
@@ -137,6 +138,56 @@ func TestRecoverDatabase(t *testing.T) {
 			}
 			if did := r.inst.pg.done(false); tt.row != "" && !tt.down && (!slices.Contains(did, "remove LOADER") || !slices.Contains(did, "remove "+oldLoader)) {
 				t.Errorf("the restore did %q, want its user and that of the earlier restore removed", did)
+			}
+		})
+	}
+}
+
+// A load that was cut off may be committed all the same. The users get their
+// rights back then from the record, but not twice.
+func TestRecoverGivesRightsBack(t *testing.T) {
+	const load, given = "load shop as LOADER in place", "give back 5b7b7d5d in shop"
+	views := holding("1259 TABLE public orders app", "1259 TABLE public carts web", "1259 MATERIALIZED VIEW public mv app", "0 MATERIALIZED VIEW DATA public mv app")
+	refused := onPG(func(p *pgFake) { p.fails[given] = &failing{-1, "ERROR:  boom"} })
+	for _, tt := range []struct {
+		name, at, ends string
+		change         []func(r *dbRig)
+		given          int
+		says           string // in the change's text
+	}{
+		{"committed", load, "committed", nil, 1, "the restore was cut off after the load had ended: database shop holds the whole dump, but its materialized views may be empty; " + itsWayBack},
+		{"committed, and PostgreSQL refuses", load, "committed", []func(*dbRig){refused}, 1, "; its users did not get their rights on its tables back; " + itsWayBack},
+		{"unknown", load, "unknown", nil, 1, "holds the whole dump; " + itsWayBack},
+		{"rolled back", load, "aborted", nil, 0, "its load was rolled back: database shop is as it was before; " + itsWayBack},
+		{"before the load", `user LOADER of ["app","web"]`, "unknown", nil, 0, "before its load began: database shop is as it was before; " + itsWayBack},
+		{"when they have them", "views shop", "committed", []func(*dbRig){views}, 1, "but its materialized views may be empty; " + itsWayBack},
+		{"when they did not get them", "views shop", "committed", []func(*dbRig){views, onPG(func(p *pgFake) { p.fails[given] = &failing{1, "ERROR:  boom"} })}, 2,
+			"but its materialized views may be empty; " + itsWayBack},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newPGRig(t, append(tt.change, onPG(func(p *pgFake) {
+				p.rights, p.ends = "5b7b7d5d", tt.ends
+				p.watch = func() (string, []databases.Blocker) { return "77", nil }
+				p.load = func(_ context.Context, c *pgCall) (int, string, error) { return 0, "", c.readErr }
+			}))...)
+			cv := r.cutOff(overShop, func(die func()) {
+				r.inst.pg.set(func(p *pgFake) {
+					p.onDo = func(what string) {
+						if unnamed(what) == tt.at {
+							die()
+						}
+					}
+				})
+			})
+			if !strings.Contains(cv.Error.Message, tt.says) {
+				t.Errorf("the change says\n%s\nwant\n%s", cv.Error.Message, tt.says)
+			}
+			did := r.inst.pg.done(false)
+			if n := len(slices.DeleteFunc(slices.Clone(did), func(what string) bool { return what != given })); n != tt.given {
+				t.Errorf("the restore did %q and gave the rights back %d times, want %d", did, n, tt.given)
+			}
+			if left := r.tableRights(); left != "" {
+				t.Errorf("the record still holds the rights %q", left)
 			}
 		})
 	}

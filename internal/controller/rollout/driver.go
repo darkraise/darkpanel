@@ -21,10 +21,12 @@ const (
 	// polls the updating host's operation.
 	PollInterval = 5 * time.Second
 	// HostTimeout is how long the driver follows one host's update operation
-	// before the rollout drains.
+	// before the rollout drains, and how long it asks a connected host that
+	// does not answer.
 	HostTimeout = 10 * time.Minute
-	// callTimeout bounds one dispatcher call.
-	callTimeout = 30 * time.Second
+	// callTimeout bounds one dispatcher call. A host that plans its update reads
+	// the release index first, and has to have time left to say that it cannot.
+	callTimeout = 2 * update.IndexTimeout
 	// passSteps bounds the transitions of one pass; a pass that needs more
 	// continues at the next tick.
 	passSteps = 16
@@ -79,7 +81,7 @@ type Driver struct {
 	timer   core.Timer
 	started bool
 	stopped bool
-	// stuckWarned is when follow last warned of a draining rollout whose
+	// stuckWarned is when overdue last warned of a draining rollout whose
 	// host's update outlived HostTimeout; guarded by mu.
 	stuckWarned time.Time
 }
@@ -212,19 +214,29 @@ func (d *Driver) write(ctx context.Context, r record, fn func(tx *sql.Tx, now ti
 
 // notYet reports whether a dispatcher error only means the host cannot
 // answer now: it is offline, another apply of the same plan, a backup run or
-// a change that ends by itself holds a lock, or the call failed in transport
-// or in this process (an error that carries no *errcode.Error). A restore can
-// hold its lock for a day, and the driver asks at every pass until it is
-// free or the rollout is cancelled. errcode.From reports an uncoded
-// error as internal too, but an agent that answers internal has answered,
-// and would answer the same forever, so a coded internal fails the host.
+// a change that ends by itself holds a lock, or it gave no answer (see
+// silent). A restore can hold its lock for a day, and the driver asks at every
+// pass until it is free or the rollout is cancelled.
 func notYet(err error) bool {
-	var coded *errcode.Error
-	if !errors.As(err, &coded) {
+	if silent(err) {
 		return true
 	}
-	return coded.Code == errcode.HostOffline || coded.Code == errcode.LockHeld
+	code := errcode.From(err).Code
+	return code == errcode.HostOffline || code == errcode.LockHeld
 }
+
+// silent reports whether err says that a connected host gave no answer: the
+// call ran out of time, or failed in transport or in this process, so it
+// carries no *errcode.Error. errcode.From reports such an error as internal
+// too, but an agent that answers internal has answered, and would answer the
+// same forever, so a coded internal fails the host.
+func silent(err error) bool {
+	var coded *errcode.Error
+	return !errors.As(err, &coded)
+}
+
+// errSilent is what the update of a silent host waits for.
+var errSilent = core.ErrorDetail{Code: string(errcode.HostNoAnswer), Message: "the host is connected but does not answer"}
 
 // detailOf is the error a host records for a dispatcher refusal.
 func detailOf(err error) *core.ErrorDetail {
@@ -307,7 +319,8 @@ func (d *Driver) handOff(ctx context.Context, r record, h *hostRecord) (bool, er
 	case core.StateFailed, core.StateInterrupted:
 		return d.resolveChange(ctx, r, h, v)
 	default:
-		return false, nil
+		return d.overdue(ctx, r, h, h.ApplySentAt, core.ErrorDetail{Code: string(errcode.UpdateInterrupted),
+			Message: fmt.Sprintf("its update did not start within %s", HostTimeout)})
 	}
 }
 
@@ -341,20 +354,33 @@ func (d *Driver) resolveChange(ctx context.Context, r record, h *hostRecord, v c
 // refused handles a dispatcher error: the host fails unless the error only
 // means it cannot answer now, and then says what its update waits for. That
 // can take a day, and every host after it and every other rollout waits too.
+// Only a silent host is given up after HostTimeout: nothing says that it will
+// ever answer.
 func (d *Driver) refused(ctx context.Context, r record, h *hostRecord, err error) (bool, error) {
 	if !notYet(err) {
 		return d.failHost(ctx, r, h, detailOf(err))
 	}
 	e := detailOf(err)
-	if e.Code == string(errcode.Internal) || h.Error != nil && *h.Error == *e {
-		d.cfg.Log.Debug("rollout: host not ready", "rollout", r.ID, "host", h.HostID, "error", err)
+	if silent(err) {
+		e = &errSilent
+	}
+	if h.Error == nil || *h.Error != *e {
+		d.cfg.Log.Info("rollout: a host's update waits", "rollout", r.ID, "host", h.HostID, "error", err)
+		_, err = d.write(ctx, r, func(tx *sql.Tx, _ time.Time) error {
+			return setRolloutHost(ctx, tx, r.ID, h.HostID, h.State, e)
+		})
+		return false, err
+	}
+	d.cfg.Log.Debug("rollout: host not ready", "rollout", r.ID, "host", h.HostID, "error", err)
+	if !silent(err) {
 		return false, nil
 	}
-	d.cfg.Log.Info("rollout: a host's update waits", "rollout", r.ID, "host", h.HostID, "error", err)
-	_, err = d.write(ctx, r, func(tx *sql.Tx, _ time.Time) error {
-		return setRolloutHost(ctx, tx, r.ID, h.HostID, h.State, e)
-	})
-	return false, err
+	// The rollout was last written when the host fell silent.
+	gaveUp := core.ErrorDetail{Code: e.Code, Message: fmt.Sprintf("the host was connected but did not answer for %s", HostTimeout)}
+	if !handedOff(h) && d.cfg.Clock.Now().Sub(r.UpdatedAt) >= HostTimeout {
+		return d.failHost(ctx, r, h, &gaveUp)
+	}
+	return d.overdue(ctx, r, h, r.UpdatedAt, gaveUp)
 }
 
 // unenrolled returns the error a host fails with when it was revoked or
@@ -429,9 +455,8 @@ func (d *Driver) status(ctx context.Context, hostID string, in core.UpdateStatus
 // 3): the host commits when the newest record is committed at the
 // rollout's version, and fails when any record failed or rolled back. Any
 // error of the status read is "not yet", a refusal included: the operation
-// may still be running, and the host fails only once it is over. While a
-// running rollout's host is not done HostTimeout after its operation was
-// stored, the rollout drains; a draining one keeps waiting, with a warning.
+// may still be running, and the host fails only once it is over, or overdue
+// HostTimeout after its operation was stored.
 func (d *Driver) follow(ctx context.Context, r record, h *hostRecord) (bool, error) {
 	st, err := d.status(ctx, h.HostID, core.UpdateStatusInput{OperationID: *h.OperationID})
 	if err == nil {
@@ -445,8 +470,16 @@ func (d *Driver) follow(ctx context.Context, r record, h *hostRecord) (bool, err
 	} else {
 		d.cfg.Log.Debug("rollout: operation status unavailable", "rollout", r.ID, "host", h.HostID, "error", err)
 	}
+	return d.overdue(ctx, r, h, h.FollowedAt, core.ErrorDetail{Code: string(errcode.UpdateInterrupted),
+		Message: fmt.Sprintf("its update did not finish within %s", HostTimeout)})
+}
+
+// overdue is for a host that was sent its update and has not said how it ended:
+// HostTimeout after since, a running rollout fails with e and drains, since the
+// host may still be updating; a draining one keeps waiting, with a warning.
+func (d *Driver) overdue(ctx context.Context, r record, h *hostRecord, since time.Time, e core.ErrorDetail) (bool, error) {
 	now := d.cfg.Clock.Now()
-	if now.Sub(h.FollowedAt) < HostTimeout {
+	if now.Sub(since) < HostTimeout {
 		return false, nil
 	}
 	if r.State != core.RolloutRunning {
@@ -457,18 +490,24 @@ func (d *Driver) follow(ctx context.Context, r record, h *hostRecord) (bool, err
 			d.stuckWarned = now
 			d.cfg.Log.Warn("rollout: a draining rollout is still waiting for its host's update; "+
 				"core.update.rollout-cancel with force ends it if the host never comes back",
-				"rollout", r.ID, "host", h.HostID, "operation", *h.OperationID, "since", h.FollowedAt)
+				"rollout", r.ID, "host", h.HostID, "since", since)
 		}
 		return false, nil
 	}
-	e := &core.ErrorDetail{Code: string(errcode.UpdateInterrupted),
-		Message: fmt.Sprintf("host %s: its update did not finish within %s", h.HostID, HostTimeout)}
 	return d.write(ctx, r, func(tx *sql.Tx, now time.Time) error {
+		if err := d.notifyFailed(ctx, tx, r, h.HostID, &e, false); err != nil {
+			return err
+		}
 		if err := skipWaiting(ctx, tx, r.ID); err != nil {
 			return err
 		}
-		return setRollout(ctx, tx, r.ID, core.RolloutDraining, core.RolloutFailed, e, now)
+		return setRollout(ctx, tx, r.ID, core.RolloutDraining, core.RolloutFailed, ofHost(h, &e), now)
 	})
+}
+
+// ofHost is e as the error of h's rollout.
+func ofHost(h *hostRecord, e *core.ErrorDetail) *core.ErrorDetail {
+	return &core.ErrorDetail{Code: e.Code, Message: fmt.Sprintf("host %s: %s", h.HostID, e.Message)}
 }
 
 // operationResult reads an operation's records, newest first: failure is
@@ -540,8 +579,7 @@ func (d *Driver) endHost(ctx context.Context, r record, h *hostRecord, state str
 			if err := skipWaiting(ctx, tx, r.ID); err != nil {
 				return err
 			}
-			re := &core.ErrorDetail{Code: e.Code, Message: fmt.Sprintf("host %s: %s", h.HostID, e.Message)}
-			return setRollout(ctx, tx, r.ID, core.RolloutFailed, core.RolloutFailed, re, now)
+			return setRollout(ctx, tx, r.ID, core.RolloutFailed, core.RolloutFailed, ofHost(h, e), now)
 		}
 		return nil
 	})

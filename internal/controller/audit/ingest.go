@@ -3,13 +3,17 @@ package audit
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/oklog/ulid/v2"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -87,15 +91,16 @@ type IngesterConfig struct {
 }
 
 // Ingester copies agent journals into core_audit (ADR 0003, spec section
-// 11): it reads the entries after the host's core_journal_cursor, stores them
-// with the cursor in one transaction, and then acknowledges the cursor so the
-// agent deletes them. When the agent reports a journal epoch other than the
-// cursor's, the cursor starts again at (epoch, 0). A host that answers
-// host.offline is skipped, and each host's ingestion ends after
-// IngestTimeout on the configured clock. Each host's result is reported, in
-// core_ingest_status and the log, whichever method ran it. Its methods are
-// safe for concurrent use; the ingestions of one host run one at a time, and
-// no host waits for another.
+// 11): it reads all that a host's journal holds, stores the entries that the
+// log does not have, with the host's core_journal_cursor in one transaction,
+// and then acknowledges what it read so the agent deletes it. The cursor starts
+// again when the agent reports another journal epoch than the cursor's, and, in
+// an epoch of the controller's own making, when the host was put back to an
+// older image of its disk. A host that answers host.offline is skipped, and
+// each host's ingestion ends after IngestTimeout on the configured clock. Each
+// host's result is reported, in core_ingest_status and the log, whichever
+// method ran it. Its methods are safe for concurrent use; the ingestions of one
+// host run one at a time, and no host waits for another.
 type Ingester struct {
 	cfg IngesterConfig
 
@@ -111,9 +116,8 @@ type Ingester struct {
 // a whole ingestion.
 type hostJournal struct {
 	mu    sync.Mutex
-	acked map[string]int64 // the last sequence acknowledged, by epoch: a sequence starts again in a new one
-	state *ingestState     // the last result stored; nil before the first
-	sent  hostNotices      // what the journal sent
+	state *ingestState // the last result stored; nil before the first
+	sent  hostNotices  // what the journal sent
 }
 
 // NewIngester returns an ingester for cfg. Call Start to ingest every
@@ -201,7 +205,7 @@ func (in *Ingester) journal(hostID string) *hostJournal {
 	defer in.mu.Unlock()
 	j := in.hosts[hostID]
 	if j == nil {
-		j = &hostJournal{acked: map[string]int64{}}
+		j = &hostJournal{}
 		in.hosts[hostID] = j
 	}
 	return j
@@ -300,34 +304,65 @@ func (in *Ingester) ingest(ctx context.Context, hostID string, j *hostJournal) e
 	if err != nil {
 		return err
 	}
-	epoch := ""
+	reported := ""
 	if e, ok := in.cfg.Agents.(Epochs); ok {
-		epoch = e.JournalEpoch(hostID)
+		reported = e.JournalEpoch(hostID)
 	}
-	stored, cursor, err := in.cfg.Store.cursor(ctx, hostID)
+	epoch, cursor, err := in.cfg.Store.cursor(ctx, hostID)
 	if err != nil {
 		return err
 	}
-	if stored != epoch {
-		if err := in.cfg.Store.restart(ctx, hostID, epoch); err != nil {
+	if epoch != reported && !strings.HasPrefix(epoch, reported+epochSep) {
+		epoch = reported
+		if cursor, err = in.cfg.Store.restart(ctx, hostID, epoch, nil); err != nil {
 			return err
 		}
-		cursor = 0
 	}
-	for {
-		entries, err := agent.Journal(ctx, cursor, journalPage)
+	// read is the last entry read that the log has. The agent deletes what is
+	// acknowledged, so what it holds up to the cursor is an entry whose
+	// acknowledgement got lost, or not the one that the log has: see putBack.
+	var read int64
+	ack := func() error {
+		if read == 0 {
+			return nil
+		}
+		if err := agent.Ack(ctx, read); err != nil {
+			return fmt.Errorf("audit: acknowledge the journal of %s: %w", hostID, err)
+		}
+		return nil
+	}
+	for more := true; more; {
+		entries, err := agent.Journal(ctx, read, journalPage)
 		if err != nil {
 			return fmt.Errorf("audit: read the journal of %s: %w", hostID, err)
 		}
-		if len(entries) == 0 {
-			break
-		}
-		prev := cursor
+		more = len(entries) >= journalPage
+		prev := read
 		for _, e := range entries {
 			if e.Seq <= prev {
 				return &ingestFailure{fmt.Sprintf("audit: the journal of %s returned sequence %d after %d", hostID, e.Seq, prev)}
 			}
 			prev = e.Seq
+		}
+		known, err := in.cfg.Store.known(ctx, hostID, epoch, cursor, entries)
+		if err != nil {
+			return err
+		}
+		if known > 0 {
+			read, entries = entries[known-1].Seq, entries[known:]
+		}
+		if len(entries) == 0 {
+			continue
+		}
+		if entries[0].Seq <= cursor {
+			// The entries that the log has go first: in the new epoch they
+			// would be unknown if they were read again.
+			if err := ack(); err != nil {
+				return err
+			}
+			if epoch, err = in.putBack(ctx, hostID, reported, cursor, entries[0].Seq); err != nil {
+				return err
+			}
 		}
 		n := in.notices(j)
 		if err := in.cfg.Store.advance(ctx, hostID, epoch, entries, prev, n); err != nil {
@@ -337,20 +372,54 @@ func (in *Ingester) ingest(ctx context.Context, hostID string, j *hostJournal) e
 		if in.cfg.OnEntries != nil {
 			in.cfg.OnEntries(hostID, entries)
 		}
-		cursor = prev
-		if len(entries) < journalPage {
-			break
+		read, cursor = prev, prev
+	}
+	return ack()
+}
+
+// epochSep parts the journal epoch that an agent reports from what putBack
+// adds to it.
+const epochSep = "/"
+
+// putBack starts a new epoch for hostID, records in the log why, and returns
+// it. The log has the host's entries up to cursor, and its journal holds
+// another one at sequence next: the host runs from an older image of its disk,
+// which holds the sequence and the epoch of its time. Under that epoch, its new
+// entries would pass for the ones that the log has.
+func (in *Ingester) putBack(ctx context.Context, hostID, reported string, cursor, next int64) (string, error) {
+	now := in.cfg.Clock.Now()
+	epoch := reported + epochSep + ulid.MustNew(ulid.Timestamp(now), rand.Reader).String()
+	_, err := in.cfg.Store.restart(ctx, hostID, epoch, &core.AuditEntry{
+		At: now, Actor: "system:journal", HostID: hostID, Action: "core.journal.put-back", Version: 1, Phase: "interrupt",
+		Input:  fmt.Appendf(nil, `{"loggedUpTo":%d,"continuesAt":%d}`, cursor, next),
+		Result: "error", ErrorCode: string(errcode.JournalPutBack),
+	})
+	if err != nil {
+		return "", err
+	}
+	in.cfg.Log.Warn("audit: a host's journal went back; the host runs from an older image of its disk",
+		"host", hostID, "loggedUpTo", cursor, "continuesAt", next)
+	return epoch, nil
+}
+
+// known counts the first of entries that the log has: those up to cursor whose
+// row under hostID's epoch has their time.
+func (s *Store) known(ctx context.Context, hostID, epoch string, cursor int64, entries []core.JournalEntry) (int, error) {
+	for i, e := range entries {
+		if e.Seq > cursor {
+			return i, nil
+		}
+		var same bool
+		if err := s.db.Read().QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT 1 FROM core_audit WHERE host_id = ? AND epoch = ? AND seq = ? AND at = ?)",
+			hostID, epoch, e.Seq, e.At.UTC().Format(timeFormat)).Scan(&same); err != nil {
+			return 0, fmt.Errorf("audit: look for an entry of %s: %w", hostID, err)
+		}
+		if !same {
+			return i, nil
 		}
 	}
-	// A previous process may have stored entries and stopped before its Ack,
-	// so the first run of this process acknowledges the stored cursor too.
-	if cursor > j.acked[epoch] {
-		if err := agent.Ack(ctx, cursor); err != nil {
-			return fmt.Errorf("audit: acknowledge the journal of %s: %w", hostID, err)
-		}
-		j.acked[epoch] = cursor
-	}
-	return nil
+	return len(entries), nil
 }
 
 // cursor is the journal epoch and highest sequence of hostID stored in
@@ -391,18 +460,27 @@ func (s *Store) recordIngestion(ctx context.Context, hostID string, st ingestSta
 	return nil
 }
 
-// restart moves hostID's cursor to the start of the journal epoch epoch.
-func (s *Store) restart(ctx context.Context, hostID, epoch string) error {
+// restart moves hostID's cursor to the journal epoch epoch and answers the
+// highest sequence that core_audit has of it: 0, unless the host is back at an
+// epoch it had before. With why, it stores that entry too.
+func (s *Store) restart(ctx context.Context, hostID, epoch string, why *core.AuditEntry) (int64, error) {
+	var seq int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx,
-			`INSERT INTO core_journal_cursor (host_id, epoch, acked_seq) VALUES (?, ?, 0)
-			 ON CONFLICT (host_id) DO UPDATE SET epoch = excluded.epoch, acked_seq = 0`, hostID, epoch)
-		return err
+		if why != nil {
+			if err := s.insert(ctx, tx, *why, "", false); err != nil {
+				return err
+			}
+		}
+		return tx.QueryRowContext(ctx,
+			`INSERT INTO core_journal_cursor (host_id, epoch, acked_seq)
+			 VALUES (?, ?, (SELECT coalesce(max(seq), 0) FROM core_audit WHERE host_id = ? AND epoch = ?))
+			 ON CONFLICT (host_id) DO UPDATE SET epoch = excluded.epoch, acked_seq = excluded.acked_seq
+			 RETURNING acked_seq`, hostID, epoch, hostID, epoch).Scan(&seq)
 	})
 	if err != nil {
-		return fmt.Errorf("audit: restart the journal cursor of %s: %w", hostID, err)
+		return 0, fmt.Errorf("audit: restart the journal cursor of %s: %w", hostID, err)
 	}
-	return nil
+	return seq, nil
 }
 
 // advance stores entries of hostID's journal epoch epoch and moves its

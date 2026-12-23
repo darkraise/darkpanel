@@ -277,7 +277,7 @@ func TestTroubledHostsDelayNobody(t *testing.T) {
 				t.Errorf("%s was checked %+v, want at once", h, c)
 			}
 		}
-		f.pass(91 * time.Second)
+		f.pass(121 * time.Second)
 		attempts := map[string]string{
 			"b-hangs00": "The host did not answer in time.",
 			"b-hangs01": "The host did not answer in time.",
@@ -288,7 +288,7 @@ func TestTroubledHostsDelayNobody(t *testing.T) {
 		for h, why := range attempts {
 			r := f.report(admin, h)
 			end := f.checks(h)[0].end
-			if h == "b-hangs00" && end.Sub(t0) != 90*time.Second {
+			if h == "b-hangs00" && end.Sub(t0) != 2*time.Minute {
 				t.Errorf("the facts of a host that hangs were waited for %v", end.Sub(t0))
 			}
 			if want := (&report.Attempt{At: stamped(end), Reason: why, NextAt: stamped(end.Add(time.Hour))}); r.State != report.StateFailed || mustJSON(t, r.Failed) != mustJSON(t, want) {
@@ -652,7 +652,7 @@ func TestTheReadsOfACheck(t *testing.T) {
 			scope core.Scope
 			limit time.Duration
 		}
-		reads := []want{{"firewall.exposure", core.ScopeRead, 30 * time.Second}, {"baseline.host.facts", core.ScopeAdmin, 90 * time.Second},
+		reads := []want{{"firewall.exposure", core.ScopeRead, 30 * time.Second}, {"baseline.host.facts", core.ScopeAdmin, 2 * time.Minute},
 			{"system.updates", core.ScopeRead, time.Minute}, {"system.autoupdates", core.ScopeRead, 20 * time.Second},
 			{"system.reboot", core.ScopeRead, 30 * time.Second}, {"fail2ban.status.get", core.ScopeRead, 20 * time.Second}}
 		got := map[string][]want{}

@@ -28,15 +28,19 @@ const STATES = [
   "UI-2 Backups: running",
   "UI-2 Backups: failed run",
   "UI-2 Backups: snapshot browser",
+  "UI-2 Backups: snapshots of two hosts",
+  "UI-2 Backups: incomplete snapshots",
   "UI-2 Backups: unconfirmed database snapshots",
   "UI-2 Backups: restored copies",
   "UI-2 Backups: loading and error",
   "UI-2 Backups: worst case",
   "UI-3 Plan form: default",
   "UI-3 Plan form: invalid schedule",
+  "UI-3 Plan form: fewer snapshots kept",
   "UI-4 Restore: copy",
   "UI-4 Restore: in place files",
   "UI-4 Restore: in place database",
+  "UI-4 Restore: incomplete volume",
   "UI-4 Restore: unconfirmed database",
   "UI-4 Restore: reading the snapshot",
   "UI-4 Restore: superuser rights",
@@ -113,6 +117,10 @@ describe("M12 boards", () => {
 
     expect(within(worst).getByText("Showing 6 of 12 restored copies")).toBeTruthy()
 
+    const shared = screen.getByRole("region", { name: "UI-2 Backups: snapshots of two hosts" })
+    expect(within(shared).getAllByText("Other host")).toHaveLength(1)
+    const incomplete = screen.getByRole("region", { name: "UI-2 Backups: incomplete snapshots" })
+    expect(within(incomplete).getAllByText("Incomplete")).toHaveLength(2)
     const rebuilt = screen.getByRole("region", { name: "UI-2 Backups: unconfirmed database snapshots" })
     expect(within(rebuilt).getAllByText("Not confirmed complete")).toHaveLength(2)
     const unconfirmed = screen.getByRole("region", { name: "UI-4 Restore: unconfirmed database" })
@@ -122,6 +130,8 @@ describe("M12 boards", () => {
 
     const invalid = screen.getByRole("region", { name: "UI-3 Plan form: invalid schedule" })
     expect(within(invalid).getByRole("textbox", { name: "Schedule" }).getAttribute("aria-invalid")).toBe("true")
+    const fewer = screen.getByRole("region", { name: "UI-3 Plan form: fewer snapshots kept" })
+    expect(within(fewer).getByText("The next run removes what this no longer keeps. An undo does not bring it back.")).toBeTruthy()
 
     const inplace = screen.getByRole("region", { name: "UI-4 Restore: in place files" })
     expect(within(inplace).getByRole("radio", { name: "Restore in place" }).getAttribute("aria-checked")).toBe("true")

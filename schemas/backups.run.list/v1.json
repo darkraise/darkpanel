@@ -189,6 +189,10 @@
               "failed"
             ]
           },
+          "incomplete": {
+            "type": "boolean",
+            "description": "restic could not read all of the source, so the snapshot lacks files, or a container used the volume meanwhile."
+          },
           "errorCode": {
             "type": "string"
           },

@@ -91,10 +91,14 @@ The uninstall is refused with:
 
 - `system.firewall_integration_on` while the firewall's Docker integration is
   on: turn it off first with `firewall.docker.disable`;
-- `system.firewall_pending` while a firewall change still awaits its
-  confirmation: keep or revert it first;
+- `system.firewall_pending` while a firewall change awaits its confirmation or
+  needs a repair: keep, revert or repair it first;
+- `system.change_pending` while any other change on the host has not ended, such
+  as the deploy of a stack, or a backup run has containers stopped or dumps a
+  database: wait for it, and settle a change that waits for you;
 - `system.docker_labelled` while a container belongs to another Darkpanel
-  module, such as Nginx Proxy Manager: remove it on that module's page first;
+  module, such as Nginx Proxy Manager, a Git stack or a database instance:
+  remove it on that module's page first. The message names a container's stack;
 - `system.purge_refused` for a purge when the Docker daemon does not answer,
   so nothing can be counted, or when a data directory is a symbolic link or a
   mount point.
@@ -161,11 +165,11 @@ of the Docker actions has a revert timer.
 | `docker.network.remove` | `darkpanel docker network remove` | Irreversible | `operate` | Removes a network. You type its name. |
 | `docker.volume.create` | `darkpanel docker volume create` | Undone by an inverse | `operate` | Creates a volume. Undo removes it, if no container uses it. |
 | `docker.volume.remove` | `darkpanel docker volume remove` | Irreversible | `operate` | Removes a volume and the data in it. You type its name. |
-| `docker.compose.up` | `darkpanel docker compose up` | Irreversible | `admin` | Creates or recreates the containers of a project. You type the project name. |
+| `docker.compose.up` | `darkpanel docker compose up` | Irreversible | `admin` | Creates or recreates the containers of a project. The plan names each service that it changes, starts, or gives another number of containers. You type the project name. |
 | `docker.compose.down` | `darkpanel docker compose down` | Irreversible | `admin` | Stops and removes the containers of a project. You type the project name. |
 | `docker.compose.pull` | `darkpanel docker compose pull` | Undone by an inverse | `admin` | Pulls the images of a project. Undo does nothing. |
 | `docker.compose.restart` | `darkpanel docker compose restart` | Undone by an inverse | `admin` | Restarts the containers of a project. Undo starts the ones that were running before and are stopped now. |
-| `docker.compose.update` | `darkpanel docker compose update` | Undone by an inverse | `operate` | Pulls the images of a project and recreates the containers whose image changed; when they do not run healthy, puts the images back. Undo tags the images the services ran again and recreates the containers from them. |
+| `docker.compose.update` | `darkpanel docker compose update` | Undone by an inverse | `operate` | Pulls the images of the services of a project that run and recreates the containers whose image changed; when they do not run healthy, puts the images back. Undo tags the images the services ran again and recreates the containers from them. |
 
 An undo reads the record of what the change did and acts only on effects that
 happened. If someone changed the object since, for example by starting a
@@ -212,15 +216,23 @@ Darkpanel module, those of a Git stack or a database instance included, because
 they hold credentials the module manages. It runs only through the controller,
 so `--local` does not work with it.
 
-The logs of containers that belong to a Darkpanel module are filtered: values
-that the module registered as secrets are removed from the lines.
+The logs of Nginx Proxy Manager and of the Cloudflare connector are filtered:
+the secrets Darkpanel manages for them are removed from the lines. Any other
+log, that of a Git stack or a database instance included, is shown as the
+program wrote it.
 
 ## Guards
 
-Two refusals protect objects from a careless change:
+Three refusals protect objects from a careless change:
 
 - `docker.in_use`: removing a network or a volume that a container uses fails
   at the plan and names the containers.
+- `backups.busy`: a container that a backup run or a restore in place keeps
+  stopped cannot be started, stopped, restarted or removed until the run or the
+  restore has ended, nor can any other container of the volume it works on, and
+  that volume cannot be removed. The message names the backup plan or the
+  restore. The undo of such a change is refused the same way and can be tried
+  again later.
 - `docker.owned`: a change to an object that carries the label
   `darkpanel.module` is refused. Another Darkpanel module, such as the
   firewall, the reverse proxy or the tunnel connector, created it and manages
@@ -257,17 +269,22 @@ project's stored one.
 
 Darkpanel finds projects from the labels Compose puts on containers, such as
 `com.docker.compose.project`, and from the directory, files and environment
-files those labels name. It records each one the first time it sees it, so a
-project stays in the list after `down` has removed its containers. The project
-of a stack leaves the list when the stack is deleted. A project that Darkpanel
-has never seen cannot be run: start it once with Compose yourself so that
-discovery finds it.
+files those labels name. When you start a project without `--env-file`, Compose
+reads the file `.env` in the project's directory and no label says so. Darkpanel
+counts that file as one of the project's files too. It records each project the
+first time it sees it, so a project stays in the list after `down` has removed
+its containers. The project of a stack leaves the list when the stack is
+deleted. A project that Darkpanel has never seen, and that has no container on
+the host now, cannot be run: start it once with Compose yourself.
 
 Compose profiles are not stored in the labels. Each project has a `profile`
 list of its own that you set, empty by default. Every run passes it as
 `--profile`, and the plan shows it. The projects tab has a Profiles field. The
-list `projects` also shows the config hash, and whether the Compose files
-changed since the last run, which the plan shows too.
+list `projects` also shows the config hash, and whether the project's files, its
+environment files included, changed since the last run, which the plan shows
+too. A file that one of them names in `include` is not compared. Versions up to
+1.0.0-rc.5 kept no record of a `.env` that no label names, so a change of that
+file alone shows only after the next run.
 
 ### What a project must satisfy
 
@@ -275,8 +292,9 @@ Compose runs as root and reads files that someone can edit, so the module
 checks before it plans and again before it applies. It refuses with
 `docker.compose_unavailable` and the reason when:
 
-- the project's directory or any of its files is not an absolute, clean path,
-  is missing, is not a regular file or directory, or has a symlink in its path;
+- the project's directory or any of its files, the `.env` that Compose reads
+  included, is not an absolute, clean path, is missing, is not a regular file or
+  directory, or has a symlink in its path;
 - any component of the path is writable by its group or others, other than a
   root-owned sticky directory such as `/tmp`;
 - a file or an ancestor is owned by anyone other than root and the owner of the
@@ -372,7 +390,9 @@ keeps those with an update, or those whose state is unknown.
 | Not checked | The last check did not see the image, for example because the container is newer. |
 
 - **Check now** needs `operate`. It asks every registry again and can take
-  5 minutes. A host that was never checked says "Not checked yet".
+  5 minutes. A check that is cut off or needs longer keeps the answers it has,
+  but does not count as the last check. A host that was never checked says
+  "Not checked yet".
 - **Sign in**, **Sign in again** and **Replace the sign-in** stand below an image
   that its registry keeps back. They are for admins and open the form of a
   [registry sign-in](#registry-sign-ins). Afterwards "Checking again" stands
@@ -393,9 +413,9 @@ A container is current when it runs the image the registry has for its tag,
 whatever image the host's tag names. So a container that still runs an older
 image shows an update available after another project's update or a
 `docker pull` moved the tag, and an update or its undo shows at once, without
-a new check. A container that `docker compose run` left behind shows its
-state but does not count for its project, because an update does not recreate
-it.
+a new check. A container that `docker compose run` left behind, and one of a
+service that does not run, shows its state but does not count for its project,
+because an update does not recreate it.
 
 An image the host built itself is `local`, and no registry is asked for it.
 Under Docker's containerd image store Darkpanel can tell such an image only
@@ -409,31 +429,69 @@ Set no automatic update window on a project with such an image.
 A registry that answered with a rate limit is asked again after 6 hours.
 
 `docker.compose.update` updates the images of a recorded project with its
-stored profiles. It needs the `operate` scope, runs for up to 30 minutes, and
-records the image each service runs, pulls, runs `up -d --no-build` and waits
-up to 3 minutes for the containers to report healthy or, without a
+stored profiles. It needs the `operate` scope and runs for up to 30 minutes.
+It acts on the services that run, and on each job that one of them waits for
+to complete (`service_completed_successfully`), which runs again. It records
+the image each of these runs, pulls, runs `up -d --no-build` for them alone
+and waits up to 3 minutes for their containers to report healthy or, without a
 healthcheck, to have run for 10 seconds. When they do not, it tags the
 recorded images again and runs `up` again before it reports the failure. A
-recreated container loses its
-writable layer, and the plan says so, with the image each service runs. A
-container that uses the network, processes, IPC or volumes of another
+recreated container loses its writable layer and the networks somebody
+connected it to by hand, and the plan says so, with the image each service
+runs. A container that uses the network, processes, IPC or volumes of another
 service's container, such as one behind a VPN container, is recreated with it.
 
-The update applies no configuration you have not reviewed: it refuses with
-`docker.compose_config_changed` when a service's configuration, as Compose
-hashes it from the project's files with the values of its env files, differs
-from the one its container runs with, when a service has no container, or
-when a container belongs to a service the files no longer declare. Run
-`docker.compose.up` first to apply the new configuration. It refuses with
-`docker.owned` a project named `darkpanel` or starting with it, which
-includes database instances, and a project in the stacks directory
+An update changes images alone. A service that does not run or is paused, one
+with `scale: 0`, and a container of a service that the files no longer declare
+stay as they are, and the plan names them. A service that was scaled by hand, or
+whose number of replicas was edited since, keeps the containers it has. An
+update does not count as a run of the project's files: those that changed since
+the last run stay marked as changed. While no service of the project runs, the
+update is refused with `docker.compose_unavailable`: start the project first.
+
+The update applies no configuration you have not reviewed. It refuses with
+`docker.compose_config_changed`, and names the first reason, when:
+
+- a service's configuration, as Compose hashes it from the project's files with
+  the values of its env files and label files, differs from the one its
+  container runs with;
+- a network, volume, config or secret of a service is another one than the
+  files declare now, or a network has another definition;
+- a config or secret has its value in the project's files or in a variable, and
+  Darkpanel has no record of running the files as they are now: they or the
+  project's `.env` changed since, it never ran them, or a version up to
+  1.0.0-rc.5 did, which kept no record of that `.env`. Docker keeps nothing that
+  tells whether the value is still the same;
+- a service does not run that another one needs: because it uses its network,
+  processes or IPC, or waits for it to be healthy;
+- a job to run again has no container, for example after a prune;
+- the containers of one service run two images.
+
+Run `docker.compose.up` first, whose plan names what it changes. For two kinds of
+service nothing tells whether the container runs what the files declare: one
+with `use_api_socket`, and one that is given a config or secret by its value
+while the project's files `include` others. Their project is refused with
+`docker.compose_unavailable`: update it with `docker compose pull` and
+`docker compose up -d` on the host. The update refuses with `docker.owned` a
+project named `darkpanel` or starting with it, which includes database
+instances, and a project in the stacks directory
 `/var/lib/darkpanel-data/stacks`, which `stacks.stack.update` updates.
 
-The undo restores the images, not data the new version wrote. It makes the
-checks of an update first. When one of them fails, or a recorded image is no
-longer on the host, for example after an image prune (`docker.image_gone`),
-the undo is refused with the reason: it changes nothing, and the project
-stays free for other changes.
+The undo restores the images, not data the new version wrote, and starts the
+services that were updated. Services that ran two images of one tag each get
+their own back. When the project's files changed since the update, the undo
+makes the checks of an update first: put the files back as they were. When a
+check fails, when somebody gave a service another image by hand
+(`core.undo_conflict`), or when a recorded image is no longer on the host, for
+example after an image prune (`docker.image_gone`), the undo is refused with
+the reason: it changes nothing, and the project stays free for other changes.
+
+An update that a reboot or a kill cuts off while Compose replaces containers
+ends in `needs_repair` and holds the project. `darkpanel change effects <id>`
+shows the images the services are on now, and which of them do not run. Run
+`darkpanel change resolve <id> reconcile --effect 1`, then
+`darkpanel change undo <id>`, which puts back what each service ran and starts
+it. An update cut off earlier has changed nothing but the tags it pulled.
 
 Image tags are host-wide. An update's pull and its rollback's re-tag move
 the tag, such as `nginx:1.27`, for every Compose project on the host that
@@ -639,8 +697,11 @@ integration is not available. The firewall page describes the integration.
 |---|---|---|
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
+| `backups.busy` | A backup run or a restore in place keeps the container stopped, or works on its volume or the volume you are removing. | Wait until it has ended; it starts the containers again itself. The message names the [backup plan or the restore](backups.md#runs). |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |
 | `docker.compose_unavailable` | Compose cannot run the project, or the module refuses it. The message gives the reason, or the command that shows it. | Fix the reason in "What a project must satisfy" and plan again. |
+| `docker.compose_config_changed` | An image update, or its undo, would change more than the images: the message names what the project's files declare otherwise than its containers have it, or a service that is missing. | Run `docker.compose.up`, whose plan names what it changes, then update again. For an undo, put the project's files back as they were when it was updated. |
+| `docker.image_gone` | An image that an undo puts back is no longer on the host. | Pull it again by its digest, or leave the update as it is. |
 | `docker.registry_refused` | The registry refused the user and password of a sign-in, or an image: it asks for a sign-in, no longer takes the one stored on the host, or does not give it this image. A registry answers the same for an image that it does not have. | Check the image's name. Then sign the host in, or replace its sign-in, as the message says; see [Registry sign-ins](#registry-sign-ins). |
 | `docker.registry_unreachable` | Docker got no answer that says whether the registry takes the sign-in or has the image. The message names the reason: no such address, no answer, a proxy or firewall, a certificate, plain HTTP, a limit, or an account that is locked out for some minutes. | Follow the message; see "Certificates, plain HTTP and proxies". Such an answer changes no stored sign-in. |
 | `docker.registry_invalid` | What answered under this name is not a container registry, or it cannot read the sign-in. | Use the name that stands in the image's reference. |

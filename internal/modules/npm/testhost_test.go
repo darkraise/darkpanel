@@ -1163,6 +1163,8 @@ func (h *thHost) nm() nm {
 			return []netip.Addr{netip.MustParseAddr("203.0.113.7")}, nil
 		},
 		reload: h.nginx.reload,
+
+		held: func(context.Context, string, ...string) error { return nil },
 	}}
 }
 

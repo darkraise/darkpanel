@@ -45,8 +45,10 @@ func ownedPaths() []core.OwnedPath {
 // composeRun is a checked project ready for a Compose run.
 type composeRun struct {
 	Project  projectRow
+	EnvFiles []string // envFiles now
 	Profiles []string // the input's, else the stored list
 	Hash     string   // configHash now
+	Changed  bool     // filesChanged now
 	Config   compose.Config
 	Resolved []byte // what Config was read from, with the values of env files
 }
@@ -107,12 +109,12 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (
 		return composeRun{}, refuse(errcode.DockerOwned, "project %s is reserved for Darkpanel", in.Project)
 	}
 
-	row, ok, err := loadProject(ctx, env.DB, in.Project)
+	row, ok, err := k.findProject(ctx, env, in.Project)
 	if err != nil {
 		return composeRun{}, err
 	}
 	if !ok {
-		return composeRun{}, composeUnavailable("project %s is not known on this host; start it once so that discovery records it", in.Project)
+		return composeRun{}, composeUnavailable("project %s is not known on this host, and no container on it belongs to one of that name", in.Project)
 	}
 	if owner := projectOwner(row.Directory); owner != "" {
 		return composeRun{}, refuse(errcode.DockerOwned, "project %s belongs to module %s", row.Name, owner)
@@ -160,7 +162,7 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (
 	if err := k.validateConfig(ctx, row.Name, cfg); err != nil {
 		return composeRun{}, err
 	}
-	return composeRun{Project: row, Profiles: profiles, Hash: hash, Config: cfg, Resolved: res.Stdout}, nil
+	return composeRun{Project: row, EnvFiles: k.envFiles(row), Profiles: profiles, Hash: hash, Changed: k.filesChanged(row, hash), Config: cfg, Resolved: res.Stdout}, nil
 }
 
 // checkServiceEnvFiles names an env_file that a failed `config` needs for a
@@ -204,7 +206,7 @@ func (k dk) checkServiceEnvFiles(ctx context.Context, env core.Env, p projectRow
 }
 
 // checkProjectPaths checks the project's directory, Compose files and env
-// files. Compose runs as root and reads these files, so a path through a
+// files (envFiles). Compose runs as root and reads these files, so a path through a
 // symlink, or a file another user can replace, would let that user choose
 // what root runs. The owner of an ancestor directory can rename what it
 // holds and put their own in its place, so every ancestor is owned by root
@@ -235,7 +237,7 @@ func (k dk) checkProjectPaths(p projectRow) error {
 	if err := trusted(ancestors); err != nil {
 		return err
 	}
-	for _, path := range append(slices.Clone(p.Files), p.EnvFiles...) {
+	for _, path := range slices.Concat(p.Files, k.envFiles(p)) {
 		info, ancestors, err := k.composeLstatPath(path)
 		if err != nil {
 			return err
@@ -505,10 +507,21 @@ func composeFailureDetail(verb string, args []string, exit int) string {
 	return "the docker compose " + verb + " command failed with exit status " + strconv.Itoa(exit) + update.SeeWhy + update.HostCommand(args)
 }
 
-// planCompose renders the diff every Compose action shows: "runs the
-// project's Compose file as root", the verb, the files, the profiles, and the
-// hash change when HashChanged.
+// planCompose is planFiles with the hash change of the files, when they changed
+// since the last run, which the action records anew.
 func planCompose(r composeRun, verb string) []core.DiffLine {
+	lines := planFiles(r, verb)
+	if r.Changed {
+		lines = append(lines,
+			core.DiffLine{Op: "-", Text: "config hash " + composeShortHash(r.Project.RunHash)},
+			core.DiffLine{Op: "+", Text: "config hash " + composeShortHash(r.Hash)})
+	}
+	return lines
+}
+
+// planFiles renders the diff every Compose action shows: "runs the project's
+// Compose file as root", the verb, the files and the profiles.
+func planFiles(r composeRun, verb string) []core.DiffLine {
 	p := r.Project
 	lines := []core.DiffLine{
 		{Op: " ", Text: "runs the project's Compose file as root"},
@@ -518,16 +531,11 @@ func planCompose(r composeRun, verb string) []core.DiffLine {
 	for _, f := range p.Files {
 		lines = append(lines, core.DiffLine{Op: " ", Text: "file " + f})
 	}
-	for _, f := range p.EnvFiles {
+	for _, f := range r.EnvFiles {
 		lines = append(lines, core.DiffLine{Op: " ", Text: "env file " + f})
 	}
 	for _, name := range r.Profiles {
 		lines = append(lines, core.DiffLine{Op: " ", Text: "profile " + name})
-	}
-	if p.RunHash != "" && p.RunHash != r.Hash {
-		lines = append(lines,
-			core.DiffLine{Op: "-", Text: "config hash " + composeShortHash(p.RunHash)},
-			core.DiffLine{Op: "+", Text: "config hash " + composeShortHash(r.Hash)})
 	}
 	return lines
 }

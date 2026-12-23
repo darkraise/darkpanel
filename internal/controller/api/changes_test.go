@@ -30,7 +30,17 @@ func (h *harness) changeOpsStub(got *[]string) {
 		return core.ChangeView{ID: id, HostID: "h1", Action: "demo.item.add", Version: 1, Class: core.ClassRevertible,
 			State: state, Actor: "user:u1", CreatedAt: changeTime, UpdatedAt: changeTime}
 	}
-	d.UndoFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
+	// The dispatcher may find another host's change under the same id, so an act
+	// names all of the change that the caller was authorized for.
+	authorized := func(ch core.ChangeRef) string {
+		h.t.Helper()
+		if v, _ := d.ChangeFunc(context.Background(), core.Principal{}, ch.ID); ch != v.Ref() {
+			h.t.Errorf("an act names %+v, and its caller was authorized for %+v", ch, v.Ref())
+		}
+		return ch.ID
+	}
+	d.UndoFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+		id := authorized(ch)
 		*got = append(*got, "Undo "+id)
 		if id == "cdone" {
 			return view(id, core.StateReverted), nil
@@ -39,7 +49,8 @@ func (h *harness) changeOpsStub(got *[]string) {
 		v.Owner = core.OwnerUndo
 		return v, nil
 	}
-	d.RepairFunc = func(_ context.Context, _ core.Principal, id string, req core.RepairRequest) (core.RepairResult, error) {
+	d.RepairFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef, req core.RepairRequest) (core.RepairResult, error) {
+		id := authorized(ch)
 		*got = append(*got, fmt.Sprintf("Repair %s input=%s step=%s as=%s", id, string(req.Input), req.Step, req.As))
 		if id == "c7" {
 			return core.RepairResult{Plan: &core.PlanView{PlanID: "rp1", HostID: "h1", Action: "demo.item.repair", Version: 1,
@@ -48,27 +59,32 @@ func (h *harness) changeOpsStub(got *[]string) {
 		v := view(id, core.StateUndoing)
 		return core.RepairResult{Change: &v}, nil
 	}
-	d.ReleaseFunc = func(_ context.Context, _ core.Principal, id, reason string) (core.ReleaseResult, error) {
+	d.ReleaseFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef, reason string) (core.ReleaseResult, error) {
+		id := authorized(ch)
 		*got = append(*got, "Release "+id+" "+reason)
 		return core.ReleaseResult{Change: view(id, core.StateAbandoned), Abandoned: []core.EffectView{changeOpsEffect}}, nil
 	}
-	d.EffectsFunc = func(_ context.Context, _ core.Principal, id string) ([]core.EffectView, error) {
+	d.EffectsFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) ([]core.EffectView, error) {
+		id := authorized(ch)
 		*got = append(*got, "Effects "+id)
 		if id == "c8" {
 			return nil, nil
 		}
 		return []core.EffectView{changeOpsEffect}, nil
 	}
-	d.ObserveFunc = func(_ context.Context, _ core.Principal, id string, seq int) (core.ObserveResult, error) {
+	d.ObserveFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef, seq int) (core.ObserveResult, error) {
+		id := authorized(ch)
 		*got = append(*got, fmt.Sprintf("Observe %s %d", id, seq))
 		return core.ObserveResult{Effect: changeOpsEffect, Allowed: []string{core.ResolutionAccept},
 			Observation: core.ObservationView{Current: core.StateDoc{State: json.RawMessage(`{"n":2}`)}, Matches: 2}}, nil
 	}
-	d.ResolveFunc = func(_ context.Context, _ core.Principal, id string, seq int, req core.ResolveRequest) (core.EffectView, error) {
+	d.ResolveFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef, seq int, req core.ResolveRequest) (core.EffectView, error) {
+		id := authorized(ch)
 		*got = append(*got, fmt.Sprintf("Resolve %s %d %s %s", id, seq, req.Resolution, req.Resource))
 		return changeOpsEffect, nil
 	}
-	d.StepsFunc = func(_ context.Context, _ core.Principal, id string) ([]core.StepView, error) {
+	d.StepsFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) ([]core.StepView, error) {
+		id := authorized(ch)
 		*got = append(*got, "Steps "+id)
 		return nil, nil
 	}
@@ -336,7 +352,7 @@ func TestChangeStepsHideBreakGlassChildren(t *testing.T) {
 		return core.StepView{ID: id, Host: host, Action: ref, State: core.StepApplied, Attempt: 1, ChildChangeID: child,
 			EarlierChildChangeIDs: append([]string{}, earlier...)}
 	}
-	h.disp.StepsFunc = func(context.Context, core.Principal, string) ([]core.StepView, error) {
+	h.disp.StepsFunc = func(context.Context, core.Principal, core.ChangeRef) ([]core.StepView, error) {
 		return []core.StepView{
 			step("add", "h1", "demo.item.add/v1", "k1", "k0"),
 			step("remove", "", "demo.item.remove/v1", "k2"),
@@ -371,7 +387,7 @@ func TestChangeStepsHideBreakGlassChildren(t *testing.T) {
 // member, and the failure is logged so a short change list is explained.
 func TestChangeVisibleLogsAFailedStepsRead(t *testing.T) {
 	h := newHarness(t)
-	h.disp.StepsFunc = func(context.Context, core.Principal, string) ([]core.StepView, error) {
+	h.disp.StepsFunc = func(context.Context, core.Principal, core.ChangeRef) ([]core.StepView, error) {
 		return nil, errors.New("store down")
 	}
 	member := core.Principal{Actor: "user:m1", UserID: "m1", Access: core.Access{All: core.ScopeOperate}}

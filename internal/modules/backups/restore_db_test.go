@@ -165,7 +165,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 			if name, _ := optionValue(b, "--stdin-filename"); name != file[1:] || !slices.Contains(b, "--stdin") {
 				t.Errorf("the pre-restore dump is stored as %q, want %q from restic's input", name, file[1:])
 			}
-			if host, _ := optionValue(b, "--host"); host != "h1" {
+			if host, _ := optionValue(b, "--host"); host != runHost {
 				t.Errorf("the pre-restore dump has --host %q, want this host's id", host)
 			}
 			if !slices.Equal(r.fake.inputs, []string{"dump of shop"}) {
@@ -738,5 +738,27 @@ func TestSnapshotListPreRestoreGlobals(t *testing.T) {
 	list := r.list("").Snapshots
 	if len(list) != 2 || list[0].Source != "main globals" || list[1].Source != "main/shop" || list[0].PreRestoreOf != "nightly" {
 		t.Errorf("listed %+v, want the globals dump as \"main globals\" and the database's as main/shop", list)
+	}
+}
+
+// A restore into an instance waits like a dump: the run it waited for may have
+// started the instance's container a moment ago.
+func TestRestoreWaitsForAStartingEngine(t *testing.T) {
+	for _, kind := range []string{"database", "globals"} {
+		t.Run(kind, func(t *testing.T) {
+			r := newDBRig(t)
+			in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: kind}
+			if kind == "database" {
+				r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
+			} else {
+				r.dumpSnapshot("pg1", "", "/pg1/globals.sql", true)
+			}
+			id, release := r.waiting(in)
+			starting(r.clock, r.docker, r.inst, 20*time.Second)
+			release()
+			if done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateApplying }); done.State != core.StateCompleted {
+				t.Errorf("the restore ends %s: %+v", done.State, done.Error)
+			}
+		})
 	}
 }

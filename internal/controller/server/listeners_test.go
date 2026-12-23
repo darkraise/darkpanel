@@ -435,8 +435,8 @@ func TestSdTopologyIncompleteAfterShutdown(t *testing.T) {
 }
 
 // TestW10PlShutdownKeepsTimeForTheNetworkListeners shows that a runtime
-// listener which does not drain uses only part of Shutdown's time, so the
-// network listeners, which stop after it, still stop before the deadline.
+// listener which does not drain is given up in time for the network listeners,
+// which stop after it.
 func TestW10PlShutdownKeepsTimeForTheNetworkListeners(t *testing.T) {
 	opts := testOptions(t)
 	c := &asDeps{}
@@ -467,16 +467,13 @@ func TestW10PlShutdownKeepsTimeForTheNetworkListeners(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	network := strings.TrimPrefix(baseURL(t, s), "http://")
-	const total = 4 * time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), total)
-	defer cancel()
 	began := time.Now()
 	done := make(chan error, 1)
-	go func() { done <- s.Shutdown(ctx) }()
+	go func() { done <- s.Shutdown(context.Background()) }()
 
 	probe := net.Dialer{Timeout: 100 * time.Millisecond}
 	stopped := false
-	for time.Since(began) < 3*time.Second {
+	for time.Since(began) < 4*time.Second {
 		conn, err := probe.DialContext(context.Background(), "tcp", network)
 		if err != nil {
 			stopped = true
@@ -486,12 +483,12 @@ func TestW10PlShutdownKeepsTimeForTheNetworkListeners(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	if !stopped {
-		t.Errorf("the network listener still accepted connections %v into a Shutdown with a %v budget: the runtime listeners used it all", time.Since(began).Round(time.Millisecond), total)
+		t.Errorf("the network listener still accepted connections %v into a Shutdown: the runtime listeners held it up", time.Since(began).Round(time.Millisecond))
 	}
 	select {
 	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "stop runtime listeners") {
-			t.Errorf("Shutdown = %v, want the error of the runtime listeners step: the held connection must delay it", err)
+		if took := time.Since(began); err != nil || took < RequestGrace || took > soon+time.Second {
+			t.Errorf("Shutdown = %v after %v, want nil once the held connection was given up", err, took)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Shutdown did not return")

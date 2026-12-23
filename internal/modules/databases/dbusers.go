@@ -99,7 +99,8 @@ func (m module) sqlActions() []core.ActionDef {
 			"its generated password is in the completed change's output, taken once. The undo drops the user.",
 			core.ActionSpec{Class: core.ClassCompensable, StepUp: true}), userCreate{m: m}),
 		core.DefineMutating[UserInput, UserRef](spec(".user.drop", "Drop a user of an instance after taking back its grants. A PostgreSQL "+
-			"user that owns anything, or has rights that Darkpanel did not give it, is refused.", core.ActionSpec{Class: core.ClassIrreversible}), userDrop{m: m}),
+			"user that owns anything, or has rights that Darkpanel did not give it, is refused, and so is a MySQL user with whose rights "+
+			"a view, trigger, routine or event runs.", core.ActionSpec{Class: core.ClassIrreversible}), userDrop{m: m}),
 		core.DefineMutating[UserInput, UserSecret](spec(".user.reset-password", "Replace a user's password with a generated one, which is "+
 			"in the completed change's output, taken once. The old password stops working.",
 			core.ActionSpec{Class: core.ClassCompensable, StepUp: true, ForwardOnly: true, Converges: true}), passwordReset{m: m}),
@@ -391,19 +392,23 @@ func (h userCreate) Plan(ctx context.Context, env core.Env, in UserCreateInput) 
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	access := "owner of database " + in.Database + ": it may read, write and create there"
-	if in.Access == AccessReadOnly {
-		access = "read-only on database " + in.Database
+	diff := []core.DiffLine{{Op: "+", Text: "user " + in.User + " in instance " + in.Name + "; its generated password is shown once, when the change completes"}}
+	switch {
+	case in.Access == AccessReadOnly:
+		diff = append(diff, core.DiffLine{Op: "+", Text: "read-only on database " + in.Database})
+	case inst.Engine == EnginePostgres:
+		diff = append(diff,
+			core.DiffLine{Op: "+", Text: "owner of database " + in.Database + ": in its schema public it may read and write every table, and create others"},
+			core.DiffLine{Op: " ", Text: "the database's other users get the rights they have there now on what it creates; only the user who made a table can alter or drop it"})
+	default:
+		diff = append(diff, core.DiffLine{Op: "+", Text: "owner of database " + in.Database + ": it may read, write and create there"})
 	}
-	undo := "an undo drops the user"
-	if inst.Engine == EnginePostgres {
-		undo += "; it is refused once the user owns anything or has other rights"
+	undo := "an undo drops the user; it is refused once the user owns anything or has other rights"
+	if inst.Engine == EngineMySQL {
+		undo = "an undo drops the user; it is refused once a view, trigger, routine or event runs with its rights"
 	}
-	return core.PlanOutcome{StateHash: stateHash(in.Name, in.User, in.Database, in.Access), Diff: []core.DiffLine{
-		{Op: "+", Text: "user " + in.User + " in instance " + in.Name + "; its generated password is shown once, when the change completes"},
-		{Op: "+", Text: access},
-		{Op: " ", Text: undo},
-	}}, nil
+	diff = append(diff, core.DiffLine{Op: " ", Text: undo})
+	return core.PlanOutcome{StateHash: stateHash(in.Name, in.User, in.Database, in.Access), Diff: diff}, nil
 }
 
 func (h userCreate) Apply(ctx context.Context, env core.Env, in UserCreateInput) (UserSecret, error) {
@@ -509,9 +514,9 @@ func (h userCreate) Inverse(ctx context.Context, env core.Env, e core.Effect) (c
 }
 
 // droppable returns what a drop of user needs, or the refusal: no such
-// user, a role Darkpanel does not manage, one that owns objects, or one that
-// has rights the drop would leave. Nothing is taken from a user that cannot
-// be dropped afterwards.
+// user, a role Darkpanel does not manage, one that owns objects or whose
+// rights stored objects run with, or one that has rights the drop would leave.
+// Nothing is taken from a user that cannot be dropped afterwards.
 func (m module) droppable(ctx context.Context, env core.Env, r *record, user string) (Instance, []string, error) {
 	inst, f, err := m.ask(ctx, env, r, user, "")
 	switch {
@@ -524,6 +529,9 @@ func (m module) droppable(ctx context.Context, env core.Env, r *record, user str
 	case f.Owned > 0:
 		return Instance{}, nil, refuse(errcode.DatabasesUserOwnsObjects, "user %s owns %d objects in instance %s; drop them or give them "+
 			"to another role with ALTER ... OWNER TO, then run this again", user, f.Owned, r.Name)
+	case len(f.Defined) > 0:
+		return Instance{}, nil, refuse(errcode.DatabasesUserOwnsObjects, "%s of instance %s run with the rights of user %s and would fail for "+
+			"everybody without it; drop them or make them again with another DEFINER, then run this again", firstNamed(f.Defined), r.Name, user)
 	}
 	grants := slices.DeleteFunc(slices.Sorted(slices.Values(f.Grants)), func(db string) bool { return !connectable.MatchString(db) })
 	left := f.Left
@@ -541,6 +549,18 @@ func (m module) droppable(ctx context.Context, env core.Env, r *record, user str
 			"and a drop would leave (%s), and PostgreSQL drops no such user; take them back with REVOKE, then run this again", user, r.Name, places(left))
 	}
 	return inst, grants, nil
+}
+
+// maxObjects is how many objects a refusal names.
+const maxObjects = 10
+
+// firstNamed is names in order, cut to maxObjects and a count of the rest.
+func firstNamed(names []string) string {
+	list := slices.Sorted(slices.Values(names))
+	if more := len(list) - maxObjects; more > 0 {
+		list = append(list[:maxObjects], fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(list, ", ")
 }
 
 // places names the databases of facts.Left, each once.

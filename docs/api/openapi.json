@@ -2527,13 +2527,13 @@
         "type": "object"
       },
       "backups.plan.update.v1.input": {
-        "$ref": "#/components/schemas/backups.plan.update.v1.input.PlanInput"
+        "$ref": "#/components/schemas/backups.plan.update.v1.input.PlanUpdateInput"
       },
-      "backups.plan.update.v1.input.PlanInput": {
+      "backups.plan.update.v1.input.PlanUpdateInput": {
         "additionalProperties": false,
         "properties": {
           "excludes": {
-            "description": "restic exclude patterns, at most 50.",
+            "description": "All its restic exclude patterns from now on, at most 50.",
             "items": {
               "type": "string"
             },
@@ -2541,44 +2541,44 @@
             "type": "array"
           },
           "randomDelaySeconds": {
-            "description": "Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted.",
+            "description": "Delay each run by up to this many seconds, at most 6 hours.",
             "maximum": 21600,
             "minimum": 0,
             "type": "integer"
           },
           "repo": {
-            "description": "The destination id of the host's repository the plan backs up into.",
+            "description": "The destination id of the host's repository the plan backs up into from now on. Its snapshots so far stay in the one before.",
             "minLength": 1,
             "type": "string"
           },
           "retention": {
             "$ref": "#/components/schemas/backups.plan.update.v1.input.Retention",
-            "description": "Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted."
+            "description": "All the snapshots to keep from now on; a period left out here keeps none. The next run removes what this no longer keeps."
           },
           "schedule": {
-            "description": "A systemd calendar expression; daily when omitted.",
+            "description": "A systemd calendar expression.",
             "maxLength": 256,
+            "minLength": 1,
             "type": "string"
           },
           "slug": {
-            "description": "The plan's name: lower case letters, digits and hyphens.",
+            "description": "The plan to change.",
             "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
             "type": "string"
           },
           "sources": {
-            "$ref": "#/components/schemas/backups.plan.update.v1.input.Sources"
+            "$ref": "#/components/schemas/backups.plan.update.v1.input.Sources",
+            "description": "All that the plan backs up from now on. The snapshots of what it no longer backs up together stay in the repository."
           },
           "timeoutSeconds": {
-            "description": "How long a run may take, 10 minutes to 24 hours; 6 hours when omitted.",
+            "description": "How long a run may take, 10 minutes to 24 hours.",
             "maximum": 86400,
             "minimum": 600,
             "type": "integer"
           }
         },
         "required": [
-          "slug",
-          "repo",
-          "sources"
+          "slug"
         ],
         "type": "object"
       },
@@ -3824,6 +3824,10 @@
           "id": {
             "type": "string"
           },
+          "incomplete": {
+            "description": "restic could not read all of the source, so the snapshot lacks files, or a container used the volume meanwhile.",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "files",
@@ -3918,6 +3922,10 @@
           "id": {
             "type": "string"
           },
+          "incomplete": {
+            "description": "restic could not read every file when the snapshot was taken, so it lacks some, or a container used the volume meanwhile.",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "files",
@@ -3925,6 +3933,10 @@
               "db"
             ],
             "type": "string"
+          },
+          "otherHost": {
+            "description": "Taken by another host that uses the repository, or by this one before it was enrolled anew.",
+            "type": "boolean"
           },
           "plan": {
             "type": "string"
@@ -15523,10 +15535,18 @@
           },
           "project": {
             "type": "string"
+          },
+          "services": {
+            "description": "The services the update acted on: those that ran, and the jobs whose end one of them waits for.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "project",
+          "services",
           "changed"
         ],
         "type": "object"
@@ -16388,7 +16408,7 @@
             "type": "string"
           },
           "updatable": {
-            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only.",
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is.",
             "type": "boolean"
           },
           "update": {
@@ -16564,11 +16584,11 @@
             "type": "string"
           },
           "updateAvailable": {
-            "description": "A container of the project runs another image than the registry has for its reference; a one-off run does not count.",
+            "description": "A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count.",
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, and no change or backup run holds the project. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it.",
+            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -16735,7 +16755,7 @@
             "type": "string"
           },
           "updatable": {
-            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only.",
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is.",
             "type": "boolean"
           },
           "update": {
@@ -16911,11 +16931,11 @@
             "type": "string"
           },
           "updateAvailable": {
-            "description": "A container of the project runs another image than the registry has for its reference; a one-off run does not count.",
+            "description": "A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count.",
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, and no change or backup run holds the project. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it.",
+            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -30427,7 +30447,7 @@
         "additionalProperties": false,
         "properties": {
           "deleteData": {
-            "description": "Delete the stack's data directory.",
+            "description": "Delete the stack's data: its data directory, and what else is in the stack's directory, such as what its containers wrote in the checkout.",
             "type": "boolean"
           },
           "deleteVolumes": {
@@ -30457,9 +30477,12 @@
           "containersRemoved": {
             "type": "integer"
           },
-          "keptData": {
-            "description": "The stack's data directory, when it is still on the host.",
-            "type": "string"
+          "keptPaths": {
+            "description": "What is still in the stack's directory on the host: its data directory, its checkout when a container or somebody on the host wrote in it, and what Darkpanel did not put there.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "keptVolumes": {
             "description": "The volumes of the stack's Compose project that are still on the host.",
@@ -30482,7 +30505,8 @@
           "name",
           "containersRemoved",
           "volumesDeleted",
-          "keptVolumes"
+          "keptVolumes",
+          "keptPaths"
         ],
         "type": "object"
       },
@@ -30519,6 +30543,10 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "replaced": {
+            "description": "The directory that holds what the deploy moved out of the way in the checkout, when there was anything.",
             "type": "string"
           },
           "to": {
@@ -31749,6 +31777,10 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "stack": {
+            "description": "The Git stack the container belongs to; empty for one of another module.",
             "type": "string"
           }
         },
@@ -47656,7 +47688,7 @@
             "token": []
           }
         ],
-        "summary": "Change a backup plan's sources, schedule, retention or limits."
+        "summary": "Change a backup plan's sources, schedule, retention or limits; what is left out stays as it is."
       }
     },
     "/api/v1/hosts/{host}/actions/backups.plan.update/v1/plan": {
@@ -47714,7 +47746,7 @@
             "token": []
           }
         ],
-        "summary": "Change a backup plan's sources, schedule, retention or limits."
+        "summary": "Change a backup plan's sources, schedule, retention or limits; what is left out stays as it is."
       }
     },
     "/api/v1/hosts/{host}/actions/backups.repo.attach/v1/apply": {
@@ -50975,7 +51007,7 @@
             "token": []
           }
         ],
-        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything, or has rights that Darkpanel did not give it, is refused."
+        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything, or has rights that Darkpanel did not give it, is refused, and so is a MySQL user with whose rights a view, trigger, routine or event runs."
       }
     },
     "/api/v1/hosts/{host}/actions/databases.user.drop/v1/plan": {
@@ -51033,7 +51065,7 @@
             "token": []
           }
         ],
-        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything, or has rights that Darkpanel did not give it, is refused."
+        "summary": "Drop a user of an instance after taking back its grants. A PostgreSQL user that owns anything, or has rights that Darkpanel did not give it, is refused, and so is a MySQL user with whose rights a view, trigger, routine or event runs."
       }
     },
     "/api/v1/hosts/{host}/actions/databases.user.reset-password/v1/apply": {
@@ -52284,7 +52316,7 @@
             "token": []
           }
         ],
-        "summary": "Pull the images of a Compose project and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
+        "summary": "Pull the images of the services of a Compose project that run and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
       }
     },
     "/api/v1/hosts/{host}/actions/docker.compose.update/v1/plan": {
@@ -52342,7 +52374,7 @@
             "token": []
           }
         ],
-        "summary": "Pull the images of a Compose project and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
+        "summary": "Pull the images of the services of a Compose project that run and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back."
       }
     },
     "/api/v1/hosts/{host}/actions/docker.container.inspect/v1/read": {
@@ -60987,7 +61019,7 @@
             "token": []
           }
         ],
-        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen."
+        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and what its containers wrote in its directory are kept unless chosen."
       }
     },
     "/api/v1/hosts/{host}/actions/stacks.stack.delete/v1/plan": {
@@ -61045,7 +61077,7 @@
             "token": []
           }
         ],
-        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and the data directory are kept unless chosen."
+        "summary": "Delete a stack: its containers, checkout, .env file, deploy key and record. Volumes and what its containers wrote in its directory are kept unless chosen."
       }
     },
     "/api/v1/hosts/{host}/actions/stacks.stack.deploy/v1/apply": {

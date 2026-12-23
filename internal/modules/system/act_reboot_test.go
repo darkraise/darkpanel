@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
@@ -75,16 +76,24 @@ func TestAutoupdatesOverridden(t *testing.T) {
 
 func TestRebootRefusalsAndSchedule(t *testing.T) {
 	h := newSysHost(t)
-	h.pendingChange("c-fw", "firewall.rules.apply", "awaiting_confirmation")
-	if _, err := h.planErr("system.host.reboot", `{}`); errcode.From(err).Code != "system.change_pending" || !strings.Contains(err.Error(), "c-fw") {
-		t.Fatalf("awaiting: err = %v", err)
+	refused := func(what string) {
+		t.Helper()
+		_, err := h.planErr("system.host.reboot", `{}`)
+		if errcode.From(err).Code != errcode.SystemChangePending || !strings.Contains(errcode.From(err).Detail, what) {
+			t.Errorf("err = %v, want a refusal that names %q", err, what)
+		}
+		h.clearChanges()
 	}
-	h.clearChanges()
-	h.pendingChange("c-ts", "tailscale.package.install", "applying")
-	if _, err := h.planErr("system.host.reboot", `{}`); errcode.From(err).Code != "system.change_pending" {
-		t.Fatalf("applying: err = %v", err)
+	// The states that an agent's engine gives a change which has not ended. An
+	// agent that restarts finds a running task recovering.
+	for _, state := range []string{core.StateApplying, core.StatePending, core.StateUndoing, core.StateRecovering} {
+		h.pendingChange("c-other", "backups.restore.inplace", state)
+		refused("c-other (backups.restore.inplace, " + state + ")")
 	}
-	h.clearChanges()
+	h.hold("compose:shop", "backup-run:nightly")
+	refused("backup run nightly")
+	// Nothing runs of a change that waits for its repair, which a reboot may be part of.
+	h.pendingChange("c-broken", "docker.compose.update", core.StateNeedsRepair)
 	plan := h.plan(t, "system.host.reboot", `{}`)
 	if plan.Phrase != h.hostName() {
 		t.Fatalf("phrase = %q", plan.Phrase)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -155,9 +156,15 @@ func (d *Dispatcher) inWindow(hostID, name string) error {
 		hostID, hello.BinaryVersion, hello.ProtocolVersion, d.cfg.Version))
 }
 
+// refreshMargin is how much longer than its ApplyTimeout a refreshing read is
+// waited for. The host records a read that ran out of time, but none whose
+// caller went away. The API's own answer waits longer still. Tests shorten it.
+var refreshMargin = 15 * time.Second
+
 // Read runs a read action: a controller-side one on the controller engine
 // (hostID empty), an agent one on hostID's agent once its module is usable.
-// A refreshing read gets its ApplyTimeout as its budget.
+// The agent ends a refreshing read within its ApplyTimeout; one that has not
+// answered refreshMargin later is given up.
 func (d *Dispatcher) Read(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
 	def, err := d.action(a, hostID)
 	if err != nil {
@@ -176,12 +183,24 @@ func (d *Dispatcher) Read(ctx context.Context, p core.Principal, hostID string, 
 	if err := d.negotiate(hostID, def, input); err != nil {
 		return nil, err
 	}
-	if def.Spec.Refreshes {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, def.Spec.ApplyTimeout)
-		defer cancel()
+	if !def.Spec.Refreshes {
+		return c.Read(ctx, p, a, input)
 	}
-	return c.Read(ctx, p, a, input)
+	wait := def.Spec.ApplyTimeout + refreshMargin
+	cut, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	out, err := c.Read(cut, p, a, input)
+	return out, noAnswer(ctx, cut, err, hostID, wait)
+}
+
+// noAnswer returns err, with which a call to hostID ended. If it ended because
+// cut, which gave the host the time wait, was over before ctx was, the error
+// says so.
+func noAnswer(ctx, cut context.Context, err error, hostID string, wait time.Duration) error {
+	if err == nil || ctx.Err() != nil || !errors.Is(cut.Err(), context.DeadlineExceeded) {
+		return err
+	}
+	return errcode.Wrap(errcode.DeadlineExceeded, err, "host "+hostID+" did not answer within "+wait.String())
 }
 
 // Resource reads a resource on hostID's agent once its module is usable.

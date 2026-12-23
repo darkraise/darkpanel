@@ -37,6 +37,7 @@ const (
 	PlanGuardFailed        Code = "plan.guard_failed"
 	ChangeNotFound         Code = "change.not_found"
 	ChangeNotPending       Code = "change.not_pending"
+	ChangeAmbiguous        Code = "change.ambiguous"
 	LockHeld               Code = "lock.held"
 	Internal               Code = "internal"
 	Unavailable            Code = "unavailable"
@@ -63,6 +64,7 @@ const (
 	ExecEnvRefused     Code = "exec.env_refused"
 	FilesMarkersBad    Code = "files.markers_invalid"
 	JournalOverflow    Code = "journal.overflow"
+	JournalPutBack     Code = "journal.put_back"
 	ChildFailed        Code = "core.child_failed"
 	DeadlineExceeded   Code = "core.deadline_exceeded"
 )
@@ -70,6 +72,7 @@ const (
 // Problem codes of the fleet, enrollment, update and rollout.
 const (
 	HostOffline              Code = "host.offline"
+	HostNoAnswer             Code = "host.no_answer"
 	HostVersionUnsupported   Code = "host.version_unsupported"
 	AgentNotEnrolled         Code = "agent.not_enrolled"
 	EnrollTokenInvalid       Code = "enroll.token_invalid" //nolint:gosec // G101: an error code, not a credential
@@ -78,6 +81,7 @@ const (
 	UpdateUnconfirmedChanges Code = "update.unconfirmed_changes"
 	UpdateDowngradeRefused   Code = "update.downgrade_refused"
 	UpdateNotFound           Code = "update.not_found"
+	UpdateIndexUnavailable   Code = "update.index_unavailable"
 	UpdateNothingToRollBack  Code = "update.nothing_to_roll_back"
 	RolloutInProgress        Code = "rollout.in_progress"
 )
@@ -291,6 +295,7 @@ var registry = map[Code]info{
 	PlanGuardFailed:        {http.StatusConflict, "Guard failed"},
 	ChangeNotFound:         {http.StatusNotFound, "Change not found"},
 	ChangeNotPending:       {http.StatusConflict, "Change is not pending"},
+	ChangeAmbiguous:        {http.StatusConflict, "Several hosts claim the change"},
 	LockHeld:               {http.StatusLocked, "Resource locked by another change"},
 	Internal:               {http.StatusInternalServerError, "Internal error"},
 	Unavailable:            {http.StatusServiceUnavailable, "Unavailable"},
@@ -299,6 +304,7 @@ var registry = map[Code]info{
 	ExecEnvRefused:         {http.StatusInternalServerError, "Environment variable refused"},
 	FilesMarkersBad:        {http.StatusInternalServerError, "Invalid DARKPANEL markers"},
 	JournalOverflow:        {http.StatusInternalServerError, "Journal overflow"},
+	JournalPutBack:         {http.StatusInternalServerError, "Host put back to an older image"},
 	NeedsRepair:            {http.StatusConflict, "Change needs repair"},
 	Recovering:             {http.StatusConflict, "Recovery in progress"},
 	UndoConflict:           {http.StatusConflict, "Undo window closed"},
@@ -313,6 +319,7 @@ var registry = map[Code]info{
 
 	// A host whose agent has no live session may answer later unchanged.
 	HostOffline:              {http.StatusServiceUnavailable, "Host offline"},
+	HostNoAnswer:             {http.StatusGatewayTimeout, "Host does not answer"},
 	HostVersionUnsupported:   {http.StatusConflict, "Agent version unsupported"},
 	AgentNotEnrolled:         {http.StatusConflict, "Agent not enrolled"},
 	EnrollTokenInvalid:       {http.StatusForbidden, "Invalid enrollment token"},
@@ -321,6 +328,7 @@ var registry = map[Code]info{
 	UpdateUnconfirmedChanges: {http.StatusConflict, "Unconfirmed changes"},
 	UpdateDowngradeRefused:   {http.StatusConflict, "Downgrade refused"},
 	UpdateNotFound:           {http.StatusNotFound, "Release not found"},
+	UpdateIndexUnavailable:   {http.StatusConflict, "Release index unavailable"},
 	UpdateNothingToRollBack:  {http.StatusConflict, "Nothing to roll back"},
 	RolloutInProgress:        {http.StatusConflict, "Rollout in progress"},
 	UpdateSignatureInvalid:   {http.StatusInternalServerError, "Release signature invalid"},
@@ -391,7 +399,7 @@ var registry = map[Code]info{
 	SystemRemovalRefused:             {http.StatusConflict, "Removal refused"},
 	SystemUnattendedAbsent:           {http.StatusConflict, "unattended-upgrades is not installed"},
 	SystemSettingOverridden:          {http.StatusConflict, "Another file decides this setting"},
-	SystemChangePending:              {http.StatusConflict, "Another system change is pending"},
+	SystemChangePending:              {http.StatusConflict, "The host has unfinished work"},
 	SystemDockerPresent:              {http.StatusConflict, "Docker already installed"},
 	SystemDockerRepoConflict:         {http.StatusConflict, "Conflicting Docker repository"},
 	SystemDockerKeyring:              {http.StatusConflict, "Conflicting Docker keyring"},

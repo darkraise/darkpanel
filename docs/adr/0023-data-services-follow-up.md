@@ -114,7 +114,8 @@ For the restore of a PostgreSQL database:
   when its client is gone, and commits. A load whose end the task did not see
   is ended in the instance, and PostgreSQL then says what became of its
   transaction. When the task itself was killed, a recovery handler does this,
-  removes the temporary user and tells what the database holds.
+  gives the users of the database the rights back that they had on its tables
+  before the load, removes the temporary user and tells what the database holds.
 
 ## Alternatives considered
 

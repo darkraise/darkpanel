@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
@@ -17,13 +18,13 @@ import { useReopenFocus } from "@/lib/return-focus"
 import { durationText, PERIODS, type BackupPlan, type Period, type Repo } from "./backups"
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/
-// What the agent uses for a field the plan leaves out.
+// What the agent uses for a field a new plan leaves out.
 const DEFAULT_KEEP: Partial<Record<Period, number>> = { daily: 7, weekly: 4, monthly: 6 }
 const DEFAULT_TIMEOUT = 6 * 3600
 const DEFAULT_DELAY = 3600
 const MAX_EXCLUDES = 50
 
-// PlanInput is the input of backups.plan.create and backups.plan.update.
+// PlanInput is a whole plan, as backups.plan.create and backups.plan.update take it.
 export type PlanInput = Pick<BackupPlan, "slug" | "repo" | "sources" | "excludes" | "schedule" | "retention" | "timeoutSeconds"> & { randomDelaySeconds?: number }
 
 // listed joins names in a sentence: "a, b and c".
@@ -51,13 +52,13 @@ interface UsedBy {
 
 // stopNote says what a volume's stop switch does: a run stops the running
 // containers that mount the volume, and only those start again. usedBy is
-// undefined until the host has told which run.
+// undefined until the host has told which run. That one cannot be stopped, or
+// others go down with it, only the plan of the change tells.
 function stopNote(usedBy: UsedBy[] | undefined): string {
-  if (usedBy === undefined) return "Stops the running containers that use it, then starts them again."
-  if (usedBy.length === 0) return "No container uses it now."
-  const running = usedBy.filter((c) => c.running).map((c) => c.name)
-  if (running.length === 0) return "No running container uses it now."
-  return `Stops ${listed(running)} for the read, then starts ${running.length === 1 ? "it" : "them"} again.`
+  if (usedBy?.length === 0) return "No container uses it now."
+  const running = usedBy?.filter((c) => c.running).map((c) => c.name)
+  if (running?.length === 0) return "No running container uses it now."
+  return `Stops ${running === undefined ? "the running containers that use it," : `${listed(running)} for the read,`} then starts ${running?.length === 1 ? "it" : "them"} again. The review says when that is not possible.`
 }
 
 interface VolumeRowProps {
@@ -159,7 +160,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
 
   // What the plan names and the host no longer has stays listed, to be unpicked.
   const volumeNames = [...new Set([...(plan?.sources.volumes ?? []).map((v) => v.name), ...(onHost.data?.volumes ?? []).map((v) => v.name)])].sort()
-  const running = containers.data && new Set(containers.data.containers.filter((c) => c.state === "running").map((c) => c.name))
+  const running = containers.data && new Set(containers.data.containers.filter((c) => ["running", "paused", "restarting"].includes(c.state)).map((c) => c.name))
   const instanceNames = [...new Set([...(plan?.sources.instances ?? []), ...(managed.data?.instances ?? []).map((i) => i.name)])].sort()
 
   const paths = lines(pathsText)
@@ -187,6 +188,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   const scheduleError = shown("schedule", wanted !== "")
   const keepError = shown("keep", true)
   const minutesError = shown("minutes", true)
+  const keepsLess = plan !== undefined && errors.keep === undefined && PERIODS.some((p) => Number(keep[p]) < (plan.retention[p] ?? 0))
   const delay = plan?.randomDelaySeconds ?? DEFAULT_DELAY
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -314,7 +316,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
                 ))}
             </div>
           </div>
-          <div role="group" aria-labelledby="plan-keep" className="flex flex-col gap-2">
+          <div role="group" aria-labelledby="plan-keep" aria-describedby="plan-keep-note" className="flex flex-col gap-2">
             <span id="plan-keep" className="text-sm font-medium">
               Keep
             </span>
@@ -328,12 +330,21 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
                     value={keep[p]}
                     onChange={(e) => setKeep((cur) => ({ ...cur, [p]: e.target.value }))}
                     aria-invalid={keepError !== undefined && (whole(keep[p], 0, 10_000) === null || Number(keep[p]) === 0)}
-                    aria-describedby={keepError !== undefined ? "plan-keep-note" : undefined}
+                    aria-describedby={keepError !== undefined ? "plan-keep-error" : undefined}
                   />
                 </div>
               ))}
             </div>
-            {keepError !== undefined && <Note id="plan-keep-note" error={keepError} />}
+            {keepError !== undefined && <Note id="plan-keep-error" error={keepError} />}
+            <Note id="plan-keep-note">
+              A run removes only snapshots this plan took of the same sources.
+              {" Others stay until you remove them."}
+            </Note>
+            {keepsLess && (
+              <Alert variant="warning" role="status">
+                <AlertDescription>The next run removes what this no longer keeps. An undo does not bring it back.</AlertDescription>
+              </Alert>
+            )}
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="plan-timeout">Timeout (minutes)</Label>

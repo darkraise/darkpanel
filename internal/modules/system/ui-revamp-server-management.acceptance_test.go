@@ -485,7 +485,7 @@ func TestA24_RebootSchedulesTenToThirtySecondsAhead(t *testing.T) {
 }
 
 func TestA41_RebootRefusalsNameTheChangeAndLogindsReasonFailsIt(t *testing.T) {
-	for _, state := range []string{core.StateApplying, core.StateAwaitingConfirmation} {
+	for _, state := range []string{core.StateApplying, core.StatePending} {
 		h := newSysHost(t)
 		h.pendingChange("change-123", "system.packages.install", state)
 		_, err := h.planErr("system.host.reboot", `{}`)
@@ -723,7 +723,7 @@ func TestA44_DockerUninstallRefusals(t *testing.T) {
 	})
 	t.Run("firewall change awaiting confirmation", func(t *testing.T) {
 		h := base(t)
-		h.pendingChange("fw-change-7", "firewall.rules.apply", core.StateAwaitingConfirmation)
+		h.pendingChange("fw-change-7", "firewall.rules.apply", core.StatePending)
 		_, err := h.planErr("system.docker.uninstall", `{}`)
 		if err == nil || !strings.Contains(err.Error(), "fw-change-7") {
 			t.Fatalf("err = %v, want a refusal naming the change", err)

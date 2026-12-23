@@ -26,9 +26,10 @@ const (
 	ServiceName = moduleID + ".poll"
 	tick        = 20 * time.Second
 	readTimeout = 20 * time.Second
-	// fetchBudget is a fetch's own budget, its ApplyTimeout on the agent.
-	fetchBudget = 5 * time.Minute
-	timeFormat  = "2006-01-02T15:04:05Z"
+	// deployBudget bounds the plan of an automatic deploy and its apply, which
+	// plans once more, each for at most 2 minutes.
+	deployBudget = 5 * time.Minute
+	timeFormat   = "2006-01-02T15:04:05Z"
 
 	// maxStacks, and maxNotices and maxDeploys in each noticeWindow, bound
 	// what one host's answers can start, store and announce. maxFlying bounds
@@ -217,10 +218,10 @@ func (p *poller) host(ctx context.Context, host string, stacks []stack) {
 		fetch, deploy := p.due(k, s, now, free > 0)
 		if deploy {
 			free--
-			p.wg.Go(func() { p.deploy(context.WithoutCancel(ctx), k, s.Head) })
+			p.wg.Go(func() { p.deploy(ctx, k, s.Head) })
 		}
 		if fetch {
-			p.wg.Go(func() { p.fetch(context.WithoutCancel(ctx), k) })
+			p.wg.Go(func() { p.fetch(ctx, k) })
 		}
 	}
 }
@@ -349,13 +350,11 @@ func (p *poller) refused(ctx context.Context, host, name string, a *auto) {
 // fetch fetches stack k. What it finds is read, and deployed when due, at
 // the next tick.
 func (p *poller) fetch(ctx context.Context, k key) {
-	fctx, cancel := context.WithTimeout(ctx, fetchBudget)
-	defer cancel()
 	in, _ := json.Marshal(map[string]string{"name": k.stack})
 	var ans struct {
 		FetchedAt string `json:"fetchedAt"`
 	}
-	raw, err := p.deps.Dispatch.Read(fctx, pollPrincipal, k.host, refFetch, in)
+	raw, err := p.deps.Dispatch.Read(ctx, pollPrincipal, k.host, refFetch, in)
 	if err == nil {
 		err = json.Unmarshal(raw, &ans)
 	}
@@ -373,10 +372,12 @@ func (p *poller) fetch(ctx context.Context, k key) {
 
 // deploy plans and applies a deploy of head as system:auto-deploy. A plan
 // the host refused is recorded there, which ends the attempt; after any
-// other error the head stays due and is tried again at the next tick.
+// other error the head stays due and is tried again at the next tick. That
+// also holds for one that ctx cuts off: the host has the change or it has not,
+// and it tells which by whether it still reports the head as due.
 func (p *poller) deploy(ctx context.Context, k key, head string) {
 	in, _ := json.Marshal(map[string]string{"name": k.stack, "commit": head})
-	pctx, cancel := context.WithTimeout(ctx, fetchBudget)
+	pctx, cancel := context.WithTimeout(ctx, deployBudget)
 	defer cancel()
 	pv, err := p.deps.Dispatch.Plan(pctx, autoPrincipal, k.host, refDeploy, in, core.PlanOptions{})
 	planned := err == nil
@@ -385,7 +386,7 @@ func (p *poller) deploy(ctx context.Context, k key, head string) {
 	}
 	code := errcode.From(err).Code
 	busy := code == errcode.ChangeBusy || code == errcode.LockHeld
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		level := slog.LevelInfo
 		if busy {
 			level = slog.LevelDebug

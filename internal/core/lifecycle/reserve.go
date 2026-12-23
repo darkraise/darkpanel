@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -21,10 +22,14 @@ const ReserveAll = "*"
 
 // ReservationOwner is the lock owner of an update operation. No change id
 // starts with "op:", so a sweep of reservations never touches a change's lock.
-func ReservationOwner(operationID string) string { return "op:" + operationID }
+func ReservationOwner(operationID string) string { return opOwner + operationID }
 
-// runOwner begins the lock owner of a backup run (HoldLockKey).
-const runOwner = "backup-run:"
+const (
+	// opOwner begins the lock owner of an update operation.
+	opOwner = "op:"
+	// runOwner begins the lock owner of a backup run (HoldLockKey).
+	runOwner = "backup-run:"
+)
 
 // rowQuerier is a *sql.DB or a *sql.Tx.
 type rowQuerier interface {
@@ -134,6 +139,44 @@ func heldErr(ctx context.Context, q rowQuerier, key, owner string) error {
 		by = "change " + holder + ", which is " + state
 	}
 	return errcode.New(code, fmt.Sprintf("lock %s is held by %s; wait for it to finish", held, by))
+}
+
+// Holder is who holds a lock on a host: a change that has not ended, with its
+// action and state, or, without them, a backup run or an update operation.
+type Holder struct{ Owner, Action, State string }
+
+func (h Holder) String() string {
+	if run, ok := strings.CutPrefix(h.Owner, runOwner); ok {
+		return "backup run " + run
+	}
+	if op, ok := strings.CutPrefix(h.Owner, opOwner); ok {
+		return "update operation " + op
+	}
+	return fmt.Sprintf("%s (%s, %s)", h.Owner, h.Action, h.State)
+}
+
+// Holders lists every holder but owner, by id: all that has not finished on a
+// host. Each action that changes one has a lock key, and its change keeps the
+// locks in every state it can still leave.
+func Holders(ctx context.Context, db *store.DB, owner string) ([]Holder, error) {
+	rows, err := db.Read().QueryContext(ctx, `SELECT DISTINCT l.owner, coalesce(c.action, ''), coalesce(c.state, '')
+		FROM core_locks l LEFT JOIN core_changes c ON c.id = l.owner WHERE l.owner <> ? ORDER BY l.owner`, owner)
+	if err != nil {
+		return nil, fmt.Errorf("lifecycle: read who holds a lock: %w", err)
+	}
+	var out []Holder
+	for rows.Next() {
+		var h Holder
+		if err := rows.Scan(&h.Owner, &h.Action, &h.State); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("lifecycle: read who holds a lock: %w", err)
+		}
+		out = append(out, h)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("lifecycle: read who holds a lock: %w", err)
+	}
+	return out, nil
 }
 
 // Release deletes every lock row of owner.

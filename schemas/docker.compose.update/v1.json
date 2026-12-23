@@ -37,6 +37,13 @@
           "project": {
             "type": "string"
           },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The services the update acted on: those that ran, and the jobs whose end one of them waits for."
+          },
           "changed": {
             "items": {
               "type": "string"
@@ -48,6 +55,7 @@
         "type": "object",
         "required": [
           "project",
+          "services",
           "changed"
         ]
       }

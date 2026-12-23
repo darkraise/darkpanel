@@ -22,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/stacks"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/update"
 )
 
 const (
@@ -136,9 +137,11 @@ func (r *m12Run) stacks(t *testing.T) {
 		{"first", true, func(t *testing.T) { deployed = r.stackFirst(t, file) }},
 		{"refused", false, func(t *testing.T) { r.stackRefused(t, file, deployed) }},
 		{"rolled-back", false, func(t *testing.T) { r.stackRolledBack(t, good, deployed) }},
+		{"checkout", false, r.stackCheckout},
 		// Before the steps that freeze a task unit: this deploy is one.
 		{"auto", false, func(t *testing.T) { r.stackAuto(t, pushed, data) }},
 		{"agent-restart", false, func(t *testing.T) { r.stackAgentRestart(t, file) }},
+		{"silent-server", false, r.stackSilentServer},
 	})
 }
 
@@ -266,6 +269,51 @@ func (r *m12Run) stackRolledBack(t *testing.T, good []string, deployed string) {
 	}
 }
 
+// stackCheckout: what the container of a trusted stack wrote in the checkout
+// outlives a commit that has files in its place, the undo of that deploy, and
+// the stack.
+func (r *m12Run) stackCheckout(t *testing.T) {
+	const name = "m12-checkout"
+	repo, file := m12StackDir(name)+"/repo", m12StackFile(m12AppImage, `    volumes: ["./:/m12"]`)
+	first := r.commit(t, name, file, "echo default > state.txt")
+	r.stack(t, name, stacks.CreateInput{Name: name})
+	r.stepUp(t)
+	r.apply(t, "stacks.stack.trust", stacks.TrustInput{Name: name}, nil)
+	r.deploy(t, name, first)
+	in := "docker exec " + name + "-app-1 sh -c "
+	r.root(t, in+"'cd /m12 && echo used > state.txt && mkdir db && echo rows > db/1'")
+	written := func(where, dir string) {
+		t.Helper()
+		if got := r.root(t, "cd "+dir+" && cat state.txt db/1"); got != "used\nrows" {
+			t.Errorf("%s holds %q, want what the container wrote", where, got)
+		}
+	}
+
+	second := r.commit(t, name, file+"    working_dir: /tmp\n", "echo next > state.txt", "echo a file > db")
+	var out stacks.Deployed
+	id := r.apply(t, "stacks.stack.deploy", stacks.DeployInput{Name: name, Commit: second}, &out).ID
+	if got := r.root(t, "cat "+repo+"/state.txt "+repo+"/db"); got != "next\na file" {
+		t.Errorf("after the deploy the checkout holds %q, want the commit's files", got)
+	}
+	written("the directory that the deploy names", out.Replaced)
+	if err := m4Undo(r.ctx, r.f.api, id); err != nil {
+		t.Fatal(err)
+	}
+	written("after the undo the checkout", repo)
+	r.waitRunning(t, name+"-app-1", true, time.Minute)
+	if got := r.root(t, in+"'cat /m12/state.txt'"); got != "used" {
+		t.Errorf("after the undo the container reads %q", got)
+	}
+
+	var gone stacks.Deleted
+	r.apply(t, "stacks.stack.delete", stacks.DeleteInput{Name: name}, &gone)
+	if !slices.Equal(gone.KeptPaths, []string{repo}) {
+		t.Errorf("the delete kept %q, want %s alone", gone.KeptPaths, repo)
+	}
+	written("after the delete the checkout", repo)
+	r.root(t, "rm -rf "+m12StackDir(name))
+}
+
 // stackAutoCommit deploys a stack with automatic deploys on, lets its
 // container write a file, and pushes a commit that stackAuto expects to run
 // once the branch was polled. data is the manifest of the stack's data.
@@ -331,6 +379,37 @@ func (r *m12Run) stackAgentRestart(t *testing.T, file string) {
 	r.stackKept(t, "the update across an agent restart", commit)
 }
 
+// stackSilentServer: a Git server that takes connections and never answers
+// keeps a fetch running for minutes, and the controller waiting for it. That
+// holds up neither the controller nor the agent when a rollout replaces them.
+func (r *m12Run) stackSilentServer(t *testing.T) {
+	const name, unit = "m12-silent", "m12-silent.service"
+	r.root(t, "systemd-run --quiet --collect --unit="+unit+" python3 -c "+m3Quote(`import socket
+server, held = socket.create_server(("127.0.0.1", 2222)), []
+while True: held.append(server.accept())`))
+	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl stop "+unit) })
+	r.apply(t, "stacks.stack.create", stacks.CreateInput{Name: name, URL: "ssh://m12git@127.0.0.1:2222/home/m12git/silent.git", Auth: "key"}, nil)
+	fetching := func(ctx context.Context) error { return r.inUnit(ctx, update.AgentUnit, "/git") }
+	r.eventually(t, 2*time.Minute, fetching)
+	// 0.3.3 is as good as versionGood, which another step may have rolled out.
+	ro := followRollout(r.ctx, t, r.f, startRollout(r.ctx, t, r.f, versionReboot).ID, pollInterval, nil)
+	if ro.State != core.RolloutSucceeded {
+		t.Fatalf("the rollout to %s beside a fetch that hangs ended %s, want %s: %s", versionReboot, ro.State, core.RolloutSucceeded, m3JSON(ro))
+	}
+	requireFleetVersion(r.ctx, t, r.f, versionReboot)
+
+	// The fetch that was cut off is made again, and ends with its server.
+	r.eventually(t, 2*time.Minute, fetching)
+	r.root(t, "systemctl stop "+unit)
+	r.eventually(t, time.Minute, func(context.Context) error {
+		if got := r.detail(t, name).FetchResult; got != "unreachable" {
+			return fmt.Errorf("harness: the fetch from the stopped server is recorded as %q, want unreachable", got)
+		}
+		return nil
+	})
+	r.apply(t, "stacks.stack.delete", stacks.DeleteInput{Name: name}, nil)
+}
+
 // images checks, updates and undoes a project's image from a registry under
 // both of Docker's image stores, and puts the store the host had back.
 func (r *m12Run) images(t *testing.T) {
@@ -372,34 +451,54 @@ func (r *m12Run) images(t *testing.T) {
 	}
 }
 
+// imageUpdate updates a project whose service app has files of values and of
+// labels, and its network used by the service beside. The service idle was
+// stopped, and spare is to have no container: an update leaves both.
 func (r *m12Run) imageUpdate(t *testing.T, project string) {
-	const ref = m12Registry + "/m12-image:1"
+	const ref, idle = m12Registry + "/m12-image:1", m12Registry + "/m12-idle:1"
 	r.registry(t)
 	r.publish(t, "m12-image", "1", "1", m12Forever)
+	r.publish(t, "m12-idle", "1", "1", m12Forever)
 	dir := m12Dir + "/" + project
-	m4cWrite(r.ctx, t, r.f.agent, dir+"/compose.yaml", m12StackFile(ref))
+	m4cWrite(r.ctx, t, r.f.agent, dir+"/app.env", "M12=1\n")
+	m4cWrite(r.ctx, t, r.f.agent, dir+"/app.labels", "m12.team=ops\n")
+	m4cWrite(r.ctx, t, r.f.agent, dir+"/compose.yaml", m12StackFile(ref, "    env_file: [app.env]", "    label_file: [app.labels]")+
+		"  beside: {image: \""+ref+"\", init: true, network_mode: \"service:app\"}\n"+
+		"  idle: {image: \""+idle+"\", init: true}\n"+
+		"  spare: {image: \""+ref+"\", scale: 0}\n")
 	compose := "docker compose --project-directory " + dir + " -p " + project + " -f " + dir + "/compose.yaml "
-	r.root(t, compose+"up -d 2>/dev/null")
+	r.root(t, compose+"up -d 2>/dev/null && "+compose+"stop idle 2>/dev/null")
 	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo "+compose+"down") })
 	r.imageStatus(t, project, ref, "current")
+	runs := func(when, version string) {
+		t.Helper()
+		for _, service := range []string{"app", "beside"} {
+			r.waitRunning(t, project+"-"+service+"-1", true, time.Minute)
+			if got := r.version(t, project+"-"+service+"-1"); got != version {
+				t.Errorf("%s service %s runs version %q, want %s", when, service, got, version)
+			}
+		}
+		r.waitRunning(t, project+"-idle-1", false, time.Minute)
+		if got := r.version(t, project+"-idle-1"); got != "1" {
+			t.Errorf("%s service idle has version %q, want 1", when, got)
+		}
+	}
 
 	r.publish(t, "m12-image", "2", "1", m12Forever)
+	r.publish(t, "m12-idle", "2", "1", m12Forever)
 	r.imageStatus(t, project, ref, "update_available")
-	if got := r.version(t, project+"-app-1"); got != "1" {
-		t.Errorf("before the update the project runs version %q, want 1", got)
-	}
+	runs("before the update", "1")
 	var out docker.ComposeUpdated
 	id := r.acrossRestart(t, "docker.compose.update", docker.ComposeUpdateInput{Project: project}, &out)
-	if got := r.version(t, project+"-app-1"); got != "2" || !slices.Equal(out.Changed, []string{"app"}) {
-		t.Errorf("the update changed %q and the project runs version %q, want app and 2", out.Changed, got)
+	if want := []string{"app", "beside"}; !slices.Equal(out.Services, want) || !slices.Equal(out.Changed, want) {
+		t.Errorf("the update acted on %q and changed %q, want %q", out.Services, out.Changed, want)
 	}
+	runs("after the update", "2")
 	r.imageStatus(t, project, ref, "current")
 	if err := m4Undo(r.ctx, r.f.api, id); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.version(t, project+"-app-1"); got != "1" {
-		t.Errorf("after the undo the project runs version %q, want 1", got)
-	}
+	runs("after the undo", "1")
 	r.imageStatus(t, project, ref, "update_available")
 
 	// A window that is not open now, so nothing updates by itself.
@@ -457,6 +556,8 @@ func (r *m12Run) uninstall(t *testing.T) {
 		t.Fatal("no backup unit is installed before the uninstall")
 	}
 	r.root(t, "ls -d "+platform.ToolsDir)
+	r.plan(t, "m12-stack", r.s3, m12Never, backups.Sources{Paths: []string{m12StackDir(m12App) + "/data"}})
+	stackData := m12Snapshot(t, r.runNow(t, "m12-stack", 10*time.Minute), "files")
 	for _, name := range []string{m12PG.container(), m12My84.container(), m12My97.container(), m12App + "-app-1", m12Auto + "-app-1"} {
 		r.waitRunning(t, name, true, 2*time.Minute)
 	}
@@ -487,6 +588,7 @@ func (r *m12Run) uninstall(t *testing.T) {
 	}
 	t.Run("rebuilt-record", r.rebuiltRecord)
 	t.Run("rebuilt-host", r.rebuiltHost)
+	t.Run("rebuilt-stack", func(t *testing.T) { r.rebuiltStack(t, stackData) })
 	t.Run("rebuilt-plan", r.rebuiltPlan)
 }
 
@@ -560,22 +662,42 @@ func (r *m12Run) rebuiltHost(t *testing.T) {
 	}
 }
 
-// rebuiltPlan: a plan created again on the rebuilt host backs up into the
-// attached repository, and its first run's retention and prune leave every
-// snapshot from before the rebuild.
+// rebuiltStack: a Git stack comes back in the order of the user page: the
+// stack, its data directory from the snapshot, its first deploy.
+func (r *m12Run) rebuiltStack(t *testing.T, data string) {
+	dir := m12StackDir(m12App)
+	r.root(t, "docker rm -f "+m12App+"-app-1 && docker network rm "+m12App+"_default && rm -rf "+dir)
+	r.registry(t)
+	r.publish(t, "m12-stack", "1", "1", m12Forever)
+
+	r.stack(t, m12App, stacks.CreateInput{Name: m12App})
+	r.stepUp(t)
+	r.apply(t, "backups.restore.inplace", backups.RestoreInplaceInput{Repo: r.s3, Snapshot: data, Kind: "files"}, nil)
+	var f stacks.FetchOutput
+	r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: m12App}, &f)
+	r.deploy(t, m12App, f.Head)
+	r.stackKept(t, "the stack was brought back", f.Head)
+}
+
+// rebuiltPlan: a plan created again under its old name on the rebuilt host
+// backs up into the attached repository. It keeps the last snapshot of its own,
+// and its retention and prune leave every snapshot from before the rebuild.
 func (r *m12Run) rebuiltPlan(t *testing.T) {
 	old := r.snapshots(t)
 	if !slices.ContainsFunc(old, func(s backups.Snapshot) bool { return s.Plan == "m12-files" && s.Kind == "files" }) {
 		t.Fatalf("the attached repository lists %d snapshots, and none of the files of m12-files", len(old))
 	}
-	r.plan(t, "m12-files", r.s3, m12Never, backups.Sources{Paths: []string{m12Files}})
-	id := m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files")
+	zero := 0
+	r.apply(t, "backups.plan.create", backups.PlanInput{Slug: "m12-files", Repo: r.s3, Schedule: m12Never, RandomDelaySeconds: &zero,
+		Retention: &backups.Retention{Last: 1}, Sources: backups.Sources{Paths: []string{m12Files}}}, nil)
+	first := m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files")
+	last := m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files")
 	now := map[string]bool{}
 	for _, s := range r.snapshots(t) {
 		now[s.ID] = true
 	}
-	if !now[id] {
-		t.Errorf("the repository does not list the new plan's snapshot %s", id)
+	if now[first] || !now[last] {
+		t.Errorf("the repository lists the new plan's first snapshot %v and its last %v; want the last alone", now[first], now[last])
 	}
 	for _, s := range old {
 		if !now[s.ID] {

@@ -300,7 +300,8 @@ bounds how long that takes, so a host that has gone silent holds up the setups
 of the others and the delete of its destination. Give such a setup up with
 **Release** on the page of its change, or with
 `darkpanel change release <id> --reason <why>`: the others go on at once. What the
-host still does is not stopped. A setup also waits for a host that was revoked,
+host still does is not stopped. The tab where the setup was started says that it
+was given up, and shows no kit. A setup also waits for a host that was revoked,
 and goes on once the host is enrolled again. The setup of a host that was deleted
 ends by itself.
 
@@ -328,6 +329,18 @@ goes by that and by its own record, never by where the host says that the
 repository is.
 The old snapshots are then restorable again. The repository holds no plans:
 create the backup plans again, after you have restored what you need.
+
+A second host can use the repository of another one in this way, for instance to
+restore something of it there. The change that takes the password names the
+hosts that have the repository already. The backup plans of the two leave each
+other's snapshots alone, also when they have the same name. Both hosts hold the
+password, though, so whoever controls one of them can read and delete the
+backups of the other, and whoever may read one in Darkpanel sees the snapshots
+of both, those of the other host marked. The one-line command of the recovery
+kit restores the newest files of either host: list the snapshots then, and take
+one by its id. To move files from one host to another without that, restore a
+copy and copy it over.
+
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
 the host is online. The host answers its password, the repository's name and the
 restic version; the controller makes the rest, since a kit is pasted into a root
@@ -359,8 +372,10 @@ A plan backs up sources on one host into one of its repositories on a
 schedule. **Add plan** and **Edit** in a plan's menu open its form, where a
 path or an exclude pattern takes a line of its own. The form shows the
 schedule's next three runs, or why the host cannot read it, and names the
-running containers a volume's stop switch stops; one that does not run is
-neither stopped nor started. A plan's name cannot change. The form shows the
+running containers that use a volume with the stop switch on; one that does not
+run is neither stopped nor started. The review, and that of **Run now**, names
+every container a run would stop now, or the one that keeps it from reading the
+volume (see [Runs](#runs)). A plan's name cannot change. The form shows the
 random delay but does not set it; the API and the CLI do. Its settings:
 
 - **Sources:** absolute paths, Docker volumes by name (each with "Stop
@@ -373,7 +388,8 @@ random delay but does not set it; the API and the CLI do. Its settings:
   first. The check is by path component, so `/var/lib/darkpanel-data` is
   allowed. On a host where one of them lies behind a symbolic link, such as a
   `/var` that links to a data disk, the directory on that disk is refused as
-  well.
+  well. A [Git stack](stacks.md) keeps its data in
+  `/var/lib/darkpanel-data/stacks/<name>/data` and in its volumes.
 - **Excludes:** up to 50 restic exclude patterns. One that begins with `/`
   names something in a source, by the path the plan gives the source or by
   the one where it really is; a volume's path is its mount point. On a host
@@ -392,17 +408,28 @@ random delay but does not set it; the API and the CLI do. Its settings:
   as scheduled jobs are, and a random delay of up to 6 hours, 1 hour by
   default.
 - **Retention:** snapshots to keep per period (last, hourly, daily, weekly,
-  monthly, yearly); daily 7, weekly 4 and monthly 6 by default.
+  monthly, yearly); daily 7, weekly 4 and monthly 6 by default. They count what
+  this plan stored of the sources it has now: see
+  [Which snapshots a run removes](#which-snapshots-a-run-removes).
 - **Timeout:** 10 minutes to 24 hours, 6 hours by default, counted from when
   the run has the host's backup lock. A run that takes longer reads nothing
   more, starts again the containers it stopped and ends `partial`, or
   `failed` when it had stored nothing, with `core.deadline_exceeded`.
 
+An edit changes the settings you give and leaves the others as they are, so the
+API and the CLI need only the name and what is to change. The plan of the change
+lists each setting that differs, as it is and as it will be. Look at the
+retention there: when a period keeps fewer than before, the next run removes the
+snapshots beyond it, and the undo of the edit does not bring those back. The
+plan also names the snapshots that no run removes any more, because the plan no
+longer backs up the same sources together or uses another repository.
+
 Each plan is two systemd units: `darkpanel-backup-<plan>.service`, which runs
 `darkpanel agent backup run <plan>` at low CPU and I/O priority, and
 `darkpanel-backup-<plan>.timer`, which starts it on the schedule and catches
 up a run missed while the host was off. Deleting a plan removes its units and
-leaves its snapshots in the repository. While the module is off on a host,
+leaves its snapshots in the repository, where no run removes them any more, not
+even that of a new plan with its name. While the module is off on a host,
 every plan timer is stopped; turning it on starts again the ones that ran.
 When a change of a plan fails or is cut off, its record may already be the
 new one while its units are not: undo the change, which puts both back.
@@ -415,9 +442,10 @@ restore in place that waits for a run does not hold it up: it changes nothing
 before it has the lock, and lends the run the keys of the projects and
 instances it holds. The run backs up the paths and the volumes without "Stop
 containers while reading" in one snapshot tagged `darkpanel`, `plan:<plan>`,
-`run` and `kind:files`, with the host's id as restic's host, so renaming the
-host never splits retention. Every snapshot of a run has the tag `run`, and none
-that a restore takes.
+`run`, `kind:files` and `series:<id>`, with the host's id as restic's host, so
+renaming the host never splits retention. Every snapshot of a run has the tag
+`run`, and none that a restore takes. The snapshots of one series count together
+in the plan's retention.
 Every run leaves out `/proc`, `/sys`, `/dev`, `/run`, `/etc/darkpanel`,
 `/var/lib/darkpanel`, `/var/cache/darkpanel-restic` and
 `/var/lib/darkpanel-data/restores`, also where a symbolic link on the host
@@ -435,20 +463,48 @@ is left alone until it is 30 minutes old, because restic would send that
 program a signal; until then a run can end `partial`, and a restore can
 fail.
 
+When restic cannot read every file, the snapshot lacks those files. It is then
+tagged `incomplete` too, the run ends `partial`, and its record names a file and
+the reason. This happens when a file goes away while restic reads its directory,
+as on a busy system, and when a disk fails.
+
 A volume with "Stop containers while reading" gets a snapshot of its own,
-tagged `kind:volume` and `volume:<name>`. The run first takes the lock key
-of each Compose project whose containers mount the volume, so no change runs
-on those projects meanwhile; a key a change holds is asked for again for 10
-minutes, after which that volume fails with `backups.busy`. The run lists the
-running containers in `/var/lib/darkpanel/backups/<plan>.stopped`, stops
-them (60 s each), takes the snapshot and starts them again. A volume with a
-container that does not stop is not read. If the run is killed, or a container
+tagged `kind:volume` and `volume:<name>`. The run stops the running containers
+that mount the volume, and with them those that use the network, processes or
+IPC of one of them, as the clients of a VPN container do
+(`network_mode: service:vpn`), which its stop would cut off. It first takes the
+lock key of the volume's own Compose project and of each with a container that
+mounts the volume or goes down, so no change runs on those projects meanwhile; a
+key a change holds is asked for again for 10 minutes, after which that volume
+fails with `backups.busy`. The run lists the containers in
+`/var/lib/darkpanel/backups/<plan>.stopped`, stops them (60 s each), takes the
+snapshot and starts them again, those that others need first. Until then
+Darkpanel refuses, with `backups.busy`, to start, stop, restart or remove one of
+them or another container of the volume, and to remove the volume. A volume with
+a container that does not stop is not read. If the run is killed, or a container
 does not go down or will not start again, the unit's stop step
 (`darkpanel agent backup finish <plan>`) starts the listed containers, one
 that Docker is still stopping once it is down, and frees the keys. The agent
 does the same at start and on each read of the run list for a run whose unit
 has ended. Until every container is back, the projects stay locked and the
 plan's other stop-marked volumes are not read.
+
+A run stops no container that a stop and a start would not leave as it was: one
+started with `docker run --rm`, which Docker removes with its own data once it
+stops; a paused one; one of a Swarm service; and one that uses the network,
+processes or IPC of a container that does not run, or is linked to it, and so
+would not start again. While such a container would have to go down, the volume
+is not read: it fails with `docker.in_use`, and the cause names the container.
+
+A container can still be started on the host itself, with Docker or Compose, and
+Docker may start one when its daemon restarts. A run therefore looks at the
+volume's containers once they have stopped, and again after the snapshot. When
+one of them runs, or has run since, a volume that restic has not read yet is
+left out, and one that it has read is `partial` with `docker.in_use`; the cause
+names the container. The volume is `partial` as well when somebody removed a
+container that the run was to start again. A container that was made, ran and was
+removed between two looks is not noticed, nor is one that reaches the volume's
+directory through a path of the host.
 
 A managed database instance is dumped database by database, each dump
 streamed into a snapshot of its own tagged `kind:db`, `instance:<name>` and
@@ -465,8 +521,10 @@ out: PostgreSQL's roles, or MySQL's accounts and grants except `root` and
 the `mysql.*` accounts. The run holds the instance's lock key while it dumps
 it, so no update recreates the container meanwhile; a key a change holds is
 asked for again for 10 minutes, after which the instance fails with
-`backups.busy`. A dump that fails leaves no snapshot of that database, and
-the instance's "last dump" time moves only when every database and the
+`backups.busy`. When the container was started a moment ago, as by a run that
+stopped it to read its volume, the dumps wait until its health check has passed,
+for 3 minutes at most. A dump that fails leaves no snapshot of that database,
+and the instance's "last dump" time moves only when every database and the
 globals were stored.
 
 A volume that binds a host directory is read at that directory. A volume
@@ -482,22 +540,24 @@ secret and for whatever tells where the repository is, since readers below
 `admin` see them too; an admin finds the location on the repository's card.
 What a database engine said when it refused a dump or a statement can quote the
 data, so only admins of the host read it there; others read that it refused.
-The last 200 runs of each plan are kept. A run refuses to start while the
-module is off on the host.
+When an SFTP server does not let the host in, the cause is what `ssh` says, such
+as `ssh: Permission denied (publickey).` while the server lacks the
+destination's public key. The last 200 runs of each plan are kept. A run refuses
+to start while the module is off on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
 It first forgets the database snapshot that a dump cut short left behind, so
 that one never takes the place of a good dump in the keep rules. A run notes
 each dump before it starts it, so after a kill or a power cut the next run
 knows which one was cut; a dump that this host merely has no record of stays.
-restic then forgets the plan's snapshots beyond the keep rules, counted for
-each source by itself, and the snapshots that restores took of their targets
-once they are 30 days old. At most once in 7 days for each repository,
-whichever of its plans runs, the run then removes the data no snapshot needs
-any more (a prune) and checks the repository's structure, without reading the
-data back. When one of these steps fails, the run ends `partial` with that
-error, after that of a source that failed as well, and the rest waits for the
-next run.
+restic then forgets the plan's snapshots beyond the keep rules, as
+[Which snapshots a run removes](#which-snapshots-a-run-removes) explains, and
+the snapshots that restores on this host took of their targets once they are 30
+days old. At most once in 7 days for each repository, whichever of its plans
+runs, the run then removes the data no snapshot needs any more (a prune) and
+checks the repository's structure, without reading the data back. When one of
+these steps fails, the run ends `partial` with that error, after that of a
+source that failed as well, and the rest waits for the next run.
 
 Each run record also holds when the plan is next due: the first time on its
 schedule after the plan's last success, or after the plan was last turned on
@@ -523,13 +583,73 @@ the module off, is never overdue. When a host comes back online, the
 controller also sends it the destination credentials that changed while it was
 away, unless it is sent none any more (see [Destinations](#destinations)).
 
+### Which snapshots a run removes
+
+The keep rules of a plan remove only snapshots that this plan took on this host
+of the same sources, and only after a run stored a new one of them. They count
+each of these by itself:
+
+- the plan's paths together with its volumes that are read without a stop, which
+  one snapshot holds;
+- each volume with "Stop containers while reading";
+- each database of an instance, and the instance's users and grants.
+
+Adding or removing a path, or a volume that is read without a stop, begins a new
+count. Another order of the paths, other excludes, another schedule and the like
+do not, and neither does a path that has become a link to another disk. The undo
+of an edit goes on with the count from before it.
+
+When a path or a volume is not there at a run, the snapshot of the rest counts
+apart. So does one of a path or a volume that is an empty directory, as a mount
+point is without its disk, and so does one that is `incomplete`. A disk that is
+gone for a while, or that has errors, therefore never pushes out the good copies
+of its files. Give such a disk's mount point, or a directory on it, as a path of
+its own: when it is mounted somewhere below a path of the plan, a run without
+the disk stores the rest and cannot tell.
+
+### Snapshots that no run removes
+
+These stay in the repository until you remove them, and take room there:
+
+- the snapshots of a plan that was deleted, also when a new plan has its name;
+- those a plan took before its paths or volumes changed, and those of a volume
+  or an instance that left it;
+- the last dumps of a database that its instance no longer has;
+- those in the repository that a plan used before you gave it another one;
+- those a host took before it was rebuilt or enrolled under a new record.
+
+Darkpanel has no action that deletes a snapshot. Remove them with restic: open
+the repository as [Without Darkpanel](../../runbook.md#without-darkpanel) shows,
+list what the plans of a name took, and give the ids that you no longer need.
+
+```sh
+restic -r <location> snapshots --tag plan:<plan>
+restic -r <location> forget <snapshot-id> <snapshot-id>
+```
+
+The snapshots that still count have the same `series:<id>` tag as the plan's
+newest of that kind. The next weekly prune of a run frees the room.
+
 ### Snapshots
 
-The snapshot list of a repository shows what restic holds for this host,
-newest first: when each snapshot was taken, the plan that took it, whether
+The snapshot list of a repository shows what restic holds there, newest
+first: when each snapshot was taken, the plan that took it, whether
 it holds files, a volume or a database, its source and its size. A snapshot
 a restore took of its target before overwriting it is marked with the plan
-it belongs to. What a dump that was cut short left is never listed. A run
+it belongs to. Those that another host at the same repository took are marked
+"Other host". So are this host's own from before it was enrolled under a new
+record, since a snapshot has the id of its host's record. The plan of a restore
+in place names that id.
+
+A snapshot that lacks files, because restic could not read them, is listed as
+"Incomplete", and so is one of a volume that a container used while restic read
+it, whose files may not fit together. It restores what it has. The plan of the restore says so, with the
+reason that the run recorded on this host, and what becomes of the missing
+files: a copy lacks them, a restore of files in place leaves those on the host
+as they are, and a restore of a volume deletes them there, so that only the
+pre-restore snapshot has them. Look first whether an older snapshot is complete.
+
+What a dump that was cut short left is never listed. A run
 records each dump as finished when that dump ends, not when the run does:
 the finished dumps of a run that is still going, or that was killed, can be
 restored like any other. A dump recorded as finished stays listed as long as
@@ -639,21 +759,41 @@ link, the restore and its pre-restore snapshot go to where that leads.
   host, which restic would replace by a directory. A path above one of
   those directories, such as `/etc`, is restored only when the snapshot
   holds nothing in them, which is so for every snapshot a backup plan took
-  while they were where they are now.
+  while they were where they are now. No container is stopped: the plan names
+  the running ones that can write to the paths, as those of a volume that was
+  read without the stop. Stop one that keeps files open there, as a database
+  does, before you apply, and start it again afterwards.
+  The data directory of a Git stack is
+  restored after the stack was created again and before its first deploy; see
+  [Bringing a stack back](stacks.md#bringing-a-stack-back).
 - **Volume:** the snapshot of a volume read with "Stop containers while
   reading" replaces the volume's contents: files that the snapshot does not
   hold are deleted. The volume's own directory gets the owner, mode and time
   it had as well, so that a container which does not run as root can write to
   a volume that was made anew; an access control list of that one directory
-  is not restored. The running containers that use the volume are stopped
-  for the restore and started again afterwards, also when the restore
-  fails. When one does not stop, nothing is restored. One that goes down late
-  or will not start is started by the agent later, as after a run, or by
-  `darkpanel uninstall` before it removes the agent's files. The
-  restore holds the lock of each Compose project that uses the
-  volume; when another project has begun to use it since the plan, the
-  restore fails with `plan.state_changed`, having changed nothing. A volume
-  that is a host directory holding Darkpanel's or the system's state is
+  is not restored.
+
+  The running containers that use the volume, and those that use the network,
+  processes or IPC of one of them, are stopped for the restore and started again
+  afterwards, also when the restore fails. When one does not stop, nothing is
+  restored. One that goes down late or will not start is started by the agent
+  later, as after a run, or by `darkpanel uninstall` before it removes the
+  agent's files. One that reaches the volume's directory through a path of the
+  host is not stopped; the plan names it. The restore is refused with
+  `docker.in_use` for a container that a run would not stop either (see
+  [Runs](#runs)), and it holds the Compose projects, the containers and the
+  volume as a run does. When another project has begun to use the volume since
+  the plan, the restore fails with `plan.state_changed`, having changed nothing.
+
+  The restore looks at the volume's containers right before it replaces the
+  first file, and once more after the last. When one runs, or has run since they
+  were stopped, the change fails with `docker.in_use` and names it. In the first
+  case nothing was replaced. In the second, keep that container down and restore
+  again, or restore the pre-restore snapshot that the error names. The change
+  also fails, with the volume restored, when somebody removed a container that
+  it was to start again.
+
+  A volume that is a host directory holding Darkpanel's or the system's state is
   refused. So is the data volume of a managed database instance when the
   instance was created after the snapshot was taken: the old data has the
   superuser password of the instance before it, which would lock Darkpanel
@@ -661,10 +801,14 @@ link, the restore and its pre-restore snapshot go to where that leads.
   snapshot.
 - **Database:** the dump of a database is loaded back into that database
   of its instance, which must be running, after a pre-restore dump of the
-  database as it is. The tables of the dump replace those of the same name,
+  database as it is. The restore waits for an instance that is starting, as a
+  run does. The tables of the dump replace those of the same name,
   which lose what was added to them since, such as indexes and triggers.
   Tables, functions and other objects that the dump does not hold stay as
-  they are. A database the instance no longer has is created and loaded, with
+  they are. The users the PostgreSQL database has now, also those made since
+  the dump, keep their rights on the tables of its schema `public`; rights on
+  single columns and on other schemas are those of the dump. A database the
+  instance no longer has is created and loaded, with
   no pre-restore dump. With a new name, the restore creates a database of that
   name and loads the dump into it, leaving the original untouched and
   taking no pre-restore dump; the name must be one no database of the
@@ -885,20 +1029,20 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, without its settings. |
 | `backups.destination.test` | Read | `admin` on every host | Gives a host the destination's credentials and checks that restic reaches it from there. |
 | `backups.repo.init` | Composite | `admin` on every host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.store` (its sealed copy, before the host is told it), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` again (that the host has it). The undo removes Darkpanel's record and secrets; the data stays. |
-| `backups.repo.adopt` | Compensable, never undone | `admin` on every host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host, and with `location` where the kit says that the repository is. The host is sent the destination's credentials from then on. Another password the controller held is kept beside it. Refused while the host has the repository as an admin set it up. |
+| `backups.repo.adopt` | Compensable, never undone | `admin` on every host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host, and with `location` where the kit says that the repository is. The plan names the other hosts that have the repository. The host is sent the destination's credentials from then on. Another password the controller held is kept beside it. Refused while the host has the repository as an admin set it up. |
 | `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the repository's name at the destination. |
 | `backups.repo.reveal` | Read | `admin` on the host, with a step-up | Shows a repository's recovery kit again. |
 | `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. It also says which repositories the host forgot, for the controller. |
 | `backups.repo.credentials` | Compensable, never undone | `admin` on the host | Replaces the credentials a host's repository uses with a newer version; the controller applies it. |
 | `backups.plan.create` | Compensable | `admin` on the host | Adds a plan and its units and starts its timer. The undo deletes it. |
-| `backups.plan.update` | Compensable | `admin` on the host | Changes a plan. The undo restores the previous settings and units. |
-| `backups.plan.delete` | Compensable | `admin` on the host | Deletes a plan and its units; refused while it runs. Its snapshots stay. The undo puts it back. |
+| `backups.plan.update` | Compensable | `admin` on the host | Changes the settings of a plan that it is given. The undo restores the previous settings and units, but no snapshot that a run removed meanwhile. |
+| `backups.plan.delete` | Compensable | `admin` on the host | Deletes a plan and its units; refused while it runs. Its snapshots stay, and no run removes them any more. The undo puts the plan back, and its retention counts them again. |
 | `backups.plan.enable`, `backups.plan.disable` | Compensable | `admin` on the host | Starts or stops a plan's timer; each is the other's undo. |
 | `backups.plan.run` | Compensable, never undone | `operate` on the host | Runs a plan now; refused with `backups.running` while it runs. |
 | `backups.plan.list` | Read | `read` on the host | Lists the plans: schedule in words, next run, last run's state and whether one runs now. |
 | `backups.schedule.check` | Read | `admin` on the host | Checks a plan's schedule and shows its next three runs, before any random delay. |
 | `backups.run.list` | Read | `read` on the host | Lists the runs, oldest first, by plan, state and after a cursor, with each plan's last success and whether the module is on. |
-| `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source, size, and whether a database dump is unconfirmed. An admin of the host also reads what PostgreSQL refused for want of superuser rights when the snapshot was restored last. |
+| `backups.snapshot.list` | Read | `read` on the host | Lists a repository's snapshots, newest first, 200 a page: id, time, plan, kind, source, size, and whether another host took it, whether it lacks files that restic could not read and whether a database dump is unconfirmed. An admin of the host also reads what PostgreSQL refused for want of superuser rights when the snapshot was restored last. |
 | `backups.snapshot.ls` | Read | `read` on the host | Lists one directory of a snapshot, 2000 entries a page: name, type, size and modification time. |
 | `backups.restore.copy` | Compensable | `admin` on the host | Restores a snapshot, or chosen paths of it, into a new directory under `/var/lib/darkpanel-data/restores`. The undo deletes the copy. |
 | `backups.restore.inplace` | Irreversible | `admin` on the host, with a fresh authenticator code | Restores a snapshot of files, a volume, a database or an instance's users and grants over what it was taken of, after a pre-restore snapshot, or loads a database's dump into a new database. `superuser` loads a PostgreSQL dump with the superuser's rights. The confirmation phrase is the plan's name. |
@@ -928,7 +1072,8 @@ the undo of an earlier one.
 | `backups.repo_in_use` | A plan uses the repository. Delete or move the plan first. |
 | `backups.wrong_password` | restic refused the password, or the controller keeps none for the repository that is there. Paste the recovery kit's password of this repository. |
 | `backups.running` | The plan is running. Wait for the run to end. |
-| `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
+| `backups.busy` | Another backup or restore held the host's backup lock for an hour: the run is skipped and saves nothing. Or a change held a project or instance for 10 minutes: the run is partial and lacks it. The next run tries again. |
+| `docker.in_use` | A container would have to be stopped to read or restore a volume, and a stop and a start would not leave it as it was; the message says why. Stop it yourself, or start it another way than with `--rm`. Or a container of the volume ran while it was read or restored: keep it down until the run or the restore has ended, then run or restore again. |
 | `backups.no_space` | The disk lacks room for a restored copy, for what a restore in place adds, or for the load of a database, which is also ended when less than 512 MiB are left. The message says what is left of the database. Free space or restore fewer paths. |
 | `backups.superuser_needed` | The dump holds something that the database's own users may not load. Nothing was changed in place; a new database holds the rest. See [Superuser rights](#superuser-rights). |
 | `backups.load_refused` | The dump cannot be loaded as asked, and nothing was changed: the instance lacks users or an extension that it names, the database has to be changed first, or the dump cannot be read. The message says what to do. |

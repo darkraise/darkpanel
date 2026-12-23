@@ -350,6 +350,7 @@ func (e *Engine) Read(ctx context.Context, p core.Principal, ref core.ActionRef,
 	if err := e.cfg.Validator.ValidateInput(def, input); err != nil {
 		return nil, err
 	}
+	caller := ctx
 	if def.Spec.Refreshes {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, def.Spec.ApplyTimeout)
@@ -361,6 +362,10 @@ func (e *Engine) Read(ctx context.Context, p core.Principal, ref core.ActionRef,
 		out, err = def.Handler.Read(ctx, e.env(p, def), input)
 		return err
 	})
+	var coded *errcode.Error
+	if err != nil && !errors.As(err, &coded) && caller.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = errcode.Wrap(errcode.DeadlineExceeded, err, fmt.Sprintf("%s did not finish within %s", ref, def.Spec.ApplyTimeout))
+	}
 	if err != nil {
 		return nil, err
 	}

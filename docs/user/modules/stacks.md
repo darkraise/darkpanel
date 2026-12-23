@@ -105,7 +105,9 @@ for a stack named `shop`:
 
 The `.env` file sets `DARKPANEL_STACK_DATA` to the data directory, so a
 Compose file mounts one level below it, such as
-`${DARKPANEL_STACK_DATA}/db:/var/lib/postgresql`.
+`${DARKPANEL_STACK_DATA}/db:/var/lib/postgresql`. Keep there what containers
+write, and not in the checkout (see [What containers write in the
+checkout](#what-containers-write-in-the-checkout)).
 
 For `key` auth the host generates an ed25519 deploy key. The private half is
 sealed in the agent's database and never shown. The change's result holds
@@ -159,7 +161,10 @@ saved one, and a name you remove goes when you save.
 
 The values are stored sealed on the host. No read, plan or error returns
 one: a plan names the keys it sets and removes, and it reads the same
-whether or not a value equals the stored one.
+whether or not a value equals the stored one. Two things show a value to
+everybody who can read the host, as Docker does: an image name that a Compose
+file builds from it, such as `image: shop:${TAG}`, and what a program writes to
+its log. Keep secrets out of both.
 
 ### Deploy key
 
@@ -191,9 +196,9 @@ A fetch answers, and the stack keeps until the next one:
 
 A fetch that fails keeps the head and commits of the last one that
 succeeded. One that could not run git, as on a host without the SSH client,
-is kept as `unreachable`. A fetch has 5 minutes. While a deploy or another fetch of the
-same stack is running git, a fetch answers what the stack keeps without
-calling git.
+is kept as `unreachable`. A fetch has 5 minutes, and one that needs longer is
+kept as `timeout`. While a deploy or another fetch of the same stack is running
+git, a fetch answers what the stack keeps without calling git.
 
 git runs without the host's or a user's git configuration, without hooks,
 symlinks, submodules or redirects, and only over HTTPS and SSH. The HTTPS
@@ -260,6 +265,26 @@ data directory. No step cleans the checkout or the data directory.
 Every deploy and every undo of one adds a row to the stack's history, which
 keeps the last 20: who, the commit range, and `succeeded`, `failed` or
 `undone`. The deployed commit is the one the newest row leaves running.
+
+### What containers write in the checkout
+
+The containers of a [trusted](#trust) stack can write in the checkout, through
+a bind of `./db` or of a file of the repository, and so can you. A deploy
+loses none of it:
+
+- What the commit has no file for stays where it is.
+- What the commit would replace, such as a file of the repository that a
+  container changed, is moved first, and the plan names it. It goes to
+  `replaced/<change id>` in the stack's directory, and the change's result
+  names that directory.
+- A deploy that fails, and an undo, move it back. What was changed in the
+  checkout since the deploy goes to `replaced/<change id>-undone`.
+
+A container that the deploy does not make anew goes on with the file or
+directory it had, wherever it was moved to. Darkpanel removes nothing from
+`replaced` before the stack is deleted with its data, so remove what you no
+longer need. A bind below `${DARKPANEL_STACK_DATA}` spares you all of this: no
+deploy touches the data directory.
 
 ### Automatic deploys
 
@@ -396,8 +421,8 @@ Neither read returns a value, a token or a private key.
 ### Deleting a stack
 
 `stacks.stack.delete` cannot be undone and asks you to type the stack's
-name. It removes the stack's record, checkout, `.env` file, deploy key and
-stored secrets, and takes these options:
+name. It removes the stack's record, `.env` file, deploy key, stored secrets
+and checkout, and takes these options:
 
 - **Stop and remove containers** (on by default): the containers and
   networks of the stack's Compose project are stopped and removed. `docker
@@ -407,19 +432,55 @@ stored secrets, and takes these options:
   them.
 - **Delete volumes** (off by default): the volumes of the stack's Compose
   project are deleted.
-- **Delete the data directory** (off by default): the stack's `data`
-  directory is deleted with everything in it.
+- **Delete the stack's data** (off by default): the stack's directory is
+  deleted with everything in it: the `data` directory, what containers wrote
+  in the checkout, and what deploys moved to `replaced`.
 
-Volumes and the data directory are deleted only together with the
-containers. With either chosen, the plan shows when a backup run last took a
-successful snapshot of each volume or of the data directory, or "never
-backed up". A data directory that is kept stays at
-`/var/lib/darkpanel-data/stacks/<name>/data`, and the name stays taken until
-you move or remove it, as it does while volumes or containers of the project
-are left; an empty data directory is removed with the stack.
+Volumes and data are deleted only together with the containers. With either
+chosen, the plan shows when a backup run last took a successful snapshot of
+each volume and each directory that is lost, or "never backed up". A run whose
+excludes left all of a directory out does not count, and the excludes that can
+have left parts out are named.
+
+Without the data chosen, all of that stays in
+`/var/lib/darkpanel-data/stacks/<name>`: the data directory unless it is empty,
+`replaced`, anything else that Darkpanel did not put there, and the whole
+checkout when it holds something that git has not, which the plan names, or
+when git cannot tell. The change's result lists what stayed. The name stays
+taken until you move or remove the directory, as it does while volumes or
+containers of the project are left.
 
 While a fetch of the stack is running, a delete waits for it to end, up to 5
 minutes, and so does the undo of its create.
+
+### Bringing a stack back
+
+A stack's commits are in its repository. Its data is not: [back
+up](backups.md#plans) its data directory,
+`/var/lib/darkpanel-data/stacks/<name>/data`, and its volumes. Darkpanel keeps
+its settings, env values and deploy key on the host alone. On a host that you
+rebuilt, or after you deleted the stack, go in this order:
+
+1. [Create](#creating-a-stack) the stack again under its old name, with its env
+   values and its HTTPS user and token, and add its new deploy key to the
+   repository. Do not deploy it yet: leave the dialog with **Later**.
+2. [Restore the snapshot](backups.md#restoring-in-place) of its data directory
+   in place.
+3. Deploy the stack. Its containers start with the data they had.
+4. Restore the snapshots of its volumes in place. The first deploy made the
+   volumes, and the restore stops the containers that use them and replaces
+   what is in them.
+
+What the containers of a trusted stack [wrote in the
+checkout](#what-containers-write-in-the-checkout) is restored in step 2 too,
+once **Check now** has cloned the repository. A file that the repository has as
+well is moved to `replaced` by the deploy: stop the containers and copy it back
+from there.
+
+A data directory that is restored before the stack is created holds the name,
+and so does the directory that a deleted stack left: the create answers
+`stacks.name_taken`. Move the directory away, create the stack, and move what
+its `data` holds into the new data directory in place of step 2.
 
 ### Undo
 
@@ -437,7 +498,9 @@ writes the `.env` file from them. The undo of `stacks.stack.rotate-key` puts
 the previous key back; when the rotation made the stack's first key and the
 stack now reads its repository with it, the undo is refused with
 `stacks.undo_refused`. The undo of a deploy does what a failed deploy does:
-it checks the previous commit out, checks the policy for an untrusted stack,
+it checks the previous commit out, moves back [what the deploy
+moved](#what-containers-write-in-the-checkout), checks the policy for an
+untrusted stack,
 puts the images the services ran back and starts them, or for a first deploy
 removes the containers as a delete does. The undo of an update puts the
 images the services ran back at the same commit, after the policy check for
@@ -464,7 +527,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `stacks.stack.edit` | `darkpanel stacks stack edit` | Compensable | `admin` on the host | Changes a stack's repository, branch, files and settings. |
 | `stacks.stack.set-secrets` | `darkpanel stacks stack set-secrets` | Compensable | `admin` on the host, with a step-up | Sets and removes a stack's env values and its HTTPS user and token. |
 | `stacks.stack.rotate-key` | `darkpanel stacks stack rotate-key` | Compensable | `admin` on the host, with a step-up | Replaces a stack's deploy key, or makes its first. |
-| `stacks.stack.delete` | `darkpanel stacks stack delete` | Irreversible | `admin` on the host | Deletes a stack; volumes and the data directory are kept unless chosen. |
+| `stacks.stack.delete` | `darkpanel stacks stack delete` | Irreversible | `admin` on the host | Deletes a stack; its volumes and its data are kept unless chosen. |
 | `stacks.stack.fetch` | `darkpanel stacks stack fetch` | Read | `operate` on the host | Fetches a stack's branch and keeps its head and the commits waiting to deploy. |
 | `stacks.stack.deploy` | `darkpanel stacks stack deploy` | Compensable | `operate` on the host | Deploys a commit of a stack's branch and puts the previous commit back when its containers do not run healthy. |
 | `stacks.stack.update` | `darkpanel stacks stack update` | Compensable | `operate` on the host | Pulls the images of a stack's deployed commit and puts the previous images back when its containers do not run healthy. |
@@ -477,14 +540,16 @@ a step-up cannot run with an API token, so it runs from the web UI.
 
 - `/var/lib/darkpanel-data/stacks/<name>`, holding the checkout in `repo`, the
   data directory `data` (passed to Compose as `DARKPANEL_STACK_DATA`), the
-  `.env` file of mode 600 and, while a deploy is planned or its undo is checked
-  before it starts, `plan-<id>`. The Compose files in the checkout of an
+  `.env` file of mode 600, what deploys moved out of the checkout in
+  `replaced` and, while a deploy is planned or its undo is checked before it
+  starts, `plan-<id>`. The Compose files in the checkout of an
   untrusted stack are the ones Darkpanel wrote when it checked them.
 - The Compose project `<name>`, its containers, networks and volumes.
 - The deploy key, the HTTPS token and the env values, sealed in the agent's
   database; the `.env` file is written from them at deploy.
 
-Deleting a stack keeps its volumes and data directory unless chosen.
+Deleting a stack keeps its volumes, its data directory and what its containers
+wrote in the checkout unless chosen.
 Uninstall leaves `/var/lib/darkpanel-data` in place and says so.
 
 ## When something goes wrong
@@ -496,7 +561,7 @@ stack to lift it. Each refusal changes nothing.
 
 | Code | What it means |
 |---|---|
-| `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first. |
+| `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first ([Bringing a stack back](#bringing-a-stack-back) says how to keep its data). |
 | `stacks.url_refused` | The repository is not an `https://` or SSH URL, it carries credentials, or its host is neither a host name nor an IP address in its usual form. |
 | `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. Or the stack runs another commit than the update that is undone; deploy the commit you want instead. |
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |

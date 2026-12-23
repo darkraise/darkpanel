@@ -49,6 +49,8 @@ type dumpFake struct {
 	failOn   string
 	down     error
 	cutIsEOF bool
+	// refuses, when set, tells whether the engine takes no connection yet.
+	refuses func() bool
 	// earlyExit makes a load command end before it read its input, as one
 	// that fails on its first statements does; tails prints a statement's
 	// stderr, by a text its input holds, though it exits 0.
@@ -82,8 +84,9 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 	var inErr error
 	f.mu.Lock()
 	early, enough, down, failOn := f.earlyExit && loads(ec.Cmd), f.enough && loads(ec.Cmd), f.down, f.failOn
+	starts := f.refuses != nil && f.refuses()
 	f.mu.Unlock()
-	if ec.User == "postgres" && f.pg != nil && down == nil {
+	if ec.User == "postgres" && f.pg != nil && down == nil && !starts {
 		from, refused := stdin, false
 		if ec.Cmd[0] == "psql" {
 			raw, _ := io.ReadAll(stdin)
@@ -120,6 +123,8 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 	switch {
 	case down != nil:
 		return 0, nil, down
+	case starts:
+		return 2, []byte("connection to server on socket \"/var/run/postgresql/.s.PGSQL.5432\" failed: No such file or directory\n"), nil
 	case inErr != nil:
 		return 0, nil, inErr
 	case loads(ec.Cmd):
@@ -282,12 +287,13 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pg1, my1 := r.row("a").series("db", "pg1"), r.row("a").series("db", "my1")
 	want := []struct{ source, file, tags, input string }{
-		{"pg1/My.App-1", "pg1/My.App-1.pgdump", "darkpanel,plan:a,run,kind:db,instance:pg1,db:My.App-1", "dump of My.App-1"},
-		{"pg1/shop", "pg1/shop.pgdump", "darkpanel,plan:a,run,kind:db,instance:pg1,db:shop", "dump of shop"},
-		{"pg1 globals", "pg1/globals.sql", "darkpanel,plan:a,run,kind:db,instance:pg1", "globals of darkpanel-db-pg1"},
-		{"my1/shop", "my1/shop.sql", "darkpanel,plan:a,run,kind:db,instance:my1,db:shop", "dump of shop"},
-		{"my1 globals", "my1/globals.sql", "darkpanel,plan:a,run,kind:db,instance:my1", "-- no accounts besides root and MySQL's own\n"},
+		{"pg1/My.App-1", "pg1/My.App-1.pgdump", "darkpanel,plan:a,run,kind:db,instance:pg1,db:My.App-1," + pg1, "dump of My.App-1"},
+		{"pg1/shop", "pg1/shop.pgdump", "darkpanel,plan:a,run,kind:db,instance:pg1,db:shop," + pg1, "dump of shop"},
+		{"pg1 globals", "pg1/globals.sql", "darkpanel,plan:a,run,kind:db,instance:pg1," + pg1, "globals of darkpanel-db-pg1"},
+		{"my1/shop", "my1/shop.sql", "darkpanel,plan:a,run,kind:db,instance:my1,db:shop," + my1, "dump of shop"},
+		{"my1 globals", "my1/globals.sql", "darkpanel,plan:a,run,kind:db,instance:my1," + my1, "-- no accounts besides root and MySQL's own\n"},
 	}
 	if rec.State != RunSucceeded || len(rec.Snapshots) != len(want) || len(r.pipe.inputs) != len(want) || len(r.pipe.ran("backup")) != len(want) {
 		t.Fatalf("record %+v with %d restic inputs in %d calls, want %d succeeded snapshots", rec, len(r.pipe.inputs), len(r.pipe.calls), len(want))
@@ -605,6 +611,64 @@ wait:
 	}
 	if got := r.lockRows(); !slices.Equal(got, []string{"compose:darkpanel-db-pg1 " + change}) {
 		t.Errorf("lock rows %q, want only the change's", got)
+	}
+}
+
+// starting makes the container of pg1 one that was started now, whose engine
+// takes no connection before it has run for takes.
+func starting(clock core.Clock, d *stopDocker, dumps *dumpFake, takes time.Duration) {
+	ready := clock.Now().Add(takes)
+	dumps.refuses = func() bool { return clock.Now().Before(ready) }
+	d.health = func(id string) string {
+		switch {
+		case id != "darkpanel-db-pg1":
+			return ""
+		case dumps.refuses():
+			return "starting"
+		}
+		return "healthy"
+	}
+}
+
+// An engine takes connections some time after its container was started, which
+// the run itself does for the instance's volume, or the run before it. The
+// dumps wait for its health check, and begin all the same when that says
+// nothing for long.
+func TestDumpWaitsForAStartingEngine(t *testing.T) {
+	both := instancePlan("a", "pg1")
+	both.Sources.Volumes = []VolumeSource{{Name: pg1Volume, StopContainers: true}}
+	for name, tt := range map[string]struct {
+		plan          PlanInput
+		takes, waited time.Duration
+		down          bool
+		state         string
+	}{
+		"that this run started":       {both, 20 * time.Second, 20 * time.Second, false, RunSucceeded},
+		"that the run before started": {instancePlan("a", "pg1"), 20 * time.Second, 20 * time.Second, false, RunSucceeded},
+		"that is ready":               {instancePlan("a", "pg1"), 0, 0, false, RunSucceeded},
+		"that never is":               {instancePlan("a", "pg1"), time.Hour, 3 * time.Minute, false, RunFailed},
+		"that was stopped meanwhile":  {instancePlan("a", "pg1"), time.Hour, 0, true, RunFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rigVolumes[pg1Volume] = true
+			defer delete(rigVolumes, pg1Volume)
+			r := newRunRig(t)
+			d, dumps := r.useStopDocker(), r.useDumps("pg1", databases.EnginePostgres)
+			d.has(dockerContainer("darkpanel-db-pg1", "darkpanel-db-pg1", pg1Volume))
+			dumps.names["darkpanel-db-pg1"] = []string{"shop"}
+			r.apply("create", tt.plan)
+			if tt.down {
+				d.stop("darkpanel-db-pg1")
+			}
+			starting(r.clock, d, dumps, tt.takes)
+			rec, waited := r.runWaiting("a")
+			if rec.State != tt.state || waited < tt.waited || waited > tt.waited+5*time.Second {
+				t.Errorf("the run waited %s and is recorded %+v, want %s after %s", waited, rec, tt.state, tt.waited)
+			}
+			if rows := r.lockRows(); len(rows) != 0 {
+				t.Errorf("lock rows after the run %q", rows)
+			}
+		})
 	}
 }
 

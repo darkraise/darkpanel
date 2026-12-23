@@ -1,0 +1,416 @@
+package databases
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// The tests of this file run the module's own statements, dumps and loads on
+// the official images, since only an engine can say what they do. They need
+// Docker, so they run only when DARKPANEL_DOCKER_LIVE=1. Each server gets a
+// container without a network, which is removed with its volume at the end.
+
+const livePW = "LivePassword0123456789"
+
+// liveServer is a server of one release series.
+type liveServer struct {
+	api  *dockerapi.Client
+	inst Instance
+}
+
+func startServer(t *testing.T, engine, major string) liveServer {
+	t.Helper()
+	if os.Getenv("DARKPANEL_DOCKER_LIVE") != "1" {
+		t.Skip("set DARKPANEL_DOCKER_LIVE=1 to run database servers in containers")
+	}
+	m, _ := majorOf(engine, major)
+	e, _ := engineOf(engine)
+	name := fmt.Sprintf("dp-live-%s%s-%d", engine, major, time.Now().UnixNano())
+	docker := func(args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		return exec.CommandContext(ctx, "docker", args...).CombinedOutput() //nolint:gosec // G204: a test's own arguments
+	}
+	t.Cleanup(func() {
+		if out, err := docker("rm", "-f", "-v", name); err != nil {
+			t.Errorf("container %s may be left: %v: %s", name, err, out)
+		}
+	})
+	if out, err := docker("run", "-d", "--name", name, "--network", "none", "--memory", "900m", "-e", e.passwordEnv+"="+livePW, m.Image()); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	s := liveServer{api: dockerapi.New(dockerapi.DefaultSocket), inst: Instance{Name: "live", Engine: engine, Major: major, Container: name, SuperPassword: livePW}}
+	t.Cleanup(s.api.Close)
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(time.Second) {
+		code, _, err := s.api.ExecAttach(t.Context(), name, dockerapi.ExecCreate{Cmd: e.health[1:]}, nil, io.Discard)
+		if err == nil && code == 0 {
+			return s
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s %s does not answer: %d, %v", engine, major, code, err)
+		}
+	}
+}
+
+// liveMajors runs test on a server of each series of engine.
+func liveMajors(t *testing.T, engine string, test func(*testing.T, liveServer)) {
+	for _, m := range Majors {
+		if m.Engine == engine {
+			t.Run(m.Version, func(t *testing.T) { test(t, startServer(t, engine, m.Version)) })
+		}
+	}
+}
+
+func (s liveServer) script(t *testing.T, sc script) {
+	t.Helper()
+	if _, err := run(t.Context(), s.api, s.inst, sc); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// super runs sql in db as the superuser and answers what it printed.
+func (s liveServer) super(t *testing.T, db, sql string) string {
+	t.Helper()
+	out, err := execSQL(t.Context(), s.api, s.inst, db, sql, nil)
+	if err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// user creates user as databases.user.create does; its password is pw and
+// its name.
+func (s liveServer) user(t *testing.T, name, db, access string) {
+	t.Helper()
+	lit, err := sqlSecret("pw" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.script(t, createUserScript(s.inst.Engine, name, lit, db, access))
+}
+
+// as signs user in over TCP and runs sql in db.
+func (s liveServer) as(t *testing.T, user, db, sql string) (string, error) {
+	t.Helper()
+	ec := dockerapi.ExecCreate{Cmd: []string{"psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", user, "-d", db, "-c", sql},
+		Env: []string{"PGPASSWORD=pw" + user}}
+	if s.inst.Engine == EngineMySQL {
+		ec = dockerapi.ExecCreate{Cmd: []string{"mysql", "-h", "127.0.0.1", "-u", user, "--batch", "--skip-column-names", db, "-e", sql}, Env: []string{"MYSQL_PWD=pw" + user}}
+	}
+	var out bytes.Buffer
+	code, tail, err := s.api.ExecAttach(t.Context(), s.inst.Container, ec, nil, &out)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("%s: %s", user, bytes.TrimSpace(tail))
+	}
+	return strings.TrimSpace(out.String()), err
+}
+
+func (s liveServer) must(t *testing.T, user, db, sql string) string {
+	t.Helper()
+	out, err := s.as(t, user, db, sql)
+	if err != nil {
+		t.Errorf("%s: %v", sql, err)
+	}
+	return out
+}
+
+func (s liveServer) denied(t *testing.T, user, db, sql string) {
+	t.Helper()
+	if out, err := s.as(t, user, db, sql); err == nil {
+		t.Errorf("%s may run %q in %s, which answers %q", user, sql, db, out)
+	}
+}
+
+func (s liveServer) dump(t *testing.T, db string) []byte {
+	t.Helper()
+	cmd, err := DumpCmd(t.Context(), s.api, s.inst, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	code, tail, err := s.api.ExecAttach(t.Context(), s.inst.Container, cmd, nil, &out)
+	if err != nil || code != 0 {
+		t.Fatalf("the dump of %s ended %d, %v: %s", db, code, err, tail)
+	}
+	return out.Bytes()
+}
+
+func (s liveServer) load(t *testing.T, db string, dump []byte) {
+	t.Helper()
+	if s.inst.Engine == EnginePostgres {
+		livePG(s).mustRestore(t, dump, db, db, false)
+		return
+	}
+	code, tail, err := s.api.ExecAttach(t.Context(), s.inst.Container, LoadCmd(s.inst, db), bytes.NewReader(dump), io.Discard)
+	if err != nil || code != 0 {
+		t.Errorf("the load into %s of %s %s ended %d, %v: %s", db, s.inst.Engine, s.inst.Major, code, err, tail)
+	}
+}
+
+// A dump of each MySQL series loads over the database it was taken of, into a
+// new one beside it and into a server of either series.
+func TestMySQLDumpsLoadLive(t *testing.T) {
+	servers := map[string]liveServer{}
+	for _, major := range []string{"8.4", "9.7"} {
+		s := startServer(t, EngineMySQL, major)
+		s.super(t, "", "CREATE DATABASE shop; CREATE TABLE shop.orders (id int PRIMARY KEY, note text); INSERT INTO shop.orders VALUES (1, 'first'), (2, 'second');\n"+
+			"CREATE VIEW shop.recent AS SELECT id FROM shop.orders; CREATE TRIGGER shop.upper BEFORE INSERT ON shop.orders FOR EACH ROW SET NEW.note = UPPER(NEW.note);\n"+
+			"CREATE FUNCTION shop.answer() RETURNS int DETERMINISTIC RETURN 42; CREATE EVENT shop.tidy ON SCHEDULE EVERY 1 DAY DO DELETE FROM shop.orders WHERE id < 0;\n")
+		servers[major] = s
+	}
+	const count = "SELECT (SELECT COUNT(*) FROM orders), (SELECT COUNT(*) FROM recent), answer();\n"
+	for major, s := range servers {
+		dump := s.dump(t, "shop")
+		s.super(t, "", "DROP TABLE shop.orders;\n")
+		s.load(t, "shop", dump)
+		if got := s.super(t, "shop", count); got != "2\t2\t42" {
+			t.Errorf("%s: the database restored in place answers %q", major, got)
+		}
+		for other, to := range servers {
+			db := "from_" + strings.ReplaceAll(major, ".", "")
+			to.super(t, "", "CREATE DATABASE "+db+";\n")
+			to.load(t, db, dump)
+			if got := to.super(t, db, count); got != "2\t2\t42" {
+				t.Errorf("the dump of %s in a new database of %s answers %q", major, other, got)
+			}
+		}
+	}
+}
+
+// Every owner of a database reads and writes its tables, whoever of them made
+// one and when, a read-only user reads them, and a drop takes all of it back.
+func TestPostgresAccessLive(t *testing.T) {
+	liveMajors(t, EnginePostgres, func(t *testing.T, s liveServer) {
+		if err := createFirst(t.Context(), s.api, s.inst, "app", "app", "pwapp"); err != nil {
+			t.Fatal(err)
+		}
+		s.must(t, "app", "app", "CREATE TABLE orders (id serial PRIMARY KEY, note text); INSERT INTO orders (note) VALUES ('first')")
+		s.user(t, "ro", "app", AccessReadOnly)
+		s.user(t, "app2", "app", AccessOwner)
+		s.user(t, "app3", "app", AccessOwner)
+		s.must(t, "app", "app", "CREATE TABLE later (id serial PRIMARY KEY)")
+		s.must(t, "app2", "app", "CREATE TABLE second (id serial PRIMARY KEY)")
+		s.must(t, "app3", "app", "CREATE TABLE third (id serial PRIMARY KEY)")
+		for _, table := range []string{"orders", "later", "second", "third"} {
+			for _, owner := range []string{"app", "app2", "app3"} {
+				s.must(t, owner, "app", "INSERT INTO "+table+" DEFAULT VALUES; UPDATE "+table+" SET id = id; DELETE FROM "+table+" WHERE id < 0; SELECT count(*) FROM "+table)
+			}
+			s.must(t, "ro", "app", "SELECT count(*) FROM "+table)
+			s.denied(t, "ro", "app", "INSERT INTO "+table+" DEFAULT VALUES")
+		}
+
+		// A database that the module creates belongs to the superuser.
+		s.script(t, createDatabaseScript(EnginePostgres, "web", "", nil))
+		s.user(t, "web", "web", AccessOwner)
+		s.user(t, "web2", "web", AccessOwner)
+		s.must(t, "web", "web", "CREATE TABLE pages (id serial PRIMARY KEY)")
+		s.must(t, "web2", "web", "INSERT INTO pages DEFAULT VALUES")
+		for user, db := range map[string]string{"app2": "web", "ro": "web", "web2": "app"} {
+			s.denied(t, user, db, "SELECT 1")
+		}
+
+		drop := func(user, db string) facts {
+			t.Helper()
+			ask := factsScript(EnginePostgres, user, "")
+			ask.db = db
+			out, err := run(t.Context(), s.api, s.inst, ask)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := parseFacts(EnginePostgres, out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return f
+		}
+		if f := drop("app2", "app"); f.Owned == 0 {
+			t.Errorf("a user that made a table is said to own nothing: %+v", f)
+		}
+		s.super(t, "app", "DROP TABLE public.second; GRANT USAGE ON SCHEMA pg_catalog TO ro; CREATE SCHEMA extra; GRANT USAGE ON SCHEMA extra TO app2;\n")
+		for user, left := range map[string]string{"app2": "app", "ro": "app"} {
+			if f := drop(user, "app"); !slices.Contains(f.Left, left) {
+				t.Errorf("a right on another schema of %s is not named: %+v", user, f)
+			}
+		}
+		s.super(t, "app", "REVOKE USAGE ON SCHEMA pg_catalog FROM ro; DROP SCHEMA extra;\n")
+		for _, user := range []string{"app2", "ro"} {
+			if f := drop(user, "app"); f.Owned != 0 || len(f.Left) != 0 || !slices.Equal(f.Grants, []string{"app"}) {
+				t.Errorf("the drop of %s is refused for nothing: %+v", user, f)
+			}
+			for _, sc := range dropUserScripts(EnginePostgres, user, []string{"app"}) {
+				s.script(t, sc)
+			}
+		}
+		s.must(t, "app", "app", "CREATE TABLE last (id int); INSERT INTO orders DEFAULT VALUES")
+	})
+}
+
+// A restore in place makes the tables of the dump anew. The users of today
+// keep their rights on them, and nobody gets one that was closed to them.
+func TestPostgresRightsOutlastALoadLive(t *testing.T) {
+	liveMajors(t, EnginePostgres, func(t *testing.T, s liveServer) {
+		if err := createFirst(t.Context(), s.api, s.inst, "app", "app", "pwapp"); err != nil {
+			t.Fatal(err)
+		}
+		s.user(t, "old", "app", AccessReadOnly)
+		s.must(t, "app", "app", `CREATE TABLE orders (id serial PRIMARY KEY); CREATE TABLE dropped (id serial PRIMARY KEY); CREATE TABLE secret (id int);
+			CREATE TABLE "Odd ""name\ 'é" (id int); CREATE VIEW recent AS SELECT id FROM orders;
+			REVOKE SELECT ON secret FROM old; INSERT INTO orders DEFAULT VALUES`)
+		dump := s.dump(t, "app")
+
+		s.user(t, "ro", "app", AccessReadOnly)
+		s.user(t, "app2", "app", AccessOwner)
+		s.must(t, "app", "app", "REVOKE SELECT ON secret FROM ro; GRANT INSERT ON recent TO ro; CREATE TABLE later (id int); DROP TABLE dropped")
+		restore := func(again bool) {
+			t.Helper()
+			rights, err := TableRights(t.Context(), s.api, s.inst, "app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.load(t, "app", dump)
+			if err := RepeatRights(t.Context(), s.api, s.inst, "app", rights, again); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(user string, may, mayNot []string) {
+			t.Helper()
+			for _, sql := range may {
+				s.must(t, user, "app", sql)
+			}
+			for _, sql := range mayNot {
+				s.denied(t, user, "app", sql)
+			}
+		}
+		reads := []string{"SELECT FROM orders", "SELECT FROM dropped", "SELECT FROM recent", "SELECT FROM later", `SELECT FROM "Odd ""name\ 'é"`}
+		readOnly := []string{"SELECT FROM secret", "INSERT INTO orders DEFAULT VALUES", "INSERT INTO dropped DEFAULT VALUES", "SELECT nextval('orders_id_seq')"}
+		restore(false)
+		check("old", reads, append(readOnly, "INSERT INTO recent VALUES (7)"))
+		check("ro", append(reads, "INSERT INTO recent VALUES (7)"), readOnly)
+		check("app2", append(reads, "SELECT FROM secret", "INSERT INTO orders DEFAULT VALUES", "INSERT INTO dropped DEFAULT VALUES"), []string{"DROP TABLE orders"})
+		check("app", []string{"DROP TABLE dropped", "DROP TABLE secret"}, nil)
+
+		// The dump knows old, so what it does not give it was closed to it. Of
+		// ro and app2 it says nothing.
+		restore(false)
+		check("old", reads, readOnly)
+		check("ro", append(reads, "SELECT FROM secret"), readOnly[1:])
+		check("app2", append(reads, "SELECT FROM secret", "INSERT INTO dropped DEFAULT VALUES"), nil)
+
+		// A load that was cut off took the rights along, and is made again.
+		s.load(t, "app", dump)
+		s.denied(t, "ro", "app", "SELECT FROM orders")
+		restore(true)
+		check("old", reads, readOnly)
+		check("ro", reads, readOnly[1:])
+		check("app2", append(reads, "INSERT INTO orders DEFAULT VALUES"), nil)
+
+		// What ties the users to the database is still all that a drop takes.
+		for _, user := range []string{"old", "ro", "app2"} {
+			for _, sc := range dropUserScripts(EnginePostgres, user, []string{"app"}) {
+				s.script(t, sc)
+			}
+		}
+	})
+}
+
+// A MySQL user who defined something that runs with its rights is told from
+// one who did not.
+func TestMySQLDefinersLive(t *testing.T) {
+	liveMajors(t, EngineMySQL, func(t *testing.T, s liveServer) {
+		s.super(t, "", "CREATE DATABASE shop; SET GLOBAL log_bin_trust_function_creators = 1;\n")
+		s.user(t, "app", "shop", AccessOwner)
+		s.user(t, "dev", "shop", AccessOwner)
+		s.must(t, "app", "shop", "CREATE TABLE orders (id int PRIMARY KEY)")
+		defined := func() []string {
+			t.Helper()
+			out, err := run(t.Context(), s.api, s.inst, factsScript(EngineMySQL, "dev", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := parseFacts(EngineMySQL, out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.Sorted(slices.Values(f.Defined))
+		}
+		s.must(t, "dev", "shop", "CREATE TABLE own (id int); CREATE SQL SECURITY INVOKER VIEW asked AS SELECT id FROM orders;\n"+
+			"CREATE FUNCTION two() RETURNS int DETERMINISTIC SQL SECURITY INVOKER RETURN 2")
+		if got := defined(); len(got) != 0 {
+			t.Errorf("dev defines %q, want nothing that runs with its rights", got)
+		}
+		s.must(t, "dev", "shop", "CREATE VIEW recent AS SELECT id FROM orders; CREATE TRIGGER touch BEFORE INSERT ON orders FOR EACH ROW SET NEW.id = NEW.id;\n"+
+			"CREATE FUNCTION one() RETURNS int DETERMINISTIC RETURN 1; CREATE PROCEDURE tidy() SELECT 1; CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO SELECT 1")
+		want := []string{"event shop.nightly", "function shop.one", "procedure shop.tidy", "trigger shop.touch", "view shop.recent"}
+		if got := defined(); !slices.Equal(got, want) {
+			t.Errorf("dev defines %q, want %q", got, want)
+		}
+		s.super(t, "shop", "DROP VIEW recent; DROP TRIGGER touch; DROP FUNCTION one; DROP PROCEDURE tidy; DROP EVENT nightly;\n")
+		for _, sc := range dropUserScripts(EngineMySQL, "dev", nil) {
+			s.script(t, sc)
+		}
+		s.must(t, "app", "shop", "INSERT INTO orders VALUES (1); INSERT INTO own VALUES (1); SELECT COUNT(*), two() FROM asked")
+	})
+}
+
+// The commands of the guide's way to a new major version, typed as they stand
+// there, copy a database to a server of the newest series, and load the file
+// of a dump.
+func TestGuideMovesToANewMajorLive(t *testing.T) {
+	page, err := os.ReadFile("../../../docs/user/modules/databases.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ engine, from, to, copies, loads string }{
+		{EnginePostgres, "15", "19", "pg_dump ", "pg_restore "},
+		{EngineMySQL, "8.4", "9.7", "mysqldump ", "mysql "},
+	} {
+		t.Run(c.engine, func(t *testing.T) {
+			from, to := startServer(t, c.engine, c.from), startServer(t, c.engine, c.to)
+			for _, s := range []liveServer{from, to} {
+				if err := createFirst(t.Context(), s.api, s.inst, "app", "app", "pwapp"); err != nil {
+					t.Fatal(err)
+				}
+				s.user(t, "ro", "app", AccessReadOnly)
+			}
+			from.must(t, "app", "app", "CREATE TABLE orders (id int PRIMARY KEY, note text); INSERT INTO orders VALUES (1, 'first'), (2, 'second');\n"+
+				"CREATE VIEW recent AS SELECT id FROM orders")
+			file := filepath.Join(t.TempDir(), "dump")
+			if err := os.WriteFile(file, from.dump(t, "app"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, command := range []string{c.copies, c.loads} {
+				var block string
+				for _, rest := range strings.Split(string(page), "\n```sh\n")[1:] {
+					text, _, _ := strings.Cut(rest, "\n```\n")
+					if strings.Contains(text, command) && strings.Contains(text, "<file>") == (command == c.loads) {
+						block = text
+					}
+				}
+				block = strings.NewReplacer("darkpanel-db-<old>", from.inst.Container, "darkpanel-db-<new>", to.inst.Container,
+					"<database>", "app", "<file>", file).Replace(block)
+				out, err := exec.CommandContext(t.Context(), "bash", "-o", "pipefail", "-c", block).CombinedOutput() //nolint:gosec // G204: the guide's own commands
+				if block == "" || err != nil || len(out) > 0 {
+					t.Fatalf("%q ended %v and printed %q, want nothing", block, err, out)
+				}
+				for _, user := range []string{"app", "ro"} {
+					if got := to.must(t, user, "app", "SELECT note FROM orders WHERE id = 2; SELECT COUNT(*) FROM recent"); got != "second\n2" {
+						t.Errorf("%s reads %q after %q", user, got, block)
+					}
+				}
+				to.denied(t, "ro", "app", "INSERT INTO orders VALUES (3, 'third')")
+				to.must(t, "app", "app", "INSERT INTO orders VALUES (3, 'third'); DROP VIEW recent; DROP TABLE orders")
+			}
+		})
+	}
+}

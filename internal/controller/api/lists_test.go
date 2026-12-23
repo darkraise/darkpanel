@@ -157,9 +157,9 @@ func (e *listsEnv) exec(q string, args ...any) {
 	}
 }
 
-func (e *listsEnv) nextID(prefix string) string {
+func (e *listsEnv) nextID() string {
 	e.seq++
-	return fmt.Sprintf("%s%06d", prefix, e.seq)
+	return fmt.Sprintf("c%06d", e.seq)
 }
 
 // agent answers Hello as id and lists id's changes as an agent's engine does.
@@ -186,7 +186,7 @@ func (e *listsEnv) agent(id string) *coretest.FakeAgent {
 
 // agentChange adds a change on host, newer than every change so far.
 func (e *listsEnv) agentChange(host string) string {
-	id := e.nextID("c")
+	id := e.nextID()
 	v := core.ChangeView{ID: id, HostID: host, Action: "demo.item.add", Version: 1, Actor: "user:" + e.admin,
 		Class: core.ClassRevertible, State: core.StateCompleted, CreatedAt: testStart, UpdatedAt: testStart}
 	e.changes[host] = append([]core.ChangeView{v}, e.changes[host]...)
@@ -196,7 +196,7 @@ func (e *listsEnv) agentChange(host string) string {
 // controllerChange adds a host-less change of the controller's engine by
 // actor; with stepHosts it is a composite with one step on each.
 func (e *listsEnv) controllerChange(actor string, stepHosts ...string) string {
-	id := e.nextID("c")
+	id := e.nextID()
 	action, class := "core.token.create", "compensable"
 	if len(stepHosts) > 0 {
 		action, class = "system.docker.install", "composite"
@@ -216,12 +216,15 @@ func (e *listsEnv) controllerChange(actor string, stepHosts ...string) string {
 
 // auditEntry records an audit row on host ("" for none) by actor.
 func (e *listsEnv) auditEntry(host, actor string) string {
-	id := e.nextID("a")
-	if err := e.audit.Record(context.Background(), core.AuditEntry{ID: id, Actor: actor, HostID: host,
+	if err := e.audit.Record(context.Background(), core.AuditEntry{Actor: actor, HostID: host,
 		Action: "demo.write", Version: 1, Phase: "apply", Result: "ok", At: testStart, Input: json.RawMessage(`{}`)}); err != nil {
 		e.t.Fatal(err)
 	}
-	return id
+	newest, _, err := e.audit.List(context.Background(), core.AuditQuery{Limit: 1})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return newest[0].ID
 }
 
 func (e *listsEnv) serve(who, method, path, body string) *httptest.ResponseRecorder {

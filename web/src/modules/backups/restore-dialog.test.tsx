@@ -5,7 +5,7 @@ import { Route, Routes } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { changeQueryKey } from "@/api/client"
 import type { Change } from "@/api/types"
-import { plansDefault, reposDefault, restoreCopyResult, restoreEmptyViewsResult, restoreFailures, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoreRefusals, restoresDefault, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsRefused } from "@/modules/m12-fixtures"
+import { plansDefault, reposDefault, restoreCopyResult, restoreEmptyViewsResult, restoreFailures, restoreInplaceResult, restoreNewDatabaseResult, restoreNoSpace, restoreRefusals, restoresDefault, snapshotLs, snapshotsDefault, snapshotsIncomplete, snapshotsRebuilt, snapshotsRefused, snapshotsShared } from "@/modules/m12-fixtures"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
 
@@ -187,6 +187,7 @@ describe("in place", () => {
     await user.click(mode("Restore in place"))
     const warning = within(form).getByText("These files are overwritten").parentElement!
     expect(warning.textContent).toContain("/etc, /srv/www")
+    expect(warning.textContent).toContain("Containers that use them keep running; the review names those that can write there.")
     expect(warning.textContent).toContain("It cannot be undone: that snapshot is the way back.")
     await user.type(screen.getByLabelText("Paths to restore"), "/srv/www/shop")
     expect(warning.textContent).not.toContain("/etc")
@@ -273,6 +274,27 @@ test("a plan of other paths than those that stand there is not shown", async () 
   await act(async () => answer({ body: makePlan("backups.restore.copy", { hostId: "h1" }) }))
   expect(screen.queryByRole("button", { name: "Apply" })).toBeNull()
   expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("false")
+})
+
+test("a snapshot of another host is told as such", async () => {
+  const { user } = setup({ [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsShared }) })
+  let form = await restore(user, "a81d33e0")
+  expect(within(form).queryByText("Host")).toBeNull()
+  await user.keyboard("{Escape}")
+  form = await restore(user, "e3b0c442")
+  expect(within(form).getByText("Host").nextElementSibling?.textContent).toBe("Another one, or this one before it was enrolled anew")
+})
+
+test("a snapshot that lacks files says so, and what a volume loses by it", async () => {
+  const { user } = setup({ [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsIncomplete }) })
+  let form = await restore(user, "5c0d7e21")
+  expect(within(form).queryByText("Incomplete snapshot")).toBeNull()
+  await user.keyboard("{Escape}")
+  form = await restore(user, "c02e9f17")
+  const warning = within(form).getByText("Incomplete snapshot").parentElement!
+  expect(warning.textContent).toContain("It lacks files that restic could not read, or a container used the volume meanwhile. An older one may be whole.")
+  await user.click(mode("Restore in place"))
+  expect(within(form).getByText("Files the snapshot does not hold are deleted, also those restic could not read.")).toBeTruthy()
 })
 
 describe("an unconfirmed dump", () => {
@@ -715,6 +737,15 @@ describe("from the snapshot browser", () => {
     await screen.findByRole("button", { name: "Apply" })
     expect(planned[0]!.input).toEqual({ repo: "dst-01", snapshot: "a81d33e0f2c4", paths: ["/config"] })
   }, 20_000)
+
+  test("a snapshot that lacks files says so", async () => {
+    const { user } = setup({ [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsIncomplete }) })
+    await user.click(await screen.findByRole("link", { name: "Browse snapshot a81d33e0" }))
+    expect(await screen.findByRole("heading", { name: "Snapshot a81d33e0" })).toBeTruthy()
+    expect(screen.getByText("Incomplete")).toBeTruthy()
+    await user.click(await screen.findByRole("link", { name: "config/" }))
+    expect(screen.getByText("Incomplete")).toBeTruthy()
+  })
 
   test("a folder of a volume is restored only as a copy", async () => {
     const { user, planned } = setup()

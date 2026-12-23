@@ -4,7 +4,7 @@ import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import type { Scope } from "@/api/types"
-import { makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { imagesNeverChecked, refusedDeploys } from "@/modules/m12-fixtures"
 import { dkContainer, dkImage, dkNetwork, dkProject, dkVolume } from "./fixtures"
 import DockerRoutes from "./routes"
@@ -81,6 +81,18 @@ test("a refused project leads to the sign-ins on the same page, which has the fo
   await user.click(await screen.findByRole("link", { name: "Registry sign-ins" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sign in to a registry" })))
+})
+
+test.each([
+  ["Containers", "containers"],
+  ["Images", "images"],
+  ["Networks", "networks"],
+  ["Volumes", "volumes"],
+  ["Projects", "projects"],
+] as const)("the %s tab shows rows to come while it loads", async (tab, resource) => {
+  dpRender("/hosts/h1/docker", { [`GET ${DP_BASE}/${resource}`]: () => new Promise<StubResponse>(() => {}) })
+  await userEvent.setup().click(await screen.findByRole("tab", { name: tab }))
+  expect((await screen.findByRole("status", { name: `Loading the ${resource}` })).children.length).toBeGreaterThan(1)
 })
 
 test("the Images tab shows the images", async () => {

@@ -13,12 +13,14 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -30,6 +32,8 @@ const (
 	projectLabel = "com.docker.compose.project"
 	serviceLabel = "com.docker.compose.service"
 	oneOffLabel  = "com.docker.compose.oneoff"
+	// NumberLabel tells the containers of a service apart, from 1 on.
+	NumberLabel = "com.docker.compose.container-number"
 )
 
 // defaultPoll is how often a wait inspects the containers when Deps names
@@ -53,6 +57,7 @@ type API interface {
 	InspectContainer(ctx context.Context, id string) (dockerapi.ContainerJSON, error)
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	TagImage(ctx context.Context, id, repo, tag string) error
+	RemoveContainer(ctx context.Context, id string, opts dockerapi.RemoveContainerOptions) error
 }
 
 // Registries are the host's sign-ins to its container registries, as a Compose
@@ -82,14 +87,17 @@ type Deps struct {
 // Project is a Compose project as the exec allowlist takes it: every path
 // absolute and clean. RemoveOrphans adds --remove-orphans to every up. Commit,
 // when set, is the one the files are of, in whose place the caller puts another
-// after a failure. Label is what a message calls the project, "project <Name>"
-// when empty. MaxMemory bounds a look at its resolved configuration, which other
-// people's files can make very large.
+// after a failure. Services, when set, are all the routine acts on, each with
+// as many containers as it has, or one, whatever the files declare: another
+// service stays as it is. Label is what a message calls the project, "project
+// <Name>" when empty. MaxMemory bounds a look at its resolved configuration,
+// which other people's files can make very large.
 type Project struct {
 	Name, Dir                 string
 	Files, EnvFiles, Profiles []string
 	RemoveOrphans             bool
 	Commit                    string
+	Services                  []string
 	Label                     string
 	MaxMemory                 core.Memory
 }
@@ -124,12 +132,72 @@ func (p Project) Args(verb ...string) []string {
 	return append(args, verb...)
 }
 
-func (p Project) up() []string {
+// Count is how many containers a service has in cs, all of its own. An up that
+// was cut off leaves one and the one to replace it, both with its number.
+func Count(cs []dockerapi.ContainerJSON) int {
+	numbers := map[string]bool{}
+	for _, c := range cs {
+		numbers[c.Config.Labels[NumberLabel]] = true
+	}
+	return len(numbers)
+}
+
+// made is when a container was created.
+func made(c dockerapi.ContainerJSON) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, c.Created)
+	return t
+}
+
+// ClearCut removes from project, or from services alone when it is given some,
+// each container that an up which was cut off only made to take the place of
+// one that is still there. Compose may keep the wrong one of the two, or fail
+// to make another of that name. It never started, and the volumes it took over
+// stay with the one it was made for.
+func ClearCut(ctx context.Context, api API, project string, services ...string) error {
+	cs, err := containers(ctx, api, project, services...)
+	if err != nil {
+		return err
+	}
+	for _, c := range cs {
+		l := c.Config.Labels
+		if c.State.Status != "created" || !slices.ContainsFunc(cs, func(o dockerapi.ContainerJSON) bool {
+			return o.Config.Labels[serviceLabel] == l[serviceLabel] && o.Config.Labels[NumberLabel] == l[NumberLabel] && made(o).Before(made(c))
+		}) {
+			continue
+		}
+		if err := api.RemoveContainer(ctx, c.ID, dockerapi.RemoveContainerOptions{}); err != nil && !dockerapi.IsNotFound(err) {
+			return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not remove container %s, which an interrupted up of project %s left: %v",
+				strings.TrimPrefix(c.Name, "/"), project, err))
+		}
+	}
+	return nil
+}
+
+// up runs up on p, or, when it is given some, on services alone, which leaves
+// out those they depend on.
+func up(ctx context.Context, d Deps, p Project, services []string) error {
+	if err := ClearCut(ctx, d.Docker, p.Name, services...); err != nil {
+		return err
+	}
 	verb := []string{"up", "-d", "--no-build"}
 	if p.RemoveOrphans {
 		verb = append(verb, "--remove-orphans")
 	}
-	return verb
+	if len(services) > 0 {
+		verb = append(verb, "--no-deps")
+		if len(p.Services) > 0 {
+			cs, err := containers(ctx, d.Docker, p.Name, services...)
+			if err != nil {
+				return err
+			}
+			for _, s := range services {
+				of := slices.DeleteFunc(slices.Clone(cs), func(c dockerapi.ContainerJSON) bool { return c.Config.Labels[serviceLabel] != s })
+				verb = append(verb, "--scale="+s+"="+strconv.Itoa(max(1, Count(of))))
+			}
+		}
+		verb = append(append(verb, "--"), services...)
+	}
+	return Compose(ctx, d, p, verb...)
 }
 
 // SeeWhy comes before the HostCommand that shows why a run failed.
@@ -185,7 +253,7 @@ func Compose(ctx context.Context, d Deps, p Project, verb ...string) error {
 		if !pulls || !refused(res.Stderr) {
 			return failure(p, args, verb[0], res.ExitCode)
 		}
-		images := p.images(ctx, d.Exec)
+		images := p.images(ctx, d.Exec, named(verb))
 		if len(images) == 0 {
 			return failure(p, args, verb[0], res.ExitCode)
 		}
@@ -222,9 +290,17 @@ func refused(stderr []byte) bool {
 	return false
 }
 
-// images are the references that the services of p name, none when Compose does
-// not tell.
-func (p Project) images(ctx context.Context, x core.Runner) map[string]string {
+// named are the services that verb names, none when it is for all of a project.
+func named(verb []string) []string {
+	if i := slices.Index(verb, "--"); i >= 0 {
+		return verb[i+1:]
+	}
+	return nil
+}
+
+// images are the references that the services of p name, or services alone when
+// it is given some; none when Compose does not tell.
+func (p Project) images(ctx context.Context, x core.Runner, services []string) map[string]string {
 	ctx, cancel := context.WithTimeout(ctx, imagesTimeout)
 	defer cancel()
 	res, err := x.Run(ctx, core.Cmd{Path: DockerPath, Args: p.Args("config", "--format", "json"), MaxMemory: p.MaxMemory})
@@ -238,7 +314,7 @@ func (p Project) images(ctx context.Context, x core.Runner) map[string]string {
 	}
 	images := map[string]string{}
 	for name, s := range cfg.Services {
-		if s.Image != "" {
+		if s.Image != "" && (len(services) == 0 || slices.Contains(services, name)) {
 			images[name] = s.Image
 		}
 	}
@@ -259,9 +335,10 @@ func failure(p Project, args []string, verb string, exit int) error {
 		verb, p.label(), exit, look))
 }
 
-// containers returns the service containers of project, sorted by name:
-// stopped ones included, one-off runs left out.
-func containers(ctx context.Context, api API, project string) ([]dockerapi.ContainerJSON, error) {
+// containers returns the containers of project's services, or of services
+// alone when it is given some, sorted by name: stopped ones included, one-off
+// runs left out.
+func containers(ctx context.Context, api API, project string, services ...string) ([]dockerapi.ContainerJSON, error) {
 	list, err := api.ListContainers(ctx, dockerapi.ListContainersOptions{
 		All: true, Filters: dockerapi.Filters{"label": {projectLabel + "=" + project}},
 	})
@@ -280,7 +357,8 @@ func containers(ctx context.Context, api API, project string) ([]dockerapi.Conta
 		}
 		// The daemon's filter is not relied on.
 		l := c.Config.Labels
-		if l[projectLabel] != project || l[serviceLabel] == "" || strings.EqualFold(l[oneOffLabel], "true") {
+		if l[projectLabel] != project || l[serviceLabel] == "" || strings.EqualFold(l[oneOffLabel], "true") ||
+			len(services) > 0 && !slices.Contains(services, l[serviceLabel]) {
 			continue
 		}
 		out = append(out, c)
@@ -291,13 +369,15 @@ func containers(ctx context.Context, api API, project string) ([]dockerapi.Conta
 
 // Capture records the image of each service of p from its containers. A
 // stopped service is recorded too, because up starts it from the same tag;
-// of several containers of one service a running one is taken. A project
-// without containers has an empty record.
+// of several containers of one service a running one is taken, or else the one
+// made last: an up that was cut off stops a container before it starts the one
+// it made in its place. A project without containers has an empty record.
 func Capture(ctx context.Context, d Deps, p Project) (Record, error) {
-	cs, err := containers(ctx, d.Docker, p.Name)
+	cs, err := containers(ctx, d.Docker, p.Name, p.Services...)
 	if err != nil {
 		return Record{}, err
 	}
+	slices.SortStableFunc(cs, func(a, b dockerapi.ContainerJSON) int { return made(b).Compare(made(a)) })
 	rec := Record{Services: map[string]Image{}}
 	running := map[string]bool{}
 	for _, c := range cs {
@@ -313,13 +393,17 @@ func Capture(ctx context.Context, d Deps, p Project) (Record, error) {
 // PullUp pulls p's images, runs up and waits up to wait for the project's
 // containers (WaitHealthy).
 func PullUp(ctx context.Context, d Deps, p Project, wait time.Duration) error {
-	if err := Compose(ctx, d, p, "pull"); err != nil {
+	pull := []string{"pull"}
+	if len(p.Services) > 0 {
+		pull = append(append(pull, "--"), p.Services...)
+	}
+	if err := Compose(ctx, d, p, pull...); err != nil {
 		return err
 	}
-	if err := Compose(ctx, d, p, p.up()...); err != nil {
+	if err := up(ctx, d, p, p.Services); err != nil {
 		return err
 	}
-	return waitHealthy(ctx, d.Docker, p.Name, wait, d.poll())
+	return waitHealthy(ctx, d.Docker, p.Name, wait, d.poll(), p.Services...)
 }
 
 // Down stops and removes p's containers and networks. Volumes stay: the
@@ -356,30 +440,44 @@ func splitRef(ref string) (repo, tag string, ok bool) {
 // must not run, or a recorded image is no longer on the host, which answers
 // docker.image_gone. It only reads, so its errors are Definite.
 func CheckRollback(ctx context.Context, d Deps, p Project, r Record) error {
+	_, err := checkRollback(ctx, d, p, r)
+	return err
+}
+
+// checkRollback is CheckRollback, which also answers when the image of each
+// service was built.
+func checkRollback(ctx context.Context, d Deps, p Project, r Record) (map[string]string, error) {
 	if err := engine.CheckComposeRun(d.Lstat, d.ReadFile); err != nil {
-		return core.Definite(err)
+		return nil, core.Definite(err)
 	}
+	built := map[string]string{}
 	for _, s := range slices.Sorted(maps.Keys(r.Services)) {
 		img := r.Services[s]
-		switch _, err := d.Docker.InspectImage(ctx, img.ID); {
+		switch i, err := d.Docker.InspectImage(ctx, img.ID); {
 		case dockerapi.IsNotFound(err):
-			return core.Definite(errcode.New(errcode.DockerImageGone, fmt.Sprintf(
+			return nil, core.Definite(errcode.New(errcode.DockerImageGone, fmt.Sprintf(
 				"the image %s that service %s of project %s ran is no longer on this host, so it cannot be restored; nothing was changed",
 				img.ID, s, p.Name)))
 		case err != nil:
-			return core.Definite(errcode.New(errcode.Unavailable, fmt.Sprintf(
+			return nil, core.Definite(errcode.New(errcode.Unavailable, fmt.Sprintf(
 				"Docker could not look up image %s of service %s in project %s: %v; nothing was changed", img.ID, s, p.Name, err)))
+		default:
+			built[s] = i.Created
 		}
 	}
-	return nil
+	return built, nil
 }
 
 // Rollback tags each recorded image as the reference its service names
 // again and runs up, which recreates the containers a pull had moved to
-// another image. It changes nothing when CheckRollback refuses it. It does
-// not wait: the caller decides with WaitHealthy whether the result runs.
+// another image. When services ran two images of one reference it does so for
+// each image in turn, with the services alone whose reference names theirs. It
+// changes nothing when CheckRollback refuses it, and fails when a service then
+// runs another image than the recorded one. It does not wait: the caller
+// decides with WaitHealthy whether the result runs.
 func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
-	if err := CheckRollback(ctx, d, p, r); err != nil {
+	built, err := checkRollback(ctx, d, p, r)
+	if err != nil {
 		return err
 	}
 	// Ahead of the first tag, so that its refusal is right to say that nothing
@@ -387,19 +485,63 @@ func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 	if err := d.ready(ctx, true); err != nil {
 		return err
 	}
-	services := slices.Sorted(maps.Keys(r.Services))
-	for _, s := range services {
-		img := r.Services[s]
-		repo, tag, ok := splitRef(img.Ref)
-		if !ok {
-			continue
+	// The newest image comes last, which leaves its reference where a pull had
+	// moved it.
+	rest := slices.SortedFunc(maps.Keys(r.Services), func(a, b string) int {
+		return cmp.Or(strings.Compare(built[a], built[b]), strings.Compare(a, b))
+	})
+	var back []string
+	for first := true; first || len(rest) > 0; first = false {
+		var now, later []string
+		tagged := map[string]string{} // image ID by reference
+		for i, s := range slices.Concat(rest, back) {
+			img := r.Services[s]
+			if repo, tag, ok := splitRef(img.Ref); ok {
+				familiar, _ := imagecheck.Normalize(img.Ref)
+				ref := cmp.Or(familiar, img.Ref)
+				if tagged[ref] == "" {
+					if err := d.Docker.TagImage(ctx, img.ID, repo, tag); err != nil {
+						return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not tag image %s as %s for service %s of project %s: %v",
+							img.ID, img.Ref, s, p.Name, err))
+					}
+					tagged[ref] = img.ID
+				}
+				if tagged[ref] != img.ID {
+					if i < len(rest) {
+						later = append(later, s)
+					}
+					continue
+				}
+			}
+			now = append(now, s)
 		}
-		if err := d.Docker.TagImage(ctx, img.ID, repo, tag); err != nil {
-			return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not tag image %s as %s for service %s of project %s: %v",
-				img.ID, img.Ref, s, p.Name, err))
+		back = slices.DeleteFunc(slices.Concat(rest, back), func(s string) bool { return slices.Contains(later, s) })
+		rest = later
+		if slices.Sort(now); len(now) == len(r.Services) {
+			now = p.Services
+		}
+		if err := up(ctx, d, p, now); err != nil {
+			return err
 		}
 	}
-	return Compose(ctx, d, p, p.up()...)
+	return restored(ctx, d, p, r)
+}
+
+// restored fails when a service of p runs another image than r has. A
+// reference is the host's, so a pull for another project may move it while p is
+// put back.
+func restored(ctx context.Context, d Deps, p Project, r Record) error {
+	now, err := Capture(ctx, d, p)
+	if err != nil {
+		return err
+	}
+	for _, s := range slices.Sorted(maps.Keys(r.Services)) {
+		if got, ok := now.Services[s]; ok && got.ID != r.Services[s].ID {
+			return errcode.New(errcode.Unavailable, fmt.Sprintf("service %s of project %s did not get image %s back and runs %s",
+				s, p.Name, r.Services[s].ID, got.ID))
+		}
+	}
+	return nil
 }
 
 func (d Deps) poll() time.Duration {
@@ -409,20 +551,20 @@ func (d Deps) poll() time.Duration {
 	return defaultPoll
 }
 
-// WaitHealthy waits up to wait until every service container of project
-// reports healthy or, when it has no healthcheck, has run for settle; with
-// no wait one that runs now is enough. A container that
-// exited 0 under restart policy no or on-failure counts as done. Any other
-// stopped container is an error at once, and so is a project that has no
-// container, or one not ready, when the wait ends.
-func WaitHealthy(ctx context.Context, api API, project string, wait time.Duration) error {
-	return waitHealthy(ctx, api, project, wait, defaultPoll)
+// WaitHealthy waits up to wait until every service container of project, or
+// of services alone when it is given some, reports healthy or, when it has no
+// healthcheck, has run for settle; with no wait one that runs now is enough. A
+// container that exited 0 under restart policy no or on-failure counts as done.
+// Any other stopped container is an error at once, and so is a project that has
+// no container, or one not ready, when the wait ends.
+func WaitHealthy(ctx context.Context, api API, project string, wait time.Duration, services ...string) error {
+	return waitHealthy(ctx, api, project, wait, defaultPoll, services...)
 }
 
-func waitHealthy(ctx context.Context, api API, project string, wait, poll time.Duration) error {
+func waitHealthy(ctx context.Context, api API, project string, wait, poll time.Duration, services ...string) error {
 	deadline := time.Now().Add(wait)
 	for {
-		pending, err := notReady(ctx, api, project, wait > 0)
+		pending, err := notReady(ctx, api, project, wait > 0, services)
 		if err != nil {
 			return err
 		}
@@ -443,12 +585,12 @@ func waitHealthy(ctx context.Context, api API, project string, wait, poll time.D
 	}
 }
 
-// notReady describes the first container of project that is not yet
-// running and healthy, "" when all are; with settled set, one without a
-// healthcheck has to have run for settle. A container that will not get
-// there by waiting is an error.
-func notReady(ctx context.Context, api API, project string, settled bool) (string, error) {
-	cs, err := containers(ctx, api, project)
+// notReady describes the first container of project, or of services alone when
+// it is given some, that is not yet running and healthy, "" when all are; with
+// settled set, one without a healthcheck has to have run for settle. A
+// container that will not get there by waiting is an error.
+func notReady(ctx context.Context, api API, project string, settled bool, services []string) (string, error) {
+	cs, err := containers(ctx, api, project, services...)
 	if err != nil {
 		return "", err
 	}

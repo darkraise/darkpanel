@@ -119,6 +119,41 @@ func TestPjProjectsResourceListsDiscoveredProjects(t *testing.T) {
 	}
 }
 
+// The list has the .env that Compose reads without being told, and says when it
+// changed.
+func TestPjProjectsShowTheDefaultEnvFile(t *testing.T) {
+	h, k, _ := pjHost(t, pjSummary("blog-web", "blog", "/srv/blog", "/srv/blog/compose.yaml", ""))
+	h.files["/srv/blog/compose.yaml"] = dkFile{Data: []byte("services: {}\n")}
+	h.files["/srv/blog/.env"] = dkFile{Data: []byte("A=1\n")}
+	listed := func() Project {
+		t.Helper()
+		got, err := pjRead(t, h, k)
+		if err != nil || len(got.Projects) != 1 {
+			t.Fatalf("projects %+v (%v), want blog", got.Projects, err)
+		}
+		return got.Projects[0]
+	}
+	p := listed()
+	if !reflect.DeepEqual(p.EnvFiles, []string{"/srv/blog/.env"}) || p.HashChanged {
+		t.Errorf("project %+v, want its .env and no change", p)
+	}
+	ctx := context.Background()
+	if err := h.db.Write(ctx, func(tx *sql.Tx) error { return setProjectRun(ctx, tx, "blog", nil, p.ConfigHash, h.clock.Now()) }); err != nil {
+		t.Fatal(err)
+	}
+	if p := listed(); p.HashChanged {
+		t.Errorf("after a run: %+v, want no change", p)
+	}
+	h.files["/srv/blog/.env"] = dkFile{Data: []byte("A=2\n")}
+	if p := listed(); !p.HashChanged {
+		t.Errorf("after an edit of .env: %+v, want a change", p)
+	}
+	delete(h.files, "/srv/blog/.env")
+	if p := listed(); !p.HashChanged || !reflect.DeepEqual(p.EnvFiles, []string{}) {
+		t.Errorf("without .env: %+v, want a change and an empty list", p)
+	}
+}
+
 func TestPjProjectsResourceEmpty(t *testing.T) {
 	h, k, _ := pjHost(t)
 	raw, err := k.projectsResource().Read(context.Background(), h.env(""))

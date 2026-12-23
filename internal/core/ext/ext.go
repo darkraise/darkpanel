@@ -36,7 +36,9 @@ type Route struct {
 	Handler http.Handler
 }
 
-// Service is one contributed controller service.
+// Service is one contributed controller service. What Run started ends with its
+// ctx too, also a call to a host: a controller that is asked to stop has only
+// seconds to do it.
 type Service struct {
 	Name string                          // "tailnet.keysweep"; its audit actor is system:<Name>
 	Run  func(ctx context.Context) error // returns when ctx is done; an error restarts it with backoff 1 s to 5 min

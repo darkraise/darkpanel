@@ -112,7 +112,7 @@ func TestSFTPInvocation(t *testing.T) {
 		key := strings.Fields(o[i+4:])[0]
 		dir = filepath.Dir(key)
 		want := "sftp.command=ssh -F /dev/null bk@h -p 2222 -i " + dir + "/key -o IdentitiesOnly=yes -o BatchMode=yes " +
-			"-o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + dir + "/known_hosts -s sftp"
+			"-o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + dir + "/known_hosts -s sftp"
 		if o != want {
 			t.Errorf("-o %q\nwant %q", o, want)
 		}
@@ -217,6 +217,25 @@ func gone(why, location string, asJSON bool) string {
 	return string(raw) + "\n"
 }
 
+// changedHostKey is what restic 0.20.0 passes on from OpenSSH 10 when the server
+// has another host key than the known one.
+const changedHostKey = `subprocess ssh: @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+subprocess ssh: @    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+subprocess ssh: @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+subprocess ssh: IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+subprocess ssh: Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+subprocess ssh: It is also possible that a host key has just been changed.
+subprocess ssh: The fingerprint for the ED25519 key sent by the remote host is
+subprocess ssh: SHA256:94FrrASo3quNTADQglw5H5w/vd2Qmmk/3G8MMYFL6lM.
+subprocess ssh: Please contact your system administrator.
+subprocess ssh: Add correct host key in /run/backups-sftp-1/known_hosts to get rid of this message.
+subprocess ssh: Offending ED25519 key in /run/backups-sftp-1/known_hosts:1
+subprocess ssh:   remove with:
+subprocess ssh:   ssh-keygen -f '/run/backups-sftp-1/known_hosts' -R 'nas.example.com'
+subprocess ssh: Host key for nas.example.com has changed and you have requested strict checking.
+subprocess ssh: Host key verification failed.
+`
+
 func TestCauseHidesTheRepository(t *testing.T) {
 	const eof = "unable to start the sftp session, error: error receiving version packet from server: server unexpectedly closed connection: unexpected EOF"
 	b2 := controller.Target{Kind: controller.KindB2, Bucket: "panel-backups", Prefix: "fleet", Region: "us-west-004", KeyID: "0012ab"}
@@ -240,19 +259,29 @@ func TestCauseHidesTheRepository(t *testing.T) {
 		{"a certificate of another name", hiddenS3, "Fatal: tls: failed to verify certificate: x509: certificate is valid for s3.acme.example, not nas.example.com",
 			"Fatal: tls: failed to verify certificate: x509: certificate is valid for [redacted]"},
 		{"the endpoint of a region", b2, "Fatal: S3.us-west-004.backblazeb2.com answered 403 for panel-backups below fleet/web-1", "Fatal: [redacted] answered 403 for [redacted] below [redacted]"},
-		{"an SFTP server that does not answer", hiddenSFTP, "subprocess ssh: ssh: connect to host nas.example.com port 22: Connection timed out\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
-			"ssh: connect to host [redacted] port 22: Connection timed out; Fatal: unable to open repository at [redacted]: " + eof},
-		{"an SFTP server that refuses the key, as JSON", hiddenSFTP, "subprocess ssh: Authorized use only.\nsubprocess ssh: keeper@nas.example.com: Permission denied (publickey).\n" +
-			`{"message_type":"exit_error","code":1,"message":"Fatal: unable to open repository at ` + hiddenSFTP.Location("web-1") + ": " + eof + `"}`,
-			"[redacted]: Permission denied (publickey); Fatal: unable to open repository at [redacted]: " + eof},
+		{"an SFTP server that refuses the key", hiddenSFTP, "subprocess ssh: keeper@nas.example.com: Permission denied (publickey).\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
+			"ssh: Permission denied (publickey)."},
+		{"an SFTP server that refuses the key, as JSON", hiddenSFTP, "subprocess ssh: keeper@nas.example.com: Permission denied (publickey,password).\n" +
+			`{"message_type":"exit_error","code":1,"message":"Fatal: unable to open repository at ` + hiddenSFTP.Location("web-1") + ": " + eof + `"}` + "\n",
+			"ssh: Permission denied (publickey,password)."},
+		{"an SFTP server with another host key", hiddenSFTP, changedHostKey + "Fatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
+			"ssh: Host key verification failed."},
+		{"an SFTP server that is not there", hiddenSFTP, "subprocess ssh: ssh: connect to host nas.example.com port 22: Connection refused\nFatal: Fatal: create repository at " + hiddenSFTP.Location("web-1") + " failed: " + eof,
+			"ssh: connect to host [redacted] port 22: Connection refused"},
+		{"an SFTP server whose name is gone", hiddenSFTP, "subprocess ssh: ssh: Could not resolve hostname nas.example.com: Name or service not known\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
+			"ssh: Could not resolve hostname [redacted]: Name or service not known"},
+		{"an SFTP server that never answers", hiddenSFTP, "subprocess ssh: Connection timed out during banner exchange\nsubprocess ssh: Connection to nas.example.com port 22 timed out\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
+			"ssh: Connection to [redacted] port 22 timed out"},
+		{"an SFTP server with a banner", hiddenSFTP, "subprocess ssh: Authorized use only.\nsubprocess ssh: keeper@nas.example.com: Permission denied (publickey).\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
+			"ssh: Permission denied (publickey)."},
 		{"an SFTP server that closes without a word", hiddenSFTP, "Fatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
 			"Fatal: unable to open repository at [redacted]: " + eof},
-		{"an SFTP server that was reached", hiddenSFTP, "subprocess ssh: Authorized use only.\nFatal: unable to save snapshot: no space left on device",
-			"Fatal: unable to save snapshot: no space left on device"},
+		{"an SFTP server that worked", hiddenSFTP, "subprocess ssh: Connection to nas.example.com closed by remote host.\nFatal: unable to save snapshot: connection lost",
+			"Fatal: unable to save snapshot: connection lost"},
 		{"ssh's own words", hiddenSFTP, "ssh: connect to host nas.example.com port 22: Connection refused\nConnection closed by 203.0.113.7 port 22", "Connection closed by [redacted] port 22"},
 		{"a host key", hiddenSFTP, "Host key for nas.example.com has changed and you have requested strict checking.", "Host key for [redacted] has changed and you have requested strict checking."},
 		{"an SFTP server at an IPv6 address", ipv6SFTP, "subprocess ssh: keeper@2001:db8::7: Permission denied (publickey).\nFatal: unable to open repository at " + ipv6SFTP.Location("web-1") + ": " + eof,
-			"[redacted]: Permission denied (publickey); Fatal: unable to open repository at [redacted]: " + eof},
+			"ssh: Permission denied (publickey)."},
 		{"the host key of an IPv6 address", ipv6SFTP, "No ED25519 host key is known for [2001:db8::7]:2222 and you have requested strict checking.",
 			"No ED25519 host key is known for [redacted]:2222 and you have requested strict checking."},
 		// A setting is a whole word: b, p, n, u and / stand in most words and paths.
@@ -262,6 +291,11 @@ func TestCauseHidesTheRepository(t *testing.T) {
 		// What names no repository stays, so the admin still learns which file it was.
 		{"a source file", hiddenS3, `{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/srv/203.0.113.7/lookup.log"}`,
 			"/srv/203.0.113.7/lookup.log: permission denied"},
+		{"files it could not read", hiddenS3, `{"message_type":"error","error":{"message":"openfile for readdirnames failed: open /srv/a: permission denied"},"during":"scan","item":"/srv/a"}` + "\n" +
+			`{"message_type":"error","error":{"message":"failed to save /srv/b: read /srv/b: input/output error"},"during":"archival","item":"/srv/b"}` + "\n" +
+			`{"message_type":"exit_error","code":3,"message":"Warning: at least one source file could not be read"}` + "\n", "failed to save /srv/b: read /srv/b: input/output error"},
+		{"an error of no file", hiddenS3, `{"message_type":"error","error":{"message":"the scan was cut off"},"during":"scan"}`, "the scan was cut off"},
+		{"files it does not name", hiddenS3, "Warning: at least one source file could not be read\n", "Warning: at least one source file could not be read"},
 		{"nothing but the location", hiddenS3, "Is there a repository at the following location?\n" + hiddenS3.Location("web-1"), "restic failed without a message"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

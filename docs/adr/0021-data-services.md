@@ -52,6 +52,15 @@ each addition.
   reads the plan, repository and secrets from it, runs restic itself and
   writes its run record there. A timer that fires while the agent is down
   still backs up. Nothing secret is on an argument vector.
+- **What a backup run removes.** Every snapshot of a run has a tag
+  `series:<id>`, made from the id of the change that created the plan and the
+  names of what the snapshot holds. A run lets restic forget only in the series
+  it added to, and only under its own host's id. Two hosts can use one
+  repository, a deleted plan's name can be used again, and a source can be gone
+  for a while or leave the plan: none of these may cost the snapshots of
+  another host, plan or set of sources. Those stay until an admin removes them
+  with restic. A snapshot that lacks files restic could not read is tagged
+  `incomplete` as well and counts by itself.
 - **Refreshing reads.** Background checks (`stacks.stack.fetch`,
   `docker.images.check`) are reads that may write their module's own cache
   tables. They need `operate`, never enter the change history and take no
@@ -70,7 +79,20 @@ each addition.
   so it does the lock of a change that ends by itself: one that is applying,
   undoing or recovering. The lock of a revertible change, or of one in
   `needs_repair`, needs a person and still fails the host with
-  `update.unconfirmed_changes`.
+  `update.unconfirmed_changes`. Actions on a single container or volume hold no
+  project's key. While a run or a restore in place has the host's backup lock,
+  they are refused with `backups.busy` for the volume and the containers that
+  its stop-state file names. A container started outside Darkpanel shows in its
+  start time, and then the run ends partial and the restore fails.
+- **An image update changes images alone.** `docker.compose.update` runs
+  Compose on the services that run, by name, without the services they depend
+  on and with the number of containers each has
+  (`up -d --no-build --no-deps --scale=<service>=<n> -- <service>`), and
+  refuses what an `up` would change beside the image. It needs `operate` and
+  runs unattended, while `docker.compose.up`, which applies the project's
+  files, needs `admin` and a typed name. Before it starts it records what the
+  files declare, as a hash, so that its undo can tell an edited project from
+  one whose update was cut off.
 - **The `darkpanel-data` network.** Managed database containers join the
   owned bridge network `darkpanel-data` and publish their port on
   `127.0.0.1` only. It is the one owned network others may join: a Compose
@@ -139,6 +161,9 @@ each addition.
 - Running backups inside the agent process: rejected. A backup would stop
   whenever the agent restarts or updates, and a long backup would hold agent
   resources.
+- Retention by the plan's name, or by the paths that restic records: rejected.
+  A name is used again, on another host too, and the recorded path of a source
+  behind a symbolic link changes with the link.
 - Plain `managed-dir` declarations for database and stack data: rejected.
   They hold flat files only, and uninstall would delete data an operator
   keeps.

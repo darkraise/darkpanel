@@ -205,7 +205,7 @@ type DeleteInput struct {
 	Name             string `json:"name" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,39}$" jsonschema_description:"The stack to delete."`
 	RemoveContainers *bool  `json:"removeContainers,omitempty" jsonschema_description:"Stop and remove the stack's containers and networks; true when omitted."`
 	DeleteVolumes    bool   `json:"deleteVolumes,omitempty" jsonschema_description:"Delete the volumes of the stack's Compose project."`
-	DeleteData       bool   `json:"deleteData,omitempty" jsonschema_description:"Delete the stack's data directory."`
+	DeleteData       bool   `json:"deleteData,omitempty" jsonschema_description:"Delete the stack's data: its data directory, and what else is in the stack's directory, such as what its containers wrote in the checkout."`
 }
 
 func (in DeleteInput) removeContainers() bool {
@@ -218,7 +218,7 @@ type Deleted struct {
 	ContainersRemoved int      `json:"containersRemoved"`
 	VolumesDeleted    []string `json:"volumesDeleted"`
 	KeptVolumes       []string `json:"keptVolumes" jsonschema_description:"The volumes of the stack's Compose project that are still on the host."`
-	KeptData          string   `json:"keptData,omitempty" jsonschema_description:"The stack's data directory, when it is still on the host."`
+	KeptPaths         []string `json:"keptPaths" jsonschema_description:"What is still in the stack's directory on the host: its data directory, its checkout when a container or somebody on the host wrote in it, and what Darkpanel did not put there."`
 }
 
 func (m module) secretActions() []core.ActionDef {
@@ -236,7 +236,7 @@ func (m module) secretActions() []core.ActionDef {
 		core.DefineMutating[KeyInput, KeyRotated](spec("rotate-key", "Replace a stack's deploy key with a new one, or make its first; "+
 			"the public half goes to the repository's deploy keys.", core.ClassCompensable, true, secretsTimeout), keyRotate{m: m}),
 		core.DefineMutating[DeleteInput, Deleted](spec("delete", "Delete a stack: its containers, checkout, .env file, deploy key and "+
-			"record. Volumes and the data directory are kept unless chosen.", core.ClassIrreversible, false, deleteTimeout), remove{m: m}),
+			"record. Volumes and what its containers wrote in its directory are kept unless chosen.", core.ClassIrreversible, false, deleteTimeout), remove{m: m}),
 	}
 }
 
@@ -840,12 +840,15 @@ func (h remove) target(ctx context.Context, env core.Env, in DeleteInput) (row, 
 // backupLine is the plan line that tells what deleting what would lose.
 func backupLine(ctx context.Context, env core.Env, what string, paths, volumes []string) (core.DiffLine, error) {
 	text := "never backed up"
-	at, ok, err := backups.LastCovering(ctx, env.DB, paths, volumes)
+	last, ok, err := backups.LastCovering(ctx, env.DB, paths, volumes)
 	if err != nil {
 		return core.DiffLine{}, err
 	}
 	if ok {
-		text = at.UTC().Format(backupTimeFormat)
+		text = last.At.UTC().Format(backupTimeFormat)
+		if len(last.Except) > 0 {
+			text += ", without what its plan leaves out: " + strings.Join(last.Except, ", ")
+		}
 	}
 	return core.DiffLine{Op: " ", Text: "last successful backup of " + what + ": " + text}, nil
 }
@@ -863,11 +866,23 @@ func (h remove) Plan(ctx context.Context, env core.Env, in DeleteInput) (core.Pl
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	st, err := h.m.checkoutCtx(env, r)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	others, err := h.m.othersIn(st)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	dir := h.m.d.treeDir + "/" + in.Name
-	data := dir + "/" + dataDir
+	data, repo, written := dir+"/"+dataDir, dir+"/"+repoDir, st.written(ctx)
+	files := repo + " and " + dir + "/" + envFileName
+	if written != "" && !in.DeleteData {
+		files = dir + "/" + envFileName
+	}
 	diff := []core.DiffLine{
 		{Op: "-", Text: "stack " + in.Name + " from " + r.URL + ": its record, its deploy key and its stored secrets"},
-		{Op: "-", Text: dir + "/" + repoDir + " and " + dir + "/" + envFileName},
+		{Op: "-", Text: files},
 	}
 	count := fmt.Sprintf("%d %s of project %s", len(containers), plural(len(containers), "container"), in.Name)
 	switch {
@@ -892,18 +907,34 @@ func (h remove) Plan(ctx context.Context, env core.Env, in DeleteInput) (core.Pl
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("%d %s kept: %s; the name %s stays taken while they are there",
 			len(volumes), plural(len(volumes), "volume"), strings.Join(volumes, ", "), in.Name)})
 	}
-	if in.DeleteData {
-		line, err := backupLine(ctx, env, data, []string{data}, nil)
+	if !in.DeleteData {
+		diff = append(diff, core.DiffLine{Op: " ", Text: data + " is kept unless it is empty; the name " + in.Name +
+			" stays taken until what is kept is moved or removed"})
+		for _, other := range others {
+			diff = append(diff, core.DiffLine{Op: " ", Text: plainName(other) + " is kept too"})
+		}
+	} else {
+		for _, p := range append([]string{data}, others...) {
+			line, err := backupLine(ctx, env, plainName(p), []string{p}, nil)
+			if err != nil {
+				return core.PlanOutcome{}, err
+			}
+			diff = append(diff, core.DiffLine{Op: "-", Text: plainName(p) + " and everything in it; it cannot be restored"}, line)
+		}
+	}
+	// What containers write changes while the plan is read, so only whether
+	// they wrote at all is part of the state.
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%t\x00%t\x00%t\x00%q\x00%q\x00%+v\x00%t", doc(&r.record).State, in.removeContainers(),
+		in.DeleteVolumes, in.DeleteData, containers, volumes, diff, written != ""))
+	if written != "" && !in.DeleteData {
+		diff = append(diff, core.DiffLine{Op: " ", Text: repo + " is kept too: " + written})
+	} else if written != "" {
+		line, err := backupLine(ctx, env, repo, []string{repo}, nil)
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}
-		diff = append(diff, core.DiffLine{Op: "-", Text: data + " and everything in it; it cannot be restored"}, line)
-	} else {
-		diff = append(diff, core.DiffLine{Op: " ", Text: data + " is kept unless it is empty; the name " + in.Name +
-			" stays taken until it is moved or removed"})
+		diff = append(diff, core.DiffLine{Op: "-", Text: repo + " cannot be restored from git alone: " + written}, line)
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%t\x00%t\x00%t\x00%q\x00%q\x00%+v", doc(&r.record).State, in.removeContainers(),
-		in.DeleteVolumes, in.DeleteData, containers, volumes, diff))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:]), Confirmation: in.Name}, nil
 }
 
@@ -941,12 +972,8 @@ func (h remove) Apply(ctx context.Context, env core.Env, in DeleteInput) (Delete
 	if out.KeptVolumes, err = h.m.projectVolumes(ctx, in.Name); err != nil {
 		return Deleted{}, err
 	}
-	kept, err := h.m.removeFiles(st.tree, in)
-	if err != nil {
+	if out.KeptPaths, err = h.m.removeFiles(ctx, st, in); err != nil {
 		return Deleted{}, err
-	}
-	if kept {
-		out.KeptData = h.m.d.treeDir + "/" + in.Name + "/" + dataDir
 	}
 	if err := unrecord(ctx, env, in.Name); err != nil {
 		return Deleted{}, err
@@ -954,52 +981,69 @@ func (h remove) Apply(ctx context.Context, env core.Env, in DeleteInput) (Delete
 	return out, nil
 }
 
-// removeFiles removes what stack in.Name has in the tree but its data
-// directory, and that too when chosen. A data directory that is empty once
-// the containers are gone holds nothing to keep, and goes with the stack's
-// directory so the name is free again. kept says whether a data directory
-// is left.
-func (m module) removeFiles(tree core.TreeFiles, in DeleteInput) (kept bool, err error) {
-	failed := func(what string, err error) error {
-		return fmt.Errorf("stacks: remove %s of %s: %w", what, in.Name, err)
+// madeHere reports whether the entry name of a stack's directory is one that
+// Darkpanel makes and that goes with the stack: .env, the files of a plan, and
+// what a write of .env leaves when it is cut off.
+func madeHere(name string) bool {
+	return name == envFileName || strings.HasPrefix(name, planDirPrefix) || strings.HasPrefix(name, "."+envFileName+".darkpanel-")
+}
+
+// othersIn are the paths in the directory of stack st beside its data
+// directory, its checkout and what madeHere says: what deploys moved out of
+// the checkout, and what a bind of ../something made.
+func (m module) othersIn(st stackCtx) ([]string, error) {
+	entries, err := st.tree.ReadDir(st.name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("stacks: read the directory of %s: %w", st.name, err)
 	}
-	if in.DeleteData {
-		if err := tree.RemoveAll(in.Name); err != nil {
-			return false, failed("the directory", err)
+	var out []string
+	for _, e := range entries {
+		if name := e.Name(); name != dataDir && name != repoDir && !madeHere(name) {
+			out = append(out, m.d.treeDir+"/"+st.name+"/"+name)
 		}
-		return false, nil
 	}
-	entries, err := tree.ReadDir(in.Name)
+	return out, nil
+}
+
+// removeFiles removes what Darkpanel and git made in the directory of stack
+// st, and everything in it when the data goes too. kept are the paths that are
+// left. A data directory that is empty once the containers are gone holds
+// nothing to keep, and with nothing left the stack's directory goes, so the
+// name is free again.
+func (m module) removeFiles(ctx context.Context, st stackCtx, in DeleteInput) (kept []string, err error) {
+	kept = []string{}
+	if in.DeleteData {
+		if err := st.tree.RemoveAll(st.name); err != nil {
+			return nil, fmt.Errorf("stacks: remove the directory of %s: %w", st.name, err)
+		}
+		return kept, nil
+	}
+	entries, err := st.tree.ReadDir(st.name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
+		return kept, nil
 	case err != nil:
-		return false, fmt.Errorf("stacks: read the directory of %s: %w", in.Name, err)
+		return nil, fmt.Errorf("stacks: read the directory of %s: %w", st.name, err)
 	}
 	for _, e := range entries {
-		if e.Name() == dataDir {
-			kept = true
-			continue
+		name := e.Name()
+		rel, goes := st.name+"/"+name, madeHere(name)
+		switch name {
+		case repoDir:
+			goes = st.written(ctx) == ""
+		case dataDir:
+			held, err := st.tree.ReadDir(rel)
+			goes = err == nil && len(held) == 0 && in.removeContainers()
 		}
-		if err := tree.RemoveAll(in.Name + "/" + e.Name()); err != nil {
-			return false, failed(e.Name(), err)
-		}
-	}
-	data := in.Name + "/" + dataDir
-	if kept && in.removeContainers() {
-		switch held, err := tree.ReadDir(data); {
-		case err != nil:
-			return false, fmt.Errorf("stacks: read the data directory of %s: %w", in.Name, err)
-		case len(held) == 0:
-			if err := tree.Remove(data); err != nil {
-				return false, failed(dataDir, err)
-			}
-			kept = false
+		if !goes {
+			kept = append(kept, m.d.treeDir+"/"+rel)
+		} else if err := st.tree.RemoveAll(rel); err != nil {
+			return nil, fmt.Errorf("stacks: remove %s of %s: %w", name, st.name, err)
 		}
 	}
-	if !kept {
-		if err := tree.Remove(in.Name); err != nil {
-			return false, failed("the directory", err)
+	if len(kept) == 0 {
+		if err := st.tree.Remove(st.name); err != nil {
+			return nil, fmt.Errorf("stacks: remove the directory of %s: %w", st.name, err)
 		}
 	}
 	return kept, nil
@@ -1027,16 +1071,19 @@ func (h remove) Verify(ctx context.Context, env core.Env, in DeleteInput, _ Dele
 			return fmt.Errorf("stacks: %d %s of project %s are still there", len(left), kind, in.Name)
 		}
 	}
-	tree, err := env.Files.Tree(h.m.d.treeDir)
+	st, err := h.m.checkoutCtx(env, row{record: record{Name: in.Name}})
 	if err != nil {
-		return fmt.Errorf("stacks: open %s: %w", h.m.d.treeDir, err)
+		return err
 	}
-	gone := []string{in.Name + "/" + repoDir, in.Name + "/" + envFileName}
-	if in.DeleteData {
+	gone := []string{in.Name + "/" + envFileName}
+	switch {
+	case in.DeleteData:
 		gone = append(gone, in.Name)
+	case st.written(ctx) == "":
+		gone = append(gone, in.Name+"/"+repoDir)
 	}
 	for _, rel := range gone {
-		switch _, err := tree.Stat(rel); {
+		switch _, err := st.tree.Stat(rel); {
 		case err == nil:
 			return fmt.Errorf("stacks: %s/%s is still there", h.m.d.treeDir, rel)
 		case !errors.Is(err, fs.ErrNotExist):

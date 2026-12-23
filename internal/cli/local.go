@@ -215,7 +215,24 @@ func (a *app) localMutating(cmd *cobra.Command, def core.ActionDef, input json.R
 func localCalls(c *api.Client, def core.ActionDef, socket string) actionCalls {
 	ref := core.ActionRef{Name: def.Spec.Name, Version: def.Spec.Version}
 	limit := localLimit(&def)
-	var hostID string
+	// change is the answer to a request that had to come within limit.
+	change := func(ctx context.Context, limit time.Duration, ask func(context.Context) (core.ChangeView, error)) (changeWire, json.RawMessage, error) {
+		cut, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		v, err := ask(cut)
+		switch {
+		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+			return changeWire{}, nil, fmt.Errorf("the agent socket %s did not answer within %s", socket, limit)
+		case err != nil:
+			return changeWire{}, nil, localError(err)
+		}
+		ch := localChange(v)
+		raw, err := json.Marshal(ch)
+		if err != nil {
+			return changeWire{}, nil, fmt.Errorf("encode the change: %w", err)
+		}
+		return ch, raw, nil
+	}
 	return actionCalls{
 		plan: func(ctx context.Context, input any) (planWire, error) {
 			raw, err := json.Marshal(input)
@@ -228,46 +245,17 @@ func localCalls(c *api.Client, def core.ActionDef, socket string) actionCalls {
 			if err != nil {
 				return planWire{}, localError(err)
 			}
-			hostID = v.HostID
 			return planWire{PlanID: v.PlanID, HostID: optional(v.HostID), Action: v.Action, Version: v.Version,
 				Diff: v.Diff, Guards: v.Guards, Confirmation: optional(v.Confirmation)}, nil
 		},
 		apply: func(ctx context.Context, planID, confirmation string, confirmNow bool, confirmTimeout time.Duration) (changeWire, json.RawMessage, error) {
-			actx, cancel := context.WithTimeout(ctx, limit)
-			defer cancel()
-			v, err := c.Apply(actx, core.Principal{}, planID,
-				core.ApplyOptions{Confirmation: confirmation, ConfirmNow: confirmNow, ConfirmTimeout: confirmTimeout})
-			// The agent may still finish an apply the CLI stopped waiting for,
-			// so running the command again could apply the change twice.
-			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-				return changeWire{}, nil, fmt.Errorf("the agent socket %s did not answer the apply of plan %s within %s, so whether it was "+
-					"applied is unknown; run darkpanel change list --host %s before applying it again", socket, planID, limit, hostID)
-			}
-			if err != nil {
-				return changeWire{}, nil, localError(err)
-			}
-			ch := localChange(v)
-			for ch.State == core.StateApplying {
-				t := time.NewTimer(changePoll)
-				select {
-				case <-ctx.Done():
-					t.Stop()
-					return changeWire{}, nil, ctx.Err()
-				case <-t.C:
-				}
-				cctx, cancel := context.WithTimeout(ctx, limit)
-				next, err := c.Change(cctx, ch.ID)
-				cancel()
-				if err != nil {
-					return changeWire{}, nil, localError(err)
-				}
-				ch = localChange(next)
-			}
-			raw, err := json.Marshal(ch)
-			if err != nil {
-				return changeWire{}, nil, fmt.Errorf("encode the change: %w", err)
-			}
-			return ch, raw, nil
+			return change(ctx, limit, func(ctx context.Context) (core.ChangeView, error) {
+				return c.Apply(ctx, core.Principal{}, planID,
+					core.ApplyOptions{Confirmation: confirmation, ConfirmNow: confirmNow, ConfirmTimeout: confirmTimeout})
+			})
+		},
+		change: func(ctx context.Context, id string) (changeWire, json.RawMessage, error) {
+			return change(ctx, localTimeout, func(ctx context.Context) (core.ChangeView, error) { return c.Change(ctx, id) })
 		},
 	}
 }

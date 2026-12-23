@@ -56,7 +56,8 @@ type intent struct {
 // which only Close cancels, so a cancelled request never stops it half way
 // (spec 1.3, deadlines). A LongRunning action answers the applying change at
 // once; any other answers its result, or the applying change when the run
-// has not finished within Config.SyncAnswer (spec 1.3, asynchronous apply).
+// has not finished within Config.SyncAnswer (spec 1.3, asynchronous apply) or
+// by the time ctx ends.
 func (e *Engine) Apply(ctx context.Context, p core.Principal, planID string, opts core.ApplyOptions) (core.ChangeView, error) {
 	if err := e.admit(ctx); err != nil {
 		return core.ChangeView{}, err
@@ -85,6 +86,7 @@ func (e *Engine) Apply(ctx context.Context, p core.Principal, planID string, opt
 	case existing != nil:
 		return *existing, nil
 	}
+	left := ctx.Done()
 	ctx = context.WithoutCancel(ctx)
 	accepted, acceptedErr := e.Change(ctx, it.id)
 	type result struct {
@@ -121,6 +123,7 @@ func (e *Engine) Apply(ctx context.Context, p core.Principal, planID string, opt
 		default:
 		}
 	case <-answer:
+	case <-left:
 	}
 	return e.Change(ctx, it.id)
 }

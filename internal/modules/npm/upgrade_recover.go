@@ -28,6 +28,9 @@ func (h instanceUpgradeHandler) Inverse(ctx context.Context, env core.Env, e cor
 	case "rolled_back":
 		return core.InverseResult{}, nil
 	case "done":
+		if err := h.n.refuseHeld(ctx); err != nil {
+			return core.InverseResult{}, err
+		}
 		// The rollback removes the upgraded container before it restores, so the archives are checked first.
 		if err := h.checkArchives(u); err != nil {
 			return core.InverseResult{}, core.Definite(err)

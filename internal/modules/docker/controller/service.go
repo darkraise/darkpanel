@@ -31,8 +31,6 @@ const (
 	// ServiceName is the service's name; its audit actor is system:docker.imagecheck.
 	ServiceName = moduleID + ".imagecheck"
 	tick        = 20 * time.Second
-	// checkBudget is a check's own budget, its ApplyTimeout on the agent.
-	checkBudget = 5 * time.Minute
 	readTimeout = 20 * time.Second
 	planBudget  = 5 * time.Minute
 	// flightFor is how long a project whose automatic change the service
@@ -286,7 +284,7 @@ func (c *checker) startCheck(ctx context.Context, host string, answered func()) 
 		return
 	}
 	c.wg.Go(func() {
-		ok := c.check(context.WithoutCancel(ctx), host)
+		ok := c.check(ctx, host)
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		delete(c.checking, host)
@@ -299,9 +297,7 @@ func (c *checker) startCheck(ctx context.Context, host string, answered func()) 
 // check runs docker.images.check on host and announces its updates; ok is
 // false when the host did not answer.
 func (c *checker) check(ctx context.Context, host string) bool {
-	cctx, cancel := context.WithTimeout(ctx, checkBudget)
-	defer cancel()
-	raw, err := c.deps.Dispatch.Read(cctx, checkPrincipal, host, refCheck, json.RawMessage(`{}`))
+	raw, err := c.deps.Dispatch.Read(ctx, checkPrincipal, host, refCheck, json.RawMessage(`{}`))
 	if err != nil {
 		c.log.Debug("docker: an image check did not answer", "host", host, "error", err)
 		return false
@@ -516,11 +512,9 @@ func (c *checker) announceRefusal(ctx context.Context, host, registry string) bo
 // updates reads host's project update states, creates the automatic updates
 // due, announces the registries that refuse its sign-in, and starts a check
 // when a rate-limited reference waited long enough or a sign-in changed: the
-// agent asks the registry only for the references that are due. An update that
-// is being created is not cut off when ctx ends, but no other follows it.
+// agent asks the registry only for the references that are due.
 func (c *checker) updates(ctx context.Context, host string) {
-	work := context.WithoutCancel(ctx)
-	rctx, cancel := context.WithTimeout(work, readTimeout)
+	rctx, cancel := context.WithTimeout(ctx, readTimeout)
 	raw, err := c.deps.Dispatch.Read(rctx, checkPrincipal, host, refUpdates, json.RawMessage(`{}`))
 	cancel()
 	if err != nil {
@@ -539,7 +533,8 @@ func (c *checker) updates(ctx context.Context, host string) {
 	if ans.RetryDue {
 		c.startCheck(ctx, host, func() {})
 	}
-	c.refused(work, host, ans.RefusedSignIns)
+	// The host is not needed for this, so a stop does not cut it off.
+	c.refused(context.WithoutCancel(ctx), host, ans.RefusedSignIns)
 	c.forget(host)
 	for _, p := range capped(c, host, "projects", ans.Projects, maxProjects) {
 		if ctx.Err() != nil {
@@ -549,7 +544,7 @@ func (c *checker) updates(ctx context.Context, host string) {
 			c.malformed(host, "projects")
 			continue
 		}
-		c.update(work, host, p)
+		c.update(ctx, host, p)
 	}
 }
 
@@ -592,7 +587,8 @@ func (c *checker) canUpdate(host string) bool {
 // which makes the update no longer due. A busy plan or apply is tried again
 // at the next tick; any other failure, such as a module turned off on the
 // host, holds the digests for holdFor, so it is not asked again every
-// tick for the whole window.
+// tick for the whole window. One that ctx cuts off either is on the host's
+// record or is still due when the service starts again.
 func (c *checker) update(ctx context.Context, host string, p project) {
 	k := projectKey{host, p.Project}
 	now := c.clock.Now()
@@ -640,7 +636,7 @@ func (c *checker) update(ctx context.Context, host string, p project) {
 	}
 	c.mu.Unlock()
 	switch {
-	case err == nil:
+	case err == nil, ctx.Err() != nil:
 	case busy:
 		c.log.Debug("docker: an automatic update is busy; it is tried again at the next tick", "host", host, "project", p.Project, "error", err)
 	default:

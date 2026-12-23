@@ -309,8 +309,8 @@ func TestShutdownOutOfTimeKeepsTheLock(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	if err := s.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Shutdown = %v, want the step's deadline error", err)
+	if err := s.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown = %v; a step it gives up is no error", err)
 	}
 	if err := s.controllerDB.Read().PingContext(context.Background()); err == nil {
 		t.Error("the controller database is still open after Shutdown")

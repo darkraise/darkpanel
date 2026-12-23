@@ -52,7 +52,7 @@ func windowDoc(w autoupdate.Window) core.StateDoc {
 // check returns the project's window now and the one in asks for, or the
 // refusal. Only a docker project or a stack's project takes a window here:
 // a database instance's is its own setting, and Darkpanel's other projects
-// are updated by nobody. It only reads, so its refusals are Definite.
+// are updated by nobody. It sets nothing, so its refusals are Definite.
 func (h projectAutoUpdateHandler) check(ctx context.Context, env core.Env, in ProjectAutoUpdateInput) (now, want autoupdate.Window, err error) {
 	if !composeProjectPattern.MatchString(in.Project) {
 		return now, want, composeInvalid("/project", "project must be lowercase letters, digits, - and _, starting with a letter or digit")
@@ -62,12 +62,12 @@ func (h projectAutoUpdateHandler) check(ctx context.Context, env core.Env, in Pr
 	if err := autoupdate.Check(want); errors.As(err, &fe) {
 		return now, want, composeInvalid("/"+fe.Field, fe.Message)
 	}
-	row, ok, err := loadProject(ctx, env.DB, in.Project)
+	row, ok, err := h.k.findProject(ctx, env, in.Project)
 	if err != nil {
 		return now, want, core.Definite(err)
 	}
 	if !ok {
-		return now, want, refuse(errcode.NotFound, "project %s is not known on this host; start it once so that discovery records it", in.Project)
+		return now, want, refuse(errcode.NotFound, "project %s is not known on this host, and no container on it belongs to one of that name", in.Project)
 	}
 	switch owner := projectOwnerOf(row.Name, row.Directory); {
 	case owner == ownerDatabases:

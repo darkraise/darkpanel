@@ -171,7 +171,7 @@ function PlanMenu({ plan, onPick, onEdit }: { plan: BackupPlan; onPick: (p: Pend
     plan.enabled
       ? ["Disable", { action: "backups.plan.disable", title: `Disable ${s}`, input: { slug: s }, done: `${s} disabled` }]
       : ["Enable", { action: "backups.plan.enable", title: `Enable ${s}`, input: { slug: s }, done: `${s} enabled` }],
-    ["Delete", { action: "backups.plan.delete", title: `Delete ${s}`, input: { slug: s }, done: `${s} deleted`, note: "The plan stops. The snapshots it made stay in the repository." }],
+    ["Delete", { action: "backups.plan.delete", title: `Delete ${s}`, input: { slug: s }, done: `${s} deleted`, note: "The plan stops. The snapshots it made stay, and no run removes them any more." }],
   ]
   return (
     <DropdownMenu>
@@ -291,15 +291,18 @@ function SnapshotsTable({ hostId, repo, snapshots, onRestore }: { hostId: string
                 {formatTime(s.time)}
               </TableCell>
               <TableCell data-label="Plan" className={STACKED_CELL}>
-                {s.preRestoreOf !== undefined ? (
-                  <Badge variant="outline" title={`Taken before a restore of ${s.preRestoreOf}`}>
-                    Pre-restore
-                  </Badge>
-                ) : (
-                  <span className="font-mono text-xs">
-                    <Truncated text={s.plan ?? "—"} width="24ch" />
-                  </span>
-                )}
+                <div className="flex min-w-0 flex-col items-start gap-1 @max-3xl:items-end">
+                  {s.preRestoreOf !== undefined ? (
+                    <Badge variant="outline" title={`Taken before a restore of ${s.preRestoreOf}`}>
+                      Pre-restore
+                    </Badge>
+                  ) : (
+                    <span className="max-w-full font-mono text-xs">
+                      <Truncated text={s.plan ?? "—"} width="24ch" />
+                    </span>
+                  )}
+                  {s.otherHost === true && <Badge variant="outline">Other host</Badge>}
+                </div>
               </TableCell>
               <TableCell data-label="Kind" className={STACKED_CELL}>
                 {KIND_TEXT[s.kind]}
@@ -309,6 +312,7 @@ function SnapshotsTable({ hostId, repo, snapshots, onRestore }: { hostId: string
                   <span className="max-w-full font-mono text-xs">
                     <Truncated text={sourceName(s)} width="28ch" />
                   </span>
+                  {s.incomplete === true && <StatusPill status="warn" label="Incomplete" />}
                   {s.unconfirmed === true && <StatusPill status="warn" label="Not confirmed complete" />}
                 </div>
               </TableCell>
@@ -379,6 +383,12 @@ function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]
         <p className="text-sm text-muted-foreground">No snapshots yet. The first run of a plan makes them.</p>
       ) : (
         <SnapshotsTable hostId={hostId} repo={repo} snapshots={snapshots} onRestore={onRestore && ((snapshot) => onRestore({ repo, snapshot }))} />
+      )}
+      {snapshots.some((s) => s.otherHost === true) && (
+        <p className="text-sm text-muted-foreground">Other host: another one uses this repository, or this host was enrolled anew since.</p>
+      )}
+      {snapshots.some((s) => s.incomplete === true) && (
+        <p className="text-sm text-muted-foreground">Incomplete: restic could not read every file, or a container used the volume meanwhile.</p>
       )}
       {snapshots.some((s) => s.unconfirmed === true) && (
         <p className="text-sm text-muted-foreground">This host has no record of these dumps, so nothing tells whether they finished.</p>

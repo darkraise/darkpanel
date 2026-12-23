@@ -25,7 +25,7 @@
           },
           "deleteData": {
             "type": "boolean",
-            "description": "Delete the stack's data directory."
+            "description": "Delete the stack's data: its data directory, and what else is in the stack's directory, such as what its containers wrote in the checkout."
           }
         },
         "additionalProperties": false,
@@ -61,9 +61,12 @@
             "type": "array",
             "description": "The volumes of the stack's Compose project that are still on the host."
           },
-          "keptData": {
-            "type": "string",
-            "description": "The stack's data directory, when it is still on the host."
+          "keptPaths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "What is still in the stack's directory on the host: its data directory, its checkout when a container or somebody on the host wrote in it, and what Darkpanel did not put there."
           }
         },
         "type": "object",
@@ -71,7 +74,8 @@
           "name",
           "containersRemoved",
           "volumesDeleted",
-          "keptVolumes"
+          "keptVolumes",
+          "keptPaths"
         ]
       }
     }

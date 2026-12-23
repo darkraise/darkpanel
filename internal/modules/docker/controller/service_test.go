@@ -43,6 +43,7 @@ type fakeHosts struct {
 	planErr  error
 	applyErr error
 	onPlan   func()
+	hold     chan struct{} // what every check and plan waits for
 	checks   []string
 	actors   []string
 	notified []string
@@ -58,7 +59,24 @@ type planned struct {
 	input               map[string]string
 }
 
-func (f *fakeHosts) Read(_ context.Context, p core.Principal, host string, a core.ActionRef, _ json.RawMessage) (json.RawMessage, error) {
+// held waits for hold or for ctx to end. The caller holds mu, which is free
+// meanwhile.
+func (f *fakeHosts) held(ctx context.Context) error {
+	c := f.hold
+	if c == nil {
+		return nil
+	}
+	f.mu.Unlock()
+	defer f.mu.Lock()
+	select {
+	case <-c:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (f *fakeHosts) Read(ctx context.Context, p core.Principal, host string, a core.ActionRef, _ json.RawMessage) (json.RawMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if a == refUpdates {
@@ -77,6 +95,9 @@ func (f *fakeHosts) Read(_ context.Context, p core.Principal, host string, a cor
 	}
 	f.checks = append(f.checks, host)
 	f.actors = append(f.actors, p.Actor)
+	if err := f.held(ctx); err != nil {
+		return nil, err
+	}
 	if f.offline[host] {
 		return nil, errors.New("fakeHosts: host offline")
 	}
@@ -88,7 +109,7 @@ func (f *fakeHosts) ReadInternal(context.Context, core.Principal, string, core.A
 	return nil, errors.New("fakeHosts: internal read")
 }
 
-func (f *fakeHosts) Plan(_ context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, _ core.PlanOptions) (core.PlanView, error) {
+func (f *fakeHosts) Plan(ctx context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, _ core.PlanOptions) (core.PlanView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var input map[string]string
@@ -96,6 +117,9 @@ func (f *fakeHosts) Plan(_ context.Context, p core.Principal, host string, a cor
 		return core.PlanView{}, err
 	}
 	f.planned = append(f.planned, planned{host: host, action: a.Name, actor: p.Actor, input: input})
+	if err := f.held(ctx); err != nil {
+		return core.PlanView{}, err
+	}
 	if f.onPlan != nil {
 		f.onPlan()
 	}
@@ -413,6 +437,49 @@ func TestAutoUpdateWindow(t *testing.T) {
 	r.tickAt(2 * time.Minute)
 	if plans, _ := r.f.takePlans(); len(plans) != 0 {
 		t.Errorf("plans with nothing due: %+v", plans)
+	}
+}
+
+// The service ends with its context, whatever a host does, so that the
+// controller can stop. The host still reports the update that was cut off as
+// due.
+func TestServiceEndsWhileAHostWorks(t *testing.T) {
+	r := newRig(t, "h1")
+	r.f.setProjects("h1", project{Project: "shop", Owner: "docker", Target: "shop", WindowOpen: true, Digest: digest('a'), UpdateDue: true})
+	r.f.retryDue["h1"] = true
+	r.f.hold = make(chan struct{})
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	ended := make(chan error, 1)
+	go func() { ended <- r.c.run(ctx) }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		r.f.mu.Lock()
+		working := len(r.f.checks) == 1 && len(r.f.planned) == 1
+		r.f.mu.Unlock()
+		if working {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no check and no update got under way")
+		}
+	}
+	stop()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Errorf("run = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the service waits for the host after its context ended")
+	}
+
+	close(r.f.hold)
+	r.f.hold = nil
+	r.f.takePlans()
+	r.restart()
+	r.tickAt(tick)
+	if plans, _ := r.f.takePlans(); len(plans) != 1 || len(r.f.applied) != 1 {
+		t.Errorf("after the restart planned %+v and applied %v, want the update once more", plans, r.f.applied)
 	}
 }
 

@@ -10,12 +10,12 @@ import (
 )
 
 // Children is how the controller engine's composite runner reaches its
-// steps (1.3). Plan, apply, read, confirm and revert go through the
-// dispatcher's own methods, so every child is indexed and its journal
-// ingested like an operator's change. Undo, release, lookup, retire and the
-// private-output acknowledgement go to the controller engine for a
-// controller-side child (hostID "") and to the host's agent otherwise,
-// passing the composite's call.
+// steps (1.3). Plan, apply and read go through the dispatcher's own methods,
+// so every child is indexed and its journal ingested like an operator's change.
+// Confirm, revert, undo, release, lookup, retire and the private-output
+// acknowledgement go to the controller engine for a controller-side child
+// (hostID "") and to the agent of the step's host otherwise, undo and release
+// with the composite's call.
 func (d *Dispatcher) Children() lifecycle.Children { return dispatchChildren{d: d} }
 
 type dispatchChildren struct{ d *Dispatcher }
@@ -39,12 +39,12 @@ func (c dispatchChildren) Read(ctx context.Context, p core.Principal, hostID str
 	return c.d.Read(ctx, p, hostID, a, input)
 }
 
-func (c dispatchChildren) Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	return c.d.Confirm(ctx, p, changeID)
+func (c dispatchChildren) Confirm(ctx context.Context, p core.Principal, hostID, changeID string) (core.ChangeView, error) {
+	return c.d.settle(ctx, p, hostID, changeID, settler.Confirm)
 }
 
-func (c dispatchChildren) Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	return c.d.Revert(ctx, p, changeID)
+func (c dispatchChildren) Revert(ctx context.Context, p core.Principal, hostID, changeID string) (core.ChangeView, error) {
+	return c.d.settle(ctx, p, hostID, changeID, settler.Revert)
 }
 
 // Undo undoes a child with the composite's call, then ingests an agent

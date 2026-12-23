@@ -63,7 +63,8 @@ func (s *service) look(ctx context.Context, host string) (rules.Answers, error) 
 	var a rules.Answers
 	a.Exposure = rules.Answer[firewall.ExposureView](resource("firewall.exposure", 30*time.Second))
 	bare := errcode.From(a.Exposure.Err).Code == errcode.ModuleUnavailable
-	raw, err := read(admin, facts.Ref(), rules.Input(bare), 90*time.Second)
+	// Longer than the dispatcher waits for this read, which knows its budget.
+	raw, err := read(admin, facts.Ref(), rules.Input(bare), 2*time.Minute)
 	if err != nil {
 		return a, err
 	}

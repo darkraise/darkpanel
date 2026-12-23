@@ -79,7 +79,18 @@ func (r inplaceRun) postgres(ctx context.Context, docker *dockerapi.Client, api 
 			return RestoredInplace{}, err
 		}
 	}
-	l := &pgRestore{inplaceRun: r, api: api, inst: t.inst, dir: dir, loader: databases.LoaderName(r.env.ChangeID), load: load}
+	rights := ""
+	if load.inPlace {
+		if err := asked(ctx, func(ctx context.Context) (err error) {
+			rights, err = databases.TableRights(ctx, api, t.inst, t.db)
+			return err
+		}); err != nil {
+			code, cause := failure(err, r.secrets)
+			return RestoredInplace{}, errcode.New(shown(errcode.Code(code)), fmt.Sprintf(
+				"what the users of database %s may do with its tables could not be read, so nothing was restored: %s", t.db, cause))
+		}
+	}
+	l := &pgRestore{inplaceRun: r, api: api, inst: t.inst, dir: dir, loader: databases.LoaderName(r.env.ChangeID), load: load, rights: rights, again: begun}
 	l.tidy = tidyUp{clock: r.env.Clock, api: api, inst: t.inst, loader: l.loader, secrets: r.secrets}
 	err = r.restore(ctx, out, target, 0, l.run)
 	out.ViewsNotFilled = l.emptyViews
@@ -98,7 +109,7 @@ func (r inplaceRun) asPlanned(ctx context.Context, load pgLoad) error {
 	if err != nil {
 		return err
 	}
-	if planned != stateHash(r.repo, r.snap, r.t, r.in, []string{composeKeyPrefix + r.t.inst.Container}, nil, state) {
+	if planned != stateHash(r.repo, r.snap, r.t, r.in, []string{composeKeyPrefix + r.t.inst.Container}, state) {
 		return errcode.New(errcode.PlanStateChanged, fmt.Sprintf(
 			"instance %s has changed since the plan was made, so nothing was restored; plan again", r.t.inst.Name))
 	}
@@ -186,6 +197,14 @@ func (u *tidyUp) drop(ctx context.Context, db string) (dropped bool) {
 	return dropped
 }
 
+// giveBack gives the users of database db the rights that they had on its tables
+// before a load made those anew. again is as in RepeatRights.
+func (u *tidyUp) giveBack(ctx context.Context, db, rights string, again bool) error {
+	return asked(context.WithoutCancel(ctx), func(ctx context.Context) error {
+		return databases.RepeatRights(ctx, u.api, u.inst, db, rights, again)
+	})
+}
+
 // loaderStays says what becomes of a temporary user that could not be removed.
 func loaderStays(loader, cause string) string {
 	text := "the temporary user " + loader + " could not be removed"
@@ -204,6 +223,12 @@ type pgRestore struct {
 	loader string
 	load   pgLoad
 	tidy   tidyUp
+	// rights are what the users of a database that exists might do with its
+	// tables before the load, "" once they have them back, and noRights why they
+	// do not. again tells that an earlier load of this change was cut off.
+	rights   string
+	noRights error
+	again    bool
 	// emptyViews are the materialized views that could not be filled.
 	emptyViews []string
 }
@@ -428,6 +453,14 @@ func (l *pgRestore) loadDump(ctx context.Context) *pgFailure {
 	return l.endNew(ctx, end, dumpErr)
 }
 
+// giveBack follows a load that is committed, or may be: the applications go on
+// at once, so it comes before all else.
+func (l *pgRestore) giveBack(ctx context.Context) {
+	if l.noRights = l.tidy.giveBack(ctx, l.t.db, l.rights, l.again); l.noRights == nil {
+		l.rights = ""
+	}
+}
+
 // diskIsFull reports whether the instance's disk has no room for PostgreSQL to
 // go on.
 func (l *pgRestore) diskIsFull() bool { return l.leaves(logSegment) }
@@ -449,11 +482,11 @@ func (l *pgRestore) runsShort(ctx context.Context) bool {
 	return false
 }
 
-// mark records how far the restore has come, and the transaction of its load
-// once that is known.
+// mark records how far the restore has come, the transaction of its load once
+// that is known, and the rights that the users have not got back.
 func (l *pgRestore) mark(ctx context.Context, outcome, xid string) error {
 	return l.env.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET outcome = ?, load_xid = ? WHERE id = ?`, outcome, xid, l.env.ChangeID)
+		_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET outcome = ?, load_xid = ?, rights = ? WHERE id = ?`, outcome, xid, l.rights, l.env.ChangeID)
 		return err
 	})
 }
@@ -571,6 +604,9 @@ func (l *pgRestore) afterWhole(ctx context.Context, end pgEnd, dumpErr error) *p
 	case !end.exited && end.held == nil && !end.short:
 		beside("the connection to the load broke: ", end.err)
 	}
+	if l.noRights != nil {
+		beside("its users did not get their rights on its tables back: ", l.noRights)
+	}
 	if why == "" {
 		return nil
 	}
@@ -619,6 +655,7 @@ const lacksThis = "lacks this and whatever depends on it, and names what fails"
 // or nothing.
 func (l *pgRestore) endInPlace(ctx context.Context, end pgEnd, dumpErr error) *pgFailure {
 	if end.whole || end.state == "committed" {
+		l.giveBack(ctx)
 		return l.afterWhole(ctx, end, dumpErr)
 	}
 	db := "database " + l.t.db
@@ -627,6 +664,9 @@ func (l *pgRestore) endInPlace(ctx context.Context, end pgEnd, dumpErr error) *p
 	known := end.exited || end.state == "aborted" || end.held != nil && end.state != ""
 	if !known {
 		left = "it is not known whether the load ended: " + db + " is either as it was before or holds the whole dump"
+		if l.giveBack(ctx); l.noRights != nil {
+			left += ", without the rights that its users had on its tables"
+		}
 	}
 	outside := ""
 	if l.load.superuser {

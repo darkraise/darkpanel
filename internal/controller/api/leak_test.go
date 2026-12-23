@@ -115,7 +115,7 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 		}
 	}
 	for _, host := range []string{"h-in", "h-out"} {
-		e := core.AuditEntry{ID: "a-" + host, Actor: "user:x", HostID: host, Action: "demo.write", Version: 1,
+		e := core.AuditEntry{Actor: "user:x", HostID: host, Action: "demo.write", Version: 1,
 			Phase: "apply", Result: "ok", At: testStart, Input: json.RawMessage(`{}`)}
 		if err := audit.Record(ctx, e); err != nil {
 			t.Fatal(err)

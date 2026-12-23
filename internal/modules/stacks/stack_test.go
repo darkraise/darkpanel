@@ -189,6 +189,11 @@ type fakeRunner struct {
 	down       func()
 	downExit   int
 	gitRun     func(ctx context.Context, cmd core.Cmd) (core.CmdResult, error)
+	// realGit runs what git lists of a checkout with the machine's git, and
+	// gitErr, when set, is how it fails. Without either, git finds nothing that
+	// containers wrote.
+	realGit bool
+	gitErr  error
 }
 
 func (f *fakeRunner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
@@ -220,8 +225,14 @@ func (f *fakeRunner) Stream(context.Context, string, []string, func([]byte) erro
 	return errors.New("fakeRunner: Stream")
 }
 
-func (f *fakeRunner) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
-	return errors.New("fakeRunner: Pipe")
+func (f *fakeRunner) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, out io.Writer) error {
+	switch {
+	case cmd.Path != platform.GitPath || cmd.Args[2] != "ls-files":
+		return errors.New("fakeRunner: Pipe")
+	case f.gitErr == nil && f.realGit:
+		return runGit(ctx, cmd, out)
+	}
+	return f.gitErr
 }
 
 func (f *fakeRunner) vectors() []string {

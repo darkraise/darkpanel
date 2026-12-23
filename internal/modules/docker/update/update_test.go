@@ -21,12 +21,14 @@ import (
 
 var errNoSuch = &dockerapi.APIError{StatusCode: 404, Message: "no such object"}
 
-// fakeAPI is the daemon the routine sees: containers and image IDs in
+// fakeAPI is the daemon the routine sees: containers, image IDs and tags in
 // memory, and every call in order in log, which the fake runner shares.
 type fakeAPI struct {
 	mu         sync.Mutex
 	containers map[string]dockerapi.ContainerJSON
 	images     map[string]bool
+	created    map[string]string // when an image was built, by ID
+	tags       map[string]string // image ID by "<repo>:<tag>"
 	log        []string
 	listErr    error
 	inspectErr map[string]error
@@ -39,7 +41,7 @@ type fakeAPI struct {
 }
 
 func newFakeAPI() *fakeAPI {
-	return &fakeAPI{containers: map[string]dockerapi.ContainerJSON{}, images: map[string]bool{},
+	return &fakeAPI{containers: map[string]dockerapi.ContainerJSON{}, images: map[string]bool{}, created: map[string]string{}, tags: map[string]string{},
 		inspectErr: map[string]error{}, tagErr: map[string]error{}}
 }
 
@@ -105,7 +107,7 @@ func (a *fakeAPI) InspectImage(_ context.Context, ref string) (dockerapi.ImageIn
 	if !a.images[ref] {
 		return dockerapi.ImageInspect{}, errNoSuch
 	}
-	return dockerapi.ImageInspect{ID: ref}, nil
+	return dockerapi.ImageInspect{ID: ref, Created: a.created[ref]}, nil
 }
 
 func (a *fakeAPI) TagImage(_ context.Context, id, repo, tag string) error {
@@ -115,6 +117,18 @@ func (a *fakeAPI) TagImage(_ context.Context, id, repo, tag string) error {
 		return err
 	}
 	a.log = append(a.log, "tag "+id+" "+repo+" "+tag)
+	a.tags[strings.TrimPrefix(repo, "docker.io/library/")+":"+tag] = id
+	return nil
+}
+
+func (a *fakeAPI) RemoveContainer(_ context.Context, id string, opts dockerapi.RemoveContainerOptions) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if opts != (dockerapi.RemoveContainerOptions{}) {
+		return errors.New("fakeAPI: a container is removed with its volumes, or while it runs")
+	}
+	a.log = append(a.log, "remove "+id)
+	delete(a.containers, id)
 	return nil
 }
 
@@ -305,6 +319,35 @@ func TestRunRecordsAndPulls(t *testing.T) {
 		}
 	})
 
+	// What else the project has is another service's, here one that is stopped.
+	t.Run("the services it names, each with the containers it has", func(t *testing.T) {
+		api, run, d := shopRig()
+		api.add("shop", "worker", "c-worker", "sha256:w1", "worker:1", dockerapi.ContainerState{Status: "exited", ExitCode: 143}, "always")
+		number := func(id, service, n string) {
+			api.add("shop", service, id, "sha256:web1", "nginx:1.27", running, "always")
+			api.containers[id].Config.Labels[NumberLabel] = n
+		}
+		number("c-web-2", "web", "2")
+		number("c-web-3", "web", "3")
+		number("c-web-3-new", "web", "3") // an up that was cut off leaves both
+		p := shop
+		p.Services = []string{"db", "web"}
+		rec, err := Run(ctx, d, p, time.Second)
+		if err != nil || len(rec.Services) != 2 {
+			t.Fatalf("Run = %+v, %v; want the record of two services", rec, err)
+		}
+		if got, want := run.vectors(), []string{shopPrefix + "pull -- db web",
+			shopPrefix + "up -d --no-build --no-deps --scale=db=1 --scale=web=3 -- db web"}; !slices.Equal(got, want) {
+			t.Errorf("commands = %q, want %q", got, want)
+		}
+		if err := WaitHealthy(ctx, api, "shop", 0, "db", "web"); err != nil {
+			t.Error(err)
+		}
+		if err := WaitHealthy(ctx, api, "shop", 0); err == nil {
+			t.Error("a look at the whole project passes with a stopped service")
+		}
+	})
+
 	t.Run("a failed pull keeps the record and runs no up", func(t *testing.T) {
 		_, run, d := shopRig()
 		run.exit["pull"] = 18
@@ -368,6 +411,63 @@ func TestRunRecordsAndPulls(t *testing.T) {
 	})
 }
 
+// Compose makes a container under a name of its own before it takes the place
+// of another one, and an up that is cut off leaves both. The next one then keeps
+// either, or wants to make one of that name again and fails. The one that was
+// only made goes first, and the volumes that it took over stay with the other.
+func TestUpsClearWhatACutLeft(t *testing.T) {
+	ctx := context.Background()
+	rig := func() (*fakeAPI, *fakeRunner, Deps) {
+		api, run, d := shopRig()
+		put := func(service, id, number, status, made string) {
+			api.add("shop", service, id, "sha256:web1", "nginx:1.27", dockerapi.ContainerState{Status: status, Running: status == "running"}, "always")
+			c := api.containers[id]
+			c.Created, c.Config.Labels[NumberLabel] = "2026-12-01T10:00:0"+made+"Z", number
+			api.containers[id] = c
+		}
+		put("web", "c-web", "1", "exited", "1")
+		put("web", "c-web-new", "1", "created", "2")
+		put("web", "c-web-newer", "1", "created", "3")
+		put("web", "c-web-2", "2", "running", "1")
+		put("web", "c-web-3", "3", "created", "2") // what it replaced is gone
+		put("db", "c-db", "1", "running", "1")
+		put("db", "c-db-new", "1", "created", "2")
+		put("db", "c-db-run", "1", "running", "3")
+		return api, run, d
+	}
+	removed := func(api *fakeAPI) []string {
+		var ids []string
+		for _, l := range api.logged() {
+			if id, ok := strings.CutPrefix(l, "remove "); ok {
+				ids = append(ids, id)
+			}
+			if l == "up" {
+				break
+			}
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	some := shop
+	some.Services = []string{"web"}
+	for _, tc := range []struct {
+		name string
+		p    Project
+		want []string
+	}{{"all", shop, []string{"c-db-new", "c-web-new", "c-web-newer"}}, {"some", some, []string{"c-web-new", "c-web-newer"}}} {
+		api, _, d := rig()
+		_ = PullUp(ctx, d, tc.p, time.Millisecond)
+		if got := removed(api); !slices.Equal(got, tc.want) {
+			t.Errorf("before the up of %s services the update removed %q, want %q", tc.name, got, tc.want)
+		}
+		api, _, d = rig()
+		_ = Rollback(ctx, d, tc.p, Record{Services: map[string]Image{"web": {ID: "sha256:web1", Ref: "nginx:1.27"}}})
+		if got := removed(api); !slices.Equal(got, tc.want) {
+			t.Errorf("before the up of %s services the rollback removed %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestCapture(t *testing.T) {
 	ctx := context.Background()
 	exited := dockerapi.ContainerState{Status: "exited"}
@@ -388,6 +488,29 @@ func TestCapture(t *testing.T) {
 		rec, err := Capture(ctx, d, shop)
 		if err != nil || !sameRecord(rec, shopRecord) {
 			t.Errorf("Capture = %+v, %v, want %+v", rec, err, shopRecord)
+		}
+	})
+
+	// The old container is stopped, and the new one not started.
+	t.Run("an up that was cut off between two containers", func(t *testing.T) {
+		for _, name := range []string{"/0123456789ab_shop-web-1", "/zz_shop-web-1"} {
+			api, _, d := shopRig()
+			api.setState("c-web", exited)
+			api.add("shop", "web", "c-web-new", "sha256:web2", "nginx:1.27", dockerapi.ContainerState{Status: "created"}, "unless-stopped")
+			for id, made := range map[string]string{"c-web": "2026-12-01T10:00:00.12Z", "c-web-new": "2026-12-01T10:00:00.123Z"} {
+				c := api.containers[id]
+				if c.Created = made; id == "c-web-new" {
+					c.Name = name
+				}
+				api.containers[id] = c
+			}
+			if rec, err := Capture(ctx, d, shop); err != nil || rec.Services["web"].ID != "sha256:web2" {
+				t.Errorf("with %s: Capture = %+v, %v; want the image of the container made last", name, rec, err)
+			}
+			api.setState("c-web", running)
+			if rec, err := Capture(ctx, d, shop); err != nil || !sameRecord(rec, shopRecord) {
+				t.Errorf("with %s, before the old one is stopped: Capture = %+v, %v; want %+v", name, rec, err, shopRecord)
+			}
 		}
 	})
 
@@ -614,13 +737,31 @@ func TestRollback(t *testing.T) {
 		"pinned": {ID: "sha256:pin1", Ref: "nginx@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
 		"byid":   {ID: "sha256:id1", Ref: "sha256:id1"},
 	}}
-	rig := func() (*fakeAPI, *fakeRunner, Deps) {
+	// rigOf is project shop after an update of the services of rec, whose up
+	// makes those it names, or all, anew from what their reference names.
+	rigOf := func(rec Record) (*fakeAPI, *fakeRunner, Deps) {
 		api, run, d := shopRig()
-		for _, img := range rec.Services {
+		api.containers = map[string]dockerapi.ContainerJSON{}
+		for s, img := range rec.Services {
 			api.images[img.ID] = true
+			api.add("shop", s, "c-"+s, "sha256:new", img.Ref, running, "always")
+		}
+		run.on = func(string) {
+			args := run.cmds[len(run.cmds)-1].Args
+			i := slices.Index(args, "--")
+			for s, img := range rec.Services {
+				if i > 0 && !slices.Contains(args[i:], s) {
+					continue
+				}
+				if repo, tag, ok := splitRef(img.Ref); ok {
+					img.ID = api.tags[strings.TrimPrefix(repo, "docker.io/library/")+":"+tag]
+				}
+				api.add("shop", s, "c-"+s, img.ID, img.Ref, running, "always")
+			}
 		}
 		return api, run, d
 	}
+	rig := func() (*fakeAPI, *fakeRunner, Deps) { return rigOf(rec) }
 
 	t.Run("re-tags each service, then runs up", func(t *testing.T) {
 		api, run, d := rig()
@@ -651,6 +792,46 @@ func TestRollback(t *testing.T) {
 		}
 		if got, want := run.vectors(), []string{shopPrefix + "up -d --no-build --remove-orphans"}; !slices.Equal(got, want) {
 			t.Errorf("commands = %q, want %q", got, want)
+		}
+	})
+
+	// A reference names one image at a time, under each of its names. A service
+	// that uses the network of another one goes along each time.
+	t.Run("services that ran two images of one reference", func(t *testing.T) {
+		const older, newer = "sha256:web2", "sha256:web1"
+		rec := Record{Services: map[string]Image{
+			"api": {ID: older, Ref: "nginx"}, "db": {ID: "sha256:db1", Ref: "postgres:17"},
+			"web": {ID: newer, Ref: "docker.io/library/nginx:latest"}, "zero": {ID: older, Ref: "nginx:latest"},
+		}}
+		api, run, d := rigOf(rec)
+		api.created = map[string]string{older: "2026-01-02T00:00:00Z", newer: "2026-02-01T00:00:00Z"}
+		p := shop
+		p.RemoveOrphans = true
+		if err := Rollback(ctx, d, p, rec); err != nil {
+			t.Fatal(err)
+		}
+		up := shopPrefix + "up -d --no-build --remove-orphans --no-deps -- "
+		if got, want := run.vectors(), []string{up + "api db zero", up + "db web"}; !slices.Equal(got, want) {
+			t.Errorf("commands = %q, want %q", got, want)
+		}
+		if got, err := Capture(ctx, d, p); err != nil || !sameRecord(got, rec) {
+			t.Errorf("the services run %+v, %v; want %+v", got, err, rec)
+		}
+		if got := api.tags["nginx:latest"]; got != newer {
+			t.Errorf("nginx:latest names %s, want the newer image", got)
+		}
+	})
+
+	t.Run("a service that does not get its image back is named", func(t *testing.T) {
+		api, run, d := rig()
+		on := run.on
+		run.on = func(verb string) {
+			api.tags["nginx:1.27"] = "sha256:other" // another project's pull
+			on(verb)
+		}
+		err := Rollback(ctx, d, shop, rec)
+		if e := errcode.From(err); e.Code != errcode.Unavailable || !strings.Contains(e.Detail, "service web of project shop") || !strings.Contains(e.Detail, "sha256:other") {
+			t.Errorf("err = %v, want %s naming service web and what it runs", err, errcode.Unavailable)
 		}
 	})
 
@@ -767,11 +948,28 @@ func TestSplitRef(t *testing.T) {
 // TestVectorsPassTheExecRule runs the routine's Compose vectors through the
 // agent's production exec allowlist.
 func TestVectorsPassTheExecRule(t *testing.T) {
+	ctx := context.Background()
 	stack := Project{Name: "shop", Dir: "/var/lib/darkpanel-data/stacks/shop/repo",
 		Files: []string{"/var/lib/darkpanel-data/stacks/shop/repo/compose.yaml"}, EnvFiles: []string{"/var/lib/darkpanel-data/stacks/shop/.env"},
 		RemoveOrphans: true}
-	for _, args := range [][]string{shop.Args("pull"), shop.Args(shop.up()...), shop.Args("down"), stack.Args("pull"), stack.Args(stack.up()...),
-		stack.Args("down"), stack.Args("config", "--format", "json")} {
+	some := shop
+	some.Services = []string{"db", "web"}
+	two := Record{Services: map[string]Image{"a": {ID: "sha256:1", Ref: "app"}, "b": {ID: "sha256:2", Ref: "app"}}}
+	var vectors [][]string
+	for _, p := range []Project{shop, stack, some} {
+		api, run, d := shopRig()
+		api.images["sha256:1"], api.images["sha256:2"] = true, true
+		_ = PullUp(ctx, d, p, time.Second)
+		_ = Down(ctx, d, p)
+		_ = Rollback(ctx, d, p, two)
+		for _, c := range run.cmds {
+			vectors = append(vectors, c.Args)
+		}
+	}
+	if len(vectors) < 12 {
+		t.Errorf("the routine ran %d commands, want a pull, a down and three ups for each project", len(vectors))
+	}
+	for _, args := range append(vectors, stack.Args("config", "--format", "json")) {
 		matched := false
 		for _, rule := range platform.ProductionRules() {
 			if rule.Path == DockerPath && rule.Match(args) == nil {

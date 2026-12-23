@@ -67,22 +67,22 @@ func qaChanges(t *testing.T, state string, actions map[string]string, calls *[]s
 		}
 		return view(id), nil
 	}
-	h.disp.UndoFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
-		*calls = append(*calls, "undo "+id)
-		if actions[id] == "users.sudo.remove" {
+	h.disp.UndoFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+		*calls = append(*calls, "undo "+ch.ID)
+		if actions[ch.ID] == "users.sudo.remove" {
 			return core.ChangeView{}, errcode.New(errcode.ChangeNotPending, "nothing to undo")
 		}
-		v := view(id)
+		v := view(ch.ID)
 		v.State = core.StateUndoing
 		return v, nil
 	}
-	h.disp.RevertFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
-		*calls = append(*calls, "revert "+id)
-		return view(id), nil
+	h.disp.RevertFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+		*calls = append(*calls, "revert "+ch.ID)
+		return view(ch.ID), nil
 	}
-	h.disp.RepairFunc = func(_ context.Context, _ core.Principal, id string, _ core.RepairRequest) (core.RepairResult, error) {
-		*calls = append(*calls, "repair "+id)
-		v := view(id)
+	h.disp.RepairFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef, _ core.RepairRequest) (core.RepairResult, error) {
+		*calls = append(*calls, "repair "+ch.ID)
+		v := view(ch.ID)
 		return core.RepairResult{Change: &v}, nil
 	}
 	return h

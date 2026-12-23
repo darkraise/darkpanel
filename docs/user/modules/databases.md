@@ -51,16 +51,9 @@ code.
 On a host whose Docker does not answer, the tab says "Install Docker to use
 databases" and offers nothing else.
 
-Darkpanel does not upgrade an instance from one major version to another. To
-move to a new major, dump each database of the old instance (`pg_dump` for
-PostgreSQL, `mysqldump` for MySQL; a backup plan that includes the instance
-does this too), create an instance of the new major and load the dumps into it.
-Create the users of the old instance in the new one first: a PostgreSQL dump
-gives its tables to the users who owned them. When the new instance has the name
-of the old one, **Restore** on the snapshots of the dumps loads them. For
-another name load them yourself, [a PostgreSQL
-dump](backups.md#loading-a-dump-by-hand) with `pg_restore` and [a MySQL
-dump](../../runbook.md#without-darkpanel) with `mysql`.
+Darkpanel does not upgrade an instance from one major version to another. You
+move its databases by hand to a new instance: see [Moving to a new major
+version](#moving-to-a-new-major-version).
 
 The image check (see [Docker](docker.md#image-updates)) reports a new image
 of an instance's tag with the notification `image.update_available`, whose
@@ -192,6 +185,59 @@ to it or it took the host's sign-in again. The undo restores the previous
 setting, and `databases.instance.list` shows the window as
 `update.autoUpdateStart` and `update.autoUpdateEnd`.
 
+### Moving to a new major version
+
+An update stays within the release series of the instance. To move to another
+one, you make a second instance and copy the databases on the host. A restore
+with [Backups](backups.md#restoring-in-place) does not do this while both exist:
+it goes to the instance with the name of the one that the dump was taken of.
+When the old one is gone and the new one has its name, **Restore** on the
+snapshots of the dumps loads them.
+
+1. Create an instance of the new series with the same first database and owner
+   as the old one. Add its other databases, and its other users with the same
+   names and access: tables, views and routines name them. Every user gets a
+   new password.
+2. Stop what writes to the old instance: what is written there after the copy
+   is missing in the new one.
+3. On the host, as root, copy each database. `<old>` and `<new>` are the names
+   of the instances. For PostgreSQL:
+
+```sh
+docker exec darkpanel-db-<old> pg_dump -U postgres -Fc <database> |
+  docker exec -i darkpanel-db-<new> pg_restore -U postgres --clean --if-exists -d <database>
+```
+
+   For MySQL:
+
+```sh
+docker exec darkpanel-db-<old> sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump --single-transaction --routines --triggers --events --set-gtid-purged=OFF <database>' |
+  docker exec -i darkpanel-db-<new> sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql <database>'
+```
+
+   Neither prints anything when it goes well. An error of PostgreSQL that names
+   a role means that the new instance lacks it: add that user, then copy the
+   database again. `pg_restore -U postgres` runs every statement of the dump as
+   the superuser of the new instance: see
+   [Superuser rights](backups.md#superuser-rights).
+4. Give the applications the new address, `darkpanel-db-<new>`, and the new
+   passwords, and add the new instance to its backup plans.
+5. [Remove](#removing-an-instance) the old instance once everything works.
+
+When the old instance is gone already, [restore a copy](backups.md#restoring-a-copy)
+of the newest dump of each database, and load the file it names in step 3. For
+PostgreSQL:
+
+```sh
+docker exec -i darkpanel-db-<new> pg_restore -U postgres --clean --if-exists -d <database> < <file>
+```
+
+For MySQL:
+
+```sh
+docker exec -i darkpanel-db-<new> sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql <database>' < <file>
+```
+
 ### Removing an instance
 
 `databases.instance.remove` cannot be undone and asks you to type the
@@ -267,20 +313,27 @@ These actions need a running instance and `admin` on the host.
   `databases.system_database`.
 - `databases.user.create` adds a user with a generated password and one
   grant: `owner` of a database (read, write and create) or `read-only` on
-  it. A read-only user also reads the tables its database's owners make
-  later. The password leaves Darkpanel as the owner's does at create: once,
-  through `POST /api/v1/changes/{id}/output`, or printed by the CLI.
+  it. Both also reach the tables that the database's owners make later. On
+  PostgreSQL the grant is for the tables of the schema `public`: every owner
+  reads and writes those of the others, but only the user who made a table
+  can alter or drop it. The password leaves Darkpanel as the owner's does at
+  create: once, through `POST /api/v1/changes/{id}/output`, or printed by the
+  CLI.
 - `databases.user.reset-password` replaces a user's password with a
   generated one, shown once the same way. The old password stops working.
 - `databases.user.drop` takes back the user's grants and drops it. It cannot
   be undone and asks you to type the user's name. Darkpanel never drops or
   reassigns what a user owns: a PostgreSQL user that owns anything is
   refused with `databases.user_owns_objects` until you drop those objects or
-  give them to another role with `ALTER ... OWNER TO`. On PostgreSQL it takes
-  back only the grants Darkpanel gives: a user with other rights, such as
-  `INSERT` on a table or `USAGE` on another schema, is refused with
-  `databases.user_has_rights`, which names the databases, until you take them
-  back. A user whose drop is refused keeps all its access.
+  give them to another role with `ALTER ... OWNER TO`. A MySQL user is refused
+  with the same code while a view, trigger, routine or event runs with its
+  rights, as one it made does unless it says `SQL SECURITY INVOKER`: without
+  the user it would fail for everybody. The refusal names them. On PostgreSQL
+  the drop takes back the user's rights on databases, on their schema `public`
+  and on the tables there: a user with other rights, such as `USAGE` on another
+  schema, is refused with `databases.user_has_rights`, which names the
+  databases, until you take them back. A user whose drop is refused keeps all
+  its access.
 
 `databases.user.create` and `databases.user.reset-password` need a step-up
 code, so run them from the web UI. Names of databases and users are 1 to 63
@@ -295,9 +348,9 @@ the owner of `app_db` would otherwise also reach `appxdb`.
 ### Undo
 
 Undoing a `databases.user.create` drops the user under the rules of
-`databases.user.drop`, and needs a step-up code. While the user owns
-anything (`databases.user_owns_objects`) or has other rights
-(`databases.user_has_rights`), or the instance is not running, the undo is
+`databases.user.drop`, and needs a step-up code. While that would refuse the
+user (`databases.user_owns_objects` or `databases.user_has_rights`), or the
+instance is not running, the undo is
 refused with the reason and nothing changes. Starting the instance is a later
 change, which ends the undo: drop the user with `databases.user.drop` then.
 
@@ -365,7 +418,7 @@ same change ran.
 | `databases.volume_exists` | The volume `darkpanel-db-<name>-data` exists. A new instance would start on its data without knowing its superuser password, so delete the kept volume (see [Kept volumes](#kept-volumes)) or choose another name. |
 | `databases.system_database` | The database is one the engine needs to run, such as `postgres` or `mysql`. It cannot be dropped. |
 | `databases.name_unsupported` | A backup could not dump a database, or a MySQL account, whose name has characters it does not take. Rename it; see [Backups](backups.md#runs). |
-| `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects. Drop them or give them to another role with `ALTER ... OWNER TO`, then drop the user. |
+| `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects: drop them or give them to another role with `ALTER ... OWNER TO`. Or views, triggers, routines or events run with the rights of the MySQL user: drop them or make them again with another `DEFINER`. Then drop the user. |
 | `databases.user_has_rights` | The PostgreSQL user has a right that Darkpanel did not give it, has default privileges of its own, or a policy names it, and PostgreSQL drops no such user. The refusal names the databases. Take them back there with `REVOKE`, `ALTER DEFAULT PRIVILEGES` or `ALTER POLICY`, then drop the user. |
 | `databases.engine_refused` | PostgreSQL or MySQL refused a statement of the change. The change's error gives the engine's own words to admins of the host; everyone else reads only that it refused. |
 | `not_found` | No instance, or no kept volume, has the name given. |

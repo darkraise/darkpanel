@@ -676,7 +676,7 @@ func (r *m12Run) databases(t *testing.T) {
 			return
 		}
 	}
-	pg, my := users[m12PG.name], users[m12My84.name]
+	pg, my, my97 := users[m12PG.name], users[m12My84.name], users[m12My97.name]
 	r.pg = pg
 	m12Steps(t, []m12Step{
 		{"network", false, func(t *testing.T) { r.dbNetwork(t, pg) }},
@@ -686,10 +686,12 @@ func (r *m12Run) databases(t *testing.T) {
 		{"runbook", false, func(t *testing.T) { r.runbook(t, users) }},
 		{"restore-postgres", false, func(t *testing.T) { r.dbRestore(t, m12PG, pg) }},
 		{"restore-mysql", false, func(t *testing.T) { r.dbRestore(t, m12My84, my) }},
+		{"restore-mysql97", false, func(t *testing.T) { r.dbRestore(t, m12My97, my97) }},
 		{"new-instance-postgres", false, func(t *testing.T) { r.dbNewPostgres(t, pg) }},
 		{"new-instance-mysql", false, func(t *testing.T) { r.dbNewInstance(t, my) }},
 		{"update", false, func(t *testing.T) { r.dbUpdate(t, pg) }},
 		{"user-rights", false, r.dbUserRights},
+		{"user-definer", false, func(t *testing.T) { r.dbUserDefiner(t, my97) }},
 	})
 }
 
@@ -1012,14 +1014,24 @@ func (r *m12Run) restoreDB(t *testing.T, d m12DB, kind, source, newName string) 
 	}
 }
 
-// dbRestore: a dropped table comes back in place, and a restore into a new
-// name leaves the original database as it is.
+// dbRestore: a dropped table comes back in place, also for the users made
+// since the dump, and a restore into a new name leaves the original database
+// as it is.
 func (r *m12Run) dbRestore(t *testing.T, d m12DB, u *m12Users) {
 	source := d.name + "/" + m12AppDB
-	r.must(t, d, u.owner, "DROP TABLE items;")
-	r.restoreDB(t, d, "database", source, "")
-	m12Same(t, "the table restored in place in "+d.name, r.must(t, d, u.owner, m12Items), u.items)
-	m12Same(t, "what the read-only user reads after it", r.must(t, d, u.reader, m12Items), u.items)
+	lateOwner := r.user(t, d, "late_owner", m12AppDB, databases.AccessOwner)
+	lateReader := r.user(t, d, "late_reader", m12AppDB, databases.AccessReadOnly)
+	r.must(t, d, lateOwner, "UPDATE items SET v = 'late';")
+	for _, before := range []string{"UPDATE items SET v = 'lost';", "DROP TABLE items;"} {
+		r.must(t, d, u.owner, before)
+		r.restoreDB(t, d, "database", source, "")
+		m12Same(t, "the table restored in place in "+d.name, r.must(t, d, u.owner, m12Items), u.items)
+		for _, l := range []m12Login{u.reader, lateReader, lateOwner} {
+			m12Same(t, "what "+l.user+" reads after it", r.must(t, d, l, m12Items), u.items)
+		}
+		r.must(t, d, lateOwner, "INSERT INTO items VALUES (3, 'three'); DELETE FROM items WHERE id = 3;")
+		r.denied(t, d, lateReader, "INSERT INTO items VALUES (4, 'four');", m12NoWrite)
+	}
 
 	r.must(t, d, u.owner, "UPDATE items SET v = 'changed';")
 	changed := r.must(t, d, u.owner, m12Items)
@@ -1098,7 +1110,7 @@ func (r *m12Run) dbUserRights(t *testing.T) {
 	l := r.user(t, m12PG, user, m12AppDB, databases.AccessReadOnly)
 	drop := databases.UserInput{Name: m12PG.name, User: user}
 	for _, c := range []struct{ give, take string }{
-		{"GRANT INSERT ON items TO " + user + ";", "REVOKE INSERT ON items FROM " + user + ";"},
+		{"CREATE FUNCTION one() RETURNS int LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION one() TO " + user + ";", "DROP FUNCTION one();"},
 		{"CREATE SCHEMA extra; GRANT USAGE ON SCHEMA extra TO " + user + ";", "DROP SCHEMA extra;"},
 	} {
 		r.super(t, m12PG, m12AppDB, c.give)
@@ -1109,6 +1121,26 @@ func (r *m12Run) dbUserRights(t *testing.T) {
 		r.must(t, m12PG, l, m12Items)
 		r.super(t, m12PG, m12AppDB, c.take)
 	}
+	r.super(t, m12PG, m12AppDB, "GRANT INSERT ON items TO "+user+";")
 	r.apply(t, "databases.user.drop", drop, nil)
 	r.denied(t, m12PG, l, "SELECT 1;", m12BadPassword)
+}
+
+// dbUserDefiner: a MySQL view runs with the rights of the user who made it,
+// so the drop of that user is refused while it would break the view for
+// everybody.
+func (r *m12Run) dbUserDefiner(t *testing.T, u *m12Users) {
+	const user, view = "view_maker", "SELECT id FROM recent ORDER BY id;"
+	l := r.user(t, m12My97, user, m12AppDB, databases.AccessOwner)
+	r.must(t, m12My97, l, "CREATE VIEW recent AS SELECT id FROM items;")
+	want := r.must(t, m12My97, u.reader, view)
+	drop := databases.UserInput{Name: m12My97.name, User: user}
+	_, err := m4Plan(r.ctx, r.f.api, r.f.agentID, "databases.user.drop", drop)
+	if err := m11xRefused(err, string(errcode.DatabasesUserOwnsObjects)); err != nil {
+		t.Errorf("the drop of a user with whose rights a view runs: %v", err)
+	}
+	m12Same(t, "the view after the refused drop", r.must(t, m12My97, u.reader, view), want)
+	r.must(t, m12My97, u.owner, "DROP VIEW recent;")
+	r.apply(t, "databases.user.drop", drop, nil)
+	r.denied(t, m12My97, l, "SELECT 1;", m12BadPassword)
 }

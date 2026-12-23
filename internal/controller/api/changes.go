@@ -117,7 +117,7 @@ func (s *Server) handleUndo(w http.ResponseWriter, r *http.Request) {
 		err = s.requireChangeStepUp(r.Context(), v, undoNeedsStepUp)
 	}
 	if err == nil {
-		v, err = s.cfg.Dispatcher.Undo(r.Context(), p, r.PathValue("id"))
+		v, err = s.cfg.Dispatcher.Undo(r.Context(), p, v.Ref())
 	}
 	if err != nil {
 		writeProblem(w, s.log, err)
@@ -152,7 +152,7 @@ func (s *Server) handleRepair(w http.ResponseWriter, r *http.Request) {
 	}
 	var res core.RepairResult
 	if err == nil {
-		res, err = s.cfg.Dispatcher.Repair(r.Context(), p, r.PathValue("id"), req)
+		res, err = s.cfg.Dispatcher.Repair(r.Context(), p, v.Ref(), req)
 	}
 	if err != nil {
 		writeProblem(w, s.log, err)
@@ -230,7 +230,7 @@ func (s *Server) repairNeedsStepUp(def core.ActionDef) bool {
 }
 
 func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
-	p, _, err := s.visibleChange(r, core.ScopeAdmin)
+	p, v, err := s.visibleChange(r, core.ScopeAdmin)
 	var body releaseRequest
 	if err == nil {
 		err = decodeBody(w, r, &body)
@@ -240,7 +240,7 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	var res core.ReleaseResult
 	if err == nil {
-		res, err = s.cfg.Dispatcher.Release(r.Context(), p, r.PathValue("id"), body.Reason)
+		res, err = s.cfg.Dispatcher.Release(r.Context(), p, v.Ref(), body.Reason)
 	}
 	if err != nil {
 		writeProblem(w, s.log, err)
@@ -257,7 +257,7 @@ func (s *Server) handleEffects(w http.ResponseWriter, r *http.Request) {
 	p, v, err := s.visibleChange(r, core.ScopeRead)
 	var effects []core.EffectView
 	if err == nil {
-		effects, err = s.cfg.Dispatcher.Effects(r.Context(), p, r.PathValue("id"))
+		effects, err = s.cfg.Dispatcher.Effects(r.Context(), p, v.Ref())
 	}
 	if err != nil {
 		writeProblem(w, s.log, err)
@@ -273,14 +273,14 @@ func (s *Server) handleEffects(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleObserve(w http.ResponseWriter, r *http.Request) {
-	p, _, err := s.visibleChange(r, core.ScopeAdmin)
+	p, v, err := s.visibleChange(r, core.ScopeAdmin)
 	var seq int
 	if err == nil {
 		seq, err = effectSeq(r)
 	}
 	var res core.ObserveResult
 	if err == nil {
-		res, err = s.cfg.Dispatcher.Observe(r.Context(), p, r.PathValue("id"), seq)
+		res, err = s.cfg.Dispatcher.Observe(r.Context(), p, v.Ref(), seq)
 	}
 	if err != nil {
 		writeProblem(w, s.log, err)
@@ -290,7 +290,7 @@ func (s *Server) handleObserve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
-	p, _, err := s.visibleChange(r, core.ScopeAdmin)
+	p, v, err := s.visibleChange(r, core.ScopeAdmin)
 	var seq int
 	if err == nil {
 		seq, err = effectSeq(r)
@@ -302,23 +302,23 @@ func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
 	if err == nil && body.Resolution != core.ResolutionAccept && body.Resolution != core.ResolutionReconcile {
 		err = invalidField("/resolution", "must be accept or reconcile")
 	}
-	var v core.EffectView
+	var e core.EffectView
 	if err == nil {
-		v, err = s.cfg.Dispatcher.Resolve(r.Context(), p, r.PathValue("id"), seq,
+		e, err = s.cfg.Dispatcher.Resolve(r.Context(), p, v.Ref(), seq,
 			core.ResolveRequest{Resolution: body.Resolution, Resource: body.Resource})
 	}
 	if err != nil {
 		writeProblem(w, s.log, err)
 		return
 	}
-	writeJSON(w, s.log, http.StatusOK, v)
+	writeJSON(w, s.log, http.StatusOK, e)
 }
 
 func (s *Server) handleSteps(w http.ResponseWriter, r *http.Request) {
-	p, _, err := s.visibleChange(r, core.ScopeRead)
+	p, v, err := s.visibleChange(r, core.ScopeRead)
 	var steps []core.StepView
 	if err == nil {
-		steps, err = s.cfg.Dispatcher.Steps(r.Context(), p, r.PathValue("id"))
+		steps, err = s.cfg.Dispatcher.Steps(r.Context(), p, v.Ref())
 	}
 	if err != nil {
 		writeProblem(w, s.log, err)

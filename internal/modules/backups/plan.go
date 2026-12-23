@@ -2,6 +2,7 @@ package backups
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -84,7 +85,7 @@ type Retention struct {
 
 func defaultRetention() Retention { return Retention{Daily: 7, Weekly: 4, Monthly: 6} }
 
-// PlanInput is the input of backups.plan.create and backups.plan.update.
+// PlanInput is the input of backups.plan.create.
 type PlanInput struct {
 	Slug               string     `json:"slug" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,39}$" jsonschema_description:"The plan's name: lower case letters, digits and hyphens."`
 	Repo               string     `json:"repo" jsonschema:"minLength=1" jsonschema_description:"The destination id of the host's repository the plan backs up into."`
@@ -94,6 +95,38 @@ type PlanInput struct {
 	RandomDelaySeconds *int       `json:"randomDelaySeconds,omitempty" jsonschema:"minimum=0,maximum=21600" jsonschema_description:"Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted."`
 	Retention          *Retention `json:"retention,omitempty" jsonschema_description:"Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted."`
 	TimeoutSeconds     int        `json:"timeoutSeconds,omitempty" jsonschema:"minimum=600,maximum=86400" jsonschema_description:"How long a run may take, 10 minutes to 24 hours; 6 hours when omitted."`
+}
+
+// PlanUpdateInput is the input of backups.plan.update: a field left out keeps
+// its value.
+type PlanUpdateInput struct {
+	Slug               string     `json:"slug" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,39}$" jsonschema_description:"The plan to change."`
+	Repo               *string    `json:"repo,omitempty" jsonschema:"minLength=1" jsonschema_description:"The destination id of the host's repository the plan backs up into from now on. Its snapshots so far stay in the one before."`
+	Sources            *Sources   `json:"sources,omitempty" jsonschema_description:"All that the plan backs up from now on. The snapshots of what it no longer backs up together stay in the repository."`
+	Excludes           *[]string  `json:"excludes,omitempty" jsonschema:"maxItems=50" jsonschema_description:"All its restic exclude patterns from now on, at most 50."`
+	Schedule           *string    `json:"schedule,omitempty" jsonschema:"minLength=1,maxLength=256" jsonschema_description:"A systemd calendar expression."`
+	RandomDelaySeconds *int       `json:"randomDelaySeconds,omitempty" jsonschema:"minimum=0,maximum=21600" jsonschema_description:"Delay each run by up to this many seconds, at most 6 hours."`
+	Retention          *Retention `json:"retention,omitempty" jsonschema_description:"All the snapshots to keep from now on; a period left out here keeps none. The next run removes what this no longer keeps."`
+	TimeoutSeconds     *int       `json:"timeoutSeconds,omitempty" jsonschema:"minimum=600,maximum=86400" jsonschema_description:"How long a run may take, 10 minutes to 24 hours."`
+}
+
+// planInput is what create and update take: whole is the plan that it asks
+// for, of which now is what there is.
+type planInput interface {
+	PlanInput | PlanUpdateInput
+	slug() string
+	whole(now *planRecord) PlanInput
+}
+
+func (in PlanInput) slug() string                { return in.Slug }
+func (in PlanInput) whole(*planRecord) PlanInput { return in }
+
+func (in PlanUpdateInput) slug() string { return in.Slug }
+func (in PlanUpdateInput) whole(now *planRecord) PlanInput {
+	delay, keep := cmp.Or(in.RandomDelaySeconds, &now.RandomDelaySeconds), cmp.Or(in.Retention, &now.Retention)
+	return PlanInput{Slug: now.Slug, Repo: *cmp.Or(in.Repo, &now.Repo), Sources: *cmp.Or(in.Sources, &now.Sources),
+		Excludes: *cmp.Or(in.Excludes, &now.Excludes), Schedule: *cmp.Or(in.Schedule, &now.Schedule), RandomDelaySeconds: delay,
+		Retention: keep, TimeoutSeconds: *cmp.Or(in.TimeoutSeconds, &now.TimeoutSeconds)}
 }
 
 // SlugInput names a plan.
@@ -108,6 +141,9 @@ type PlanChanged struct {
 
 // planRecord is a plan's settings as its backups_plans row holds them.
 type planRecord struct {
+	// ID is the change that created the plan: a later plan of its name has
+	// another.
+	ID                 string    `json:"id"`
 	Slug               string    `json:"slug"`
 	Repo               string    `json:"repo"`
 	Sources            Sources   `json:"sources"`
@@ -215,7 +251,7 @@ func (m module) check(ctx context.Context, env core.Env, in PlanInput) (planReco
 		return planRecord{}, invalid("/timeoutSeconds", "Use 10 minutes to 24 hours")
 	case p.RandomDelaySeconds < 0 || p.RandomDelaySeconds > maxRandomDelay:
 		return planRecord{}, invalid("/randomDelaySeconds", "Use 0 to 6 hours")
-	case slices.ContainsFunc([]int{r.Last, r.Hourly, r.Daily, r.Weekly, r.Monthly, r.Yearly}, func(n int) bool { return n < 0 || n > maxRetentionPerRule }):
+	case slices.ContainsFunc(r.rules(), func(k keepRule) bool { return k.n < 0 || k.n > maxRetentionPerRule }):
 		return planRecord{}, invalid("/retention", "Keep 0 to 10000 snapshots of each period")
 	case r == Retention{}:
 		return planRecord{}, invalid("/retention", "Keep at least one snapshot")
@@ -348,9 +384,9 @@ func loadPlan(ctx context.Context, q querier, slug string) (*planRecord, error) 
 	var p planRecord
 	var sources, excludes, retention, delay string
 	var enabled int
-	err := q.QueryRowContext(ctx, `SELECT slug, repo, sources_json, excludes_json, schedule, random_delay, retention_json,
+	err := q.QueryRowContext(ctx, `SELECT id, slug, repo, sources_json, excludes_json, schedule, random_delay, retention_json,
 		timeout_s, enabled, created_at, enabled_at, scheduled_at FROM backups_plans WHERE slug = ?`, slug).
-		Scan(&p.Slug, &p.Repo, &sources, &excludes, &p.Schedule, &delay, &retention, &p.TimeoutSeconds, &enabled, &p.CreatedAt,
+		Scan(&p.ID, &p.Slug, &p.Repo, &sources, &excludes, &p.Schedule, &delay, &retention, &p.TimeoutSeconds, &enabled, &p.CreatedAt,
 			&p.EnabledAt, &p.ScheduledAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -412,16 +448,16 @@ func storePlan(ctx context.Context, tx *sql.Tx, p planRecord, now time.Time) err
 	if p.Enabled {
 		enabled, enabledAt = 1, at
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO backups_plans (slug, repo, sources_json, excludes_json, schedule, random_delay,
-		retention_json, timeout_s, enabled, created_at, enabled_at, scheduled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (slug) DO UPDATE SET repo = excluded.repo, sources_json = excluded.sources_json,
+	_, err = tx.ExecContext(ctx, `INSERT INTO backups_plans (id, slug, repo, sources_json, excludes_json, schedule, random_delay,
+		retention_json, timeout_s, enabled, created_at, enabled_at, scheduled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (slug) DO UPDATE SET id = excluded.id, repo = excluded.repo, sources_json = excluded.sources_json,
 		excludes_json = excluded.excludes_json, schedule = excluded.schedule, random_delay = excluded.random_delay,
 		retention_json = excluded.retention_json, timeout_s = excluded.timeout_s, enabled = excluded.enabled,
 		created_at = excluded.created_at,
 		enabled_at = CASE WHEN excluded.enabled = 1 AND backups_plans.enabled = 0 THEN excluded.enabled_at ELSE backups_plans.enabled_at END,
 		scheduled_at = CASE WHEN excluded.schedule = backups_plans.schedule AND excluded.random_delay = backups_plans.random_delay
 			THEN backups_plans.scheduled_at ELSE excluded.scheduled_at END`,
-		p.Slug, p.Repo, string(sources), string(excludes), p.Schedule, strconv.Itoa(p.RandomDelaySeconds), string(retention),
+		p.ID, p.Slug, p.Repo, string(sources), string(excludes), p.Schedule, strconv.Itoa(p.RandomDelaySeconds), string(retention),
 		p.TimeoutSeconds, enabled, p.CreatedAt, enabledAt, at)
 	if err != nil {
 		return fmt.Errorf("backups: write plan %s: %w", p.Slug, err)
@@ -666,9 +702,9 @@ func (m module) planActions() []core.ActionDef {
 	run.MinScope, run.ForwardOnly, run.Converges = core.ScopeOperate, true, true
 	return []core.ActionDef{
 		core.DefineMutating[PlanInput, PlanChanged](spec("create", "Create a backup plan: its record, a service that runs it and a timer that starts it."),
-			planWrite{m: m, verb: "create"}),
-		core.DefineMutating[PlanInput, PlanChanged](spec("update", "Change a backup plan's sources, schedule, retention or limits."),
-			planWrite{m: m, verb: "update"}),
+			planWrite[PlanInput]{planUndo{m: m}}),
+		core.DefineMutating[PlanUpdateInput, PlanChanged](spec("update", "Change a backup plan's sources, schedule, retention or limits; what is left out stays as it is."),
+			planWrite[PlanUpdateInput]{planUndo{m: m}}),
 		core.DefineMutating[SlugInput, PlanChanged](spec("delete", "Delete a backup plan and its units; its snapshots stay in the repository."),
 			planState{m: m, verb: "delete"}),
 		core.DefineMutating[SlugInput, PlanChanged](spec("enable", "Start a backup plan's timer and start it at boot."),
@@ -697,58 +733,52 @@ func (scheduleCheck) Read(ctx context.Context, env core.Env, in jobs.ScheduleInp
 }
 
 // planWrite is backups.plan.create and backups.plan.update.
-type planWrite struct {
-	m    module
-	verb string
-}
+type planWrite[In planInput] struct{ planUndo }
 
-func (h planWrite) plan(ctx context.Context, env core.Env, in PlanInput) (planChange, error) {
-	want, err := h.m.check(ctx, env, in)
+func (h planWrite[In]) plan(ctx context.Context, env core.Env, in In) (planChange, error) {
+	now, err := loadPlan(ctx, env.DB.Read(), in.slug())
 	if err != nil {
 		return planChange{}, err
 	}
-	now, err := loadPlan(ctx, env.DB.Read(), want.Slug)
-	if err != nil {
-		return planChange{}, err
-	}
+	_, create := any(in).(PlanInput)
 	switch {
-	case h.verb == "create" && now != nil:
-		return planChange{}, invalid("/slug", "A plan "+want.Slug+" exists already; update it or pick another name")
-	case h.verb == "update" && now == nil:
-		return planChange{}, invalid("/slug", "There is no plan "+want.Slug)
-	case now == nil:
-		want.Enabled, want.CreatedAt = true, env.Clock.Now().UTC().Format(timeFormat)
-	default:
-		want.Enabled, want.CreatedAt = now.Enabled, now.CreatedAt
-		if bytes.Equal(h.m.doc(now).State, h.m.doc(&want).State) {
-			return planChange{}, invalid("", "Plan "+want.Slug+" is like this already")
-		}
+	case create && now != nil:
+		return planChange{}, invalid("/slug", "A plan "+now.Slug+" exists already; update it or pick another name")
+	case !create && now == nil:
+		return planChange{}, invalid("/slug", "There is no plan "+in.slug())
+	}
+	want, err := h.m.check(ctx, env, in.whole(now))
+	if err != nil {
+		return planChange{}, err
+	}
+	if create {
+		want.ID, want.Enabled, want.CreatedAt = env.ChangeID, true, env.Clock.Now().UTC().Format(timeFormat)
+		return planChange{slug: want.Slug, want: &want}, nil
+	}
+	want.ID, want.Enabled, want.CreatedAt = now.ID, now.Enabled, now.CreatedAt
+	if bytes.Equal(h.m.doc(now).State, h.m.doc(&want).State) {
+		return planChange{}, invalid("", "Plan "+want.Slug+" is like this already")
 	}
 	return planChange{slug: want.Slug, now: now, want: &want}, nil
 }
 
-func (h planWrite) Plan(ctx context.Context, env core.Env, in PlanInput) (core.PlanOutcome, error) {
+func (h planWrite[In]) Plan(ctx context.Context, env core.Env, in In) (core.PlanOutcome, error) {
 	c, err := h.plan(ctx, env, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	op, verb := "+", "Create"
-	if c.now != nil {
-		op, verb = " ", "Rewrite"
+	diff, err := h.m.planDiff(ctx, env.DB.Read(), c)
+	if err != nil {
+		return core.PlanOutcome{}, err
 	}
-	diff := []core.DiffLine{
-		{Op: op, Text: fmt.Sprintf("%s backup plan %s: %s, into repository %s", verb, c.slug,
-			scheduleText(c.want.Schedule, c.want.RandomDelaySeconds), c.want.Repo)},
-		{Op: op, Text: filepath.Join(h.m.d.unitDir, serviceName(c.slug))},
-		{Op: op, Text: filepath.Join(h.m.d.unitDir, timerName(c.slug))},
-	}
-	// The apply plans again and gives a new plan its own creation time.
+	diff = append(diff, h.m.stopLines(ctx, c.want.Sources.Volumes)...)
+	// The apply plans again and gives a new plan its own id and creation time.
 	want := *c.want
-	want.CreatedAt = ""
+	want.ID, want.CreatedAt = "", ""
 	return core.PlanOutcome{Diff: diff, StateHash: digest(string(h.m.doc(c.now).State), string(h.m.doc(&want).State))}, nil
 }
 
-func (h planWrite) Apply(ctx context.Context, env core.Env, in PlanInput) (PlanChanged, error) {
+func (h planWrite[In]) Apply(ctx context.Context, env core.Env, in In) (PlanChanged, error) {
 	c, err := h.plan(ctx, env, in)
 	if err != nil {
 		return PlanChanged{}, err
@@ -756,28 +786,20 @@ func (h planWrite) Apply(ctx context.Context, env core.Env, in PlanInput) (PlanC
 	return h.m.apply(ctx, env, c)
 }
 
-func (h planWrite) Verify(ctx context.Context, env core.Env, in PlanInput, _ PlanChanged) error {
-	want, err := h.m.check(ctx, env, in)
-	if err != nil {
-		return err
-	}
-	now, err := loadPlan(ctx, env.DB.Read(), want.Slug)
+func (h planWrite[In]) Verify(ctx context.Context, env core.Env, in In, _ PlanChanged) error {
+	now, err := loadPlan(ctx, env.DB.Read(), in.slug())
 	if err != nil {
 		return err
 	}
 	if now == nil {
-		return fmt.Errorf("backups: plan %s is not on the host", want.Slug)
+		return fmt.Errorf("backups: plan %s is not on the host", in.slug())
 	}
-	want.Enabled, want.CreatedAt = now.Enabled, now.CreatedAt
+	want, err := h.m.check(ctx, env, in.whole(now))
+	if err != nil {
+		return err
+	}
+	want.ID, want.Enabled, want.CreatedAt = now.ID, now.Enabled, now.CreatedAt
 	return h.m.verifyPlan(ctx, env, want.Slug, &want)
-}
-
-func (h planWrite) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
-	return planUndo{m: h.m}.Observe(ctx, env, e)
-}
-
-func (h planWrite) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
-	return planUndo{m: h.m}.Inverse(ctx, env, e)
 }
 
 // existing reads plan slug, refusing a plan that is not there.
@@ -846,7 +868,7 @@ func (h planState) Plan(ctx context.Context, env core.Env, in SlugInput) (core.P
 	var line core.DiffLine
 	switch h.verb {
 	case "delete":
-		line = core.DiffLine{Op: "-", Text: "Delete backup plan " + c.slug + " and its units; its snapshots stay in the repository"}
+		line = core.DiffLine{Op: "-", Text: "Delete backup plan " + c.slug + " and its units; its snapshots stay in the repository, and no run removes them any more"}
 	case "enable":
 		line = core.DiffLine{Op: "+", Text: "Start the timer of backup plan " + c.slug + " and start it at boot"}
 	default:
@@ -908,8 +930,8 @@ func (h planRun) Plan(ctx context.Context, env core.Env, in SlugInput) (core.Pla
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	return core.PlanOutcome{Diff: []core.DiffLine{{Op: " ", Text: "Run backup plan " + in.Slug + " now (" + serviceName(in.Slug) + ")"}},
-		StateHash: digest(string(h.m.doc(p).State))}, nil
+	diff := []core.DiffLine{{Op: " ", Text: "Run backup plan " + in.Slug + " now (" + serviceName(in.Slug) + ")"}}
+	return core.PlanOutcome{Diff: append(diff, h.m.stopLines(ctx, p.Sources.Volumes)...), StateHash: digest(string(h.m.doc(p).State))}, nil
 }
 
 func (h planRun) Apply(ctx context.Context, env core.Env, in SlugInput) (PlanChanged, error) {

@@ -155,10 +155,10 @@ func TestMinScopeOnChanges(t *testing.T) {
 	h.disp.ChangeFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
 		return changes[id], nil
 	}
-	answer := func(op string) func(context.Context, core.Principal, string) (core.ChangeView, error) {
-		return func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
-			reached = append(reached, op+" "+id)
-			return changes[id], nil
+	answer := func(op string) func(context.Context, core.Principal, core.ChangeRef) (core.ChangeView, error) {
+		return func(_ context.Context, _ core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+			reached = append(reached, op+" "+ch.ID)
+			return changes[ch.ID], nil
 		}
 	}
 	h.disp.ConfirmFunc, h.disp.RevertFunc, h.disp.UndoFunc = answer("confirm"), answer("revert"), answer("undo")
@@ -279,8 +279,8 @@ func TestMinScopeOnRepair(t *testing.T) {
 			State: core.StateNeedsRepair}, nil
 	}
 	var reached []string
-	h.disp.RepairFunc = func(_ context.Context, _ core.Principal, id string, _ core.RepairRequest) (core.RepairResult, error) {
-		reached = append(reached, "repair "+id)
+	h.disp.RepairFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef, _ core.RepairRequest) (core.RepairResult, error) {
+		reached = append(reached, "repair "+ch.ID)
 		return core.RepairResult{Plan: &core.PlanView{PlanID: "p1", HostID: "h1", Action: "msc.route.repair", Version: 1}}, nil
 	}
 	operate, admin := h.token(core.ScopeOperate), h.token(core.ScopeAdmin)
@@ -481,8 +481,8 @@ func TestOwnCompositeControllerSteps(t *testing.T) {
 		"c2": {{ID: "secret", Host: ""}, {ID: "attach", Host: "h2"}},
 		"c3": {{ID: "secret", Host: ""}},
 	}
-	h.disp.StepsFunc = func(_ context.Context, _ core.Principal, id string) ([]core.StepView, error) {
-		return steps[id], nil
+	h.disp.StepsFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) ([]core.StepView, error) {
+		return steps[ch.ID], nil
 	}
 	view := func(id string) core.ChangeView {
 		return core.ChangeView{ID: id, Action: "demo.item.add", Version: 1, Class: core.ClassComposite, Actor: "user:u1",

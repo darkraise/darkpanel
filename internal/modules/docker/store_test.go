@@ -250,6 +250,67 @@ func TestPjConfigHash(t *testing.T) {
 	}
 }
 
+// Without --env-file Compose reads the .env in the project's directory, and
+// names it in no label. It is one of the project's files.
+func TestPjDefaultEnvFile(t *testing.T) {
+	const env = "/srv/blog/.env"
+	h := newDKHost(t)
+	k := h.dk()
+	compose := func(data string) { h.files["/srv/blog/compose.yaml"] = dkFile{Data: []byte(data)} }
+	compose("services: {}\n")
+	p := projectRow{Name: "blog", Directory: "/srv/blog", Files: []string{"/srv/blog/compose.yaml"}, EnvFiles: []string{}}
+	hash := func(f *dkFile) string {
+		delete(h.files, env)
+		if f != nil {
+			h.files[env] = *f
+		}
+		return k.configHash(p)
+	}
+	one, two := &dkFile{Data: []byte("A=1\n")}, &dkFile{Data: []byte("A=2\n")}
+	none, first, second := hash(nil), hash(one), hash(two)
+	if none == "" || first == "" || second == "" || none == first || first == second || none == second {
+		t.Errorf("hashes %q without a .env, %q and %q with two; want three", none, first, second)
+	}
+	if got := hash(&dkFile{Mode: fs.ModeDir}); got != none {
+		t.Errorf("a directory .env, which Compose does not read, gives %q, want %q", got, none)
+	}
+	for name, f := range map[string]dkFile{"link": {Symlink: true}, "pipe": {Mode: fs.ModeNamedPipe}} {
+		if got := hash(&f); got != "" {
+			t.Errorf("a .env that is a %s gives %q, want none", name, got)
+		}
+	}
+	h.files["/srv/blog/prod.env"] = dkFile{}
+	named := p
+	named.EnvFiles = []string{"/srv/blog/prod.env"}
+	hash(one)
+	with := k.configHash(named)
+	if hash(nil); with != k.configHash(named) || with == "" {
+		t.Error("a .env counts beside a recorded --env-file, with which Compose does not read it")
+	}
+
+	// What v1.0.0-rc.5 recorded for these files, whatever .env there was.
+	const released = "d158a4cdcb93e4ff536d63d83edae28280738a328f4e1e268c22048c04aa4340"
+	for _, tc := range []struct {
+		run     string
+		env     *dkFile
+		changed bool
+	}{
+		{"", one, false},
+		{none, nil, false}, {none, one, true},
+		{first, one, false}, {first, two, true}, {first, nil, true}, {first, &dkFile{Symlink: true}, false},
+		{released, nil, false}, {released, one, false},
+	} {
+		p.RunHash = tc.run
+		if now := hash(tc.env); k.filesChanged(p, now) != tc.changed {
+			t.Errorf("run with %.8s and now %.8s: changed is %v", tc.run, now, !tc.changed)
+		}
+	}
+	compose("services: {web: {}}\n")
+	if p.RunHash = released; !k.filesChanged(p, hash(one)) {
+		t.Error("an edit of the Compose file since a run of v1.0.0-rc.5 does not show")
+	}
+}
+
 // What stands at a path can change while it is looked at.
 func TestPjConfigHashLooksOnce(t *testing.T) {
 	for name, swap := range map[string]func(path string) error{

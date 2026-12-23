@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -100,7 +101,7 @@ func printChanges(cmd *cobra.Command, raw json.RawMessage) error {
 		return fmt.Errorf("decode the changes: %w", err)
 	}
 	if len(resp.MissingHosts) > 0 {
-		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "The changes of %s are missing, because the hosts did not answer as they should.\n",
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "This list lacks changes of %s. List a host alone with --host to see them, or why it does not answer.\n",
 			strings.Join(resp.MissingHosts, ", ")); err != nil {
 			return err
 		}
@@ -130,8 +131,8 @@ func (a *app) changeShowCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var raw json.RawMessage
-			if err := c.do(cmd.Context(), http.MethodGet, "/api/v1/changes/"+url.PathEscape(args[0]), nil, &raw); err != nil {
+			ch, raw, err := c.readChange(cmd.Context(), args[0])
+			if err != nil {
 				return err
 			}
 			w := cmd.OutOrStdout()
@@ -141,10 +142,6 @@ func (a *app) changeShowCommand() *cobra.Command {
 			}
 			if err := render(w, raw); err != nil {
 				return err
-			}
-			var ch changeWire
-			if err := json.Unmarshal(raw, &ch); err != nil {
-				return fmt.Errorf("decode the change: %w", err)
 			}
 			if ch.State == core.StateInterrupted && ch.Class == core.ClassCompensable && ch.CompensatedBy != nil {
 				_, err = fmt.Fprintf(w, "\nThis change was interrupted and may be partly applied; its compensating action is %s:\n  darkpanel %s\n",
@@ -159,7 +156,7 @@ func (a *app) changeShowCommand() *cobra.Command {
 }
 
 // changeOpCommand is `change confirm` or `change revert`; the change must
-// end in state want.
+// end in state want, or completed for a composite that is confirmed.
 func (a *app) changeOpCommand(op, want, short string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   op + " <id>",
@@ -171,29 +168,23 @@ func (a *app) changeOpCommand(op, want, short string) *cobra.Command {
 				return err
 			}
 			var raw json.RawMessage
-			path := "/api/v1/changes/" + url.PathEscape(args[0]) + "/" + op
-			if err := c.do(cmd.Context(), http.MethodPost, path, nil, &raw); err != nil {
+			if err := c.do(cmd.Context(), http.MethodPost, changePath(args[0], op), nil, &raw); err != nil {
 				return err
 			}
-			var ch changeWire
-			if err := json.Unmarshal(raw, &ch); err != nil {
-				return fmt.Errorf("decode the change: %w", err)
-			}
-			if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", raw)
-			} else {
-				err = printChange(cmd.OutOrStdout(), ch, nil)
-			}
+			ch, err := decodeChange(raw)
 			if err != nil {
 				return err
 			}
-			if ch.State == want {
+			if ch, raw, err = waitChange(cmd, c.readChange, ch, raw); err != nil {
+				return err
+			}
+			if err := showChange(cmd, ch, raw); err != nil {
+				return err
+			}
+			if op == "confirm" && ch.State == core.StateCompleted {
 				return nil
 			}
-			if ch.Error != nil {
-				return fmt.Errorf("change %s is %s, not %s: %s (%s)", ch.ID, ch.State, want, ch.Error.Message, ch.Error.Code)
-			}
-			return fmt.Errorf("change %s is %s, not %s", ch.ID, ch.State, want)
+			return endedIn(ch, want)
 		},
 	}
 	cmd.Flags().Bool("json", false, "print the raw JSON answer")
@@ -201,9 +192,30 @@ func (a *app) changeOpCommand(op, want, short string) *cobra.Command {
 	return cmd
 }
 
+// endedIn is the error of a change that did not end in state want.
+func endedIn(ch changeWire, want string) error {
+	if ch.State == want {
+		return nil
+	}
+	if ch.Error != nil {
+		return fmt.Errorf("change %s is %s, not %s: %s (%s)", ch.ID, ch.State, want, ch.Error.Message, ch.Error.Code)
+	}
+	return fmt.Errorf("change %s is %s, not %s", ch.ID, ch.State, want)
+}
+
 // changePath is the route of op on change id.
 func changePath(id, op string) string {
 	return "/api/v1/changes/" + url.PathEscape(id) + "/" + op
+}
+
+// readChange is the changeReader of the API that c reaches.
+func (c *client) readChange(ctx context.Context, id string) (changeWire, json.RawMessage, error) {
+	var raw json.RawMessage
+	if err := c.do(ctx, http.MethodGet, "/api/v1/changes/"+url.PathEscape(id), nil, &raw); err != nil {
+		return changeWire{}, nil, err
+	}
+	ch, err := decodeChange(raw)
+	return ch, raw, err
 }
 
 // decodeChange decodes a Change answer.
@@ -233,19 +245,9 @@ func printRaw(cmd *cobra.Command, raw json.RawMessage) error {
 	return render(cmd.OutOrStdout(), raw)
 }
 
-// undoOutcome is the error of an undo or a repair that did not end well:
-// the change still needs repair, or failed.
-func undoOutcome(ch changeWire) error {
-	switch ch.State {
-	case core.StateNeedsRepair, core.StateFailed, core.StateInterrupted:
-	default:
-		return nil
-	}
-	if ch.Error != nil {
-		return fmt.Errorf("change %s %s: %s (%s)", ch.ID, ch.State, ch.Error.Message, ch.Error.Code)
-	}
-	return fmt.Errorf("change %s %s", ch.ID, ch.State)
-}
+// undoneStates are the good ends of an undo. A repair undoes a change, or takes
+// it forward to one of appliedStates.
+var undoneStates = []string{core.StateReverted, core.StateKept, core.StateRepaired}
 
 // changeUndoCommand is `change undo`. The undo answers at once with the
 // change undoing; the command waits until the undo has ended.
@@ -267,13 +269,13 @@ func (a *app) changeUndoCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if ch, raw, err = waitChange(cmd.Context(), c, ch, raw, core.StateUndoing); err != nil {
+			if ch, raw, err = waitChange(cmd, c.readChange, ch, raw); err != nil {
 				return err
 			}
 			if err := showChange(cmd, ch, raw); err != nil {
 				return err
 			}
-			return undoOutcome(ch)
+			return changeOutcome(ch, undoneStates...)
 		},
 	}
 	cmd.Flags().Bool("json", false, "print the raw JSON answer")
@@ -318,14 +320,19 @@ func (a *app) changeRepairCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ch, raw, err := waitChange(cmd.Context(), c, ch, res.Change, core.StateUndoing, core.StateApplying)
+			ch, raw, err := waitChange(cmd, c.readChange, ch, res.Change)
 			if err != nil {
 				return err
 			}
 			if err := showChange(cmd, ch, raw); err != nil {
 				return err
 			}
-			return undoOutcome(ch)
+			good := slices.Concat(undoneStates, appliedStates)
+			if cmd.Flags().Changed("step") {
+				// The decision settles one step; the next repair goes on from there.
+				good = append(good, core.StateNeedsRepair)
+			}
+			return changeOutcome(ch, good...)
 		},
 	}
 	cmd.Flags().String("input", "", `options of the repairing action as a JSON object, such as {"outcome":"keep"}`)
@@ -389,7 +396,7 @@ func (a *app) applyRepairPlan(cmd *cobra.Command, c *client, plan planWire) erro
 	if err := showChange(cmd, ch, raw); err != nil {
 		return err
 	}
-	return changeOutcome(ch)
+	return changeOutcome(ch, appliedStates...)
 }
 
 func (a *app) changeReleaseCommand() *cobra.Command {

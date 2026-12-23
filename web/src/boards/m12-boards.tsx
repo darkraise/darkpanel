@@ -677,8 +677,17 @@ function SnapshotsTable({ snapshots, total }: { snapshots: fx.M12Snapshot[]; tot
           {snapshots.map((s) => (
             <TableRow key={s.id}>
               <TableCell>{at(s.time)}</TableCell>
-              <TableCell className="font-mono text-xs">
-                {s.preRestoreOf !== undefined ? <Badge variant="outline">Pre-restore</Badge> : <Truncated text={s.plan ?? ""} width="24ch" />}
+              <TableCell>
+                <div className="flex flex-col items-start gap-1">
+                  {s.preRestoreOf !== undefined ? (
+                    <Badge variant="outline">Pre-restore</Badge>
+                  ) : (
+                    <span className="font-mono text-xs">
+                      <Truncated text={s.plan ?? ""} width="24ch" />
+                    </span>
+                  )}
+                  {s.otherHost === true && <Badge variant="outline">Other host</Badge>}
+                </div>
               </TableCell>
               <TableCell>{KIND_TEXT[s.kind]}</TableCell>
               <TableCell>
@@ -686,6 +695,7 @@ function SnapshotsTable({ snapshots, total }: { snapshots: fx.M12Snapshot[]; tot
                   <span className="font-mono text-xs">
                     <Truncated text={sourceName(s)} />
                   </span>
+                  {s.incomplete === true && <StatusPill status="warn" label="Incomplete" />}
                   {s.unconfirmed === true && <StatusPill status="warn" label="Not confirmed complete" />}
                 </div>
               </TableCell>
@@ -962,14 +972,16 @@ function AgainState({ repo }: { repo: fx.M12Repo }) {
   )
 }
 
-function PlanForm({ invalid }: { invalid: boolean }) {
+function PlanForm({ kind }: { kind: "default" | "invalid" | "fewer" }) {
   const p = fx.plansDefault[0]!
+  const invalid = kind === "invalid"
+  const keep: typeof p.retention = kind === "fewer" ? { ...p.retention, daily: 3 } : p.retention
   return (
-    <DialogFrame title="Add a backup plan on web-1">
-      <Field id={`p-name-${invalid}`} label="Name" value={p.slug} mono />
+    <DialogFrame title={kind === "fewer" ? `Edit ${p.slug}` : "Add a backup plan on web-1"}>
+      <Field id={`p-name-${kind}`} label="Name" value={p.slug} mono />
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`p-paths-${invalid}`}>Paths</Label>
-        <Textarea id={`p-paths-${invalid}`} readOnly rows={2} className="font-mono text-xs" value={(p.sources.paths ?? []).join("\n")} />
+        <Label htmlFor={`p-paths-${kind}`}>Paths</Label>
+        <Textarea id={`p-paths-${kind}`} readOnly rows={2} className="font-mono text-xs" value={(p.sources.paths ?? []).join("\n")} />
       </div>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Volumes</span>
@@ -977,12 +989,12 @@ function PlanForm({ invalid }: { invalid: boolean }) {
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs">shop_uploads</span>
             <div className="flex items-center gap-2">
-              <Switch id={`p-stop-${invalid}`} checked aria-describedby={`p-stop-note-${invalid}`} />
-              <Label htmlFor={`p-stop-${invalid}`}>Stop containers while reading</Label>
+              <Switch id={`p-stop-${kind}`} checked aria-describedby={`p-stop-note-${kind}`} />
+              <Label htmlFor={`p-stop-${kind}`}>Stop containers while reading</Label>
             </div>
           </div>
-          <p id={`p-stop-note-${invalid}`} className="text-xs text-muted-foreground">
-            Stops shop-web-1 and shop-worker-1 for the read, then starts them again.
+          <p id={`p-stop-note-${kind}`} className="text-xs text-muted-foreground">
+            Stops shop-web-1 and shop-worker-1 for the read, then starts them again. The review says when that is not possible.
           </p>
         </div>
       </div>
@@ -991,24 +1003,24 @@ function PlanForm({ invalid }: { invalid: boolean }) {
         <div className="flex flex-col gap-2">
           {fx.instancesDefault.instances.map((i, n) => (
             <div key={i.name} className="flex items-center gap-2">
-              <Checkbox id={`p-inst-${i.name}-${invalid}`} checked={n === 0} />
-              <Label htmlFor={`p-inst-${i.name}-${invalid}`}>{`${i.name}, every database`}</Label>
+              <Checkbox id={`p-inst-${i.name}-${kind}`} checked={n === 0} />
+              <Label htmlFor={`p-inst-${i.name}-${kind}`}>{`${i.name}, every database`}</Label>
             </div>
           ))}
         </div>
       </div>
-      <Field id={`p-excl-${invalid}`} label="Excludes" value={p.excludes.join(", ")} mono />
+      <Field id={`p-excl-${kind}`} label="Excludes" value={p.excludes.join(", ")} mono />
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`p-sched-${invalid}`}>Schedule</Label>
+        <Label htmlFor={`p-sched-${kind}`}>Schedule</Label>
         {invalid ? (
           <>
-            <Input id={`p-sched-${invalid}`} readOnly value="*-*-* 25:30" className="font-mono" aria-invalid aria-describedby="p-sched-error" />
+            <Input id={`p-sched-${kind}`} readOnly value="*-*-* 25:30" className="font-mono" aria-invalid aria-describedby="p-sched-error" />
             <FieldError id="p-sched-error">systemd cannot read this schedule: hour 25 is out of range</FieldError>
           </>
         ) : (
           <>
-            <Input id={`p-sched-${invalid}`} readOnly value={p.schedule} className="font-mono" aria-describedby="p-sched-next" />
-            <p id="p-sched-next" className="text-xs text-muted-foreground">
+            <Input id={`p-sched-${kind}`} readOnly value={p.schedule} className="font-mono" aria-describedby={`p-sched-next-${kind}`} />
+            <p id={`p-sched-next-${kind}`} className="text-xs text-muted-foreground">
               {`Next runs: ${fx.scheduleNext.next.map(at).join(", ")}`}
             </p>
           </>
@@ -1019,13 +1031,22 @@ function PlanForm({ invalid }: { invalid: boolean }) {
         <div className="grid grid-cols-3 gap-3">
           {(["last", "hourly", "daily", "weekly", "monthly", "yearly"] as const).map((k) => (
             <div key={k} className="flex flex-col gap-1">
-              <Label htmlFor={`p-keep-${k}-${invalid}`}>{k[0]!.toUpperCase() + k.slice(1)}</Label>
-              <Input id={`p-keep-${k}-${invalid}`} readOnly value={String(p.retention[k] ?? 0)} />
+              <Label htmlFor={`p-keep-${k}-${kind}`}>{k[0]!.toUpperCase() + k.slice(1)}</Label>
+              <Input id={`p-keep-${k}-${kind}`} readOnly value={String(keep[k] ?? 0)} />
             </div>
           ))}
         </div>
+        <p className="text-xs text-muted-foreground">
+          A run removes only snapshots this plan took of the same sources.
+          {" Others stay until you remove them."}
+        </p>
+        {kind === "fewer" && (
+          <Alert variant="warning">
+            <AlertDescription>The next run removes what this no longer keeps. An undo does not bring it back.</AlertDescription>
+          </Alert>
+        )}
       </div>
-      <Field id={`p-timeout-${invalid}`} label="Timeout (minutes)" value={String(p.timeoutSeconds / 60)} />
+      <Field id={`p-timeout-${kind}`} label="Timeout (minutes)" value={String(p.timeoutSeconds / 60)} />
       <Actions>
         <Button variant="outline">Cancel</Button>
         <Button disabled={invalid}>Review change</Button>
@@ -1138,6 +1159,16 @@ function BackupsBoard() {
           <Button variant="outline">Restore this folder</Button>
         </Actions>
       </State>
+      <State id="m12-bk-shared" heading="UI-2 Backups: snapshots of two hosts">
+        <SectionTitle title="Snapshots" />
+        <SnapshotsTable snapshots={fx.snapshotsShared} />
+        <p className="text-sm text-muted-foreground">Other host: another one uses this repository, or this host was enrolled anew since.</p>
+      </State>
+      <State id="m12-bk-incomplete" heading="UI-2 Backups: incomplete snapshots">
+        <SectionTitle title="Snapshots" />
+        <SnapshotsTable snapshots={fx.snapshotsIncomplete} />
+        <p className="text-sm text-muted-foreground">Incomplete: restic could not read every file, or a container used the volume meanwhile.</p>
+      </State>
       <State id="m12-bk-unconfirmed" heading="UI-2 Backups: unconfirmed database snapshots">
         <SectionTitle title="Snapshots" />
         <SnapshotsTable snapshots={fx.snapshotsRebuilt} />
@@ -1186,10 +1217,13 @@ function BackupsBoard() {
         <RestoredCopies restores={fx.restoresWorst.slice(0, SAMPLE)} total={fx.restoresWorst.length} />
       </State>
       <State id="m12-plan-form" heading="UI-3 Plan form: default">
-        <PlanForm invalid={false} />
+        <PlanForm kind="default" />
       </State>
       <State id="m12-plan-invalid" heading="UI-3 Plan form: invalid schedule">
-        <PlanForm invalid />
+        <PlanForm kind="invalid" />
+      </State>
+      <State id="m12-plan-fewer" heading="UI-3 Plan form: fewer snapshots kept">
+        <PlanForm kind="fewer" />
       </State>
     </>
   )
@@ -1340,6 +1374,7 @@ function RestoreBoard() {
             <AlertTitle>These files are overwritten</AlertTitle>
             <AlertDescription>
               <span className="block font-mono text-xs">/srv/www/shop/config</span>
+              <span className="block">Containers that use them keep running; the review names those that can write there.</span>
               <span className="block">Darkpanel first takes a pre-restore snapshot that holds the files replaced.</span>
               <span className="block">It cannot be undone: that snapshot is the way back.</span>
             </AlertDescription>
@@ -1373,6 +1408,30 @@ function RestoreBoard() {
             <Button variant="destructive" disabled>
               Restore in place
             </Button>
+          </Actions>
+        </DialogFrame>
+      </State>
+      <State id="m12-rs-incomplete" heading="UI-4 Restore: incomplete volume">
+        <DialogFrame title="Restore a snapshot">
+          <SnapshotSummary s={fx.snapshotsIncomplete[1]!} />
+          <Alert variant="warning">
+            <AlertTitle>Incomplete snapshot</AlertTitle>
+            <AlertDescription>It lacks files that restic could not read, or a container used the volume meanwhile. An older one may be whole.</AlertDescription>
+          </Alert>
+          <ModeChoice inplace />
+          <Alert variant="warning">
+            <AlertTitle>Volume shop_uploads is replaced</AlertTitle>
+            <AlertDescription>
+              <span className="block">Files the snapshot does not hold are deleted, also those restic could not read.</span>
+              <span className="block">Containers that use the volume stop meanwhile.</span>
+              <span className="block">Darkpanel first takes a pre-restore snapshot of the volume.</span>
+              <span className="block">It cannot be undone: that snapshot is the way back.</span>
+            </AlertDescription>
+          </Alert>
+          <StepUpNote what="Restoring in place" />
+          <Actions>
+            <Button variant="outline">Cancel</Button>
+            <Button>Review change</Button>
           </Actions>
         </DialogFrame>
       </State>
@@ -2164,10 +2223,10 @@ function StacksBoard() {
         <StackForm edit />
       </State>
       <State id="m12-st-delete" heading="UI-6 Stacks: delete">
-        <DialogFrame title="Delete stack shop" description="Its record, deploy key, stored secrets and checkout are removed for good.">
+        <DialogFrame title="Delete stack shop" description="Its record, deploy key and stored secrets are removed for good.">
           <CheckField id="st-rm-containers" label="Stop and remove the containers" note="Left off, they keep running and the name shop stays taken." checked />
           <CheckField id="st-rm-volumes" label="Also delete the volumes" note="Everything in the stack's Docker volumes is lost." checked />
-          <CheckField id="st-rm-data" label="Also delete the data directory" note="Left off, the directory stays on the host." checked={false} />
+          <CheckField id="st-rm-data" label="Also delete the stack's data" note="Left off, its data directory and what containers wrote in its checkout stay on the host." checked={false} />
           <Alert variant="destructive">
             <AlertTitle>The volumes cannot be restored</AlertTitle>
             <AlertDescription>The review shows when each was last backed up.</AlertDescription>

@@ -77,6 +77,7 @@ export function DockerUninstall({ host, docker, integrationOn }: { host: Host; d
                   <Link to={`/hosts/${encodeURIComponent(host.id)}/${encodeURIComponent(c.module)}`} className="font-mono text-sm break-all underline underline-offset-4">
                     {c.name}
                   </Link>
+                  {c.stack !== undefined && ` of stack ${c.stack}`}
                 </li>
               ))}
             </ul>

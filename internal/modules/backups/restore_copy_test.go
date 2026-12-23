@@ -284,7 +284,7 @@ func (r *restoreRig) open(agent bool) *lifecycle.Engine {
 	}
 	cfg := lifecycle.Config{
 		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: lifecycle.NewAgentJournal(r.db), Redact: schema.Redact,
-		Base: core.Env{HostID: "h1", DB: r.db, Exec: r.fake, Files: r.files, Tools: fakeTools{}, Sealer: coretest.Sealer{},
+		Base: core.Env{HostID: runHost, DB: r.db, Exec: r.fake, Files: r.files, Tools: fakeTools{}, Sealer: coretest.Sealer{},
 			Clock: r.clock, Log: slog.New(slog.DiscardHandler)},
 		ModuleUnits: func(string) core.Units { return r.units },
 	}

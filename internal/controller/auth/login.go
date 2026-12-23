@@ -230,7 +230,7 @@ func (s *Service) recordSignInWith(ctx context.Context, method, username, source
 	if err != nil {
 		return fmt.Errorf("auth: audit login: %w", err)
 	}
-	e := core.AuditEntry{ID: s.newID(), Actor: actor, Action: AuditLoginAction, Version: 1, Phase: "login",
+	e := core.AuditEntry{Actor: actor, Action: AuditLoginAction, Version: 1, Phase: "login",
 		Result: "ok", Source: source, At: s.now(), Input: input}
 	if code != "" {
 		e.Result, e.ErrorCode = "error", string(code)
@@ -248,7 +248,7 @@ func (s *Service) Logout(ctx context.Context, sessionID, source string) error {
 	if err != nil || !ok {
 		return err
 	}
-	e := core.AuditEntry{ID: s.newID(), Actor: "user:" + userID, Action: AuditLogoutAction, Version: 1, Phase: "logout",
+	e := core.AuditEntry{Actor: "user:" + userID, Action: AuditLogoutAction, Version: 1, Phase: "logout",
 		Result: "ok", Source: source, At: s.now(), Input: json.RawMessage(`{}`)}
 	if err := s.audit.Record(context.WithoutCancel(ctx), e); err != nil {
 		return fmt.Errorf("auth: audit logout: %w", err)

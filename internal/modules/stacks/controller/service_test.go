@@ -62,6 +62,7 @@ type fakeHosts struct {
 	heads    map[string]string // the branch head, by stack name
 	slow     map[string]chan struct{}
 	planWait map[string]chan struct{}
+	gitWait  chan struct{} // what every fetch waits for
 	onFetch  func()
 	planErr  error
 	applyErr error
@@ -106,6 +107,16 @@ func (f *fakeHosts) Read(ctx context.Context, _ core.Principal, host string, a c
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if a == refFetch && f.gitWait != nil {
+		f.fetches = append(f.fetches, host+" waits")
+		c := f.gitWait
+		f.mu.Unlock()
+		err := wait(ctx, c)
+		f.mu.Lock()
+		if err != nil {
+			return nil, err
+		}
+	}
 	switch a {
 	case refList:
 		out := slices.Clone(f.stacks[host])
@@ -453,6 +464,40 @@ func TestAutoDeploy(t *testing.T) {
 			t.Errorf("after a new head plans %q, want c3", plans)
 		}
 	})
+}
+
+// The service ends with its context, whatever a host does, so that the
+// controller can stop. The host still reports what was cut off as due.
+func TestServiceEndsWhileAHostWorks(t *testing.T) {
+	r := newRig(t, "h1")
+	due := shop(c1, true)
+	due.Head = c2
+	r.f.set("h1", due)
+	r.f.heads["shop"] = c2
+	r.f.gitWait, r.f.planWait["h1"] = make(chan struct{}), make(chan struct{})
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	ended := make(chan error, 1)
+	go func() { ended <- r.p.run(ctx) }()
+	r.eventually("a fetch and a deploy under way", func() bool { return len(r.f.fetches) == 1 && len(r.f.plans) == 1 })
+	stop()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Errorf("run = %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the service waits for the host after its context ended")
+	}
+
+	close(r.f.gitWait)
+	r.f.gitWait, r.f.planWait["h1"] = nil, nil
+	r.f.take()
+	r.restart()
+	r.tickAt(tick)
+	if fetches, plans, _, applies := r.f.take(); len(fetches) != 1 || len(plans) != 1 || applies != 1 {
+		t.Errorf("after the restart fetches %q, plans %q, applies %d; want each once more", fetches, plans, applies)
+	}
 }
 
 // A failed change is announced from the agent's journal, not by the service.

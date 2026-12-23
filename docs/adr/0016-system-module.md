@@ -67,8 +67,9 @@ The module's natural id, `system`, was a reserved top-level CLI name: ADR
   `org.freedesktop.login1.Manager.ScheduleShutdown("reboot", <15 s ahead>)`
   on the system bus. No exec rule for `reboot` or `shutdown` is added, an
   inhibitor lock or a shutdown already scheduled refuses with logind's own
-  reason, and the reboot is refused while another change on the host is
-  applying or awaiting confirmation.
+  reason, and the reboot is refused while something on the host would be cut
+  off or reverted: another change that has not ended, unless it needs a
+  repair, or a backup run that holds a lock.
 - **`core.Step.DeferPlan`.** A composite step may defer its plan to its
   cursor during apply, as a step with `${steps...}` references already does:
   the composite's plan neither dry-runs nor hashes it. The Docker install

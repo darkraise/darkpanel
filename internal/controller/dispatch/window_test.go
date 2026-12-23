@@ -65,6 +65,7 @@ func (h *harness) agentAt(version string, protocol int) {
 		ResourceFunc: h.rt.Resource,
 		PlanFunc:     h.rt.Plan,
 		ApplyFunc:    h.rt.Apply,
+		ChangesFunc:  h.rt.Changes,
 	})
 }
 
@@ -165,16 +166,16 @@ func TestChangeOpsCheckTheWindow(t *testing.T) {
 	}
 	ops := []struct {
 		name string
-		run  func(id string) error
+		run  func(ch core.ChangeRef) error
 	}{
-		{"undo", func(id string) error { _, err := d.Undo(ctx, alice, id); return err }},
-		{"repair", func(id string) error { _, err := d.Repair(ctx, alice, id, core.RepairRequest{}); return err }},
-		{"repair with input", func(id string) error {
-			_, err := d.Repair(ctx, alice, id, core.RepairRequest{Input: json.RawMessage(`{"outcome":"keep"}`)})
+		{"undo", func(ch core.ChangeRef) error { _, err := d.Undo(ctx, alice, ch); return err }},
+		{"repair", func(ch core.ChangeRef) error { _, err := d.Repair(ctx, alice, ch, core.RepairRequest{}); return err }},
+		{"repair with input", func(ch core.ChangeRef) error {
+			_, err := d.Repair(ctx, alice, ch, core.RepairRequest{Input: json.RawMessage(`{"outcome":"keep"}`)})
 			return err
 		}},
-		{"resolve", func(id string) error {
-			_, err := d.Resolve(ctx, alice, id, 1, core.ResolveRequest{Resolution: core.ResolutionAccept})
+		{"resolve", func(ch core.ChangeRef) error {
+			_, err := d.Resolve(ctx, alice, ch, 1, core.ResolveRequest{Resolution: core.ResolutionAccept})
 			return err
 		}},
 	}
@@ -186,10 +187,16 @@ func TestChangeOpsCheckTheWindow(t *testing.T) {
 		{"a module change inside the window", "1.3.0", kv, false},
 		{"a module change outside the window", "1.4.0", kv, true},
 		{"a core.update change outside the window", "1.4.0", update, false},
+		{"a module change that is not on record, outside the window", "1.4.0", kv, true},
 	} {
+		if strings.Contains(tc.name, "not on record") {
+			if _, err := h.db.Writer().Exec("DELETE FROM core_change_index WHERE change_id = ?", kv.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
 		for _, op := range ops {
 			agent := h.windowOps(tc.agent, tc.view)
-			err := op.run(tc.view.ID)
+			err := op.run(tc.view.Ref())
 			calls := agent.recorded()
 			if !tc.refused {
 				if err != nil || len(calls) != 1 {
@@ -222,10 +229,10 @@ func TestChangeOpsSkipEnablement(t *testing.T) {
 		"UPDATE core_module_state SET enabled = 0 WHERE host_id = ? AND module_id = 'kv'", testHost); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Undo(ctx, alice, kv.ID); err != nil {
+	if _, err := d.Undo(ctx, alice, kv.Ref()); err != nil {
 		t.Errorf("Undo of a disabled module's change = %v, want it dispatched", err)
 	}
-	if _, err := d.Resolve(ctx, alice, kv.ID, 1, core.ResolveRequest{Resolution: core.ResolutionAccept}); err != nil {
+	if _, err := d.Resolve(ctx, alice, kv.Ref(), 1, core.ResolveRequest{Resolution: core.ResolutionAccept}); err != nil {
 		t.Errorf("Resolve of a disabled module's change = %v, want it dispatched", err)
 	}
 	if got := agent.recorded(); len(got) != 2 {
@@ -233,45 +240,14 @@ func TestChangeOpsSkipEnablement(t *testing.T) {
 	}
 
 	agent = h.windowOps("1.4.0", kv)
-	if _, err := d.Release(ctx, alice, kv.ID, "host rebuilt"); err != nil {
+	if _, err := d.Release(ctx, alice, kv.Ref(), "host rebuilt"); err != nil {
 		t.Errorf("Release outside the window = %v, want it dispatched", err)
 	}
-	if _, err := d.Confirm(ctx, alice, kv.ID); err != nil {
+	if _, err := d.Confirm(ctx, alice, kv.Ref()); err != nil {
 		t.Errorf("Confirm outside the window = %v, want it dispatched", err)
 	}
 	want := []string{"release " + kv.ID + " by user:alice: host rebuilt, call <nil>", "confirm " + kv.ID + " by user:alice"}
 	if got := agent.recorded(); !slices.Equal(got, want) {
 		t.Errorf("agent calls\n got %q\nwant %q", got, want)
-	}
-}
-
-// TestChangeActionWithoutAnIndexRow: a change missing from core_change_index
-// takes its action from the agent's view, which must be of that change.
-func TestChangeActionWithoutAnIndexRow(t *testing.T) {
-	ctx := context.Background()
-	h, d := newWindowHarness(t, "1.3.0")
-	h.agentAt("1.3.0", 1)
-	kv := h.applyAgent(d, "a", core.ApplyOptions{ConfirmNow: true})
-	if _, err := h.db.Writer().Exec("DELETE FROM core_change_index WHERE change_id = ?", kv.ID); err != nil {
-		t.Fatal(err)
-	}
-	other := kv
-	other.ID = "01OTHER"
-	for _, tc := range []struct {
-		name   string
-		answer core.ChangeView
-		want   string // "" expects an error
-	}{
-		{"the change", kv, refSet.Name},
-		{"another change", other, ""},
-	} {
-		agent := &coretest.FakeAgent{ChangeFunc: func(context.Context, string) (core.ChangeView, error) { return tc.answer, nil }}
-		action, err := d.changeAction(ctx, testHost, kv.ID, agent)
-		switch {
-		case tc.want == "" && err == nil:
-			t.Errorf("%s: changeAction = %q, want an error", tc.name, action)
-		case tc.want != "" && (err != nil || action != tc.want):
-			t.Errorf("%s: changeAction = %q, %v; want %q", tc.name, action, err, tc.want)
-		}
 	}
 }

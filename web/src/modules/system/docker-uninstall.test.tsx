@@ -23,6 +23,14 @@ test("UX-6: labelled containers are named with links to their pages", () => {
   expect(document.getElementById(uninstall.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Remove them on their pages first")
 })
 
+test("a container of a Git stack names its stack and links to the Stacks tab", () => {
+  stubFetch({})
+  renderWithProviders(<DockerUninstall host={host} docker={{ state: "docker-ce", running: true, containers: 1, images: 1, volumes: 1, labelled: [{ name: "pgadmin", module: "stacks", stack: "shop" }] }} integrationOn={false} />)
+  expect(screen.getByRole("listitem").textContent).toBe("pgadmin of stack shop")
+  expect(screen.getByRole("link", { name: "pgadmin" }).getAttribute("href")).toBe("/hosts/h1/stacks")
+  expect(screen.getByRole("button", { name: "Uninstall" }).hasAttribute("disabled")).toBe(true)
+})
+
 test("UX-6: purge is off by default, disabled when the daemon is down, and sends purge", async () => {
   const calls = stubFetch({ "POST /api/v1/hosts/h1/actions/system.docker.uninstall/v1/plan": { body: makePlan("system.docker.uninstall") } })
   const { unmount } = renderWithProviders(<DockerUninstall host={host} docker={{ state: "docker-ce", running: false }} integrationOn={false} />)

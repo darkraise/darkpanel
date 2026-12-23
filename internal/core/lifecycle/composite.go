@@ -26,8 +26,8 @@ type Children interface {
 	Plan(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage, opts core.PlanOptions) (core.PlanView, error)
 	Apply(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, planID string, opts core.ApplyOptions) (core.ChangeView, error)
 	Read(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error)
-	Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
-	Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
+	Confirm(ctx context.Context, p core.Principal, hostID, changeID string) (core.ChangeView, error)
+	Revert(ctx context.Context, p core.Principal, hostID, changeID string) (core.ChangeView, error)
 	Undo(ctx context.Context, p core.Principal, hostID, changeID string, call *core.CallContext) (core.ChangeView, error)
 	Release(ctx context.Context, p core.Principal, hostID, changeID, reason string, call *core.CallContext) (core.ReleaseResult, error)
 	Lookup(ctx context.Context, hostID, planID string, private bool) (core.PlanLookup, error)
@@ -89,12 +89,12 @@ func (b boundChildren) Apply(ctx context.Context, p core.Principal, hostID strin
 	return bounded(ctx, sideOf(hostID), b.handler(a)+childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Apply(ctx, p, hostID, a, planID, opts) })
 }
 
-func (b boundChildren) Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	return bounded(ctx, "the host of change "+changeID, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Confirm(ctx, p, changeID) })
+func (b boundChildren) Confirm(ctx context.Context, p core.Principal, hostID, changeID string) (core.ChangeView, error) {
+	return bounded(ctx, sideOf(hostID), childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Confirm(ctx, p, hostID, changeID) })
 }
 
-func (b boundChildren) Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	return bounded(ctx, "the host of change "+changeID, childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Revert(ctx, p, changeID) })
+func (b boundChildren) Revert(ctx context.Context, p core.Principal, hostID, changeID string) (core.ChangeView, error) {
+	return bounded(ctx, sideOf(hostID), childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Revert(ctx, p, hostID, changeID) })
 }
 
 func (b boundChildren) Undo(ctx context.Context, p core.Principal, hostID, changeID string, call *core.CallContext) (core.ChangeView, error) {

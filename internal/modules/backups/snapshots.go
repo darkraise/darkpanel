@@ -54,6 +54,8 @@ type Snapshot struct {
 	// PreRestoreOf is the plan whose restore took this snapshot of the
 	// target before overwriting it.
 	PreRestoreOf string `json:"preRestoreOf,omitempty"`
+	OtherHost    bool   `json:"otherHost,omitempty" jsonschema_description:"Taken by another host that uses the repository, or by this one before it was enrolled anew."`
+	Incomplete   bool   `json:"incomplete,omitempty" jsonschema_description:"restic could not read every file when the snapshot was taken, so it lacks some, or a container used the volume meanwhile."`
 	Unconfirmed  bool   `json:"unconfirmed,omitempty" jsonschema_description:"A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."`
 	// SuperuserNeeded names tables and functions, so it is for admins.
 	SuperuserNeeded string `json:"superuserNeeded,omitempty" jsonschema_description:"A dump of a PostgreSQL database: what PostgreSQL refused, for want of rights, in the newest restore of it that ran without superuser rights. Filled for admins of the host only."`
@@ -198,13 +200,17 @@ func (w *lineOutput) end() error {
 type resticSnapshot struct {
 	ID      string    `json:"id"`
 	Time    time.Time `json:"time"`
+	Host    string    `json:"hostname"` // the id of the host that took it
 	Paths   []string  `json:"paths"`
 	Tags    []string  `json:"tags"`
 	Summary struct {
 		TotalBytesProcessed int64 `json:"total_bytes_processed"`
 	} `json:"summary"`
-	// Unconfirmed is set by findSnapshot, not by restic.
-	Unconfirmed bool `json:"-"`
+	// Unconfirmed, Incomplete and Unread, why it is incomplete, are set by
+	// findSnapshot, not by restic.
+	Unconfirmed bool   `json:"-"`
+	Incomplete  bool   `json:"-"`
+	Unread      string `json:"-"`
 }
 
 // tagValue is the value of the first tag of tags that starts with prefix.
@@ -237,9 +243,10 @@ type begunDump struct {
 	began, windowEnd         time.Time
 }
 
-// wrote reports whether snapshot s can be the one dump d left.
-func (d begunDump) wrote(s resticSnapshot) bool {
-	return tagValue(s.Tags, "kind:") == "db" && tagValue(s.Tags, "plan:") == d.plan && tagValue(s.Tags, "instance:") == d.instance &&
+// wrote reports whether snapshot s can be the one that dump d left, a dump of
+// the host with the id host.
+func (d begunDump) wrote(host string, s resticSnapshot) bool {
+	return s.Host == host && tagValue(s.Tags, "kind:") == "db" && tagValue(s.Tags, "plan:") == d.plan && tagValue(s.Tags, "instance:") == d.instance &&
 		tagValue(s.Tags, "db:") == d.db && !s.Time.Before(d.began) && s.Time.Before(d.windowEnd)
 }
 
@@ -252,24 +259,7 @@ func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 	if recs.begun, err = begunDumps(ctx, q); err != nil {
 		return snapshotRecords{}, fmt.Errorf("backups: read the dumps that have not ended: %w", err)
 	}
-	lines := func(query string, take func(string) error) error {
-		rows, err := q.QueryContext(ctx, query)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var v string
-			if err := rows.Scan(&v); err != nil {
-				return err
-			}
-			if err := take(v); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	}
-	if err := lines(`SELECT snapshots_json FROM backups_runs`, func(raw string) error {
+	if err := eachText(ctx, q, `SELECT snapshots_json FROM backups_runs`, func(raw string) error {
 		var snaps []SnapshotRun
 		if err := json.Unmarshal([]byte(raw), &snaps); err != nil {
 			return err
@@ -283,7 +273,7 @@ func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 	}); err != nil {
 		return snapshotRecords{}, fmt.Errorf("backups: read the runs' snapshots: %w", err)
 	}
-	if err := lines(`SELECT snapshot FROM backups_dumps
+	if err := eachText(ctx, q, `SELECT snapshot FROM backups_dumps
 		UNION SELECT pre_restore_snapshot FROM backups_restores WHERE pre_restore_snapshot != ''`, func(id string) error {
 		recs.complete[id] = true
 		return nil
@@ -291,6 +281,25 @@ func recorded(ctx context.Context, q querier) (snapshotRecords, error) {
 		return snapshotRecords{}, fmt.Errorf("backups: read the finished dumps: %w", err)
 	}
 	return recs, nil
+}
+
+// eachText hands the one column of each row that query answers to take.
+func eachText(ctx context.Context, q querier, query string, take func(string) error) error {
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return err
+		}
+		if err := take(v); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func begunDumps(ctx context.Context, q querier) ([]begunDump, error) {
@@ -323,11 +332,11 @@ func (r snapshotRecords) named(id string) bool {
 	return ok || r.complete[id]
 }
 
-// cut are the snapshots, by id, that dumps cut short left among all, a
-// listing of the repository at destination repo. Each dump left at most one,
-// the first in its window: when a record names that one the dump finished
-// after all, and a later one is another dump's.
-func (r snapshotRecords) cut(repo string, all []resticSnapshot) map[string]bool {
+// cut are the snapshots, by id, that dumps of this host, whose id is host, cut
+// short left among all, a listing of the repository at destination repo. Each
+// dump left at most one, the first in its window: when a record names that one
+// the dump finished after all, and a later one is another dump's.
+func (r snapshotRecords) cut(repo, host string, all []resticSnapshot) map[string]bool {
 	out := map[string]bool{}
 	for _, d := range r.begun {
 		if d.repo != repo {
@@ -335,7 +344,7 @@ func (r snapshotRecords) cut(repo string, all []resticSnapshot) map[string]bool 
 		}
 		var first *resticSnapshot
 		for i := range all {
-			if d.wrote(all[i]) && (first == nil || all[i].Time.Before(first.Time)) {
+			if d.wrote(host, all[i]) && (first == nil || all[i].Time.Before(first.Time)) {
 				first = &all[i]
 			}
 		}
@@ -385,6 +394,16 @@ func refusedLoads(ctx context.Context, q querier) (map[string]string, error) {
 	return out, rows.Err()
 }
 
+// incomplete reports whether snapshot rs lacks files that restic could not
+// read, and why when its run is on record here. The record tells it also when
+// the run could not tag the snapshot.
+func (r snapshotRecords) incomplete(rs resticSnapshot) (lacks bool, why string) {
+	if run := r.runs[rs.ID]; run.Incomplete {
+		return true, run.Cause
+	}
+	return slices.Contains(rs.Tags, tagIncomplete), ""
+}
+
 type snapshotList struct{}
 
 // Read lists the repository's Darkpanel snapshots that are offered.
@@ -418,7 +437,7 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 	if err != nil {
 		return SnapshotList{}, err
 	}
-	cut := recs.cut(repo.Destination, all)
+	cut := recs.cut(repo.Destination, env.HostID, all)
 	var refused map[string]string
 	if env.Principal.HostAccess().On(env.HostID).Allows(core.ScopeAdmin) {
 		if refused, err = refusedLoads(ctx, env.DB.Read()); err != nil {
@@ -431,7 +450,7 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 			continue
 		}
 		s := Snapshot{ID: rs.ID, Time: rs.Time.UTC(), Plan: tagValue(rs.Tags, "plan:"), Kind: tagValue(rs.Tags, "kind:"),
-			Size: rs.Summary.TotalBytesProcessed, SuperuserNeeded: refused[rs.ID]}
+			Size: rs.Summary.TotalBytesProcessed, OtherHost: rs.Host != env.HostID, SuperuserNeeded: refused[rs.ID]}
 		if slices.Contains(rs.Tags, "pre-restore") {
 			s.Plan, s.PreRestoreOf = "", tagValue(rs.Tags, "restore-of:")
 		}
@@ -440,6 +459,7 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 			continue
 		}
 		s.Unconfirmed = !confirmed
+		s.Incomplete, _ = recs.incomplete(rs)
 		run, named := recs.runs[rs.ID]
 		switch s.Kind {
 		case "db":

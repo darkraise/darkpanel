@@ -217,11 +217,11 @@ export function DeleteForm({ stack: { name }, hidden, onCancel, onReview }: Omit
   // The agent deletes data only together with the containers that use it.
   const deleteVolumes = containers && wantsVolumes
   const deleteData = containers && wantsData
-  const lost = [deleteVolumes && "volumes", deleteData && "data directory"].filter((l) => l !== false).join(" and the ")
+  const lost = [deleteVolumes && "volumes", deleteData && "data"].filter((l) => l !== false).join(" and the ")
   return (
     <FormDialog
       title={`Delete stack ${name}`}
-      description="Its record, deploy key, stored secrets and checkout are removed for good."
+      description="Its record, deploy key and stored secrets are removed for good."
       hidden={hidden}
       onCancel={onCancel}
       onSubmit={() =>
@@ -251,8 +251,8 @@ export function DeleteForm({ stack: { name }, hidden, onCancel, onReview }: Omit
       />
       <CheckField
         id="stack-delete-data"
-        label="Also delete the data directory"
-        note={containers ? "Left off, the directory stays on the host." : "The directory is deleted only with the containers."}
+        label="Also delete the stack's data"
+        note={containers ? "Left off, its data directory and what containers wrote in its checkout stay on the host." : "Data is deleted only with the containers."}
         checked={deleteData}
         disabled={!containers}
         onChange={setData}

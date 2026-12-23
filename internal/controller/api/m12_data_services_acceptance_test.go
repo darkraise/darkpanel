@@ -262,9 +262,9 @@ func m12UndoNeedsStepUp(t *testing.T) {
 			State: core.StateCompleted, Actor: "user:u1", CreatedAt: changeTime, UpdatedAt: changeTime}, nil
 	}
 	var undos int
-	h.disp.UndoFunc = func(ctx context.Context, p core.Principal, id string) (core.ChangeView, error) {
+	h.disp.UndoFunc = func(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
 		undos++
-		v, err := h.disp.ChangeFunc(ctx, p, id)
+		v, err := h.disp.ChangeFunc(ctx, p, ch.ID)
 		v.State = core.StateUndoing
 		return v, err
 	}
@@ -309,8 +309,8 @@ func TestRegistryRecords(t *testing.T) {
 			CreatedAt: changeTime, UpdatedAt: changeTime, Output: json.RawMessage(`{"registry":"ghcr.io","user":"` + user + `"}`)}, nil
 	}
 	doc := core.StateDoc{State: json.RawMessage(`{"registry":"ghcr.io","user":"` + user + `","tag":"t"}`)}
-	h.disp.EffectsFunc = func(_ context.Context, _ core.Principal, id string) ([]core.EffectView, error) {
-		return []core.EffectView{{ChangeID: id, Seq: 1, Kind: core.EffectModify, Resource: "docker.registry:ghcr.io", State: core.EffectMade, Before: doc, After: &doc, Post: &doc}}, nil
+	h.disp.EffectsFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) ([]core.EffectView, error) {
+		return []core.EffectView{{ChangeID: ch.ID, Seq: 1, Kind: core.EffectModify, Resource: "docker.registry:ghcr.io", State: core.EffectMade, Before: doc, After: &doc, Post: &doc}}, nil
 	}
 	for _, scope := range []core.Scope{core.ScopeRead, core.ScopeOperate, core.ScopeAdmin} {
 		tok := h.token(scope)

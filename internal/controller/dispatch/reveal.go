@@ -24,19 +24,18 @@ func (d *Dispatcher) Reveal(ctx context.Context, p core.Principal, hostID string
 
 // TakeOutput takes a completed top-level change's kept output once: a
 // composite's, or a controller-side LongRunning change's, from the
-// controller engine, else an agent's LongRunning change's from the host
-// that Change would ask. The agent's answer comes back unchanged, and an
-// offline host keeps the value for a later take.
-func (d *Dispatcher) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
-	out, err := d.cfg.Engine.TakeOutput(ctx, p, changeID)
-	if !isChangeNotFound(err) {
-		return out, err
-	}
-	_, c, err := d.owner(ctx, changeID)
+// controller engine, else an agent's LongRunning change's from ch's host.
+// The agent's answer comes back unchanged, and an offline host keeps the
+// value for a later take.
+func (d *Dispatcher) TakeOutput(ctx context.Context, p core.Principal, ch core.ChangeRef) (json.RawMessage, error) {
+	c, err := d.changeSide(ctx, ch)
 	if err != nil {
 		return nil, err
 	}
-	return c.TakeOutput(ctx, p, changeID)
+	if c == nil {
+		return d.cfg.Engine.TakeOutput(ctx, p, ch.ID)
+	}
+	return c.TakeOutput(ctx, p, ch.ID)
 }
 
 // ReadInternal runs an Internal read (spec 1.7) the way Reveal runs a reveal

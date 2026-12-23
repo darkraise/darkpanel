@@ -7,7 +7,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkr
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
-import { Spinner } from "darkraise-ui/components/spinner"
 import { CirclePlay, CircleStop, Download, RotateCw } from "lucide-react"
 import { readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
@@ -118,12 +117,12 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
         <CardContent className="flex flex-col gap-4">
           {project.hashChanged && (
             <Alert variant="warning" role="status">
-              <AlertDescription>The Compose files changed since the last run.</AlertDescription>
+              <AlertDescription>The project's files changed since the last run.</AlertDescription>
             </Alert>
           )}
           {project.configHash === "" && (
             <Alert variant="warning" role="status">
-              <AlertDescription>The Compose files cannot be read.</AlertDescription>
+              <AlertDescription>The project's files cannot be read.</AlertDescription>
             </Alert>
           )}
           <div role="group" aria-label="Project details" className="flex flex-wrap gap-1">
@@ -214,7 +213,7 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, o
 
   return (
     <div className="flex flex-col gap-4">
-      <ReadState what="the projects" read={query} loading={<Spinner aria-label="Loading projects" />} />
+      <ReadState what="the projects" read={query} />
       {content}
       <DockerChange
         hostId={hostId}

@@ -798,10 +798,10 @@ describe("a delete", () => {
     const dialog = await form(user)
     await user.click(box(dialog, "Also delete the volumes"))
     expect(within(dialog).getByText("The volumes cannot be restored")).toBeTruthy()
-    await user.click(box(dialog, "Also delete the data directory"))
-    expect(within(dialog).getByText("The volumes and the data directory cannot be restored")).toBeTruthy()
+    await user.click(box(dialog, "Also delete the stack's data"))
+    expect(within(dialog).getByText("The volumes and the data cannot be restored")).toBeTruthy()
     await press(user, "Review change")
-    expect(await screen.findByText("The volumes and the data directory cannot be restored. The plan shows when each was last backed up.")).toBeTruthy()
+    expect(await screen.findByText("The volumes and the data cannot be restored. The plan shows when each was last backed up.")).toBeTruthy()
     expect(planned).toEqual([{ action: "stacks.stack.delete", input: { name: "shop", deleteVolumes: true, deleteData: true } }])
   })
 
@@ -810,7 +810,7 @@ describe("a delete", () => {
     const dialog = await form(user)
     await user.click(box(dialog, "Also delete the volumes"))
     await user.click(box(dialog, "Stop and remove the containers"))
-    for (const name of ["Also delete the volumes", "Also delete the data directory"]) {
+    for (const name of ["Also delete the volumes", "Also delete the stack's data"]) {
       expect(box(dialog, name).getAttribute("aria-checked")).toBe("false")
       expect((box(dialog, name) as HTMLButtonElement).disabled).toBe(true)
     }

@@ -116,23 +116,23 @@ func TestChangeOpsRouteBySide(t *testing.T) {
 	d.cfg.Ingest = calls
 	id := agentChange.ID
 
-	if v, err := d.Undo(ctx, alice, id); err != nil || v.ID != id || v.State != core.StateUndoing {
+	if v, err := d.Undo(ctx, alice, agentChange.Ref()); err != nil || v.ID != id || v.State != core.StateUndoing {
 		t.Errorf("Undo = %+v, %v; want the agent's undoing change", v, err)
 	}
-	if rel, err := d.Release(ctx, alice, id, "host rebuilt"); err != nil || rel.Change.State != core.StateAbandoned || len(rel.Abandoned) != 1 {
+	if rel, err := d.Release(ctx, alice, agentChange.Ref(), "host rebuilt"); err != nil || rel.Change.State != core.StateAbandoned || len(rel.Abandoned) != 1 {
 		t.Errorf("Release = %+v, %v", rel, err)
 	}
-	if es, err := d.Effects(ctx, alice, id); err != nil || len(es) != 1 || es[0].ChangeID != id {
+	if es, err := d.Effects(ctx, alice, agentChange.Ref()); err != nil || len(es) != 1 || es[0].ChangeID != id {
 		t.Errorf("Effects = %+v, %v", es, err)
 	}
-	if o, err := d.Observe(ctx, alice, id, 1); err != nil || o.Effect.Seq != 1 {
+	if o, err := d.Observe(ctx, alice, agentChange.Ref(), 1); err != nil || o.Effect.Seq != 1 {
 		t.Errorf("Observe = %+v, %v", o, err)
 	}
-	if e, err := d.Resolve(ctx, alice, id, 1, core.ResolveRequest{Resolution: core.ResolutionAccept}); err != nil ||
+	if e, err := d.Resolve(ctx, alice, agentChange.Ref(), 1, core.ResolveRequest{Resolution: core.ResolutionAccept}); err != nil ||
 		e.State != core.EffectAccepted {
 		t.Errorf("Resolve = %+v, %v", e, err)
 	}
-	if steps, err := d.Steps(ctx, alice, id); err != nil || steps == nil || len(steps) != 0 {
+	if steps, err := d.Steps(ctx, alice, agentChange.Ref()); err != nil || steps == nil || len(steps) != 0 {
 		t.Errorf("Steps of an agent change = %#v, %v; want []", steps, err)
 	}
 	want := []string{
@@ -150,21 +150,21 @@ func TestChangeOpsRouteBySide(t *testing.T) {
 	}
 
 	// The controller's own change never reaches an agent.
-	if es, err := d.Effects(ctx, alice, ctlChange.ID); err != nil || len(es) != 0 {
+	if es, err := d.Effects(ctx, alice, ctlChange.Ref()); err != nil || len(es) != 0 {
 		t.Errorf("Effects of a controller change = %+v, %v; want none", es, err)
 	}
-	if steps, err := d.Steps(ctx, alice, ctlChange.ID); err != nil || len(steps) != 0 {
+	if steps, err := d.Steps(ctx, alice, ctlChange.Ref()); err != nil || len(steps) != 0 {
 		t.Errorf("Steps of a controller change = %+v, %v; want none", steps, err)
 	}
-	_, err := d.Undo(ctx, alice, ctlChange.ID)
+	_, err := d.Undo(ctx, alice, ctlChange.Ref())
 	_ = wantCode(t, err, errcode.ChangeNotPending)
-	_, err = d.Release(ctx, alice, ctlChange.ID, "host rebuilt")
+	_, err = d.Release(ctx, alice, ctlChange.Ref(), "host rebuilt")
 	_ = wantCode(t, err, errcode.ChangeNotPending)
-	_, err = d.Repair(ctx, alice, ctlChange.ID, core.RepairRequest{})
+	_, err = d.Repair(ctx, alice, ctlChange.Ref(), core.RepairRequest{})
 	_ = wantCode(t, err, errcode.ChangeNotPending)
-	_, err = d.Observe(ctx, alice, ctlChange.ID, 1)
+	_, err = d.Observe(ctx, alice, ctlChange.Ref(), 1)
 	_ = wantCode(t, err, errcode.NotFound)
-	_, err = d.Resolve(ctx, alice, ctlChange.ID, 1, core.ResolveRequest{Resolution: core.ResolutionAccept})
+	_, err = d.Resolve(ctx, alice, ctlChange.Ref(), 1, core.ResolveRequest{Resolution: core.ResolutionAccept})
 	_ = wantCode(t, err, errcode.NotFound)
 	if got := agent.recorded(); len(got) != len(want) {
 		t.Errorf("a controller change reached the agent: %q", got[len(want):])
@@ -172,7 +172,7 @@ func TestChangeOpsRouteBySide(t *testing.T) {
 	if want := []string{testHost, testHost, testHost}; !slices.Equal(calls.hosts, want) {
 		t.Errorf("ingested %v after the controller change's calls, want no more", calls.hosts)
 	}
-	_, err = d.Effects(ctx, alice, "01UNKNOWN")
+	_, err = d.Effects(ctx, alice, core.ChangeRef{ID: "01UNKNOWN"})
 	_ = wantCode(t, err, errcode.ChangeNotFound)
 }
 
@@ -189,7 +189,7 @@ func TestRepairRelaysAPlan(t *testing.T) {
 	agent := &opsAgent{AgentClient: h.rt, view: target, plan: &pl}
 	h.clients.Add(testHost, agent)
 
-	res, err := d.Repair(ctx, alice, target.ID, core.RepairRequest{Input: json.RawMessage(`{"outcome":"keep"}`)})
+	res, err := d.Repair(ctx, alice, target.Ref(), core.RepairRequest{Input: json.RawMessage(`{"outcome":"keep"}`)})
 	if err != nil || res.Change != nil || res.Plan == nil || res.Plan.PlanID != pl.PlanID {
 		t.Fatalf("Repair = %+v, %v; want the agent's plan", res, err)
 	}
@@ -207,7 +207,7 @@ func TestRepairRelaysAPlan(t *testing.T) {
 	}
 
 	agent.plan = nil
-	res, err = d.Repair(ctx, alice, target.ID, core.RepairRequest{})
+	res, err = d.Repair(ctx, alice, target.Ref(), core.RepairRequest{})
 	if err != nil || res.Plan != nil || res.Change == nil || res.Change.State != core.StateUndoing {
 		t.Errorf("Repair = %+v, %v; want the agent's undoing change", res, err)
 	}
@@ -242,7 +242,7 @@ func TestRepairRefusesAMalformedAnswer(t *testing.T) {
 	}
 	for _, c := range cases {
 		h.clients.Add(testHost, &opsAgent{AgentClient: h.rt, view: target, repair: &c.answer})
-		res, err := d.Repair(ctx, alice, target.ID, core.RepairRequest{})
+		res, err := d.Repair(ctx, alice, target.Ref(), core.RepairRequest{})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: Repair = %+v, %v; want an error containing %q", c.name, res, err, c.want)
 		}
@@ -260,7 +260,7 @@ func TestReleasingCompositeRefusesChildRepairs(t *testing.T) {
 	h.clients.Add(testHost, agent)
 	opsComposite(t, h, "01COMPOSITE", child.ID, core.StateReleasing)
 
-	_, err := d.Repair(ctx, alice, child.ID, core.RepairRequest{})
+	_, err := d.Repair(ctx, alice, child.Ref(), core.RepairRequest{})
 	if e := wantCode(t, err, errcode.ChangeBusy); !strings.Contains(e.Detail, "01COMPOSITE") {
 		t.Errorf("detail %q does not name the composite", e.Detail)
 	}
@@ -281,7 +281,7 @@ func TestReleasingCompositeRefusesChildRepairs(t *testing.T) {
 	if _, err := h.db.Writer().Exec("UPDATE core_changes SET state = ? WHERE id = '01COMPOSITE'", core.StateAbandoned); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := d.Repair(ctx, alice, child.ID, core.RepairRequest{}); err != nil || res.Change == nil {
+	if res, err := d.Repair(ctx, alice, child.Ref(), core.RepairRequest{}); err != nil || res.Change == nil {
 		t.Errorf("Repair once the composite is abandoned = %+v, %v; want the agent's answer", res, err)
 	}
 }

@@ -50,10 +50,23 @@ SELECT format('GRANT CONNECT, CREATE, TEMPORARY ON DATABASE %I TO %I', :'db', u)
 `
 	pgDropDatabase = `DROP DATABASE :"db" WITH (FORCE);
 `
-	// pgOwnerGrant runs in :db. Its last statement lets the database's
-	// read-only users read the tables the new owner will make.
+	// pgTableRights are what one owner of a database may do with the tables of
+	// another. TRIGGER is not among them: a trigger runs with the rights of
+	// whoever writes to the table.
+	pgTableRights = `SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES`
+	// pgOwnerGrant runs in :db. PostgreSQL gives a table to the user who made
+	// it and to nobody else, so this owner and the others are granted each
+	// other's, those there are and those made later, and the database's
+	// read-only users are let read what this one will make.
 	pgOwnerGrant = `GRANT CONNECT, CREATE, TEMPORARY ON DATABASE :"db" TO :"user";
 GRANT USAGE, CREATE ON SCHEMA public TO :"user";
+GRANT ` + pgTableRights + ` ON ALL TABLES IN SCHEMA public TO :"user";
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO :"user";
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s TO %I', p.maker, g.given, p.other)
+  FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba OR r.rolcanlogin AND NOT r.rolsuper AND has_database_privilege(r.oid, d.oid, 'CREATE')
+    CROSS JOIN LATERAL (VALUES (r.rolname, :'user'::name), (:'user'::name, r.rolname)) p(maker, other)
+    CROSS JOIN (VALUES ('` + pgTableRights + ` ON TABLES'), ('ALL ON SEQUENCES')) g(given)
+  WHERE d.datname = :'db' AND r.rolname <> :'user' AND NOT (r.rolsuper AND p.other = r.rolname) \gexec
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT ON TABLES TO %I', :'user', r.rolname)
   FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a JOIN pg_roles r ON r.oid = a.grantee
   WHERE d.datname = :'db' AND a.privilege_type = 'CONNECT' AND r.rolcanlogin AND NOT r.rolsuper AND r.rolname <> :'user'
@@ -72,18 +85,17 @@ SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELEC
   WHERE d.datname = :'db' AND r.rolcanlogin AND NOT r.rolsuper AND has_database_privilege(r.oid, d.oid, 'CREATE') \gexec
 `
 	// pgRevokeIn runs in each database whose access list names :user and
-	// takes back what the two grants above gave there: the user's own
-	// rights, the default privileges other roles hold for it, and the
-	// default privileges it holds for others, which count as objects it
-	// owns until they are gone.
-	pgRevokeIn = `REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM :"user";
+	// takes back what the two grants above gave there: the user's rights on the
+	// schema public, its tables and its sequences, and the default privileges
+	// that other roles hold for it and that it holds for others. The last count
+	// as objects it owns until they are gone.
+	pgRevokeIn = `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"user";
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"user";
 REVOKE ALL ON SCHEMA public FROM :"user";
-SELECT DISTINCT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE SELECT ON TABLES FROM %I', pg_get_userbyid(a.defaclrole), :'user')
-  FROM pg_default_acl a CROSS JOIN LATERAL aclexplode(a.defaclacl) x JOIN pg_roles r ON r.oid = x.grantee
-  WHERE a.defaclobjtype = 'r' AND a.defaclnamespace = 'public'::regnamespace AND r.rolname = :'user' AND a.defaclrole <> r.oid \gexec
-SELECT DISTINCT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE SELECT ON TABLES FROM %I', :'user', r.rolname)
-  FROM pg_default_acl a CROSS JOIN LATERAL aclexplode(a.defaclacl) x JOIN pg_roles r ON r.oid = x.grantee
-  WHERE a.defaclobjtype = 'r' AND a.defaclnamespace = 'public'::regnamespace AND pg_get_userbyid(a.defaclrole) = :'user' AND a.defaclrole <> r.oid \gexec
+SELECT DISTINCT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON %s FROM %I',
+    m.rolname, CASE a.defaclobjtype WHEN 'S' THEN 'SEQUENCES' ELSE 'TABLES' END, r.rolname)
+  FROM pg_default_acl a JOIN pg_roles m ON m.oid = a.defaclrole CROSS JOIN LATERAL aclexplode(a.defaclacl) x JOIN pg_roles r ON r.oid = x.grantee
+  WHERE a.defaclobjtype IN ('r', 'S') AND a.defaclnamespace = 'public'::regnamespace AND :'user' IN (m.rolname, r.rolname) AND m.oid <> r.oid \gexec
 REVOKE ALL ON DATABASE :"db" FROM :"user";
 `
 	pgDropRole = `DROP ROLE :"user";
@@ -94,29 +106,29 @@ REVOKE ALL ON DATABASE :"db" FROM :"user";
 	// its access by then. pg_shdepend holds every tie: s is one, d its
 	// database, whose takes says that pgRevokeIn runs there, and o the access
 	// list a statement of pgRevokeIn works on. Of that a revoke takes only what
-	// the object's owner gave, and of a table only SELECT. A session can read
-	// the access lists of its own database alone, so what is in another one
-	// that pgRevokeIn runs in is found by asking there.
+	// the object's owner gave. A session can read the access lists of its own
+	// database alone, so what is in another one that pgRevokeIn runs in is
+	// found by asking there.
 	pgLeft = `COALESCE((SELECT json_agg(DISTINCT COALESCE(d.datname::text, '')) FROM pg_roles r
     JOIN pg_shdepend s ON s.refclassid = 'pg_authid'::regclass AND s.refobjid = r.oid
     LEFT JOIN LATERAL (SELECT *, NOT datistemplate AND datname ~ '` + connectableName + `'
         AND EXISTS (SELECT FROM aclexplode(datacl) a WHERE a.grantee = r.oid) AS takes FROM pg_database) d
       ON d.oid = CASE s.classid WHEN 'pg_database'::regclass THEN s.objid ELSE s.dbid END
     LEFT JOIN LATERAL (
-      SELECT d.datdba AS owner, d.datacl AS acl, false AS reads WHERE s.classid = 'pg_database'::regclass
-      UNION ALL SELECT n.nspowner, n.nspacl, false FROM pg_namespace n
+      SELECT d.datdba AS owner, d.datacl AS acl WHERE s.classid = 'pg_database'::regclass
+      UNION ALL SELECT n.nspowner, n.nspacl FROM pg_namespace n
         WHERE s.classid = 'pg_namespace'::regclass AND n.oid = s.objid AND n.nspname = 'public'
-      UNION ALL SELECT c.relowner, CASE s.objsubid WHEN 0 THEN c.relacl ELSE a.attacl END, true FROM pg_class c
+      UNION ALL SELECT c.relowner, CASE s.objsubid WHEN 0 THEN c.relacl ELSE a.attacl END FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = s.objsubid
-        WHERE s.classid = 'pg_class'::regclass AND c.oid = s.objid AND n.nspname = 'public' AND c.relkind <> 'S'
-      UNION ALL SELECT p.defaclrole, p.defaclacl, true FROM pg_default_acl p JOIN pg_namespace n ON n.oid = p.defaclnamespace
-        WHERE s.classid = 'pg_default_acl'::regclass AND p.oid = s.objid AND n.nspname = 'public' AND p.defaclobjtype = 'r') o ON true
+        WHERE s.classid = 'pg_class'::regclass AND c.oid = s.objid AND n.nspname = 'public'
+      UNION ALL SELECT p.defaclrole, p.defaclacl FROM pg_default_acl p JOIN pg_namespace n ON n.oid = p.defaclnamespace
+        WHERE s.classid = 'pg_default_acl'::regclass AND p.oid = s.objid AND n.nspname = 'public' AND p.defaclobjtype IN ('r', 'S')) o ON true
     WHERE r.rolname = :'user' AND (s.deptype <> 'o' OR s.classid = 'pg_default_acl'::regclass) AND CASE
       WHEN d.takes IS NOT TRUE THEN true
       WHEN s.dbid <> 0 AND d.datname <> current_database() THEN false
       ELSE s.deptype NOT IN ('a', 'o') OR o.acl IS NULL OR EXISTS (SELECT FROM aclexplode(o.acl) a WHERE CASE o.owner
-        WHEN r.oid THEN a.privilege_type <> 'SELECT' OR a.grantee IN (0, r.oid)
-        ELSE a.grantor = r.oid OR a.grantee = r.oid AND (a.grantor <> o.owner OR o.reads AND a.privilege_type <> 'SELECT') END) END), '[]'::json)`
+        WHEN r.oid THEN a.grantee IN (0, r.oid)
+        ELSE a.grantor = r.oid OR a.grantee = r.oid AND a.grantor <> o.owner END) END), '[]'::json)`
 	// pgFacts answers one JSON document about :user and :db; either may be
 	// empty. A role owns something when pg_shdepend, which covers every
 	// database, records it as an owner of anything but default privileges.
@@ -257,6 +269,9 @@ type facts struct {
 	// pattern, which covers the database and every other name it matches;
 	// without one it is the grant Grantees already lists.
 	Wildcards []string `json:"wildcards"`
+	// Defined are the MySQL views, triggers, routines and events that run with
+	// the user's rights, whoever uses them, and fail once it is gone.
+	Defined []string `json:"defined"`
 }
 
 // factsScript asks for facts about user and db; either may be empty.
@@ -267,6 +282,11 @@ func factsScript(engine, user, db string) script {
 	return script{text: "SELECT HEX(CAST(JSON_OBJECT(\n" +
 		"  'user', (SELECT COUNT(*) FROM mysql.user WHERE user = '" + user + "' AND host = '%'),\n" +
 		"  'database', (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '" + db + "'),\n" +
+		"  'defined', (SELECT COALESCE(JSON_ARRAYAGG(o.name), JSON_ARRAY()) FROM (\n" +
+		"    SELECT CONCAT('view ', table_schema, '.', table_name) AS name FROM information_schema.views WHERE security_type = 'DEFINER' AND definer = '" + user + "@%'\n" +
+		"    UNION ALL SELECT CONCAT('trigger ', trigger_schema, '.', trigger_name) FROM information_schema.triggers WHERE definer = '" + user + "@%'\n" +
+		"    UNION ALL SELECT CONCAT(LOWER(routine_type), ' ', routine_schema, '.', routine_name) FROM information_schema.routines WHERE security_type = 'DEFINER' AND definer = '" + user + "@%'\n" +
+		"    UNION ALL SELECT CONCAT('event ', event_schema, '.', event_name) FROM information_schema.events WHERE definer = '" + user + "@%') o),\n" +
 		"  'grantees', (SELECT COALESCE(JSON_ARRAYAGG(user), JSON_ARRAY()) FROM mysql.db WHERE host = '%' AND db = " + mysqlStoredDB(db) + "),\n" +
 		"  'wildcards', (SELECT COALESCE(JSON_ARRAYAGG(user), JSON_ARRAY()) FROM mysql.db WHERE host = '%' AND db = '" + db + "')) AS CHAR));\n"}
 }

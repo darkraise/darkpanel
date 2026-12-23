@@ -74,6 +74,7 @@ function SnapshotSummary({ snapshot }: { snapshot: RestoreOf["snapshot"] }) {
   if (known(snapshot)) {
     rows.push(["Taken", formatTime(snapshot.time), false], ["Source", `${KIND_TEXT[snapshot.kind]} ${sourceName(snapshot)}`, true], ["Size", formatBytes(snapshot.size), false])
   }
+  if (snapshot.otherHost === true) rows.push(["Host", "Another one, or this one before it was enrolled anew", false])
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-md border border-border p-3 text-sm">
       {rows.map(([label, value, mono]) => (
@@ -115,11 +116,15 @@ function Overwritten({ snapshot, kind, paths, folder }: { snapshot: Snapshot; ki
   const slash = name.indexOf("/")
   const listed = kind !== "files" ? [] : paths.length === 0 ? [name] : paths.slice(0, LISTED)
   const [title, ...notes] = {
-    files: ["These files are overwritten", "Darkpanel first takes a pre-restore snapshot that holds the files replaced."],
+    files: [
+      "These files are overwritten",
+      "Containers that use them keep running; the review names those that can write there.",
+      "Darkpanel first takes a pre-restore snapshot that holds the files replaced.",
+    ],
     volume: [
       `Volume ${name} is replaced`,
       ...(folder === undefined ? [] : [`The whole volume, not only ${folder}: a folder is restored alone only as a copy.`]),
-      "Files the snapshot does not hold are deleted.",
+      snapshot.incomplete === true ? "Files the snapshot does not hold are deleted, also those restic could not read." : "Files the snapshot does not hold are deleted.",
       "Containers that use the volume stop meanwhile.",
       "Darkpanel first takes a pre-restore snapshot of the volume.",
     ],
@@ -282,6 +287,12 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
             <DialogDescription className="sr-only">Pick how the snapshot is restored.</DialogDescription>
           </DialogHeader>
           <SnapshotSummary snapshot={snapshot} />
+          {snapshot.incomplete === true && (
+            <Alert variant="warning">
+              <AlertTitle as="h3">Incomplete snapshot</AlertTitle>
+              <AlertDescription>It lacks files that restic could not read, or a container used the volume meanwhile. An older one may be whole.</AlertDescription>
+            </Alert>
+          )}
           {unconfirmed && (
             <Alert variant="warning">
               <AlertTitle as="h3">Not confirmed complete</AlertTitle>

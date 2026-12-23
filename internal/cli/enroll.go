@@ -90,7 +90,7 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "Change %s: %s\n", sanitize(ch.ID), sanitize(ch.State))
-	if err := changeOutcome(ch); err != nil {
+	if err := changeOutcome(ch, appliedStates...); err != nil {
 		return err
 	}
 	var en struct {
@@ -122,7 +122,7 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 		return fmt.Errorf("%w; %s", err, retry)
 	}
 	_, _ = fmt.Fprintf(out, "Change %s: %s\n", sanitize(act.ID), sanitize(act.State))
-	if err := changeOutcome(act); err != nil {
+	if err := changeOutcome(act, appliedStates...); err != nil {
 		return fmt.Errorf("%w; %s", err, retry)
 	}
 	_, err = fmt.Fprintf(out, "User %s is active and can log in.\n", sanitize(username))

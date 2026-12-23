@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -44,6 +45,31 @@ func startupCancelled(ctx context.Context, err error) error {
 		return nil
 	}
 	return err
+}
+
+// stopTimeout is how long serve and agent run may take to end once they were
+// asked to. systemd kills a service that has not ended TimeoutStopSec after that
+// and calls it a failure, which starts the rollback service. Tests shorten it.
+var stopTimeout = 8 * time.Second
+
+// endInTime runs a service and returns its error. One that has not ended
+// stopTimeout after ctx did ends with the process, which is a stop and no
+// failure: the next start finds what still ran as after a power cut.
+func endInTime(ctx context.Context, log *slog.Logger, service func() error) error {
+	ended := make(chan error, 1)
+	go func() { ended <- service() }()
+	select {
+	case err := <-ended:
+		return err
+	case <-ctx.Done():
+	}
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(stopTimeout):
+		log.Warn("Something still ran when this process was asked to stop, and was cut off. The next start takes it up.", "after", stopTimeout)
+		return nil
+	}
 }
 
 // serveRun runs the server for serve; tests replace it.
@@ -234,11 +260,13 @@ func newServeCmd() *cobra.Command {
 			context.AfterFunc(ctx, stop)
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 			disableHugePages(log)
-			return startupCancelled(ctx, serveRun(ctx, server.Options{
-				Paths: p, Listen: specs, Dev: dev, Log: log,
-				EmbeddedAgent: embeddedAgent, AgentListen: agentListen, AgentAdvertise: agentAdvertise,
-				HealthStatus: healthStatus,
-			}))
+			return endInTime(ctx, log, func() error {
+				return startupCancelled(ctx, serveRun(ctx, server.Options{
+					Paths: p, Listen: specs, Dev: dev, Log: log,
+					EmbeddedAgent: embeddedAgent, AgentListen: agentListen, AgentAdvertise: agentAdvertise,
+					HealthStatus: healthStatus,
+				}))
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&dev, "dev", false, "use per-user development paths under $XDG_STATE_HOME/darkpanel-dev")

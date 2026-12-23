@@ -132,7 +132,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## docker.compose.update v1
 
-Pull the images of a Compose project and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back.
+Pull the images of the services of a Compose project that run and recreate the containers whose image changed; when they do not run healthy, the images they ran are put back.
 
 | Operation | Request |
 |---|---|
@@ -158,6 +158,7 @@ Returned in the `output` field of the change that apply returns.
 |---|---|---|---|
 | `changed` | array of string | yes | The services that run another image now. |
 | `project` | string | yes |  |
+| `services` | array of string | yes | The services the update acted on: those that ran, and the jobs whose end one of them waits for. |
 
 ## docker.container.inspect v1
 
@@ -604,7 +605,7 @@ Returned in the `output` field of the response.
 | `containers[].project` | string | no | The Compose project the container belongs to. |
 | `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container. |
 | `containers[].status` | string | yes | Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference. Values: , current, update_available, pinned, local, unknown. |
-| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only. |
+| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is. |
 | `containers[].update` | boolean | yes | The container has an update available. |
 | `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
 | `projects[].digest` | string | yes | The registry digests of the project's references with an update available, sorted and joined by commas; empty when none. |
@@ -612,8 +613,8 @@ Returned in the `output` field of the response.
 | `projects[].owner` | string | yes | The module whose action updates the project. Values: docker, stacks, databases. |
 | `projects[].project` | string | yes |  |
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
-| `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; a one-off run does not count. |
-| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, and no change or backup run holds the project. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it. |
+| `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it. |
 | `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
@@ -659,7 +660,7 @@ Returned in the `output` field of the response.
 | `containers[].project` | string | no | The Compose project the container belongs to. |
 | `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container. |
 | `containers[].status` | string | yes | Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference. Values: , current, update_available, pinned, local, unknown. |
-| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only. |
+| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is. |
 | `containers[].update` | boolean | yes | The container has an update available. |
 | `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
 | `projects[].digest` | string | yes | The registry digests of the project's references with an update available, sorted and joined by commas; empty when none. |
@@ -667,8 +668,8 @@ Returned in the `output` field of the response.
 | `projects[].owner` | string | yes | The module whose action updates the project. Values: docker, stacks, databases. |
 | `projects[].project` | string | yes |  |
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
-| `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; a one-off run does not count. |
-| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, and no change or backup run holds the project. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it. |
+| `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it. |
 | `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |

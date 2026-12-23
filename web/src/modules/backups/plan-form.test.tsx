@@ -35,7 +35,7 @@ function render(routes: Record<string, StubHandler> = {}) {
     [`${HOST}/backups.restore.list/v1/read`]: ok({ restores: [] }),
     [CHECK]: ok(scheduleNext),
     [VOLUMES]: { body: { volumes: [volume("grafana_data", ["grafana"]), volume("shop_uploads", ["shop-web-1", "shop-worker-1"]), volume("spare", [])] } },
-    [CONTAINERS]: { body: { containers: [["grafana", "running"], ["grafana-old", "exited"], ["report", "created"], ["shop-web-1", "running"], ["shop-worker-1", "running"]].map(([name, state]) => dkContainer({ id: name, name, state })) } },
+    [CONTAINERS]: { body: { containers: [["grafana", "running"], ["grafana-old", "exited"], ["report", "created"], ["loops", "restarting"], ["frozen", "paused"], ["shop-web-1", "running"], ["shop-worker-1", "running"]].map(([name, state]) => dkContainer({ id: name, name, state })) } },
     [INSTANCES]: ok(instancesDefault),
     "GET /api/v1/hosts/h1/modules/backups/availability": { body: { module: "backups", available: true, reason: null, actions: [] } },
     "GET /api/v1/changes/c1": { body: makeChange("backups.plan.create", null, { hostId: "h1", class: "compensable" }) },
@@ -82,7 +82,7 @@ describe("a new plan", () => {
     await user.type(screen.getByLabelText("Paths"), "/etc{Enter}  /srv/www  {Enter}")
     await user.click(await screen.findByRole("checkbox", { name: "shop_uploads" }))
     await user.click(screen.getByRole("switch", { name: "Stop containers while reading shop_uploads" }))
-    expect(screen.getByText("Stops shop-web-1 and shop-worker-1 for the read, then starts them again.")).toBeTruthy()
+    expect(screen.getByText("Stops shop-web-1 and shop-worker-1 for the read, then starts them again. The review says when that is not possible.")).toBeTruthy()
     await user.click(await screen.findByRole("checkbox", { name: "shop-db, every database" }))
     await user.type(screen.getByLabelText("Excludes"), "*.tmp{Enter}/srv/www/a, b")
     await review(user)
@@ -108,11 +108,16 @@ describe("a new plan", () => {
   }, 20_000)
 
   test("a stop switch names what it stops, one container or none", async () => {
-    render({ [VOLUMES]: { body: { volumes: [volume("grafana_data", ["grafana", "grafana-old"]), volume("reports", ["grafana-old", "report"]), volume("spare", [])] } } })
+    render({ [VOLUMES]: { body: { volumes: [volume("grafana_data", ["grafana", "grafana-old"]), volume("reports", ["grafana-old", "report"]), volume("spare", []), volume("up", ["frozen", "loops"])] } } })
     const user = userEvent.setup()
     await add(user)
     expect(screen.queryByRole("switch")).toBeNull()
-    for (const [name, note] of [["grafana_data", "Stops grafana for the read, then starts it again."], ["reports", "No running container uses it now."], ["spare", "No container uses it now."]] as const) {
+    for (const [name, note] of [
+      ["grafana_data", "Stops grafana for the read, then starts it again. The review says when that is not possible."],
+      ["reports", "No running container uses it now."],
+      ["spare", "No container uses it now."],
+      ["up", "Stops frozen and loops for the read, then starts them again. The review says when that is not possible."],
+    ] as const) {
       await user.click(await screen.findByRole("checkbox", { name }))
       const stop = screen.getByRole("switch", { name: `Stop containers while reading ${name}` })
       expect(screen.queryByText(note)).toBeNull()
@@ -129,7 +134,7 @@ describe("a new plan", () => {
     const form = await edit(userEvent.setup(), "nightly-files")
     await nextRuns()
     const stop = within(form).getByRole("switch", { name: "Stop containers while reading shop_uploads" })
-    await waitFor(() => expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe("Stops the running containers that use it, then starts them again."))
+    await waitFor(() => expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe("Stops the running containers that use it, then starts them again. The review says when that is not possible."))
   })
 
   test("says what is missing at its field and moves to the first one", async () => {
@@ -285,6 +290,27 @@ describe("editing a plan", () => {
         },
       },
     ])
+  }, 20_000)
+
+  test("says which snapshots a run removes, and warns when a number goes down", async () => {
+    render()
+    const user = userEvent.setup()
+    const form = await edit(user, "nightly-files")
+    const keep = within(form).getByRole("group", { name: "Keep" })
+    expect(document.getElementById(keep.getAttribute("aria-describedby")!)?.textContent).toBe("A run removes only snapshots this plan took of the same sources. Others stay until you remove them.")
+    const type = async (period: string, value: string) => {
+      await user.clear(within(keep).getByLabelText(period))
+      await user.type(within(keep).getByLabelText(period), value)
+    }
+    await type("Weekly", "8")
+    expect(within(keep).queryByRole("status")).toBeNull()
+    await type("Daily", "3")
+    expect(within(keep).getByRole("status").textContent).toBe("The next run removes what this no longer keeps. An undo does not bring it back.")
+    await type("Daily", "7")
+    expect(within(keep).queryByRole("status")).toBeNull()
+    await user.clear(within(keep).getByLabelText("Monthly"))
+    expect(within(keep).queryByRole("status")).toBeNull()
+    expect(within(keep).getByText("Use whole numbers from 0 to 10000")).toBeTruthy()
   }, 20_000)
 
   test("a source the host no longer has stays listed until it is unpicked", async () => {

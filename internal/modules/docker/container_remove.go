@@ -39,6 +39,9 @@ func (h containerRemoveHandler) target(ctx context.Context, in ContainerRemoveIn
 	if err := refuseOwned("container", name, c.Config.Labels); err != nil {
 		return dockerapi.ContainerJSON{}, err
 	}
+	if err := h.k.refuseHeld(ctx, c); err != nil {
+		return dockerapi.ContainerJSON{}, err
+	}
 	if c.State.Running && !in.Force {
 		msg := "container " + name + " is running; stop it first or set force"
 		return dockerapi.ContainerJSON{}, core.Definite(&errcode.Error{Code: errcode.InvalidInput, Detail: msg,

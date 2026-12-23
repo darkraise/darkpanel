@@ -313,6 +313,7 @@ func newPlanRig(t *testing.T) *planRig {
 			mount := "/var/lib/docker/volumes/" + name + "/_data"
 			return place{named: mount, real: mount}, rigVolumes[name], nil
 		},
+		users:    func(context.Context, string) (volumeUse, error) { return volumeUse{}, nil },
 		instance: managedInstance,
 	}}
 	// The agent runs every module's migrations; instance sources read the
@@ -360,7 +361,7 @@ func (r *planRig) newEngine() *lifecycle.Engine {
 }
 
 func (r *planRig) env(p core.Principal) core.Env {
-	return core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: hookedFiles{r.writer, r.units}, Units: r.units, Tools: fakeTools{}, Sealer: coretest.Sealer{},
+	return core.Env{HostID: runHost, DB: r.db, Exec: r.run, Files: hookedFiles{r.writer, r.units}, Units: r.units, Tools: fakeTools{}, Sealer: coretest.Sealer{},
 		Principal: p, Clock: r.clock, Log: slog.New(slog.DiscardHandler)}
 }
 

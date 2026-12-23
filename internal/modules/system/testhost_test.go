@@ -476,8 +476,17 @@ func (h *sysHost) exec(query string, args ...any) { //nolint:unused // shared he
 	}
 }
 
-// pendingChange inserts a change of action in state into the agent DB's core_changes.
-func (h *sysHost) pendingChange(id, action, state string) { h.change(id, action, state, "") } //nolint:unused // shared helper of the system module's action tests
+// pendingChange inserts a change of action in state into the agent DB's core_changes, with the lock that the
+// engine keeps for it until it has ended.
+func (h *sysHost) pendingChange(id, action, state string) { //nolint:unused // shared helper of the system module's action tests
+	h.change(id, action, state, "")
+	h.hold("key of "+id, id)
+}
+
+// hold gives the lock key to owner.
+func (h *sysHost) hold(key, owner string) { //nolint:unused // shared helper of the system module's action tests
+	h.exec(`INSERT INTO core_locks (key, owner) VALUES (?, ?)`, key, owner)
+}
 
 func (h *sysHost) change(id, action, state, output string) { //nolint:unused // shared helper of the system module's action tests
 	at := h.clock.Now().UTC().Format(time.RFC3339Nano)
@@ -493,6 +502,7 @@ func (h *sysHost) change(id, action, state, output string) { //nolint:unused // 
 }
 
 func (h *sysHost) clearChanges() { //nolint:unused // shared helper of the system module's action tests
+	h.exec(`DELETE FROM core_locks`)
 	h.exec(`DELETE FROM core_changes`)
 	h.exec(`DELETE FROM core_plans`)
 }
@@ -788,6 +798,7 @@ type shDocker struct {
 	running                     bool
 	containers, images, volumes int
 	labelled                    map[string]string
+	labels                      map[string]map[string]string // the labels of further containers, by name
 }
 
 var errSHDockerDown = errors.New("sysHost: the Docker daemon does not answer")
@@ -801,15 +812,26 @@ func (d *shDocker) Info(context.Context) (dockerapi.SystemInfo, error) {
 	return dockerapi.SystemInfo{Containers: d.containers, ContainersRunning: d.containers, Images: d.images}, nil
 }
 
-func (d *shDocker) ListContainers(context.Context, dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
+// ListContainers applies a label filter by the label's name, as the daemon does.
+func (d *shDocker) ListContainers(_ context.Context, opts dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.running {
 		return nil, errSHDockerDown
 	}
+	all := maps.Clone(d.labels)
+	if all == nil {
+		all = map[string]map[string]string{}
+	}
+	for name, module := range d.labelled {
+		all[name] = map[string]string{core.LabelModule: module}
+	}
 	var out []dockerapi.ContainerSummary
-	for _, name := range slices.Sorted(maps.Keys(d.labelled)) {
-		out = append(out, dockerapi.ContainerSummary{ID: name, Names: []string{"/" + name}, Labels: map[string]string{core.LabelModule: d.labelled[name]}})
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		if slices.ContainsFunc(opts.Filters["label"], func(l string) bool { _, ok := all[name][l]; return !ok }) {
+			continue
+		}
+		out = append(out, dockerapi.ContainerSummary{ID: name, Names: []string{"/" + name}, Labels: all[name]})
 	}
 	return out, nil
 }

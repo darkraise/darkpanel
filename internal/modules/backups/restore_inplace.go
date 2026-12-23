@@ -247,14 +247,14 @@ func above(paths []string) []string {
 	return slices.Compact(dirs)
 }
 
-// volumeUsers are the compose:<project> keys of every project whose
-// containers mount volume name, and its running containers.
-func volumeUsers(ctx context.Context, docker *dockerapi.Client, name string) (keys, running []string, err error) {
-	list, err := docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"volume": {name}}})
-	if err != nil {
-		return nil, nil, fmt.Errorf("list the containers that mount volume %s: %w", name, err)
+// stoppable is usersOf for a restore of volume, refused while one of its
+// containers cannot go down.
+func stoppable(ctx context.Context, docker *dockerapi.Client, volume string) (volumeUse, error) {
+	use, err := usersOf(ctx, docker, volume)
+	if err == nil && use.cannot != "" {
+		err = errcode.New(errcode.DockerInUse, "volume "+volume+" was not restored: "+use.cannot)
 	}
-	return projectKeys(list), runningIDs(list), nil
+	return use, err
 }
 
 // existingTargets are the paths the pre-restore snapshot reads: each target
@@ -359,7 +359,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	snap, err := findSnapshot(rctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
+	snap, err := findSnapshot(rctx, env, rc, repo, secrets, in.Snapshot)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -370,8 +370,12 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		return core.PlanOutcome{}, err
 	}
 	from := "snapshot " + shortID(snap.ID) + " of " + snap.Time.UTC().Format(time.RFC3339)
-	var diff []core.DiffLine
-	var keys, running []string
+	var diff, whose []core.DiffLine
+	if snap.Host != env.HostID {
+		whose = append(whose, core.DiffLine{Op: "~", Text: "snapshot " + shortID(snap.ID) +
+			" is of another host, or of this one before it was enrolled anew: its host id is " + snap.Host})
+	}
+	var keys []string
 	pre, state := true, ""
 	switch in.Kind {
 	case restoreKindDatabase, restoreKindGlobals:
@@ -396,17 +400,28 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 				strings.Join(dirs, ", ")})
 		}
 		diff = append(diff, core.DiffLine{Op: " ", Text: "files and directories that the snapshot does not hold stay as they are"})
+		if snap.Incomplete {
+			diff = append(diff, incompleteLine(" ", snap.ID, in.Kind, snap.Unread, "those stay as they are on this host"))
+		}
+		lines, running := goingOn(ctx, docker, t.paths, nil)
+		diff, state = append(diff, lines...), strings.Join(running, "\n")
 	case restoreKindVolume:
-		if keys, running, err = volumeUsers(ctx, docker, t.volume); err != nil {
+		use, err := stoppable(ctx, docker, t.volume)
+		if err != nil {
 			return core.PlanOutcome{}, err
 		}
+		lines, running := goingOn(ctx, docker, []string{t.mount}, use.stop)
+		keys, state = use.keys, strings.Join(slices.Concat(ids(use.stop), []string{""}, running), "\n")
 		diff = append(diff, core.DiffLine{Op: "~", Text: fmt.Sprintf(
 			"volume %s (%s) becomes what %s holds, the owner and mode of its directory included; files that the snapshot does not hold are deleted",
 			t.volume, t.mount, from)})
-		if len(running) > 0 {
-			diff = append(diff, core.DiffLine{Op: "~", Text: "the running containers that use the volume are stopped meanwhile and started again: " +
-				strings.Join(running, ", ")})
+		if snap.Incomplete {
+			diff = append(diff, incompleteLine("-", snap.ID, in.Kind, snap.Unread, "files that it lacks are deleted from the volume, and only the pre-restore snapshot has them then"))
 		}
+		if len(use.stop) > 0 {
+			diff = append(diff, core.DiffLine{Op: "~", Text: "the running containers that use the volume are stopped meanwhile and started again: " + named(use.stop)})
+		}
+		diff = append(diff, lines...)
 	}
 	if !ofInstance(in.Kind) {
 		diff = append(diff, core.DiffLine{Op: "~", Text: "a symbolic link on this host where the snapshot has a directory is replaced by that directory; " +
@@ -424,16 +439,16 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 			"backup plan %s is running; the restore waits up to %s for it and fails when it has not ended by then", slug, h.m.d.lockWait)})
 	}
 	return core.PlanOutcome{
-		Diff: diff, Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
-		StateHash: stateHash(repo, snap, t, in, keys, running, state),
+		Diff: append(whose, diff...), Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
+		StateHash: stateHash(repo, snap, t, in, keys, state),
 	}, nil
 }
 
 // stateHash is the state hash of a plan, from which the task tells whether its
 // own look at the host still finds what was confirmed.
-func stateHash(repo repoRow, snap resticSnapshot, t inplaceTarget, in RestoreInplaceInput, keys, running []string, state string) string {
+func stateHash(repo repoRow, snap resticSnapshot, t inplaceTarget, in RestoreInplaceInput, keys []string, state string) string {
 	return digest("restore in place", repo.Location, snap.ID, in.Kind, strings.Join(in.Paths, "\n"), t.mount,
-		strings.Join(keys, "\n"), strings.Join(running, "\n"), in.NewName, state)
+		strings.Join(keys, "\n"), in.NewName, state)
 }
 
 // Task restores under the host's backup lock. Every refusal before a
@@ -474,7 +489,7 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 			return core.Definite(err)
 		}
 		unlockStale(ctx, rc, env.Clock.Now(), secrets)
-		snap, err := findSnapshot(ctx, env.DB.Read(), rc, repo, secrets, in.Snapshot)
+		snap, err := findSnapshot(ctx, env, rc, repo, secrets, in.Snapshot)
 		if err != nil {
 			return core.Definite(err)
 		}
@@ -483,6 +498,9 @@ func (h restoreInplace) Task(ctx context.Context, env core.Env, in RestoreInplac
 			return core.Definite(err)
 		}
 		run := inplaceRun{h: h, env: env, repo: repo, rc: rc, secrets: secrets, snap: snap, t: t, in: in}
+		if ofInstance(in.Kind) {
+			awaitEngine(ctx, docker, env.Clock, t.inst.Container)
+		}
 		switch in.Kind {
 		case restoreKindVolume:
 			out, err = run.volume(ctx, docker, unit)
@@ -765,7 +783,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	if left, ok, err := readStopState(tree, file); err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	} else if ok {
-		if err := putBackNow(ctx, d, tree, file, left); err != nil {
+		if _, err := putBackNow(ctx, d, tree, file, left); err != nil {
 			return RestoredInplace{}, core.Definite(fmt.Errorf(
 				"backups: containers an earlier attempt of this restore stopped did not start again, so nothing was restored: %w", err))
 		}
@@ -788,7 +806,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	}
 	// Listed last: the check before can take minutes, and a container that is
 	// stopped by hand meanwhile is not one to start again.
-	keys, running, err := volumeUsers(ctx, docker, t.volume)
+	use, err := stoppable(ctx, docker, t.volume)
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)
 	}
@@ -799,33 +817,26 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		return RestoredInplace{}, core.Definite(err)
 	}
 	stored = slices.DeleteFunc(stored, func(k string) bool { return !strings.HasPrefix(k, composeKeyPrefix) })
-	if !slices.Equal(stored, keys) {
+	if !slices.Equal(stored, use.keys) {
 		return RestoredInplace{}, core.Definite(errcode.New(errcode.PlanStateChanged, fmt.Sprintf(
 			"other Compose projects use volume %s than when the plan was made (then %s, now %s); plan again",
-			t.volume, projectNames(stored), projectNames(keys))))
+			t.volume, projectNames(stored), projectNames(use.keys))))
 	}
-	st := stopState{Unit: unit, Containers: running}
-	if len(running) > 0 {
-		if err := writeStopState(tree, file, st); err != nil {
-			return RestoredInplace{}, core.Definite(err)
-		}
+	st := stopState{Unit: unit, Volume: t.volume, Containers: ids(use.stop)}
+	if err := writeStopState(tree, file, st); err != nil {
+		return RestoredInplace{}, core.Definite(err)
 	}
 	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: []string{t.mount}}
 	err = func() error {
-		for _, id := range running {
-			if err := stopListed(ctx, docker, tree, file, &st, id); err != nil {
-				return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s did not stop, so nothing was restored: %v", id, err))
+		for _, c := range use.down() {
+			if err := stopListed(ctx, docker, tree, file, &st, c.ID); err != nil {
+				return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s did not stop, so nothing was restored: %v", c.name(), err))
 			}
 		}
-		// A container started since the list would write to the volume
-		// while restic replaces its files.
-		_, now, err := volumeUsers(ctx, docker, t.volume)
-		if err != nil {
-			return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not list the containers of volume %s again, so nothing was restored: %v", t.volume, err))
-		}
-		if len(now) > 0 {
-			return errcode.New(errcode.BackupsBusy, fmt.Sprintf(
-				"containers that use volume %s started while the restore stopped the others, so nothing was restored: %s", t.volume, strings.Join(now, ", ")))
+		quiet := watch{docker: docker, volume: t.volume}
+		untouched := "volume " + t.volume + " was not restored"
+		if err := quiet.look(ctx, untouched); err != nil {
+			return err
 		}
 		if !begun {
 			var err error
@@ -837,34 +848,42 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		if err := r.lookAgain(ctx, onHost); err != nil {
 			return err
 		}
+		// The snapshot before can have taken hours.
+		if err := quiet.look(ctx, untouched); err != nil {
+			return err
+		}
 		overwrite := r.resticRestore([]string{"restore", r.snap.ID + ":" + t.recorded, "--target", t.mount, "--delete"})
 		return r.restore(ctx, out, t.mount, size, func(ctx context.Context) error {
-			if err := overwrite(ctx); err != nil || dir == nil {
+			if err := overwrite(ctx); err != nil {
 				return err
 			}
-			// restic leaves the target of <id>:<path> itself as it finds it,
-			// and a volume made anew is root's.
-			if err := giveDir(dir, top); err != nil {
-				return fmt.Errorf("backups: the volume's directory did not get the owner and mode it has in the snapshot: %w", err)
+			if dir != nil {
+				// restic leaves the target of <id>:<path> itself as it finds it,
+				// and a volume made anew is root's.
+				if err := giveDir(dir, top); err != nil {
+					return fmt.Errorf("backups: the volume's directory did not get the owner and mode it has in the snapshot: %w", err)
+				}
 			}
-			return nil
+			return quiet.look(ctx, "volume "+t.volume+" may not be as the snapshot holds it")
 		})
 	}()
-	if len(running) > 0 {
-		if backErr := putBackNow(ctx, d, tree, file, st); backErr != nil {
-			msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
-			if out.PreRestoreSnapshot != "" {
-				msg += "; snapshot " + out.PreRestoreSnapshot + " holds the volume as it was before the restore"
-			}
-			if err != nil {
-				detail := errcode.From(err).Detail
-				if detail == "" {
-					detail = err.Error()
-				}
-				msg = detail + "; " + msg
-			}
-			return RestoredInplace{}, errcode.New(errcode.Unavailable, msg)
+	gone, backErr := putBackNow(ctx, d, tree, file, st)
+	if backErr == nil && len(gone) > 0 {
+		backErr = errors.New(use.missing(gone))
+	}
+	if backErr != nil {
+		msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
+		if out.PreRestoreSnapshot != "" {
+			msg += "; snapshot " + out.PreRestoreSnapshot + " holds the volume as it was before the restore"
 		}
+		if err != nil {
+			detail := errcode.From(err).Detail
+			if detail == "" {
+				detail = err.Error()
+			}
+			msg = detail + "; " + msg
+		}
+		return RestoredInplace{}, errcode.New(errcode.Unavailable, msg)
 	}
 	return out, err
 }
@@ -923,7 +942,7 @@ func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target str
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	recErr := env.DB.Write(bg, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(bg, `UPDATE backups_restores SET outcome = ?, refused = ? WHERE id = ?`, outcome, refused, env.ChangeID)
+		_, err := tx.ExecContext(bg, `UPDATE backups_restores SET outcome = ?, refused = ?, rights = '' WHERE id = ?`, outcome, refused, env.ChangeID)
 		return err
 	})
 	if restoreErr != nil {

@@ -12,6 +12,7 @@ import { ReadState } from "@/components/section"
 import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
 import { usePageTitle } from "@/lib/page-title"
+import { useTabStrip } from "@/lib/tab-strip"
 import { HostScope, canOnHost, isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { hostTabs, moduleRegistry, moduleView, type ModuleView } from "@/modules/registry"
@@ -95,7 +96,8 @@ type Tab = { label: string; value: string; href: string }
 
 // The kit's PageHeader takes its title as a string, so the host page draws the
 // same header parts itself to carry the icon and status pill beside the name.
-function HostHeader({ host, tabs }: { host: Host; tabs: Tab[] }) {
+function HostHeader({ host, tabs, open }: { host: Host; tabs: Tab[]; open: string }) {
+  const strip = useTabStrip<HTMLElement>(open)
   return (
     <div className="dr-page-header">
       <Breadcrumb>
@@ -112,7 +114,7 @@ function HostHeader({ host, tabs }: { host: Host; tabs: Tab[] }) {
         </BreadcrumbList>
       </Breadcrumb>
       <SectionHeader level={1} icon={Server} title={host.name} status={hostStatus(host)} />
-      <nav aria-label="Page sections" className="dr-page-header-tabs overflow-x-auto">
+      <nav ref={strip} aria-label="Page sections" className="dr-page-header-tabs overflow-x-auto">
         {tabs.map((tab) => (
           <AdapterLink key={tab.value} to={tab.href} className="dr-page-header-tab shrink-0 whitespace-nowrap" activeClassName="active">
             {tab.label}
@@ -156,7 +158,7 @@ export function HostPage() {
     { label: "Overview", value: "overview", href: base },
     ...hostTabs(moduleRegistry, host, session).map((m) => ({ label: m.label, value: m.id, href: `${base}/${m.id}` })),
   ]
-  const header = <HostHeader host={host} tabs={tabs} />
+  const header = <HostHeader host={host} tabs={tabs} open={moduleId ?? "overview"} />
   const scope = isAdmin(session) ? "admin" : host.scope
   const entry = moduleRegistry.find((m) => m.id === moduleId)
 

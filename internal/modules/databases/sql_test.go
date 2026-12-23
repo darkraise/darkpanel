@@ -46,7 +46,9 @@ func TestGrantStatements(t *testing.T) {
 	owner := grantScript(EnginePostgres, AccessOwner, "app_db", "u")
 	wantInOrder(t, owner.text,
 		`GRANT CONNECT, CREATE, TEMPORARY ON DATABASE :"db" TO :"user";`,
-		`GRANT USAGE, CREATE ON SCHEMA public TO :"user";`)
+		`GRANT USAGE, CREATE ON SCHEMA public TO :"user";`,
+		`GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON ALL TABLES IN SCHEMA public TO :"user";`,
+		`GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO :"user";`)
 	reader := grantScript(EnginePostgres, AccessReadOnly, "app_db", "u")
 	wantInOrder(t, reader.text,
 		`GRANT CONNECT ON DATABASE :"db" TO :"user";`,

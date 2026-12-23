@@ -50,8 +50,9 @@ type runHandler struct {
 	op containerOp
 }
 
-// inspect reads the container in names and refuses one another module owns.
-// Nothing has changed when it fails, so every failure is Definite.
+// inspect reads the container in names and refuses one another module owns or
+// a backup holds. Nothing has changed when it fails, so every failure is
+// Definite.
 func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.ContainerJSON, error) {
 	if in.Container == "" {
 		msg := "container is required"
@@ -65,7 +66,7 @@ func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.C
 	if err := refuseOwned("container", containerName(c), c.Config.Labels); err != nil {
 		return dockerapi.ContainerJSON{}, err
 	}
-	return c, nil
+	return c, h.k.refuseHeld(ctx, c)
 }
 
 // containerName is the container's name without Docker's leading "/".
@@ -160,6 +161,10 @@ func (h runHandler) Observe(ctx context.Context, env core.Env, e core.Effect) (c
 	return h.k.observe(ctx, env, e)
 }
 
+func (h runHandler) UndoCheck(ctx context.Context, _ core.Env, effects []core.Effect) error {
+	return h.k.checkHeldUndo(ctx, effects)
+}
+
 // Inverse leaves the container in the running state its effect's Before
 // names and touches nothing else. A 4xx answer, not found included, means the
 // daemon changed nothing, so it is Definite; any other failure leaves the
@@ -178,7 +183,10 @@ func (h runHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect) (cor
 	if before.Running == nil {
 		return core.InverseResult{}, fmt.Errorf("docker: container %s has no running flag to restore", id)
 	}
-	var err error
+	err := h.k.refuseHeldUndo(ctx, e)
+	if err != nil {
+		return core.InverseResult{}, err
+	}
 	if *before.Running {
 		_, err = h.k.d.docker.StartContainer(ctx, id)
 	} else {

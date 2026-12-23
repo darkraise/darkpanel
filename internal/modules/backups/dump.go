@@ -15,6 +15,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // managedInstance reports whether the databases module records instance
@@ -36,6 +37,33 @@ func (d RunDeps) execer() databases.Execer {
 		return d.Docker
 	}
 	return nil
+}
+
+// How long an engine whose container was just started may take to accept
+// connections, and how often its health check is read meanwhile.
+const (
+	engineStartFor   = 3 * time.Minute
+	engineStartEvery = time.Second
+)
+
+// awaitEngine waits while the health check of an instance's container says
+// that its engine is starting, as after a run that stopped it to read its
+// volume. It decides nothing: what the engine answers next says more.
+func awaitEngine(ctx context.Context, docker *dockerapi.Client, clock core.Clock, container string) {
+	if docker == nil {
+		return
+	}
+	starting := func() bool {
+		ctx, cancel := context.WithTimeout(ctx, lookLimit)
+		defer cancel()
+		c, err := docker.InspectContainer(ctx, container)
+		return err == nil && c.State.Running && c.State.Health != nil && c.State.Health.Status == "starting"
+	}
+	for deadline := clock.Now().Add(engineStartFor); clock.Now().Before(deadline) && starting(); {
+		if sleep(ctx, clock, engineStartEvery) != nil {
+			return
+		}
+	}
 }
 
 // instances dumps every database of each instance source and its globals
@@ -69,6 +97,7 @@ func (r *runner) instance(ctx context.Context, name string) []SnapshotRun {
 	}
 	defer r.releaseAfterDump(ctx, owner)
 
+	awaitEngine(ctx, r.d.Docker, r.d.Clock, inst.Container)
 	start := r.d.Clock.Now()
 	names, err := databases.DatabaseNames(ctx, api, inst)
 	if err != nil {
@@ -273,11 +302,15 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, 
 		code, cause := failureIn(ctx, err, secrets)
 		return SnapshotRun{Kind: "db", Source: source, State: RunFailed, ErrorCode: code, Cause: cause}
 	}
+	series := r.plan.series("db", instance)
 	tags := "darkpanel,plan:" + r.plan.Slug + ",run,kind:db,instance:" + instance
 	if db != "" {
 		tags += ",db:" + db
 	}
-	snap, left := stdinSnapshot(ctx, r.rc, r.d.HostID, tags, source, file, secrets, feed)
+	snap, left := stdinSnapshot(ctx, r.rc, r.d.HostID, tags+","+series, source, file, secrets, feed)
+	if snap.State == RunSucceeded {
+		r.stored(series)
+	}
 	if !left {
 		// A row that stays all the same does no harm to a good dump: the
 		// run's record names it.

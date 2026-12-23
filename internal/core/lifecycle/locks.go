@@ -151,9 +151,14 @@ func ReleaseLockOwner(ctx context.Context, db *store.DB, owner string) error {
 	return Release(ctx, db, owner)
 }
 
+// lending picks the unfinished changes of an action: those applying, and
+// those that an agent start took over while their tasks went on, which are
+// recovering.
+const lending = `SELECT id FROM core_changes WHERE action = ? AND state IN ('` + core.StateApplying + `', '` + core.StateRecovering + `')`
+
 // BorrowLockKey is HoldLockKey for an owner that a change of action waits
 // for before it changes anything: a key that such a change holds while it is
-// applying goes to owner. The key is taken over, not shared, since a
+// unfinished goes to owner. The key is taken over, not shared, since a
 // change's rows go when it ends, whoever still relies on them.
 // ReturnLockKeys gives it back.
 func BorrowLockKey(ctx context.Context, db *store.DB, key, owner, action string) (bool, error) {
@@ -162,8 +167,7 @@ func BorrowLockKey(ctx context.Context, db *store.DB, key, owner, action string)
 		return held, err
 	}
 	err = db.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE core_locks SET owner = ? WHERE key = ?
-			AND owner IN (SELECT id FROM core_changes WHERE action = ? AND state = ?)`, owner, key, action, core.StateApplying)
+		res, err := tx.ExecContext(ctx, `UPDATE core_locks SET owner = ? WHERE key = ? AND owner IN (`+lending+`)`, owner, key, action)
 		if err != nil {
 			return err
 		}
@@ -178,14 +182,13 @@ func BorrowLockKey(ctx context.Context, db *store.DB, key, owner, action string)
 }
 
 // ReturnLockKeys frees every lock row of owner, as ReleaseLockOwner does,
-// but gives a key that a change of action took and is still applying with
-// back to that change.
+// but gives a key that an unfinished change of action took back to that
+// change.
 func ReturnLockKeys(ctx context.Context, db *store.DB, owner, action string) error {
-	const lender = `SELECT id FROM core_changes WHERE action = ? AND state = ?
-		AND EXISTS (SELECT 1 FROM json_each(lock_keys) WHERE value = core_locks.key)`
+	const lender = lending + ` AND EXISTS (SELECT 1 FROM json_each(lock_keys) WHERE value = core_locks.key)`
 	err := db.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE core_locks SET owner = (`+lender+`) WHERE owner = ? AND EXISTS (`+lender+`)`,
-			action, core.StateApplying, owner, action, core.StateApplying); err != nil {
+			action, owner, action); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, "DELETE FROM core_locks WHERE owner = ?", owner)

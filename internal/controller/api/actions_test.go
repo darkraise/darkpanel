@@ -57,13 +57,13 @@ func (h *harness) stubDispatcher(last *call) {
 			State: core.StateFailed, Actor: p.Actor, CreatedAt: changeTime, UpdatedAt: changeTime,
 			Error: &core.ChangeError{Code: "files.markers_invalid", Message: "markers out of order"}}, nil
 	}
-	d.ConfirmFunc = func(_ context.Context, p core.Principal, id string) (core.ChangeView, error) {
-		*last = call{method: "Confirm", principal: p, changeID: id}
-		return core.ChangeView{ID: id, State: core.StateConfirmed}, nil
+	d.ConfirmFunc = func(_ context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+		*last = call{method: "Confirm", principal: p, changeID: ch.ID, hostID: ch.HostID, ref: ch.Action}
+		return core.ChangeView{ID: ch.ID, State: core.StateConfirmed}, nil
 	}
-	d.RevertFunc = func(_ context.Context, p core.Principal, id string) (core.ChangeView, error) {
-		*last = call{method: "Revert", principal: p, changeID: id}
-		return core.ChangeView{ID: id, State: core.StateReverted}, nil
+	d.RevertFunc = func(_ context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+		*last = call{method: "Revert", principal: p, changeID: ch.ID, hostID: ch.HostID, ref: ch.Action}
+		return core.ChangeView{ID: ch.ID, State: core.StateReverted}, nil
 	}
 	// Change c1 is a controller-side compensable change, cbg a break-glass
 	// change, cunk a controller-side change of an unregistered action, cua
@@ -471,7 +471,7 @@ func TestChangeRoutes(t *testing.T) {
 		}
 	}
 
-	h.disp.ConfirmFunc = func(context.Context, core.Principal, string) (core.ChangeView, error) {
+	h.disp.ConfirmFunc = func(context.Context, core.Principal, core.ChangeRef) (core.ChangeView, error) {
 		return core.ChangeView{}, errcode.New(errcode.ChangeNotPending, "change c7 is confirmed")
 	}
 	rec = h.serve(withToken(request("POST", "/api/v1/changes/c7/confirm", ""), token))
@@ -524,8 +524,10 @@ func TestChangeOpsAuthorizeTheChangesAction(t *testing.T) {
 				if op == "revert" {
 					want = "Revert"
 				}
-				if rec.Code != 200 || last.method != want || last.changeID != tc.id {
-					t.Errorf("%s %s: %d %s, dispatched %+v", op, tc.name, rec.Code, rec.Body, last)
+				done := last
+				authorized, _ := h.disp.ChangeFunc(context.Background(), core.Principal{}, tc.id)
+				if rec.Code != 200 || done.method != want || (core.ChangeRef{ID: done.changeID, HostID: done.hostID, Action: done.ref}) != authorized.Ref() {
+					t.Errorf("%s %s: %d %s, dispatched %+v", op, tc.name, rec.Code, rec.Body, done)
 				}
 				continue
 			}

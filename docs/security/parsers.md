@@ -30,6 +30,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `tslocal.(*Prefs).UnmarshalJSON` | the preferences JSON of the Tailscale local API | `./internal/platform/tslocal` | `FuzzPrefsJSON` | - |
 | `tslocal.(*Prefs).MarshalJSON` | the preferences JSON of the Tailscale local API | `./internal/platform/tslocal` | `FuzzPrefsJSON` | - |
 | `compose.Parse` | `docker compose config --format json` output | `./internal/modules/docker/compose` | `FuzzParse` | - |
+| `compose.Includes` | the Compose files of a project | `./internal/modules/docker/compose` | `FuzzParse` | - |
 | `docker.containerDetailOf` | container inspect JSON of the Docker Engine API | `./internal/modules/docker` | `FuzzContainerDetail` | - |
 | `docker.envVars` | the environment of a container inspect document | `./internal/modules/docker` | `FuzzContainerDetail` | - |
 | `docker.redactArgs` | the command line of a container inspect document | `./internal/modules/docker` | `FuzzContainerDetail` | - |

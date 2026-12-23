@@ -235,7 +235,7 @@ func (e *Engine) sendRevert(ctx context.Context, c compositeRow, s stepRow, p co
 	if err != nil {
 		return err
 	}
-	v, err := kids.Revert(ctx, p, s.ChildID)
+	v, err := kids.Revert(ctx, p, s.Host, s.ChildID)
 	switch {
 	case err == nil && v.State == core.StateReverted:
 		prev := s.Ordinal - 1

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -350,6 +351,49 @@ func TestCCPrepareChecksTheAncestorsOfEachFile(t *testing.T) {
 	}
 }
 
+// The .env that Compose reads without being told is checked as a named one is,
+// and the plan lists it. No run names it to Compose.
+func TestCCPrepareChecksTheDefaultEnvFile(t *testing.T) {
+	const file = "/srv/bare/.env"
+	for name, tc := range map[string]struct {
+		file   *dkFile
+		reads  bool
+		detail string
+	}{
+		"none":                {},
+		"a directory":         {file: &dkFile{Mode: ccDirMode}},
+		"root's":              {file: &dkFile{Mode: 0o600}, reads: true},
+		"writable by a group": {file: &dkFile{Mode: 0o660}, detail: file + " is writable by its group or others"},
+		"a stranger's":        {file: &dkFile{Mode: 0o600, UID: 1001}, detail: file + " is owned by uid 1001"},
+		"a link":              {file: &dkFile{Mode: 0o777, Symlink: true}, detail: file + " is a symlink"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newDKHost(t)
+			ccProject(t, h, "shop")
+			h.files["/srv/bare"], h.files["/srv/bare/compose.yaml"] = dkFile{Mode: ccDirMode}, dkFile{Mode: 0o644, Data: []byte("services: {}\n")}
+			if tc.file != nil {
+				h.files[file] = *tc.file
+			}
+			p := ccDiscover(t, h, "bare", "/srv/bare", []string{"/srv/bare/compose.yaml"}, nil)
+			ccConfig(h, p, nil, ccSimple)
+			run, err := ccPrepare(h, "bare", nil)
+			if tc.detail != "" {
+				ccRefused(t, err, errcode.DockerComposeUnavailable, tc.detail)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cuHasLine(planCompose(run, "up"), " ", "env file "+file); got != tc.reads {
+				t.Errorf("the plan lists the file: %v, want %v", got, tc.reads)
+			}
+			if slices.Contains(h.cmds[0].Args, "--env-file") {
+				t.Errorf("Compose was run with %q", h.cmds[0].Args)
+			}
+		})
+	}
+}
+
 func TestCCPrepareRefusesRelativePaths(t *testing.T) {
 	h := newDKHost(t)
 	ccProject(t, h, "shop")
@@ -579,10 +623,9 @@ func TestCCPlanComposeRendersWhatTheRunDoes(t *testing.T) {
 		run  composeRun
 		want []core.DiffLine
 	}{
-		{"hash unchanged", composeRun{Project: project, Hash: old}, head},
-		{"never run before", composeRun{Project: func() projectRow { p := project; p.RunHash = ""; return p }(), Hash: now}, head},
-		{"profiles", composeRun{Project: project, Hash: old, Profiles: []string{"debug"}}, withProfile},
-		{"hash changed", composeRun{Project: project, Hash: now}, append(ccClone(head),
+		{"files unchanged", composeRun{Project: project, EnvFiles: project.EnvFiles, Hash: now}, head},
+		{"profiles", composeRun{Project: project, EnvFiles: project.EnvFiles, Hash: old, Profiles: []string{"debug"}}, withProfile},
+		{"files changed", composeRun{Project: project, EnvFiles: project.EnvFiles, Hash: now, Changed: true}, append(ccClone(head),
 			core.DiffLine{Op: "-", Text: "config hash aaaaaaaaaaaa"}, core.DiffLine{Op: "+", Text: "config hash bbbbbbbbbbbb"})},
 	}
 	for _, tc := range tests {

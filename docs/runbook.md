@@ -200,7 +200,9 @@ sudo darkpanel system install --role controller --agent-advertise <host>:<port>
    owned by root with mode 0600. Without `--passphrase-file`, the restore asks
    for the passphrase. Remove the passphrase file once the restore is done.
 3. Stop both services. A restore refuses while either runs. A stop you ask for
-   ends the unit cleanly and does not start `darkpanel-rollback.service`.
+   ends each unit cleanly within 10 seconds, whatever still runs, and does not
+   start `darkpanel-rollback.service`. What is cut off is taken up after the
+   next start, as after a power cut.
 
 ```sh
 sudo systemctl stop darkpanel-controller.service darkpanel-agent.service
@@ -502,12 +504,17 @@ sudo sh install.sh --role agent --token-file <token-file>
    nothing is pasted. Do this at each destination that the **Backup
    destinations** page shows this host at.
 5. Restore the snapshots you need, as a copy or in place. [Restoring a
-   snapshot](user/modules/backups.md#restoring-a-snapshot) explains both. A
-   database first needs its managed instance, with the users that own its
-   tables.
-6. Create the backup plans again: they were on the old machine only. Do this
-   after the restore, because a plan's retention counts the old snapshots of a
-   plan of its name, and runs without the host's data would take their place.
+   snapshot](user/modules/backups.md#restoring-a-snapshot) explains both. Two
+   kinds need something first:
+   - A database needs its managed instance, with the users that own its tables.
+   - The data directory of a Git stack needs the stack: create it again, restore
+     the directory, then deploy the stack, and restore its volumes last.
+     Restored first, the directory holds the stack's name. [Bringing a stack
+     back](user/modules/stacks.md#bringing-a-stack-back) has the steps.
+6. Create the backup plans again: they were on the old machine only. Their runs
+   leave the snapshots from before alone, also those of a plan that had the same
+   name. These stay until you
+   [remove them yourself](user/modules/backups.md#snapshots-that-no-run-removes).
 
 ### Without the host's record
 
@@ -565,8 +572,11 @@ export AWS_ACCESS_KEY_ID='<key-id>' AWS_SECRET_ACCESS_KEY='<secret-key>'
 restic -r <location> snapshots
 ```
 
-   Each run of a backup plan leaves several, all tagged `run`, and their other
-   tags say what each holds:
+   Each run of a backup plan leaves several, all tagged `run` and
+   `plan:<plan>`. Those that one plan took of the same sources also share a tag
+   `series:<id>`: a plan that was made again under its old name, or got other
+   paths, began a new series. The host that restic lists is the id of the host's
+   record in Darkpanel. The other tags say what each holds:
    - `kind:files`: the paths of the plan in `plan:<plan>`, and the volumes it
      read without stopping their containers.
    - `kind:volume`: the volume in `volume:<name>`.
@@ -574,6 +584,9 @@ restic -r <location> snapshots
      `instance:<instance>`, or the instance's users and grants when it has no
      `db:` tag.
    - `pre-restore`: what a restore was about to overwrite. Skip these.
+   - `incomplete`: restic could not read every file, or a container used the
+     volume meanwhile. Look for what is missing in an older one of the same
+     series without this tag.
 4. Restore the newest snapshot of each plan's files, of each volume, and of
    each instance's databases, users and grants, one after the other, by the id
    the list shows:

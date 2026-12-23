@@ -87,6 +87,10 @@
           },
           "module": {
             "type": "string"
+          },
+          "stack": {
+            "type": "string",
+            "description": "The Git stack the container belongs to; empty for one of another module."
           }
         },
         "type": "object",

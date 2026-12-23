@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,8 +120,9 @@ func TestUserDropRules(t *testing.T) {
 	wantDrop := []string{
 		"app: " + pgRevokeIn, "reports: " + pgRevokeIn, "postgres: " + `DROP ROLE :"user";` + "\n",
 	}
-	wantInOrder(t, pgRevokeIn, `REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM :"user";`, `REVOKE ALL ON SCHEMA public FROM :"user";`,
-		"ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE SELECT ON TABLES FROM %I", `REVOKE ALL ON DATABASE :"db" FROM :"user";`)
+	wantInOrder(t, pgRevokeIn, `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"user";`, `REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"user";`,
+		`REVOKE ALL ON SCHEMA public FROM :"user";`, "ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON %s FROM %I",
+		`REVOKE ALL ON DATABASE :"db" FROM :"user";`)
 	noOwned := func(scripts []string) {
 		t.Helper()
 		for _, s := range scripts {
@@ -167,6 +169,22 @@ func TestUserDropRules(t *testing.T) {
 	r.answer(facts{User: 1, Super: 1})
 	if _, err := r.planOf(refUserDrop, UserInput{Name: "pg1", User: "dba"}); errcode.From(err).Code != errcode.InvalidInput {
 		t.Errorf("drop of a superuser role: %v, want %s", err, errcode.InvalidInput)
+	}
+	if got := r.changes(); len(got) != 0 {
+		t.Errorf("a refused drop changed the engine: %q", got)
+	}
+
+	// A MySQL user with whose rights stored objects run is refused too: they
+	// would fail for everybody who uses them.
+	many := []string{"view shop.recent", "trigger shop.touch"}
+	for i := range maxObjects {
+		many = append(many, fmt.Sprintf("function shop.f%d", i))
+	}
+	r.answer(facts{User: 1, Defined: many})
+	_, err = r.planOf(refUserDrop, UserInput{Name: "my1", User: "dev"})
+	wantRefusal(t, err, errcode.DatabasesUserOwnsObjects, "")
+	if msg := errcode.From(err).Detail; !strings.Contains(msg, "function shop.f0, function shop.f1") || !strings.Contains(msg, "and 2 more of instance my1") {
+		t.Errorf("the refusal %q does not name the first %d objects and count the rest", msg, maxObjects)
 	}
 	if got := r.changes(); len(got) != 0 {
 		t.Errorf("a refused drop changed the engine: %q", got)

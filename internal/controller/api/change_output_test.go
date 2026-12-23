@@ -23,7 +23,11 @@ func TestChangeOutputRoute(t *testing.T) {
 		return core.ChangeView{ID: id, Action: "demo.item.add", Version: 1, Class: core.ClassComposite,
 			State: core.StateCompleted, Actor: p.Actor, CreatedAt: changeTime, UpdatedAt: changeTime}, nil
 	}
-	h.disp.TakeOutputFunc = func(_ context.Context, p core.Principal, id string) (json.RawMessage, error) {
+	h.disp.TakeOutputFunc = func(_ context.Context, p core.Principal, ch core.ChangeRef) (json.RawMessage, error) {
+		id := ch.ID
+		if v, _ := h.disp.ChangeFunc(context.Background(), p, id); ch != v.Ref() {
+			t.Errorf("the take names %+v, and its caller was authorized for %+v", ch, v.Ref())
+		}
 		takes = append(takes, strings.SplitN(p.Actor, ":", 2)[0]+" "+id)
 		if taken[id] {
 			return nil, errcode.New(errcode.ChangeNotFound, "no output")

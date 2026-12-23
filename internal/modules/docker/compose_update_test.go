@@ -3,13 +3,14 @@ package docker
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -29,9 +30,9 @@ var (
 )
 
 // upWorld is project shop on a fake host whose Compose runs act on the fake
-// daemon: pull moves nginx:1.27 to a fresh image, and up recreates
-// shop-web-1 from the image its reference tags now, leaving it exited 1
-// for the first failUps runs.
+// daemon: pull moves nginx:1.27 to a fresh image, and up recreates the
+// containers of the services it names, or all, from the image their reference
+// tags now, leaving them exited 1 for the first failUps runs.
 type upWorld struct {
 	h       *dkHost
 	p       projectRow
@@ -46,10 +47,48 @@ func newUpWorld(t *testing.T) *upWorld {
 	w := &upWorld{h: h, p: cuProject(t, h)}
 	w.hashes("web " + uwHash + "\n")
 	h.docker.putImage(dockerapi.ImageSummary{ID: uwOld, RepoTags: []string{"nginx:1.27"}, Created: 1790812800, Containers: -1, SharedSize: -1})
-	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{
-		"com.docker.compose.project": "shop", "com.docker.compose.service": "web", "com.docker.compose.config-hash": uwHash,
-	}), func(c *dockerapi.ContainerJSON) { c.Image, c.Config.Image = uwOld, "nginx:1.27" }))
+	h.docker.putNetwork(dkNetwork("shop_default"))
+	w.add("web", 1, dkRunning)
 	return w
+}
+
+// add puts container shop-<service>-<n> on the host, as Compose makes it: it runs
+// the old image of nginx:1.27 with the hash uwHash on the project's network.
+func (w *upWorld) add(service string, n int, opts ...func(*dockerapi.ContainerJSON)) {
+	c := dkContainer(fmt.Sprintf("shop-%s-%d", service, n), dkOnNetwork(dkID("network:shop_default")), dkLabels(map[string]string{
+		projectLabelName: "shop", serviceLabel: service, configHashLabel: uwHash, "com.docker.compose.container-number": strconv.Itoa(n),
+	}))
+	c.Image, c.Config.Image = uwOld, "nginx:1.27"
+	for _, o := range opts {
+		o(&c)
+	}
+	w.h.docker.put(c)
+}
+
+// waits makes a container wait for what its service depends on, as Compose
+// writes it on the container.
+func waits(dependsOn string) func(*dockerapi.ContainerJSON) {
+	return func(c *dockerapi.ContainerJSON) { c.Config.Labels["com.docker.compose.depends_on"] = dependsOn }
+}
+
+// declare makes the project's files declare the services, beside other members
+// of the resolved configuration in more, each with the hash uwHash.
+func (w *upWorld) declare(services, more string) {
+	w.h.t.Helper()
+	const networks = `"networks": {"default": {"name": "shop_default", "ipam": {}}}`
+	if !strings.Contains(more, `"networks"`) {
+		more += networks + ","
+	}
+	var names map[string]any
+	if err := json.Unmarshal([]byte(services), &names); err != nil {
+		w.h.t.Fatal(err)
+	}
+	ccConfig(w.h, w.p, w.p.Profiles, `{"name": "shop", `+more+`"services": `+services+`}`)
+	var hashes strings.Builder
+	for _, s := range slices.Sorted(maps.Keys(names)) {
+		hashes.WriteString(s + " " + uwHash + "\n")
+	}
+	w.hashes(hashes.String())
 }
 
 // hashes scripts the output of `config --hash *`.
@@ -57,11 +96,11 @@ func (w *upWorld) hashes(out string) {
 	w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "config", "--hash", "*"))] = core.CmdResult{Stdout: []byte(out)}
 }
 
-// resolved scripts what `config --hash *` answers for the resolved
-// configuration, which it reads from its stdin.
+// resolved scripts what `config --hash *` answers with the override that it
+// reads from its stdin.
 func (w *upWorld) resolved(res core.CmdResult) {
 	p := w.p
-	p.Files = []string{"/dev/stdin"}
+	p.Files = append(slices.Clone(p.Files), "/dev/stdin")
 	w.h.results[cuKey(composeArgs(p, p.Profiles, "config", "--hash", "*"))] = res
 }
 
@@ -69,8 +108,8 @@ func (w *upWorld) before(cmd core.Cmd) {
 	f := w.h.docker
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	switch verb := strings.Join(cmd.Args[len(cmd.Args)-1:], ""); {
-	case verb == "pull":
+	switch names := slices.Index(cmd.Args, "--"); {
+	case slices.Contains(cmd.Args, "pull"):
 		w.pulls++
 		for id, i := range f.images {
 			i.RepoTags = slices.DeleteFunc(i.RepoTags, func(t string) bool { return t == "nginx:1.27" })
@@ -80,7 +119,7 @@ func (w *upWorld) before(cmd core.Cmd) {
 	case slices.Contains(cmd.Args, "up"):
 		w.ups++
 		for id, c := range f.containers {
-			if c.Config.Labels["com.docker.compose.project"] != "shop" {
+			if c.Config.Labels[projectLabelName] != "shop" || c.Config.Labels[oneOffLabel] != "" || names > 0 && !slices.Contains(cmd.Args[names:], c.Config.Labels[serviceLabel]) {
 				continue
 			}
 			if img, ok := f.findImage(c.Config.Image); ok {
@@ -189,7 +228,7 @@ func TestComposeUpdate(t *testing.T) {
 			w.record(es[0], false).Services["web"].ID != uwOld || w.record(es[0], true).Services["web"].ID != uwFresh {
 			t.Errorf("effects %+v", es)
 		}
-		if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, composeArgs(w.p, w.p.Profiles, "up", "-d", "--no-build")) {
+		if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, composeArgs(w.p, w.p.Profiles, "up", "-d", "--no-build", "--no-deps", "--scale=web=1", "--", "web")) {
 			t.Errorf("last command %q", last)
 		}
 
@@ -212,29 +251,21 @@ func TestComposeUpdate(t *testing.T) {
 		if len(w.verbs()) != 0 || len(w.h.journal.effects()) != 0 {
 			t.Errorf("a refused update ran %v and journaled %v", w.verbs(), w.h.journal.effects())
 		}
-		// A service whose container is gone, or a container no service declares, is a change too.
-		w.hashes("web " + uwHash + "\ncache " + uwHash + "\n")
-		_, err = w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
-		ccRefused(t, err, errcode.DockerComposeConfigChanged, "cache")
-		w.hashes("")
-		_, err = w.h.dk().composeUpdate().Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
-		ccRefused(t, err, errcode.DockerComposeConfigChanged, "web")
 	})
 
 	// Compose hashes what an env_file holds, and config --hash its name.
 	t.Run("env file", func(t *testing.T) {
 		w := newUpWorld(t)
+		w.declare(`{"web": {"image": "nginx:1.27", "environment": {"A": "$$b"}, "networks": {"default": null}}}`, "")
 		w.hashes("web " + strings.Repeat("b", 64) + "\n")
 		w.resolved(core.CmdResult{Stdout: []byte("web " + uwHash + "\n")})
 		def := w.h.dk().composeUpdate()
 		if _, err := def.Handler.Plan(ctx, w.env("", core.ActorAutoUpdate), json.RawMessage(cuInput)); err != nil {
 			t.Fatalf("Plan: %v", err)
 		}
-		var got, want any
 		last := w.h.cmds[len(w.h.cmds)-1]
-		if err := errors.Join(json.Unmarshal(last.Stdin, &got), json.Unmarshal([]byte(cuConfigJSON), &want)); err != nil || !reflect.DeepEqual(got, want) ||
-			!slices.Contains(last.Args, "/dev/stdin") {
-			t.Errorf("the last command is %q with %q on its stdin (%v), want the hashes of the resolved configuration", last.Args, last.Stdin, err)
+		if want := `{"services": {"web": {"env_file": !reset [], "environment": {"A":"$$b"}}}}`; string(last.Stdin) != want || !slices.Contains(last.Args, "/dev/stdin") {
+			t.Errorf("the last command is %q with %q on its stdin, want the hashes with the values of the env files", last.Args, last.Stdin)
 		}
 		if out, err := w.task(t, w.env("chg1", core.ActorAutoUpdate), cuInput); err != nil || !slices.Equal(out.Changed, []string{"web"}) {
 			t.Fatalf("Task = %+v, %v", out, err)
@@ -448,6 +479,7 @@ func newComposeShop(t *testing.T, file string) *composeShop {
 		s.h.files[p] = dkFile{Mode: ccDirMode}
 	}
 	s.h.files[pluginDir], s.h.files[pluginDir+"/docker-compose"] = dkFile{Mode: ccDirMode}, dkFile{Mode: 0o755}
+	s.h.docker.putNetwork(dkNetwork("shop_default"))
 	s.k = s.h.dk()
 	fake := s.k.d.lstat
 	s.k.d.tryOpen, s.k.d.readRegular = tryOpen, readRegular
@@ -482,7 +514,7 @@ func (s *composeShop) made(file string, without ...string) {
 	for line := range strings.Lines(string(res.Stdout)) {
 		service, hash, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if !slices.Contains(without, service) {
-			s.h.docker.put(dkContainer("shop-"+service+"-1", dkRunning, dkLabels(map[string]string{
+			s.h.docker.put(dkContainer("shop-"+service+"-1", dkRunning, dkOnNetwork(dkID("network:shop_default")), dkLabels(map[string]string{
 				projectLabelName: "shop", serviceLabel: service, configHashLabel: hash,
 			})))
 		}
@@ -635,7 +667,9 @@ func TestComposeUpdateKnowsSharedContainers(t *testing.T) {
 		"a-run":      {projectLabelName: "shop", serviceLabel: "vpn", oneOffLabel: "True"},
 		"shop-vpn-2": {projectLabelName: "shop", serviceLabel: "vpn", configHashLabel: s.label("vpn")},
 	} {
-		s.h.docker.put(dkContainer(name, dkRunning, dkLabels(labels)))
+		s.h.docker.put(dkContainer(name, dkRunning, dkOnNetwork(dkID("network:shop_default")), dkLabels(labels), func(c *dockerapi.ContainerJSON) {
+			c.Image = "sha256:" + dkID("image:shop-vpn-1")
+		}))
 	}
 	if _, err := s.plan(s.k.composeUpdate()); err != nil {
 		t.Fatalf("the plan of a project nobody changed since its up: %v", err)
@@ -662,7 +696,7 @@ func TestComposeUpdateKnowsSharedContainers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.refused(errcode.DockerComposeConfigChanged, "service vpn has no container")
+	s.refused(errcode.DockerComposeConfigChanged, "service vpn does not run, and service ipc needs it")
 }
 
 // The refusal of an update sends the operator to an up, whose plan names what

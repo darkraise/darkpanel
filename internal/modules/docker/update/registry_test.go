@@ -134,6 +134,10 @@ func TestRegistryCompose(t *testing.T) {
 		t.Fatal(err)
 	}
 	registryauthtest.SignIn(t, r.env, shopRegistry, "newer")
+	on = func(string) {
+		r.api.add("shop", "web", "c-web2", "sha256:web1", "nginx:1.27", running, "unless-stopped")
+		r.api.add("shop", "db", "c-db2", "sha256:db1", shopDB, healthy, "unless-stopped")
+	}
 	if err := Rollback(ctx, deps(), shop, shopRecord); err != nil {
 		t.Fatal(err)
 	}
@@ -262,6 +266,40 @@ func TestRegistryComposeOnceMore(t *testing.T) {
 	d.Registries = brokenAfterwards{d.Registries, new(int)}
 	if err := PullUp(t.Context(), d, shop, time.Second); errcode.From(err).Code != errcode.DockerRegistryRefused || r.verbs() != "pull config" {
 		t.Errorf("err = %v after %q, want %s after the one run", err, r.verbs(), errcode.DockerRegistryRefused)
+	}
+}
+
+// An update of some services asks and speaks of their registries alone, and its
+// second run is for the same services as its first.
+func TestRegistryComposeOfSomeServices(t *testing.T) {
+	const sparse = "Error response from daemon: denied\n"
+	some := shop
+	some.Services = []string{"db"}
+	for want, p := range map[string]Project{
+		"Docker Hub or " + shopRegistry + " refused an image of project shop, and Compose does not say which of them; an admin can see the sign-ins" + sharedTab: shop,
+		shopRegistry + " refused the image of service db in project shop: it asks for a sign-in, or has no such image; an admin can sign in" + sharedTab:         some,
+	} {
+		r, deps := newSignInRig(t)
+		r.run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
+			if verb == "config" {
+				return &core.CmdResult{Stdout: []byte(shopImages)}
+			}
+			return &core.CmdResult{ExitCode: 18, Stderr: []byte(sparse)}
+		}
+		if e := errcode.From(PullUp(t.Context(), deps(), p, time.Second)); e.Code != errcode.DockerRegistryRefused || e.Detail != want {
+			t.Errorf("services %q: %s %q\nwant %q", p.Services, e.Code, e.Detail, want)
+		}
+	}
+
+	r, deps := newSignInRig(t)
+	registryauthtest.SignIn(t, r.env, shopRegistry, "old")
+	r.takes("right", false, registryauthtest.WrongPassword(shopDB))
+	if err := PullUp(t.Context(), deps(), some, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	pull := shopPrefix + "pull -- db"
+	if got, want := r.run.vectors(), []string{pull, shopPrefix + "config --format json", pull, shopPrefix + "up -d --no-build --no-deps --scale=db=1 -- db"}; !slices.Equal(got, want) {
+		t.Errorf("commands %q, want %q", got, want)
 	}
 }
 

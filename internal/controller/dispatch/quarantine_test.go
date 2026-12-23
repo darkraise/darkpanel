@@ -51,13 +51,13 @@ func TestQuarantineRefusesMutations(t *testing.T) {
 	_ = wantCode(t, err, errcode.Quarantined)
 	_, err = d.Apply(ctx, alice, "", refCtlSet, ctlPlan.PlanID, core.ApplyOptions{})
 	_ = wantCode(t, err, errcode.Quarantined)
-	_, err = d.Undo(ctx, alice, done.ID)
+	_, err = d.Undo(ctx, alice, done.Ref())
 	_ = wantCode(t, err, errcode.Quarantined)
-	_, err = d.Repair(ctx, alice, done.ID, core.RepairRequest{})
+	_, err = d.Repair(ctx, alice, done.Ref(), core.RepairRequest{})
 	_ = wantCode(t, err, errcode.Quarantined)
-	_, err = d.Release(ctx, alice, done.ID, "given up")
+	_, err = d.Release(ctx, alice, done.Ref(), "given up")
 	_ = wantCode(t, err, errcode.Quarantined)
-	_, err = d.Resolve(ctx, alice, done.ID, 1, core.ResolveRequest{Resolution: core.ResolutionAccept})
+	_, err = d.Resolve(ctx, alice, done.Ref(), 1, core.ResolveRequest{Resolution: core.ResolutionAccept})
 	_ = wantCode(t, err, errcode.Quarantined)
 	_, err = d.Children().Undo(ctx, alice, "", done.ID, nil)
 	_ = wantCode(t, err, errcode.Quarantined)
@@ -69,7 +69,7 @@ func TestQuarantineRefusesMutations(t *testing.T) {
 	if _, err := d.Read(ctx, alice, testHost, refGet, json.RawMessage(`{"name":"a"}`)); err != nil {
 		t.Errorf("read while quarantined: %v", err)
 	}
-	if v, err := d.Confirm(ctx, alice, confirmable.ID); err != nil || v.State != core.StateConfirmed {
+	if v, err := d.Confirm(ctx, alice, confirmable.Ref()); err != nil || v.State != core.StateConfirmed {
 		t.Errorf("confirm while quarantined = %+v, %v; want confirmed", v, err)
 	}
 	// kv.item.set holds its lock while pending, so the change to revert is
@@ -77,7 +77,7 @@ func TestQuarantineRefusesMutations(t *testing.T) {
 	g.on.Store(false)
 	revertible := h.applyAgent(d, "b", core.ApplyOptions{})
 	g.on.Store(true)
-	if v, err := d.Revert(ctx, alice, revertible.ID); err != nil || v.State != core.StateReverted {
+	if v, err := d.Revert(ctx, alice, revertible.Ref()); err != nil || v.State != core.StateReverted {
 		t.Errorf("revert while quarantined = %+v, %v; want reverted", v, err)
 	}
 
@@ -95,7 +95,7 @@ func TestQuarantineGateRunsFirst(t *testing.T) {
 	_, d, g := qgDispatcher(t)
 	ctx := context.Background()
 	g.on.Store(true)
-	_, err := d.Undo(ctx, alice, "01UNKNOWN")
+	_, err := d.Undo(ctx, alice, core.ChangeRef{ID: "01UNKNOWN"})
 	_ = wantCode(t, err, errcode.Quarantined)
 	_, err = d.Apply(ctx, alice, testHost, refSet, "01UNKNOWN", core.ApplyOptions{})
 	_ = wantCode(t, err, errcode.Quarantined)

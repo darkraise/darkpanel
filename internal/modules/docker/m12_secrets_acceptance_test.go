@@ -178,8 +178,8 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 		t.Error("an update whose containers do not start succeeded")
 	}
 	printed := core.CmdResult{ExitCode: 1, Stderr: []byte("invalid interpolation of " + secrets[0] + " and " + secrets[1] + "\n")}
-	for i, args := range [][]string{{"up", "-d", "--no-build"}, {"pull"}, {"config", "--hash", "*"}, {"config", "--format", "json"},
-		{"config", "--format", "json", "--no-interpolate"}} {
+	for i, args := range [][]string{{"up", "-d", "--no-build", "--no-deps", "--scale=web=1", "--", "web"}, {"pull", "--", "web"}, {"config", "--hash", "*"},
+		{"config", "--format", "json"}, {"config", "--format", "json", "--no-interpolate"}} {
 		h.results[cuKey(composeArgs(w.p, w.p.Profiles, args...))] = printed
 		if err := run("chg" + string(rune('3'+i))); err == nil {
 			t.Errorf("an update whose compose %s fails succeeded", args[0])

@@ -36,6 +36,8 @@ describe("M12 fixtures", () => {
     runsDefault: ["backups.run.list", { runs: fx.runsDefault, cursor: "", module: "on", plans: [] }],
     scheduleNext: ["backups.schedule.check", fx.scheduleNext],
     snapshotsDefault: ["backups.snapshot.list", { snapshots: fx.snapshotsDefault }],
+    snapshotsShared: ["backups.snapshot.list", { snapshots: fx.snapshotsShared }],
+    snapshotsIncomplete: ["backups.snapshot.list", { snapshots: fx.snapshotsIncomplete }],
     snapshotsRebuilt: ["backups.snapshot.list", { snapshots: fx.snapshotsRebuilt }],
     snapshotsRefused: ["backups.snapshot.list", { snapshots: fx.snapshotsRefused }],
     snapshotsWorst: ["backups.snapshot.list", { snapshots: fx.snapshotsWorst }],

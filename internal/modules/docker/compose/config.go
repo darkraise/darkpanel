@@ -5,12 +5,17 @@ package compose
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
+
+	"go.yaml.in/yaml/v4"
 )
 
 // MaxConfigBytes is the largest configuration Parse accepts.
@@ -36,20 +41,70 @@ type Service struct {
 	ContainerName string
 	Networks      []string // network keys the service joins, sorted
 	Volumes       []string // named-volume sources of its volume mounts, sorted
+	Configs       []string // keys of the configs and of the secrets it is given, sorted
+	Secrets       []string
 	Labels        map[string]string
 	// ContainerRefs are the containers the service names through
 	// network_mode, pid or ipc ("container:<name>"), volumes_from
 	// ("container:<name>[:ro|:rw]") and external_links ("<name>[:<alias>]"),
 	// sorted and distinct.
 	ContainerRefs []string
+	// Shares are the services whose network, processes or IPC it uses
+	// ("service:<name>"), sorted and distinct.
+	Shares []string
+	Scale  *int // how many containers it declares, nil when it leaves that open
+}
+
+// Containers is how many containers s declares: one unless it says otherwise.
+func (s Service) Containers() int {
+	if s.Scale == nil {
+		return 1
+	}
+	return *s.Scale
+}
+
+// GivenByValue is the first config or secret that service gets as a value and
+// not as a file, such as "secret key", and "" when there is none.
+func (c Config) GivenByValue(service string) string {
+	for _, key := range c.Services[service].Configs {
+		if c.Configs[key].File == "" {
+			return "config " + key
+		}
+	}
+	for _, key := range c.Services[service].Secrets {
+		if c.Secrets[key].File == "" {
+			return "secret " + key
+		}
+	}
+	return ""
 }
 
 // Object is one top-level network, volume, config or secret of a Config.
 type Object struct {
 	Keys     []string // every key of the object, sorted
 	Name     string   // the resolved "name" member, "" when absent
+	File     string   // of a config or a secret, "" when its value is given otherwise
 	External bool
 	Labels   map[string]string
+}
+
+// Includes reports whether file, a Compose file, takes in others with include.
+// Compose reads those, and a .env beside each, and names none of them in what it
+// prints. A file that is no YAML counts as one that does.
+func Includes(file []byte) bool {
+	dec := yaml.NewDecoder(bytes.NewReader(file))
+	for {
+		var doc struct {
+			Include yaml.Node `yaml:"include"`
+		}
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return false
+		}
+		if err != nil || !doc.Include.IsZero() {
+			return true
+		}
+	}
 }
 
 // ImageName is the image a service runs: its image member, else
@@ -107,7 +162,8 @@ func parseService(path string, raw json.RawMessage) (Service, error) {
 		return Service{}, err
 	}
 	s := Service{Keys: keysOf(ms)}
-	var refs []string
+	var refs, shares []string
+	var replicas *int
 	for _, m := range ms {
 		p := path + "." + m.key
 		switch m.key {
@@ -116,6 +172,8 @@ func parseService(path string, raw json.RawMessage) (Service, error) {
 			if v, err = stringOf(m.val, p); err == nil {
 				if ref, ok := strings.CutPrefix(v, "container:"); ok {
 					refs = append(refs, ref)
+				} else if name, ok := strings.CutPrefix(v, "service:"); ok {
+					shares = append(shares, name)
 				}
 			}
 		case "volumes_from":
@@ -148,21 +206,45 @@ func parseService(path string, raw json.RawMessage) (Service, error) {
 				s.Networks = keysOf(nets)
 			}
 		case "volumes":
-			s.Volumes, err = volumeSources(m.val, p)
+			s.Volumes, err = sourcesOf(m.val, p, "volume")
+		case "configs":
+			s.Configs, err = sourcesOf(m.val, p, "")
+		case "secrets":
+			s.Secrets, err = sourcesOf(m.val, p, "")
 		case "build":
 			s.Build = true
 		case "provider":
 			s.Provider = true
+		case "scale":
+			s.Scale, err = countOf(m.val, p)
+		case "deploy":
+			var section []member
+			if section, err = objectOf(m.val, p); err == nil {
+				for _, d := range section {
+					if d.key == "replicas" {
+						replicas, err = countOf(d.val, p+".replicas")
+					}
+				}
+			}
 		}
 		if err != nil {
 			return Service{}, err
 		}
 	}
-	if refs = slices.DeleteFunc(refs, func(r string) bool { return r == "" }); len(refs) > 0 {
-		slices.Sort(refs)
-		s.ContainerRefs = slices.Compact(refs)
+	if s.Scale == nil {
+		s.Scale = replicas
 	}
+	s.ContainerRefs, s.Shares = distinct(refs), distinct(shares)
 	return s, nil
+}
+
+// distinct sorts names and leaves out the empty and the repeated; nil for none.
+func distinct(names []string) []string {
+	if names = slices.DeleteFunc(names, func(n string) bool { return n == "" }); len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 func parseObject(path string, raw json.RawMessage) (Object, error) {
@@ -176,6 +258,8 @@ func parseObject(path string, raw json.RawMessage) (Object, error) {
 		switch m.key {
 		case "name":
 			o.Name, err = stringOf(m.val, p)
+		case "file":
+			o.File, err = stringOf(m.val, p)
 		case "external":
 			o.External, err = boolOf(m.val, p)
 		case "labels":
@@ -188,9 +272,31 @@ func parseObject(path string, raw json.RawMessage) (Object, error) {
 	return o, nil
 }
 
-// volumeSources returns the sorted, distinct sources of the mounts of type
-// volume that name a volume.
-func volumeSources(raw json.RawMessage, path string) ([]string, error) {
+// NetworkHashes is what Compose labels each network with that it makes from
+// resolved, the output of `docker compose config --format json`, by its key: the
+// label com.docker.compose.config-hash. That output doubles each "$".
+func NetworkHashes(resolved []byte) (map[string]string, error) {
+	var cfg struct {
+		Networks map[string]json.RawMessage `json:"networks"`
+	}
+	if err := json.Unmarshal(resolved, &cfg); err != nil {
+		return nil, fmt.Errorf("compose: read the networks: %w", err)
+	}
+	hashes := make(map[string]string, len(cfg.Networks))
+	for key, raw := range cfg.Networks {
+		var b bytes.Buffer
+		if err := json.Compact(&b, raw); err != nil {
+			return nil, fmt.Errorf("compose: read network %s: %w", key, err)
+		}
+		sum := sha256.Sum256(bytes.ReplaceAll(b.Bytes(), []byte("$$"), []byte("$")))
+		hashes[key] = hex.EncodeToString(sum[:])
+	}
+	return hashes, nil
+}
+
+// sourcesOf returns the sorted, distinct sources that the elements of raw name,
+// those of type typ alone when it is not "".
+func sourcesOf(raw json.RawMessage, path, typ string) ([]string, error) {
 	if len(raw) == 0 || raw[0] != '[' {
 		return nil, fmt.Errorf("compose: %s must be an array", path)
 	}
@@ -205,11 +311,11 @@ func volumeSources(raw json.RawMessage, path string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		var typ, source string
+		var got, source string
 		for _, m := range ms {
 			switch m.key {
 			case "type":
-				typ, err = stringOf(m.val, p+".type")
+				got, err = stringOf(m.val, p+".type")
 			case "source":
 				source, err = stringOf(m.val, p+".source")
 			}
@@ -217,12 +323,11 @@ func volumeSources(raw json.RawMessage, path string) ([]string, error) {
 				return nil, err
 			}
 		}
-		if typ == "volume" && source != "" {
+		if typ == "" || got == typ {
 			sources = append(sources, source)
 		}
 	}
-	slices.Sort(sources)
-	return slices.Compact(sources), nil
+	return distinct(sources), nil
 }
 
 // member is one key of a JSON object and its raw value.
@@ -348,6 +453,15 @@ func boolOf(raw json.RawMessage, path string) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("compose: %s must be a boolean", path)
+}
+
+// countOf reads a number of containers.
+func countOf(raw json.RawMessage, path string) (*int, error) {
+	n, err := strconv.Atoi(string(raw))
+	if err != nil || n < 0 {
+		return nil, fmt.Errorf("compose: %s must be a number of containers", path)
+	}
+	return &n, nil
 }
 
 // keysOf returns the keys of ms, sorted; nil for none.

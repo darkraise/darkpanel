@@ -12,18 +12,30 @@ import (
 
 var _ core.DispatcherChangeOps = (*Dispatcher)(nil)
 
-// changeSide finds where changeID lives: on the controller engine, with a
-// nil client, or on the agent of hostID that core_change_index names or that
-// holds it.
-func (d *Dispatcher) changeSide(ctx context.Context, changeID string) (string, core.AgentClient, error) {
-	_, err := d.cfg.Engine.Change(ctx, changeID)
-	switch {
-	case err == nil:
-		return "", nil, nil
-	case !isChangeNotFound(err):
-		return "", nil, err
+// changeSide returns where ch lives: nil for the controller engine, else the
+// client of its host. It looks for the owner of that id again: unless
+// core_change_index has it, that is what the hosts say, and one that claimed the
+// change when ch was looked at can be silent now, so that another is found. A
+// change of another host or action than ch is change.ambiguous, as nobody
+// checked whether the caller may act on that one.
+func (d *Dispatcher) changeSide(ctx context.Context, ch core.ChangeRef) (core.AgentClient, error) {
+	v, err := d.cfg.Engine.Change(ctx, ch.ID)
+	now := v.Ref()
+	if isChangeNotFound(err) {
+		now, err = d.owner(ctx, ch.ID)
 	}
-	return d.owner(ctx, changeID)
+	switch {
+	case err != nil:
+		return nil, err
+	case now != ch:
+		d.cfg.Log.Warn("dispatch: a change is another's than when it was looked at; one host lies, or is a copy of another", "change", ch.ID,
+			"then", ch.HostID+" "+ch.Action.String(), "now", now.HostID+" "+now.Action.String())
+		return nil, errcode.New(errcode.ChangeAmbiguous, fmt.Sprintf(
+			"change %s is not the one that this request was allowed for: another host has it now; the controller's log names both", ch.ID))
+	case ch.HostID == "":
+		return nil, nil
+	}
+	return d.cfg.Hosts.Agent(ctx, ch.HostID)
 }
 
 // changeSideInWindow is changeSide for undo, repair and resolve: an agent
@@ -31,85 +43,55 @@ func (d *Dispatcher) changeSide(ctx context.Context, changeID string) (string, c
 // the support window, unless its action is a core.update action, as plan and
 // apply are. Module enablement is not checked: disabling a module must not
 // strand a pending or failed change.
-func (d *Dispatcher) changeSideInWindow(ctx context.Context, changeID string) (string, core.AgentClient, error) {
-	hostID, c, err := d.changeSide(ctx, changeID)
+func (d *Dispatcher) changeSideInWindow(ctx context.Context, ch core.ChangeRef) (core.AgentClient, error) {
+	c, err := d.changeSide(ctx, ch)
 	if err != nil || c == nil {
-		return hostID, c, err
+		return nil, err
 	}
-	action, err := d.changeAction(ctx, hostID, changeID, c)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := d.inWindow(hostID, action); err != nil {
-		return "", nil, err
-	}
-	return hostID, c, nil
-}
-
-// changeAction is the action of hostID's change changeID: core_change_index's
-// row, else the action of the change as the agent reports it, because the
-// index write after an apply may have failed.
-func (d *Dispatcher) changeAction(ctx context.Context, hostID, changeID string, c core.AgentClient) (string, error) {
-	var action string
-	err := d.cfg.DB.Read().QueryRowContext(ctx,
-		"SELECT action FROM core_change_index WHERE change_id = ? AND host_id = ?", changeID, hostID).Scan(&action)
-	switch {
-	case err == nil:
-		return action, nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return "", fmt.Errorf("dispatch: read change index: %w", err)
-	}
-	v, err := c.Change(ctx, changeID)
-	if err != nil {
-		return "", err
-	}
-	if v, err = checkChange(v, hostID, changeID); err != nil {
-		return "", err
-	}
-	return v.Action, nil
+	return c, d.inWindow(ch.HostID, ch.Action.Name)
 }
 
 // Undo undoes a change where it lives, then ingests its host's journal. The
 // operator's undo carries no call context; only a composite's unwind does.
-func (d *Dispatcher) Undo(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
+func (d *Dispatcher) Undo(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
 	if err := d.admitMutation(ctx); err != nil {
 		return core.ChangeView{}, err
 	}
-	hostID, c, err := d.changeSideInWindow(ctx, changeID)
+	c, err := d.changeSideInWindow(ctx, ch)
 	if err != nil {
 		return core.ChangeView{}, err
 	}
 	if c == nil {
-		return d.cfg.Engine.Undo(ctx, p, changeID, nil)
+		return d.cfg.Engine.Undo(ctx, p, ch.ID, nil)
 	}
-	v, err := c.Undo(ctx, p, changeID, nil)
+	v, err := c.Undo(ctx, p, ch.ID, nil)
 	if err != nil {
 		return v, err
 	}
-	d.ingest(ctx, hostID)
-	return checkChange(v, hostID, changeID)
+	d.ingest(ctx, ch.HostID)
+	return checkChange(v, ch.HostID, ch.ID)
 }
 
 // Repair repairs a change where it lives (spec 1.3). A plan it answers is
 // indexed with the change it repairs, so the client applies it through the
 // ordinary apply route. A step of a composite being released is refused:
 // the release decides that step.
-func (d *Dispatcher) Repair(ctx context.Context, p core.Principal, changeID string, req core.RepairRequest) (core.RepairResult, error) {
+func (d *Dispatcher) Repair(ctx context.Context, p core.Principal, ch core.ChangeRef, req core.RepairRequest) (core.RepairResult, error) {
 	if err := d.admitMutation(ctx); err != nil {
 		return core.RepairResult{}, err
 	}
-	if err := d.refuseReleasingParent(ctx, changeID); err != nil {
+	if err := d.refuseReleasingParent(ctx, ch.ID); err != nil {
 		return core.RepairResult{}, err
 	}
-	hostID, c, err := d.changeSideInWindow(ctx, changeID)
+	c, err := d.changeSideInWindow(ctx, ch)
 	if err != nil {
 		return core.RepairResult{}, err
 	}
 	var res core.RepairResult
 	if c == nil {
-		res, err = d.cfg.Engine.Repair(ctx, p, changeID, req)
+		res, err = d.cfg.Engine.Repair(ctx, p, ch.ID, req)
 	} else {
-		res, err = c.Repair(ctx, p, changeID, req)
+		res, err = c.Repair(ctx, p, ch.ID, req)
 	}
 	if err != nil {
 		return core.RepairResult{}, err
@@ -119,103 +101,103 @@ func (d *Dispatcher) Repair(ctx context.Context, p core.Principal, changeID stri
 		if c == nil {
 			return res, nil
 		}
-		d.ingest(ctx, hostID)
-		v, err := checkChange(*res.Change, hostID, changeID)
+		d.ingest(ctx, ch.HostID)
+		v, err := checkChange(*res.Change, ch.HostID, ch.ID)
 		if err != nil {
 			return core.RepairResult{}, err
 		}
 		res.Change = &v
 		return res, nil
 	case res.Plan != nil && res.Change == nil:
-		if res.Plan.HostID != hostID {
+		if res.Plan.HostID != ch.HostID {
 			return core.RepairResult{}, fmt.Errorf("dispatch: repair of change %s on %q answered with a plan on %q",
-				changeID, hostID, res.Plan.HostID)
+				ch.ID, ch.HostID, res.Plan.HostID)
 		}
-		if err := d.rememberRepair(ctx, hostID, *res.Plan, changeID); err != nil {
+		if err := d.rememberRepair(ctx, ch.HostID, *res.Plan, ch.ID); err != nil {
 			return core.RepairResult{}, err
 		}
 		return res, nil
 	}
-	return core.RepairResult{}, fmt.Errorf("dispatch: repair of change %s answered neither a change nor a plan, or both", changeID)
+	return core.RepairResult{}, fmt.Errorf("dispatch: repair of change %s answered neither a change nor a plan, or both", ch.ID)
 }
 
 // Release gives up a change where it lives, then ingests its host's journal.
-func (d *Dispatcher) Release(ctx context.Context, p core.Principal, changeID, reason string) (core.ReleaseResult, error) {
+func (d *Dispatcher) Release(ctx context.Context, p core.Principal, ch core.ChangeRef, reason string) (core.ReleaseResult, error) {
 	if err := d.admitMutation(ctx); err != nil {
 		return core.ReleaseResult{}, err
 	}
-	hostID, c, err := d.changeSide(ctx, changeID)
+	c, err := d.changeSide(ctx, ch)
 	if err != nil {
 		return core.ReleaseResult{}, err
 	}
 	if c == nil {
-		return d.cfg.Engine.Release(ctx, p, changeID, reason, nil)
+		return d.cfg.Engine.Release(ctx, p, ch.ID, reason, nil)
 	}
-	res, err := c.Release(ctx, p, changeID, reason, nil)
+	res, err := c.Release(ctx, p, ch.ID, reason, nil)
 	if err != nil {
 		return core.ReleaseResult{}, err
 	}
-	d.ingest(ctx, hostID)
-	if res.Change, err = checkChange(res.Change, hostID, changeID); err != nil {
+	d.ingest(ctx, ch.HostID)
+	if res.Change, err = checkChange(res.Change, ch.HostID, ch.ID); err != nil {
 		return core.ReleaseResult{}, err
 	}
 	return res, nil
 }
 
 // Effects lists a change's effects where it lives.
-func (d *Dispatcher) Effects(ctx context.Context, p core.Principal, changeID string) ([]core.EffectView, error) {
-	_, c, err := d.changeSide(ctx, changeID)
+func (d *Dispatcher) Effects(ctx context.Context, p core.Principal, ch core.ChangeRef) ([]core.EffectView, error) {
+	c, err := d.changeSide(ctx, ch)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
-		return d.cfg.Engine.Effects(ctx, changeID)
+		return d.cfg.Engine.Effects(ctx, ch.ID)
 	}
-	return c.Effects(ctx, p, changeID)
+	return c.Effects(ctx, p, ch.ID)
 }
 
 // Observe reads one effect's resource where its change lives.
-func (d *Dispatcher) Observe(ctx context.Context, p core.Principal, changeID string, seq int) (core.ObserveResult, error) {
-	_, c, err := d.changeSide(ctx, changeID)
+func (d *Dispatcher) Observe(ctx context.Context, p core.Principal, ch core.ChangeRef, seq int) (core.ObserveResult, error) {
+	c, err := d.changeSide(ctx, ch)
 	if err != nil {
 		return core.ObserveResult{}, err
 	}
 	if c == nil {
-		return d.cfg.Engine.Observe(ctx, p, changeID, seq)
+		return d.cfg.Engine.Observe(ctx, p, ch.ID, seq)
 	}
-	return c.Observe(ctx, p, changeID, seq)
+	return c.Observe(ctx, p, ch.ID, seq)
 }
 
 // Resolve resolves an effect where its change lives, then ingests its
 // host's journal.
-func (d *Dispatcher) Resolve(ctx context.Context, p core.Principal, changeID string, seq int, req core.ResolveRequest) (core.EffectView, error) {
+func (d *Dispatcher) Resolve(ctx context.Context, p core.Principal, ch core.ChangeRef, seq int, req core.ResolveRequest) (core.EffectView, error) {
 	if err := d.admitMutation(ctx); err != nil {
 		return core.EffectView{}, err
 	}
-	hostID, c, err := d.changeSideInWindow(ctx, changeID)
+	c, err := d.changeSideInWindow(ctx, ch)
 	if err != nil {
 		return core.EffectView{}, err
 	}
 	if c == nil {
-		return d.cfg.Engine.Resolve(ctx, p, changeID, seq, req)
+		return d.cfg.Engine.Resolve(ctx, p, ch.ID, seq, req)
 	}
-	v, err := c.Resolve(ctx, p, changeID, seq, req)
+	v, err := c.Resolve(ctx, p, ch.ID, seq, req)
 	if err != nil {
 		return v, err
 	}
-	d.ingest(ctx, hostID)
+	d.ingest(ctx, ch.HostID)
 	return v, nil
 }
 
 // Steps lists a composite's steps. Composites run on the controller, so an
 // agent change has none.
-func (d *Dispatcher) Steps(ctx context.Context, _ core.Principal, changeID string) ([]core.StepView, error) {
-	_, c, err := d.changeSide(ctx, changeID)
+func (d *Dispatcher) Steps(ctx context.Context, _ core.Principal, ch core.ChangeRef) ([]core.StepView, error) {
+	c, err := d.changeSide(ctx, ch)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
-		return d.cfg.Engine.Steps(ctx, changeID)
+		return d.cfg.Engine.Steps(ctx, ch.ID)
 	}
 	return []core.StepView{}, nil
 }

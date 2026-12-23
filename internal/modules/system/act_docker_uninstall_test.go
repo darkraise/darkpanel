@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -27,7 +28,12 @@ func TestDockerUninstallRefusals(t *testing.T) {
 		text  string
 	}{
 		{"integration on", `{"purge":false}`, func(h *sysHost) { h.firewallDockerIntegration(true) }, "system.firewall_integration_on", "firewall.docker.disable"},
-		{"firewall change pending", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-fw", "firewall.rules.apply", "awaiting_confirmation") }, "system.firewall_pending", "c-fw"},
+		{"firewall change pending", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-fw", "firewall.rules.apply", core.StatePending) }, "system.firewall_pending", "c-fw"},
+		{"firewall change to repair", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-fw", "firewall.docker.disable", core.StateNeedsRepair) }, "system.firewall_pending", "c-fw"},
+		{"stack being deployed", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-st", "stacks.stack.deploy", core.StateApplying) }, "system.change_pending", "c-st (stacks.stack.deploy, applying)"},
+		{"update being undone", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-up", "docker.compose.update", core.StateUndoing) }, "system.change_pending", "c-up"},
+		{"update to repair", `{"purge":false}`, func(h *sysHost) { h.pendingChange("c-up", "docker.compose.update", core.StateNeedsRepair) }, "system.change_pending", "c-up"},
+		{"backup run", `{"purge":false}`, func(h *sysHost) { h.hold("compose:shop", "backup-run:nightly") }, "system.change_pending", "backup run nightly"},
 		{"labelled containers", `{"purge":false}`, func(h *sysHost) {
 			h.dockerDaemon(true)
 			h.dockerCounts(2, 1, 1, map[string]string{"npm-1": "npm", "derp-1": "derp"})
@@ -143,9 +149,11 @@ func TestDockerUninstallStillRefusesOtherProtectedRemovals(t *testing.T) {
 func TestDockerUninstallTaskRechecksTheRefusals(t *testing.T) {
 	h := dockerUninstallHost(t)
 	h.plan(t, "system.docker.uninstall", `{"purge":false}`)
-	h.pendingChange("c-fw", "firewall.docker.enable", "applying")
+	h.pendingChange("c1", "system.docker.uninstall", "applying") // the uninstall's own change: applyTask names it c1
+	h.pendingChange("c-st", "stacks.stack.deploy", "applying")
 	_, err := h.applyTask("system.docker.uninstall", `{"purge":false}`)
-	if errcode.From(err).Code != errcode.SystemFirewallPending || slices.Contains(h.calls(), runVec("remove", sortedDockerPackages)) {
+	if d := errcode.From(err); d.Code != errcode.SystemChangePending || !strings.Contains(d.Detail, "c-st") || strings.Contains(d.Detail, "c1 ") ||
+		slices.Contains(h.calls(), runVec("remove", sortedDockerPackages)) {
 		t.Fatalf("err = %v calls=%v", err, h.calls())
 	}
 }
@@ -159,6 +167,36 @@ func TestDockerUninstallNamesEveryLabelledContainer(t *testing.T) {
 			t.Fatalf("err = %v, want %s", err, want)
 		}
 	}
+}
+
+// Compose labels the containers of a Git stack from the stack's own files, so
+// their label names no module and that of a trusted stack may be missing. The
+// folder of their project tells whose they are.
+func TestDockerUninstallSeesStacks(t *testing.T) {
+	const tree = "/var/lib/darkpanel-data/stacks/shop/repo"
+	of := func(dir string, more map[string]string) map[string]string {
+		labels := map[string]string{"com.docker.compose.project": "shop", "com.docker.compose.project.working_dir": dir}
+		maps.Copy(labels, more)
+		return labels
+	}
+	h := dockerUninstallHost(t)
+	h.run("/usr/bin/apt-cache policy -- docker-ce", "docker-ce:\n  Installed: 1.0-1\n  Candidate: 1.0-1\n", 0)
+	h.docker.labels = map[string]map[string]string{
+		"untrusted": of(tree+"/deploy", map[string]string{core.LabelModule: ""}), "trusted": of(tree, nil), "own": of("/srv/shop", nil), "none": nil,
+	}
+	for _, input := range []string{`{"purge":false}`, `{"purge":true}`} {
+		_, err := h.planErr("system.docker.uninstall", input)
+		if e := errcode.From(err); e.Code != errcode.SystemDockerLabelled || !strings.HasSuffix(e.Detail, ": trusted (stack shop), untrusted (stack shop)") {
+			t.Errorf("%s: err = %v, want a refusal that names both containers and their stack", input, err)
+		}
+	}
+	if got := h.readResource(t, "docker"); !strings.Contains(got,
+		`"labelled":[{"name":"trusted","module":"stacks","stack":"shop"},{"name":"untrusted","module":"stacks","stack":"shop"}]`) {
+		t.Errorf("the resource answers %s, want the containers of the stack", got)
+	}
+	delete(h.docker.labels, "untrusted")
+	delete(h.docker.labels, "trusted")
+	h.plan(t, "system.docker.uninstall", `{"purge":true}`)
 }
 
 func TestDockerUninstallIntegrationOnWithTheFirewallDisabled(t *testing.T) {

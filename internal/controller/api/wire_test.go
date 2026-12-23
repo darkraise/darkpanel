@@ -2,9 +2,11 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -112,6 +114,22 @@ func TestWriteProblemHidesInternalText(t *testing.T) {
 			t.Errorf("%s: the cause was not logged: %s", name, logged)
 		}
 	}
+}
+
+// A request whose context ended was cut off by a controller that stops, or has
+// no client left to read the answer. Neither is a failure of the controller.
+func TestWriteProblemOfARequestCutOff(t *testing.T) {
+	log, logged := testLog()
+	rec := httptest.NewRecorder()
+	writeProblem(rec, log, fmt.Errorf("api: read on host h1: %w", context.Canceled))
+	decodeProblem(t, rec, 503, errcode.Unavailable)
+	if out := logged.String(); !strings.Contains(out, "read on host h1") || strings.Contains(out, "level=ERROR") {
+		t.Errorf("logged %q, want the cause and no error", out)
+	}
+
+	rec = httptest.NewRecorder()
+	writeProblem(rec, log, errcode.Wrap(errcode.LockHeld, context.Canceled, "the plan is being applied"))
+	decodeProblem(t, rec, 423, errcode.LockHeld)
 }
 
 func TestWriteProblemFields(t *testing.T) {

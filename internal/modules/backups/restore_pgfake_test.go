@@ -22,8 +22,9 @@ import (
 // was done to it, in order, one text for each script or program: "facts
 // <db>", "list", "names", "create <db> of <owner> for <others>", "public
 // <db>", "user <loader> of <users>", "load <db> as <user> [in place]", "views
-// <db>", "end <xid>", "remove <loader>", "empty <db>", "drop <db>" and, of the
-// dump before it, "dump <db>".
+// <db>", "end <xid>", "remove <loader>", "empty <db>", "drop <db>" and, of what
+// comes before the load, "dump <db>" and "rights <db>". "give back <rights> in
+// <db>" is what follows it, with " anew" when an earlier load was cut off.
 type pgFake struct {
 	f *dumpFake
 
@@ -52,6 +53,8 @@ type pgFake struct {
 	// are marked as one.
 	objects   map[string]int
 	templates []string
+	// rights are what the users may do with the tables of every database.
+	rights string
 	// fails are the scripts and programs that fail, and budget how much time
 	// each had, by the text that done has for them.
 	fails  map[string]*failing
@@ -91,7 +94,7 @@ const pgListOfShop = `;
 
 func newPGFake(f *dumpFake) *pgFake {
 	return &pgFake{
-		f: f, list: pgListOfShop, reads: 4, listExit: 1, breaks: map[string]error{}, ends: "aborted", objects: map[string]int{}, fails: map[string]*failing{}, budget: map[string]time.Duration{},
+		f: f, list: pgListOfShop, reads: 4, listExit: 1, breaks: map[string]error{}, ends: "aborted", rights: "5b5d", objects: map[string]int{}, fails: map[string]*failing{}, budget: map[string]time.Duration{},
 		facts: databases.LoadFacts{
 			Owner: "app", Bytes: 50 << 20, Sessions: 100, LocksEach: 64,
 			Users:      []databases.LoadName{{Name: "postgres"}, {Name: "pg_monitor"}, {Name: "app", Plain: true}, {Name: "web", Plain: true}, {Name: "reader", Plain: true}},
@@ -120,7 +123,8 @@ func (p *pgFake) done(all bool) []string {
 	defer p.mu.Unlock()
 	var out []string
 	for _, what := range p.did {
-		if what == "watch" || strings.HasPrefix(what, "held by ") || !all && (strings.HasPrefix(what, "exists ") || strings.HasPrefix(what, "facts ") || what == "list" || what == "names") {
+		if what == "watch" || strings.HasPrefix(what, "held by ") || !all && (strings.HasPrefix(what, "exists ") || strings.HasPrefix(what, "facts ") ||
+			strings.HasPrefix(what, "rights ") || what == "list" || what == "names") {
 			continue
 		}
 		out = append(out, unnamed(what))
@@ -294,6 +298,19 @@ func (p *pgFake) exec(ctx context.Context, ec dockerapi.ExecCreate, stdin io.Rea
 		}
 		p.f.addDatabase(db)
 		return complain(0, "", nil)
+	case strings.Contains(in, "aclexplode(c.relacl)"):
+		p.mu.Lock()
+		rights := p.rights
+		p.mu.Unlock()
+		return run("rights "+option(ec.Cmd, "-d"), rights)
+	case strings.Contains(in, "GRANT %s ON %s public.%I"):
+		_, rights, _ := strings.Cut(in, "decode('")
+		rights, _, _ = strings.Cut(rights, "'")
+		what := "give back " + rights + " in " + option(ec.Cmd, "-d")
+		if strings.Contains(in, "IS NULL OR true") {
+			what += " anew"
+		}
+		return run(what, "")
 	case strings.Contains(in, "CREATE SCHEMA public"):
 		return run("public "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "CREATE ROLE %I %s VALID UNTIL"):

@@ -238,12 +238,12 @@ func TestLocalApplyWaitsForAnApplyingChange(t *testing.T) {
 			if id != "c1" {
 				t.Errorf("read change %q", id)
 			}
-			return view("applied"), nil
+			return view(core.StateCompleted), nil
 		},
 	}
 	out, errOut, code := cliEnv{stdin: "key-1\npass-1\n", agentSocket: agentSocket(t, agent)}.run(t,
 		"demo", "item", "add", "--name", "n1", "--yes", "--local")
-	if code != 0 || !strings.Contains(out, "Change c1: applied\n") || strings.Contains(out, "applying") || reads != 1 {
+	if code != 0 || !strings.Contains(out, "Change c1: completed\n") || strings.Contains(out, "applying") || reads != 1 {
 		t.Errorf("exit %d, out %q, err %q, reads %d; want the final state after one read", code, out, errOut, reads)
 	}
 }
@@ -418,8 +418,8 @@ func TestLocalApplyTimeout(t *testing.T) {
 	sock := agentSocket(t, agent)
 	t.Cleanup(func() { close(release) })
 	_, errOut, code := cliEnv{agentSocket: sock}.run(t, "demo", "item", "remove", "--id", "i1", "--yes", "--local")
-	want := "darkpanel: the agent socket " + sock + " did not answer the apply of plan p1 within 200ms, so whether it was applied " +
-		"is unknown; run darkpanel change list --host h1 before applying it again\n"
+	want := "darkpanel: the agent socket " + sock + " did not answer within 200ms; whether plan p1 was applied is unknown: " +
+		"see darkpanel change list --host h1 before you apply it again\n"
 	if code != ExitError || errOut != want {
 		t.Errorf("exit %d, err %q; want exit %d, err %q", code, errOut, ExitError, want)
 	}

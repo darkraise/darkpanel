@@ -42,9 +42,9 @@ func listSnapshots(ctx context.Context, rc resticCtx, tags string) ([]resticSnap
 
 // measure records what the whole repository at destination dest holds: the
 // number of its Darkpanel snapshots, of every plan and restore, and, at most
-// once a day, its size. What cannot be read leaves the last one recorded.
-// It answers the snapshots it counted, and false when they could not be
-// listed.
+// once a day, its size, which it does not ask for when it could not even list
+// them. What cannot be read leaves the last one recorded. It answers the
+// snapshots it counted, and false when they could not be listed.
 func measure(ctx context.Context, db *store.DB, clock core.Clock, rc resticCtx, dest string, secrets []string, timeout time.Duration) (
 	held []resticSnapshot, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -60,27 +60,27 @@ func measure(ctx context.Context, db *store.DB, clock core.Clock, rc resticCtx, 
 		})
 	}
 	held, err := listSnapshots(ctx, rc, "darkpanel")
-	ok = err == nil
-	if ok {
-		err = write(`UPDATE backups_repos SET snapshot_count = ? WHERE destination_id = ?`, len(held))
-	}
 	if err != nil {
+		warn("snapshots", err)
+		return nil, false
+	}
+	if err := write(`UPDATE backups_repos SET snapshot_count = ? WHERE destination_id = ?`, len(held)); err != nil {
 		warn("snapshots", err)
 	}
 	var last string
 	if err := db.Read().QueryRowContext(ctx, `SELECT size_read FROM backups_repos WHERE destination_id = ?`, dest).Scan(&last); err != nil {
 		warn("size", err)
-		return held, ok
+		return held, true
 	}
 	now := clock.Now()
 	if !due(last, now, sizeEvery) {
-		return held, ok
+		return held, true
 	}
 	// The try is recorded first: one that fails or runs out of time is not
 	// made again by every run of the day.
 	if err := write(`UPDATE backups_repos SET size_read = ? WHERE destination_id = ?`, now.UTC().Format(timeFormat)); err != nil {
 		warn("size", err)
-		return held, ok
+		return held, true
 	}
 	size, err := repositorySize(ctx, rc)
 	if err == nil {
@@ -89,7 +89,7 @@ func measure(ctx context.Context, db *store.DB, clock core.Clock, rc resticCtx, 
 	if err != nil {
 		warn("size", err)
 	}
-	return held, ok
+	return held, true
 }
 
 // dropDumps drops the rows of the finished dumps of the repository at

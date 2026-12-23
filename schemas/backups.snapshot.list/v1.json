@@ -64,6 +64,14 @@
           "preRestoreOf": {
             "type": "string"
           },
+          "otherHost": {
+            "type": "boolean",
+            "description": "Taken by another host that uses the repository, or by this one before it was enrolled anew."
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "restic could not read every file when the snapshot was taken, so it lacks some, or a container used the volume meanwhile."
+          },
           "unconfirmed": {
             "type": "boolean",
             "description": "A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."
