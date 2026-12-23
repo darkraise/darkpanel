@@ -718,16 +718,22 @@ func TestDeleteKeepsWhatContainersWrote(t *testing.T) {
 		r.wantHeld("the checkout", repoDir, with(firstTree, map[string]string{"pgdata/base/1": "rows", "state.json": "42 users"}))
 	})
 
-	for _, how := range []string{"staged", "committed"} {
+	// Darkpanel may have deployed what is checked out, or never, or that before
+	// somebody made the clone anew.
+	for how, deployed := range map[string]string{"staged": "HEAD", "committed": "HEAD", "staged, never deployed": "", "committed, never deployed": "",
+		"committed in another clone": strings.Repeat("ab", 20)} {
 		t.Run("what somebody "+how, func(t *testing.T) {
 			r := deleteGitRig(t)
 			repo := r.treeDir + "/shop/" + repoDir
-			head := machineGit(t, repo, committer, "rev-parse", "HEAD")
-			r.exec("DELETE FROM stacks_deploys")
-			r.exec(`INSERT INTO stacks_deploys (stack, change_id, actor, to_commit, result, at) VALUES ('shop', 'c-1', 'user:a', '` + head + `', 'succeeded', '')`)
+			if deployed == "HEAD" {
+				deployed = machineGit(t, repo, committer, "rev-parse", "HEAD")
+			}
+			if deployed != "" {
+				r.exec(`INSERT INTO stacks_deploys (stack, change_id, actor, to_commit, result, at) VALUES ('shop', 'c-1', 'user:a', '` + deployed + `', 'succeeded', '')`)
+			}
 			write(t, repo, map[string]string{"state.json": "42 users", "pages/home.md": "written by hand"})
 			machineGit(t, repo, committer, "add", "--all")
-			if how == "committed" {
+			if strings.HasPrefix(how, "committed") {
 				machineGit(t, repo, committer, "commit", "--quiet", "--message", "edited on the host")
 			}
 			pv, out := r.deleted(in)

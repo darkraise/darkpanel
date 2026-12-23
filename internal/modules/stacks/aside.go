@@ -157,10 +157,19 @@ func (st stackCtx) indexAgainst(ctx context.Context, commit string, f func(e ind
 // staged are the files that somebody put into git's index, or committed, since
 // Darkpanel checked commit out: git takes them for its own, and nothing else has
 // them. A submodule is not among them, since a checkout leaves its directory.
+// Without a commit, Darkpanel has put nothing into the index, and what is there
+// is held against the branch as the last fetch found it.
 func (st stackCtx) staged(ctx context.Context, commit string) (map[string]bool, error) {
 	out := map[string]bool{}
 	if commit == "" {
-		return out, nil
+		if _, err := st.tree.Stat(st.inRepo(".git/index")); errors.Is(err, fs.ErrNotExist) {
+			return out, nil
+		}
+		head, err := gitRun(ctx, st, "-C", st.dir, "rev-parse", "refs/remotes/origin/"+st.branch)
+		if err != nil {
+			return nil, err
+		}
+		commit = strings.TrimSpace(string(head))
 	}
 	err := st.indexAgainst(ctx, commit, func(e indexEntry, p string) {
 		if e.status != "D" && e.old != e.new && e.newMode != gitlink && !st.asWritten(p, e.old) {
@@ -168,7 +177,8 @@ func (st stackCtx) staged(ctx context.Context, commit string) (map[string]bool, 
 		}
 	})
 	if err != nil && strings.Contains(err.Error(), "bad object "+commit) {
-		return out, nil // Somebody removed the checkout, and a fetch cloned it anew.
+		// Somebody removed the checkout, and a fetch cloned it anew.
+		return st.staged(ctx, "")
 	}
 	return out, err
 }
