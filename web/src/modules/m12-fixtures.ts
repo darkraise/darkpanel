@@ -660,7 +660,7 @@ export const restrictedRefusal = {
 export interface M12ImageRef {
   ref: string
   status: "current" | "update_available" | "pinned" | "local" | "unknown"
-  reason: "" | "needs registry sign-in" | "not found" | "rate limited" | "unreachable"
+  reason: "" | "needs registry sign-in" | "not found" | "rate limited" | "unreachable" | "Docker cannot read the image" | "Docker cannot read the container"
   localDigest: string
   registryDigest: string
   checkedAt: string
@@ -703,13 +703,14 @@ const digest = (seed: number) => `sha256:${hex(seed, 64)}`
 
 function ref(r: string, status: M12ImageRef["status"], containers: string[], projects: string[], reason: M12ImageRef["reason"] = ""): M12ImageRef {
   const local = digest(r.length)
+  const unread = reason.startsWith("Docker cannot read")
   return {
     ref: r,
     status,
     reason,
-    localDigest: status === "local" ? "" : local,
+    localDigest: status === "local" || unread ? "" : local,
     registryDigest: status === "update_available" ? digest(r.length + 1) : status === "current" ? local : "",
-    checkedAt: at(40),
+    checkedAt: unread ? "" : at(40),
     ...(reason === "rate limited" ? { retryAfter: "2026-12-12T15:40:00Z" } : {}),
     containers,
     projects,
@@ -741,6 +742,9 @@ export const imagesEvery: M12ImageUpdates = {
     ref("acme/retired-image:1.0", "unknown", ["legacy-1"], [], "not found"),
     ref("prom/prometheus:v3.1", "unknown", ["monitoring-prometheus-1"], ["monitoring"], "rate limited"),
     ref("registry.internal.example:5000/tools:latest", "unknown", ["tools-1"], [], "unreachable"),
+    ref("acme/mailer:3.2", "unknown", ["mailer-1"], [], "Docker cannot read the image"),
+    // Which reference such a container was made from is not known.
+    ref(digest(8), "unknown", ["cron-1"], [], "Docker cannot read the container"),
   ],
   projects: [
     { project: "api", owner: "docker", target: "api", updateAvailable: false, ...NO_WINDOW, windowOpen: false, digest: "", updateDue: false, lastAttempt: null },
@@ -761,9 +765,11 @@ export const imagesEvery: M12ImageUpdates = {
   ],
   containers: [
     { name: "api-1", ref: "ghcr.io/acme/private-api:2.3", project: "api", status: "unknown", update: false, updatable: true },
+    { name: "cron-1", ref: digest(8), status: "unknown", update: false, updatable: false },
     { name: "darkpanel-db-shop-db", ref: "postgres:17", project: "darkpanel-db-shop-db", status: "update_available", update: true, updatable: true },
     { name: "grafana", ref: "grafana/grafana@sha256:" + hex(7, 64), status: "pinned", update: false, updatable: false },
     { name: "legacy-1", ref: "acme/retired-image:1.0", status: "unknown", update: false, updatable: false },
+    { name: "mailer-1", ref: "acme/mailer:3.2", status: "unknown", update: false, updatable: false },
     { name: "monitoring-prometheus-1", ref: "prom/prometheus:v3.1", project: "monitoring", status: "unknown", update: false, updatable: true },
     { name: "shop-redis-1", ref: "redis:7.4", project: "shop", status: "current", update: false, updatable: true },
     { name: "shop-web-1", ref: "nginx:1.27", project: "shop", status: "update_available", update: true, updatable: true },

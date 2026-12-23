@@ -79,7 +79,7 @@ describe("the Containers tab", () => {
     await user.click(screen.getByRole("tab", { name: "Update available" }))
     expect(await names()).toEqual(["darkpanel-db-shop-db", "shop-web-1"])
     await user.click(screen.getByRole("tab", { name: "Unknown" }))
-    expect(await names()).toEqual(["api-1", "legacy-1", "monitoring-prometheus-1", "tools-1"])
+    expect(await names()).toEqual(["api-1", "cron-1", "legacy-1", "mailer-1", "monitoring-prometheus-1", "tools-1"])
     expect(screen.getByText(/^Checked /)).toBeTruthy()
   })
 
@@ -115,7 +115,7 @@ describe("the Containers tab", () => {
     expect(sent("docker.images.check/v1/read")).toEqual([{ path: `${HOST}/actions/docker.images.check/v1/read`, body: { input: { force: true } } }])
     act(() => answer(ok(imagesEvery)))
     await toasted("Images checked")
-    expect(screen.getAllByText("2 images have an update, 4 unknown").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("2 images have an update, 6 unknown").length).toBeGreaterThan(0)
     expect(within(await table()).getAllByText("Update available")).toHaveLength(2)
     expect(document.activeElement).toBe(button)
   })
@@ -137,7 +137,7 @@ describe("the Containers tab", () => {
     let fails = true
     const { user, client } = setup(imagesEvery, { routes: { [READ]: () => (fails ? (broken as StubResponse) : ok(imagesEvery)) } })
     expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the image updates")
-    expect(await names()).toHaveLength(9)
+    expect(await names()).toHaveLength(imagesEvery.containers.length)
     fails = false
     await user.click(screen.getByRole("button", { name: "Retry" }))
     const pinned = await within(await table()).findByText("Pinned")

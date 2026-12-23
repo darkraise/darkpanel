@@ -109,7 +109,7 @@ describe("M12 boards", () => {
     expect(within(refusal).getAllByRole("row")).toHaveLength(5)
 
     const unknown = screen.getByRole("region", { name: "UI-7 Docker updates: unknown reasons" })
-    for (const reason of ["needs registry sign-in", "not found", "rate limited", "unreachable"]) {
+    for (const reason of ["needs registry sign-in", "not found", "rate limited", "unreachable", "Docker cannot read the image", "Docker cannot read the container"]) {
       expect(within(unknown).getByText(`Unknown: ${reason}`)).toBeTruthy()
     }
     const never = screen.getByRole("region", { name: "UI-7 Docker updates: never checked" })

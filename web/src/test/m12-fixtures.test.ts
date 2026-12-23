@@ -172,6 +172,13 @@ describe("M12 fixtures", () => {
     const results = Object.values(load("backups.destination.test", "output").$defs!).flatMap((d) => d.properties?.result?.enum ?? [])
     expect(fx.destinationTests.map((t) => t.result)).toEqual(results)
   })
+
+  test("the images are in every state a check finds, for every reason", () => {
+    const { properties } = Object.values(load("docker.images.updates", "output").$defs!).find((d) => d.properties?.reason !== undefined)!
+    for (const field of ["status", "reason"] as const) {
+      expect([...new Set(fx.imagesEvery.references.map((r) => r[field]))].sort()).toEqual([...properties![field]!.enum!].sort())
+    }
+  })
 })
 
 describe("M12 mock API", () => {

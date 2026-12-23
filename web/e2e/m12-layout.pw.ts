@@ -120,8 +120,8 @@ async function answerImages(page: Page, updates: m12.M12ImageUpdates, read: unkn
 // automatic update that ended in every way.
 const imagesWorst: m12.M12ImageUpdates = {
   ...m12.imagesEvery,
-  references: m12.imagesEvery.references.map((r) => ({ ...r, projects: Array.from({ length: 20 }, (_, i) => `project-${"x".repeat(50)}-${i}`).filter((_, i) => i % 9 === m12.imagesEvery.references.indexOf(r)) })),
-  containers: Array.from({ length: 40 }, (_, i) => ({ ...m12.imagesEvery.containers[i % 9]!, name: `container-${"x".repeat(47)}-${i}`, project: `project-${"x".repeat(50)}-${i % 20}` })),
+  references: m12.imagesEvery.references.map((r) => ({ ...r, projects: Array.from({ length: 20 }, (_, i) => `project-${"x".repeat(50)}-${i}`).filter((_, i) => i % m12.imagesEvery.references.length === m12.imagesEvery.references.indexOf(r)) })),
+  containers: Array.from({ length: 40 }, (_, i) => ({ ...m12.imagesEvery.containers[i % m12.imagesEvery.containers.length]!, name: `container-${"x".repeat(47)}-${i}`, project: `project-${"x".repeat(50)}-${i % 20}` })),
   projects: Array.from({ length: 20 }, (_, i) => ({
     ...m12.imagesEvery.projects[3]!,
     project: `project-${"x".repeat(50)}-${i}`,
@@ -1049,7 +1049,7 @@ for (const theme of THEMES) {
       await open(m12.imagesEvery)
       await shot("available")
       await page.getByRole("tab", { name: "Unknown" }).click()
-      await expect(table.getByText(/^Unknown: /)).toHaveCount(4)
+      await expect(table.getByText(/^Unknown: /)).toHaveCount(6)
       await shot("unknown")
       await open(imagesWorst)
       await shot("worst")
