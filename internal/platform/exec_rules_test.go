@@ -101,6 +101,13 @@ func TestProductionRules(t *testing.T) {
 			{[]string{"list", "table", "ip", "docker-user"}, true},
 			{[]string{"list", "table", "foo", "filter"}, false},
 			{[]string{"flush", "ruleset"}, false},
+			{[]string{"-c", "-f", "-"}, true},
+			{[]string{"-f", "-"}, true},
+			{[]string{"-f", "/etc/nftables.conf"}, false},
+			{[]string{"-c", "-f", "/etc/nftables.conf"}, false},
+			{[]string{"-f", "-", "-c"}, false},
+			{[]string{"-i"}, false},
+			{[]string{"delete", "table", "inet", "darkpanel_docker"}, false},
 		},
 		"/usr/bin/docker": {
 			{compose("-f", "/srv/a/c.yml", "up", "-d", "--no-build"), true},
@@ -603,5 +610,128 @@ func TestGitEnvNames(t *testing.T) {
 	}
 	if len(rule.FixedEnv) != 0 {
 		t.Errorf("FixedEnv = %q, want none", rule.FixedEnv)
+	}
+}
+
+// gateHead declares and deletes Darkpanel's table for Docker, which removes it
+// whether or not it is there; gateScript goes on to write it, with a rule of
+// every form.
+const (
+	gateHead = `# Written by Darkpanel (firewall.docker); Darkpanel rewrites this file.
+table inet darkpanel_docker {
+}
+delete table inet darkpanel_docker
+`
+	gateScript = gateHead + `table inet darkpanel_docker {
+	chain gate {
+		type filter hook forward priority filter - 10; policy accept;
+		meta mark set meta mark & 0xfeffffff
+		ct state established,related accept
+		iifname "docker0" meta mark set meta mark | 0x01000000 accept
+		iifname "br-*" jump from-bridge
+		ip saddr 10.0.0.0/8 jump private
+		ip6 saddr fc00::/7 jump private
+		iifname "eth*" ip daddr 10.8.0.2 tcp dport 22 ct status dnat ct original ip daddr 203.0.113.1 ct original proto-dst 2222 accept
+		ip6 daddr fd00:8::2 meta l4proto 17 ct status dnat ct original ip6 daddr 2001:db8:1::1 accept
+		ct status dnat jump bindings
+		oifname "docker0" jump deny
+		oifname "br-lan" accept
+	}
+
+	chain from-bridge {
+		iifname "br-lan" return
+		meta mark set meta mark | 0x01000000 accept
+	}
+
+	chain private {
+		accept
+	}
+
+	chain bindings {
+		ip daddr 172.17.0.2 tcp dport 80 ct original proto-dst 8080 jump dp-b-76d26265fc2a
+		jump deny
+	}
+
+	chain dp-b-76d26265fc2a {
+		ip saddr 203.0.113.0/24 jump deny
+		accept
+	}
+
+	chain deny {
+		limit rate 3/minute burst 10 packets log prefix "[DARKPANEL DOCKER DENY] "
+		drop
+	}
+}
+`
+)
+
+// TestExecGateScript: nft reads from Darkpanel only what loads or removes its
+// one table for Docker.
+func TestExecGateScript(t *testing.T) {
+	r := NewRunner(ProductionRules())
+	refused := func(script string) bool {
+		t.Helper()
+		check, err := r.matchRule("/usr/sbin/nft", []string{"-c", "-f", "-"})
+		if err != nil || check.Stdin == nil {
+			t.Fatalf("nft -c -f -: %v, or its input is not checked", err)
+		}
+		load, err := r.matchRule("/usr/sbin/nft", []string{"-f", "-"})
+		if err != nil || load.Stdin == nil {
+			t.Fatalf("nft -f -: %v, or its input is not checked", err)
+		}
+		cerr, lerr := check.Stdin([]byte(script)), load.Stdin([]byte(script))
+		if (cerr == nil) != (lerr == nil) {
+			t.Errorf("nft -c -f - takes it %v, nft -f - %v", cerr == nil, lerr == nil)
+		}
+		return lerr != nil
+	}
+	for name, script := range map[string]string{"the table": gateScript, "its removal": gateHead, "without a comment": gateScript[strings.Index(gateScript, "table"):]} {
+		if refused(script) {
+			t.Errorf("%s is refused", name)
+		}
+	}
+	const drop = "\t\tdrop\n"
+	in := func(rule string) string { return strings.Replace(gateScript, drop, rule+"\n", 1) }
+	for name, script := range map[string]string{
+		"nothing":                         "",
+		"another table":                   strings.Replace(gateScript, gateHead+"table inet darkpanel_docker", gateHead+"table inet filter", 1),
+		"the table in another family":     strings.ReplaceAll(gateScript, "table inet", "table ip"),
+		"another table deleted":           strings.Replace(gateScript, "delete table inet darkpanel_docker", "delete table inet filter", 1),
+		"a third table":                   gateScript + "table inet darkpanel_docker {\n}\n",
+		"the table without its removal":   strings.TrimPrefix(gateScript, gateHead),
+		"flush":                           gateHead + "flush ruleset\n",
+		"flush first":                     "flush ruleset\n" + gateScript,
+		"flush after the end":             gateScript + "flush ruleset\n",
+		"a comment after the end":         gateScript + "# end\n",
+		"include":                         "include \"/etc/nftables.conf\"\n" + gateScript,
+		"include in a chain":              in("\t\tinclude \"/etc/nftables.conf\""),
+		"flush in a chain":                in("\t\tflush ruleset"),
+		"a chain left open":               strings.Replace(gateScript, "\t}\n}\n", "}\n", 1),
+		"the table left open":             strings.TrimSuffix(gateScript, "}\n"),
+		"no line break at the end":        strings.TrimSuffix(gateScript, "\n"),
+		"a rule outside a chain":          strings.Replace(gateScript, "\tchain gate {\n", "\t\taccept\n\tchain gate {\n", 1),
+		"another hook":                    strings.Replace(gateScript, "hook forward", "hook input", 1),
+		"another policy":                  strings.Replace(gateScript, "policy accept", "policy drop", 1),
+		"a chain name with a blank":       strings.Replace(gateScript, "chain private", "chain pri vate", 1),
+		"a block on one line":             strings.Replace(gateScript, "\tchain private {\n", "\tchain other { drop; }\n\tchain private {\n", 1),
+		"a second statement on a line":    in("\t\tdrop; flush ruleset"),
+		"a block closed in a rule":        in("\t\tdrop } } flush ruleset"),
+		"a set":                           in("\t\tip saddr { 192.0.2.1, 192.0.2.2 } drop"),
+		"a named set":                     in("\t\tip saddr @banned drop"),
+		"a variable":                      in("\t\tip saddr $banned drop"),
+		"a comment behind a rule":         in("\t\tdrop # all"),
+		"a rule that goes on":             in("\t\tdrop \\"),
+		"a carriage return":               in("\t\tdrop\r"),
+		"a control character in comments": strings.Replace(gateScript, "# Written", "#\x00Written", 1),
+		"a string that does not end":      in("\t\tiifname \"eth0 drop"),
+		"another rule":                    in("\t\tcounter drop"),
+		"a rule at a chain's depth":       in("\tdrop"),
+	} {
+		if script == gateScript {
+			t.Fatalf("%s: the script is not changed", name)
+		}
+		if !refused(script) {
+			t.Errorf("%s is allowed", name)
+		}
 	}
 }

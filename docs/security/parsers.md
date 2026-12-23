@@ -30,6 +30,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `platform.removeBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.splitLines` | the text of a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.execMatchSshd` | the connection an `sshd -C` argument names | `./internal/platform` | `FuzzSshdConn` | - |
+| `platform.execGateScript` | the text Darkpanel gives to `nft` to load | `./internal/platform` | `FuzzGateScript` | - |
 | `sshdconf.Parse` | `sshd -T` and `sshd -G` output | `./internal/platform/sshdconf` | `FuzzParse` | - |
 | `dockerapi.(*LogStream).Next` | the multiplexed log stream of the Docker Engine API | `./internal/platform/dockerapi` | `FuzzLogStream` | - |
 | `dockerapi.parseVersion` | a Docker Engine API version string | `./internal/platform/dockerapi` | `FuzzCompareVersions` | - |

@@ -3,6 +3,7 @@ package platform
 import (
 	"bytes"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -120,4 +121,83 @@ func FuzzSshdConn(f *testing.F) {
 			t.Fatalf("%q accepted: %q is not a port", arg, values[4])
 		}
 	})
+}
+
+// FuzzGateScript feeds arbitrary text to the check of what nft may read, whole
+// and as a line among the rules of Darkpanel's table for Docker. What passes is
+// read once more here, the way nft's scanner does it: a comment goes up to the
+// end of its line, a string is one word whatever it holds, and a statement ends
+// at a line break, a semicolon or a brace. Each statement has to be one of that
+// table, in the place it has there, so none is a flush and none names another.
+func FuzzGateScript(f *testing.F) {
+	f.Add([]byte(gateScript), "accept")
+	f.Add([]byte(gateHead), `limit rate 3/minute burst 10 packets log prefix "[DARKPANEL DOCKER DENY] "`)
+	f.Add([]byte("table inet darkpanel_docker {\n}\nflush ruleset\n"), "drop; flush ruleset")
+	f.Add([]byte(gateScript+"flush ruleset\n"), "drop\n\t}\n}\nflush ruleset\ntable inet darkpanel_docker {\n\tchain b {\n\t\tdrop")
+	f.Add([]byte(strings.Replace(gateScript, "darkpanel_docker", "filter", 3)), "iifname \"x\n\t}\n}\n\" accept")
+	f.Add([]byte(nil), "drop # }")
+	f.Add([]byte(nil), "drop \\")
+	f.Fuzz(func(t *testing.T, script []byte, rule string) {
+		gateStatements(t, script)
+		gateStatements(t, []byte(gateHead+"table inet darkpanel_docker {\n\tchain a {\n\t\t"+rule+"\n\t}\n}\n"))
+	})
+}
+
+// gateStatements fails when execGateScript lets script pass and nft reads a
+// statement in it that is none of Darkpanel's table for Docker.
+func gateStatements(t *testing.T, script []byte) {
+	if execGateScript(script) != nil {
+		return
+	}
+	depth, tables, deleted := 0, 0, 0
+	var statement []byte
+	end := func() {
+		s := strings.TrimSpace(string(statement))
+		statement = statement[:0]
+		word, _, _ := strings.Cut(s, " ")
+		switch {
+		case s == "":
+		case depth == 0 && s == "table inet darkpanel_docker":
+			tables++
+		case depth == 0 && s == "delete table inet darkpanel_docker":
+			deleted++
+		case depth == 1 && word == "chain":
+		case depth == 2 && (s == "type filter hook forward priority filter - 10" || s == "policy accept"):
+		case depth == 2 && slices.Contains(execGateWords, word):
+		default:
+			t.Fatalf("%q passes with %q at depth %d", script, s, depth)
+		}
+	}
+	comment, quoted := false, false
+	for _, c := range script {
+		switch {
+		case c == '\n' && !quoted:
+			end()
+			comment = false
+		case comment:
+		case c == '"':
+			quoted = !quoted
+			statement = append(statement, c)
+		case quoted:
+			statement = append(statement, c)
+		case c == '#':
+			comment = true
+		case c == ';':
+			end()
+		case c == '{':
+			end()
+			depth++
+		case c == '}':
+			end()
+			depth--
+		case c == '\\':
+			t.Fatalf("%q passes with a backslash outside a comment", script)
+		default:
+			statement = append(statement, c)
+		}
+	}
+	end()
+	if depth != 0 || quoted || tables > 2 || deleted != 1 {
+		t.Fatalf("%q passes with %d tables, %d deleted, depth %d at its end", script, tables, deleted, depth)
+	}
 }

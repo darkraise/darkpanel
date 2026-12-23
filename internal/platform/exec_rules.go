@@ -24,9 +24,12 @@ var (
 	execNftNamePattern = lazyregexp.New(`^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$`)
 )
 
-// errExecVector is a Match refusal; the runner reports it without the
-// arguments.
-var errExecVector = errors.New("argument vector not allowed")
+// errExecVector is a Match refusal and errExecInput one of Stdin; the runner
+// reports them without the arguments and the input.
+var (
+	errExecVector = errors.New("argument vector not allowed")
+	errExecInput  = errors.New("input not allowed")
+)
 
 var (
 	execSystemUsers = []string{"darkpanel", "darkpanel-derp"}
@@ -36,6 +39,8 @@ var (
 	}
 	execSaveTables  = []string{"filter", "nat", "raw", "mangle", "security"}
 	execNftFamilies = []string{"ip", "ip6", "inet", "arp", "bridge", "netdev"}
+	// execGateWords are what a rule of gateTable starts with.
+	execGateWords = []string{"meta", "ct", "iifname", "oifname", "ip", "ip6", "jump", "accept", "return", "limit", "drop"}
 )
 
 // AptUpdateTailscale is APT-1: refresh the Tailscale repository only.
@@ -211,6 +216,7 @@ func ProductionRules() []ExecRule {
 		{Path: "/usr/bin/apt-mark", Match: exactly([]string{"hold", "tailscale"}, []string{"unhold", "tailscale"}, []string{"showhold"})},
 		{Path: "/usr/bin/dpkg", Match: exactly([]string{"--configure", "-a"}), FixedEnv: slices.Clone(noninteractive)},
 		{Path: "/usr/sbin/nft", Match: execMatchNft},
+		{Path: "/usr/sbin/nft", Match: exactly([]string{"-c", "-f", "-"}, []string{"-f", "-"}), Stdin: execGateScript},
 		// Without HOME, which Compose puts in place of a leading ~, no path in
 		// a Compose file leads to the passwords below DOCKER_CONFIG that way.
 		{Path: "/usr/bin/docker", Match: execMatchDocker, FixedEnv: []string{
@@ -283,6 +289,55 @@ func execMatchNft(args []string) error {
 		return errExecVector
 	}
 	return nil
+}
+
+// gateTable is Darkpanel's table for Docker, the only one nft may change, and
+// gateHook the line that puts one of its chains into the path of packets.
+const (
+	gateTable = "table inet darkpanel_docker"
+	gateHook  = "\t\ttype filter hook forward priority filter - 10; policy accept;"
+)
+
+var gateChain = lazyregexp.New(`^\tchain [a-z0-9-]+ \{$`)
+
+// execGateScript allows the input that removes gateTable or replaces it, and
+// nothing else of nft's language. Both declare the table first, because one
+// that is not there cannot be deleted.
+func execGateScript(stdin []byte) error {
+	frame := []string{gateTable + " {", "}", "delete " + gateTable, gateTable + " {", "}"}
+	const removed, inTable, replaced = 3, 4, 5
+	at, inChain := 0, false // at counts the lines of frame that have come
+	for line := range strings.Lines(string(stdin)) {
+		line, whole := strings.CutSuffix(line, "\n")
+		text := strings.TrimLeft(line, "\t")
+		switch {
+		case !whole || at == replaced || strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' }):
+			return errExecInput
+		case text == "" || text[0] == '#':
+		case inChain && line == "\t}":
+			inChain = false
+		case inChain && (line == gateHook || gateRule(line)):
+		case at == inTable && !inChain && gateChain.MatchString(line):
+			inChain = true
+		case !inChain && line == frame[at]:
+			at++
+		default:
+			return errExecInput
+		}
+	}
+	if at != removed && at != replaced {
+		return errExecInput
+	}
+	return nil
+}
+
+// gateRule reports whether nft reads line as one rule: no character in it ends
+// a statement, opens or closes a block, names a set or a variable, starts a
+// comment or joins the next line, and neither does a string without its end.
+func gateRule(line string) bool {
+	rule, ok := strings.CutPrefix(line, "\t\t")
+	word, _, _ := strings.Cut(rule, " ")
+	return ok && slices.Contains(execGateWords, word) && !strings.ContainsAny(rule, `{};\$@#`) && strings.Count(rule, `"`)%2 == 0
 }
 
 // execMatchAptGet allows exactly the vectors APT-1 to APT-6.
