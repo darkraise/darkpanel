@@ -84,7 +84,7 @@ func (e *Engine) Repair(ctx context.Context, p core.Principal, changeID string, 
 		}
 		return core.RepairResult{Change: &v}, nil
 	case s.Class == core.ClassRevertible:
-		rdef, ok := repairedByDef(e.cfg.Registry, e.cfg.Side, s.RepairedBy)
+		rdef, ok := repairedByDef(e.cfg.Registry.Actions(), e.cfg.Side, s.RepairedBy)
 		if !ok {
 			return core.RepairResult{}, fmt.Errorf("lifecycle: %s names RepairedBy %q, which is not registered", def.Ref(), s.RepairedBy)
 		}
@@ -156,12 +156,12 @@ func noRepairInput(req core.RepairRequest) error {
 	}
 }
 
-// repairedByDef returns the newest registered version of the action name
-// on side.
-func repairedByDef(reg *core.Registry, side core.Side, name string) (core.ActionDef, bool) {
+// repairedByDef returns the newest version of the action name on side among
+// actions.
+func repairedByDef(actions []core.ActionDef, side core.Side, name string) (core.ActionDef, bool) {
 	var best core.ActionDef
 	found := false
-	for _, a := range reg.Actions() {
+	for _, a := range actions {
 		if a.Spec.Name == name && a.Spec.Side == side && (!found || a.Spec.Version > best.Spec.Version) {
 			best, found = a, true
 		}
@@ -173,11 +173,12 @@ func repairedByDef(reg *core.Registry, side core.Side, name string) (core.Action
 // side does not accept the input {}, which a repair request without input
 // plans it with.
 func checkRepairedBy(cfg Config) error {
-	for _, a := range cfg.Registry.Actions() {
+	actions := cfg.Registry.Actions()
+	for _, a := range actions {
 		if a.Spec.Side != cfg.Side || a.Spec.RepairedBy == "" {
 			continue
 		}
-		rdef, ok := repairedByDef(cfg.Registry, cfg.Side, a.Spec.RepairedBy)
+		rdef, ok := repairedByDef(actions, cfg.Side, a.Spec.RepairedBy)
 		if !ok {
 			return fmt.Errorf("lifecycle: %s names RepairedBy %s, which is not registered on this side", a.Ref(), a.Spec.RepairedBy)
 		}
