@@ -1321,6 +1321,44 @@ func TestInplaceVolume(t *testing.T) {
 	})
 }
 
+// A restore that uninstall --stop-tasks ends leaves its containers to the agent,
+// as a backup run does whose own step could not start one, and the uninstall
+// takes the agent away. Its step for the module starts them, or names those that
+// stay down.
+func TestUninstallStartsWhatIsStopped(t *testing.T) {
+	r := newInplaceRig(t)
+	r.volumeSnapshot(pgdataPath)
+	var file, left string // what a restore killed under restic leaves
+	r.fake.restore = func(core.Cmd) error {
+		file = r.stopFiles()[0]
+		b, err := os.ReadFile(filepath.Join(r.stateDir, file)) //nolint:gosec // G304: the test's temporary tree
+		left = string(b)
+		return err
+	}
+	r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+	r.putStopFile(file, left)
+	r.putStopFile("nightly.stopped", `{"unit":"darkpanel-backup-nightly.service","containers":["c5"]}`)
+	for _, id := range []string{"c1", "c2", "c5"} {
+		r.docker.stop(id)
+	}
+	step, ok := any(r.m).(core.Uninstaller)
+	if !ok {
+		t.Fatalf("the module has no step in an uninstall, so containers %q stay down", r.docker.down())
+	}
+	r.docker.failStart["c2"] = true
+	err := step.Uninstall(context.Background(), r.env(agentAdmin), false, nil)
+	if err == nil || !strings.Contains(err.Error(), "c2") || strings.Contains(err.Error(), "c1") || !strings.Contains(err.Error(), file) {
+		t.Errorf("a step that cannot start c2: %v, want an error that names c2 alone and %s", err, file)
+	}
+	if down := r.docker.down(); !slices.Equal(down, []string{"c2"}) || !slices.Equal(r.stopFiles(), []string{file}) {
+		t.Errorf("containers %q are down and files %q left; want c2 and its file", down, r.stopFiles())
+	}
+	r.docker.failStart["c2"] = false
+	if err := step.Uninstall(context.Background(), r.env(agentAdmin), true, nil); err != nil || len(r.docker.down()) > 0 || len(r.stopFiles()) > 0 {
+		t.Errorf("run again: %v, containers %q are down and files %q left; want none", err, r.docker.down(), r.stopFiles())
+	}
+}
+
 // restic restores <id>:<path> into its target directory and leaves that
 // itself as it is. A volume made anew is root's, and a container that runs as
 // another user could not write to it.

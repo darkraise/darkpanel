@@ -28,11 +28,13 @@ import (
 )
 
 // How long to wait for a stopped unit to become inactive. The services stop
-// within their TimeoutStopSec of 10 s. A backup plan's unit has systemd's 90 s
-// for its run, which starts the containers again that it stopped, and as much
-// for the step after it that does so for a run that was killed.
+// within their TimeoutStopSec of 10 s. A task unit has systemd's 90 s, after
+// which it kills what ignores its signal. A backup plan's unit has them for its
+// run, which starts the containers again that it stopped, and as much for the
+// step after it that does so for a run that was killed.
 const (
 	StopTimeout       = 30 * time.Second
+	TaskStopTimeout   = 90*time.Second + StopTimeout
 	BackupStopTimeout = 2*90*time.Second + StopTimeout
 )
 
@@ -70,7 +72,8 @@ type UninstallConfig struct {
 	// FilesTestMode is platform.FilesConfig.TestMode: false in production.
 	FilesTestMode bool
 	// PollInterval and StopTimeout pace the wait for stopped units; zero
-	// means 1 s, and StopTimeout or a backup plan's BackupStopTimeout.
+	// means 1 s, and TaskStopTimeout for a task unit, BackupStopTimeout for
+	// a backup plan's and StopTimeout for any other.
 	PollInterval time.Duration
 	StopTimeout  time.Duration
 	// SwapFile is the tuning module's swap file; "" means platform.SwapFile.
@@ -618,6 +621,9 @@ func (u *Uninstall) stopServices(ctx context.Context, units []string) (string, e
 
 func (u *Uninstall) waitStopped(ctx context.Context, unit string) error {
 	timeout := StopTimeout
+	if task, _ := filepath.Match(taskUnits, unit); task {
+		timeout = TaskStopTimeout
+	}
 	if backup, _ := filepath.Match(backupUnits, unit); backup {
 		timeout = BackupStopTimeout
 	}

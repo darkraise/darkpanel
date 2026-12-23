@@ -313,7 +313,8 @@ func TestBarrierBackupUnits(t *testing.T) {
 
 // TestUninstallWaitsForABackupRun: a run that is told to end while Docker
 // stops a container for it ends once that container runs again, or systemd
-// kills it and the step after it does that. Any other unit gets less time.
+// kills it and the step after it does that. A task unit ends once systemd kills
+// what ignores its signal, as restic does that waits for a FIFO.
 func TestUninstallWaitsForABackupRun(t *testing.T) {
 	const backupUnit = "darkpanel-backup-nightly.service"
 	h, m := installHost(t, RoleController)
@@ -325,16 +326,16 @@ func TestUninstallWaitsForABackupRun(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = u.Close() })
 	synctest.Test(t, func(t *testing.T) {
-		for _, unit := range []string{backupUnit, barUnitA} {
+		for unit, ends := range map[string]time.Duration{backupUnit: 3 * time.Minute, barUnitA: 90 * time.Second} {
 			h.systemd.setState(unit, "deactivating")
-			time.AfterFunc(3*time.Minute, func() { h.systemd.setState(unit, "inactive") })
-		}
-		if err := u.waitStopped(t.Context(), backupUnit); err != nil {
-			t.Errorf("a backup run that ends after 3 minutes: %v, want it waited for", err)
+			time.AfterFunc(ends, func() { h.systemd.setState(unit, "inactive") })
+			if err := u.waitStopped(t.Context(), unit); err != nil {
+				t.Errorf("%s, which ends after %s: %v, want it waited for", unit, ends, err)
+			}
 		}
 		h.systemd.setState(barUnitA, "deactivating")
-		if err := u.waitStopped(t.Context(), barUnitA); err == nil || !strings.Contains(err.Error(), "still deactivating after 30s") {
-			t.Errorf("a task unit that does not end: %v, want an error after 30s", err)
+		if err := u.waitStopped(t.Context(), barUnitA); err == nil || !strings.Contains(err.Error(), "still deactivating after 2m0s") {
+			t.Errorf("a task unit that does not end: %v, want an error after 2 minutes", err)
 		}
 	})
 }

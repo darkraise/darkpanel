@@ -160,6 +160,13 @@ A backup run counts as a task here. One that is stopped first starts again the
 containers it had stopped, and the uninstall waits up to three and a half
 minutes for that.
 
+A restore in place that is stopped leaves its target partly restored; the
+pre-restore snapshot in the repository has what was there before. The uninstall
+waits up to two minutes for it to end. Then the step `modules` starts again the
+containers it had stopped. When one does not start, the uninstall stops there
+and names it. Start it, or remove the file that the message names to leave it
+down, and run the uninstall again.
+
 An update that is still running holds the update reservation. With or without
 `--stop-tasks`, the uninstall refuses to start while it does, names the update
 operation, and changes nothing. Wait for the update to finish, or roll it back

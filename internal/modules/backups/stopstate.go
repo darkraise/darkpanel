@@ -534,6 +534,42 @@ func reconcileFile(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 	return true, nil
 }
 
+// UninstallOptions declares none.
+func (module) UninstallOptions() []core.UninstallOption { return nil }
+
+// Uninstall starts the containers of every stop-state file, such as those of a
+// restore that uninstall --stop-tasks ended. No unit runs by then, and the agent
+// that would start them is gone. The error names each that stays down.
+func (module) Uninstall(ctx context.Context, env core.Env, _ bool, _ map[string]string) error {
+	tree, err := openStateTree()
+	if err != nil {
+		return err
+	}
+	entries, err := tree.ReadDir(".")
+	if err != nil {
+		return fmt.Errorf("backups: read the stop-state files: %w", err)
+	}
+	docker := newDocker()
+	defer docker.Close()
+	d := RunDeps{DB: env.DB, Docker: docker, Clock: env.Clock}
+	var errs []error
+	for _, e := range entries {
+		name := e.Name()
+		if !runStopFile.MatchString(name) && !restoreStopFile.MatchString(name) {
+			continue
+		}
+		st, ok, err := readStopState(tree, name)
+		if err == nil && ok {
+			err = putBackNow(ctx, d, tree, name, st)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("containers that a backup or a restore stopped are still down: %w; start them, or remove %s/%s to leave "+
+				"them down, and run the uninstall again", err, StateDir, name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // runOwners are the plans whose runs hold lock rows.
 func runOwners(ctx context.Context, d RunDeps) ([]string, error) {
 	rows, err := d.DB.Read().QueryContext(ctx, `SELECT DISTINCT owner FROM core_locks WHERE owner LIKE 'backup-run:%' ORDER BY owner`)
