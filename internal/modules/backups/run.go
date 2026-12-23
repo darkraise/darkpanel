@@ -740,10 +740,16 @@ func resticCode(x *resticExit) string {
 	return string(errcode.BackupsResticFailed)
 }
 
+// filesUnread is what restic ends on once it has said which files it could not
+// read.
+const filesUnread = "Warning: at least one source file could not be read"
+
 // lastMessage is the last line of restic's stderr that gives a reason: a
 // JSON message's text, or the line itself. For a repository it cannot open
-// restic ends with the location, which gives none.
+// restic ends with the location, which gives none, and filesUnread is one only
+// without the lines that name the files.
 func lastMessage(stderr, location string) string {
+	last := "restic failed without a message"
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
@@ -762,16 +768,19 @@ func lastMessage(stderr, location string) string {
 		if json.Unmarshal([]byte(line), &m) == nil {
 			switch {
 			case m.Type == "exit_error":
-				return lastMessage(m.Message, location)
-			case m.Type == "error" && m.Item != "":
-				return m.Item + ": " + m.Error.Message
+				line = lastMessage(m.Message, location)
+			case m.Type == "error" && m.Item != "" && !strings.HasPrefix(m.Error.Message, m.Item+": "):
+				line = m.Item + ": " + m.Error.Message
 			case m.Type == "error":
-				return m.Error.Message
+				line = m.Error.Message
 			}
 		}
-		return line
+		if line != filesUnread {
+			return line
+		}
+		last = line
 	}
-	return "restic failed without a message"
+	return last
 }
 
 func redact(s string, secrets []string) string {
