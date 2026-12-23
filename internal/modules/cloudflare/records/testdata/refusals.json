@@ -1,0 +1,266 @@
+[
+  {
+    "when": "the domain is not active",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "example.com is not active at Cloudflare (pending); its records are shown only"
+  },
+  {
+    "when": "another provider answers for the domain",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "another provider answers for example.com; change its records there"
+  },
+  {
+    "when": "the domain is copied from another server",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "example.com is copied from another server; change its records there"
+  },
+  {
+    "when": "the domain is of another type",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "example.com is a domain of the type internal; its records are shown only"
+  },
+  {
+    "when": "the domain has too many records",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "example.com holds 12400 records; a domain with more than 5000 is shown only"
+  },
+  {
+    "when": "the domain can hold no more records here",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "example.com holds 5000 records; with one more it would be shown only"
+  },
+  {
+    "when": "the names in use cannot be read",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "Darkpanel cannot read which names the DERP module uses, so it changes no record; the controller's log says why"
+  },
+  {
+    "when": "Email Routing owns the record",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "Email Routing manages this record; change it at Cloudflare"
+  },
+  {
+    "when": "Cloudflare owns the record",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "Cloudflare manages this record"
+  },
+  {
+    "when": "Cloudflare owns the name",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "Cloudflare manages the names at and below cf-bounce.example.com"
+  },
+  {
+    "when": "the record belongs to a tunnel host name",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "app.example.com is a tunnel host name; managed on the page \"Hostnames\" (/cloudflare/hostnames)"
+  },
+  {
+    "when": "the record belongs to the tunnel host name of the panel",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "panel.example.com is a tunnel host name; managed on the page \"Panel exposure\" (/hosts/01J/panel)"
+  },
+  {
+    "when": "a name in use would lose its address",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "panel.example.com is in use by the panel, and this change would take its address away; add the new address beside the old one first, then delete the old record; managed on the page \"Panel exposure\" (/hosts/01J/panel)"
+  },
+  {
+    "when": "a name in use would lose the CNAME it answers with",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "panel.example.com is in use by the panel, and this change would take its address away; no address can stand beside a CNAME record, so change it at Cloudflare; managed on the page \"Panel exposure\" (/hosts/01J/panel)"
+  },
+  {
+    "when": "a name in use would lose the wildcard that answers it",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "panel.example.com is in use by the panel, and this change would take its address away; it comes from *.example.com, so add the same record for the name itself first; managed on the page \"Panel exposure\" (/hosts/01J/panel)"
+  },
+  {
+    "when": "a name in use would lose the name servers that answer it",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "panel.example.com is in use by the panel, and this change would take its address away; no address can stand beside an NS record, so change it at Cloudflare; managed on the page \"Panel exposure\" (/hosts/01J/panel)"
+  },
+  {
+    "when": "a name in use would be left to other name servers",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "panel.example.com is in use by the panel, and this change would take its address away; managed on the page \"Panel exposure\" (/hosts/01J/panel)"
+  },
+  {
+    "when": "a name in use that no page manages would lose its address",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "agents.example.com is in use by the agents of db-1 and vps-1, and this change would take its address away; enroll them again with another controller address first; to move the controller, change the record on the restored one or at Cloudflare"
+  },
+  {
+    "when": "a tunnel host name would lose its address",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "app.sub.example.com is a tunnel host name, and this change would take its address away; managed on the page \"Hostnames\" (/cloudflare/hostnames)"
+  },
+  {
+    "when": "a name in use would be proxied",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "derp.example.com is in use by the DERP server of vps-1, which cannot pass Cloudflare's proxy; managed on the page \"DERP\" (/derp)"
+  },
+  {
+    "when": "a name in use that no page manages would be proxied",
+    "code": "cloudflare.record_locked",
+    "path": "",
+    "text": "agents.example.com is in use by the agents of db-1 and vps-1, which cannot pass Cloudflare's proxy; enroll them again with another controller address first; to move the controller, change the record on the restored one or at Cloudflare"
+  },
+  {
+    "when": "the quota is used up",
+    "code": "cloudflare.record_quota",
+    "path": "",
+    "text": "example.com holds 200 of 200 records"
+  },
+  {
+    "when": "the name is in another domain",
+    "code": "request.invalid_input",
+    "path": "/name",
+    "text": "www.example.org is not in example.com"
+  },
+  {
+    "when": "the new name is in another domain",
+    "code": "request.invalid_input",
+    "path": "/newName",
+    "text": "www.example.org is not in example.com"
+  },
+  {
+    "when": "another record excludes it",
+    "code": "request.invalid_input",
+    "path": "/name",
+    "text": "www.example.com has a CNAME record; delete it or change it first"
+  },
+  {
+    "when": "another record excludes the new name",
+    "code": "request.invalid_input",
+    "path": "/newName",
+    "text": "www.example.com has a CNAME record; delete it or change it first"
+  },
+  {
+    "when": "the same record exists",
+    "code": "request.invalid_input",
+    "path": "/name",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists under the new name",
+    "code": "request.invalid_input",
+    "path": "/newName",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists with the new value",
+    "code": "request.invalid_input",
+    "path": "/content",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists with the new priority",
+    "code": "request.invalid_input",
+    "path": "/priority",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists with the new weight",
+    "code": "request.invalid_input",
+    "path": "/weight",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists with the new port",
+    "code": "request.invalid_input",
+    "path": "/port",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists with the new target",
+    "code": "request.invalid_input",
+    "path": "/target",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists with the new flags",
+    "code": "request.invalid_input",
+    "path": "/flags",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists with the new tag",
+    "code": "request.invalid_input",
+    "path": "/tag",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the same record exists with the new authority",
+    "code": "request.invalid_input",
+    "path": "/value",
+    "text": "the same record exists already"
+  },
+  {
+    "when": "the name has ten name servers",
+    "code": "request.invalid_input",
+    "path": "/name",
+    "text": "sub.example.com has 10 NS records already, and Cloudflare takes no more"
+  },
+  {
+    "when": "the new name has ten name servers",
+    "code": "request.invalid_input",
+    "path": "/newName",
+    "text": "sub.example.com has 10 NS records already, and Cloudflare takes no more"
+  },
+  {
+    "when": "a CNAME points to itself",
+    "code": "request.invalid_input",
+    "path": "/content",
+    "text": "a CNAME record cannot point to its own name"
+  },
+  {
+    "when": "the domain gets a name server",
+    "code": "request.invalid_input",
+    "path": "/name",
+    "text": "Cloudflare ignores NS records on the domain itself"
+  },
+  {
+    "when": "the domain gets a name server by its new name",
+    "code": "request.invalid_input",
+    "path": "/newName",
+    "text": "Cloudflare ignores NS records on the domain itself"
+  },
+  {
+    "when": "the address cannot be proxied",
+    "code": "request.invalid_input",
+    "path": "/proxied",
+    "text": "Cloudflare cannot proxy 10.0.0.5"
+  },
+  {
+    "when": "the target cannot be proxied",
+    "code": "request.invalid_input",
+    "path": "/proxied",
+    "text": "Cloudflare cannot proxy dkim.amazonses.com"
+  },
+  {
+    "when": "the record has another name than the change says",
+    "code": "request.invalid_input",
+    "path": "/name",
+    "text": "the record is named api.example.com now"
+  }
+]

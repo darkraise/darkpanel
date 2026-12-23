@@ -12,9 +12,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/records"
 )
 
-// maxZoneRecords is how many records of a zone are read, all in one request.
-const maxZoneRecords = 5000
-
 func zonePath(zoneID string) string { return "/zones/" + url.PathEscape(zoneID) }
 
 // isZoneID tells a zone's id from its name, which has a dot.
@@ -42,8 +39,8 @@ func (a *api) Zone(ctx context.Context, idOrName string) (Zone, error) {
 	return Zone{}, errcode.New(errcode.NotFound, "the connected Cloudflare account has no domain "+idOrName)
 }
 
-// Records reads the records of a zone by name, at most maxZoneRecords of
-// them; total is how many it holds.
+// Records reads the records of a zone by name, at most records.MaxRecords of
+// them, all in one request; total is how many it holds.
 func (a *api) Records(ctx context.Context, z Zone) (list []records.Record, total int, err error) {
 	return a.listRecords(ctx, z, url.Values{"order": {"name"}})
 }
@@ -55,7 +52,7 @@ func (a *api) RecordsNamed(ctx context.Context, z Zone, name, kind string) ([]re
 }
 
 func (a *api) listRecords(ctx context.Context, z Zone, query url.Values) (list []records.Record, total int, err error) {
-	query.Set("per_page", strconv.Itoa(maxZoneRecords))
+	query.Set("per_page", strconv.Itoa(records.MaxRecords))
 	var raw []json.RawMessage
 	info, err := a.call(ctx, http.MethodGet, recordsPath(z.ID), query, nil, &raw)
 	if err != nil {

@@ -9,8 +9,9 @@ import (
 )
 
 // line reads a record as a zone file has it, such as "www A 203.0.113.10" or "@ MX 10 mail". A name without a final
-// dot is below example.com, and @ is that domain. The words proxied, unproxiable, readonly, routing and ttl=60 may
-// follow the value. What stands before them is the record's id.
+// dot is below example.com, and @ is that domain. Words may follow the value: proxied, unproxiable, readonly, routing
+// for a record of Email Routing, private for one with private routing, and ttl=60. What stands before them is the
+// record's id.
 func line(t *testing.T, s string) Record {
 	t.Helper()
 	r := Record{TTL: 1}
@@ -25,6 +26,8 @@ func line(t *testing.T, s string) Record {
 			r.ReadOnly = true
 		case word == "routing":
 			r.EmailRouting = true
+		case word == "private":
+			r.PrivateRouting = true
 		case strings.HasPrefix(word, "ttl="):
 			r.TTL = number(t, word[len("ttl="):])
 		default:

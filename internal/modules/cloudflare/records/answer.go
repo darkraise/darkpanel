@@ -35,12 +35,21 @@ type Answer struct {
 	HiddenBy string
 }
 
+// given reports whether the name has an answer, from here or from others.
+func (a Answer) given() bool { return len(a.Addresses) > 0 || len(a.Servers) > 0 }
+
+// same reports whether both answers come to the same, the proxy left aside.
+func (a Answer) same(b Answer) bool {
+	return slices.Equal(a.Addresses, b.Addresses) && slices.Equal(a.Servers, b.Servers)
+}
+
 // Resolver answers the names of a zone from its records, as Cloudflare's
 // standard name servers do.
 type Resolver struct {
 	zone   string
 	paused bool
 	names  map[string][]*Record
+	asked  map[string]bool // gets the names whose records were looked at, unless it is nil
 }
 
 // NewResolver makes the resolver of z.
@@ -176,30 +185,46 @@ func (r *Resolver) delegated(name string) string {
 	return found
 }
 
+// at gives the records on name itself.
+func (r *Resolver) at(name string) []*Record {
+	if r.asked != nil {
+		r.asked[name] = true
+	}
+	return r.names[name]
+}
+
 // source gives the records that answer name and the name they are on: its own,
 // or the wildcard that covers it. A name above it that has records of its own
 // ends the search for a wildcard; one that is there only because of names below
 // it does not.
 func (r *Resolver) source(name string) (string, []*Record) {
-	if own := r.names[name]; len(own) > 0 {
+	if own := r.at(name); len(own) > 0 {
 		return name, own
 	}
 	for below(name, r.zone) {
 		name = parent(name)
-		if wildcard := "*." + name; len(r.names[wildcard]) > 0 {
-			return wildcard, r.names[wildcard]
+		wildcard := "*." + name
+		if list := r.at(wildcard); len(list) > 0 {
+			return wildcard, list
 		}
-		if len(r.names[name]) > 0 {
+		if len(r.at(name)) > 0 {
 			break
 		}
 	}
 	return "", nil
 }
 
+// has reports whether name answers with a record of kind, its own or that of a
+// wildcard.
+func (r *Resolver) has(name, kind string) bool {
+	_, list := r.source(name)
+	return slices.ContainsFunc(list, func(rec *Record) bool { return rec.Type == kind })
+}
+
 // of lists the records of one kind that are on name itself.
 func (r *Resolver) of(name, kind string) []*Record {
 	var list []*Record
-	for _, rec := range r.names[name] {
+	for _, rec := range r.at(name) {
 		if rec.Type == kind {
 			list = append(list, rec)
 		}

@@ -1,6 +1,7 @@
 // Package records is the normal form of DNS records at Cloudflare. It reads
-// Cloudflare's answers, writes the bodies of requests and compares records,
-// and it calls nothing.
+// Cloudflare's answers, writes the bodies of requests and compares records. It
+// also finds out what the names of a zone answer and what a change of a record
+// would do to them. It calls nothing.
 package records
 
 import (
@@ -167,6 +168,16 @@ func (r Record) State() json.RawMessage {
 // Same reports whether both records have the same normal form.
 func (r Record) Same(other Record) bool { return bytes.Equal(r.State(), other.State()) }
 
+// sameValue reports whether both records have the same value, the priority
+// included.
+func (r Record) sameValue(other Record) bool {
+	return r.Value() == other.Value() && samePriority(r, other)
+}
+
+func samePriority(a, b Record) bool {
+	return a.Priority == b.Priority || a.Priority != nil && b.Priority != nil && *a.Priority == *b.Priority
+}
+
 func (r Record) ttl() int {
 	if r.Proxied {
 		return 1
@@ -225,8 +236,7 @@ func Patch(from, to Record) []byte {
 	if from.Name != to.Name {
 		m["name"] = to.Name
 	}
-	value := from.Value() != to.Value()
-	priority := (from.Priority == nil) != (to.Priority == nil) || from.Priority != nil && *from.Priority != *to.Priority
+	value, priority := from.Value() != to.Value(), !samePriority(from, to)
 	for k, v := range to.value() {
 		// The priority of an SRV record is one of its data.
 		changed := value || priority && to.SRV != nil

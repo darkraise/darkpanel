@@ -19,7 +19,8 @@ type UsedName struct {
 }
 
 // AdviceNewAddress is the Advice for a name whose DNS record somebody keeps by
-// hand: the page that manages the name changes no record.
+// hand: the page that manages the name changes no record. Where no address can
+// stand beside the old one, the check of a record says something else instead.
 const AdviceNewAddress = "add the new address beside the old one first, then delete the old record"
 
 // NewAgents is the User of the name that new agents are told to dial.
