@@ -569,7 +569,8 @@ restic -r <location> snapshots
    Each run of a backup plan leaves several, all tagged `run` and
    `plan:<plan>`. Those that one plan took of the same sources also share a tag
    `series:<id>`: a plan that was made again under its old name, or got other
-   paths, began a new series. The other tags say what each holds:
+   paths, began a new series. The host that restic lists is the id of the host's
+   record in Darkpanel. The other tags say what each holds:
    - `kind:files`: the paths of the plan in `plan:<plan>`, and the volumes it
      read without stopping their containers.
    - `kind:volume`: the volume in `volume:<name>`.

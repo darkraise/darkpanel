@@ -336,9 +336,11 @@ hosts that have the repository already. The backup plans of the two leave each
 other's snapshots alone, also when they have the same name. Both hosts hold the
 password, though, so whoever controls one of them can read and delete the
 backups of the other, and whoever may read one in Darkpanel sees the snapshots
-of both, those of the other host marked. The one-line command of the recovery kit restores the newest files of
-either host: list the snapshots and pick one by its host. To move files from one
-host to another without that, restore a copy and copy it over.
+of both, those of the other host marked. The one-line command of the recovery
+kit restores the newest files of either host: list the snapshots then, and take
+one by its id. To move files from one host to another without that, restore a
+copy and copy it over.
+
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
 the host is online. The host answers its password, the repository's name and the
 restic version; the controller makes the rest, since a kit is pasted into a root
