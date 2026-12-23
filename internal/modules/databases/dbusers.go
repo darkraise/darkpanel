@@ -546,8 +546,8 @@ func (m module) droppable(ctx context.Context, env core.Env, r *record, user str
 		left = append(left, in.Left...)
 	}
 	if len(left) > 0 {
-		return Instance{}, nil, refuse(errcode.DatabasesUserHasRights, "user %s has rights or default privileges in instance %s that Darkpanel did not set "+
-			"and a drop would leave (%s), and PostgreSQL drops no such user; take them back with REVOKE, then run this again", user, r.Name, places(left))
+		return Instance{}, nil, refuse(errcode.DatabasesUserHasRights, "user %s has rights or default privileges in instance %s "+
+			"that a drop would leave (%s), and PostgreSQL drops no such user; take them back with REVOKE, then run this again", user, r.Name, places(left))
 	}
 	return inst, grants, nil
 }
@@ -580,8 +580,8 @@ func places(left []string) string {
 	return strings.Join(out, ", ")
 }
 
-// dropUser takes back the grants on the databases whose access list names
-// user, then drops it. It never drops or reassigns what the user owns.
+// dropUser takes back the grants in the databases in which user has any, then
+// drops it. It never drops or reassigns what the user owns.
 func (m module) dropUser(ctx context.Context, env core.Env, r *record, user string) error {
 	inst, grants, err := m.droppable(ctx, env, r, user)
 	if err != nil {

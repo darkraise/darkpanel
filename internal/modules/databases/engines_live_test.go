@@ -522,6 +522,38 @@ func rightsOutlastALoad(t *testing.T, s liveServer) {
 		}
 	})
 
+	// The dump gives the users of the copy rights on its tables, also those who
+	// may not open it. A drop takes these back, too.
+	t.Run("the drop of a user whom a copy does not let in", func(t *testing.T) {
+		s.super(t, "", "REVOKE CONNECT ON DATABASE lost_copy FROM guest;\n")
+		ask := func(db string) facts {
+			t.Helper()
+			sc := factsScript(EnginePostgres, "guest", "")
+			sc.db = db
+			out, err := run(t.Context(), s.api, s.inst, sc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := parseFacts(EnginePostgres, out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return f
+		}
+		f := ask("")
+		if !slices.Equal(f.Grants, []string{"lost", "lost_copy"}) || len(f.Left) != 0 {
+			t.Fatalf("a drop takes the user's rights in %q and leaves some in %q, want both databases and none", f.Grants, f.Left)
+		}
+		s.super(t, "lost_copy", "GRANT USAGE ON SCHEMA more TO guest;\n")
+		if left := ask("lost_copy").Left; !slices.Equal(left, []string{"lost_copy"}) {
+			t.Errorf("a right on another schema would be left in %q", left)
+		}
+		s.super(t, "lost_copy", "REVOKE USAGE ON SCHEMA more FROM guest;\n")
+		for _, sc := range dropUserScripts(EnginePostgres, "guest", f.Grants) {
+			s.script(t, sc)
+		}
+	})
+
 	t.Run("a database without the schema public", func(t *testing.T) {
 		s.script(t, createDatabaseScript(EnginePostgres, "bare", "app", nil))
 		s.super(t, "bare", "DROP SCHEMA public;\n")

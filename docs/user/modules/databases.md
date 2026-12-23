@@ -330,9 +330,10 @@ These actions need a running instance and `admin` on the host.
   rights, as one it made does unless it says `SQL SECURITY INVOKER`: without
   the user it would fail for everybody. The refusal names them. On PostgreSQL
   the drop takes back the user's rights on databases, on their schema `public`
-  and on the tables there: a user with other rights, such as `USAGE` on another
-  schema, is refused with `databases.user_has_rights`, which names the
-  databases, until you take them back. A user whose drop is refused keeps all
+  and on the tables there, also in a restored copy that the user cannot open: a
+  user with other rights, such as `USAGE` on another schema, is refused with
+  `databases.user_has_rights`, which names the databases, until you take them
+  back. A user whose drop is refused keeps all
   its access.
 
 `databases.user.create` and `databases.user.reset-password` need a step-up

@@ -105,15 +105,16 @@ REVOKE ALL ON DATABASE :"db" FROM :"user";
 	// PostgreSQL would still tie :user to something once dropUserScripts took
 	// back what they do. It drops no such role, and the user would have lost
 	// its access by then. pg_shdepend holds every tie: s is one, d its
-	// database, whose takes says that pgRevokeIn runs there, and o the access
-	// list a statement of pgRevokeIn works on. Of that a revoke takes only what
+	// database, whose takes says that pgRevokeIn runs there: in every one with a
+	// tie, also when the user may not open it, because a restore repeats the
+	// rights that a dump gives on tables. o is the access list a statement of
+	// pgRevokeIn works on. Of that a revoke takes only what
 	// the object's owner gave. A session can read the access lists of its own
 	// database alone, so what is in another one that pgRevokeIn runs in is
 	// found by asking there.
 	pgLeft = `COALESCE((SELECT json_agg(DISTINCT COALESCE(d.datname::text, '')) FROM pg_roles r
     JOIN pg_shdepend s ON s.refclassid = 'pg_authid'::regclass AND s.refobjid = r.oid
-    LEFT JOIN LATERAL (SELECT *, NOT datistemplate AND datname ~ '` + connectableName + `'
-        AND EXISTS (SELECT FROM aclexplode(datacl) a WHERE a.grantee = r.oid) AS takes FROM pg_database) d
+    LEFT JOIN LATERAL (SELECT *, NOT datistemplate AND datname ~ '` + connectableName + `' AS takes FROM pg_database) d
       ON d.oid = CASE s.classid WHEN 'pg_database'::regclass THEN s.objid ELSE s.dbid END
     LEFT JOIN LATERAL (
       SELECT d.datdba AS owner, d.datacl AS acl WHERE s.classid = 'pg_database'::regclass
@@ -139,8 +140,9 @@ REVOKE ALL ON DATABASE :"db" FROM :"user";
   'database', (SELECT count(*) FROM pg_database WHERE datname = :'db' AND NOT datistemplate),
   'owned', (SELECT count(*) FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid
     WHERE s.refclassid = 'pg_authid'::regclass AND s.deptype = 'o' AND s.classid <> 'pg_default_acl'::regclass AND r.rolname = :'user'),
-  'grants', COALESCE((SELECT json_agg(DISTINCT d.datname::text) FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a
-    JOIN pg_roles r ON r.oid = a.grantee WHERE r.rolname = :'user' AND NOT d.datistemplate), '[]'::json),
+  'grants', COALESCE((SELECT json_agg(DISTINCT d.datname::text) FROM pg_roles r JOIN pg_shdepend s ON s.refclassid = 'pg_authid'::regclass AND s.refobjid = r.oid
+    JOIN pg_database d ON d.oid = CASE s.classid WHEN 'pg_database'::regclass THEN s.objid ELSE s.dbid END
+    WHERE r.rolname = :'user' AND NOT d.datistemplate), '[]'::json),
   'left', ` + pgLeft + `);
 `
 )
@@ -238,7 +240,7 @@ func passwordScript(engine, user, lit string) script {
 }
 
 // dropUserScripts take back user's grants and drop it, in order. grants are
-// the PostgreSQL databases whose access list names it.
+// the PostgreSQL databases in which it has any.
 func dropUserScripts(engine, user string, grants []string) []script {
 	if engine != EnginePostgres {
 		return []script{{text: "REVOKE ALL PRIVILEGES, GRANT OPTION FROM " + mysqlUser(user) + ";\nDROP USER " + mysqlUser(user) + ";\n"}}
@@ -257,7 +259,7 @@ type facts struct {
 	Super    int `json:"super"`    // PostgreSQL: it is a superuser, replication or bypass-RLS role
 	Database int `json:"database"` // the database exists
 	Owned    int `json:"owned"`    // PostgreSQL: the objects the user owns, in any database
-	// Grants are the PostgreSQL databases whose access list names the user.
+	// Grants are the PostgreSQL databases in which the user has a right.
 	Grants []string `json:"grants"`
 	// Left are the PostgreSQL databases in which a drop would leave the user
 	// a right it was given, or default privileges it has, outside Darkpanel;
