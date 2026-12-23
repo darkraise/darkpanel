@@ -247,7 +247,9 @@ const BOARDS: Record<string, Views> = {
         <Tag>at the end of a check</Tag>
         <Bubble title="Check finished">1 new finding, 2 fixed</Bubble>
         <Bubble title="Check finished">Nothing changed</Bubble>
-        <Tag>a check ended less than 10 seconds ago</Tag>
+        <Tag>a restart of the controller cut the check off</Tag>
+        <Bubble title="The check did not finish">It was cut off, for example by a restart of Darkpanel. Press Check now again.</Bubble>
+        <Tag>a good check ended less than 10 seconds ago</Tag>
         <Bubble title="Checked just now" />
         <Tag>a refusal</Tag>
         <Bubble title="Couldn't start the check">The controller is starting or restoring a backup. Try again in a minute.</Bubble>

@@ -27,8 +27,13 @@ export function useReport(hostId: string) {
     const was = before.current
     if (was === null || report === undefined || report === was) return
     before.current = report.checking === "" ? null : report
-    // The page says itself that a check failed.
-    if (report.checking === "" && report.failed === null) toast("Check finished", { description: changesText(was, report) })
+    if (report.checking !== "") return
+    if (report.checkedAt !== was.checkedAt) toast("Check finished", { description: changesText(was, report) })
+    // The page says itself that a check failed, and that a host is not checked any
+    // more. Else the check has left nothing: the controller stopped in the middle.
+    else if (report.failed?.at === was.failed?.at && report.state === was.state) {
+      toast.error("The check did not finish", { description: "It was cut off, for example by a restart of Darkpanel. Press Check now again." })
+    }
   }, [report])
 
   const ask = useMutation({

@@ -28,10 +28,11 @@ function decision(action: string, onApply: () => void): Record<string, StubHandl
   }
 }
 
-// setup shows the tab of a host whose reads answer host.report.
+// setup shows the tab of a host whose reads answer host.report, unless the
+// controller is down.
 function setup(report: Report, { path = PAGE, routes = {} }: { path?: string; routes?: Record<string, StubHandler> } = {}) {
-  const host = { report }
-  const calls = stubFetch({ [`${ACTIONS}/baseline.report.get/v1/read`]: () => ok(host.report), ...routes })
+  const host = { report, down: false }
+  const calls = stubFetch({ [`${ACTIONS}/baseline.report.get/v1/read`]: () => (host.down ? { ...refusal("unavailable", "busy"), status: 503 } : ok(host.report)), ...routes })
   renderWithProviders(
     <>
       <Routes>
@@ -94,12 +95,49 @@ describe("Check now", () => {
     expect([toasts(), screen.getByRole("tab", { name: "Open (0)" })]).toEqual([[], expect.anything()])
   })
 
-  test("a check that fails leaves the notice of the page to say so", async () => {
-    const { host, user } = setup(fx.reportDefault, { routes: started })
+  test.each<[string, Report["failed"]]>([
+    ["the first time", null],
+    ["again", { ...fx.reportFailed.failed!, at: fx.reportDefault.checkedAt }],
+  ])("a check that fails %s leaves the notice of the page to say so", async (_, failed) => {
+    const { host, user } = setup({ ...fx.reportDefault, failed }, { routes: started })
     await button("Check now")
     host.report = { ...fx.reportDefault, failed: fx.reportFailed.failed }
     await user.click(await button("Check now"))
     expect(await screen.findByText(/^The last check failed 2 min ago/)).toBeTruthy()
+    await seconds(4)
+    expect(toasts()).toEqual([])
+  })
+
+  // Nothing is stored of a check that the end of the controller cuts off.
+  test.each<[string, Report]>([
+    ["its last report", fx.reportDefault],
+    ["the failure before", fx.reportFailed],
+    ["no report", fx.reportNever],
+  ])("a check that is cut off is not finished, and leaves the host with %s", async (_, report) => {
+    const { host, user } = setup(report, { routes: started })
+    await button("Check now")
+    host.report = { ...report, checking: "running" }
+    await user.click(await button("Check now"))
+    expect(await screen.findByText("Checking, up to 4 min")).toBeTruthy()
+    host.down = true
+    await seconds(4)
+    expect(toasts()).toEqual([])
+    Object.assign(host, { report, down: false })
+    await seconds(2)
+    await told("The check did not finish")
+    expect(screen.getByText("It was cut off, for example by a restart of Darkpanel. Press Check now again.")).toBeTruthy()
+    expect(toasts()).toEqual(["The check did not finish"])
+    expect((await button("Check now")).getAttribute("aria-busy")).toBe("false")
+  })
+
+  test("a host that is revoked while it is checked says so itself", async () => {
+    const { host, user } = setup(fx.reportDefault, { routes: started })
+    await button("Check now")
+    host.report = { ...fx.reportDefault, checking: "running" }
+    await user.click(await button("Check now"))
+    host.report = { ...fx.reportDefault, state: "revoked" }
+    await seconds(2)
+    expect(await screen.findByText("This host is revoked. It is not checked any more.")).toBeTruthy()
     expect(toasts()).toEqual([])
   })
 

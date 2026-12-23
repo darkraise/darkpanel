@@ -278,6 +278,8 @@ test("check now: waits, runs and keeps the focus, and says what came of it", asy
     controller.report = { ...(controller.report as Report), checking: "waiting" }
     return json({ output: { state: "started" } })
   }
+  // Every check has a time of its own.
+  let made = Date.parse(fx.baselineNow) - 30_000
   const ends = async (report: Report, text: string) => {
     await button.focus()
     await page.keyboard.press("Enter")
@@ -287,7 +289,8 @@ test("check now: waits, runs and keeps the focus, and says what came of it", asy
     controller.report = { ...(controller.report as Report), checking: "running" }
     await expect(status).toHaveText("Checking, up to 4 min")
     await expect(button).toBeFocused()
-    controller.report = { ...report, checking: "", checkedAt: fx.baselineNow }
+    made += 1000
+    controller.report = { ...report, checking: "", checkedAt: new Date(made).toISOString() }
     await expect(toastText(page, text)).toBeVisible()
     await expect(toastTitle(page, "Check finished").first()).toBeVisible()
     await expect(header(page).getByText("Checked just now")).toBeVisible()
@@ -330,6 +333,25 @@ test("check now: a check that failed keeps the old report under a warning", asyn
   controller.report = fx.reportOffline
   await page.goto(url(TAB))
   await expect(page.getByRole("note")).toHaveText(/: The host is offline\. The next check starts as soon as it is connected\.$/)
+})
+
+test("check now: a check that a restart of the controller cuts off is not told as finished", async ({ page }) => {
+  const controller = await open(page)
+  const button = page.getByRole("button", { name: "Check now" })
+  controller.onCheck = () => {
+    controller.report = { ...fx.reportDefault, checking: "running" }
+    return json({ output: { state: "started" } })
+  }
+  await button.click()
+  await expect(header(page).getByRole("status")).toHaveText("Checking, up to 4 min")
+  controller.report = "error"
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Couldn't load the security check")
+  controller.report = fx.reportDefault
+  await expect(toastTitle(page, "The check did not finish")).toBeVisible()
+  await expect(toastText(page, "It was cut off, for example by a restart of Darkpanel. Press Check now again.")).toBeVisible()
+  await expect(page.locator(".dr-toast-title")).toHaveCount(1)
+  await expect(header(page).getByText("Checked 3 h ago")).toBeVisible()
+  await expect(button).toHaveAttribute("aria-busy", "false")
 })
 
 test("unknown: nothing reads as open while a check is unknown or the report is old", async ({ page }) => {
