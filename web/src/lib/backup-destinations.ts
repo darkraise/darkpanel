@@ -43,6 +43,13 @@ export function listDestinations(): Promise<{ destinations: BackupDestination[] 
   return readAction("backups.destination.list", 1)
 }
 
+// isAt reports whether location is that of a host's repository at d. One on an
+// SFTP server names the user it was made with, who may be another one by now.
+export function isAt(d: BackupDestination, location: string): boolean {
+  const anyone = (place: string) => place.replace(/^(sftp:(?:\/\/)?)[^@]*@/, "$1")
+  return anyone(location).replace(/\/[^/]+$/, "") === anyone(d.location)
+}
+
 export type NamedHost = Pick<Host, "id" | "name">
 
 export function hostOf(ref: string, hosts: NamedHost[] | undefined): NamedHost | undefined {

@@ -15,8 +15,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { ApiError, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ChangeDialog } from "@/components/change-dialog"
 import { Loading, MorePages, ReadState, SectionTitle, Truncated } from "@/components/section"
+import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
-import { DESTINATIONS_QUERY_KEY, KIND_LABELS, listDestinations, type DestinationKind } from "@/lib/backup-destinations"
+import { DESTINATIONS_QUERY_KEY, isAt, KIND_LABELS, listDestinations, type DestinationKind } from "@/lib/backup-destinations"
 import { useChangeEnd } from "@/lib/change-output"
 import { formatAgo, formatBytes, formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
@@ -86,9 +87,10 @@ function SetUpAgain({ repo, onPick }: { repo: Repo; onPick: (repo: Repo) => void
 // Standing is what the controller says of a repository, which only a fleet admin
 // can read.
 interface Standing {
-  // The destination's location, when the repository is not where the controller
-  // has it.
+  // The destination's location, when the repository is not there.
   expected?: string
+  // The repository is there, but not under the name the controller has.
+  renamed: boolean
   // The controller does not hold its password.
   unheld: boolean
   // The host is sent no credentials.
@@ -103,7 +105,9 @@ interface RepoCardProps extends Standing {
   onPick: (repo: Repo, p: "reveal" | "forget" | "again") => void
 }
 
-function RepoCard({ repo, plans, outOfDate, expected, unheld, withheld, admin, onPick }: RepoCardProps) {
+const RENAMED = "Under another name"
+
+function RepoCard({ repo, plans, outOfDate, expected, renamed, unheld, withheld, admin, onPick }: RepoCardProps) {
   const places: [string, string | undefined][] = [
     ["Location", repo.location],
     ["Location of the destination", expected],
@@ -122,6 +126,14 @@ function RepoCard({ repo, plans, outOfDate, expected, unheld, withheld, admin, o
           </CardTitle>
           <CardDescription className="wrap-anywhere">{destinationLabel(repo)}</CardDescription>
           {expected !== undefined && <StatusPill status="warn" label="Not where Darkpanel expects it" />}
+          {renamed && (
+            <span className="flex items-center gap-1">
+              <StatusPill status="warn" label={RENAMED} />
+              <InfoTip label={`About: ${RENAMED}`}>
+                {`The host has it under another name than an admin set it up. If that is right, ${withheld ? "" : "withhold the credentials from the host at the destination, then "}set it up again with the location from the recovery kit.`}
+              </InfoTip>
+            </span>
+          )}
           {unheld && <StatusPill status="warn" label="Password not held by Darkpanel" />}
           {withheld ? <StatusPill status="warn" label="No new credentials" /> : outOfDate && <StatusPill status="warn" label="Credentials out of date" />}
           {(withheld || unheld) && <SetUpAgain repo={repo} onPick={(r) => onPick(r, "again")} />}
@@ -537,7 +549,8 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   function standing(repo: Repo): Standing {
     const d = destinationOf(repo)
     const has = (named: string[] | undefined) => named?.includes(hostName) === true
-    return { expected: has(d?.elsewhere) ? d?.location : undefined, unheld: has(d?.withoutPassword), withheld: has(d?.credentialsWithheld) }
+    const [elsewhere, there] = [has(d?.elsewhere), d !== undefined && isAt(d, repo.location ?? "")]
+    return { expected: elsewhere && !there ? d?.location : undefined, renamed: elsewhere && there, unheld: has(d?.withoutPassword), withheld: has(d?.credentialsWithheld) }
   }
   const usedBy = (repo: Repo) => plans.data?.plans.filter((p) => p.repo === repo.destination).length ?? 0
 

@@ -202,6 +202,29 @@ describe("a repository the controller knows only from the host", () => {
     expect(screen.getByText(destinationsRestored[0]!.location).previousElementSibling?.textContent).toBe("Location of the destination")
   })
 
+  const [atS3, , atBox] = destinationsRestored
+  test.each([
+    ["once it is sent no credentials", atS3!, `${atS3!.location}/old-name`, ["web-1"], "The host has it under another name than an admin set it up. If that is right, set it up again with the location from the recovery kit."],
+    [
+      "while its setup stands, also after the destination has another user",
+      { ...atBox!, id: atS3!.id },
+      "sftp:before@u12345.your-storagebox.de:/backups/old-name",
+      [],
+      "The host has it under another name than an admin set it up. If that is right, withhold the credentials from the host at the destination, then set it up again with the location from the recovery kit.",
+    ],
+  ])("one under another name at the destination says what to do: %s", async (_when, destination, location, credentialsWithheld, tip) => {
+    render("admin", {
+      ...routes(),
+      [DESTINATIONS]: ok({ destinations: [{ ...destination, elsewhere: ["web-1"], credentialsWithheld, withoutPassword: [] }] }),
+      [REPOS]: ok({ repos: [{ ...reposDefault[0], location }] }),
+    })
+    expect(await screen.findByText("Under another name")).toBeTruthy()
+    expect(screen.queryByText("Not where Darkpanel expects it")).toBeNull()
+    expect(screen.queryByText("Location of the destination")).toBeNull()
+    await userEvent.setup().click(screen.getByRole("button", { name: "About: Under another name" }))
+    expect((await screen.findAllByText(tip)).length).toBeGreaterThan(0)
+  })
+
   test("an admin of this host only is not offered what a fleet admin has to do", async () => {
     const calls = render("admin", routes(), memberSession())
     expect(await screen.findByText("Credentials out of date")).toBeTruthy()
