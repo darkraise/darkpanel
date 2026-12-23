@@ -57,6 +57,12 @@ releases with automatic rollback.
   have updates, and a Compose project, a stack or a database instance can
   be updated from the panel or automatically inside a daily window, with
   the previous images put back when the new ones do not run healthy.
+- **Private networks.** Choose some hosts, and Darkpanel connects each to every
+  other through encrypted [WireGuard networks](docs/user/modules/wireguard.md):
+  it picks a free address range, opens the ports, sets the hosts up and keeps
+  them that way, also one that comes back after a week. The page shows which
+  connections stand, and what may be in the way of one that does not. Phones and
+  laptops join with a QR code, and removing one cuts it off within seconds.
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
   with unit file text and Darkpanel's own service logs shown to admins only;
