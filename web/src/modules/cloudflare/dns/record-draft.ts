@@ -18,7 +18,10 @@ export interface RecordDraft {
   port: string
   target: string
   tag: string
+  // Of a CAA record: the authority that may issue certificates, and beside it the
+  // address for reports, which one with the tag iodef has instead.
   value: string
+  report: string
   strict: boolean
   proxied: boolean
   // In seconds; "1" is automatic.
@@ -27,16 +30,17 @@ export interface RecordDraft {
 }
 
 export const NEW_RECORD: RecordDraft = {
-  type: FORM_KINDS[0], name: "", content: "", priority: "", weight: "", port: "", target: "", tag: "issue", value: LETS_ENCRYPT, strict: false, proxied: false, ttl: "1", comment: "",
+  type: FORM_KINDS[0], name: "", content: "", priority: "", weight: "", port: "", target: "", tag: "issue", value: LETS_ENCRYPT, report: "", strict: false, proxied: false, ttl: "1", comment: "",
 }
 
 const text = (n: number | null) => (n === null ? "" : String(n))
 
 // draftOf is what the form of a record opens with.
 export function draftOf(record: DnsRecord, zone: Zone): RecordDraft {
-  const { type, name, priority, weight, port, target, flags, tag, value, proxied, ttl, comment } = record
+  const { type, name, priority, weight, port, target, flags, tag, proxied, ttl, comment } = record
+  const [value, report] = tag === "iodef" ? ["", record.value] : [record.value, ""]
   return {
-    type: type as FormKind, name: beforeZone(name, zone), content: ownValue(record), priority: text(priority), weight: text(weight), port: text(port), target, tag, value,
+    type: type as FormKind, name: beforeZone(name, zone), content: ownValue(record), priority: text(priority), weight: text(weight), port: text(port), target, tag, value, report,
     strict: ((flags ?? 0) & STRICT) !== 0, proxied, ttl: String(ttl), comment,
   }
 }
@@ -74,7 +78,7 @@ function fieldsOf(draft: RecordDraft, zone: Zone, record?: DnsRecord): Fields {
     MX: { content, priority },
     TXT: { content },
     SRV: { priority, weight, port, target: ascii(draft.target.trim()) },
-    CAA: { flags: draft.strict ? flags | STRICT : flags & ~STRICT, tag, value: draft.value.trim() },
+    CAA: { flags: draft.strict ? flags | STRICT : flags & ~STRICT, tag, value: (tag === "iodef" ? draft.report : draft.value).trim() },
     NS: { content },
   }
   return { name: nameOf(draft, zone, record), ...value[type], ttl, comment }

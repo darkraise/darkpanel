@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { CheckField, Picker, TextField } from "@/components/form-dialog"
 import { hiddenIn, visible } from "@/lib/visible"
 import { FORM_KINDS, ownValue, type FormKind } from "./dns"
-import { LETS_ENCRYPT, nameOf, ttlOptions, type RecordDraft, type RecordErrors, type RecordField } from "./record-draft"
+import { nameOf, ttlOptions, type RecordDraft, type RecordErrors, type RecordField } from "./record-draft"
 import { LockNote } from "./refusal"
 import type { DnsRecord, Zone } from "./types"
 
@@ -33,12 +33,13 @@ export interface RecordFieldsProps {
 // cannot do without only its TTL and its comment.
 export function RecordFields({ id, zone, draft, record, errors, onChange, below }: RecordFieldsProps) {
   const { type, proxied, tag } = draft
-  const field = (name: RecordField & keyof RecordDraft, note?: string) => ({
+  // An error comes under the name of an input field; of holds what is typed there.
+  const field = (name: RecordField & keyof RecordDraft, note?: string, of: keyof RecordDraft = name) => ({
     id: `${id}-${name}`,
-    value: String(draft[name]),
+    value: String(draft[of]),
     error: errors[name],
-    note: hiddenNote(String(draft[name])) ?? note,
-    onChange: (value: string) => onChange({ [name]: value }),
+    note: hiddenNote(String(draft[of])) ?? note,
+    onChange: (value: string) => onChange({ [of]: value }),
   })
   const lock = record?.lock ?? null
   const content = CONTENT[type]
@@ -75,16 +76,9 @@ export function RecordFields({ id, zone, draft, record, errors, onChange, below 
           )}
           {type === "CAA" && (
             <>
-              {/* An authority is no address to report to, and the other way round. */}
-              <Picker
-                id={`${id}-tag`}
-                label="Applies to"
-                value={tag}
-                options={TAGS}
-                error={errors.tag}
-                onChange={(next) => onChange({ tag: next, ...((next === "iodef") !== isReport && { value: next === "iodef" ? "" : LETS_ENCRYPT }) })}
-              />
-              <TextField label={isReport ? "Report to" : "Authority"} {...field("value", isReport ? "An address that begins with mailto:, http: or https:" : undefined)} />
+              <Picker id={`${id}-tag`} label="Applies to" value={tag} options={TAGS} error={errors.tag} onChange={(next) => onChange({ tag: next })} />
+              {/* An authority is no address to report to, so each has a value of its own. */}
+              {isReport ? <TextField label="Report to" {...field("value", "An address that begins with mailto:, http: or https:", "report")} /> : <TextField label="Authority" {...field("value")} />}
               <CheckField id={`${id}-strict`} label="Strict" note="Authorities that do not know this rule must refuse." error={errors.flags} checked={draft.strict} onChange={(strict) => onChange({ strict })} />
             </>
           )}

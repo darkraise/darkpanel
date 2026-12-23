@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { screen } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
@@ -39,8 +39,10 @@ const labels = () => [...document.querySelectorAll("form label")].map((l) => l.t
 const noteOf = (label: string) => document.getElementById(field(label).getAttribute("aria-describedby") ?? "")?.textContent
 async function choose(label: string, option: string) {
   const user = userEvent.setup()
-  await user.click(screen.getByRole("combobox", { name: label }))
+  const box = screen.getByRole("combobox", { name: label })
+  await user.click(box)
   await user.click(await screen.findByRole("option", { name: option }))
+  await waitFor(() => expect(document.activeElement).toBe(box))
 }
 
 describe("a new record", () => {
@@ -104,10 +106,13 @@ describe("a new record", () => {
     await choose("Applies to", "Wildcard certificates")
     expect(typed()).toMatchObject({ tag: "issuewild", value: "sectigo.com" })
     await choose("Applies to", "Reports of refused requests")
-    expect(typed()).toMatchObject({ tag: "iodef", value: "" })
+    expect([typed().tag, field("Report to").value]).toEqual(["iodef", ""])
     expect(noteOf("Report to")).toBe("An address that begins with mailto:, http: or https:")
+    await userEvent.type(field("Report to"), "mailto:a@example.com")
     await choose("Applies to", "Certificates")
-    expect(typed()).toMatchObject({ tag: "issue", value: "letsencrypt.org" })
+    expect([typed().tag, field("Authority").value]).toEqual(["issue", "sectigo.com"])
+    await choose("Applies to", "Reports of refused requests")
+    expect(field("Report to").value).toBe("mailto:a@example.com")
     await userEvent.click(field("Strict"))
     expect(typed().strict).toBe(true)
   })
@@ -134,6 +139,19 @@ describe("a record that is changed", () => {
     expect([field("Send traffic through Cloudflare").disabled, noteOf("Send traffic through Cloudflare")]).toEqual([true, "Cloudflare cannot proxy this record."])
     await userEvent.type(field("IPv4 address"), "0")
     expect(field("Send traffic through Cloudflare").disabled).toBe(false)
+  })
+
+  test("keeps the authority it has while another use of the record is tried", async () => {
+    const { unmount } = show({ record: { ...recordOf("CAA", "example.com"), value: "digicert.com", content: '0 issue "digicert.com"' } })
+    await choose("Applies to", "Reports of refused requests")
+    await choose("Applies to", "Certificates")
+    expect(field("Authority").value).toBe("digicert.com")
+    unmount()
+    // One for reports has none, and nobody is to overlook one that was filled in.
+    show({ record: fx.domains.default.list.records.find((r) => r.tag === "iodef")! })
+    expect(field("Report to").value).toBe("mailto:security@example.com")
+    await choose("Applies to", "Certificates")
+    expect(field("Authority").value).toBe("")
   })
 
   test("and that is in use has only its TTL and its comment, under the reason", () => {

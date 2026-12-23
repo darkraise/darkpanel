@@ -361,7 +361,7 @@ const BOARDS: Record<string, Views> = {
     txt: ["Form: TXT", <Form draft={{ type: "TXT", content: "v=spf1 include:_spf.example.net ~all", ttl: "3600" }} />],
     srv: ["Form: SRV", <Form draft={{ type: "SRV", name: "_sip._tls", priority: "100", weight: "1", port: "443", target: "sip.example.net" }} />],
     caa: ["Form: CAA", <Form draft={{ type: "CAA" }} />],
-    "caa-report": ["Form: CAA, reports", <Form draft={{ type: "CAA", tag: "iodef", value: "mailto:security@example.com", strict: true }} />],
+    "caa-report": ["Form: CAA, reports", <Form draft={{ type: "CAA", tag: "iodef", report: "mailto:security@example.com", strict: true }} />],
     ns: ["Form: NS", <Form draft={{ type: "NS", name: "lab", content: "ns1.example.net", ttl: "86400" }} />],
     errors: [
       "Form: field errors",
@@ -369,7 +369,7 @@ const BOARDS: Record<string, Views> = {
         <Tag>the controller names one at a time</Tag>
         <Form draft={{ name: "www", content: "203.0.113", comment: "Status page ".repeat(9) }} errors={errorsOf("name", "content", "comment")} />
         <Form draft={{ type: "SRV", name: "_sip._tcp", priority: "70000", weight: "70000", port: "70000", target: "sip example.net" }} errors={errorsOf("priority", "weight", "port", "target")} />
-        <Form draft={{ type: "CAA", tag: "iodef", value: "security@example.com", strict: true }} errors={errorsOf("value", "flags")} />
+        <Form draft={{ type: "CAA", tag: "iodef", report: "security@example.com", strict: true }} errors={errorsOf("value", "flags")} />
       </>,
     ],
     edit: ["Form: a record that is changed", <Form record={recordOf("A", "mail.example.com")} />],
