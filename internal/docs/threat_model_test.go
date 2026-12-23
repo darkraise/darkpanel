@@ -33,6 +33,7 @@ var w10tmOutline = []string{
 	"### Cloud credentials",
 	"### Exposure",
 	"### DERP host",
+	"### WireGuard networks",
 	"### Package management",
 	"### Host administration",
 	"### Data services",
@@ -62,6 +63,7 @@ var w10tmFacts = map[string][]string{
 	"Cloud credentials":            {"sealed", "write-only", "uncertain", "token"},
 	"Exposure":                     {"X-Darkpanel-Client", "revoked", "port 81", "banner", "unreadable"},
 	"DERP host":                    {"-verify-clients", "darkpanel-derp", "tailscaled", "pinned", "signature"},
+	"WireGuard networks":           {"public keys only", "revoked", "[redacted]", "163 peers", "wireguard.lockout", "without an override", "restored controller", "authenticator code", "preshared"},
 	"Host administration":          {"step-up", "TOTP", "compromised controller", "agent-policy.json", "audit", "openat2", "users.no_way_in"},
 	"Data services": {
 		"temporary user", "forged archive", "superuser rights", "act as each other", "separate instances", "by closing it to connections", "`pg_restore`",
@@ -82,6 +84,7 @@ var w10tmMitigationPaths = map[string][]string{
 	"Cloud credentials":            {"internal/controller/cloud"},
 	"Exposure":                     {"internal/controller/listen", "internal/modules/npm/npmapi", "web/src/modules/npm/banner.tsx"},
 	"DERP host":                    {"internal/modules/derp/artifact", "release/releasetool"},
+	"WireGuard networks":           {"internal/platform/wg", "internal/modules/wireguard/way.go", "internal/modules/wireguard/controller/keys.go", "internal/modules/wireguard/controller/push.go"},
 	"Host administration":          {"internal/controller/auth", "internal/platform", "internal/agent/runtime", "internal/modules/console"},
 	"Data services": {
 		"internal/modules/backups/controller", "internal/modules/databases", "internal/modules/stacks/policy.go", "internal/modules/docker/owned.go",
