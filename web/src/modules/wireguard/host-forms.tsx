@@ -5,9 +5,10 @@ import type { Review } from "@/lib/reviews"
 import { EndpointField } from "./endpoint-field"
 import { AskedHosts, Needs } from "./parts"
 import type { HostOption, Member, Network } from "./types"
-import { DEVICES_OPEN, endpointOf, endpointProblem, HOSTS_OPEN, leftOut, MTU_PROBLEM, mtuOf, NOWHERE, reachedAt, reachedNow, SWITCH_NOTE, useAskedHosts, type Reached } from "./wireguard"
+import { DEVICES_OPEN, endpointOf, endpointProblem, HOSTS_OPEN, leftOut, MTU_PROBLEM, mtuOf, NOWHERE, OTHER, reachedAt, reachedNow, SWITCH_NOTE, useAskedHosts, type Reached } from "./wireguard"
 
 const NAMES_AT_ONCE = 5
+const CHOOSE_HOST = "Choose a host."
 
 export interface NetworkFormProps {
   network: Network
@@ -51,13 +52,14 @@ function LeftOut({ hosts }: { hosts: HostOption[] }) {
 export function AddHostDialog({ network: { name, port }, members, hidden, onCancel, onReview }: NetworkFormProps & { members: Member[] }) {
   const action = "wireguard.host.add"
   const ask = useAskedHosts(name)
-  const [hostId, setHostId] = useState("")
+  const [hostId, setHostId] = useState<string>()
   const [chosen, setChosen] = useState<Reached>()
   const [submitted, setSubmitted] = useState(false)
   const hosts = ask.data?.hosts ?? []
-  const ready = hosts.filter((h) => h.state === "ready")
-  const host = ready.find((h) => h.hostId === hostId) ?? ready[0]
-  const reached = host && reachedAt(host, chosen)
+  // Whoever chose a host keeps it, also when it cannot be added any more.
+  const host = hosts.find((h) => (hostId === undefined ? h.state === "ready" : h.hostId === hostId))
+  const why = host === undefined ? CHOOSE_HOST : leftOut(host)
+  const reached = why === undefined && host !== undefined ? reachedAt(host, chosen) : undefined
   const plan = useFormPlan({
     action,
     fields: ["hostId", "endpoint"],
@@ -66,6 +68,7 @@ export function AddHostDialog({ network: { name, port }, members, hidden, onCanc
   useFirstField("wg-add-host", ask.isSuccess)
   const problem = reached && endpointProblem(reached)
   const apart = members.filter((m) => m.endpoint === "")
+  const nobody = hostId === undefined && host === undefined
 
   return (
     <FormDialog
@@ -73,7 +76,7 @@ export function AddHostDialog({ network: { name, port }, members, hidden, onCanc
       description={`It gets an encrypted connection to every other host of ${name}.`}
       hidden={hidden}
       busy={plan.busy}
-      refused={plan.refused[""] ?? (submitted && host === undefined ? "Choose a host." : undefined)}
+      refused={plan.refused[""] ?? (submitted && nobody ? CHOOSE_HOST : undefined)}
       onCancel={onCancel}
       onSubmit={(form) => {
         setSubmitted(true)
@@ -82,21 +85,23 @@ export function AddHostDialog({ network: { name, port }, members, hidden, onCanc
     >
       <div role="group" aria-labelledby="wg-add-hosts" className="flex min-w-0 flex-col gap-3">
         <AskedHosts id="wg-add-hosts" ask={ask} onAgain={plan.forget} />
-        {ask.data !== undefined && host === undefined && <LeftOut hosts={hosts} />}
+        {ask.data !== undefined && nobody && <LeftOut hosts={hosts} />}
+        {ask.data !== undefined && !nobody && (
+          <Picker
+            id="wg-add-host"
+            label="Host"
+            value={host?.hostId ?? ""}
+            options={hosts.map((h): [string, string, string?] => [h.hostId, h.name, leftOut(h)])}
+            error={why ?? plan.refused.hostId}
+            onChange={(next) => {
+              setHostId(next)
+              setChosen(undefined)
+              plan.forget()
+            }}
+          />
+        )}
         {host !== undefined && reached !== undefined && (
           <>
-            <Picker
-              id="wg-add-host"
-              label="Host"
-              value={host.hostId}
-              options={hosts.map((h): [string, string, string?] => [h.hostId, h.name, leftOut(h)])}
-              error={plan.refused.hostId}
-              onChange={(next) => {
-                setHostId(next)
-                setChosen(undefined)
-                plan.forget()
-              }}
-            />
             <EndpointField
               id="wg-add-at"
               label="Other hosts reach it at"
@@ -105,6 +110,7 @@ export function AddHostDialog({ network: { name, port }, members, hidden, onCanc
               port={port}
               error={(submitted ? problem : undefined) ?? plan.refused.endpoint}
               onChange={(next) => {
+                setHostId(host.hostId) // whose address this is
                 setChosen(next)
                 plan.forget()
               }}
@@ -126,7 +132,8 @@ export function AddressDialog({ network: { name }, member, hidden, onCancel, onR
   const [submitted, setSubmitted] = useState(false)
   // A host that does not answer has no address to propose, and can still be given one.
   const endpoints = ask.data?.hosts.find((h) => h.hostId === hostId)?.endpoints ?? []
-  const reached = reachedAt({ endpoints }, chosen, reachedNow(member, endpoints))
+  // The chosen address stays, typed, when the host does not answer any more.
+  const reached = reachedAt({ endpoints }, chosen, chosen === undefined ? reachedNow(member, endpoints) : { choice: OTHER, typed: chosen.choice })
   const plan = useFormPlan({
     action,
     fields: ["endpoint"],
@@ -169,13 +176,15 @@ export function AddressDialog({ network: { name }, member, hidden, onCancel, onR
   )
 }
 
-// SettingsDialog changes what a network lets in, and its MTU.
+// SettingsDialog changes what a network lets in, and its MTU. It sends what differs from
+// what it showed at first, so that it takes back nothing that others change meanwhile.
 export function SettingsDialog({ network, hidden, onCancel, onReview }: NetworkFormProps) {
   const action = "wireguard.network.update"
   const { name } = network
-  const [hostsOpen, setHostsOpen] = useState(network.hostsOpen)
-  const [devicesOpen, setDevicesOpen] = useState(network.devicesOpen)
-  const [mtuText, setMtuText] = useState(String(network.mtu))
+  const [was] = useState(network)
+  const [hostsOpen, setHostsOpen] = useState(was.hostsOpen)
+  const [devicesOpen, setDevicesOpen] = useState(was.devicesOpen)
+  const [mtuText, setMtuText] = useState(String(was.mtu))
   const [submitted, setSubmitted] = useState(false)
   const mtu = mtuOf(mtuText)
   const plan = useFormPlan({
@@ -201,7 +210,8 @@ export function SettingsDialog({ network, hidden, onCancel, onReview }: NetworkF
       onCancel={onCancel}
       onSubmit={(form) => {
         setSubmitted(true)
-        plan.submit(form, mtu === null ? null : { network: name, hostsOpen, devicesOpen, mtu })
+        const changed = { ...(hostsOpen !== was.hostsOpen && { hostsOpen }), ...(devicesOpen !== was.devicesOpen && { devicesOpen }), ...(mtu !== was.mtu && { mtu }) }
+        plan.submit(form, mtu === null ? null : { network: name, ...changed })
       }}
     >
       <CheckField id="wg-set-hosts" label={HOSTS_OPEN} note={SWITCH_NOTE} error={plan.refused.hostsOpen} checked={hostsOpen} onChange={changing(setHostsOpen)} />

@@ -387,6 +387,8 @@ test("the private key of a device is gone with its dialog, which asks before it 
   await button(page, "Add device").click()
   const device = dialog(page, "Add a device")
   await device.getByLabel("Name", { exact: true }).fill("watch")
+  await button(device, "Change address of home-2").click()
+  await button(dialog(page, "Address of home-2"), "Cancel").click()
   await box(device, "web-1").click()
   await button(device, "Review change").click()
   await button(dialog(page, "Add watch to office"), "Apply").click()

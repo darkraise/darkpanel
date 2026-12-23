@@ -31,9 +31,16 @@ const DEVICES_AT_ONCE = 50
 const EXCEPTIONS_AT_ONCE = 10
 
 // Open is the dialog or sheet of the page that is open, and what it is about.
-type Open = { kind: "sheet" | "address"; hostId: string } | { kind: "what"; device: string } | { kind: "add-host" | "add-device" | "settings" }
+type Open =
+  | { kind: "sheet" | "address"; hostId: string }
+  | { kind: "what"; device: string }
+  | { kind: "add-host" | "settings" }
+  // hostId is the host whose address is changed before the device goes on.
+  | { kind: "add-device"; hostId?: string }
 
 type OnOpen = (open: Open) => void
+
+const closed = (open: Open | null): Open | null => (open?.kind === "add-device" && open.hostId !== undefined ? { kind: "add-device" } : null)
 
 function ReachFact({ who, reach: { text, exceptions } }: { who: "Hosts" | "Devices"; reach: Reach }) {
   const count = exceptions.length
@@ -276,9 +283,9 @@ function NamedNetwork({ name }: { name: string }) {
   // Whether the dialog that was opened last is about a device: the button of that table
   // takes the focus when the row that had it is gone.
   const [ofDevice, setOfDevice] = useState(false)
-  const close = () => setOpen(null)
+  const close = () => setOpen(closed)
   // The sheet stays below the changes that are made from it.
-  const reviews = useReviews({ queryKey: wireguardKey(), onLeave: () => setOpen((o) => (o?.kind === "sheet" ? o : null)) })
+  const reviews = useReviews({ queryKey: wireguardKey(), onLeave: () => setOpen((o) => (o?.kind === "sheet" ? o : closed(o))) })
   const hidden = reviews.review !== null
   const details = gone ? undefined : read.data
   const member = open !== null && "hostId" in open ? details?.members.find((m) => m.hostId === open.hostId) : undefined
@@ -343,14 +350,14 @@ function NamedNetwork({ name }: { name: string }) {
           <NetworkBody of={details} addDevice={addDevice} onOpen={show} onReview={review} />
           {sheet !== undefined && <HostSheet key={sheet.hostId} network={details.network} member={sheet} covered={covered} onClose={close} onReview={review} />}
           {open?.kind === "add-host" && <AddHostDialog {...form} network={details.network} members={details.members} />}
-          {open?.kind === "address" && member !== undefined && <AddressDialog key={member.hostId} {...form} network={details.network} member={member} />}
+          {(open?.kind === "address" || open?.kind === "add-device") && member !== undefined && <AddressDialog key={member.hostId} {...form} network={details.network} member={member} />}
           {open?.kind === "settings" && <SettingsDialog {...form} network={details.network} />}
           {open?.kind === "add-device" && (
             <AddDevice
               network={details.network}
               members={details.members}
-              // Whoever changes an address there wants to add the device then.
-              onAddress={(hostId) => setOpen({ kind: "address", hostId })}
+              hidden={member !== undefined}
+              onAddress={(hostId) => setOpen({ kind: "add-device", hostId })}
               onRemove={(device) => {
                 close()
                 review(removeDeviceOf({ name }, device))

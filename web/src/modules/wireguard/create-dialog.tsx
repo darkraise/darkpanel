@@ -24,19 +24,22 @@ interface HostFieldProps {
 }
 
 function HostField({ host, reached, port, error, typedError, onChange }: HostFieldProps) {
-  const { hostId, name, state } = host
+  const { hostId, name } = host
   const id = `wg-new-host-${hostId}`
+  const why = leftOut(host)
+  const chosen = reached !== undefined
   return (
     <CheckField
       id={id}
       label={name}
-      note={leftOut(host)}
-      error={error}
-      checked={reached !== undefined}
-      disabled={state !== "ready"}
+      note={why}
+      // One that was ticked before it went away stays so until it is left out.
+      error={chosen ? (why ?? error) : error}
+      checked={chosen}
+      disabled={why !== undefined && !chosen}
       onChange={(on) => onChange(on ? reachedAt(host) : undefined)}
     >
-      {reached !== undefined && (
+      {why === undefined && reached !== undefined && (
         <div role="group" aria-label={`Address of ${name}`} className="flex min-w-0 flex-col gap-2">
           <EndpointField id={`${id}-at`} label="Reached at" host={host} value={reached} port={port} error={typedError} onChange={onChange} />
         </div>
@@ -72,8 +75,8 @@ export function CreateDialog({ hidden, onCancel, onReview }: CreateDialogProps) 
 
   const hosts = ask.data?.hosts ?? []
   const ready = hosts.filter((h) => h.state === "ready")
-  const reachedOf = (h: HostOption) => (h.state === "ready" && chosen[h.hostId] !== undefined ? reachedAt(h, chosen[h.hostId]) : undefined)
-  const picked = ready.flatMap((h) => {
+  const reachedOf = (h: HostOption) => (chosen[h.hostId] === undefined ? undefined : reachedAt(h, chosen[h.hostId]))
+  const picked = hosts.flatMap((h) => {
     const reached = reachedOf(h)
     return reached === undefined ? [] : [{ hostId: h.hostId, reached }]
   })
@@ -85,6 +88,9 @@ export function CreateDialog({ hidden, onCancel, onReview }: CreateDialogProps) 
     range: own && range !== "" ? rangeProblem(range) : undefined,
     port: port === null ? `Enter a port from ${PORT_MIN} to ${PORT_MAX}.` : undefined,
   }
+
+  // One that was ticked and cannot join any more says so itself.
+  const gone = hosts.some((h) => chosen[h.hostId] !== undefined && leftOut(h) !== undefined)
 
   // changing is set, which also takes back what the last plan refused.
   function changing<T>(set: (value: T) => void) {
@@ -113,7 +119,7 @@ export function CreateDialog({ hidden, onCancel, onReview }: CreateDialogProps) 
       onCancel={onCancel}
       onSubmit={(form) => {
         setSubmitted(true)
-        const sound = Object.values(problems).every((p) => p === undefined)
+        const sound = !gone && Object.values(problems).every((p) => p === undefined)
         plan.submit(
           form,
           sound

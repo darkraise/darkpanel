@@ -138,6 +138,8 @@ function configOf(change: Change): string | null {
 export interface AddDeviceProps {
   network: Network
   members: Member[]
+  // Hidden while the address of a host is changed.
+  hidden: boolean
   onAddress: (hostId: string) => void
   onRemove: (device: string) => void
   onClose: () => void
@@ -145,7 +147,7 @@ export interface AddDeviceProps {
 
 // AddDevice asks for a new device, shows the plan, and then the configuration. That is
 // in the answer of the change alone, so it stays in the state of this component.
-export function AddDevice({ network: { name: network }, members, onAddress, onRemove, onClose }: AddDeviceProps) {
+export function AddDevice({ network: { name: network }, members, hidden, onAddress, onRemove, onClose }: AddDeviceProps) {
   const client = useQueryClient()
   const [planned, setPlanned] = useState<Planned | null>(null)
   const [made, setMade] = useState<NewDevice | null>(null)
@@ -171,7 +173,7 @@ export function AddDevice({ network: { name: network }, members, onAddress, onRe
   if (made !== null) return <DeviceConfig network={network} device={made} onRemove={() => onRemove(made.name)} onClose={onClose} />
   return (
     <>
-      <DeviceForm network={network} members={members} hidden={planned !== null} onAddress={onAddress} onCancel={onClose} onPlanned={setPlanned} />
+      <DeviceForm network={network} members={members} hidden={hidden || planned !== null} onAddress={onAddress} onCancel={onClose} onPlanned={setPlanned} />
       {planned !== null && (
         <ChangeDialog
           open={!left}
