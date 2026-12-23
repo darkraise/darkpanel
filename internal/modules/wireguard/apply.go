@@ -213,7 +213,7 @@ func (h host) prepare(ctx context.Context, env core.Env, in mesh.InterfaceApplyI
 		}
 	}
 	if d := p.device; d != nil {
-		l := loss{record: old, name: in.Name, device: *d, whole: moves || t.newKey || d.PublicKey.Text() != t.next.PublicKey, after: after}
+		l := loss{record: old, name: in.Name, device: *d, gone: moves, whole: moves || t.newKey || d.PublicKey.Text() != t.next.PublicKey, after: after}
 		if err := h.keepsAgents(ctx, env, in.Guarded, sockets, l); err != nil {
 			return todo{}, err
 		}
@@ -298,7 +298,7 @@ func (h host) takesRange(ctx context.Context, env core.Env, in mesh.InterfaceApp
 		// that came through it may still seem to stand, and are no reason
 		// against bringing it back.
 		s.kept = slices.DeleteFunc(s.kept, func(k kept) bool {
-			return slices.ContainsFunc(slices.Concat(old.Peers, next.Peers), func(o mesh.InterfacePeer) bool { return o.Address == k.addr })
+			return k.addr == old.Address.Addr() || slices.ContainsFunc(slices.Concat(old.Peers, next.Peers), func(o mesh.InterfacePeer) bool { return o.Address == k.addr })
 		})
 	}
 	return s.fits(in.Address.Masked())

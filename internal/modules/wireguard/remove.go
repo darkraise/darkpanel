@@ -32,7 +32,7 @@ func (r interfaceRemove) holding(ctx context.Context, env core.Env, in mesh.Inte
 	if err != nil {
 		return p, fmt.Errorf("wireguard: read the sockets: %w", err)
 	}
-	return p, r.h.keepsAgents(ctx, env, in.Guarded, sockets, loss{record: p.record, name: p.record.Name, device: *p.device, whole: true})
+	return p, r.h.keepsAgents(ctx, env, in.Guarded, sockets, loss{record: p.record, name: p.record.Name, device: *p.device, gone: true, whole: true})
 }
 
 func (r interfaceRemove) Plan(ctx context.Context, env core.Env, in mesh.InterfaceRemoveInput) (core.PlanOutcome, error) {

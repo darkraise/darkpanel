@@ -67,6 +67,11 @@ func TestAgentPath(t *testing.T) {
 			[]string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},
 		"web-2 comes to the controller here": {func(m *machine) { here(m, &core.GuardContext{AgentsComplete: true, AgentPeers: []netip.Addr{web2}}) },
 			"web-2 reaches the controller through the network office, and this change would cut it off.", []string{"another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},
+		"the controller's own agent at the address of the tunnel": {func(m *machine) {
+			here(m, &core.GuardContext{AgentsComplete: true, AgentPeers: []netip.Addr{netip.MustParseAddr("10.83.7.1")}})
+			m.sockets[2] = socket("tcp", "10.83.7.1:40000", "10.83.7.1:8443", agentPID, "darkpanel")
+			m.env.ControllerAddrs = []string{"10.83.7.1"}
+		}, self, []string{"a new key", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},
 		"nobody comes here through it, while a panel listener waits for its address": {func(m *machine) {
 			here(m, &core.GuardContext{AgentsComplete: true, AgentPeers: []netip.Addr{netip.MustParseAddr("198.51.100.77")}})
 		}, "", []string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "a cut of the other peer", "another MTU"}},

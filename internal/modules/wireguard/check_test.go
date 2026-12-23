@@ -15,7 +15,8 @@ import (
 )
 
 // TestSupport: a host is judged by its files, and one without WireGuard is told
-// what to do where. Nothing is asked of the kernel but its interfaces.
+// what to do where. A read or a plan changes nothing, and so asks no more of the
+// kernel than wg.List and wg.Read, which make it load no module.
 func TestSupport(t *testing.T) {
 	const container = `this container's machine has not loaded WireGuard: run "modprobe wireguard" there, and add wireguard to a file in its /etc/modules-load.d`
 	const none = "the kernel of this host has no WireGuard. After a kernel update restart the host first"
@@ -54,8 +55,8 @@ func TestSupport(t *testing.T) {
 				t.Errorf("%s: the check says %+v", name, c.Problems)
 			}
 		}
-		if c.Kernel != tt.kernel || len(m.applied) != 0 {
-			t.Errorf("%s: kernel %q, want %q; %d changes", name, c.Kernel, tt.kernel, len(m.applied))
+		if c.Kernel != tt.kernel || len(m.applied) != 0 || m.steps != 0 {
+			t.Errorf("%s: kernel %q, want %q; %d changes", name, c.Kernel, tt.kernel, m.steps)
 		}
 	}
 }
@@ -124,7 +125,7 @@ func TestApplyRefusesRange(t *testing.T) {
 	if err := m.Stop(t.Context(), unitName("office")); err != nil {
 		t.Fatal(err)
 	}
-	m.sockets = append(m.sockets, socket("tcp", "10.83.7.1:22", "10.83.7.130:50000", 301, "sshd"))
+	m.sockets = append(m.sockets, socket("tcp", "10.83.7.1:22", "10.83.7.130:50000", 301, "sshd"), socket("tcp", "10.83.7.1:40000", "10.83.7.1:8443", agentPID, "darkpanel"))
 	if _, err := m.set(in); err != nil {
 		t.Errorf("an interface that was there before is not brought back: %v", err)
 	}

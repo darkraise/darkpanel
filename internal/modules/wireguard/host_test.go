@@ -160,7 +160,10 @@ func (m *machine) route(q netstat.RouteQuery) (netstat.Route, error) {
 	}
 	for _, i := range m.interfaces() {
 		for _, a := range i.Addrs {
-			if a.Contains(q.Dst) {
+			switch {
+			case a.Addr() == q.Dst:
+				return netstat.Route{Type: "local", OutIface: "lo"}, nil
+			case a.Contains(q.Dst):
 				return netstat.Route{OutIface: i.Name}, nil
 			}
 		}

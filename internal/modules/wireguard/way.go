@@ -105,7 +105,8 @@ type loss struct {
 	record *record // of the network, nil when it is damaged
 	name   string
 	device wg.Device             // as it is
-	whole  bool                  // the interface goes, or its key or address does
+	gone   bool                  // the interface goes, or its address does
+	whole  bool                  // that, or its key does
 	after  map[netip.Addr]string // the public keys of the peers it will have, by address
 }
 
@@ -143,8 +144,12 @@ func nowhere(err error) bool {
 	return errors.Is(err, netstat.ErrNoRoute) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EOPNOTSUPP)
 }
 
-// cuts reports whether l ends a connection of this host with a.
+// cuts reports whether l ends a connection of this host with a, which is one with
+// itself when a is the address of the interface.
 func (h host) cuts(l loss, a netip.Addr, key bool) (bool, error) {
+	if slices.ContainsFunc(l.device.Addresses, func(own netip.Prefix) bool { return own.Addr() == a }) {
+		return l.gone, nil
+	}
 	if !l.whole && !slices.ContainsFunc(l.device.Peers, func(p wg.Peer) bool {
 		return l.takes(p, key) && slices.ContainsFunc(p.Allowed, func(n netip.Prefix) bool { return n.Contains(a) })
 	}) {
