@@ -427,7 +427,7 @@ func m13xFacts(f facts.Facts) (map[string][]string, error) {
 		}
 		add("sysctls", s.Key+" "+value)
 	}
-	yes := func(on bool, yes, no string) string {
+	word := func(on bool, yes, no string) string {
 		if on {
 			return yes
 		}
@@ -437,8 +437,8 @@ func m13xFacts(f facts.Facts) (map[string][]string, error) {
 	if container == "" {
 		container = "none"
 	}
-	add("kernel", "apparmor "+yes(f.Kernel.AppArmor, "Y", "N")+" "+strconv.Itoa(f.Kernel.Profiles))
-	add("kernel", "clock "+yes(f.Kernel.ClockSet, "yes", "no"))
+	add("kernel", "apparmor "+word(f.Kernel.AppArmor, "Y", "N")+" "+strconv.Itoa(f.Kernel.Profiles))
+	add("kernel", "clock "+word(f.Kernel.ClockSet, "yes", "no"))
 	add("kernel", "system "+f.OS.ID+" "+f.OS.Version+" "+f.OS.Codename+" "+container)
 	for _, c := range f.Docker.Containers {
 		var mounts []string

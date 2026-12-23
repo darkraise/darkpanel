@@ -15,7 +15,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/baseline/report"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/rules"
 	"github.com/darkraise/darkpanel/internal/modules/docker"
-	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/modules/notify"
 	"github.com/darkraise/darkpanel/internal/modules/system"
 	"github.com/darkraise/darkpanel/internal/modules/tuning"
@@ -46,7 +45,7 @@ func (r *m13Run) serve(t *testing.T, unit, addr string, port int) {
 	})
 }
 
-// factsMatch (A1): what the agent reads of its host is what the host's own
+// factsMatch: what the agent reads of its host is what the host's own
 // tools say of it.
 func (r *m13Run) factsMatch(t *testing.T) {
 	r.retry(t, "docker pull --quiet "+m12Busybox)
@@ -86,7 +85,7 @@ func (r *m13Run) factsMatch(t *testing.T) {
 	})
 }
 
-// sshdStopped (A14): the settings of an SSH server that does not run are read
+// sshdStopped: the settings of an SSH server that does not run are read
 // where sshd can tell them without /run/sshd. Where it cannot, the checks of
 // SSH say so in its words, and every other one has a result.
 func (r *m13Run) sshdStopped(t *testing.T) {
@@ -98,20 +97,23 @@ func (r *m13Run) sshdStopped(t *testing.T) {
 	if units == "" {
 		t.Fatal("neither ssh.socket nor ssh.service is active")
 	}
+	back := "mkdir -p /run/sshd && systemctl start " + units
 	t.Cleanup(func() {
-		out, err := r.f.agent.Run(r.ctx, "sudo systemctl start "+units)
+		out, err := r.f.agent.Run(r.ctx, "sudo bash -c "+m3Quote(back))
 		t.Logf("start %s again: %v %s", units, err, out)
-		r.eventually(t, 4*time.Minute, func(ctx context.Context) error {
+		if err := eventually(r.ctx, 4*time.Minute, func(ctx context.Context) error {
 			out, err := r.f.agent.Run(ctx, "timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22 && head -c 4 <&3'")
 			if err == nil && out != "SSH-" {
 				err = fmt.Errorf("harness: port 22 says %q, want an SSH server", out)
 			}
 			return err
-		})
+		}); err != nil {
+			t.Errorf("SSH does not come back: %v", err)
+		}
 	})
 	// The connection that this comes over outlives the server. The timer brings
 	// the server back should the connection break all the same.
-	r.root(t, "systemd-run --quiet --collect --unit=m13-ssh --on-active=120 systemctl start "+units+
+	r.root(t, "systemd-run --quiet --collect --unit=m13-ssh --on-active=120 bash -c "+m3Quote(back)+
 		" && systemctl stop ssh.socket ssh.service && rm -rf /run/sshd")
 	r.root(t, "[ ! -e /run/sshd ] && ! ss -Hltn 'sport = :22' | grep .")
 
@@ -152,7 +154,7 @@ func (r *m13Run) sshdStopped(t *testing.T) {
 	}
 }
 
-// securityUpdates (A25): system.updates marks as security fixes what apt
+// securityUpdates: system.updates marks as security fixes what apt
 // itself would install from the security archive alone.
 func (r *m13Run) securityUpdates(t *testing.T) {
 	const status, saved = "/var/lib/dpkg/status", "/var/lib/dpkg/status.m13"
@@ -207,7 +209,7 @@ func (r *m13Run) securityUpdates(t *testing.T) {
 	}
 }
 
-// message (A44): a new critical finding sends one message, and its next check
+// message: a new critical finding sends one message, and its next check
 // none.
 func (r *m13Run) message(t *testing.T) {
 	hook := m10StartHook(t, rand.Text())
@@ -279,7 +281,7 @@ const (
 	m13Dir   = "/srv/" + m13Proxy
 )
 
-// breakAndRepair (A51): a setting of each group is broken by hand, the next
+// breakAndRepair: a setting of each group is broken by hand, the next
 // check finds each, the remedies that the report gives are carried out, and
 // the check after that finds none of them.
 func (r *m13Run) breakAndRepair(t *testing.T) {
@@ -313,12 +315,15 @@ systemctl try-reload-or-restart ssh.service
 	r.clean(t, compose+"down")
 	var set strings.Builder
 	for _, k := range m13Keys {
-		// A kernel lacks some of the keys, and one can be locked until the next start.
-		fmt.Fprintf(&set, "sysctl -q -w %s=%s 2>/dev/null && echo %s\n", k.key, k.bad, k.key)
+		// A kernel lacks some of the keys, one can be locked until the next
+		// start, and Ubuntu's sysctl calls a refused write a success.
+		fmt.Fprintf(&set, "sysctl -q -w %[1]s=%[2]s; [ \"$(sysctl -n %[1]s)\" != %[2]s ] || echo %[1]s\n", k.key, k.bad)
 	}
-	keys := strings.Fields(r.root(t, set.String()+"true"))
-	if r.f.os.Family == "debian" { // it ships 0, and its kernel prints no real addresses
-		keys = slices.DeleteFunc(keys, func(key string) bool { return key == "kernel.kptr_restrict" })
+	keys := strings.Fields(r.root(t, "exec 2>/dev/null\n"+set.String()))
+	if r.f.os.Family == "debian" { // it ships both at 0, which a check accepts there
+		keys = slices.DeleteFunc(keys, func(key string) bool {
+			return key == "kernel.kptr_restrict" || key == "kernel.apparmor_restrict_unprivileged_userns"
+		})
 	}
 	t.Logf("kernel keys broken: %q", keys)
 
@@ -450,7 +455,7 @@ func (r *m13Run) repairKernel(t *testing.T, found []report.Finding) {
 	r.host.apply(t, "tuning.sysctl.apply", m3JSON(tuning.SysctlInput{Values: values}), "")
 }
 
-// writesNothing (A52): a check leaves /etc and the units as they are.
+// writesNothing: a check leaves /etc and the units as they are.
 func (r *m13Run) writesNothing(t *testing.T) {
 	const look = `find /etc -xdev -printf '%p %y %m %U:%G %s %T@ %l\n' && find /etc -xdev -type f -exec sha256sum {} + && ` +
 		`systemctl list-unit-files --no-legend --no-pager --plain | grep -v ' transient '`
@@ -464,7 +469,7 @@ func (r *m13Run) writesNothing(t *testing.T) {
 	t.Logf("%d lines about /etc and the units are the same", len(before))
 }
 
-// missedMinute (A54): a host whose daily minute passed while the controller
+// missedMinute: a host whose daily minute passed while the controller
 // did not run is checked soon after its start.
 func (r *m13Run) missedMinute(t *testing.T) {
 	before, err := r.load(r.ctx)
@@ -502,7 +507,7 @@ func (r *m13Run) missedMinute(t *testing.T) {
 	}
 }
 
-// cost (A53): a check is over within a minute on one processor, and leaves
+// cost: a check is over within a minute on one processor, and leaves
 // the agent as small as TestFootprint wants it.
 func (r *m13Run) cost(t *testing.T) {
 	r.root(t, "systemctl set-property --runtime "+update.AgentUnit+" CPUQuota=100%")
@@ -547,7 +552,7 @@ func (r *m13Run) cost(t *testing.T) {
 	}
 }
 
-// fromNothing (A55): on a Debian without a firewall a check makes the kernel
+// fromNothing: on a Debian without a firewall a check makes the kernel
 // load no module, and the remedy of what it finds leads to a firewall without
 // a restart of the agent.
 func (r *m13Run) fromNothing(t *testing.T) {
@@ -582,8 +587,7 @@ func (r *m13Run) fromNothing(t *testing.T) {
 
 	r.host.apply(t, "system.packages.install", m3JSON(system.InstallInput{Names: []string{"ufw"}}), "")
 	r.waitUsable(t, "firewall")
-	r.host.apply(t, "firewall.rule.add", m3JSON(map[string]any{"rule": model.Rule{Action: model.ActionAllow, Direction: model.DirIn,
-		Proto: model.ProtoTCP, From: model.Any, To: model.Any, ToPort: "22", Family: model.FamilyBoth, Comment: "SSH"}}), "")
+	r.host.apply(t, "firewall.rule.add", m3JSON(m3PortRule(22)), "")
 	r.host.apply(t, "firewall.state.enable", "{}", "")
 	if err := m13xGone(r.check(t), "firewall.off", ""); err != nil {
 		t.Error(err)
