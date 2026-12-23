@@ -44,9 +44,16 @@ func TestServerRemove(t *testing.T) {
 	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "- volume "+volumeName) || !strings.Contains(text(p), "never backed up") {
 		t.Errorf("the plan with the data is %v\n%s", err, text(p))
 	}
-	r.exec(`INSERT INTO backups_runs (id, plan, started_at, state, excludes_json, snapshots_json) VALUES ('r1', 'nightly', '2026-12-22T03:00:00.000000000Z', 'succeeded', '["*-wal"]', ?)`,
-		`[{"kind":"volume","source":"volume `+volumeName+`","state":"succeeded"}]`)
-	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "last backed up on 22 Dec 2026, 03:00 UTC, without what its plan leaves out: *-wal\n") {
+	backup := func(id, at string) {
+		r.exec(`INSERT INTO backups_runs (id, plan, started_at, state, excludes_json, snapshots_json) VALUES (?, 'nightly', ?, 'succeeded', '["*-wal"]', ?)`,
+			id, at, `[{"kind":"volume","source":"volume `+volumeName+`","state":"succeeded"}]`)
+	}
+	backup("r1", "2026-06-01T03:00:00.000000000Z") // of an earlier server
+	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "never backed up since the volume was made on 23 Dec 2026, 12:00 UTC\n") || strings.Contains(text(p), "Jun") {
+		t.Errorf("the plan after a backup of an earlier server is %v\n%s", err, text(p))
+	}
+	backup("r2", "2026-12-24T03:00:00.000000000Z")
+	if p, err = r.plan("server.remove", all); err != nil || !strings.Contains(text(p), "last backed up on 24 Dec 2026, 03:00 UTC, without what its plan leaves out: *-wal\n") {
 		t.Errorf("the plan after a backup is %v\n%s", err, text(p))
 	}
 

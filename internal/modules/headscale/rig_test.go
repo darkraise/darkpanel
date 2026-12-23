@@ -211,7 +211,8 @@ func (d *fakeDocker) CreateVolume(_ context.Context, v dockerapi.VolumeCreate) (
 	defer d.mu.Unlock()
 	if d.volumes[v.Name] == nil {
 		id := d.id("volume")
-		made := &fakeVolume{Volume: dockerapi.Volume{Name: v.Name, Labels: v.Labels, CreatedAt: id, Mountpoint: filepath.Join(d.dir, id)}, owner: map[string]int{},
+		at := rigT0.Add(time.Duration(d.made) * time.Second).Format(time.RFC3339)
+		made := &fakeVolume{Volume: dockerapi.Volume{Name: v.Name, Labels: v.Labels, CreatedAt: at, Mountpoint: filepath.Join(d.dir, id)}, owner: map[string]int{},
 			server: fake.New()}
 		if err := os.MkdirAll(made.Mountpoint, 0o700); err != nil {
 			return dockerapi.Volume{}, err

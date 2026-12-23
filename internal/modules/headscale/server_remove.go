@@ -75,7 +75,7 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in wire.RemoveInp
 	case o.volume == nil:
 		diff = append(diff, line(" ", "the volume %s with the data is gone already", volumeName))
 	case in.DeleteData:
-		last, err := lastBackup(ctx, env)
+		last, err := lastBackup(ctx, env, o.volume)
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}
@@ -113,14 +113,18 @@ func (h removeHandler) lost(ctx context.Context, env core.Env, r *row) []core.Di
 	return []core.DiffLine{line("-", "the network of %s", some(devices, namedDevices)), line(" ", "%s", how)}
 }
 
-// lastBackup says when the data was last backed up on this host.
-func lastBackup(ctx context.Context, env core.Env) (core.DiffLine, error) {
+// lastBackup says when the data in the volume v was last backed up on this host. A backup from before the volume was made
+// holds the data of another server, or what this one was restored from.
+func lastBackup(ctx context.Context, env core.Env, v *dockerapi.Volume) (core.DiffLine, error) {
 	last, ok, err := backups.LastCovering(ctx, env.DB, nil, []string{volumeName})
-	switch {
-	case err != nil:
+	if err != nil {
 		return core.DiffLine{}, err
-	case !ok:
+	}
+	if !ok {
 		return line(" ", "never backed up"), nil
+	}
+	if made, err := time.Parse(time.RFC3339, v.CreatedAt); err == nil && last.At.Before(made) {
+		return line(" ", "never backed up since the volume was made on %s", made.UTC().Format("2 Jan 2006, 15:04 MST")), nil
 	}
 	but := ""
 	if len(last.Except) > 0 {
@@ -217,7 +221,7 @@ func (h dataHandler) Plan(ctx context.Context, env core.Env, _ wire.DataDeleteIn
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	last, err := lastBackup(ctx, env)
+	last, err := lastBackup(ctx, env, v)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
