@@ -26,6 +26,19 @@ export function Bubble({ title, children }: { title?: string; children?: ReactNo
   )
 }
 
+// MenuFrame draws an open menu.
+export function MenuFrame({ children }: { children: ReactNode }) {
+  return <div className="dr-menu-content w-fit max-md:mx-[33px]">{children}</div>
+}
+
+export function MenuItemFrame({ disabled = false, children }: { disabled?: boolean; children: ReactNode }) {
+  return (
+    <div aria-disabled={disabled || undefined} data-disabled={disabled || undefined} className="dr-menu-item">
+      {children}
+    </div>
+  )
+}
+
 export function Close() {
   return <X aria-hidden className="absolute end-5 top-5 size-4 text-muted-foreground" />
 }
