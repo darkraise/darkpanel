@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -619,6 +620,35 @@ func TestPublished(t *testing.T) {
 	}
 	if len(seen) != 6 {
 		t.Errorf("the states give %v", seen)
+	}
+}
+
+// slowInfo is a Docker that takes a request and never answers. It ends the wait at
+// once when the caller has limited it.
+type slowInfo struct {
+	*fakeDocker
+	limit time.Duration
+}
+
+func (d *slowInfo) Info(ctx context.Context) (dockerapi.SystemInfo, error) {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return dockerapi.SystemInfo{}, errors.New("nobody limits the wait")
+	}
+	d.limit = time.Until(end)
+	return dockerapi.SystemInfo{}, context.DeadlineExceeded
+}
+
+// TestDockerHangs: a Docker that hangs holds the firewall's lock for a few seconds
+// only, and the status says so.
+func TestDockerHangs(t *testing.T) {
+	h := nbNewHost(t)
+	d := &slowInfo{fakeDocker: h.docker}
+	f := h.fw()
+	f.d.docker = d
+	ds, err := f.dockerStatus(t.Context(), h.env())
+	if err != nil || ds.Available || ds.Reason != "Docker did not answer in time" || d.limit > 8*time.Second {
+		t.Errorf("available %t, %q, %v, after %s", ds.Available, ds.Reason, err, d.limit)
 	}
 }
 

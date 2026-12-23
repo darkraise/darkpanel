@@ -216,7 +216,7 @@ func (f fw) exposureDocker(ctx context.Context, env core.Env, cfg dockerConfig) 
 	case errors.Is(err, dockerapi.ErrUnavailable):
 		st.reason = dfUnreachable
 	case errors.Is(err, context.DeadlineExceeded):
-		st.reason = "Docker did not answer in time"
+		st.reason = errDockerHangs.Error()
 	case err != nil:
 		st.reason = err.Error()
 	default:

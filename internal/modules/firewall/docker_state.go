@@ -40,6 +40,9 @@ func DockerUnits() []core.ExternalUnit {
 // ErrDockerStopped is MayAskDocker's error for a Docker that somebody has stopped.
 var ErrDockerStopped = errors.New("Docker is stopped") //nolint:staticcheck // ST1005: a name, in a text that the pages show
 
+// errDockerHangs is the error for a Docker that has not answered within exposureDaemon.
+var errDockerHangs = errors.New("Docker did not answer in time") //nolint:staticcheck // ST1005: a name, in a text that the pages show
+
 // MayAskDocker returns why Docker is to be left alone. While it is stopped and
 // systemd waits at its socket, a connection would start it, and one that comes
 // while Docker stops stays in line there and starts it again right afterwards.
@@ -198,11 +201,7 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 	if err := MayAskDocker(ctx, env.Units); err != nil {
 		return dfUnavailable(st, err.Error()), nil
 	}
-	info, err := f.d.docker.Info(ctx)
-	if err != nil {
-		return dfDaemonFailed(st, err)
-	}
-	facts, internal, err := dockerread.Facts(ctx, f.d.docker)
+	info, facts, internal, err := f.askDocker(ctx)
 	if err != nil {
 		return dfDaemonFailed(st, err)
 	}
@@ -229,6 +228,21 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 	return st, nil
 }
 
+// askDocker asks the daemon for what dockerState needs of it. The caller holds the
+// firewall's lock, for which the undo of a change waits, so a daemon that hangs is
+// given up.
+func (f fw) askDocker(ctx context.Context) (info dockerapi.SystemInfo, facts dockerfw.Facts, internal map[string]bool, err error) {
+	asked, cancel := context.WithTimeout(ctx, exposureDaemon)
+	defer cancel()
+	if info, err = f.d.docker.Info(asked); err == nil {
+		facts, internal, err = dockerread.Facts(asked, f.d.docker)
+	}
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		err = errDockerHangs
+	}
+	return info, facts, internal, err
+}
+
 // backendInUse is what Docker uses, as far as it can be told without its answer:
 // by the rules that are loaded, else by what its settings name, else by
 // Darkpanel's own file for it.
@@ -249,9 +263,12 @@ func backendInUse(cur fwstate.Loaded, st dockerState) dockerfw.Backend {
 	return dockerfw.BackendIPTables
 }
 
-// dfDaemonFailed turns an unreachable daemon into an unavailable state and
+// dfDaemonFailed turns a daemon that is unreachable or hangs into an unavailable state and
 // wraps any other daemon failure.
 func dfDaemonFailed(st dockerState, err error) (dockerState, error) {
+	if errors.Is(err, errDockerHangs) {
+		return dfUnavailable(st, err.Error()), nil
+	}
 	if !errors.Is(err, dockerapi.ErrUnavailable) {
 		return dockerState{}, fmt.Errorf("firewall: docker: %w", err)
 	}
