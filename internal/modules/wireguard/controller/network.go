@@ -141,6 +141,18 @@ func (s settings) allowed(n *network) error {
 	return n.cutOff(n.dependents(""))
 }
 
+// locksOut is one of the addresses in n that somebody uses the panel from and
+// that the settings s for n do not let in any more; not valid without one.
+func (s settings) locksOut(n *network, clients []netip.Addr) netip.Addr {
+	for _, c := range clients {
+		if n.local() != nil && (n.hostsOpen && !s.HostsOpen && mesh.HostHalf(n.addresses).Contains(c) ||
+			n.devicesOpen && !s.DevicesOpen && mesh.DeviceHalf(n.addresses).Contains(c)) {
+			return c
+		}
+	}
+	return netip.Addr{}
+}
+
 func (networkUpdate) Plan(ctx context.Context, env core.Env, in mesh.NetworkUpdateInput) (core.PlanOutcome, error) {
 	_, n, err := find(ctx, env.DB.Read(), in.Network)
 	if err != nil {
@@ -150,10 +162,7 @@ func (networkUpdate) Plan(ctx context.Context, env core.Env, in mesh.NetworkUpda
 	if err := is.allowed(n); err != nil {
 		return core.PlanOutcome{}, err
 	}
-	guard := panelGuard(ctx, in.Guarded, n, func(client netip.Addr) bool {
-		return was.HostsOpen && !is.HostsOpen && mesh.HostHalf(n.addresses).Contains(client) ||
-			was.DevicesOpen && !is.DevicesOpen && mesh.DeviceHalf(n.addresses).Contains(client)
-	})
+	guard := panelGuard(ctx, in.Guarded, n, func(client netip.Addr) bool { return is.locksOut(n, []netip.Addr{client}).IsValid() })
 	var lines []core.DiffLine
 	var closes bool
 	for _, s := range []struct {

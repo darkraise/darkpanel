@@ -126,6 +126,9 @@ func (undoNetwork) check(ctx context.Context, q querier, e core.Effect) error {
 	if n.settings() != is {
 		return undoRefused("the network %s was changed since; change it again instead", n.name)
 	}
+	if c := was.locksOut(n, clients(ctx, core.Guarded{})); c.IsValid() {
+		return undoRefused("you use the panel from %s, through this network, and this undo ends that. Change the settings of %s instead: there you can override it", c, n.name)
+	}
 	return was.allowed(n)
 }
 

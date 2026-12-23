@@ -425,6 +425,20 @@ func TestUndo(t *testing.T) {
 	e.sessions["web-2"] = netip.MustParseAddr(e.member("web-2").Address)
 	refused(opened, errcode.WireGuardAgentPath, cutOff)
 
+	// Nor the way of the person who asks for it to the panel.
+	e.sessions["web-2"] = netip.MustParseAddr("203.0.113.2")
+	e.run("host.add", mesh.HostAddInput{Network: "office", HostID: "ctl"})
+	e.settle(nil)
+	let := e.run("network.update", mesh.NetworkUpdateInput{Network: "office", DevicesOpen: yes()})
+	tablet := phone("ctl")
+	tablet.Name = "tablet"
+	e.run("device.add", tablet)
+	from := e.device("tablet").Address
+	ctx := core.WithClientPeer(t.Context(), core.Peer{Addr: netip.MustParseAddr(from)})
+	_, err := e.engine.Undo(ctx, admin, let.ID, nil)
+	e.refused(err, errcode.UndoConflict, "you use the panel from "+from+", through this network, and this undo ends that. Change the settings of office instead: there you can override it")
+	undone(let)
+
 	// What the other actions undo is another action, which says so.
 	for action, by := range map[string]string{"network.create": "network.delete", "host.add": "host.remove", "host.remove": "host.add", "device.add": "device.remove"} {
 		for _, a := range controller.Actions() {
