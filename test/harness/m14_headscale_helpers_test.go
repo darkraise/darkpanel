@@ -219,7 +219,9 @@ func (r *m14hRun) stepDone(ctx context.Context, id, step string) (bool, error) {
 	if err := r.f.api.do(ctx, http.MethodGet, "/api/v1/changes/"+url.PathEscape(id)+"/steps", nil, &l); err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(l.Steps, func(s core.StepView) bool { return s.ID == step && (s.State == core.StepApplied || s.State == core.StepConfirmed) }), nil
+	return slices.ContainsFunc(l.Steps, func(s core.StepView) bool {
+		return s.ID == step && (s.State == core.StepApplied || s.State == core.StepConfirmed)
+	}), nil
 }
 
 func (r *m14hRun) undo(t *testing.T, ch Change) {
