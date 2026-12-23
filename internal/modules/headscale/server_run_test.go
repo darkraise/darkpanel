@@ -445,6 +445,19 @@ func TestRunUndoRefusedInUse(t *testing.T) {
 	}
 	for _, earlier := range []bool{false, true} {
 		r := newRig(t)
+		if earlier {
+			r.leave("0.29.9")
+		}
+		c := r.deploy(wire.RunInput{Domain: rigDomain, UseExisting: earlier})
+		r.exec(`INSERT INTO npm_reserved (kind, object_id, owner, exposure, change_id) VALUES ('proxy_host', 3, 'headscale.server.publish', 'hs.example.com', 'c1')`)
+		_, err := r.undo(c.ID)
+		refuses(t, "the undo for a server that was published since", err, errcode.HeadscaleInUse, "hs.example.com is still published through Nginx Proxy Manager; stop publishing it first")
+		if s := r.status(); !s.Healthy {
+			t.Errorf("the refused undo left the server as %+v", s)
+		}
+	}
+	for _, earlier := range []bool{false, true} {
+		r := newRig(t)
 		var want []string
 		if earlier {
 			r.leave("0.29.9")

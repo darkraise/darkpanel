@@ -509,6 +509,9 @@ func (h runHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.
 }
 
 func (h runHandler) undoable(ctx context.Context, env core.Env, r *row, version json.RawMessage) error {
+	if err := unpublished(ctx, env, r); err != nil {
+		return err
+	}
 	if r.MadeNetwork {
 		if err := h.m.alone(ctx, r); err != nil {
 			return err
@@ -543,6 +546,16 @@ func (h runHandler) undoable(ctx context.Context, env core.Env, r *row, version 
 		return refuse(errcode.HeadscaleInUse, "%s was added to %s since it was deployed; remove the server instead, which names what that costs", some(added, 3), r.Domain)
 	}
 	return nil
+}
+
+// unpublished refuses to take a server away that is still published: nobody could remove what Nginx Proxy Manager keeps
+// for it then.
+func unpublished(ctx context.Context, env core.Env, r *row) error {
+	proxy, err := proxyOf(ctx, env.DB)
+	if err == nil && proxy == wire.ProxyNPM {
+		err = refuse(errcode.HeadscaleInUse, "%s is still published through Nginx Proxy Manager; stop publishing it first", r.Domain)
+	}
+	return err
 }
 
 // alone refuses to remove the server's network from under other containers.

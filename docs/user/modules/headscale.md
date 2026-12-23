@@ -289,7 +289,7 @@ one does.
 | `headscale.server.list` | `darkpanel headscale server list` | Read | Lists the servers as the controller last read them, and what their names lead to. |
 | `headscale.server.check` | `darkpanel headscale server check` | Read | Reads one server and checks its name now. |
 | `headscale.host.list` | `darkpanel headscale host list` | Read | Shows which hosts are in a server's network, which can join, and why the others cannot. |
-| `headscale.server.run` | `darkpanel headscale server run` | Compensable | Runs a server and publishes nothing. The undo removes it, and is refused once a user or a device was added since. |
+| `headscale.server.run` | `darkpanel headscale server run` | Compensable | Runs a server and publishes nothing. The undo removes it, and is refused once a user or a device was added since, or the server was published. |
 | `headscale.server.status` | `darkpanel headscale server status` | Read | Shows whether the server runs, how many devices and users it knows, and its public key. |
 | `headscale.server.restart` | `darkpanel headscale server restart` | Compensable, no undo | Restarts the server, and makes its container anew when it is gone. |
 | `headscale.server.update` | `darkpanel headscale server update` | Compensable | Updates the server to the release that this version of Darkpanel runs. The undo brings back the release before. |
@@ -711,7 +711,7 @@ out either.
 | `headscale.relays_unreachable` | The host cannot read Tailscale's list of relays, and has none from before. | Let the host reach `controlplane.tailscale.com` once, then deploy again. |
 | `headscale.name_proxied` | The server's name answers through Cloudflare's proxy. | Set its DNS record to DNS only, then deploy again. |
 | `headscale.name_taken` | Another host serves this name, Nginx Proxy Manager has a proxy host for it already, or another user or device has the name. | Remove what the message names, or choose another name. A lost host has to be deleted from the fleet first. |
-| `headscale.in_use` | Something still needs it: a user has devices, another container uses the server's network or its volume, the server is published or runs on the data that you delete, devices were added since a deployment that you undo, or a server lists the DERP server as a relay. | Do first what the message says. |
+| `headscale.in_use` | Something still needs it: a user has devices, another container uses the server's network or its volume, the server is published or runs on the data that you delete, somebody was added since a deployment that you undo, or a server lists the DERP server as a relay. | Do first what the message says. |
 | `headscale.code_unknown` | The code was used, is older than 15 minutes or was never shown. | Start the sign-in on the device again and take the new code. |
 | `headscale.policy_changed` | Somebody changed the policy since you opened it. | Read it again and repeat your change. |
 | `headscale.policy_invalid` | The server refuses the policy. The message holds its reason. | Correct the text. |

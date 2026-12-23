@@ -41,12 +41,8 @@ func (h removeHandler) prepare(ctx context.Context, env core.Env) (*row, objects
 	if err != nil {
 		return nil, objects{}, err
 	}
-	proxy, err := proxyOf(ctx, env.DB)
-	if err != nil {
+	if err := unpublished(ctx, env, r); err != nil {
 		return nil, objects{}, err
-	}
-	if proxy == wire.ProxyNPM {
-		return nil, objects{}, refuse(errcode.HeadscaleInUse, "%s is still published through Nginx Proxy Manager; stop publishing it first", r.Domain)
 	}
 	o, err := h.m.objects(ctx)
 	if err == nil {
