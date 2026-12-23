@@ -722,6 +722,7 @@ var hostEffects = []struct{ module, path, effect string }{
 	{"users", "/etc/ssh/sshd_config.d/00-darkpanel.conf", "sshd falls back to its other files and defaults (often password login on)"},
 	{"fail2ban", "/etc/fail2ban/jail.d/zz-darkpanel.local", "fail2ban falls back to its package defaults"},
 	{"tuning", "/etc/sysctl.d/99-zz-darkpanel.conf", "kernel parameters fall back to their boot values at the next boot"},
+	{"firewall", "/etc/ufw/darkpanel-docker.nft", "Docker's published ports are open or closed as UFW's default for routed traffic says; a default that Darkpanel changed goes back to allow"},
 }
 
 // hasSwap reports whether the manifest records the tuning module's swap

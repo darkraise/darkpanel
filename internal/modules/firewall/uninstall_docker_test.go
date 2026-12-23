@@ -3,6 +3,10 @@ package firewall
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -171,4 +175,56 @@ func TestDunFinishesInterrupted(t *testing.T) {
 		t.Errorf("pending cleanups %v (%v), want none", left, err)
 	}
 	dunCleaned(t, h)
+}
+
+// TestUninstallGate: the uninstall takes the gate and UFW's line for its mark away,
+// puts back the default for routed traffic that enabling had changed, for each value
+// of rules and also without UFW's program, and says what published ports are then.
+// It finds nothing the second time.
+func TestUninstallGate(t *testing.T) {
+	for _, rules := range []string{rulesRemove, rulesKeep, rulesBaseline} {
+		for _, tt := range []struct {
+			allow, noUFW bool
+			says, policy string
+		}{{true, false, rdOpen, "ACCEPT"}, {false, false, rdCutOff, "DROP"}, {true, true, rdCutOff, "ACCEPT"}} {
+			when := fmt.Sprintf("rules=%s, allow before %t, without ufw %t", rules, tt.allow, tt.noUFW)
+			h := gnNewHost(t)
+			if tt.allow {
+				h = rdAllow(t)
+			}
+			deeConfirm(t, h.engine(t), pkOn, `{}`)
+			h.write("/usr/sbin/iptables", nil)
+			if !tt.noUFW {
+				h.write(ufwPath, nil)
+			}
+			var log bytes.Buffer
+			env := h.env()
+			env.Units, env.Log = nil, slog.New(slog.NewTextHandler(&log, nil))
+			for run := range 2 {
+				log.Reset()
+				if err := (module{f: h.fw()}).Uninstall(t.Context(), env, false, map[string]string{"rules": rules}); err != nil {
+					t.Fatalf("%s, run %d: %v", when, run+1, err)
+				}
+				if got := strings.Contains(log.String(), "firewall: "+tt.says); got != (run == 0) || strings.Contains(log.String(), "published ports") != got {
+					t.Errorf("%s, run %d: the report is\n%s", when, run+1, log.String())
+				}
+				// The installer removes the units of all modules itself.
+				for _, p := range []string{gateUnit, gateWants} {
+					if err := os.Remove(filepath.Join(h.root, p)); err != nil && run == 0 {
+						t.Fatal(err)
+					}
+				}
+				h.hasGate(t, when, false)
+				h.hasLine(t, when, false)
+				for _, p := range cleanupFiles {
+					if strings.Contains(h.read(t, p), "DARKPANEL") {
+						t.Errorf("%s: %s still holds the block", when, p)
+					}
+				}
+				if row, err := readDockerHost(t.Context(), h.db); err != nil || row != (dockerHost{}) || h.config().DefaultForward != tt.policy {
+					t.Errorf("%s: the default for routed traffic is %s and the note %+v (%v), want %s and none", when, h.config().DefaultForward, row, err, tt.policy)
+				}
+			}
+		}
+	}
 }

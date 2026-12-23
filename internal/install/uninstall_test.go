@@ -983,7 +983,7 @@ func TestUninstallSwapoff(t *testing.T) {
 	var bare bytes.Buffer
 	u.Describe(&bare)
 	_ = u.Close()
-	if strings.Contains(bare.String(), "falls back") || strings.Contains(bare.String(), "fall back") {
+	if strings.Contains(bare.String(), "falls back") || strings.Contains(bare.String(), "fall back") || strings.Contains(bare.String(), "published ports") {
 		t.Errorf("a plan without the wave's files names their effects:\n%s", bare.String())
 	}
 	db, err := store.Open(ctx, h.layout.Paths.AgentDB())
@@ -993,7 +993,7 @@ func TestUninstallSwapoff(t *testing.T) {
 	own := platform.NewOwnership(db)
 	for module, path := range map[string]string{
 		"users": "/etc/ssh/sshd_config.d/00-darkpanel.conf", "fail2ban": "/etc/fail2ban/jail.d/zz-darkpanel.local",
-		"tuning": "/etc/sysctl.d/99-zz-darkpanel.conf",
+		"tuning": "/etc/sysctl.d/99-zz-darkpanel.conf", "firewall": "/etc/ufw/darkpanel-docker.nft",
 	} {
 		if err := own.Record(ctx, core.OwnedEntry{Path: path, Module: module, Kind: core.OwnedFile, CreatedAt: installTime}); err != nil {
 			t.Fatal(err)
@@ -1010,6 +1010,7 @@ func TestUninstallSwapoff(t *testing.T) {
 		"then sshd falls back to its other files and defaults (often password login on)",
 		"then fail2ban falls back to its package defaults",
 		"then kernel parameters fall back to their boot values at the next boot",
+		"then Docker's published ports are open or closed as UFW's default for routed traffic says; a default that Darkpanel changed goes back to allow",
 	} {
 		if !strings.Contains(plan.String(), line) {
 			t.Errorf("the plan does not say %q:\n%s", line, plan.String())

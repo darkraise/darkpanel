@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -28,34 +30,127 @@ func (module) UninstallOptions() []core.UninstallOption {
 }
 
 // Uninstall applies the option rules (spec 2.9), which leave the rules of a
-// host without UFW as they are, and then, for every value of rules and with
-// or without UFW, finishes the Docker cleanups an earlier change left and
-// removes what the Docker integration left: the block in the after files, its
-// chains and the setting that keeps Docker on iptables. Each step is attempted
-// whatever the earlier ones returned. It succeeds again on a host where it
-// already ran: remove finds no Darkpanel rule left, baseline restores the same
-// snapshot again, and the Docker integration has left nothing. keepData does
-// not change it: rules are the host's firewall, not Darkpanel's data.
+// host without UFW as they are, and then, for every value of rules and with or
+// without UFW, finishes the Docker cleanups an earlier change left and removes
+// what the Docker integration left: the block in the after files, its chains or
+// UFW's line for the gate's mark, its change of UFW's default for routed
+// traffic, the gate and the setting that keeps Docker on iptables. Each step is
+// attempted whatever the earlier ones returned. It succeeds again on a host
+// where it already ran: remove finds no Darkpanel rule left, baseline restores
+// the same snapshot again, and the Docker integration has left nothing.
+// keepData does not change it: rules are the host's firewall, not Darkpanel's
+// data.
 func (m module) Uninstall(ctx context.Context, env core.Env, _ bool, opts map[string]string) error {
 	defer m.f.lockWrite()()
 	v := opts["rules"]
 	if v != rulesRemove && v != rulesKeep && v != rulesBaseline {
 		return fmt.Errorf("firewall: uninstall option rules=%q is not remove, keep or baseline", v)
 	}
-	hasUFW := true
-	if err := m.f.regular(ufwPath); err != nil {
-		var missing missingFile
-		if !errors.As(err, &missing) {
-			return fmt.Errorf("firewall: uninstall: %w", err)
-		}
-		hasUFW = false
+	hasUFW, err := m.f.has(ufwPath)
+	if err != nil {
+		return fmt.Errorf("firewall: uninstall: %w", err)
 	}
-	return errors.Join(
+	// A gate that cannot be read is one to remove, which then says why it fails.
+	gate, gateErr := m.f.hasGate(ctx, env)
+	err = errors.Join(
 		m.f.finishCleanups(ctx, env),
 		m.f.uninstallRules(ctx, env, v, hasUFW),
 		m.f.uninstallDocker(ctx, env, hasUFW),
-		m.f.uninstallPin(ctx, env),
+		m.f.uninstallRouted(ctx, env, hasUFW),
 	)
+	if gate || gateErr != nil {
+		err = errors.Join(err, m.f.uninstallGate(ctx, env))
+	}
+	return errors.Join(err, m.f.uninstallPin(ctx, env))
+}
+
+// has reports whether the program at path is on the host.
+func (f fw) has(path string) (bool, error) {
+	err := f.regular(path)
+	var missing missingFile
+	if errors.As(err, &missing) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// hasGate reports whether anything of the gate is on the host.
+func (f fw) hasGate(ctx context.Context, env core.Env) (bool, error) {
+	now, err := f.hostGate()
+	if err != nil || now.file.Present || now.unit.Present || now.on {
+		return err == nil, err
+	}
+	if ok, err := f.has("/usr/sbin/iptables"); !ok {
+		return false, err
+	}
+	cur, err := f.d.readLoaded(ctx, env)
+	return gateIsLoaded(cur.NFT), err
+}
+
+// uninstallRouted puts UFW's default for routed traffic back when the Docker
+// integration had changed it and nobody has since. Without ufw's program only its
+// files are left to change.
+func (f fw) uninstallRouted(ctx context.Context, env core.Env, hasUFW bool) error {
+	host, err := readDockerHost(ctx, env.DB)
+	if err != nil || host.RoutedBefore == "" {
+		return err
+	}
+	cfg, err := f.d.readConfig(f.d.root)
+	if err != nil && hasUFW {
+		return fmt.Errorf("firewall: uninstall: %w", err)
+	}
+	if err == nil && goesBack(cfg, host) {
+		op, err := defaultOp("routed", "ACCEPT")
+		if err != nil {
+			return err
+		}
+		if hasUFW {
+			err = ufw(ctx, env, op.Args)
+		} else {
+			err = f.editFiles(ctx, env, cfg, op.Args)
+		}
+		if err != nil {
+			return fmt.Errorf("firewall: uninstall: %w", err)
+		}
+		env.Log.Info("firewall: the uninstall set UFW's default for routed traffic back to allow")
+	}
+	return routedOp("").apply(ctx, env)
+}
+
+// editFiles writes what a ufw command would write into the files of cfg.
+func (f fw) editFiles(ctx context.Context, env core.Env, cfg fwstate.Config, args []string) error {
+	next, err := f.edit(cfg, args)
+	if err != nil {
+		return err
+	}
+	for _, p := range slices.Sorted(maps.Keys(next.Files)) {
+		if sameFile(next.Files[p], cfg.Files[p]) {
+			continue
+		}
+		if err := env.Files.Restore(ctx, ID, next.Files[p]); err != nil {
+			return fmt.Errorf("write %s: %w", p, err)
+		}
+	}
+	return nil
+}
+
+// uninstallGate takes the gate away, but for its unit, which the uninstall removes
+// with every other one of Darkpanel's, and says what that leaves of the published
+// ports.
+func (f fw) uninstallGate(ctx context.Context, env core.Env) error {
+	cur, err := f.d.readLoaded(ctx, env)
+	if err == nil {
+		err = f.settleGate(ctx, env, nil, cur)
+	}
+	if err != nil {
+		return fmt.Errorf("firewall: uninstall: remove %s: %w", gateName, err)
+	}
+	text := portsCutOff
+	if routedPasses(cur) {
+		text = portsOpenAgain
+	}
+	env.Log.Info("firewall: " + text)
+	return nil
 }
 
 // uninstallPin takes Darkpanel's line out of Docker's own file.
@@ -117,11 +212,7 @@ func (f fw) dockerLeft(ctx context.Context, env core.Env, hasUFW bool) (bool, er
 			}
 		}
 	}
-	if err := f.regular("/usr/sbin/iptables"); err != nil {
-		var missing missingFile
-		if errors.As(err, &missing) {
-			return false, nil
-		}
+	if ok, err := f.has("/usr/sbin/iptables"); !ok {
 		return false, err
 	}
 	cur, err := f.d.readLoaded(ctx, env)
