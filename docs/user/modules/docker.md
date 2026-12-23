@@ -371,7 +371,9 @@ up to 3 minutes for the containers to report healthy or, without a
 healthcheck, to have run for 10 seconds. When they do not, it tags the
 recorded images again and runs `up` again before it reports the failure. A
 recreated container loses its
-writable layer, and the plan says so, with the image each service runs.
+writable layer, and the plan says so, with the image each service runs. A
+container that uses the network, processes, IPC or volumes of another
+service's container, such as one behind a VPN container, is recreated with it.
 
 The update applies no configuration you have not reviewed: it refuses with
 `docker.compose_config_changed` when a service's configuration, as Compose

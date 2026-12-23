@@ -1,6 +1,8 @@
 package docker
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -93,22 +95,21 @@ func (k dk) prepareUpdate(ctx context.Context, env core.Env, project string) (co
 	return r, cs, services, nil
 }
 
-// checkConfigHash compares the configuration hash of each service, as the
-// recorded files declare it now, with the config-hash label of the service's
-// containers. A service without a container, a container of a service the files
-// no longer declare, or a different hash answers docker.compose_config_changed:
-// up would apply configuration nobody reviewed with docker.compose.up.
+// checkConfigHash refuses a project whose containers do not run what its
+// recorded files declare now, and answers its services, sorted. A container of
+// a service the files no longer declare, a service without a container, or one
+// whose container runs another configuration answers
+// docker.compose_config_changed: up would apply configuration nobody reviewed
+// with docker.compose.up.
 func (k dk) checkConfigHash(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) ([]string, error) {
-	name := r.Project.Name
-	want, err := composeHashes(ctx, env, r.Project, r.Profiles, nil)
+	stale, err := staleServices(ctx, env, r, cs)
 	if err != nil {
 		return nil, err
 	}
 	changed := func(format string, a ...any) error {
 		return refuse(errcode.DockerComposeConfigChanged, "%s; apply the configuration of project %s with docker.compose.up first, so an "+
-			"update never applies configuration nobody reviewed", fmt.Sprintf(format, a...), name)
+			"update never applies configuration nobody reviewed", fmt.Sprintf(format, a...), r.Project.Name)
 	}
-	var resolved map[string]string
 	seen := map[string]bool{}
 	for _, c := range cs {
 		labels := c.Config.Labels
@@ -116,32 +117,107 @@ func (k dk) checkConfigHash(ctx context.Context, env core.Env, r composeRun, cs 
 			continue
 		}
 		service := labels[serviceLabel]
-		hash, ok := want[service]
-		if !ok {
+		if _, ok := stale[service]; !ok {
 			return nil, changed("container %s belongs to service %s, which the project's files no longer declare", containerName(c), service)
-		}
-		// Compose labels a container by the values its env files held, and
-		// config --hash takes such a file by its name. What Compose resolved
-		// from the files has the values in its place.
-		if labels[configHashLabel] != hash {
-			if resolved == nil {
-				if resolved, err = composeHashes(ctx, env, r.Project, r.Profiles, r.Resolved); err != nil {
-					return nil, err
-				}
-			}
-			if hash, ok = resolved[service]; !ok || labels[configHashLabel] != hash {
-				return nil, changed("service %s runs a configuration other than the one the project's files declare now", service)
-			}
 		}
 		seen[service] = true
 	}
-	services := slices.Sorted(maps.Keys(want))
+	services := slices.Sorted(maps.Keys(stale))
 	for _, s := range services {
 		if !seen[s] {
 			return nil, changed("service %s has no container", s)
 		}
 	}
+	for _, s := range services {
+		if stale[s] {
+			return nil, changed("service %s runs a configuration other than the one the project's files declare now", s)
+		}
+	}
 	return services, nil
+}
+
+// staleServices has each service the recorded files of r declare now, and
+// whether one of its containers cs, sorted by name, runs another configuration:
+// the hash Compose wrote on it is another one.
+func staleServices(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) (map[string]bool, error) {
+	declared, err := composeHashes(ctx, env, r.Project, r.Profiles, nil)
+	if err != nil {
+		return nil, err
+	}
+	ids, labels := map[string]string{}, map[string][]string{}
+	for _, c := range cs {
+		l := c.Config.Labels
+		if service := l[serviceLabel]; l[oneOffLabel] != "True" {
+			ids[service] = cmp.Or(ids[service], c.ID)
+			labels[service] = append(labels[service], l[configHashLabel])
+		}
+	}
+	stale, differ := make(map[string]bool, len(declared)), false
+	for s, hash := range declared {
+		stale[s] = slices.ContainsFunc(labels[s], func(l string) bool { return l != hash })
+		differ = differ || stale[s]
+	}
+	if !differ {
+		return stale, nil
+	}
+	// Compose labels a container by the values its env files held and by the
+	// container whose network or volumes it uses, and config --hash takes both
+	// by the name in the files.
+	made, err := asMade(r.Resolved, ids)
+	if err != nil {
+		return nil, err
+	}
+	hashes, err := composeHashes(ctx, env, r.Project, r.Profiles, made)
+	if err != nil {
+		return nil, err
+	}
+	for s, hash := range declared {
+		stale[s] = slices.ContainsFunc(labels[s], func(l string) bool { return l == "" || l != hash && l != hashes[s] })
+	}
+	return stale, nil
+}
+
+// asMade is the resolved configuration as Compose makes containers from it: the
+// ID that ids has for a service stands in its place wherever another service
+// uses its network, processes, IPC or volumes.
+func asMade(resolved []byte, ids map[string]string) ([]byte, error) {
+	var cfg map[string]any
+	dec := json.NewDecoder(bytes.NewReader(resolved))
+	dec.UseNumber()
+	if err := dec.Decode(&cfg); err != nil {
+		return nil, fmt.Errorf("docker: read the resolved configuration: %w", err)
+	}
+	services, _ := cfg["services"].(map[string]any)
+	var from []string
+	for _, v := range services {
+		s, _ := v.(map[string]any)
+		for _, key := range []string{"network_mode", "pid", "ipc"} {
+			mode, _ := s[key].(string)
+			if name, ok := strings.CutPrefix(mode, "service:"); ok && ids[name] != "" {
+				s[key] = "container:" + ids[name]
+			}
+		}
+		volumes, _ := s["volumes_from"].([]any)
+		for i, v := range volumes {
+			ref, _ := v.(string)
+			name, rest, _ := strings.Cut(ref, ":")
+			id := ids[name]
+			if name == "container" {
+				id, _, _ = strings.Cut(rest, ":")
+			}
+			if id != "" {
+				volumes[i], from = id, append(from, id)
+			}
+		}
+	}
+	// Compose reads a bare name in volumes_from as a service, which has to be
+	// there.
+	for _, id := range from {
+		if _, ok := services[id]; !ok {
+			services[id] = map[string]any{"image": "scratch"}
+		}
+	}
+	return json.Marshal(cfg)
 }
 
 // composeHashes is what `config --hash *` computes for each service from the
