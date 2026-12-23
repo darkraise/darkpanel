@@ -131,6 +131,7 @@ func dfNewHost(t *testing.T) *dfHost {
 		v:   &dfVariants{t: t, filter: map[string]string{"nft": dfFilterDocker}, raw: map[string]string{"nft": dfRawDocker}},
 		env: core.Env{HostID: "h1", DB: dsDB(t)}}
 	h.f = fw{d: deps{
+		root:        t.TempDir(),
 		docker:      h.d,
 		readVariant: h.v.read,
 		interfaces:  func() ([]netstat.Interface, error) { return h.ifs, h.ifEr },
@@ -247,7 +248,7 @@ func TestDfDockerStateFacts(t *testing.T) {
 	}
 	rawTable := fhParse(t, dfRawDocker).Table("raw")
 	wantDet := dockerfw.Detection{Version: "29.9.1", Driver: "iptables", DockerVariant: "nft", UFWVariant: "nft",
-		RawProtection: dockerfw.RawProtected(rawTable, wantFacts)}
+		RawProtection: dockerfw.RawProtected(rawTable, wantFacts), NoNFT: true}
 	if st.det != wantDet {
 		t.Errorf("detection %+v, want %+v", st.det, wantDet)
 	}
@@ -268,7 +269,8 @@ func TestDfDockerStateFacts(t *testing.T) {
 // TestDfDockerStateDetection: the driver is iptables when the daemon does
 // not report one; the variant holding Docker's chains is found by reading
 // both variants' filter tables in IPv4; the raw table is read from that
-// variant only when exactly one holds the chains.
+// variant only when exactly one holds the chains. A Docker on nftables has none,
+// so nothing is read.
 func TestDfDockerStateDetection(t *testing.T) {
 	nftFW := &dockerapi.FirewallBackend{Driver: "nftables"}
 	for _, tc := range []struct {
@@ -284,7 +286,7 @@ func TestDfDockerStateDetection(t *testing.T) {
 		{"both hold them", dfFilterDocker, dfFilterDocker, &dockerapi.FirewallBackend{}, "both", "iptables", ""},
 		{"neither holds them", dfFilterPlain, dfFilterPlain, nil, "", "iptables", ""},
 		{"legacy unreadable", dfFilterDocker, "", nil, "nft", "iptables", "nft"},
-		{"nftables driver", dfFilterDocker, "", nftFW, "nft", "nftables", "nft"},
+		{"nftables driver", dfFilterDocker, "", nftFW, "", "nftables", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := dfNewHost(t)
@@ -299,6 +301,9 @@ func TestDfDockerStateDetection(t *testing.T) {
 				t.Errorf("detection %+v, want version 28.0.2, driver %s, Docker variant %q, UFW variant legacy", st.det, tc.wantDriver, tc.wantVariant)
 			}
 			want := []string{"v4 legacy filter", "v4 nft filter"}
+			if tc.wantDriver == "nftables" {
+				want = nil
+			}
 			if tc.wantRawReadFrom != "" {
 				want = append(want, "v4 "+tc.wantRawReadFrom+" raw")
 			} else if st.det.RawProtection {
@@ -492,18 +497,5 @@ func TestDfBlockFiles(t *testing.T) {
 	broken.Files["/etc/ufw/after.rules"] = e
 	if _, err := blockFiles(broken, st, true); err == nil || !strings.Contains(err.Error(), "after.rules") {
 		t.Errorf("blockFiles with an unterminated block = %v, want an error naming the file", err)
-	}
-}
-
-// TestDfContainerFactSkipsPortZero: a binding without a host port has no rule
-// to realize, so it is not a published port.
-func TestDfContainerFactSkipsPortZero(t *testing.T) {
-	c := fdContainer("web", func(c *dockerapi.ContainerJSON) {
-		c.NetworkSettings.Ports["80/tcp"] = []dockerapi.PortBinding{{HostIP: "0.0.0.0", HostPort: "0"}, {HostIP: "0.0.0.0", HostPort: "8080"}}
-	})
-	got := dfContainerFact(c, nil).Ports
-	want := []dockerfw.Published{{HostAddr: netip.IPv4Unspecified(), HostPort: 8080, ContainerPort: 80, Proto: "tcp"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ports %+v, want %+v", got, want)
 	}
 }

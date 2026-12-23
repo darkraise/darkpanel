@@ -1,0 +1,397 @@
+package firewall
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerread"
+)
+
+// deResourcePin is the setting in Docker's own file that keeps Docker on
+// iptables: the pin.
+const deResourcePin = nounSetting + ":docker-backend"
+
+// pinState is the State of deResourcePin. Another edit of the file does not
+// change it.
+type pinState struct {
+	Value     string `json:"value"`     // what the file sets: "" for nothing, and pinUnreadable
+	Darkpanel bool   `json:"darkpanel"` // and Darkpanel wrote it
+}
+
+// pinUnreadable stands for a file from which the setting cannot be told.
+const pinUnreadable = "unreadable"
+
+const (
+	pinCheck  = `"sudo dockerd --validate --config-file=` + dockerfw.DaemonFile + `"`
+	pinFailed = "Docker's backend cannot be kept in " + dockerfw.DaemonFile + ": "
+	pinLine   = dockerfw.DaemonFile + ": firewall-backend = iptables"
+	pinGone   = dockerfw.DaemonFile + ": firewall-backend removed"
+)
+
+// daemonFile reads Docker's file as a restore entry, which is not present when
+// there is none. A link or anything else that is no file is not read, and
+// regular is false.
+func (f fw) daemonFile() (e core.RestoreEntry, regular bool, err error) {
+	e = core.RestoreEntry{Path: dockerfw.DaemonFile, Mode: 0o644}
+	info, err := os.Lstat(f.hostPath(dockerfw.DaemonFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return e, true, nil
+	}
+	if err != nil {
+		return e, false, fmt.Errorf("firewall: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return e, false, nil
+	}
+	if e.Data, err = os.ReadFile(f.hostPath(dockerfw.DaemonFile)); err != nil {
+		return e, false, fmt.Errorf("firewall: %w", err)
+	}
+	e.Present, e.Mode = true, info.Mode().Perm()
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		e.UID, e.GID = int(st.Uid), int(st.Gid)
+	}
+	return e, true, nil
+}
+
+// pinNow reads the pin as it is.
+func (f fw) pinNow(ctx context.Context, env core.Env) (pinState, error) {
+	host, err := readDockerHost(ctx, env.DB)
+	if err != nil {
+		return pinState{}, err
+	}
+	file, regular, err := f.daemonFile()
+	if err != nil {
+		return pinState{}, err
+	}
+	var s pinState
+	if o, err := dockerfw.ReadDaemon(file.Data); err != nil || !regular {
+		s.Value = pinUnreadable
+	} else if o.Backend != nil {
+		s.Value = string(*o.Backend)
+	}
+	s.Darkpanel = host.Pinned && s.Value == string(dockerfw.BackendIPTables)
+	return s, nil
+}
+
+// pinBlocked says why Darkpanel cannot write the pin, "" when it can. It asks
+// Docker nothing, so Docker may still refuse the file (daemonRefuses). The text
+// reads behind pinFailed.
+func (f fw) pinBlocked(st dockerState) string {
+	switch {
+	case !st.available:
+		return st.reason
+	case st.det.Driver != string(dockerfw.BackendIPTables):
+		return fmt.Sprintf("Docker's firewall backend is %q", st.det.Driver)
+	case !dockerfw.PinnedFrom(st.det.Version):
+		return "Docker knows this setting from 29.0 on, and this host has " + st.det.Version
+	}
+	return f.pinObstacle(st.start, st.startErr)
+}
+
+// pinObstacle is the part of pinBlocked that needs no running Docker: its
+// settings and its file.
+func (f fw) pinObstacle(start dockerread.Start, startErr error) string {
+	switch {
+	case startErr != nil:
+		return strings.TrimPrefix(startErr.Error(), dockerfw.DaemonFile+": ")
+	case start.Backend != "":
+		return fmt.Sprintf(`"firewall-backend" is set to %q already in %s`, start.Backend, start.SetIn)
+	case start.SetIn != "":
+		return `"firewall-backend" has an empty value in ` + start.SetIn
+	case start.ConfigFile == "":
+		return "Docker is told to read no file"
+	case start.ConfigFile != dockerfw.DaemonFile:
+		return "Docker reads " + start.ConfigFile + " instead"
+	}
+	file, regular, err := f.daemonFile()
+	switch {
+	case err != nil:
+		return "it cannot be read"
+	case !regular:
+		return "it is not a regular file"
+	}
+	if _, err := dockerfw.PinBackend(file.Data); err != nil {
+		return err.Error()
+	}
+	if f.dockerd() == "" {
+		return "dockerd is neither in /usr/bin nor in /usr/sbin, so nothing can check the file with " + pinCheck
+	}
+	return ""
+}
+
+// dockerd is the daemon's program, "" when it is not where the packages put it.
+func (f fw) dockerd() string {
+	for _, p := range []string{"/usr/bin/dockerd", "/usr/sbin/dockerd"} {
+		if f.regular(p) == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// daemonRefuses has Docker check its file and says why it would not start with
+// it, "" when it would. What Docker says itself is left out, because it can
+// repeat values of the file.
+func (f fw) daemonRefuses(ctx context.Context, env core.Env) string {
+	res, err := env.Exec.Run(ctx, core.Cmd{Path: f.dockerd(), Args: []string{"--validate", "--config-file=" + dockerfw.DaemonFile}})
+	switch {
+	case err != nil:
+		return "the file could not be checked with " + pinCheck
+	case res.ExitCode != 0:
+		return "Docker refuses the file; " + pinCheck + " says why"
+	}
+	return ""
+}
+
+// pinReason is pinBlocked with Docker's judgement of the file as it is.
+func (f fw) pinReason(ctx context.Context, env core.Env, st dockerState) string {
+	return f.withJudgement(ctx, env, f.pinBlocked(st))
+}
+
+// repinReason is pinReason for a pin that was there before: whether Docker
+// answers now does not matter.
+func (f fw) repinReason(ctx context.Context, env core.Env) string {
+	return f.withJudgement(ctx, env, f.pinObstacle(dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))))
+}
+
+func (f fw) withJudgement(ctx context.Context, env core.Env, reason string) string {
+	if file, _, err := f.daemonFile(); reason != "" || err != nil || !file.Present {
+		return reason
+	}
+	return f.daemonRefuses(ctx, env)
+}
+
+// withPin is c with the pin, or with a line that gives the reason against it.
+func withPin(c change, reason string) change {
+	if reason != "" {
+		c.notes = append(slices.Clone(c.notes), core.DiffLine{Op: " ", Text: pinFailed + reason})
+		return c
+	}
+	return c.pinned(true)
+}
+
+// withoutPin is c with the pin taken out, when it is Darkpanel's. Once somebody
+// else has changed the setting, only the note goes that it was.
+func (f fw) withoutPin(ctx context.Context, env core.Env, c change) (change, error) {
+	host, err := readDockerHost(ctx, env.DB)
+	if err != nil || !host.Pinned {
+		return c, err
+	}
+	now, err := f.pinNow(ctx, env)
+	if err != nil {
+		return c, err
+	}
+	if !now.Darkpanel {
+		c.pin = &now.Darkpanel
+		return c, nil
+	}
+	return c.pinned(false), nil
+}
+
+func (c change) pinned(on bool) change {
+	line := core.DiffLine{Op: "-", Text: pinGone}
+	if on {
+		line = core.DiffLine{Op: "+", Text: pinLine}
+	}
+	c.pin, c.notes = &on, append(slices.Clone(c.notes), line)
+	return c
+}
+
+// pinChange is the change that writes the pin and nothing else.
+func (f fw) pinChange(ctx context.Context, env core.Env, st dockerState) (change, error) {
+	c := change{pinOnly: true}
+	if reason := f.pinReason(ctx, env, st); reason != "" {
+		return c, errcode.New(errcode.FirewallUnsupportedIntegration, pinFailed+reason)
+	}
+	return c.pinned(true), nil
+}
+
+// pinOp writes the pin (on) or takes it out.
+func (f fw) pinOp(on bool) dockerOp {
+	op := dockerOp{Kind: core.EffectModify, Resource: deResourcePin, After: pinState{}, apply: f.unpin}
+	if on {
+		op.After, op.apply = pinState{Value: string(dockerfw.BackendIPTables), Darkpanel: true}, f.pin
+	}
+	return op
+}
+
+// pin puts the setting into Docker's file and has Docker check the result. When
+// Docker refuses it, the file and the row are as before.
+func (f fw) pin(ctx context.Context, env core.Env) error {
+	old, regular, err := f.daemonFile()
+	if err != nil {
+		return err
+	}
+	if !regular {
+		return errcode.New(errcode.FirewallUnsupportedIntegration, pinFailed+"it is not a regular file")
+	}
+	file := old
+	file.Present = true
+	if file.Data, err = dockerfw.PinBackend(old.Data); err != nil {
+		return errcode.New(errcode.FirewallUnsupportedIntegration, pinFailed+err.Error())
+	}
+	before, err := readDockerHost(ctx, env.DB)
+	if err != nil {
+		return err
+	}
+	if dir := path.Dir(dockerfw.DaemonFile); !old.Present {
+		maker, ok := env.Files.(core.DirMaker)
+		if !ok {
+			return errors.New("firewall: the file writer cannot make " + dir)
+		}
+		if err := maker.MakeDir(ctx, ID, dir); err != nil {
+			return fmt.Errorf("firewall: make %s: %w", dir, err)
+		}
+	}
+	after := before
+	after.Pinned, after.PinCreated = true, !old.Present
+	if err := writeDockerHost(ctx, env.DB, after); err != nil {
+		return err
+	}
+	if err = env.Files.Restore(ctx, ID, file); err != nil {
+		err = fmt.Errorf("firewall: write %s: %w", dockerfw.DaemonFile, err)
+	} else if f.daemonRefuses(ctx, env) != "" {
+		err = errcode.New(errcode.FirewallUnsupportedIntegration, pinFailed+"Docker does not accept the file with this setting in it. The file is as it was")
+	}
+	if err == nil {
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	if undo := env.Files.Restore(ctx, ID, old); undo != nil {
+		return errors.Join(err, fmt.Errorf("firewall: write %s back: %w", dockerfw.DaemonFile, undo))
+	}
+	return errors.Join(err, writeDockerHost(ctx, env.DB, before))
+}
+
+// unpin takes the setting out again, and the file with it when Darkpanel made it
+// and nobody has put anything else in. A file that says something else by now is
+// left alone. The row goes last, so that a crash in between leaves no line that
+// nobody would take out.
+func (f fw) unpin(ctx context.Context, env core.Env) error {
+	host, err := readDockerHost(ctx, env.DB)
+	if err != nil || !host.Pinned {
+		return err
+	}
+	file, regular, err := f.daemonFile()
+	if err != nil {
+		return err
+	}
+	if rest, err := dockerfw.UnpinBackend(file.Data); err != nil || !regular {
+		env.Log.Warn("firewall: the setting that keeps Docker on iptables stays, because its file is not as Darkpanel wrote it", "file", dockerfw.DaemonFile)
+	} else if !bytes.Equal(rest, file.Data) {
+		file.Data = rest
+		if empty := strings.Join(strings.Fields(string(rest)), ""); host.PinCreated && (empty == "" || empty == "{}") {
+			file = core.RestoreEntry{Path: file.Path}
+		}
+		if err := env.Files.Restore(ctx, ID, file); err != nil {
+			return fmt.Errorf("firewall: write %s: %w", dockerfw.DaemonFile, err)
+		}
+	}
+	host.Pinned, host.PinCreated = false, false
+	return writeDockerHost(ctx, env.DB, host)
+}
+
+// settlePin brings the pin back to what it was before the change that is undone.
+// What somebody else has written there since stays, and it goes in again only
+// when nothing speaks against it by now: an undo of firewall rules must not fail
+// for it. It can run twice.
+func (f fw) settlePin(ctx context.Context, env core.Env, was bool) error {
+	if !was {
+		return f.unpin(ctx, env)
+	}
+	now, err := f.pinNow(ctx, env)
+	if err != nil || now.Darkpanel {
+		return err
+	}
+	reason := f.repinReason(ctx, env)
+	if reason == "" {
+		if err = f.pin(ctx, env); err == nil {
+			return nil
+		}
+		reason = err.Error()
+	}
+	env.Log.Warn("firewall: the undo does not keep Docker on iptables again", "reason", reason)
+	return nil
+}
+
+// pinEffects splits the effects that a change made, or may have made, into its
+// pin and the others.
+func pinEffects(effects []core.Effect) (pin, others []core.Effect) {
+	for _, e := range effects {
+		switch {
+		case e.State == core.EffectSkipped:
+		case e.Resource == deResourcePin:
+			pin = append(pin, e)
+		default:
+			others = append(others, e)
+		}
+	}
+	return pin, others
+}
+
+// pinAlone reports whether the pin is all that the effects of a change concern.
+// Its undo and its check then leave UFW alone, on a host whose rules may not be
+// Darkpanel's to settle.
+func pinAlone(effects []core.Effect) bool {
+	pin, others := pinEffects(effects)
+	return len(pin) > 0 && len(others) == 0
+}
+
+// verifyPin checks that the pin is as the change left it.
+func (f fw) verifyPin(ctx context.Context, env core.Env, effects []core.Effect) error {
+	pin, _ := pinEffects(effects)
+	for _, e := range pin {
+		now, err := f.pinNow(ctx, env)
+		if err != nil {
+			return fmt.Errorf("firewall: verify: %w", err)
+		}
+		if e.Post != nil && !jsonEqual(mustJSON(now), e.Post.State) {
+			return mismatch("%s is not as the change left it", dockerfw.DaemonFile)
+		}
+	}
+	return nil
+}
+
+// pinHash is what the pin depends on, for the plan's hash.
+func (f fw) pinHash() (string, error) {
+	file, _, err := f.daemonFile()
+	if err != nil {
+		return "", err
+	}
+	start, _ := dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s %+v", fileHash(file), start))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// BackendUnpinned reports whether an update of Docker may change its firewall
+// backend and an admin can still prevent that on the Firewall page: the Docker
+// integration is on, Docker uses iptables, and nothing names a backend.
+func BackendUnpinned(ctx context.Context, env core.Env) (bool, error) {
+	return productionFW().backendUnpinned(ctx, env)
+}
+
+func (f fw) backendUnpinned(ctx context.Context, env core.Env) (bool, error) {
+	cfg, err := readDockerConfig(ctx, env.DB)
+	if err != nil || !cfg.Enabled {
+		return false, err
+	}
+	if start, _ := dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root)); start.SetIn != "" {
+		return false, nil
+	}
+	// Without an answer nobody knows better than that nothing names a backend.
+	info, err := f.d.docker.Info(ctx)
+	return err != nil || dockerread.Driver(info) == string(dockerfw.BackendIPTables) && dockerfw.PinnedFrom(info.ServerVersion), nil
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerread"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
@@ -130,8 +131,8 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 	}
 	// The rules that are made for a Docker on iptables would open ports there
 	// that nothing closes again.
-	if st.cfg.Enabled && strings.HasPrefix(st.det.Driver, string(dockerfw.BackendNFTables)) {
-		if reasons := dockerUnsupported(st); len(reasons) > 0 {
+	if st.cfg.Enabled && dockerread.OnNFTables(st.det.Driver) {
+		if reasons := dockerRefusal(st); len(reasons) > 0 {
 			return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
 				"the Docker integration is not supported on this host: "+strings.Join(reasons, "; "))
 		}

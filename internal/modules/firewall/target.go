@@ -37,6 +37,8 @@ type change struct {
 	// DiscardForeign and Manual both set); prepare then skips
 	// dockerUserInUse.
 	discardForeign bool
+	pin            *bool // the setting that keeps Docker on iptables: written, or taken out; nil leaves it
+	pinOnly        bool  // the change is that setting alone, and nothing of UFW counts for it
 }
 
 // target is where a change ends.

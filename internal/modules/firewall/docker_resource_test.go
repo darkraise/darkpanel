@@ -236,6 +236,7 @@ func TestDstForeignForwards(t *testing.T) {
 
 func TestDstNetworks(t *testing.T) {
 	st := dstState()
+	st.cfg.Enabled = true
 	st.facts.Networks = []dockerfw.Network{
 		{ID: "b1", Name: "bridge", Driver: "bridge", Bridge: "docker0", Subnets: []netip.Prefix{dstPrefix("172.17.0.0/16")}},
 		{ID: "h1", Name: "host", Driver: "host"},

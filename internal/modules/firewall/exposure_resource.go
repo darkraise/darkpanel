@@ -14,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerread"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/exposure"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
@@ -202,7 +203,7 @@ func (f fw) exposureDocker(ctx context.Context, env core.Env, cfg dockerConfig) 
 	var facts dockerfw.Facts
 	err := MayAskDocker(ctx, env.Units)
 	if err == nil {
-		facts, _, err = f.dfReadFacts(ctx)
+		facts, _, err = dockerread.Facts(ctx, f.d.docker)
 	}
 	switch {
 	case errors.Is(err, dockerapi.ErrUnavailable):

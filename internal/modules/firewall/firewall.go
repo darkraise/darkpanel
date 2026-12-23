@@ -50,6 +50,7 @@ func (m module) Manifest() core.Manifest {
 		ExternalUnits: []core.ExternalUnit{
 			{Name: controllerUnit, Ops: []string{core.UnitOpState}},
 			{Name: DockerSocket, Ops: []string{core.UnitOpState}},
+			{Name: nftablesUnit, Ops: []string{core.UnitOpState}},
 		},
 	}
 }

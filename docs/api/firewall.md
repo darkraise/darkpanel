@@ -260,6 +260,7 @@ Returned in the `output` field of the response.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `available` | boolean | yes |  |
+| `backend` | object or null | no |  |
 | `bindings` | array of object | yes |  |
 | `bindings[].allowed` | array of string | yes |  |
 | `bindings[].binding` | object | yes |  |
@@ -286,8 +287,12 @@ Returned in the `output` field of the response.
 | `foreignRules` | array of string | no |  |
 | `health` | string | yes |  |
 | `issues` | array of object | no |  |
+| `issues[].command` | string | no | What to run on the host. |
+| `issues[].detail` | string | no | What follows from it, or which part is concerned. |
 | `issues[].level` | string | yes |  |
 | `issues[].reason` | string | yes |  |
+| `issues[].repairable` | boolean | no | firewall.docker.repair settles it. |
+| `manualDenials` | array of string | no | Manual route rules that close a container's port, whatever Darkpanel allows; only while Docker uses nftables. |
 | `manualRoutes` | array of string | no |  |
 | `networks` | array of object | yes |  |
 | `networks[].bridge` | string | yes |  |

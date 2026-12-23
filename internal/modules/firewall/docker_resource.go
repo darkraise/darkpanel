@@ -33,14 +33,16 @@ type DockerStatus struct {
 	ForeignRules    []string                 `json:"foreignRules,omitempty"`
 	ForeignForwards []dockerfw.Exemption     `json:"foreignForwards,omitempty"` // proposed exemptions for uncovered foreign DNAT rules
 	ManualRoutes    []string                 `json:"manualRoutes,omitempty"`    // manual route rules to containers: no effect without a Darkpanel binding
+	ManualDenials   []string                 `json:"manualDenials,omitempty" jsonschema_description:"Manual route rules that close a container's port, whatever Darkpanel allows; only while Docker uses nftables."`
 	Networks        []DockerNetwork          `json:"networks"`
 	Settings        dockerfw.Settings        `json:"settings"`
 	Rules           []dockerfw.ContainerRule `json:"rules"`
 	Bindings        []DockerBinding          `json:"bindings"`
+	Backend         *DockerBackend           `json:"backend,omitempty" jsonschema:"nullable" jsonschema_description:"Where Docker keeps its firewall rules and what follows from that; left out by an older agent."`
 }
 
-// DockerNetwork is one Docker bridge network and whether the block protects
-// it.
+// DockerNetwork is one Docker bridge network and whether Darkpanel's rules
+// protect it, which they do only while they are loaded.
 type DockerNetwork struct {
 	Name      string   `json:"name"`
 	ID        string   `json:"id"`
@@ -89,6 +91,7 @@ func (f fw) dockerStatus(ctx context.Context, env core.Env) (DockerStatus, error
 	if err != nil {
 		return DockerStatus{}, fmt.Errorf("firewall: docker status: %w", err)
 	}
+	st.seen = f.dockerSeen(ctx, env, cfg, cur, st)
 	return dockerStatusOf(cfg, cur, st), nil
 }
 
@@ -99,7 +102,7 @@ func dockerStatusOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) Dock
 		Available: st.available, Reason: st.reason, Enabled: st.cfg.Enabled,
 		Settings: st.cfg.Settings, Rules: st.rows,
 		Networks: []DockerNetwork{}, Bindings: []DockerBinding{},
-		ForeignRules: statusForeignRules(cfg, cur),
+		ForeignRules: statusForeignRules(cfg, cur), Backend: dockerBackendOf(cfg, cur, st),
 	}
 	if ds.Settings.PrivateSources == nil {
 		ds.Settings.PrivateSources = []netip.Prefix{}
@@ -122,16 +125,36 @@ func dockerStatusOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) Dock
 	}
 	ds.Supported = len(ds.Unsupported) == 0
 	ds.ForeignForwards = statusForeignForwards(cur, st.cfg.Settings)
-	ds.ManualRoutes = statusManualRoutes(cfg, st.facts)
-	ds.Networks = statusNetworks(st.facts, st.cfg.Settings)
+	if st.onNFT() {
+		ds.ManualDenials = manualDenials(cfg, st.facts)
+	}
+	for _, text := range statusManualRoutes(cfg, st.facts) {
+		if !slices.Contains(ds.ManualDenials, text) {
+			ds.ManualRoutes = append(ds.ManualRoutes, text)
+		}
+	}
+	ds.Networks = statusNetworks(cfg, cur, st)
 	ds.Bindings = statusBindings(st)
 	if ds.Supported {
-		if issues := dockerfw.Health(statusHealthInput(cfg, cur, st)); len(issues) > 0 {
+		if issues := statusIssues(cfg, cur, st); len(issues) > 0 {
 			ds.Issues = issues
 		}
 	}
 	ds.Health = dockerHealthLevel(ds.Supported, ds.Enabled, ds.Issues)
 	return ds
+}
+
+// statusIssues are the problems of a supported host, by the backend that Docker
+// uses.
+func statusIssues(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) []dockerfw.Issue {
+	switch {
+	case st.onNFT():
+		return dockerfw.HealthNFT(statusNFTInput(cfg, cur, st))
+	case st.nftNext():
+		in := statusNFTInput(cfg, cur, st)
+		return append(dockerfw.Health(in.HealthInput), dockerfw.HealthNext(in)...)
+	}
+	return dockerfw.Health(statusHealthInput(cfg, cur, st))
 }
 
 // dockerHealthLevel is the status's health: unsupported hosts and a flag that
@@ -158,13 +181,11 @@ func statusHealthInput(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) d
 		Expected: map[fwstate.Family][]byte{},
 		Loaded:   map[fwstate.Family]*netfilter.Ruleset{fwstate.V4: cur.V4, fwstate.V6: cur.V6},
 		IPv6:     cfg.IPv6, DefaultInput: cfg.DefaultInput, Facts: st.facts, Settings: st.cfg.Settings,
+		Interfaces: interfaceNames(st), UFWOff: st.cfg.Enabled && !cfg.Enabled, Gate: st.gateLoaded,
 	}
 	for _, af := range statusAfterFiles {
 		in.Files[af.family] = cfg.Files[af.path].Data
 		in.Expected[af.family] = dockerfw.Render(st.realized.Block, af.family)
-	}
-	for _, i := range st.interfaces {
-		in.Interfaces = append(in.Interfaces, i.Name)
 	}
 	return in
 }
@@ -268,9 +289,9 @@ func statusManualRoutes(cfg fwstate.Config, facts dockerfw.Facts) []string {
 }
 
 // statusNetworks lists the bridge networks and whether each is protected.
-func statusNetworks(facts dockerfw.Facts, s dockerfw.Settings) []DockerNetwork {
+func statusNetworks(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) []DockerNetwork {
 	out := []DockerNetwork{}
-	for _, n := range facts.Networks {
+	for _, n := range st.facts.Networks {
 		if n.Driver != "bridge" {
 			continue
 		}
@@ -278,11 +299,39 @@ func statusNetworks(facts dockerfw.Facts, s dockerfw.Settings) []DockerNetwork {
 		for _, p := range n.Subnets {
 			dn.Subnets = append(dn.Subnets, p.String())
 		}
-		reason, unprotected := dockerfw.Unprotected(n, s)
-		dn.Protected, dn.Reason = !unprotected, reason
+		if dn.Reason = statusUnguarded(cfg, cur, st, n); dn.Reason == "" {
+			dn.Reason, _ = dockerfw.Unprotected(n, st.cfg.Settings)
+		}
+		dn.Protected = dn.Reason == ""
 		out = append(out, dn)
 	}
 	return out
+}
+
+// statusUnguarded says which part that protects the network n is not there: the
+// integration, UFW, or Darkpanel's rules in the kernel.
+func statusUnguarded(cfg fwstate.Config, cur fwstate.Loaded, st dockerState, n dockerfw.Network) string {
+	switch {
+	case !st.cfg.Enabled:
+		return "the Docker integration is off"
+	case !cfg.Enabled:
+		return "UFW is off"
+	case st.onNFT():
+		if !st.gateLoaded {
+			return "Darkpanel's table for Docker is not loaded"
+		}
+		return ""
+	}
+	for _, s := range n.Subnets {
+		family := fwstate.V4
+		if !s.Addr().Is4() {
+			family = fwstate.V6
+		}
+		if (family == fwstate.V4 || cfg.IPv6) && chainOf(familyRules(cur, family), "filter", dockerfw.ChainBindings) == nil {
+			return "the Docker block is not loaded"
+		}
+	}
+	return ""
 }
 
 // statusBindings lists each distinct binding of the stored rows, in the order

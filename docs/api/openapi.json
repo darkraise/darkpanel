@@ -19318,6 +19318,89 @@
         ],
         "type": "object"
       },
+      "firewall.docker.output.DockerBackend": {
+        "properties": {
+          "against": {
+            "description": "What speaks against moving this host to nftables.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "forwarding": {
+            "$ref": "#/components/schemas/firewall.docker.output.Forwarding"
+          },
+          "next": {
+            "description": "The backend after Docker's next start.",
+            "enum": [
+              "iptables",
+              "nftables"
+            ],
+            "type": "string"
+          },
+          "pin": {
+            "description": "Who keeps Docker on iptables: darkpanel or other where that backend is named, unset where none is, blocked where Darkpanel cannot name it, none where Docker uses nftables now or next or is older than 29.0.",
+            "enum": [
+              "darkpanel",
+              "other",
+              "unset",
+              "blocked",
+              "none"
+            ],
+            "type": "string"
+          },
+          "pinBlocked": {
+            "description": "Why Darkpanel cannot keep Docker on iptables.",
+            "type": "string"
+          },
+          "published": {
+            "description": "Who decides on published ports while Docker uses nftables.",
+            "enum": [
+              "darkpanel",
+              "closed",
+              "open"
+            ],
+            "type": "string"
+          },
+          "setIn": {
+            "description": "The file that names the backend.",
+            "type": "string"
+          },
+          "strategy": {
+            "description": "The backend in use.",
+            "enum": [
+              "iptables",
+              "nftables"
+            ],
+            "type": "string"
+          },
+          "table": {
+            "description": "Darkpanel's nftables table, where there is or should be one.",
+            "enum": [
+              "loaded",
+              "missing",
+              "different"
+            ],
+            "type": "string"
+          },
+          "whenOff": {
+            "description": "What published ports are once the integration is off.",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "next",
+          "pin",
+          "whenOff",
+          "forwarding"
+        ],
+        "type": "object"
+      },
       "firewall.docker.output.DockerBinding": {
         "properties": {
           "allowed": {
@@ -19408,6 +19491,17 @@
           "available": {
             "type": "boolean"
           },
+          "backend": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/firewall.docker.output.DockerBackend",
+                "description": "Where Docker keeps its firewall rules and what follows from that; left out by an older agent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "bindings": {
             "items": {
               "$ref": "#/components/schemas/firewall.docker.output.DockerBinding"
@@ -19441,6 +19535,13 @@
           "issues": {
             "items": {
               "$ref": "#/components/schemas/firewall.docker.output.Issue"
+            },
+            "type": "array"
+          },
+          "manualDenials": {
+            "description": "Manual route rules that close a container's port, whatever Darkpanel allows; only while Docker uses nftables.",
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -19530,13 +19631,69 @@
         ],
         "type": "object"
       },
+      "firewall.docker.output.Forwarding": {
+        "properties": {
+          "acceptRa": {
+            "description": "The interfaces that lose their IPv6 route when forwarding is turned on.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ipv4": {
+            "$ref": "#/components/schemas/firewall.docker.output.Forwards"
+          },
+          "ipv6": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/firewall.docker.output.Forwards",
+                "description": "Only while a Docker network has IPv6."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ipv4"
+        ],
+        "type": "object"
+      },
+      "firewall.docker.output.Forwards": {
+        "properties": {
+          "atBoot": {
+            "type": "boolean"
+          },
+          "now": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "now",
+          "atBoot"
+        ],
+        "type": "object"
+      },
       "firewall.docker.output.Issue": {
         "properties": {
+          "command": {
+            "description": "What to run on the host.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "What follows from it, or which part is concerned.",
+            "type": "string"
+          },
           "level": {
             "type": "string"
           },
           "reason": {
             "type": "string"
+          },
+          "repairable": {
+            "description": "firewall.docker.repair settles it.",
+            "type": "boolean"
           }
         },
         "required": [

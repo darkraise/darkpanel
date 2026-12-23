@@ -5,28 +5,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
-	"slices"
-	"strconv"
+	"os"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerread"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
-const (
-	dfBridgeOption = "com.docker.network.bridge.name"
-	dfGatewayV4    = "com.docker.network.bridge.gateway_mode_ipv4"
-	dfGatewayV6    = "com.docker.network.bridge.gateway_mode_ipv6"
-	dfProjectLabel = "com.docker.compose.project"
-	dfServiceLabel = "com.docker.compose.service"
+const dfUnreachable = "the Docker daemon is not reachable"
 
-	dfUnreachable = "the Docker daemon is not reachable"
-)
+// gatePath is Darkpanel's nftables table as text, which a unit loads at boot.
+const gatePath = "/etc/ufw/darkpanel-docker.nft"
 
 // DockerSocket is the unit that waits at Docker's socket while Docker does not
 // run. The manifest of a module that calls MayAskDocker declares it.
@@ -59,11 +53,32 @@ type dockerState struct {
 	rows       []dockerfw.ContainerRule
 	realized   dockerfw.Realized
 	interfaces []netstat.Interface
+
+	// The rest is known without the daemon too, but for nftMissing. The zero
+	// values are those of a host whose Docker uses iptables.
+	backend    dockerfw.Backend // the one in use, "" for iptables
+	start      dockerread.Start // Docker's next start
+	startErr   error            // why not all of start could be read
+	host       dockerHost
+	gateFile   []byte   // the content of gatePath, nil without the file
+	gateLoaded bool     // Darkpanel's nftables table is there
+	markLine   bool     // UFW holds the line for that table's mark
+	nftMissing []string // what Docker's nftables tables lack
+	seen       dockerSeen
+}
+
+// onNFT reports whether Docker keeps its rules in nftables now, and nftNext
+// whether it does after its next start.
+func (st dockerState) onNFT() bool { return st.backend == dockerfw.BackendNFTables }
+func (st dockerState) nftNext() bool {
+	return cmp.Or(st.start.Backend, st.backend) == dockerfw.BackendNFTables
 }
 
 // dockerState reads the Docker state of the host whose loaded firewall is
 // cur. An unreachable daemon is not an error, so the integration can still be
-// turned off; every other failure is.
+// turned off; every other failure is. The interfaces are read before the
+// networks, so that a network made in between is not taken for a bridge of
+// somebody else's.
 func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (dockerState, error) {
 	cfg, err := readDockerConfig(ctx, env.DB)
 	if err != nil {
@@ -73,27 +88,62 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 	if err != nil {
 		return dockerState{}, err
 	}
+	host, err := readDockerHost(ctx, env.DB)
+	if err != nil {
+		return dockerState{}, err
+	}
 	ifs, err := f.d.interfaces()
 	if err != nil {
 		return dockerState{}, fmt.Errorf("firewall: list the interfaces: %w", err)
 	}
-	st := dockerState{cfg: cfg, rows: rows, interfaces: ifs}
+	st := dockerState{cfg: cfg, rows: rows, interfaces: ifs, host: host,
+		gateLoaded: cur.NFT != nil && cur.NFT.Gate4 != nil,
+		markLine:   dockerfw.HasMarkLine(cur.V4, fwstate.V4) || dockerfw.HasMarkLine(cur.V6, fwstate.V6),
+	}
+	st.start, st.startErr = dockerread.NextStart(f.d.root, dockerread.DaemonPID(f.d.root))
+	if st.gateFile, err = os.ReadFile(f.hostPath(gatePath)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return dockerState{}, fmt.Errorf("firewall: read %s: %w", gatePath, err)
+	}
+	st.backend = backendInUse(cur, st)
 
 	info, err := f.d.docker.Info(ctx)
 	if err != nil {
 		return dfDaemonFailed(st, err)
 	}
-	facts, internal, err := f.dfReadFacts(ctx)
+	facts, internal, err := dockerread.Facts(ctx, f.d.docker)
 	if err != nil {
 		return dfDaemonFailed(st, err)
 	}
-	det, err := f.dfDetect(ctx, env, cur, info, facts, internal)
-	if err != nil {
+	st.det, st.backend = f.dfDetection(cur, st, info), dockerfw.BackendIPTables
+	if dockerread.OnNFTables(st.det.Driver) {
+		st.backend = dockerfw.BackendNFTables
+		st.nftMissing, st.det.RawProtection = dockerread.NFTables(cur.NFT, facts, internal, st.start)
+	} else if st.det.DockerVariant, st.det.RawProtection, err = dockerread.IPTables(ctx, env, f.d.readVariant, facts, internal); err != nil {
 		return dockerState{}, err
 	}
-	st.available, st.det, st.facts = true, det, facts
+	st.available, st.facts = true, facts
 	st.realized = dockerfw.Realize(rows, facts, cfg.Settings)
 	return st, nil
+}
+
+// backendInUse is what Docker uses, as far as it can be told without its answer:
+// by the rules that are loaded, else by what its settings name, else by
+// Darkpanel's own file for it.
+func backendInUse(cur fwstate.Loaded, st dockerState) dockerfw.Backend {
+	docker := func(table string) bool {
+		return chainOf(cur.V4, table, "DOCKER") != nil || chainOf(cur.V6, table, "DOCKER") != nil
+	}
+	switch {
+	case cur.NFT != nil && (cur.NFT.Docker4 != nil || cur.NFT.Docker6 != nil):
+		return dockerfw.BackendNFTables
+	case docker("filter") || docker("nat"):
+		return dockerfw.BackendIPTables
+	case st.start.Backend != "":
+		return st.start.Backend
+	case st.gateFile != nil:
+		return dockerfw.BackendNFTables
+	}
+	return dockerfw.BackendIPTables
 }
 
 // dfDaemonFailed turns an unreachable daemon into an unavailable state and
@@ -107,158 +157,19 @@ func dfDaemonFailed(st dockerState, err error) (dockerState, error) {
 	return st, nil
 }
 
-// dfReadFacts reads the daemon's networks and running containers as
-// dockerfw's facts. internal names the networks Docker reports as internal.
-func (f fw) dfReadFacts(ctx context.Context) (facts dockerfw.Facts, internal map[string]bool, err error) {
-	nets, err := f.d.docker.ListNetworks(ctx, nil)
-	if err != nil {
-		return dockerfw.Facts{}, nil, err
+// dfDetection is the detection but for Docker's own rules.
+func (f fw) dfDetection(cur fwstate.Loaded, st dockerState, info dockerapi.SystemInfo) dockerfw.Detection {
+	det := dockerfw.Detection{Version: info.ServerVersion, Driver: dockerread.Driver(info), UFWVariant: cur.Variant,
+		RulesOff: st.start.RulesOff, MarkInUse: dockerfw.MarkInUse(cur)}
+	if st.start.Backend != "" {
+		det.SetIn = st.start.SetIn
 	}
-	internal = map[string]bool{}
-	bridges := map[string]dockerfw.Network{}
-	for _, n := range nets {
-		fn := dfNetworkFact(n)
-		facts.Networks = append(facts.Networks, fn)
-		if fn.Driver == "bridge" {
-			bridges[fn.Name] = fn
-		}
-		if n.Internal {
-			internal[n.Name] = true
-		}
+	if s := info.Swarm.LocalNodeState; s != "" && s != "inactive" {
+		det.Swarm = true
 	}
-	slices.SortFunc(facts.Networks, func(a, b dockerfw.Network) int { return strings.Compare(a.Name, b.Name) })
-
-	list, err := f.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{Filters: dockerapi.Filters{"status": {"running"}}})
-	if err != nil {
-		return dockerfw.Facts{}, nil, err
-	}
-	for _, s := range list {
-		c, err := f.d.docker.InspectContainer(ctx, s.ID)
-		if dockerapi.IsNotFound(err) {
-			continue // it ended after the list was made
-		}
-		if err != nil {
-			return dockerfw.Facts{}, nil, err
-		}
-		if !c.State.Running {
-			continue
-		}
-		facts.Containers = append(facts.Containers, dfContainerFact(c, bridges))
-	}
-	slices.SortFunc(facts.Containers, func(a, b dockerfw.Container) int { return strings.Compare(a.Name, b.Name) })
-	return facts, internal, nil
-}
-
-func dfNetworkFact(n dockerapi.Network) dockerfw.Network {
-	fn := dockerfw.Network{ID: n.ID, Name: n.Name, Driver: n.Driver, IPv6: n.EnableIPv6,
-		GatewayModeV4: n.Options[dfGatewayV4], GatewayModeV6: n.Options[dfGatewayV6]}
-	for _, c := range n.IPAM.Config {
-		if c.Subnet.IsValid() {
-			fn.Subnets = append(fn.Subnets, c.Subnet.Masked())
-		}
-	}
-	if n.Driver == "bridge" {
-		fn.Bridge = n.Options[dfBridgeOption]
-		if fn.Bridge == "" {
-			fn.Bridge = dockerfw.Bridge(fn)
-		}
-	}
-	return fn
-}
-
-func dfContainerFact(c dockerapi.ContainerJSON, bridges map[string]dockerfw.Network) dockerfw.Container {
-	fc := dockerfw.Container{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"),
-		Project: c.Config.Labels[dfProjectLabel], Service: c.Config.Labels[dfServiceLabel]}
-	for key, bindings := range c.NetworkSettings.Ports {
-		port, proto, ok := strings.Cut(key, "/")
-		cport, err := strconv.ParseUint(port, 10, 16)
-		if !ok || err != nil || (proto != "tcp" && proto != "udp") {
-			continue
-		}
-		for _, b := range bindings {
-			// Port 0 is no port a client can reach, so it realizes no rule.
-			hport, err := strconv.ParseUint(b.HostPort, 10, 16)
-			if err != nil || hport == 0 {
-				continue
-			}
-			addr := netip.IPv4Unspecified()
-			if b.HostIP != "" {
-				a, err := netip.ParseAddr(b.HostIP)
-				if err != nil {
-					continue
-				}
-				addr = a.Unmap()
-			}
-			fc.Ports = append(fc.Ports, dockerfw.Published{HostAddr: addr, HostPort: uint16(hport), ContainerPort: uint16(cport), Proto: proto})
-		}
-	}
-	slices.SortFunc(fc.Ports, func(a, b dockerfw.Published) int {
-		return cmp.Or(cmp.Compare(a.ContainerPort, b.ContainerPort), strings.Compare(a.Proto, b.Proto),
-			cmp.Compare(a.HostPort, b.HostPort), a.HostAddr.Compare(b.HostAddr))
-	})
-	for name, e := range c.NetworkSettings.Networks {
-		n, ok := bridges[name]
-		if e == nil || !ok {
-			continue
-		}
-		ep := dockerfw.Endpoint{Network: name, Bridge: n.Bridge, Addr4: e.IPAddress.Unmap()}
-		if !e.GlobalIPv6Address.Is4In6() {
-			ep.Addr6 = e.GlobalIPv6Address
-		}
-		fc.Endpoints = append(fc.Endpoints, ep)
-	}
-	slices.SortFunc(fc.Endpoints, func(a, b dockerfw.Endpoint) int { return strings.Compare(a.Network, b.Network) })
-	return fc
-}
-
-// dfDetect finds which iptables variant holds Docker's chains and, when
-// exactly one does, whether its raw table protects the running containers.
-func (f fw) dfDetect(ctx context.Context, env core.Env, cur fwstate.Loaded, info dockerapi.SystemInfo,
-	facts dockerfw.Facts, internal map[string]bool) (dockerfw.Detection, error) {
-	det := dockerfw.Detection{Version: info.ServerVersion, Driver: "iptables", UFWVariant: cur.Variant}
-	if b := info.FirewallBackend; b != nil && b.Driver != "" {
-		det.Driver = b.Driver
-	}
-	var holding []string
-	for _, variant := range []string{"nft", "legacy"} {
-		rs, err := f.d.readVariant(ctx, env, fwstate.V4, variant, []string{"filter"})
-		if err != nil {
-			return dockerfw.Detection{}, fmt.Errorf("firewall: read the %s filter table: %w", variant, err)
-		}
-		if rs != nil && dockerfw.DockerChains(rs.Table("filter")) {
-			holding = append(holding, variant)
-		}
-	}
-	switch len(holding) {
-	case 0:
-		return det, nil
-	case 2:
-		det.DockerVariant = "both"
-		return det, nil
-	}
-	det.DockerVariant = holding[0]
-	rs, err := f.d.readVariant(ctx, env, fwstate.V4, det.DockerVariant, []string{"raw"})
-	if err != nil {
-		return dockerfw.Detection{}, fmt.Errorf("firewall: read the %s raw table: %w", det.DockerVariant, err)
-	}
-	if rs != nil {
-		if raw := rs.Table("raw"); raw != nil {
-			det.RawProtection = dockerfw.RawProtected(raw, dfWithoutInternal(facts, internal))
-		}
-	}
-	return det, nil
-}
-
-// dfWithoutInternal copies facts without the endpoints on internal networks:
-// Docker's bridge driver loads no raw drop rule for them. The copy shares no
-// slice with facts.
-func dfWithoutInternal(facts dockerfw.Facts, internal map[string]bool) dockerfw.Facts {
-	out := dockerfw.Facts{Networks: facts.Networks, Containers: make([]dockerfw.Container, len(facts.Containers))}
-	for i, c := range facts.Containers {
-		c.Endpoints = slices.DeleteFunc(slices.Clone(c.Endpoints), func(e dockerfw.Endpoint) bool { return internal[e.Network] })
-		out.Containers[i] = c
-	}
-	return out
+	var missing missingFile
+	det.NoNFT = errors.As(f.regular("/usr/sbin/nft"), &missing)
+	return det
 }
 
 // dockerUnsupported returns the reasons the integration cannot manage the
@@ -266,6 +177,17 @@ func dfWithoutInternal(facts dockerfw.Facts, internal map[string]bool) dockerfw.
 // name the block cannot carry.
 func dockerUnsupported(st dockerState) []string {
 	return append(dockerfw.Unsupported(st.det), dockerfw.BadBridges(st.facts.Networks)...)
+}
+
+// dockerRefusal is dockerUnsupported for a change that writes the integration's
+// rules. They are those for a Docker on iptables: with its nftables backend they
+// would open ports that nothing closes, because no change loads Darkpanel's table.
+func dockerRefusal(st dockerState) []string {
+	reasons := dockerUnsupported(st)
+	if len(reasons) == 0 && st.onNFT() {
+		reasons = []string{"Docker uses its nftables backend, for which Darkpanel cannot write rules yet"}
+	}
+	return reasons
 }
 
 // blockFiles returns the contents of /etc/ufw/after.rules and

@@ -169,7 +169,7 @@ func TestDsoSourcesChange(t *testing.T) {
 		{"integration on without a daemon", cfg, DockerSourcesInput{PrivateSources: &extra},
 			gone, errcode.FirewallUnsupportedIntegration, "", "not running"},
 		{"integration on with an unsupported driver", cfg, DockerSourcesInput{PrivateSources: &extra},
-			nftables, errcode.FirewallUnsupportedIntegration, "", `firewall backend is "nftables"`},
+			nftables, errcode.FirewallUnsupportedIntegration, "", "uses its nftables backend"},
 	}
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {

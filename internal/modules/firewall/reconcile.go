@@ -106,7 +106,7 @@ func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.
 		log.Warn("reconcile skipped: the integration is on and Docker is unavailable", "reason", st.reason)
 		return nil
 	}
-	if reasons := dockerUnsupported(st); len(reasons) > 0 {
+	if reasons := dockerRefusal(st); len(reasons) > 0 {
 		log.Warn("reconcile skipped: unsupported Docker integration", "reasons", reasons)
 		return nil
 	}
