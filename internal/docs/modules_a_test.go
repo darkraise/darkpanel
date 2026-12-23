@@ -146,10 +146,20 @@ func TestDmFirewall(t *testing.T) {
 
 func TestDmDocker(t *testing.T) {
 	page := dmPages["docker"]
-	dcMentions(t, page, dmCodes(errcode.DockerEngineUnavailable, errcode.DockerInUse, errcode.DockerOwned, errcode.DockerComposeUnavailable)...)
+	dcMentions(t, page, dmCodes(errcode.DockerEngineUnavailable, errcode.DockerInUse, errcode.DockerOwned, errcode.DockerComposeUnavailable,
+		errcode.DockerRegistryRefused, errcode.DockerRegistryUnreachable, errcode.DockerRegistryInvalid)...)
 	dcMentions(t, page, dockerapi.MinAPIVersion, "[redacted]", "darkpanel.module", "has a `provider` key", "--no-build",
 		"a remote `include`", "has a `profile`", "com.docker.compose.project",
 		"docker.images.check", "image.update_available", "docker.compose_config_changed")
+	dcSays(t, page,
+		"Whoever writes a stack or Compose file for the host can run every image that its sign-ins can read",
+		"The first sign-in replaces the whole file, and its plan names each entry and setting that goes",
+		"Uninstalling Docker with Darkpanel removes the sign-ins. When somebody removed Docker by hand, they stay",
+		"While the docker module is off, stacks and databases go on using the sign-ins",
+		"Only revoking the token ends its use everywhere")
+	if m := regexp.MustCompile(`(?i)[^.]*private registr[^.]*not supported`).FindString(dcRead(t, page)); m != "" {
+		t.Errorf("%s says of private registries:%s", page, m)
+	}
 }
 
 func TestDmTailscale(t *testing.T) {

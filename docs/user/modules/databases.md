@@ -75,7 +75,8 @@ Creating an instance takes:
   letter or digit.
 - **Engine and release series:** PostgreSQL 15, 16, 17, 18 or 19, or MySQL
   8.4 or 9.7 (the long-term support series). The instance runs the image
-  `postgres:<series>` or `mysql:<series>`.
+  `postgres:<series>` or `mysql:<series>` from Docker Hub, which is pulled with
+  the host's [sign-in to it](docker.md#registry-sign-ins) when there is one.
 - **First database and its owner:** each 1 to 63 lower case letters, digits
   and underscores, starting with a letter or underscore; a MySQL user name
   is at most 32 characters. Names the engine keeps for itself, such as
@@ -187,9 +188,9 @@ An automatic update restarts the database, as an update you run does. Each
 new image is tried once by itself, whatever the result: an update that
 failed, was refused or was cut off is not tried again until a newer image
 comes, or, when Docker Hub refused the image, until somebody signed the host in
-to it. The undo restores the previous setting, and
-`databases.instance.list` shows the window as `update.autoUpdateStart` and
-`update.autoUpdateEnd`.
+to it or it took the host's sign-in again. The undo restores the previous
+setting, and `databases.instance.list` shows the window as
+`update.autoUpdateStart` and `update.autoUpdateEnd`.
 
 ### Removing an instance
 
@@ -368,6 +369,7 @@ same change ran.
 | `databases.user_has_rights` | The PostgreSQL user has a right that Darkpanel did not give it, has default privileges of its own, or a policy names it, and PostgreSQL drops no such user. The refusal names the databases. Take them back there with `REVOKE`, `ALTER DEFAULT PRIVILEGES` or `ALTER POLICY`, then drop the user. |
 | `databases.engine_refused` | PostgreSQL or MySQL refused a statement of the change. The change's error gives the engine's own words to admins of the host; everyone else reads only that it refused. |
 | `not_found` | No instance, or no kept volume, has the name given. |
+| `docker.registry_refused`, `docker.registry_unreachable` | Docker Hub refused the image, or gave no answer about it. The message says what to do; see [Registry sign-ins](docker.md#registry-sign-ins). |
 | `docker.in_use` | A volume to delete is still used by a container. |
 | `docker.owned` | A network named `darkpanel-data` exists that Darkpanel did not create. |
 | `invalid_input` | A field is out of range, the name or port is taken, or a container with the instance's name exists. |

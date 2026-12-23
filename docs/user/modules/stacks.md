@@ -247,6 +247,11 @@ stack's health wait for every container to report healthy or, when it has no
 healthcheck, to have run for 10 seconds; a container that exited 0 under
 restart policy `no` or `on-failure` counts as done.
 
+Images of a private registry are pulled with the sign-in that an admin made for the
+host in its **Docker** tab; see [Registry sign-ins](docker.md#registry-sign-ins).
+It is not limited to one stack: whoever can write to a stack's repository can run
+every image that the host's sign-ins can read, also when the stack is untrusted.
+
 When the containers do not get there, the deploy puts the previous commit and
 the images the services ran back before it reports the failure. A first
 deploy that fails runs `docker compose down`, which keeps volumes and the
@@ -273,8 +278,9 @@ newest commit the last fetch found, whoever ran that fetch.
   another change or a fetch of the stack was running or the host went offline,
   is tried again.
 - **A registry that refused an image:** a commit whose deploy ended with
-  `docker.registry_refused` is tried again once somebody signed the host in to a
-  registry, or a registry took the host's sign-in again.
+  `docker.registry_refused` is tried again once somebody
+  [signed the host in](docker.md#registry-sign-ins) to a registry, or a registry
+  took the host's sign-in again.
 - **A plan that was cut short:** a plan that ran out of time, or whose git or
   Compose was killed, may only have met a busy host. It is made once more after
   the next fetch, and counts as refused when that one is cut short as well.
@@ -496,4 +502,5 @@ stack to lift it. Each refusal changes nothing.
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
 | `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. Or a file or a link stands where one of its data directories goes; move it away. |
 | `docker.compose_unavailable` | `docker compose config`, `pull` or `up` failed, or resolving the Compose files met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why: for a commit that is no longer checked out, in a clone of the repository. |
+| `docker.registry_refused`, `docker.registry_unreachable` | A registry refused an image of the stack, or gave no answer about it. The message names the registry, the services and what to do; see [Registry sign-ins](docker.md#registry-sign-ins). |
 | `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |

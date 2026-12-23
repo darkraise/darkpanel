@@ -94,7 +94,7 @@ func TestReadmeNamesM12Modules(t *testing.T) {
 		t.Fatal("README.md has no Features section before Status")
 	}
 	features := strings.Join(strings.Fields(readme[start:end]), " ")
-	want := []string{"backups", "managed databases", "Git stacks", "image update checks"}
+	want := []string{"backups", "managed databases", "Git stacks", "image update checks", "private registries"}
 	for _, id := range []string{"backups", "databases", "stacks"} {
 		want = append(want, "(docs/user/modules/"+id+".md)")
 	}

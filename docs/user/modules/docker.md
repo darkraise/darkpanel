@@ -5,7 +5,8 @@ containers, images, networks and volumes, and the Compose projects that run
 on it. It talks to the Engine through its socket and never runs the `docker`
 program, except to read and run a Compose project. It runs in the agent on each
 host. Its page in the web interface is `/hosts/<id>/docker`, with tabs for
-containers, images, networks, volumes and projects, and a page for each
+containers, images, networks, volumes and projects, one for admins with the
+host's [registry sign-ins](#registry-sign-ins), and a page for each
 container with its logs, statistics, details and firewall exposure. A list that
 cannot be read says why and has **Retry**; what it showed before stays below.
 While a host has no container or project, an admin finds a link to its
@@ -326,10 +327,16 @@ their new place into the Compose file as a whole path, and then run
 `docker.compose.up`.
 
 `docker.compose.up`, `docker.compose.pull` and `docker.compose.update` use the
-host's sign-ins to container registries. When a registry refuses an image, the
-run fails with `docker.registry_refused`, and the message names the registry, the
-services and what to do. A sign-in that its registry no longer takes keeps no
+host's [registry sign-ins](#registry-sign-ins). When a registry refuses an image,
+the run fails with `docker.registry_refused`, and the message names the registry,
+the services and what to do. A sign-in that its registry no longer takes keeps no
 public image away: Darkpanel puts it aside and runs Compose once more without it.
+
+When a run fails for another reason, the message ends with a command that shows
+why. Run it on the host as root, with what stands before `docker` in it:
+`HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config` gives Compose the
+host's sign-ins and no home directory, as Darkpanel does. With root's own it could
+fail for another reason, or not at all.
 
 ### Image updates
 
@@ -356,7 +363,7 @@ keeps those with an update, or those whose state is unknown.
 | Built locally | The host built the image itself, and no registry is asked for it. |
 | Unknown: needs registry sign-in | The registry gives the image only to a user, and this host has no sign-in to the registry that Darkpanel can read. An image that does not exist can look the same. |
 | Unknown: registry sign-in refused | The registry no longer takes the host's sign-in, so nothing uses it. |
-| Unknown: registry sign-in lacks access | The registry takes the host's sign-in, but does not give it this image. |
+| Unknown: registry sign-in lacks access | The registry takes the host's sign-in, but does not give it this image. The token may lack the permission, or there is no such image. |
 | Unknown: not found | The registry has no such image or tag. |
 | Unknown: rate limited | The registry takes no more requests for now. The tab says when it is asked again. |
 | Unknown: unreachable | The registry did not answer. |
@@ -366,6 +373,11 @@ keeps those with an update, or those whose state is unknown.
 
 - **Check now** needs `operate`. It asks every registry again and can take
   5 minutes. A host that was never checked says "Not checked yet".
+- **Sign in**, **Sign in again** and **Replace the sign-in** stand below an image
+  that its registry keeps back. They are for admins and open the form of a
+  [registry sign-in](#registry-sign-ins). Afterwards "Checking again" stands
+  there until the registry was asked, which takes about half a minute. In
+  **Projects** such a state begins with the registry's name instead of "Unknown".
 - **Update** needs `operate` and is in **Projects**, on a project with an update.
   Above the plan, the dialog names each service that gets a new image. A
   container outside Compose has no **Update**: recreate it yourself.
@@ -447,6 +459,170 @@ after any other failure the next attempt waits for a newer image than those of
 the last one. When the rollback fails too, the change needs repair and
 `change.failed` is sent as well.
 
+## Registry sign-ins
+
+Public images need no sign-in. For private ones an admin signs the host in to
+their registry once, with a user and a password or token. From then on everything
+that Darkpanel pulls on the host uses the sign-in, and so does every image update
+check: Compose projects, Git [stacks](stacks.md), [database](databases.md)
+instances, `docker.image.pull`, and the containers of
+[Nginx Proxy Manager](npm.md) and [Cloudflare tunnels](cloudflare.md). A host
+keeps one sign-in for each registry, 20 at most, and no other host gets them.
+
+Whoever writes a stack or Compose file for the host can run every image that its
+sign-ins can read, and the writer of an untrusted Git stack is no exception.
+Nothing limits a sign-in to one stack. So give each host a token of its own that
+only reads, and only what this host needs. Somebody who breaks into the host gets
+no more than that, and you can revoke this token without touching other hosts.
+
+### Signing in
+
+**Sign in to a registry**, in the tab **Registries**, asks for:
+
+- **Registry:** what stands before the first slash of the image's name, such as
+  `ghcr.io` or `registry.example.com:5000`, and `docker.io` for Docker Hub. A path
+  such as `ghcr.io/acme` is refused: Docker takes one sign-in for the whole
+  registry.
+- **User** and **Password or token**. The password goes to the registry you
+  named. The form says which one that is, and asks whether you mean another when
+  the name is one letter away from a well-known registry.
+
+Darkpanel asks for your own authenticator code first, not the registry's. Then
+Docker on the host asks the registry, which can take up to 30 seconds, and once
+more when you apply the change. When the registry refuses the password, the form
+says so and nothing is stored. After a sign-in, the images of that registry are
+checked again within about half a minute.
+
+The same form opens from an image that its registry keeps back, under
+**Containers** and **Projects**. When a change fails with
+`docker.registry_refused`, an admin finds the link **Registry sign-ins** below
+the error.
+
+An API token cannot give the authenticator code, so on the command line only root
+on the host can sign in. The command asks for the password, or reads it as one
+line from standard input:
+
+```sh
+sudo darkpanel docker registry login --local --registry ghcr.io --user acme-bot
+```
+
+What to enter for the large registries:
+
+| Registry | User | Password or token |
+|---|---|---|
+| Docker Hub, `docker.io` | Your Docker ID | An access token with the permission "Repo Read-only". The default, "Repo Public Read-only", reads public images only. |
+| GitHub, `ghcr.io` | Your GitHub user name | A personal access token (classic) with the scope `read:packages`. |
+| GitLab, `registry.gitlab.com` or your own | Your user name, or that of a deploy token | A token with the scope `read_registry`. |
+| Google Artifact Registry, such as `europe-west1-docker.pkg.dev` | `_json_key_base64` | The key file of a service account with the role Artifact Registry Reader, in base64 on one line, as `base64 -w0 key.json` prints it. |
+
+An account with two-factor sign-in needs a token everywhere: its password is
+refused.
+
+Some passwords run out soon. The one of Amazon ECR, for the user `AWS`, lasts 12
+hours, and a Google access token, for the user `oauth2accesstoken`, 60 minutes.
+Darkpanel does not renew them: that takes a helper program with access to your
+cloud account, and Darkpanel runs none as root. For Google, use the key of a
+service account as above. Amazon ECR has no password that lasts. Keep a copy of
+its images in another registry, or let root sign the host in again before the 12
+hours are over, for instance from a [scheduled job](jobs.md) on a host that has
+the AWS command line set up:
+
+```sh
+aws ecr get-login-password --region <region> |
+  darkpanel docker registry login --local --yes --user AWS \
+    --registry <account>.dkr.ecr.<region>.amazonaws.com
+```
+
+### What the registry answered
+
+The tab says of each sign-in what its registry last answered:
+
+| Last answer | What it means |
+|---|---|
+| Accepted | The registry took the sign-in, at the time that stands there. |
+| Not checked | The registry takes any password, or did not say whether it looks at them. A wrong one shows only when an image is pulled. At such a registry an update check can fail with the right password too. |
+| Refused | The registry no longer takes the sign-in, for instance because the token ran out. Nothing uses it. |
+| Unreadable | The agent cannot open the stored password. Nothing uses it: sign in again. |
+
+To tell the first two apart, Darkpanel asks the registry a second time, with a
+made-up user and password, when you ask for the plan and once more when you apply
+it. Such a try can show in the registry's own log. Docker Hub, `ghcr.io`,
+`quay.io` and `registry.gitlab.com` look at every password and are never asked
+that.
+
+When a registry refuses an image, Darkpanel asks it about the sign-in itself. One
+that the registry no longer takes is put aside: public images are pulled and
+checked without it, and private ones are neither checked nor updated. The
+notification `registry.sign_in_refused`, of severity `warning`, is sent once, and
+again only after the registry took a sign-in in between. It counts among the 200
+messages a day that [Image updates](#image-updates) names.
+
+Darkpanel asks about a refused sign-in again when something needs it, but seldom,
+because a registry such as Docker Hub locks an account out after too many wrong
+tries: **Check now**, a pull or a Compose run asks at most once in 15 minutes, and
+the daily check once in 23 hours. One that the registry takes again is used at
+once. When you sign in anew, the registry is always asked.
+
+### Limits of Docker Hub
+
+Docker Hub limits the pulls of each 6 hours. As of 2026-12-23,
+[Docker's page](https://docs.docker.com/docker-hub/usage/) names 100 for an IPv4
+address, or an IPv6 /64 network, without a sign-in, 200 for a free account and no
+limit for a paid one. Each check of an image counts as one pull, because Docker
+reads the image's manifest for it. All hosts that are signed in with one account
+share its limit.
+
+### Certificates, plain HTTP and proxies
+
+Docker on the host talks to the registry, not Darkpanel, so Docker has to trust
+it and to reach it:
+
+- **A certificate of your own CA:** put the CA's certificate into
+  `/etc/docker/certs.d/<registry>/ca.crt` on the host, with the port in the
+  directory's name if the registry has one, as in `registry.example.com:5000`.
+- **A registry without TLS:** name it under `insecure-registries` in
+  `/etc/docker/daemon.json` and reload Docker. Everybody on the way to it can then
+  read the password.
+- **An outgoing proxy:** Docker uses the one that its own service is set up with.
+  When the proxy or a firewall refuses the request, the message says so, and what
+  is known of the sign-in stays as it is.
+
+### Where the password is kept
+
+The agent stores the password sealed. No page, command, log or message shows it
+again, and only admins see the tab and the user names. Compose reads sign-ins from
+a file alone, so those in use also stand in
+`/var/lib/darkpanel/agent/docker-config/config.json`, which only root can read. No
+backup holds them: when you rebuild a host, sign it in again.
+
+While no sign-in is stored, Darkpanel leaves that file alone, and an entry that
+root made there by hand goes on working for Compose projects, stacks and
+databases. The first sign-in replaces the whole file, and its plan names each
+entry and setting that goes. Sign in to those registries here as well. The file
+of `docker login` in root's home is neither read nor changed.
+
+### Signing out
+
+**Remove** deletes a sign-in for good and asks you to type the registry's name.
+Running containers keep running. Private images of the registry can then not be
+pulled, checked or updated, and public ones are pulled without an account.
+
+Revoke the token at its registry too. The agent keeps up to five copies of its
+database from before its last updates. A password that was stored then is still in
+them, sealed, and the host has the key that opens it. Only revoking the token ends
+its use everywhere.
+
+### Without Docker or its module
+
+While the docker module is off, stacks and databases go on using the sign-ins, but
+no image is checked. Nobody can list, replace or remove a sign-in then, nor while
+Docker does not run or is older than the module needs: turn the module on, or
+start Docker, first. Only the undo of a sign-in still works.
+
+Uninstalling Docker with Darkpanel removes the sign-ins. When somebody removed
+Docker by hand, they stay on the host until Docker is installed again or
+Darkpanel is uninstalled: revoke their tokens at the registries.
+
 ## Exposure in container views
 
 The container page shows the rows of the firewall module's `firewall.exposure`
@@ -464,4 +640,7 @@ integration is not available. The firewall page describes the integration.
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |
-| `docker.compose_unavailable` | Compose cannot run the project, or the module refuses it. The message gives the reason. | Fix the reason in "What a project must satisfy" and plan again. |
+| `docker.compose_unavailable` | Compose cannot run the project, or the module refuses it. The message gives the reason, or the command that shows it. | Fix the reason in "What a project must satisfy" and plan again. |
+| `docker.registry_refused` | The registry refused the user and password of a sign-in, or an image: it asks for a sign-in, no longer takes the one stored on the host, or does not give it this image. A registry answers the same for an image that it does not have. | Check the image's name. Then sign the host in, or replace its sign-in, as the message says; see [Registry sign-ins](#registry-sign-ins). |
+| `docker.registry_unreachable` | Docker got no answer that says whether the registry takes the sign-in or has the image. The message names the reason: no such address, no answer, a proxy or firewall, a certificate, plain HTTP, a limit, or an account that is locked out for some minutes. | Follow the message; see "Certificates, plain HTTP and proxies". Such an answer changes no stored sign-in. |
+| `docker.registry_invalid` | What answered under this name is not a container registry, or it cannot read the sign-in. | Use the name that stands in the image's reference. |

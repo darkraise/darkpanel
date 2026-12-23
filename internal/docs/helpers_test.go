@@ -60,6 +60,14 @@ func dcMentions(t *testing.T, rel string, names ...string) {
 	}
 }
 
+// dcSays fails once per sentence that the file at rel does not contain, wherever the page breaks its lines.
+func dcSays(t *testing.T, rel string, sentences ...string) {
+	t.Helper()
+	for _, s := range dcMissing(strings.Join(strings.Fields(dcRead(t, rel)), " "), sentences) {
+		t.Errorf("%s does not say %q", rel, s)
+	}
+}
+
 // dcModuleNames returns the sorted names of every action and resource of module id in registry.Build() whose Spec is neither Internal nor ServiceOnly.
 func dcModuleNames(t *testing.T, id string) []string {
 	t.Helper()

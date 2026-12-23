@@ -36,7 +36,7 @@ Each module has a page of its own:
 - [firewall](modules/firewall.md) manages UFW rules, with a revert timer for
   every change and a Docker-aware container firewall.
 - [docker](modules/docker.md) lists and controls containers, images, networks,
-  volumes and Compose projects.
+  volumes and Compose projects, and signs a host in to private registries.
 - [tailscale](modules/tailscale.md) installs Tailscale on a host and manages
   its node.
 - [tailnet](modules/tailnet.md) manages the tailnet account: access policy,
