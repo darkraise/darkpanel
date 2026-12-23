@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
-import { fwDocker, fwStatus } from "@/modules/firewall/fixtures"
+import { dockerStates, fwDocker, fwStatus } from "@/modules/firewall/fixtures"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
 import { npInstance } from "./fixtures"
 import { InstancePanel } from "./instance-panel"
@@ -138,6 +138,22 @@ test.each([
   await within(dialog).findByLabelText("Planned changes")
   expect(ipPlanPath(calls)).toBe("/api/v1/actions/npm.instance.deploy-public/v2/plan")
   expect(ipPlanBodies(calls)).toEqual([{ input: { hostId: "h1", acmeEmail: "ops@example.com", integration, firewall, ipv6 } }])
+})
+
+test.each([
+  ["closes them", dockerStates.nftablesOff, "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host.", true],
+  ["leaves them open", dockerStates.nftablesOpen, "Ports 80 and 443 will be open to everyone.", false],
+])("asks for no UFW rule while Docker uses nftables without the integration, which %s", async (_, docker, text, link) => {
+  const { calls } = ipRender(ipNotDeployed(), { [IP_DOCKER]: { body: docker } })
+  const user = userEvent.setup()
+  const form = within(await screen.findByRole("form", { name: "Deploy" }))
+  expect(await form.findByText(text)).toBeTruthy()
+  expect(form.queryByText("The deploy allows ports 80 and 443 in the firewall as its last step.")).toBeNull()
+  expect(form.queryByRole("link", { name: "Open the firewall" })?.getAttribute("href")).toBe(link ? "/hosts/h1/firewall" : undefined)
+  await user.type(form.getByLabelText("Let's Encrypt email"), "ops@example.com")
+  await user.click(form.getByRole("button", { name: "Plan" }))
+  await screen.findByLabelText("Planned changes")
+  expect(ipPlanBodies(calls)).toEqual([{ input: { hostId: "h1", acmeEmail: "ops@example.com", integration: false, firewall: false, ipv6: true } }])
 })
 
 test("keeps Plan off and shows the reason while firewall.status cannot be read", async () => {

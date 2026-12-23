@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from "react"
+import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
@@ -31,8 +32,9 @@ function isAdminPassword(v: unknown): v is AdminPassword {
 // DeployForm deploys NPM through npm.instance.deploy-public v2. The composite
 // opens ports 80 and 443 for the NPM container when the host's Docker firewall
 // integration is on, and otherwise as UFW rules when Darkpanel can manage the
-// host's firewall, for IPv6 too when UFW's IPv6 setting is on. So the form
-// reads firewall.docker and firewall.status first and sends what it read.
+// host's firewall, for IPv6 too when UFW's IPv6 setting is on. UFW's rules do
+// not reach a container while Docker uses nftables. So the form reads
+// firewall.docker and firewall.status first and sends what it read.
 function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) {
   const base = useId()
   const [email, setEmail] = useState("")
@@ -45,7 +47,8 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
     queryFn: () => readResource<FirewallStatus>(hostId, FIREWALL_MODULE, "status"),
   })
   const integration = docker.isSuccess && docker.data.enabled && docker.data.supported
-  const firewall = status.isSuccess && status.data.supported
+  const nftables = docker.data?.backend?.strategy === "nftables" && !integration
+  const firewall = status.isSuccess && status.data.supported && !nftables
   const ready = email.trim() !== "" && docker.isSuccess && status.isSuccess
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -85,7 +88,18 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
               ) : (
                 <>
                   <p>The Docker firewall integration is off.</p>
-                  {firewall ? (
+                  {nftables ? (
+                    docker.data.backend?.published === "open" ? (
+                      <p>Ports 80 and 443 will be open to everyone.</p>
+                    ) : (
+                      <>
+                        <p>Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host.</p>
+                        <Link to={`/hosts/${encodeURIComponent(hostId)}/firewall`} className="self-start underline underline-offset-4">
+                          Open the firewall
+                        </Link>
+                      </>
+                    )
+                  ) : firewall ? (
                     <>
                       <p>The deploy allows ports 80 and 443 in the firewall as its last step.</p>
                       <p>Then check them from outside and confirm that the instance is public.</p>
