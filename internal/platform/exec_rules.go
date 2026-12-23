@@ -516,7 +516,7 @@ var (
 	// configuration, a key and known_hosts written into a runtime directory,
 	// and strict host key checking (spec 2.3).
 	resticSFTPCommand = lazyregexp.New(`^sftp\.command=ssh -F /dev/null [a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9.:-]{1,253} ` +
-		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes ` +
+		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes ` +
 		`-o UserKnownHostsFile=(/run/[A-Za-z0-9._/-]+) -s sftp$`)
 )
 

@@ -286,8 +286,10 @@ func (rc resticCtx) with(run func(full []string) error, args []string) error {
 		return fmt.Errorf("backups: write the SFTP known_hosts: %w", err)
 	}
 	t := rc.sftp
+	// restic starts ssh in a process group of its own, which ending restic does
+	// not end. Without ConnectTimeout an ssh whose server never answers stays.
 	command := "sftp.command=ssh -F /dev/null " + t.User + "@" + t.Host + " -p " + strconv.Itoa(t.Port) +
-		" -i " + key + " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + known +
+		" -i " + key + " -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + known +
 		" -s sftp"
 	return run(append(full, "-o", command))
 }

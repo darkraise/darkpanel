@@ -112,7 +112,7 @@ func TestSFTPInvocation(t *testing.T) {
 		key := strings.Fields(o[i+4:])[0]
 		dir = filepath.Dir(key)
 		want := "sftp.command=ssh -F /dev/null bk@h -p 2222 -i " + dir + "/key -o IdentitiesOnly=yes -o BatchMode=yes " +
-			"-o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + dir + "/known_hosts -s sftp"
+			"-o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + dir + "/known_hosts -s sftp"
 		if o != want {
 			t.Errorf("-o %q\nwant %q", o, want)
 		}
@@ -270,6 +270,8 @@ func TestCauseHidesTheRepository(t *testing.T) {
 			"ssh: connect to host [redacted] port 22: Connection refused"},
 		{"an SFTP server whose name is gone", hiddenSFTP, "subprocess ssh: ssh: Could not resolve hostname nas.example.com: Name or service not known\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
 			"ssh: Could not resolve hostname [redacted]: Name or service not known"},
+		{"an SFTP server that never answers", hiddenSFTP, "subprocess ssh: Connection timed out during banner exchange\nsubprocess ssh: Connection to nas.example.com port 22 timed out\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
+			"ssh: Connection to [redacted] port 22 timed out"},
 		{"an SFTP server that worked", hiddenSFTP, "subprocess ssh: Connection to nas.example.com closed by remote host.\nFatal: unable to save snapshot: connection lost",
 			"Fatal: unable to save snapshot: connection lost"},
 		{"ssh's own words", hiddenSFTP, "ssh: connect to host nas.example.com port 22: Connection refused\nConnection closed by 203.0.113.7 port 22", "Connection closed by [redacted] port 22"},
