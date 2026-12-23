@@ -33,6 +33,7 @@ export const TOKENS_QUERY_KEY = ["tokens"] as const
 export const USERS_QUERY_KEY = ["users"] as const
 export const GROUPS_QUERY_KEY = ["groups"] as const
 export const SIGN_IN_SETTINGS_QUERY_KEY = ["sign-in-settings"] as const
+export const MONITORS_QUERY_KEY = ["monitors"] as const
 
 // The query keys of one change; connectEvents invalidates them on the
 // change and composite.step events.

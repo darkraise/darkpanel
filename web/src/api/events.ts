@@ -1,7 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query"
 import { ALERT_RULES_QUERY_KEY } from "@/lib/alerts"
 import { CHANNELS_QUERY_KEY } from "@/lib/notify"
-import { changeInProgress, GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, SIGN_IN_SETTINGS_QUERY_KEY, USERS_QUERY_KEY } from "./client"
+import { changeInProgress, GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, MONITORS_QUERY_KEY, SIGN_IN_SETTINGS_QUERY_KEY, USERS_QUERY_KEY } from "./client"
 
 export type EventSourceFactory = (url: string) => EventSource
 
@@ -66,8 +66,8 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
         for (const queryKey of keys(data)) void client.invalidateQueries({ queryKey })
       })
     }
-    // A change applied elsewhere may be a user, group, sign-in, channel or
-    // rule change, whose pages have no event of their own.
+    // A change applied elsewhere may be a user, group, sign-in, channel, rule
+    // or monitor change, whose pages have no event of their own.
     on("change", ["changeId", "action", "state"], (d) => [
       ["changes"],
       ["change", d.changeId],
@@ -77,6 +77,7 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
       SIGN_IN_SETTINGS_QUERY_KEY,
       CHANNELS_QUERY_KEY,
       ALERT_RULES_QUERY_KEY,
+      MONITORS_QUERY_KEY,
       ...cloudflareKeys(d),
     ])
     on("composite.step", ["changeId"], (d) => [["change", d.changeId], ["steps", d.changeId]])

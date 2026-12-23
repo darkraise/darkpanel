@@ -164,8 +164,21 @@ panel's own name tells only that the way to it is broken.
 
 ## Use it in the web UI
 
-Monitors have no page in the web UI yet; the commands below do everything. The
-**Audit log** lists each change of a monitor.
+**Monitors** in the navigation lists the monitors you may see, those that need a
+look first, with their state and the reason for it, their uptime of 30 days, how
+fast they answered, when their certificate ends, and the host each is **Checked
+from** and **Belongs to**. The tiles and the fields above the table choose which
+are shown. A line above them names each place that cannot check, or says that no
+notification channel takes some alerts.
+
+The menu of a monitor has **Check now**, also for an operator of its host, and for
+admins **Pause**, **Resume** and **Delete**. Choose a host in one of the fields to
+pause or resume all monitors that are shown.
+
+A monitor opens with its uptime of 24 hours, 7, 30 and 90 days, its response
+times, the days with downtime, its certificate, **What happened** and its
+**Settings**. Monitors are added and changed with the commands below. The **Audit
+log** lists each change.
 
 ## Use it from the CLI
 

@@ -1,4 +1,5 @@
 import {
+  Activity,
   Box,
   BrickWall,
   Cloud,
@@ -32,6 +33,7 @@ const icons: Record<string, { icon: LucideIcon; label: string }> = {
   cloudflare: { icon: Cloud, label: "Cloudflare" },
   panel: { icon: ExternalLink, label: "Panel exposure" },
   system: { icon: Server, label: "System" },
+  monitors: { icon: Activity, label: "Monitors" },
   baseline: { icon: ShieldCheck, label: "Security" },
   container: { icon: Box, label: "Container" },
   image: { icon: Layers, label: "Image" },

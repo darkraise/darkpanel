@@ -45,15 +45,25 @@ describe("member navigation", () => {
   test("an admin sees the admin settings, the Network pages and API tokens", async () => {
     renderApp(adminSession, "/", hostWith("admin"))
     await screen.findAllByRole("link", { name: "Users" })
-    for (const name of [...ADMIN_ENTRIES, ...NETWORK, "API tokens", "Hosts", "Alerts", "Security", "Audit log", "Rollouts"]) expect(link(name), name).toBe(true)
+    for (const name of [...ADMIN_ENTRIES, ...NETWORK, "API tokens", "Hosts", "Alerts", "Monitors", "Security", "Audit log", "Rollouts"]) expect(link(name), name).toBe(true)
   })
 
-  test("a member sees Hosts, Alerts, Security, Audit, Rollouts and API tokens, no Network or admin settings", async () => {
+  test("a member sees Hosts, Alerts, Monitors, Security, Audit, Rollouts and API tokens, no Network or admin settings", async () => {
     renderApp(memberSession(), "/")
     await screen.findAllByRole("link", { name: "API tokens" })
-    for (const name of ["Hosts", "Alerts", "Security", "Audit log", "Rollouts", "API tokens"]) expect(link(name), name).toBe(true)
+    for (const name of ["Hosts", "Alerts", "Monitors", "Security", "Audit log", "Rollouts", "API tokens"]) expect(link(name), name).toBe(true)
     for (const name of [...ADMIN_ENTRIES, ...NETWORK]) expect(link(name), name).toBe(false)
     expect(screen.queryByRole("button", { name: "Add host" })).toBeNull()
+  })
+
+  test.each([
+    ["an admin", adminSession, hostWith("admin")],
+    ["a member", memberSession(), hostWith("read")],
+  ])("%s opens Monitors, which stands directly below Alerts", async (_, session, host) => {
+    renderApp(session, "/monitors", host, { "POST /api/v1/actions/monitors.monitor.list/v1/read": { body: { output: { monitors: [], places: [], running: true, untold: null } } } })
+    expect(await screen.findByRole("heading", { level: 1, name: "Monitors" })).toBeTruthy()
+    const [alerts] = screen.getAllByRole("link", { name: "Alerts" })
+    expect(alerts?.nextElementSibling?.getAttribute("href")).toBe("/monitors")
   })
 
   test.each([

@@ -14,6 +14,7 @@ const cached: QueryKey[] = [
   ["resource", "h1", "hostinfo.summary"],
   ["resource", "h2", "hostinfo.summary"],
   ["tokens"],
+  ["monitors", "list"],
   ["cloudflare", "zones"],
   ["plan", "core.token.revoke", "t1"],
 ]
@@ -60,7 +61,7 @@ describe("connectEvents", () => {
     [
       "change",
       { hostId: "h1", changeId: "c1", action: "demo.item.add", state: "completed", updatedAt: "2026-10-22T12:00:00Z" },
-      [["audit"], ["changes"], ["changes", { hostId: "h1" }], ["change", "c1"]],
+      [["audit"], ["changes"], ["changes", { hostId: "h1" }], ["change", "c1"], ["monitors", "list"]],
     ],
     ["composite.step", { changeId: "c1", stepId: "s1", state: "confirmed", childChangeId: "k1" }, [["change", "c1"], ["steps", "c1"]]],
     ["host", { hostId: "h1", online: false }, [["hosts"]]],

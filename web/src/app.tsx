@@ -23,6 +23,8 @@ import { UsersPage } from "@/pages/users"
 import { RequireAdmin, RequireSession, SessionProvider } from "@/session/session"
 import { Shell } from "@/shell"
 
+const MonitorsRoutes = lazy(() => import("@/modules/monitors/routes"))
+
 // The M10, M11 and M12 state boards are a development tool: in a production build the
 // condition is false, so the route and its chunk are left out.
 const M10Boards = import.meta.env.DEV ? lazy(() => import("@/boards/m10-boards").then((m) => ({ default: m.M10Boards }))) : null
@@ -137,6 +139,14 @@ export function App() {
           <Route path="hosts/:hostId" element={<HostPage />} />
           <Route path="hosts/:hostId/:moduleId/*" element={<HostPage />} />
           <Route path="alerts" element={<AlertsPage />} />
+          <Route
+            path="monitors/*"
+            element={
+              <Suspense fallback={<Spinner aria-label="Loading Monitors" />}>
+                <MonitorsRoutes />
+              </Suspense>
+            }
+          />
           <Route path={SECURITY.path} element={<GlobalPageView page={SECURITY} />} />
           <Route path="audit" element={<AuditPage />} />
           <Route path="rollouts" element={<RolloutsPage />} />
