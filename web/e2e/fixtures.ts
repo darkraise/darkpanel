@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import type { Page, Route } from "@playwright/test"
 import type { AuditEntry, Change, Host, Plan, Rollout, RolloutHost, Session, Step, UpdateTransaction } from "../src/api/types"
 import type { ContainerDetail, DockerContainer, DockerNetwork, DockerProject } from "../src/modules/docker/types"
+import { fwBackend } from "../src/modules/firewall/fixtures"
 import type { DockerStatus, ExposureView, FirewallStatus } from "../src/modules/firewall/types"
 import type { InstanceStatus } from "../src/modules/npm/types"
 import type { Summary } from "../src/modules/hostinfo/types"
@@ -218,6 +219,7 @@ const firewallDocker: DockerStatus = {
   bindings: [
     { binding: { selector: "web", hostPort: 8080, proto: "tcp" }, id: "a1b2c3d4e5f6", containers: ["web"], containerPort: 80, allowed: [], denied: [] },
   ],
+  backend: fwBackend(),
 }
 
 const exposure: ExposureView = {
