@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs"
 import { expect, test, type Page, type Route } from "@playwright/test"
-import type { Host } from "../src/api/types"
+import type { DiffLine, Host, Problem } from "../src/api/types"
 import * as m12 from "../src/modules/m12-fixtures"
 import { dockerOf, HOST_ID, mockApi } from "./fixtures"
 import { axeScan, clipped, escaping, overprinted, settle, squeezed } from "./page-checks"
@@ -137,6 +137,62 @@ const imagesWorst: m12.M12ImageUpdates = {
     target: `project-${"x".repeat(50)}-${i}`,
     lastAttempt: { ...m12.imagesEvery.projects[3]!.lastAttempt!, result: ["started", "succeeded", "failed", "refused"][i % 4]!, code: i % 4 < 2 ? "" : "docker.compose_config_changed", changeId: i % 4 === 3 ? "" : "change-1" },
   })),
+}
+
+// restoring boots the Backups tab and answers what the restore dialog asks: with
+// the plan of diff, or with refusal, which can leave it waiting, and with a change
+// that ended as ended says, which the event stream tells all the time. tall
+// pictures a dialog in a window of height, where it need not scroll.
+async function restoring(page: Page, here: Here, screen: string, height: number) {
+  await boot(page, here, true)
+  await page.route(/\/api\/v1\/events$/, (r) => r.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: change\ndata: ${JSON.stringify({ changeId: "change-restore", action: "backups.restore.inplace", state: "completed" })}\n\n` }))
+  const change = { id: "change-restore", hostId: HOST_ID, action: "backups.restore.copy", version: 1, class: "compensable", state: "applying", actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null as unknown, error: null as unknown, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null }
+  const answer = { refusal: null as Problem | "hang" | null, diff: null as DiffLine[] | null, ended: {} as Partial<typeof change> }
+  const plans: Record<string, [diff: DiffLine[], confirmation: string | null]> = {
+    "backups.restore.copy": [[{ op: "+", text: "a copy of snapshot a81d33e0 in a new directory under /var/lib/darkpanel-data/restores" }], null],
+    "backups.restore.delete": [[{ op: "-", text: `the restored copy ${m12.restoreCopyResult.path} and everything in it (297 MiB)` }], m12.restoreCopyResult.id],
+    "backups.restore.inplace": [
+      [
+        { op: "~", text: "volume shop_uploads (/var/lib/docker/volumes/shop_uploads/_data) becomes what snapshot c02e9f17 of 2026-12-12T02:40:00Z holds; files that the snapshot does not hold are deleted" },
+        { op: "~", text: "the running containers that use the volume are stopped meanwhile and started again: shop-web-1, shop-worker-1" },
+        { op: "+", text: "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from" },
+      ],
+      "nightly-files",
+    ],
+  }
+  await page.route(/\/actions\/backups\.restore\.(copy|inplace|delete)\/v1\/plan$/, (r) => {
+    const { refusal } = answer
+    if (refusal === "hang") return
+    if (refusal !== null) return r.fulfill(json(refusal, refusal.status))
+    const action = /actions\/([^/]+)/.exec(r.request().url())![1]!
+    const [diff, confirmation] = plans[action]!
+    return r.fulfill(json({ planId: "plan-restore", hostId: HOST_ID, action, version: 1, inputHash: "sha256:fixture", diff: answer.diff ?? diff, guards: [], expiresAt: "2099-01-01T00:00:00Z", confirmation }))
+  })
+  await page.route(/\/actions\/backups\.restore\.(copy|inplace)\/v1\/apply$/, (r) => r.fulfill(json(change, 202)))
+  await page.route(/\/api\/v1\/changes\/change-restore$/, (r) => r.fulfill(json({ ...change, ...answer.ended })))
+  const open = async (id: string, mode?: string, snapshots: unknown = m12.snapshotsDefault) => {
+    await answerRead(page, "backups.snapshot.list", { snapshots })
+    await page.goto(url(`/hosts/${HOST_ID}/backups`))
+    await page.getByRole("button", { name: `Restore snapshot ${id}` }).click()
+    await expect(page.getByRole("dialog", { name: "Restore a snapshot" })).toBeVisible()
+    if (mode !== undefined) await page.getByRole("radio", { name: mode }).click()
+  }
+  const review = () => page.getByRole("button", { name: "Review change" }).click()
+  const apply = async () => {
+    await review()
+    const phrase = page.getByLabel("Type nightly-files to confirm")
+    await expect(page.getByLabel("Planned changes")).toBeVisible()
+    if ((await phrase.count()) > 0) await phrase.fill("nightly-files")
+    await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
+    await page.getByRole("button", { name: "Apply" }).click()
+  }
+  const shot = (state: string) => snap(page, here, screen, state)
+  const tall = async (state: string) => {
+    await page.setViewportSize({ width: here.vp.width, height })
+    await shot(state)
+    await page.setViewportSize(here.vp)
+  }
+  return { answer, open, review, apply, shot, tall }
 }
 
 for (const theme of THEMES) {
@@ -489,54 +545,7 @@ for (const theme of THEMES) {
 
     // UI-4, UX-5: the restore dialog in every state, and the restored copies.
     test(`restore ${vp.width} ${theme}`, async ({ page }) => {
-      const shot = (state: string) => snap(page, here, "restore", state)
-      // A dialog taller than the window is shot whole in a tall one.
-      const tall = async (state: string) => {
-        await page.setViewportSize({ width: vp.width, height: 1200 })
-        await shot(state)
-        await page.setViewportSize(vp)
-      }
-      await boot(page, here, true)
-      const change = { id: "change-restore", hostId: HOST_ID, action: "backups.restore.copy", version: 1, class: "compensable", state: "applying", actor: "user:admin", createdAt: m12.m12Now, updatedAt: m12.m12Now, revertDeadline: null, output: null as unknown, error: null as unknown, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null }
-      let ended: Partial<typeof change> = {}
-      let refusal: unknown = null
-      await page.route(/\/actions\/backups\.restore\.(copy|inplace|delete)\/v1\/plan$/, (r) => {
-        const action = /actions\/([^/]+)/.exec(r.request().url())![1]!
-        const copy = action === "backups.restore.copy"
-        return r.fulfill(
-          refusal !== null
-            ? json(refusal, 400)
-            : json({
-                planId: "plan-restore",
-                hostId: HOST_ID,
-                action,
-                version: 1,
-                inputHash: "sha256:fixture",
-                diff: copy
-                  ? [{ op: "+", text: "a copy of snapshot a81d33e0 in a new directory under /var/lib/darkpanel-data/restores" }]
-                  : action === "backups.restore.delete"
-                    ? [{ op: "-", text: `the restored copy ${m12.restoreCopyResult.path} and everything in it (297 MiB)` }]
-                    : [
-                        { op: "~", text: "volume shop_uploads (/var/lib/docker/volumes/shop_uploads/_data) becomes what snapshot c02e9f17 of 2026-12-12T02:40:00Z holds; files that the snapshot does not hold are deleted" },
-                        { op: "~", text: "the running containers that use the volume are stopped meanwhile and started again: shop-web-1, shop-worker-1" },
-                        { op: "+", text: "a pre-restore snapshot of what is overwritten, kept 30 days, to restore back from" },
-                      ],
-                guards: [],
-                expiresAt: "2099-01-01T00:00:00Z",
-                confirmation: copy ? null : action === "backups.restore.delete" ? m12.restoreCopyResult.id : "nightly-files",
-              }),
-        )
-      })
-      await page.route(/\/actions\/backups\.restore\.(copy|inplace)\/v1\/apply$/, (r) => r.fulfill(json(change, 202)))
-      await page.route(/\/api\/v1\/changes\/change-restore$/, (r) => r.fulfill(json({ ...change, ...ended })))
-      const open = async (id: string, mode?: string, snapshots: unknown = m12.snapshotsDefault) => {
-        await answerRead(page, "backups.snapshot.list", { snapshots })
-        await page.goto(url(`/hosts/${HOST_ID}/backups`))
-        await page.getByRole("button", { name: `Restore snapshot ${id}` }).click()
-        await expect(page.getByRole("dialog", { name: "Restore a snapshot" })).toBeVisible()
-        if (mode !== undefined) await page.getByRole("radio", { name: mode }).click()
-      }
-      const review = () => page.getByRole("button", { name: "Review change" }).click()
+      const { answer, open, review, apply, shot, tall } = await restoring(page, here, "restore", 1200)
       const paths = page.getByLabel("Paths to restore")
       const name = page.getByLabel(/^New database name/)
 
@@ -563,13 +572,13 @@ for (const theme of THEMES) {
       await tall("database")
       await name.fill("shop_restored")
       await tall("database-new")
-      refusal = { type: "about:blank", title: "Invalid input", status: 400, detail: "instance shop-db already has a database shop; choose a name no database has", code: "request.invalid_input", errors: [{ path: "/newName", message: "instance shop-db already has a database shop; choose a name no database has" }] }
+      answer.refusal = { type: "about:blank", title: "Invalid input", status: 400, detail: "instance shop-db already has a database shop; choose a name no database has", code: "request.invalid_input", errors: [{ path: "/newName", message: "instance shop-db already has a database shop; choose a name no database has" }] }
       await open("4f9c2a1b", "Restore into a new database", m12.snapshotsRebuilt)
       await name.fill("shop")
       await review()
       await expect(page.getByText(/already has a database shop/)).toBeVisible()
       await tall("unconfirmed")
-      refusal = null
+      answer.refusal = null
       const worst = { ...m12.snapshotsWorst[2]!, id: "0badc0de0001", unconfirmed: true }
       await open("0badc0de", "Restore into a new database", [worst])
       await name.fill("t".repeat(63))
@@ -579,34 +588,26 @@ for (const theme of THEMES) {
       await open("7d20b6ce", "Restore in place", [{ ...m12.snapshotsRebuilt[2]!, unconfirmed: undefined }])
       await tall("globals")
 
-      const apply = async () => {
-        await review()
-        const phrase = page.getByLabel("Type nightly-files to confirm")
-        await expect(page.getByLabel("Planned changes")).toBeVisible()
-        if ((await phrase.count()) > 0) await phrase.fill("nightly-files")
-        await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
-        await page.getByRole("button", { name: "Apply" }).click()
-      }
       await open("a81d33e0")
       await apply()
       await expect(page.getByRole("dialog", { name: "Restoring a copy" })).toBeVisible()
       await shot("running")
-      ended = { state: "failed", error: { code: m12.restoreNoSpace.code, message: m12.restoreNoSpace.detail } }
+      answer.ended = { state: "failed", error: { code: m12.restoreNoSpace.code, message: m12.restoreNoSpace.detail } }
       await open("a81d33e0")
       await apply()
       await expect(page.getByText("Not enough space")).toBeVisible()
       await shot("no-space")
-      ended = { state: "completed", output: { ...m12.restoreCopyResult, path: `${m12.restoreCopyResult.path}/shop-db/${"tenant".repeat(9)}.pgdump` } }
+      answer.ended = { state: "completed", output: { ...m12.restoreCopyResult, path: `${m12.restoreCopyResult.path}/shop-db/${"tenant".repeat(9)}.pgdump` } }
       await open("a81d33e0")
       await apply()
       await expect(page.getByRole("dialog", { name: "Restored a copy" })).toBeVisible()
       await shot("finished-copy")
-      ended = { state: "completed", output: m12.restoreInplaceResult }
+      answer.ended = { state: "completed", output: m12.restoreInplaceResult }
       await open("a81d33e0", "Restore in place")
       await apply()
       await expect(page.getByRole("dialog", { name: "Restored in place" })).toBeVisible()
       await shot("finished-in-place")
-      ended = { state: "completed", output: m12.restoreNewDatabaseResult }
+      answer.ended = { state: "completed", output: m12.restoreNewDatabaseResult }
       await open("4f9c2a1b", "Restore in place")
       await name.fill("shop_restored")
       await apply()
@@ -622,6 +623,100 @@ for (const theme of THEMES) {
         await page.goto(url(`/hosts/${HOST_ID}/backups`))
         await expect((state === "copies-loading" ? page.getByLabel(text) : page.getByText(text)).first()).toBeVisible()
         await shot(state)
+      }
+    })
+
+    // The restore of a PostgreSQL database: what of its dump is refused, and the
+    // choice of superuser rights.
+    test(`restore database ${vp.width} ${theme}`, async ({ page }) => {
+      const { answer, open, review, shot, tall } = await restoring(page, here, "restore-db", 1800)
+      const form = page.getByRole("dialog", { name: "Restore a snapshot" })
+      const box = page.getByRole("checkbox", { name: "Restore with superuser rights" })
+      const inPlace = (snapshots?: unknown) => open("4f9c2a1b", "Restore in place", snapshots)
+
+      answer.refusal = "hang"
+      await inPlace()
+      await review()
+      await expect(page.getByText("Reading the snapshot. This can take a minute or two.")).toBeVisible()
+      await tall("reading")
+
+      answer.refusal = m12.restoreRefusals.superuser
+      await inPlace()
+      await review()
+      await expect(box).toBeVisible()
+      await expect(form.getByText("This dump needs superuser rights"), "what was refused is in sight").toBeInViewport({ ratio: 1 })
+      await shot("superuser-window")
+      await tall("superuser")
+      await box.click()
+      await tall("superuser-ticked")
+      answer.refusal = m12.restoreRefusals.users
+      await review()
+      await expect(form.getByText(m12.restoreRefusals.users.detail)).toBeVisible()
+      await tall("superuser-and-users")
+      answer.refusal = m12.restoreRefusals.superuser
+      await page.getByLabel(/^New database name/).fill("shop_copy")
+      await review()
+      await expect(box).toBeVisible()
+      await tall("superuser-new-database")
+      answer.refusal = m12.restoreRefusals.superuserWorst
+      await open("0badc0de", "Restore in place", [{ ...m12.snapshotsWorst[2]!, id: "0badc0de0001" }])
+      await review()
+      await expect(form.getByText("may not load 332 of its objects.")).toBeVisible()
+      expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth), "the dialog does not scroll sideways").toBe(true)
+      await shot("superuser-worst-window")
+      await tall("superuser-worst")
+      await inPlace(m12.snapshotsRefused)
+      await expect(form.getByText("The last restore needed superuser rights")).toBeVisible()
+      await tall("superuser-before")
+
+      for (const [state, refusal] of [["users", m12.restoreRefusals.users], ["newer-release", m12.restoreRefusals.newerRelease]] as const) {
+        answer.refusal = refusal
+        await inPlace()
+        await review()
+        await expect(form.getByText(refusal.detail)).toBeVisible()
+        await tall(`refused-${state}`)
+      }
+    })
+
+    // The load of a dump: what the review says of it, and how it ends.
+    test(`restore load ${vp.width} ${theme}`, async ({ page }) => {
+      const { answer, open, review, apply, shot, tall } = await restoring(page, here, "restore-db", 1800)
+      const inPlace = () => open("4f9c2a1b", "Restore in place")
+
+      for (const [state, diff] of [["in-place", m12.restorePlans.inPlace], ["new-database", m12.restorePlans.newDatabase], ["superuser", m12.restorePlans.superuser], ["worst", m12.restorePlans.worst]] as const) {
+        answer.diff = diff
+        await inPlace()
+        if (state === "new-database") await page.getByLabel(/^New database name/).fill("shop_copy")
+        await review()
+        await expect(page.getByLabel("Planned changes")).toContainText(diff[0]!.text)
+        await tall(`review-${state}`)
+      }
+
+      for (const [state, error] of Object.entries(m12.restoreFailures)) {
+        answer.ended = { state: "failed", error }
+        await inPlace()
+        await apply()
+        await expect(page.getByText(error.message)).toBeVisible()
+        await tall(`failed-${state.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`)
+      }
+      answer.ended = { state: "completed", output: m12.restoreEmptyViewsResult }
+      await inPlace()
+      await apply()
+      await expect(page.getByText(/^These materialized views are empty/)).toBeVisible()
+      await shot("finished-empty-views")
+
+      for (const [state, error] of [["", m12.restoreFailures.superuser], ["-worst", m12.restoreFailures.worst]] as const) {
+        answer.ended = {}
+        await inPlace()
+        await apply()
+        await expect(page.getByRole("dialog", { name: "Restoring in place" })).toBeVisible()
+        await page.keyboard.press("Escape")
+        await expect(page.getByRole("dialog")).toBeHidden()
+        answer.ended = { state: "failed", error }
+        await expect(page.locator(".dr-toast-title")).toHaveText("The restore failed")
+        await settle(page)
+        await expect(page.locator(".dr-toast"), "the whole toast is in sight").toBeInViewport({ ratio: 1 })
+        await page.screenshot({ path: `${EVIDENCE}/restore-db-failed-toast${state}-${vp.width}-${theme}.png` })
       }
     })
 
@@ -676,6 +771,9 @@ for (const theme of THEMES) {
       await expect(page.getByText("No access")).toBeAttached()
       expect(await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth), "the sheet does not scroll sideways").toBe(true)
       await tall("sheet-worst")
+      await sheet(m12.instanceDetailMarked)
+      await expect(page.getByText("Temporary, made by a restore")).toBeAttached()
+      await tall("sheet-marked-users")
       await sheet()
       await expect(page.getByRole("table", { name: "Users" })).toBeVisible()
       await shot("sheet")
