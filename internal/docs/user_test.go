@@ -210,6 +210,7 @@ func TestDuUninstall(t *testing.T) {
 	// What removing the host administration modules' files does to the host,
 	// and the host data uninstall leaves.
 	dcMentions(t, "docs/user/uninstall.md",
+		"/var/lib/darkpanel-data", "A backup run counts as a task here",
 		"/etc/ssh/sshd_config.d/00-darkpanel.conf", "sshd falls back to its other files and defaults",
 		"/etc/fail2ban/jail.d/zz-darkpanel.local", "fail2ban falls back to its package defaults",
 		"/etc/sysctl.d/99-zz-darkpanel.conf", "kernel parameters fall back to their boot values",

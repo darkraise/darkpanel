@@ -159,7 +159,10 @@ saved one, and a name you remove goes when you save.
 
 The values are stored sealed on the host. No read, plan or error returns
 one: a plan names the keys it sets and removes, and it reads the same
-whether or not a value equals the stored one.
+whether or not a value equals the stored one. Two things show a value to
+everybody who can read the host, as Docker does: an image name that a Compose
+file builds from it, such as `image: shop:${TAG}`, and what a program writes to
+its log. Keep secrets out of both.
 
 ### Deploy key
 

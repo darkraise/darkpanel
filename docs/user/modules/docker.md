@@ -203,8 +203,10 @@ Darkpanel module, those of a Git stack or a database instance included, because
 they hold credentials the module manages. It runs only through the controller,
 so `--local` does not work with it.
 
-The logs of containers that belong to a Darkpanel module are filtered: values
-that the module registered as secrets are removed from the lines.
+The logs of Nginx Proxy Manager and of the Cloudflare connector are filtered:
+the secrets Darkpanel manages for them are removed from the lines. Any other
+log, that of a Git stack or a database instance included, is shown as the
+program wrote it.
 
 ## Guards
 
