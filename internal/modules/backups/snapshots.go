@@ -54,6 +54,7 @@ type Snapshot struct {
 	// PreRestoreOf is the plan whose restore took this snapshot of the
 	// target before overwriting it.
 	PreRestoreOf string `json:"preRestoreOf,omitempty"`
+	Incomplete   bool   `json:"incomplete,omitempty" jsonschema_description:"restic could not read every file when the snapshot was taken, so it lacks some."`
 	Unconfirmed  bool   `json:"unconfirmed,omitempty" jsonschema_description:"A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."`
 }
 
@@ -202,8 +203,11 @@ type resticSnapshot struct {
 	Summary struct {
 		TotalBytesProcessed int64 `json:"total_bytes_processed"`
 	} `json:"summary"`
-	// Unconfirmed is set by findSnapshot, not by restic.
-	Unconfirmed bool `json:"-"`
+	// Unconfirmed, Incomplete and Unread, why it is incomplete, are set by
+	// findSnapshot, not by restic.
+	Unconfirmed bool   `json:"-"`
+	Incomplete  bool   `json:"-"`
+	Unread      string `json:"-"`
 }
 
 // tagValue is the value of the first tag of tags that starts with prefix.
@@ -361,6 +365,16 @@ func (r snapshotRecords) offered(rs resticSnapshot, cut map[string]bool) (ok, co
 	return !cut[rs.ID], false
 }
 
+// incomplete reports whether snapshot rs lacks files that restic could not
+// read, and why when its run is on record here. The record tells it also when
+// the run could not tag the snapshot.
+func (r snapshotRecords) incomplete(rs resticSnapshot) (lacks bool, why string) {
+	if run := r.runs[rs.ID]; run.Incomplete {
+		return true, run.Cause
+	}
+	return slices.Contains(rs.Tags, tagIncomplete), ""
+}
+
 type snapshotList struct{}
 
 // Read lists the repository's Darkpanel snapshots that are offered.
@@ -410,6 +424,7 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 			continue
 		}
 		s.Unconfirmed = !confirmed
+		s.Incomplete, _ = recs.incomplete(rs)
 		run, named := recs.runs[rs.ID]
 		switch s.Kind {
 		case "db":

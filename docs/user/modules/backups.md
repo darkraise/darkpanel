@@ -593,11 +593,20 @@ newest of that kind. The next weekly prune of a run frees the room.
 
 ### Snapshots
 
-The snapshot list of a repository shows what restic holds for this host,
-newest first: when each snapshot was taken, the plan that took it, whether
+The snapshot list of a repository shows what restic holds there, newest
+first: when each snapshot was taken, the plan that took it, whether
 it holds files, a volume or a database, its source and its size. A snapshot
 a restore took of its target before overwriting it is marked with the plan
-it belongs to. What a dump that was cut short left is never listed. A run
+it belongs to.
+
+A snapshot that lacks files, because restic could not read them, is listed as
+"Incomplete". It restores what it has. The plan of the restore says so, with the
+reason that the run recorded on this host, and what becomes of the missing
+files: a copy lacks them, a restore of files in place leaves those on the host
+as they are, and a restore of a volume deletes them there, so that only the
+pre-restore snapshot has them. Look first whether an older snapshot is complete.
+
+What a dump that was cut short left is never listed. A run
 records each dump as finished when that dump ends, not when the run does:
 the finished dumps of a run that is still going, or that was killed, can be
 restored like any other. A dump recorded as finished stays listed as long as

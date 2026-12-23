@@ -1485,6 +1485,58 @@ func TestInplacePlanNamesTheOwner(t *testing.T) {
 	}
 }
 
+// TestPlansTellOfAnIncompleteSnapshot: a snapshot that lacks files restores
+// what it has, and the plan says before what becomes of the rest.
+func TestPlansTellOfAnIncompleteSnapshot(t *testing.T) {
+	r := newInplaceRig(t)
+	files := r.fake.snap
+	r.volumeSnapshot("/var/lib/docker/volumes/pgdata/_data")
+	volume := r.fake.snap
+	tell := func(verb string, in any) string {
+		t.Helper()
+		pv, err := r.planRestore(verb, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range pv.Diff {
+			if strings.Contains(l.Text, "incomplete") {
+				return l.Op + " " + l.Text
+			}
+		}
+		return ""
+	}
+	inFiles := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: restoreKindFiles}
+	inVolume := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: restoreKindVolume}
+	aCopy := RestoreCopyInput{Repo: "D1", Snapshot: snapID(0)[:12]}
+	check := func(what, why string) {
+		t.Helper()
+		start := "snapshot " + snapID(0)[:8] + " is incomplete: restic could not read every file when it was taken" + why
+		r.fake.snap = files
+		if got, want := tell("inplace", inFiles), "  "+start+"; those stay as they are on this host"; got != want {
+			t.Errorf("%s, files in place: %q\nwant %q", what, got, want)
+		}
+		r.fake.snap = volume
+		if got, want := tell("inplace", inVolume), "- "+start+"; those are deleted from the volume, and only the pre-restore snapshot has them then"; got != want {
+			t.Errorf("%s, a volume in place: %q\nwant %q", what, got, want)
+		}
+	}
+	for _, s := range []map[string]any{files, volume} {
+		s["tags"] = append(slices.Clone(s["tags"].([]string)), "incomplete")
+	}
+	check("the tag alone", "")
+	r.addRun("nightly", agentT0, SnapshotRun{ID: snapID(0), Kind: "files", Source: "/srv", State: RunPartial, Incomplete: true, Cause: "/srv/a: permission denied"})
+	check("with this host's record", " (/srv/a: permission denied)")
+	if got, want := tell("copy", aCopy), "  snapshot "+snapID(0)[:8]+" is incomplete: restic could not read every file when it was taken (/srv/a: permission denied); the copy lacks those"; got != want {
+		t.Errorf("a copy: %q\nwant %q", got, want)
+	}
+	r.exec(`UPDATE backups_runs SET snapshots_json = replace(snapshots_json, '"incomplete":true,', '')`)
+	files["tags"], volume["tags"] = []string{"darkpanel", "plan:nightly", "run", "kind:files"}, []string{"darkpanel", "plan:nightly", "run", "kind:volume", "volume:pgdata"}
+	r.fake.snap = files
+	if got := tell("inplace", inFiles) + tell("copy", aCopy); got != "" {
+		t.Errorf("a whole snapshot of a run that ended partial: %q, want nothing", got)
+	}
+}
+
 // restic puts a directory where the host has a link to one, as is left when
 // data moves to a bigger disk, and stores the link alone before that.
 func TestInplacePlanTellsOfLinks(t *testing.T) {

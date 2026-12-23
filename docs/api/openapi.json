@@ -3911,6 +3911,10 @@
           "id": {
             "type": "string"
           },
+          "incomplete": {
+            "description": "restic could not read every file when the snapshot was taken, so it lacks some.",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "files",

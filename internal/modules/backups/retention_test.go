@@ -99,6 +99,22 @@ func (r *runRig) addRuns(slug string, first time.Time, n int, ids ...string) {
 	}
 }
 
+// addRun records a run of plan slug that ended partial at that time and left
+// snaps.
+func (r *runRig) addRun(slug string, at time.Time, snaps ...SnapshotRun) {
+	r.t.Helper()
+	id, err := nextRunID(at, "")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	raw, err := json.Marshal(snaps)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.exec(`INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json) VALUES (?, ?, ?, ?, 'partial', ?)`,
+		id, slug, at.Format(timeFormat), at.Format(timeFormat), string(raw))
+}
+
 // listing is restic's snapshot list of the given entries.
 func listing(t *testing.T, snaps ...map[string]any) string {
 	t.Helper()

@@ -1078,6 +1078,7 @@ Returned in the `output` field of the response.
 | `cursor` | string | no | Pass it to read the next page; absent on the last one. |
 | `snapshots` | array of object | yes |  |
 | `snapshots[].id` | string | yes |  |
+| `snapshots[].incomplete` | boolean | no | restic could not read every file when the snapshot was taken, so it lacks some. |
 | `snapshots[].kind` | string | yes | Values: files, volume, db. |
 | `snapshots[].plan` | string | no |  |
 | `snapshots[].preRestoreOf` | string | no |  |

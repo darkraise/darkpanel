@@ -246,9 +246,18 @@ func runningPlans(ctx context.Context, env core.Env) ([]string, error) {
 	return out, nil
 }
 
+// incompleteLine says in the plan of a restore that snapshot id lacks files,
+// why, unless that is empty, and what becomes of those files.
+func incompleteLine(op, id, why, then string) core.DiffLine {
+	if why != "" {
+		why = " (" + why + ")"
+	}
+	return core.DiffLine{Op: op, Text: "snapshot " + shortID(id) + " is incomplete: restic could not read every file when it was taken" + why + "; " + then}
+}
+
 // findSnapshot reads the Darkpanel snapshot id of the repository, which
 // must be one the snapshot list offers, as this host's records tell, and says
-// whether it is an unconfirmed one.
+// whether it is an unconfirmed or an incomplete one.
 func findSnapshot(ctx context.Context, env core.Env, rc resticCtx, repo repoRow, secrets []string, id string) (resticSnapshot, error) {
 	out := &cappedOutput{limit: maxSnapshotsOutput}
 	if err := resticPipe(ctx, rc, nil, out, "snapshots", "--json", "--no-lock", id); err != nil {
@@ -280,6 +289,7 @@ func findSnapshot(ctx context.Context, env core.Env, rc resticCtx, repo repoRow,
 					" is a database dump that was cut short: no backup run recorded it as complete, so it is not restored")
 			}
 			s.Unconfirmed = !confirmed
+			s.Incomplete, s.Unread = recs.incomplete(s)
 			return s, nil
 		}
 	}
@@ -363,6 +373,15 @@ func (h restoreCopy) Plan(ctx context.Context, env core.Env, in RestoreCopyInput
 		what = strings.Join(in.Paths, ", ") + " of " + what
 	}
 	diff := []core.DiffLine{{Op: "+", Text: "a copy of " + what + " in a new directory under " + h.m.d.restoresDir}}
+	recs, err := recorded(ctx, env.DB.Read())
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	for id, s := range recs.runs {
+		if strings.HasPrefix(id, in.Snapshot) && s.Incomplete {
+			diff = append(diff, incompleteLine(" ", id, s.Cause, "the copy lacks those"))
+		}
+	}
 	busy, err := runningPlans(ctx, env)
 	if err != nil {
 		return core.PlanOutcome{}, err

@@ -232,6 +232,35 @@ func TestSnapshotListPages(t *testing.T) {
 	}
 }
 
+// The list says which snapshots lack files: the tag tells it on every host, and
+// the run's record when the tag could not be set.
+func TestSnapshotListSaysWhatIsIncomplete(t *testing.T) {
+	r := newSnapRig(t)
+	raw, err := json.Marshal([]map[string]any{
+		resticSnap(3, agentT0.Add(-1*time.Hour), "darkpanel", "plan:nightly", "kind:files", "incomplete"),
+		resticSnap(2, agentT0.Add(-2*time.Hour), "darkpanel", "plan:nightly", "kind:volume", "volume:appdata"),
+		resticSnap(1, agentT0.Add(-3*time.Hour), "darkpanel", "plan:nightly", "kind:volume", "volume:pgdata"),
+		resticSnap(0, agentT0.Add(-4*time.Hour), "darkpanel", "plan:nightly", "kind:files"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.fake.out = func(core.Cmd) (string, error) { return string(raw) + "\n", nil }
+	r.addRun("nightly", agentT0,
+		SnapshotRun{ID: snapID(2), Kind: "volume", Source: "volume appdata", State: RunPartial, Incomplete: true},
+		// Its containers did not start again.
+		SnapshotRun{ID: snapID(1), Kind: "volume", Source: "volume pgdata", State: RunPartial})
+	var got []string
+	for _, s := range r.list("").Snapshots {
+		if s.Incomplete {
+			got = append(got, s.ID)
+		}
+	}
+	if want := []string{snapID(3), snapID(2)}; !slices.Equal(got, want) {
+		t.Errorf("incomplete: %q, want %q", got, want)
+	}
+}
+
 func TestSnapshotLsPages(t *testing.T) {
 	r := newSnapRig(t)
 	var b strings.Builder
