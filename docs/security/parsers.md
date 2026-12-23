@@ -79,6 +79,8 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `stun.Parse` | STUN replies | `./internal/modules/tailscale/stun` | `FuzzParse` | - |
 | `stun.decodeAddress` | the address attributes of STUN replies | `./internal/modules/tailscale/stun` | `FuzzParse` | - |
 | `control.ParseServer` | a control server, as a person typed it | `./internal/modules/tailscale/control` | `FuzzParseServer` | - |
+| `hsapi.decode` | the answers of a Headscale server | `./internal/modules/headscale/hsapi` | `FuzzAnswer` | - |
+| `hsapi.refusal` | the answers of a Headscale server | `./internal/modules/headscale/hsapi` | `FuzzAnswer` | - |
 | `control.(*Result).classify` | what a control server answers to a probe | `./internal/modules/tailscale/control` | `FuzzProbeAnswer` | - |
 | `policy.Apply` | a tailnet policy file in HuJSON and the edits to patch into it | `./internal/modules/tailnet/policy` | `FuzzApply` | - |
 | `policy.pointerTokens` | a JSON pointer of a policy edit | `./internal/modules/tailnet/policy` | `FuzzApply` | - |
