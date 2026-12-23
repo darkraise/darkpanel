@@ -26,6 +26,10 @@ function parse<K extends string>(event: MessageEvent, fields: readonly K[]): Rec
   return fields.every((field) => typeof record[field] === "string") ? (record as Record<K, string>) : null
 }
 
+// Refetching a plan posts a new one, and what a WireGuard form asked the hosts holds
+// what somebody is choosing from.
+const NOT_REFETCHED = ["plan", "wireguard-ask"]
+
 // cloudflareKeys names what was read at Cloudflare when a change that may have
 // written there has ended. Any other event leaves it alone, because Cloudflare
 // counts the requests of a refetch.
@@ -41,8 +45,8 @@ function cloudflareKeys({ action, state }: Record<"action" | "state", string>): 
 // delay, and a reopened stream refetches like a reset when it first opens,
 // because its first request carries no last id; its own later reconnects
 // carry one. An event whose data cannot be read names nothing, so it
-// refetches like a reset too. Open queries are refetched, but a plan is not:
-// refetching one posts a new plan. The returned function closes the stream.
+// refetches like a reset too. Open queries are refetched, but for those of
+// NOT_REFETCHED. The returned function closes the stream.
 export function connectEvents(client: QueryClient, factory: EventSourceFactory = (url) => new EventSource(url)): () => void {
   let source: EventSource
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -50,7 +54,7 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
   let stopped = false
 
   function refetchAll() {
-    void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== "plan" })
+    void client.invalidateQueries({ predicate: (query) => !NOT_REFETCHED.includes(String(query.queryKey[0])) })
   }
 
   function attach(next: EventSource, reopened: boolean) {
@@ -78,6 +82,7 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
       CHANNELS_QUERY_KEY,
       ALERT_RULES_QUERY_KEY,
       MONITORS_QUERY_KEY,
+      ["wireguard"],
       ...cloudflareKeys(d),
     ])
     on("composite.step", ["changeId"], (d) => [["change", d.changeId], ["steps", d.changeId]])
