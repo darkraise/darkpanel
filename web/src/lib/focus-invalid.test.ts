@@ -30,3 +30,13 @@ test("a refusal that belongs to no field leaves the focus alone, and nothing wai
   vi.advanceTimersByTime(5000)
   expect(document.activeElement).toBe(document.body)
 })
+
+test("a form that is gone is not looked at again", () => {
+  vi.useFakeTimers()
+  const f = form()
+  focusFirstInvalid(f)
+  vi.advanceTimersByTime(20)
+  f.remove()
+  vi.advanceTimersByTime(20)
+  expect(vi.getTimerCount()).toBe(0)
+})
