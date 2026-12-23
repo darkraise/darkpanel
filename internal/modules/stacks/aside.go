@@ -268,12 +268,13 @@ func (st stackCtx) readList(name string) (commit string, paths []string, ok bool
 }
 
 // gitFree refuses a deploy while git's index is locked: nothing could be checked
-// out then, and not the commit before either.
+// out then, and not the commit before either. A git that runs holds the lock for
+// a moment, and one that was killed for good.
 func (st stackCtx) gitFree() error {
 	const lock = ".git/index.lock"
 	switch _, err := st.tree.Stat(st.inRepo(lock)); {
 	case err == nil:
-		return refuse(errcode.ChangeBusy, "%s/%s is there: another git runs in the checkout of stack %s, or was killed there, as by a power cut; "+
+		return cutShort(errcode.ChangeBusy, "%s/%s is there: another git runs in the checkout of stack %s, or was killed there, as by a power cut; "+
 			"remove the file when none runs", st.dir, lock, st.name)
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
 		return nil

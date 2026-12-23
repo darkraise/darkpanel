@@ -226,10 +226,10 @@ func wasCutShort(ctx context.Context, env core.Env, in DeployInput) bool {
 }
 
 // refusal reports whether err, how an automatic plan ended, is its answer: a
-// busy one is tried again, and a plan whose caller went away, as when the
-// connection to the controller is lost, refused nothing.
+// busy one is tried again unless it was cut short, and a plan whose caller went
+// away, as when the connection to the controller is lost, refused nothing.
 func refusal(ctx context.Context, err error) bool {
-	return err != nil && ctx.Err() == nil && errcode.From(err).Code != errcode.ChangeBusy
+	return err != nil && ctx.Err() == nil && (errcode.From(err).Code != errcode.ChangeBusy || errors.Is(err, errCutShort))
 }
 
 func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.PlanOutcome, error) {

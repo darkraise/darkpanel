@@ -760,6 +760,39 @@ func TestAutoDeployAfterAPlanCutShort(t *testing.T) {
 	})
 }
 
+// The lock of a git that runs in the checkout is gone at the next poll, and that
+// of one that was killed is not: somebody has to hear of it.
+func TestAutoDeployWhileGitIsLocked(t *testing.T) {
+	const poll = 5 * time.Minute
+	r := newAutoRig(t)
+	lock := filepath.Join(r.repo("shop"), ".git", "index.lock")
+	locked := func() {
+		t.Helper()
+		if err := os.WriteFile(lock, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locked()
+	r.push(c2)
+	r.pass(poll + 2*pollerTick)
+	if s := r.is("while git runs", c1); s.Auto != nil || len(r.notices()) != 0 {
+		t.Errorf("auto %+v, notified %q; want nothing stopped after one plan", s.Auto, r.notices())
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	r.pass(poll + 2*pollerTick)
+	r.is("once it has ended", c2, "c2")
+
+	locked()
+	r.push(c3)
+	r.pass(4 * poll)
+	want := []string{"stack.deploy_failed:h1:shop:" + c3}
+	if s := r.is("after a git that was killed", c2, "c2"); s.Auto == nil || s.Auto.Commit != c3 || s.Auto.Result != autoRefused || s.Auto.Code != string(errcode.ChangeBusy) || !slices.Equal(r.notices(), want) {
+		t.Errorf("auto = %+v, notified %q; want c3 refused and %q", s.Auto, r.notices(), want)
+	}
+}
+
 // An automatic deploy runs only while its commit is still due: the setting,
 // the branch and the deployed commit can change after the controller read
 // them.

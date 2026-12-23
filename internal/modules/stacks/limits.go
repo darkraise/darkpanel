@@ -150,10 +150,10 @@ func (r *reader) follow(v visit) (files, nested int) {
 	return files, nested
 }
 
-// errCutShort is in the chain of the error of a plan that ran out of time, or
-// whose program was killed or failed for no known reason. The repository can
-// bring that about, and so can a host that is busy for a moment: one such end
-// is no verdict on a commit.
+// errCutShort is in the chain of the error of a plan that ran out of time, that
+// found git's index locked, or whose program was killed or failed for no known
+// reason. The repository can bring that about, and so can a host that is busy
+// for a moment: one such end is no verdict on a commit.
 var errCutShort = errors.New("cut short")
 
 // cutShort is refuse for a plan that was cut short.

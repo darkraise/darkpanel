@@ -284,7 +284,8 @@ back. A first deploy that is cut off only fails, since nothing ran before.
 
 While `repo/.git/index.lock` is there, a deploy is refused with
 `core.change_busy`: another git runs in the checkout, or one was killed there.
-Remove the file when none runs.
+Remove the file when none runs. An automatic deploy that finds it there twice in
+a row stops, and `stack.deploy_failed` is sent.
 
 A container that the deploy does not make anew goes on with the file or
 directory it had, wherever it was moved to. Darkpanel removes nothing from
