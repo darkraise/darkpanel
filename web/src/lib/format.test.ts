@@ -1,5 +1,7 @@
-import { describe, expect, test } from "vitest"
-import { formatAgo, formatBytes, formatDuration, formatTime, formatUptime } from "./format"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import { formatAgo, formatBytes, formatDay, formatDuration, formatTime, formatUptime } from "./format"
+
+afterEach(() => void vi.unstubAllEnvs())
 
 describe("formatBytes", () => {
   test.each([
@@ -46,6 +48,32 @@ describe("formatTime", () => {
     const want = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso))
     expect(formatTime(iso)).toBe(want)
     expect(formatTime(iso)).toContain("2020")
+  })
+})
+
+describe("formatDay", () => {
+  const thisYear = new Date().getFullYear()
+  const day = (iso: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", ...options }).format(new Date(iso))
+
+  test("leaves out this year unless it is asked for", () => {
+    const iso = `${thisYear}-06-12T12:00:00Z`
+    expect(formatDay(iso)).toBe(day(iso, {}))
+    expect(formatDay(iso)).not.toContain(String(thisYear))
+    expect(formatDay(iso, true)).toBe(day(iso, { year: "numeric" }))
+  })
+
+  test("names another year", () => {
+    expect(formatDay("2020-06-12T12:00:00Z")).toBe(day("2020-06-12T12:00:00Z", { year: "numeric" }))
+  })
+
+  test.each(["Pacific/Honolulu", "UTC", "Pacific/Kiritimati"])("in %s a day without a time is that day", (zone) => {
+    vi.stubEnv("TZ", zone)
+    for (const iso of ["2020-01-01", `${thisYear + 1}-01-01`]) expect(formatDay(iso)).toBe(day(iso, { year: "numeric", timeZone: "UTC" }))
+    expect(formatDay("2020-01-01T00:00:00Z")).toBe(day("2020-01-01T00:00:00Z", { year: "numeric", timeZone: zone }))
+  })
+
+  test("keeps a text that is no day", () => {
+    expect(formatDay("")).toBe("")
   })
 })
 

@@ -49,6 +49,22 @@ export function formatClock(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : clockFormat.format(date)
 }
 
+// formatDay is the day alone, with its year when that is another than this one or
+// withYear asks for it. A text without a time, such as the last day of something
+// that ends in UTC, is that day in every time zone.
+export function formatDay(iso: string, withYear = false): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const inUTC = !iso.includes("T")
+  const year = inUTC ? date.getUTCFullYear() : date.getFullYear()
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: withYear || year !== new Date().getFullYear() ? "numeric" : undefined,
+    timeZone: inUTC ? "UTC" : undefined,
+  }).format(date)
+}
+
 // formatAgo says how long before now a time was: "9 h ago".
 export function formatAgo(iso: string, now: number = Date.now()): string {
   const at = Date.parse(iso)
