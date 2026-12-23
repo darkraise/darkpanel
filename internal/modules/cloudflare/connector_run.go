@@ -15,6 +15,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -121,7 +122,7 @@ func (h connectorRunHandler) Apply(ctx context.Context, env core.Env, in Connect
 	if err := h.precheck(ctx, env, in); err != nil {
 		return Connector{}, err
 	}
-	if err := h.ensureImage(ctx); err != nil {
+	if err := h.ensureImage(ctx, env); err != nil {
 		return Connector{}, err
 	}
 	docker := h.c.a.docker
@@ -206,8 +207,9 @@ func (h connectorRunHandler) Apply(ctx context.Context, env core.Env, in Connect
 	return Connector{Tunnel: tunnel, Container: name, ContainerID: id, State: ctr.State.Status}, nil
 }
 
-// ensureImage pulls Image when the Engine does not have it. A failed pull changed nothing the module journals.
-func (h connectorRunHandler) ensureImage(ctx context.Context) error {
+// ensureImage pulls Image, with the host's sign-in to its registry if it has one, when the Engine does not have it. A
+// failed pull changed nothing the module journals.
+func (h connectorRunHandler) ensureImage(ctx context.Context, env core.Env) error {
 	docker := h.c.a.docker
 	_, err := docker.InspectImage(ctx, Image)
 	switch {
@@ -216,23 +218,29 @@ func (h connectorRunHandler) ensureImage(ctx context.Context) error {
 	case !dockerapi.IsNotFound(err):
 		return fmt.Errorf("cloudflare: inspect image %s: %w", Image, engineCoded(err))
 	}
-	s, err := docker.PullImage(ctx, Image, dockerapi.RegistryAuth{})
+	err = registryauth.New(env, docker, h.c.a.lstat, h.c.a.readFile).Ask(ctx, Image, func(auth dockerapi.RegistryAuth) error {
+		s, err := docker.PullImage(ctx, Image, auth)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = s.Close() }()
+		for {
+			m, err := s.Next()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err == nil {
+				err = m.Err()
+			}
+			if err != nil {
+				return err
+			}
+		}
+	})
 	if err != nil {
 		return core.Definite(fmt.Errorf("cloudflare: pull %s: %w", Image, engineCoded(err)))
 	}
-	defer func() { _ = s.Close() }()
-	for {
-		m, err := s.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err == nil {
-			err = m.Err()
-		}
-		if err != nil {
-			return core.Definite(fmt.Errorf("cloudflare: pull %s: %w", Image, engineCoded(err)))
-		}
-	}
+	return nil
 }
 
 // Verify checks the connector from the host alone: its row and a live container configured as the run made it, which

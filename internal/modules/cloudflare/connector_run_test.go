@@ -87,15 +87,15 @@ type crHost struct {
 func newCR(t *testing.T) *crHost {
 	t.Helper()
 	h := newAGHost(t)
-	rec := &crFiles{FileWriter: h.env("").Files, files: map[string][]byte{}}
+	rec := &crFiles{FileWriter: h.files, files: map[string][]byte{}}
 	cfg := h.cf()
-	cfg.a.readFile = rec.read
+	cfg.a.readFile = h.signIns.ReadFile(rec.read)
 	return &crHost{agHost: h, cfg: cfg, rec: rec}
 }
 
 func (h *crHost) env(changeID string) core.Env {
 	env := h.agHost.env(changeID)
-	env.Files = h.rec
+	env.Files = h.signIns.Files(h.rec)
 	return env
 }
 
@@ -599,8 +599,8 @@ func TestCrApplyFailuresAfterTheContainer(t *testing.T) {
 		h := newCR(t)
 		h.cfg.a.docker = crPullReportsAnError{agDocker: h.docker, msg: "manifest unknown"}
 		_, err := crApply(t, h, "c1", crTunnel)
-		if err == nil || !core.IsDefinite(err) || !strings.Contains(err.Error(), "manifest unknown") {
-			t.Errorf("error %v, want a Definite failure that carries the Engine's message", err)
+		if coded := crRefused(t, err, errcode.NotFound); coded.Detail != "Docker Hub has no image "+Image {
+			t.Errorf("error %q, want that Docker Hub has no such image", coded.Detail)
 		}
 		if got := crStates(t, h, "c1"); len(got) != 0 || len(h.rec.writes) != 0 || slices.Contains(h.docker.calls(), "CreateContainer") {
 			t.Errorf("effects %v, files %+v, calls %v: want nothing made", got, h.rec.writes, h.docker.calls())

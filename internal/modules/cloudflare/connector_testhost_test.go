@@ -26,6 +26,9 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -192,6 +195,7 @@ func (p *agPull) Close() error { return nil }
 // agDocker is an in-memory Docker Engine holding the three predefined networks (bridge, host and none) and no
 // container or image.
 type agDocker struct {
+	registryauthtest.Registries
 	mu         sync.Mutex
 	clock      core.Clock
 	containers map[string]dockerapi.ContainerJSON // by id
@@ -200,6 +204,7 @@ type agDocker struct {
 	faults     map[string][]error
 	called     []string
 	created    int
+	onPull     func(dockerapi.RegistryAuth) error // whether the registry gives an image to a pull with a sign-in; nil gives it to anybody
 }
 
 func newAGDocker(clock core.Clock) *agDocker {
@@ -596,11 +601,16 @@ func (d *agDocker) InspectImage(_ context.Context, ref string) (dockerapi.ImageI
 	return img, nil
 }
 
-func (d *agDocker) PullImage(_ context.Context, ref string, _ dockerapi.RegistryAuth) (pullStream, error) {
+func (d *agDocker) PullImage(_ context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.enter("PullImage"); err != nil {
 		return nil, err
+	}
+	if d.onPull != nil {
+		if err := d.onPull(auth); err != nil {
+			return nil, err
+		}
 	}
 	d.images[ref] = true
 	return &agPull{msgs: []dockerapi.PullMessage{{Status: "Pulling from " + ref}, {Status: "Status: Downloaded newer image for " + ref}}}, nil
@@ -713,14 +723,16 @@ func (f *agFiles) RemoveServiceDir(context.Context, string, string) error { retu
 func (f *agFiles) Owns(context.Context, string, string) (bool, error)     { return false, errAGUnused }
 func (f *agFiles) Tree(string) (core.TreeFiles, error)                    { return nil, errAGUnused }
 
-// agHost is the fake host an agent-side Cloudflare test runs on: an agent database with the core and the module's
-// migrations, a manual clock, an effects journal, a file writer and an in-memory Docker Engine.
+// agHost is the fake host an agent-side Cloudflare test runs on: an agent database with the core, the module's and the
+// docker module's migrations, a manual clock, an effects journal, a file writer, the registry sign-ins' directory and an
+// in-memory Docker Engine.
 type agHost struct {
 	t       *testing.T
 	db      *store.DB
 	clock   *coretest.FakeClock
 	journal *cfJournal
 	files   *agFiles
+	signIns *registryauthtest.Dir
 	docker  *agDocker
 }
 
@@ -742,18 +754,20 @@ func newAGHost(t *testing.T) *agHost {
 	}
 	res, err := store.Migrate(ctx, db, store.MigrateOptions{
 		Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(dir, "backups"), Keep: 5, Now: agStart,
-	}, coreSet, []store.MigrationSet{{Module: ID, FS: agentMigrations()}})
+	}, coreSet, []store.MigrationSet{{Module: ID, FS: agentMigrations()}, {Module: docker.ID, FS: docker.Module().Manifest().Migrations[core.SideAgent]}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(res.Failed) > 0 {
 		t.Fatalf("cloudflare agent migrations failed: %v", res.Failed[0].Err)
 	}
-	return &agHost{t: t, db: db, clock: clock, journal: &cfJournal{}, files: newAGFiles(), docker: newAGDocker(clock)}
+	return &agHost{t: t, db: db, clock: clock, journal: &cfJournal{}, files: newAGFiles(), signIns: &registryauthtest.Dir{}, docker: newAGDocker(clock)}
 }
 
-// cf returns a cf whose agent dependencies are the host's Engine.
-func (h *agHost) cf() cf { return cf{a: agentDeps{docker: h.docker}} }
+// cf returns a cf whose agent dependencies are the host's Engine and a file system with the registry sign-ins alone.
+func (h *agHost) cf() cf {
+	return cf{a: agentDeps{docker: h.docker, lstat: h.signIns.Lstat(enginetest.Lstat), readFile: h.signIns.ReadFile(enginetest.ReadFile)}}
+}
 
 // env returns the agent-side environment of a call of the change; an empty changeID is a plan or a read, which has no
 // effects journal.
@@ -763,7 +777,7 @@ func (h *agHost) env(changeID string) core.Env {
 		ChangeID:  changeID,
 		Principal: agOperator,
 		DB:        h.db,
-		Files:     h.files,
+		Files:     h.signIns.Files(h.files),
 		Sealer:    coretest.Sealer{},
 		Clock:     h.clock,
 		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -780,7 +794,7 @@ func (h *agHost) env(changeID string) core.Env {
 func TestAgHostEnvAndJournal(t *testing.T) {
 	ctx := context.Background()
 	h := newAGHost(t)
-	if env := h.env(""); env.Effects != nil || env.DB != h.db || env.Files != h.files || env.Sealer == nil || env.Clock == nil || env.ChangeID != "" ||
+	if env := h.env(""); env.Effects != nil || env.DB != h.db || env.Files != h.signIns.Files(h.files) || env.Sealer == nil || env.Clock == nil || env.ChangeID != "" ||
 		env.Principal.Scope != core.ScopeOperate {
 		t.Errorf("env(\"\") = %+v", env)
 	}

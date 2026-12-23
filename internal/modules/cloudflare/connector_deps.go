@@ -3,6 +3,7 @@ package cloudflare
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"testing"
 	"time"
@@ -73,7 +74,8 @@ func ownedPaths() []core.OwnedPath {
 // agentDeps are the host functions the module's agent actions reach through.
 type agentDeps struct {
 	docker   connectorDocker
-	readFile func(name string) ([]byte, error) // os.ReadFile
+	lstat    func(name string) (fs.FileInfo, error) // os.Lstat
+	readFile func(name string) ([]byte, error)      // os.ReadFile
 }
 
 // connectorDocker is the part of the Engine API client the connector actions use.
@@ -88,6 +90,7 @@ type connectorDocker interface {
 	ConnectNetwork(ctx context.Context, network, container string, ep *dockerapi.EndpointSettings) error
 	DisconnectNetwork(ctx context.Context, network, container string, force bool) error
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
+	CheckAuth(ctx context.Context, auth dockerapi.RegistryAuth) error
 	PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error)
 }
 
@@ -115,7 +118,7 @@ func productionAgentDeps() agentDeps {
 	if testing.Testing() {
 		socket = absentSocket
 	}
-	return agentDeps{docker: engineClient{dockerapi.New(socket)}, readFile: os.ReadFile}
+	return agentDeps{docker: engineClient{dockerapi.New(socket)}, lstat: os.Lstat, readFile: os.ReadFile}
 }
 
 // engineCoded maps an unreachable Engine to docker.engine_unavailable, keeping err as the cause, and returns any other
