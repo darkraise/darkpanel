@@ -215,18 +215,18 @@ fz_run_arguments_and_continuation() {
   out=$(PATH="$d/bin:$PATH" bash "$runner" --time 7s --inventory parsers.md 2>&1); rc=$?
   fz_equal run_exit "$rc" 1
   fz_equal run_go_calls "$(cat go.log)" "$(printf '%s\n' \
-    'test -run ^$ -fuzz ^FuzzA$ -fuzztime 7s ./internal/a' \
-    'test -run ^$ -fuzz ^FuzzBad$ -fuzztime 7s ./internal/bad' \
-    'test -run ^$ -fuzz ^FuzzTagged$ -fuzztime 7s -tags harness ./internal/t' \
-    'test -run ^$ -fuzz ^FuzzC$ -fuzztime 7s ./internal/c')"
+    'test -run ^$ -fuzz ^FuzzA$ -fuzztime 7s -fuzzminimizetime 100x ./internal/a' \
+    'test -run ^$ -fuzz ^FuzzBad$ -fuzztime 7s -fuzzminimizetime 100x ./internal/bad' \
+    'test -run ^$ -fuzz ^FuzzTagged$ -fuzztime 7s -fuzzminimizetime 100x -tags harness ./internal/t' \
+    'test -run ^$ -fuzz ^FuzzC$ -fuzztime 7s -fuzzminimizetime 100x ./internal/c')"
   if [[ "$out" == *"fuzz: FAIL ./internal/bad FuzzBad"* ]]; then pass=$((pass + 1)); else fz_note run_fail_line "output lacks the FAIL line: $out"; fi
   fz_equal run_fail_lines "$(grep -c '^fuzz: FAIL ' <<<"$out")" 1
   rm go.log
   out=$(PATH="$d/bin:$PATH" bash "$runner" --shard 2/2 --inventory parsers.md 2>&1); rc=$?
   fz_equal run_shard_exit "$rc" 1
   fz_equal run_shard_calls "$(cat go.log)" "$(printf '%s\n' \
-    'test -run ^$ -fuzz ^FuzzBad$ -fuzztime 30s ./internal/bad' \
-    'test -run ^$ -fuzz ^FuzzC$ -fuzztime 30s ./internal/c')"
+    'test -run ^$ -fuzz ^FuzzBad$ -fuzztime 30s -fuzzminimizetime 100x ./internal/bad' \
+    'test -run ^$ -fuzz ^FuzzC$ -fuzztime 30s -fuzzminimizetime 100x ./internal/c')"
 }
 
 fz_run_go_reading_stdin() {

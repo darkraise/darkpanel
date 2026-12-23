@@ -139,7 +139,9 @@ while IFS=' ' read -r pkg target tags; do
   [ -n "$pkg" ] || continue
   tag_args=()
   if [ "$tags" != "-" ]; then tag_args=(-tags "$tags"); fi
-  if ! go test -run '^$' -fuzz "^$target\$" -fuzztime "$time" ${tag_args[@]+"${tag_args[@]}"} "$pkg" </dev/null; then
+  # Go shrinks each interesting input for up to a minute. With seeds of many
+  # kilobytes, as the listings of nft are, that alone would use up the budget.
+  if ! go test -run '^$' -fuzz "^$target\$" -fuzztime "$time" -fuzzminimizetime 100x ${tag_args[@]+"${tag_args[@]}"} "$pkg" </dev/null; then
     echo "fuzz: FAIL $pkg $target" >&2
     failed=1
   fi
