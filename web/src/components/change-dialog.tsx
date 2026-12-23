@@ -370,7 +370,7 @@ interface BodyProps extends Omit<ChangeDialogProps, "open" | "onOpenChange" | "t
 
 // ChangeDialogBody holds one opening's state; it mounts when the dialog
 // opens, so closing forgets the plan, the overrides and the outcome.
-function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplied, busy, setBusy, close }: BodyProps) {
+export function ChangeDialogBody({ target, input, plan: given, doing, refusal, onApplied, busy, setBusy, close }: BodyProps) {
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))

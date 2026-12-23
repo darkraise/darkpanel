@@ -31,6 +31,7 @@ const M12Boards = import.meta.env.DEV ? lazy(() => import("@/boards/m12-boards")
 const TailnetDevicesBoards = import.meta.env.DEV
   ? lazy(() => import("@/boards/tailnet-devices-boards").then((m) => ({ default: m.TailnetDevicesBoards })))
   : null
+const BaselineBoards = import.meta.env.DEV ? lazy(() => import("@/boards/baseline-boards").then((m) => ({ default: m.BaselineBoards }))) : null
 
 function GlobalPageView({ page }: { page: GlobalPage }) {
   const PageRoutes = page.routes
@@ -87,6 +88,16 @@ export function App() {
             element={
               <Suspense fallback={<Spinner aria-label="Loading boards" />}>
                 <TailnetDevicesBoards />
+              </Suspense>
+            }
+          />
+        )}
+        {BaselineBoards && import.meta.env.DEV && (
+          <Route
+            path="/__boards/baseline"
+            element={
+              <Suspense fallback={<Spinner aria-label="Loading boards" />}>
+                <BaselineBoards />
               </Suspense>
             }
           />

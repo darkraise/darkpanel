@@ -108,6 +108,17 @@ export async function overprinted(page: Page): Promise<string[]> {
   })
 }
 
+// Tables whose frame hides a part of them. The kit lets a table scroll in its
+// frame, so escaping() and clipped() pass over what lies outside of it.
+export async function cutOff(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".dr-table-wrapper")]
+      .filter((frame) => frame.scrollWidth > frame.clientWidth + 1)
+      .map((frame) => `${frame.querySelector("table")?.getAttribute("aria-label")}: ${frame.scrollWidth - frame.clientWidth} px hidden`)
+      .slice(0, 6),
+  )
+}
+
 // Text a table squeezed into a column too narrow to read: a text of 12 or
 // more characters that averages fewer than 12 characters per line. Text an
 // element clips on purpose is skipped, as in overprinted().
