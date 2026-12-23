@@ -138,16 +138,15 @@ func TestRetentionKeepsToItsOwnSnapshots(t *testing.T) {
 		r.useStopDocker()
 		r.useDumps("pg1", databases.EnginePostgres).names["darkpanel-db-pg1"] = []string{"shop"}
 		repo := r.useRepository()
-		in := keepLast(1, a)
+		in := keepLast(2, a)
 		in.Sources.Volumes = []VolumeSource{{Name: "pgdata", StopContainers: true}}
 		in.Sources.Instances = []string{"pg1"}
 		r.apply("create", in)
-		took := r.takes(2) // of each run the files, the volume, the dump and the globals
+		took := r.takes(3) // of each run the files, the volume, the dump and the globals
 		repo.left("a plan of everything", took[4:])
-		in.Sources = Sources{Paths: []string{a}}
-		r.apply("update", in)
-		files := r.takes(2)
-		repo.left("after runs of the path alone", took[5:], files[1:])
+		r.apply("update", keepLast(1, a))
+		files := r.takes(1)
+		repo.left("after a run of the path alone that keeps one", took[5:8], took[9:], files)
 	})
 }
 
