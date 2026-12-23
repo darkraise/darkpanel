@@ -80,7 +80,7 @@ const npm = (docker: DockerStatus, active = true) => (
 
 const host: Host = { id: "h1", name: "web-1", hostname: "web-1", online: true, agentVersion: "", lastSeenAt: null, modules: [] } as unknown as Host
 
-const uninstall = (whenOff: "open" | "closed") => (
+const uninstall = (whenOff: "open" | "some" | "closed") => (
   <Section title="Docker Engine">
     <DockerUninstall host={host} docker={{ state: "docker-ce", running: true }} integrationOn whenOff={whenOff} />
   </Section>
@@ -106,6 +106,7 @@ const BOARDS: Record<string, Views> = {
     nextNftables: card("nextNftables", "Nftables next: not prepared"),
     nextAgainst: card("nextAgainst", "Nftables next: the host should not move"),
     offAtBoot: card("offAtBoot", "Nftables next: a later file turns forwarding off"),
+    nextNotAtBoot: card("nextNotAtBoot", "Nftables next: the table is not loaded at boot"),
     prepared: card("prepared", "Nftables next: prepared"),
   },
   nftables: {
@@ -113,6 +114,7 @@ const BOARDS: Record<string, Views> = {
     closed: card("nftablesClosed", "On nftables: the table is missing"),
     blocked: card("nftablesBlocked", "On nftables: a repair is refused"),
     off: card("nftablesOff", "On nftables: the integration is off, ports closed"),
+    some: card("nftablesSome", "On nftables: the integration is off, some ports open"),
     open: card("nftablesOpen", "On nftables: the integration is off, ports open"),
     denied: card("denied", "On nftables: manual rules"),
     unsupported: card("unsupported", "On nftables: not supported"),
@@ -141,6 +143,7 @@ const BOARDS: Record<string, Views> = {
     lacking: ["Guide: to nftables", <GuideOf docker={nextNftables} />],
     offAtBoot: ["Guide: a later file turns forwarding off", <GuideOf docker={dockerStates.offAtBoot} />],
     otherFile: ["Guide: Docker reads another file", <GuideOf docker={dockerStates.otherFile} />],
+    notAtBoot: ["Guide: the table is not loaded at boot", <GuideOf docker={dockerStates.nextNotAtBoot} to="nftables" />],
     prepared: ["Guide: prepared", <GuideOf docker={prepared} />],
     silent: ["Guide: Docker does not answer after the restart", <GuideOf docker={{ ...prepared, available: false }} to="nftables" />],
     changing: ["Guide: Darkpanel changes its rules", <GuideOf docker={changing} to="nftables" />],
@@ -157,6 +160,7 @@ const BOARDS: Record<string, Views> = {
   },
   others: {
     npmClosed: ["Elsewhere: Nginx Proxy Manager, ports closed", npm(dockerStates.nftablesOff)],
+    npmSome: ["Elsewhere: Nginx Proxy Manager, some ports open", npm(dockerStates.nftablesSome)],
     npmOpen: ["Elsewhere: Nginx Proxy Manager, ports open", npm(dockerStates.nftablesOpen)],
     npmUfwOff: ["Elsewhere: Nginx Proxy Manager, UFW off", npm(dockerStates.nftablesOpen, false)],
     exposure: [
@@ -178,6 +182,7 @@ const BOARDS: Record<string, Views> = {
       </Section>,
     ],
     uninstallClosed: ["Elsewhere: removing Docker closes ports", uninstall("closed")],
+    uninstallSome: ["Elsewhere: removing Docker closes ports without a rule", uninstall("some")],
     uninstallOpen: ["Elsewhere: removing Docker leaves ports open", uninstall("open")],
   },
 }
