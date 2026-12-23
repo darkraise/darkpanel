@@ -1588,7 +1588,9 @@ jobs:
     # Docker on its nftables backend, which is a setting of the whole host.
     # TestM14DockerNFTProbe loads Darkpanel's table and tries connections with
     # and without it, also while UFW reloads and after a reboot, and prints a
-    # recording of the host.
+    # recording of the host. TestM14DockerNFT then boots a lab of its own and
+    # moves a host there and back through the API, under a scan of what has to
+    # stay closed. The limit is both steps' -timeout plus 20 minutes of setup.
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -1636,6 +1638,18 @@ jobs:
         run: >-
           go test -tags harness -timeout 25m -v -run '^TestM14DockerNFTProbe$' ./test/harness/
           -args -os ${{ matrix.os }} -m14n
+          -workdir "$RUNNER_TEMP/harness-m14n"
+          -cache "$HOME/.cache/darkpanel-harness"
+      # Its own deadline is 65 minutes, and the extra 10 leave its VM cleanups
+      # time to finish.
+      - name: Run the integration on nftables
+        if: ${{ !cancelled() }}
+        run: >-
+          go test -tags harness -timeout 75m -v -run '^TestM14DockerNFT$' ./test/harness/
+          -args -os ${{ matrix.os }} -m14n
+          -bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"
+          -m2 "$GITHUB_WORKSPACE/bin/harness"
+          -commit "$GITHUB_SHA"
           -workdir "$RUNNER_TEMP/harness-m14n"
           -cache "$HOME/.cache/darkpanel-harness"
       - if: failure()
