@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -313,8 +314,11 @@ func TestLostAnswers(t *testing.T) {
 		}
 		// lose has the call end like err, and the server silent for the next few.
 		lose := func(r *rig, err error) {
+			var mu sync.Mutex // the server is asked by several at once
 			silent := 0
 			r.setStep(func(step string) error {
+				mu.Lock()
+				defer mu.Unlock()
 				if step == tt.step && silent == 0 {
 					silent = 4
 					return err
