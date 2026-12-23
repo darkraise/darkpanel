@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -52,9 +53,10 @@ type Files struct {
 }
 
 var (
-	_ core.FileWriter    = (*Files)(nil)
-	_ core.DirMaker      = (*Files)(nil)
-	_ core.UnitSetWriter = (*Files)(nil)
+	_ core.FileWriter     = (*Files)(nil)
+	_ core.DirMaker       = (*Files)(nil)
+	_ core.ManagedSweeper = (*Files)(nil)
+	_ core.UnitSetWriter  = (*Files)(nil)
 )
 
 // NewFiles returns a writer for cfg.
@@ -367,13 +369,17 @@ func replaceAt(dirfd int, name, path string, data []byte, mode uint32, uid, gid 
 	return putAt(dirfd, name, path, data, mode, uid, gid, true)
 }
 
+// tempPrefix starts the name of each temporary file of name; 16 hex digits
+// follow.
+func tempPrefix(name string) string { return "." + name + ".darkpanel-" }
+
 // putAt is replaceAt, which syncs nothing unless durable.
 func putAt(dirfd int, name, path string, data []byte, mode uint32, uid, gid int, durable bool) error {
 	var rnd [8]byte
 	if _, err := rand.Read(rnd[:]); err != nil {
 		return fmt.Errorf("platform: temporary name: %w", err)
 	}
-	tmp := fmt.Sprintf(".%s.darkpanel-%x", name, rnd)
+	tmp := tempPrefix(name) + hex.EncodeToString(rnd[:])
 	fd, err := unix.Openat(dirfd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return fmt.Errorf("platform: create temporary file for %s: %w", path, err)

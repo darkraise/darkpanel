@@ -1064,6 +1064,16 @@ type DirMaker interface {
 	MakeDir(ctx context.Context, module, dir string) error
 }
 
+// ManagedSweeper is implemented by the agent's FileWriter. A write that is
+// killed leaves a temporary file beside the one it was to replace, with the
+// same content. SweepManaged removes those of the file name in the managed
+// directory dir and leaves the file alone; WriteManaged and RemoveManaged clear
+// them too. So two processes must not use one name at the same time: the locks
+// of the actions see to that.
+type ManagedSweeper interface {
+	SweepManaged(ctx context.Context, module, dir, name string) error
+}
+
 // EnablementHook is implemented by a module value that reacts to its
 // enabled flag on the agent: the runtime calls it after storing a new flag,
 // and once at start with the stored one. An error is logged; the flag

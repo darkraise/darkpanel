@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -154,6 +155,82 @@ func TestRemoveManaged(t *testing.T) {
 	}
 }
 
+// A write that is killed leaves its temporary file, with all that the file was
+// to hold. It goes with the next write or removal of the file, and nothing else
+// does.
+func TestRegistryManagedLeftovers(t *testing.T) {
+	ctx, uid, gid := context.Background(), os.Geteuid(), os.Getegid()
+	others := []string{".a.token.darkpanel-0123", ".a.token.darkpanel-0123456789abcdeg", ".aa.token.darkpanel-0123456789abcdef", ".b.token.darkpanel-0123456789abcdef", "b.token"}
+	for name, c := range map[string]struct {
+		do    func(f *Files, dir string) error
+		stays string
+	}{
+		"WriteManaged": {func(f *Files, dir string) error {
+			return f.WriteManaged(ctx, "mgd", dir, "a.token", []byte("new"), 0o600, uid, gid)
+		}, "new"},
+		"RemoveManaged": {func(f *Files, dir string) error { return f.RemoveManaged(ctx, "mgd", dir, "a.token") }, ""},
+		"SweepManaged":  {func(f *Files, dir string) error { return f.SweepManaged(ctx, "mgd", dir, "a.token") }, "old"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _, root := mgdFiles(t)
+			dir := filepath.Join(root, "tokens")
+			var temp string
+			write := writeTemp
+			writeTemp = func(file *os.File, data []byte) error { temp = file.Name(); return write(file, data) }
+			err := f.WriteManaged(ctx, "mgd", dir, "a.token", []byte("old"), 0o600, uid, gid)
+			writeTemp = write
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range append([]string{temp, ".a.token.darkpanel-0123456789abcdef"}, others...) {
+				if err := os.WriteFile(filepath.Join(dir, n), []byte("secret"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 { // the second time without anything left
+				if err := c.do(f, dir); err != nil {
+					t.Fatal(err)
+				}
+				want := slices.Clone(others)
+				if c.stays != "" {
+					want = append(want, "a.token")
+				}
+				slices.Sort(want)
+				if got := dirNames(t, dir); !slices.Equal(got, want) {
+					t.Errorf("the directory holds %q, want %q", got, want)
+				}
+			}
+			if c.stays != "" && readFile(t, filepath.Join(dir, "a.token")) != c.stays {
+				t.Errorf("the file holds %q, want %q", readFile(t, filepath.Join(dir, "a.token")), c.stays)
+			}
+		})
+	}
+
+	t.Run("without the file", func(t *testing.T) {
+		f, own, root := mgdFiles(t)
+		dir := filepath.Join(root, "tokens")
+		if err := f.SweepManaged(ctx, "mgd", dir, "a.token"); err != nil {
+			t.Errorf("SweepManaged before the directory exists: %v", err)
+		}
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("SweepManaged made the directory (%v)", err)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		mgdRecord(t, own, dir)
+		if err := os.WriteFile(filepath.Join(dir, ".a.token.darkpanel-0123456789abcdef"), []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.RemoveManaged(ctx, "mgd", dir, "a.token"); err != nil {
+			t.Error(err)
+		}
+		if got := dirNames(t, dir); len(got) != 0 {
+			t.Errorf("the directory holds %q, want nothing", got)
+		}
+	})
+}
+
 func TestManagedRefusals(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -215,9 +292,13 @@ func TestManagedRefusals(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("WriteManaged = %v, want a refusal containing %q", err, c.want)
 			}
-			err = f.RemoveManaged(context.Background(), "mgd", dir, "a.token")
-			if c.setup != nil && (err == nil || !strings.Contains(err.Error(), c.want)) {
-				t.Errorf("RemoveManaged = %v, want a refusal containing %q", err, c.want)
+			for call, err := range map[string]error{
+				"RemoveManaged": f.RemoveManaged(context.Background(), "mgd", dir, "a.token"),
+				"SweepManaged":  f.SweepManaged(context.Background(), "mgd", dir, "a.token"),
+			} {
+				if err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("%s = %v, want a refusal containing %q", call, err, c.want)
+				}
 			}
 			for _, d := range []string{"real", "tokens"} {
 				if _, err := os.Lstat(filepath.Join(root, d, "a.token")); !errors.Is(err, os.ErrNotExist) {

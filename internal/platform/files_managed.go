@@ -2,11 +2,14 @@ package platform
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -26,7 +29,7 @@ var managedDefaultName = lazyregexp.New(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 // declares as kind managed-dir, with data, mode's permission bits and the
 // owner uid:gid. The directory is recorded, then created root-owned with mode
 // 0700, on the first write; an existing directory the ownership store does not
-// record as module's is refused.
+// record as module's is refused. SweepManaged's leftovers go first.
 func (f *Files) WriteManaged(ctx context.Context, module, dir, name string, data []byte, mode fs.FileMode, uid, gid int) error {
 	op, err := f.declaredKind(module, dir, core.OwnedManagedDir)
 	if err != nil {
@@ -44,14 +47,30 @@ func (f *Files) WriteManaged(ctx context.Context, module, dir, name string, data
 		return err
 	}
 	defer func() { _ = unix.Close(fd) }()
+	if err := sweepTemps(fd, dir, name); err != nil {
+		return err
+	}
 	return writeFileAt(fd, name, filepath.Join(dir, name), data, mode, uid, gid)
 }
 
 // RemoveManaged removes the file name from dir, which module declares as kind
-// managed-dir. A missing directory or name is not an error, a symlink is
-// unlinked without being followed, and a subdirectory or a directory the
-// ownership store does not record as module's is refused.
+// managed-dir, and SweepManaged's leftovers. A missing directory or name is not
+// an error, a symlink is unlinked without being followed, and a subdirectory or
+// a directory the ownership store does not record as module's is refused.
 func (f *Files) RemoveManaged(ctx context.Context, module, dir, name string) error {
+	return f.clearManaged(ctx, module, dir, name, false)
+}
+
+// SweepManaged removes the leftovers of name from dir, which module declares as
+// kind managed-dir: the temporary files of writes that were killed. The file
+// name itself stays. A write that is still going on would lose its own, so two
+// processes must not use one name at the same time: their callers' locks see to
+// that.
+func (f *Files) SweepManaged(ctx context.Context, module, dir, name string) error {
+	return f.clearManaged(ctx, module, dir, name, true)
+}
+
+func (f *Files) clearManaged(ctx context.Context, module, dir, name string, keep bool) error {
 	op, err := f.declaredKind(module, dir, core.OwnedManagedDir)
 	if err != nil {
 		return err
@@ -71,24 +90,41 @@ func (f *Files) RemoveManaged(ctx context.Context, module, dir, name string) err
 		return err
 	}
 	defer func() { _ = unix.Close(fd) }()
-	path := filepath.Join(dir, name)
-	var st unix.Stat_t
-	err = unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW)
-	switch {
-	case errors.Is(err, unix.ENOENT):
-		return nil
-	case err != nil:
-		return fmt.Errorf("platform: stat %s: %w", path, err)
-	case st.Mode&unix.S_IFMT == unix.S_IFDIR:
-		return fmt.Errorf("platform: %s is a directory", path)
+	if err := sweepTemps(fd, dir, name); err != nil {
+		return err
 	}
-	if err := unix.Unlinkat(fd, name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
-		return fmt.Errorf("platform: remove %s: %w", path, err)
+	if !keep {
+		path := filepath.Join(dir, name)
+		var st unix.Stat_t
+		err = unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW)
+		switch {
+		case errors.Is(err, unix.ENOENT):
+		case err != nil:
+			return fmt.Errorf("platform: stat %s: %w", path, err)
+		case st.Mode&unix.S_IFMT == unix.S_IFDIR:
+			return fmt.Errorf("platform: %s is a directory", path)
+		}
+		if err := unix.Unlinkat(fd, name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+			return fmt.Errorf("platform: remove %s: %w", path, err)
+		}
 	}
 	if err := unix.Fsync(fd); err != nil {
 		return fmt.Errorf("platform: sync directory %s: %w", dir, err)
 	}
 	return nil
+}
+
+// sweepTemps removes each temporary file of name from the directory dirfd.
+func sweepTemps(dirfd int, dir, name string) error {
+	names, err := purgeListing(dirfd, dir)
+	if err != nil {
+		return err
+	}
+	return unlinkAll(dirfd, dir, slices.DeleteFunc(names, func(n string) bool {
+		id, ok := strings.CutPrefix(n, tempPrefix(name))
+		_, err := hex.DecodeString(id)
+		return !ok || err != nil || len(id) != 16
+	}))
 }
 
 // managedName refuses a name that is not one flat entry matching the
