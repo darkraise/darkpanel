@@ -150,8 +150,12 @@ func TestSystemRulesMaxOutput(t *testing.T) {
 	if err != nil || rule.MaxOutput != 32<<20 || rule.KeepTail {
 		t.Errorf("apt-cache pkgnames: MaxOutput %d, KeepTail %v, %v; want 32 MiB without KeepTail", rule.MaxOutput, rule.KeepTail, err)
 	}
+	rule, err = NewRunner(ProductionRules()).matchRule("/usr/sbin/nft", []string{"list", "table", "inet", "darkpanel_docker"})
+	if err != nil || rule.MaxOutput != 8<<20 || rule.KeepTail {
+		t.Errorf("nft list table: MaxOutput %d, KeepTail %v, %v; want 8 MiB without KeepTail", rule.MaxOutput, rule.KeepTail, err)
+	}
 	for _, r := range ProductionRules() {
-		if r.Path != "/usr/bin/apt-cache" && r.MaxOutput != 0 {
+		if r.Path != "/usr/bin/apt-cache" && r.Path != "/usr/sbin/nft" && r.MaxOutput != 0 {
 			t.Errorf("%s: MaxOutput %d, want the default", r.Path, r.MaxOutput)
 		}
 	}

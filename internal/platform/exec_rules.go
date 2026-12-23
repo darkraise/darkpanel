@@ -215,7 +215,9 @@ func ProductionRules() []ExecRule {
 		{Path: "/usr/bin/apt-get", Match: execMatchAptGet, FixedEnv: noninteractive},
 		{Path: "/usr/bin/apt-mark", Match: exactly([]string{"hold", "tailscale"}, []string{"unhold", "tailscale"}, []string{"showhold"})},
 		{Path: "/usr/bin/dpkg", Match: exactly([]string{"--configure", "-a"}), FixedEnv: slices.Clone(noninteractive)},
-		{Path: "/usr/sbin/nft", Match: execMatchNft},
+		// Docker writes several rules for each published port into its tables,
+		// and one that is cut short cannot be judged.
+		{Path: "/usr/sbin/nft", Match: execMatchNft, MaxOutput: 8 << 20},
 		{Path: "/usr/sbin/nft", Match: exactly([]string{"-c", "-f", "-"}, []string{"-f", "-"}), Stdin: execGateScript},
 		// Without HOME, which Compose puts in place of a leading ~, no path in
 		// a Compose file leads to the passwords below DOCKER_CONFIG that way.
