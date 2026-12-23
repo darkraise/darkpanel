@@ -49,11 +49,17 @@ test("an unsupported configuration shows its banner on the page", async () => {
   expect(within(await screen.findByRole("alert")).getByText("Unsupported configuration").textContent).toBe("Unsupported configuration")
 })
 
-test("a failed status read shows the server's reason", async () => {
+test("an offline host that has shown nothing yet says why, and Retry shows the page", async () => {
+  let online = false
   fpRender("/hosts/h1/firewall", {
-    [STATUS]: { status: 409, body: { type: "about:blank", title: "Unavailable", status: 409, detail: "the firewall module is unavailable on this host", code: "module.unavailable" } },
+    [STATUS]: () => (online ? { body: fwStatus() } : { status: 503, body: { type: "about:blank", title: "Offline", status: 503, detail: "the host is offline", code: "host.offline" } }),
   })
-  expect((await screen.findByRole("alert")).textContent).toBe("the firewall module is unavailable on this host")
+  const alert = await screen.findByRole("alert")
+  expect(alert.textContent).toContain("Couldn't load the firewall: ")
+  online = true
+  await userEvent.setup().click(within(alert).getByRole("button", { name: "Retry" }))
+  expect(await screen.findByLabelText("Configured state")).toBeTruthy()
+  expect(screen.queryByRole("alert")).toBeNull()
 })
 
 test("the snapshots link opens the snapshots page and its back link returns", async () => {

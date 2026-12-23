@@ -66,7 +66,7 @@ function fcPlanBodies(calls: FetchCall[]): unknown[] {
 test("a plan refused for a manual rule shows the detail and asks before planning again", async () => {
   const { calls } = fcRender({ [FC_PLAN]: fcPlansWhenManual })
   await userEvent.setup().click(screen.getByRole("button", { name: "Open" }))
-  const ask = await screen.findByRole("dialog", { name: "Change a manual rule?" })
+  const ask = await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })
   expect(within(ask).getByText(FC_DETAIL).textContent).toBe(FC_DETAIL)
   expect(screen.queryByLabelText("Planned changes")).toBeNull()
   expect(fcPlanBodies(calls)).toEqual([{ input: { id: "manual-0123456789abcdef" } }])
@@ -79,7 +79,7 @@ test("confirming plans again with manual: true and applies that plan", async () 
   })
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Open" }))
-  const ask = await screen.findByRole("dialog", { name: "Change a manual rule?" })
+  const ask = await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })
   await user.click(within(ask).getByRole("button", { name: "Change it anyway" }))
   const dialog = await screen.findByRole("dialog", { name: "Delete rule 2" })
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("- allow in tcp from any to any port 22 (manual)")
@@ -103,7 +103,7 @@ test("a dialog still leaving does not cancel the change when the other one is cl
   })
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Open" }))
-  const ask = await screen.findByRole("dialog", { name: "Change a manual rule?" })
+  const ask = await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })
   await user.click(within(ask).getByRole("button", { name: "Change it anyway" }))
   const dialog = await screen.findByRole("dialog", { name: "Delete rule 2" })
   const apply = await within(dialog).findByRole("button", { name: "Apply" })
@@ -117,7 +117,7 @@ test("cancelling the question closes the change without planning again", async (
   const { calls, closed } = fcRender({ [FC_PLAN]: fcPlansWhenManual })
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Open" }))
-  const ask = await screen.findByRole("dialog", { name: "Change a manual rule?" })
+  const ask = await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })
   await user.click(within(ask).getByRole("button", { name: "Cancel" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(closed.count).toBe(1)
@@ -128,13 +128,13 @@ test("a consent given once is not kept when the change is opened again", async (
   const { calls } = fcRender({ [FC_PLAN]: fcPlansWhenManual })
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Open" }))
-  await user.click(within(await screen.findByRole("dialog", { name: "Change a manual rule?" })).getByRole("button", { name: "Change it anyway" }))
+  await user.click(within(await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })).getByRole("button", { name: "Change it anyway" }))
   const dialog = await screen.findByRole("dialog", { name: "Delete rule 2" })
   await within(dialog).findByLabelText("Planned changes")
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   await user.click(screen.getByRole("button", { name: "Open" }))
-  await screen.findByRole("dialog", { name: "Change a manual rule?" })
+  await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })
   expect(fcPlanBodies(calls)).toEqual([
     { input: { id: "manual-0123456789abcdef" } },
     { input: { id: "manual-0123456789abcdef", manual: true } },
@@ -147,8 +147,20 @@ test("a plan that needs no manual rule opens the change dialog at once", async (
   await userEvent.setup().click(screen.getByRole("button", { name: "Open" }))
   const dialog = await screen.findByRole("dialog", { name: "Delete rule 2" })
   expect((await within(dialog).findByLabelText("Planned changes")).textContent).toBe("- allow in tcp from any to any port 443")
-  expect(screen.queryByRole("dialog", { name: "Change a manual rule?" })).toBeNull()
+  expect(screen.queryByRole("dialog", { name: "This changes more than Darkpanel's own rules" })).toBeNull()
   expect(fcPlanBodies(calls)).toHaveLength(1)
+})
+
+test("traffic that an enabled integration would stop is listed before the plan, which then says manual", async () => {
+  const detail = "UFW's default for routed traffic changes to deny, and this traffic stops: wg0 to eth0, eth0 to wg0; set manual: true to go on"
+  const { calls } = fcRender({ [FC_PLAN]: (call) => ((call.body as { input: { manual?: boolean } }).input.manual === true ? { body: fcPlan() } : fcRefusal(undefined, detail)) }, { pinBackend: true })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Open" }))
+  const ask = await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })
+  expect(within(ask).getByText(detail)).toBeTruthy()
+  await user.click(within(ask).getByRole("button", { name: "Change it anyway" }))
+  await screen.findByLabelText("Planned changes")
+  expect(fcPlanBodies(calls)).toEqual([{ input: { pinBackend: true } }, { input: { pinBackend: true, manual: true } }])
 })
 
 test("another refusal stays in the change dialog and asks nothing", async () => {
@@ -156,7 +168,7 @@ test("another refusal stays in the change dialog and asks nothing", async () => 
   await userEvent.setup().click(screen.getByRole("button", { name: "Open" }))
   const dialog = await screen.findByRole("dialog", { name: "Delete rule 2" })
   expect((await within(dialog).findByRole("alert")).textContent).toBe("the predicted rules differ from UFW's")
-  expect(screen.queryByRole("dialog", { name: "Change a manual rule?" })).toBeNull()
+  expect(screen.queryByRole("dialog", { name: "This changes more than Darkpanel's own rules" })).toBeNull()
 })
 
 test("an input that already says manual is never asked about", async () => {
@@ -164,13 +176,13 @@ test("an input that already says manual is never asked about", async () => {
   await userEvent.setup().click(screen.getByRole("button", { name: "Open" }))
   const dialog = await screen.findByRole("dialog", { name: "Delete rule 2" })
   expect((await within(dialog).findByRole("alert")).textContent).toBe(FC_DETAIL)
-  expect(screen.queryByRole("dialog", { name: "Change a manual rule?" })).toBeNull()
+  expect(screen.queryByRole("dialog", { name: "This changes more than Darkpanel's own rules" })).toBeNull()
   expect(fcPlanBodies(calls)).toEqual([{ input: { id: "manual-0123456789abcdef", manual: true } }])
 })
 
 test("the question has no accessibility violations", async () => {
   fcRender({ [FC_PLAN]: fcPlansWhenManual })
   await userEvent.setup().click(screen.getByRole("button", { name: "Open" }))
-  const ask = await screen.findByRole("dialog", { name: "Change a manual rule?" })
+  const ask = await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" })
   expect(await axe(ask)).toHaveNoViolations()
 })

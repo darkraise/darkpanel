@@ -58,9 +58,10 @@ export interface FirewallLoaded {
   chains: LoadedChain[]
 }
 
-// One chain whose loaded rules differ from what UFW's files predict.
+// One chain whose loaded rules differ from what the files predict: UFW's, or the one of
+// Darkpanel's nftables table for Docker, whose family is inet.
 export interface ChainDifference {
-  family: "v4" | "v6"
+  family: "v4" | "v6" | "inet"
   table: string
   chain: string
   policyPredicted?: string
@@ -134,6 +135,9 @@ export type DockerProto = "tcp" | "udp"
 export interface DockerIssue {
   level: "degraded" | "broken"
   reason: string
+  detail?: string
+  command?: string // settles it, run by hand
+  repairable?: boolean // firewall.docker.repair settles it; an older agent never says so
 }
 
 // A DNAT forward that stays open to private sources; an absent port is any port.
@@ -168,7 +172,7 @@ export interface ContainerRule {
   from?: string
 }
 
-// A Docker network and whether the block protects its bridge.
+// A Docker network and whether Darkpanel's rules protect it, as they do only while they are loaded.
 export interface DockerNetwork {
   name: string
   id: string
@@ -190,6 +194,33 @@ export interface DockerBinding {
   privateReach?: string[] // privateSources ranges that reach it only through the exemption
 }
 
+export type BackendName = "iptables" | "nftables"
+
+// Whether the host forwards the packets of a family.
+export interface Forwarding {
+  now: boolean
+  atBoot: boolean
+}
+
+// Where Docker keeps its firewall rules, now and after its next start.
+export interface DockerBackend {
+  strategy: BackendName
+  next: BackendName
+  setIn?: string // the file that names next
+  // Who keeps Docker on iptables: "unset" is nobody, "none" that nothing has to.
+  pin: "darkpanel" | "other" | "unset" | "blocked" | "none"
+  pinBlocked?: string
+  against?: string[] // on iptables: why the host cannot go to nftables
+  table?: "loaded" | "missing" | "different" // Darkpanel's own; absent when none is needed
+  published?: "darkpanel" | "closed" | "open" // on nftables: who decides on published ports
+  whenOff: "open" | "closed" // what they are once the integration is off
+  forwarding: {
+    ipv4: Forwarding
+    ipv6?: Forwarding // when a Docker network has IPv6
+    acceptRa?: string[] // interfaces that lose their IPv6 route when forwarding goes on
+  }
+}
+
 // The firewall.docker resource.
 export interface DockerStatus {
   available: boolean
@@ -207,6 +238,8 @@ export interface DockerStatus {
   foreignRules?: string[]
   foreignForwards?: Exemption[] // proposed exemptions for uncovered foreign DNAT rules
   manualRoutes?: string[] // manual route rules to containers: no effect without a Darkpanel binding
+  manualDenials?: string[] // on nftables: manual route rules that close container ports
+  backend?: DockerBackend // absent from an older agent
   networks: DockerNetwork[]
   settings: DockerSettings
   rules: ContainerRule[]

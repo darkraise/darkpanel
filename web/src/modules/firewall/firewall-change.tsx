@@ -23,16 +23,17 @@ export interface FirewallChangeProps {
 interface Consent {
   key: string
   refused: string | null // the server's detail while the question is open
-  manual: boolean // the operator agreed to change the manual rule
+  manual: boolean // the operator agreed to change what is not Darkpanel's
 }
 
 // FirewallChange plans and applies one firewall action through the change
 // dialog. Every mutating firewall action is revertible, so the dialog asks
 // for the revert timeout. The host's resources are read again once the
 // change applies and when the dialog closes, since a revert by the timer
-// raises no event that names them. An action that finds a manual rule only
-// while planning is refused with firewall.manual_required; the operator is
-// asked, and the plan is made again with manual: true once they agree.
+// raises no event that names them. An action that finds only while planning
+// that it changes a manual rule, or stops traffic forwarded for others, is
+// refused with firewall.manual_required; the operator is asked, and the plan
+// is made again with manual: true once they agree.
 export function FirewallChange({ hostId, action, title, input, onClose, fallbackFocus }: FirewallChangeProps) {
   const client = useQueryClient()
   const [consent, setConsent] = useState<Consent | null>(null)
@@ -102,8 +103,8 @@ export function FirewallChange({ hostId, action, title, input, onClose, fallback
       <Dialog open={refused !== null} onOpenChange={(open) => !open && refused !== null && close()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Change a manual rule?</DialogTitle>
-            <DialogDescription>{refused}</DialogDescription>
+            <DialogTitle>This changes more than Darkpanel&apos;s own rules</DialogTitle>
+            <DialogDescription className="wrap-anywhere">{refused}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={close}>

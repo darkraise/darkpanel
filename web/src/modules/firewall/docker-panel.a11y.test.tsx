@@ -2,10 +2,18 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import type { Change } from "@/api/types"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { expectNoAxeViolations } from "@/test/a11y"
+import { makeHost, renderWithProviders, stubFetch } from "@/test/utils"
 import { DockerPanel } from "./docker-panel"
-import { fwDocker } from "./fixtures"
+import { dockerStates, fwDocker } from "./fixtures"
 import type { DockerStatus, Exemption } from "./types"
+
+test.each(Object.entries(dockerStates))("the card of %s passes the axe checks", async (_, docker) => {
+  stubFetch({ "GET /api/v1/hosts/h1/resources/firewall/docker": { body: docker }, "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: "h1" })] } } } })
+  const { container } = renderWithProviders(<><h1>web-1</h1><DockerPanel hostId="h1" ufwOn /></>)
+  await screen.findByRole("region", { name: "Docker integration" })
+  await expectNoAxeViolations(container)
+})
 
 test("closing the change dialog of an integration just enabled leaves focus on the Docker integration, not on the page", async () => {
   let enabled = false
@@ -26,7 +34,7 @@ test("closing the change dialog of an integration just enabled leaves focus on t
     },
     "GET /api/v1/changes/c1": { body: applied },
   })
-  renderWithProviders(<DockerPanel hostId="h1" />)
+  renderWithProviders(<DockerPanel hostId="h1" ufwOn />)
   const user = userEvent.setup()
   const enable = await screen.findByRole("button", { name: "Enable integration" })
   enable.focus()
@@ -45,31 +53,41 @@ test("closing the change dialog of an integration just enabled leaves focus on t
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Docker integration" }))
 })
 
+test("closing the change dialog of a kept backend leaves focus on the Docker integration, whose button is gone", async () => {
+  dpaRender(dockerStates.unpinned, dockerStates.pinned, "firewall.docker.repair")
+  const user = userEvent.setup()
+  const keep = await screen.findByRole("button", { name: "Keep iptables" })
+  keep.focus()
+  await user.keyboard("{Enter}")
+  await dpaApplyAndClose(user, "Keep Docker on iptables", () => expect(screen.queryByRole("button", { name: "Keep iptables" })).toBeNull())
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Docker integration" }))
+})
+
 const dpaNat: Exemption = { origDestination: "203.0.113.5", origPort: 8443, destination: "192.168.50.10", proto: "tcp", port: 443 }
 const dpaProposed: Exemption = { origDestination: "203.0.113.7", origPort: 2222, destination: "192.168.50.20", proto: "tcp", port: 22 }
 
 // dpaRender serves the Docker resource as first until an apply, and as second afterwards, which is what the panel
 // reads again when the change dialog applies and closes.
-function dpaRender(first: DockerStatus, second: DockerStatus) {
+function dpaRender(first: DockerStatus, second: DockerStatus, action = "firewall.docker.set-sources") {
   let current = first
   const applied: Change = {
-    id: "c1", hostId: "h1", action: "firewall.docker.set-sources", version: 1, class: "revertible", state: "completed", actor: "user:u1",
+    id: "c1", hostId: "h1", action, version: 1, class: "revertible", state: "completed", actor: "user:u1",
     createdAt: "2026-10-23T08:00:00Z", updatedAt: "2026-10-23T08:00:00Z", revertDeadline: null, output: null, error: null,
     compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null,
   }
   stubFetch({
     "GET /api/v1/hosts/h1/resources/firewall/docker": () => ({ body: current }),
     "GET /api/v1/hosts/h1/modules/firewall/availability": { body: { module: "firewall", available: true, reason: null, actions: [] } },
-    "POST /api/v1/hosts/h1/actions/firewall.docker.set-sources/v1/plan": {
-      body: { planId: "p1", hostId: "h1", action: "firewall.docker.set-sources", version: 1, inputHash: "h", diff: [{ op: "~", text: "sources" }], guards: [], expiresAt: "2026-10-24T09:00:00Z", confirmation: null },
+    [`POST /api/v1/hosts/h1/actions/${action}/v1/plan`]: {
+      body: { planId: "p1", hostId: "h1", action, version: 1, inputHash: "h", diff: [{ op: "~", text: "sources" }], guards: [], expiresAt: "2026-10-24T09:00:00Z", confirmation: null },
     },
-    "POST /api/v1/hosts/h1/actions/firewall.docker.set-sources/v1/apply": () => {
+    [`POST /api/v1/hosts/h1/actions/${action}/v1/apply`]: () => {
       current = second
       return { body: applied }
     },
     "GET /api/v1/changes/c1": { body: applied },
   })
-  renderWithProviders(<DockerPanel hostId="h1" />)
+  renderWithProviders(<DockerPanel hostId="h1" ufwOn />)
 }
 
 // dpaApplyAndClose applies the open change dialog titled title, waits until settled holds (the panel has read the

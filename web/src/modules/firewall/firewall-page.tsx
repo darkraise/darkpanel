@@ -1,10 +1,9 @@
 import { useRef } from "react"
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
-import { Spinner } from "darkraise-ui/components/spinner"
-import { errorMessage, readResource } from "@/api/client"
+import { readResource } from "@/api/client"
+import { ReadState } from "@/components/section"
 import { DockerPanel } from "./docker-panel"
 import { AddRule } from "./rule-form"
 import { RulesTable } from "./rules-table"
@@ -21,17 +20,12 @@ export function FirewallPage({ hostId }: { hostId: string }) {
     queryKey: statusQueryKey(hostId),
     queryFn: () => readResource<FirewallStatus>(hostId, FIREWALL_MODULE, "status"),
   })
-  if (status.isPending) return <Spinner aria-label="Loading the firewall" />
-  if (status.isError) {
-    return (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(status.error)}</AlertDescription>
-      </Alert>
-    )
-  }
+  const state = <ReadState what="the firewall" read={status} />
   const s = status.data
+  if (s === undefined) return state
   return (
     <div className="flex flex-col gap-4">
+      {state}
       <div ref={stateRegion} role="region" aria-label="Firewall state" tabIndex={-1} className="flex flex-col gap-4">
         <StatusBanners hostId={hostId} status={s} fallbackFocus={stateRegion} />
         <StatusSummary status={s} />
@@ -48,7 +42,7 @@ export function FirewallPage({ hostId }: { hostId: string }) {
           <RulesTable hostId={hostId} rules={s.rules} />
         </CardContent>
       </Card>
-      <DockerPanel hostId={hostId} />
+      <DockerPanel hostId={hostId} ufwOn={s.active && s.configured.enabled} />
       <div className="flex gap-4">
         <Link to="snapshots" className="text-sm underline-offset-4 hover:underline">
           Snapshots

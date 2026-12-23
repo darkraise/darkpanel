@@ -8,7 +8,8 @@ import { FirewallPage, SnapshotsPage } from "./firewall-page"
 export default function FirewallRoutes({ hostId }: ModuleRouteProps) {
   return (
     <Routes>
-      <Route index element={<FirewallPage hostId={hostId} />} />
+      {/* Kept over a switch, an open dialog of one host would act on the next. */}
+      <Route index element={<FirewallPage key={hostId} hostId={hostId} />} />
       <Route path="snapshots" element={<SnapshotsPage hostId={hostId} />} />
       <Route path="exposure" element={<ExposurePage />} />
       <Route path="*" element={<EmptyState title="Page not found" description="The firewall module has no page at this address." />} />

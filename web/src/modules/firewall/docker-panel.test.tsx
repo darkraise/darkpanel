@@ -1,10 +1,12 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import type { Scope } from "@/api/types"
+import { makeHost, renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
 import { DockerPanel } from "./docker-panel"
-import { fwDocker } from "./fixtures"
+import { backendLine } from "./docker-backend"
+import { dockerStates, fwBackend, fwDocker, type DockerState } from "./fixtures"
 import type { DockerStatus } from "./types"
 
 vi.mock("./docker-sources", () => ({
@@ -37,11 +39,12 @@ function dpDocker(over: Partial<DockerStatus> = {}): DockerStatus {
       { name: "public", id: "n2", bridge: "dppublic", subnets: ["203.0.113.0/24"], protected: false, reason: "custom bridge name with a non-private subnet" },
     ],
     settings: { privateSources: ["10.0.0.0/8", "100.64.0.0/10"], forwardExemptions: [] },
+    backend: fwBackend({ pin: "none" }),
     ...over,
   })
 }
 
-function dpRender(docker: DockerStatus, routes: Record<string, StubHandler> = {}): { calls: FetchCall[]; container: HTMLElement } {
+function dpRender(docker: DockerStatus, routes: Record<string, StubHandler> = {}, { ufwOn = true, hostScope }: { ufwOn?: boolean; hostScope?: Scope } = {}) {
   const plan = (call: FetchCall) => {
     const action = call.path.split("/")[6] ?? ""
     return { body: { planId: "p1", hostId: "h1", action, version: 1, inputHash: "h", diff: [{ op: "~", text: action }], guards: [], expiresAt: "2026-10-24T09:00:00Z", confirmation: null } }
@@ -54,8 +57,7 @@ function dpRender(docker: DockerStatus, routes: Record<string, StubHandler> = {}
     "POST /api/v1/hosts/h1/actions/firewall.docker.repair/v1/plan": plan,
     ...routes,
   })
-  const { container } = renderWithProviders(<DockerPanel hostId="h1" />)
-  return { calls, container }
+  return { calls, ...renderWithProviders(<DockerPanel hostId="h1" ufwOn={ufwOn} />, { hostScope }) }
 }
 
 async function dpPlanned(calls: FetchCall[], title: string): Promise<{ path: string; body: unknown }> {
@@ -100,8 +102,8 @@ test("a broken integration lists its issues and plans docker.repair", async () =
       enabled: true,
       health: "broken",
       issues: [
-        { level: "broken", reason: "the block is missing from /etc/ufw/after.rules" },
-        { level: "degraded", reason: "network public is not protected" },
+        { level: "broken", reason: "the block is missing from /etc/ufw/after.rules", repairable: true },
+        { level: "degraded", reason: "network public is not protected", repairable: false },
       ],
     }),
   )
@@ -124,7 +126,7 @@ test("foreign DOCKER-USER rules are listed and can be discarded only by asking",
 })
 
 test("without foreign rules the repair cannot discard anything", async () => {
-  dpRender(dpDocker({ enabled: true, health: "degraded", issues: [{ level: "degraded", reason: "network public is not protected" }] }))
+  dpRender(dpDocker({ enabled: true, health: "degraded", issues: [{ level: "degraded", reason: "network public is not protected", repairable: true }] }))
   await screen.findByRole("button", { name: "Repair" })
   expect(screen.queryByRole("button", { name: "Repair and discard foreign rules" })).toBeNull()
   expect(screen.queryByRole("list", { name: "Foreign DOCKER-USER rules" })).toBeNull()
@@ -164,7 +166,126 @@ test("a failed read shows the server's reason", async () => {
   dpRender(dpDocker(), {
     [DOCKER]: { status: 409, body: { type: "about:blank", title: "Unavailable", status: 409, detail: "the firewall module is unavailable on this host", code: "module.unavailable" } },
   })
-  expect((await screen.findByRole("alert")).textContent).toBe("the firewall module is unavailable on this host")
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the Docker integration: the firewall module is unavailable on this host")
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy()
+})
+
+const dpLine = (state: DockerState) => backendLine(dockerStates[state], true)?.text.replace(/`/g, "")
+
+test.each((Object.keys(dockerStates) as DockerState[]).filter((state) => state !== "worst").map((state) => [state, dpLine(state)]))("the card of %s says: %s", async (state, text) => {
+  dpRender(dockerStates[state as DockerState])
+  const card = await screen.findByRole("region", { name: "Docker integration" })
+  const lines = within(card).getAllByText((_, el) => el?.tagName === "P").map((p) => p.textContent).filter((said) => /^(Docker (uses|starts|does)|Nothing keeps|Update the agent)/.test(said))
+  expect(lines).toEqual(text === undefined ? [] : [text])
+})
+
+test("Darkpanel's table has a pill of its own, and Docker's chains are told on iptables only", async () => {
+  const pills = async (state: DockerState) => {
+    const { unmount } = dpRender(dockerStates[state])
+    const text = (await screen.findByLabelText("Docker detection")).textContent
+    unmount()
+    return [/Darkpanel table: (\w+?)Docker/.exec(text)?.[1], text.includes("Docker chains")]
+  }
+  expect([await pills("unpinned"), await pills("prepared"), await pills("nftablesClosed"), await pills("nftablesOff")]).toEqual([
+    [undefined, true], ["loaded", true], ["missing", false], [undefined, false],
+  ])
+})
+
+test("Enable keeps Docker on iptables unless the box is cleared", async () => {
+  const { calls } = dpRender(dockerStates.off)
+  const user = userEvent.setup()
+  const box = await screen.findByRole("checkbox", { name: "Keep Docker on iptables" })
+  expect(box.getAttribute("aria-checked")).toBe("true")
+  await user.click(screen.getByRole("button", { name: "Enable integration" }))
+  expect(await dpPlanned(calls, "Enable the Docker integration")).toMatchObject({ body: { input: { pinBackend: true } } })
+  await user.keyboard("{Escape}")
+  calls.length = 0
+  await user.click(box)
+  await user.click(screen.getByRole("button", { name: "Enable integration" }))
+  expect(await dpPlanned(calls, "Enable the Docker integration")).toMatchObject({ body: { input: {} } })
+})
+
+test.each<[state: DockerState, button: string, title: string, input: Record<string, unknown>]>([
+  ["unpinned", "Keep iptables", "Keep Docker on iptables", { pinBackend: true }],
+  ["nextNftables", "Prepare now", "Load Darkpanel's table for Docker", { gateOnly: true }],
+])("%s: %s plans a repair of its own", async (state, button, title, input) => {
+  const { calls } = dpRender(dockerStates[state])
+  await userEvent.setup().click(await screen.findByRole("button", { name: button }))
+  expect(await dpPlanned(calls, title)).toEqual({ path: "/api/v1/hosts/h1/actions/firewall.docker.repair/v1/plan", body: { input } })
+})
+
+test("a viewer reads all and changes nothing", async () => {
+  for (const state of ["unpinned", "off", "nextNftables", "nftablesClosed", "denied"] as const) {
+    const { unmount } = dpRender(dockerStates[state], {}, { hostScope: "read" })
+    const card = within(await screen.findByRole("region", { name: "Docker integration" }))
+    const names = card.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)
+    expect(names.filter((name) => !/^(Copy|About|What a switch)/.test(name)), state).toEqual(["How to change the backend"])
+    unmount()
+  }
+})
+
+test("Repair is offered only for an issue that it settles; an older agent does not say which", async () => {
+  const issue = { level: "broken", reason: "Docker's nftables rules are incomplete." } as const
+  const { unmount } = dpRender(dockerStates.denied)
+  await screen.findByRole("button", { name: "Disable integration" })
+  expect(screen.queryByRole("button", { name: "Repair" })).toBeNull()
+  unmount()
+  dpRender({ ...dockerStates.oldAgent, health: "broken", issues: [issue] })
+  expect(await screen.findByRole("button", { name: "Repair" })).toBeTruthy()
+})
+
+test("an issue has its detail in a tip and its command with Copy", async () => {
+  dpRender(dockerStates.nftablesClosed)
+  const [table, docker] = within(await screen.findByRole("list", { name: "Docker health issues" })).getAllByRole("listitem")
+  await userEvent.setup().hover(within(table!).getByRole("button", { name: "About: Darkpanel's table for Docker is not loaded." }))
+  expect((await screen.findByRole("tooltip")).textContent).toContain("Published ports are closed, and containers have no connections.")
+  expect(within(table!).queryByRole("button", { name: /^Copy/ })).toBeNull()
+  expect(within(docker!).getByRole("group", { name: "Run on the host" }).textContent).toContain("sudo systemctl restart docker")
+})
+
+test("issues in a row that one command settles show it once, after the last", async () => {
+  dpRender(dockerStates.nextNftables)
+  const issues = within(await screen.findByRole("list", { name: "Docker health issues" })).getAllByRole("listitem")
+  const commands = issues.map((li) => within(li).queryByRole("group", { name: "Run on the host" }) !== null)
+  expect(commands).toEqual([false, false, false, false, false, true, true])
+})
+
+test("on nftables foreign rules cannot be discarded, and manual denials stand apart from routes without effect", async () => {
+  dpRender(dockerStates.denied)
+  const rules = async (name: string) => within(await screen.findByRole("list", { name })).getAllByRole("listitem").map((li) => li.textContent)
+  expect(await rules("Manual rules that close container ports")).toEqual(["deny route proto tcp from any to 172.17.0.3 port 443"])
+  expect(await rules("Manual route rules")).toEqual(["allow route proto tcp from any to 172.17.0.2 port 80"])
+  expect(screen.getByText("These rules in DOCKER-USER stop working at the next start of the host.")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Repair and discard foreign rules" })).toBeNull()
+})
+
+test("an older agent offers its update to an admin and no guide", async () => {
+  const hosts = { "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: "h1" })] } } } }
+  const { unmount } = dpRender(dockerStates.oldAgent, hosts)
+  expect(await screen.findByRole("button", { name: "Update agent" })).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "How to change the backend" })).toBeNull()
+  expect(screen.getByRole("button", { name: "Disable integration" })).toBeTruthy()
+  unmount()
+  dpRender(dockerStates.oldAgent, hosts, { hostScope: "operate" })
+  await screen.findByText("Update the agent to see which firewall backend Docker uses.")
+  expect(screen.queryByRole("button", { name: "Update agent" })).toBeNull()
+})
+
+test("a host that goes offline keeps its last card under the error", async () => {
+  let online = true
+  const { client } = dpRender(dockerStates.nftables, {
+    [DOCKER]: () => (online ? { body: dockerStates.nftables } : { status: 503, body: { type: "about:blank", title: "Offline", status: 503, detail: "the host is offline", code: "host.offline" } }),
+  })
+  await screen.findByRole("region", { name: "Docker integration" })
+  online = false
+  await client.invalidateQueries()
+  const alert = await screen.findByRole("alert")
+  expect(alert.textContent).toContain("Couldn't load the Docker integration: ")
+  const card = screen.getByRole("region", { name: "Docker integration" })
+  expect(alert.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  online = true
+  await userEvent.setup().click(within(alert).getByRole("button", { name: "Retry" }))
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
 })
 
 test("the Docker panel has no accessibility violations", async () => {

@@ -99,6 +99,20 @@ test("lists every listening port with its listener, in the server's order", asyn
   ])
 })
 
+test("with Docker on nftables the page names the rule of either table, what is unread and a manual rule that closes a port", async () => {
+  const [, web] = epRows()
+  const [own, docker] = ["darkpanel_docker/deny#2: drop [Darkpanel Docker table]", "docker-bridges/filter-forward-in__docker0#1: ip daddr 172.17.0.2 tcp dport 80 accept [Docker nftables]"]
+  const unread = 'nft statement "ip dscp"'
+  const notes = ["Darkpanel does not know parts of Docker's nftables tables, so what they may decide is unknown: ip docker-bridges nat-prerouting-and-output", "deny route proto tcp from any to 172.17.0.3 port 443: closes a container's port, whatever Darkpanel allows"]
+  const rows = [epVerdict("internet", "filtered", { decidedBy: own }), epVerdict("internet", "open", { decidedBy: docker }), epVerdict("internet", "unknown", { note: unread })].map((v, i) => ({ ...web!, port: i + 1, classes: [v] }))
+  epRender({ [EXPOSURE]: { body: fwExposure({ rows, notes }) } })
+  const table = await epTable()
+  expect([1, 2, 3].flatMap((n) => epItems(table, `Reachability of tcp 0.0.0.0 port ${n}`))).toEqual([
+    `internet: filtered — decided by ${own}`, `internet: open — decided by ${docker}`, `internet: unknown — ${unread}`,
+  ])
+  expect(within(screen.getByRole("list", { name: "Exposure notes" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(notes)
+})
+
 test("shows each source class's verdict with what decides it", async () => {
   epRender()
   const table = await epTable()

@@ -40,7 +40,7 @@ async function fcaOpen(): Promise<{ user: UserEvent; ask: HTMLElement }> {
   renderWithProviders(<FcaHost />)
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Open the change" }))
-  return { user, ask: await screen.findByRole("dialog", { name: "Change a manual rule?" }) }
+  return { user, ask: await screen.findByRole("dialog", { name: "This changes more than Darkpanel's own rules" }) }
 }
 
 test("Tab stays inside the manual-rule question", async () => {

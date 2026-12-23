@@ -84,6 +84,7 @@ test("an out-of-sync host names the differing chains and offers a repair", async
         outOfSync: [
           { family: "v4", table: "filter", chain: "ufw-user-input", onlyLoaded: ["-A ufw-user-input -s 192.0.2.98/32 -j ACCEPT"] },
           { family: "v6", table: "filter", chain: "ufw6-user-input", orderDiffers: true },
+          { family: "inet", table: "darkpanel_docker", chain: "gate" },
         ],
       })}
     />,
@@ -93,6 +94,7 @@ test("an out-of-sync host names the differing chains and offers a repair", async
   expect(within(within(banner).getByRole("list", { name: "Differing chains" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     "v4 filter ufw-user-input",
     "v6 filter ufw6-user-input",
+    "inet darkpanel_docker gate",
   ])
   await userEvent.setup().click(within(banner).getByRole("button", { name: "Repair" }))
   const dialog = await screen.findByRole("dialog")

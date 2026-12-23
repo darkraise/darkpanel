@@ -1,17 +1,29 @@
-import { useRef, useState } from "react"
+import { useRef, useState, type RefObject } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
-import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, readResource } from "@/api/client"
+import { HOSTS_QUERY_KEY, listHosts, readResource } from "@/api/client"
+import { LeavingButton } from "@/components/busy-button"
+import { CommandBlock } from "@/components/command-block"
+import { ReadState } from "@/components/section"
+import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
+import { useReturnFocus } from "@/lib/return-focus"
+import { UpdateNowButton } from "@/pages/update-now-dialog"
+import { Can } from "@/session/can"
+import { awaitsTable, backendLine, otherBackend } from "./docker-backend"
+import { DockerBackendDialog } from "./docker-backend-dialog"
 import { DockerSources } from "./docker-sources"
 import { FirewallChange } from "./firewall-change"
-import { FIREWALL_MODULE, dockerQueryKey, type DockerIssue, type DockerNetwork, type DockerStatus } from "./types"
-import { Can } from "@/session/can"
+import { KeepIptables } from "./keep-iptables"
+import { FIREWALL_MODULE, dockerQueryKey, type BackendName, type DockerIssue, type DockerNetwork, type DockerStatus } from "./types"
+
+// Docker's backend changes by hand and Darkpanel follows, which somebody may be waiting for.
+const WATCH_REFRESH_MS = 5000
+const IDLE_REFRESH_MS = 60_000
 
 type BadgeVariant = "default" | "secondary" | "destructive" | "outline"
 
@@ -32,7 +44,11 @@ interface Pending {
   action: string
   title: string
   input: Record<string, unknown>
+  guided?: boolean // asked for in the guide
 }
+
+const PREPARE: Pending = { action: "firewall.docker.repair", title: "Load Darkpanel's table for Docker", input: { gateOnly: true } }
+const KEEP: Pending = { action: "firewall.docker.repair", title: "Keep Docker on iptables", input: { pinBackend: true } }
 
 function orNone(value: string | undefined, none: string): string {
   return value === undefined || value === "" ? none : value
@@ -44,21 +60,94 @@ function protection(n: DockerNetwork): string {
 }
 
 function Detection({ docker }: { docker: DockerStatus }) {
+  const { strategy, table } = docker.backend ?? {}
   const chips: [string, string][] = [
     ["Docker", orNone(docker.version, "unknown")],
     ["Firewall backend", orNone(docker.driver, "unknown")],
-    ["Docker chains", orNone(docker.dockerVariant, "none found")],
+    ...(strategy === "nftables" ? [] : [["Docker chains", orNone(docker.dockerVariant, "none found")] satisfies [string, string]]),
     ["UFW chains", orNone(docker.ufwVariant, "none found")],
   ]
   return (
     <div role="group" aria-label="Docker detection" className="flex flex-wrap items-center gap-1">
       <StatusPill status={docker.supported ? "ok" : "error"} label={docker.supported ? "Supported" : "Unsupported"} />
       <StatusPill status={docker.rawProtection ? "ok" : "warn"} label={docker.rawProtection ? "Raw-table protection loaded" : "Raw-table protection missing"} />
+      {table !== undefined && <StatusPill status={table === "loaded" ? "ok" : "error"} label={`Darkpanel table: ${table}`} />}
       {chips.map(([label, value]) => (
         <Badge key={label} variant="outline" aria-label={`${label}: ${value}`}>{`${label}: ${value}`}</Badge>
       ))}
     </div>
   )
+}
+
+// UpdateAgent is there for an admin. The host stands in the list that its page has read.
+function UpdateAgent({ hostId }: { hostId: string }) {
+  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const host = hosts.data?.hosts.find((h) => h.id === hostId)
+  return host === undefined ? null : <UpdateNowButton host={host} label="Update agent" size="sm" disabled={!host.online} />
+}
+
+// Backend says in one line where Docker keeps its rules and what keeps it there.
+function Backend({ hostId, docker, ufwOn, region, onPlan }: {
+  hostId: string
+  docker: DockerStatus
+  ufwOn: boolean
+  region: RefObject<HTMLElement | null>
+  onPlan: (pending: Pending) => void
+}) {
+  const line = backendLine(docker, ufwOn)
+  if (line === null) return null
+  const { text, pill, tip, command, button } = line
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div role="status" className="flex min-w-0 flex-wrap items-center gap-2">
+          {pill !== undefined && <StatusPill status="ok" label={pill} />}
+          <p className="min-w-0 wrap-anywhere">
+            {text.split("`").map((part, i) => (i % 2 === 0 ? part : <code key={i} className="font-mono text-xs">{part}</code>))}
+          </p>
+        </div>
+        {tip !== undefined && <InfoTip label={tip.label}>{tip.text}</InfoTip>}
+        {button === "update" && <Can need="admin"><UpdateAgent hostId={hostId} /></Can>}
+        {button === "prepare" && <Can need="operate"><LeavingButton size="sm" busy={false} next={region} onClick={() => onPlan(PREPARE)}>Prepare now</LeavingButton></Can>}
+        {button === "keep" && <Can need="operate"><LeavingButton size="sm" variant="outline" busy={false} next={region} onClick={() => onPlan(KEEP)}>Keep iptables</LeavingButton></Can>}
+      </div>
+      {command !== undefined && <CommandBlock {...command} />}
+    </div>
+  )
+}
+
+function Issues({ issues }: { issues: DockerIssue[] }) {
+  return (
+    <ul aria-label="Docker health issues" className="flex flex-col gap-2">
+      {issues.map(({ level, reason, detail, command }, i) => (
+        <li key={`${level}:${reason}`} className="flex min-w-0 flex-col gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Badge variant={LEVEL_BADGES[level]} size="sm">{level}</Badge>
+            <span className="min-w-0 wrap-anywhere">{reason}</span>
+            {detail !== undefined && <InfoTip label={`About: ${reason}`}>{detail}</InfoTip>}
+          </div>
+          {/* Issues in a row that one command settles show it once, after the last. */}
+          {command !== undefined && command !== issues[i + 1]?.command && <CommandBlock label="Run on the host" text={command} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Rules({ label, rules }: { label: string; rules: string[] }) {
+  return (
+    <ul aria-label={label} className="mt-1 list-disc pl-5 font-mono text-xs wrap-anywhere">
+      {rules.map((rule) => (
+        <li key={rule}>{rule}</li>
+      ))}
+    </ul>
+  )
+}
+
+// Held is as wide as its text up to a limit, so that a table with long names scrolls in
+// the card and none of its columns is squeezed.
+function Held({ children }: { children: string }) {
+  return <div className="w-max max-w-44 whitespace-normal wrap-anywhere">{children}</div>
 }
 
 function Networks({ networks }: { networks: DockerNetwork[] }) {
@@ -75,10 +164,10 @@ function Networks({ networks }: { networks: DockerNetwork[] }) {
       <TableBody>
         {networks.map((n) => (
           <TableRow key={n.id}>
-            <TableCell className="whitespace-normal wrap-anywhere">{n.name}</TableCell>
-            <TableCell className="font-mono whitespace-normal wrap-anywhere">{n.bridge}</TableCell>
-            <TableCell className="font-mono whitespace-normal wrap-anywhere">{n.subnets.join(", ")}</TableCell>
-            <TableCell className="whitespace-normal">{protection(n)}</TableCell>
+            <TableCell><Held>{n.name}</Held></TableCell>
+            <TableCell className="font-mono text-xs"><Held>{n.bridge}</Held></TableCell>
+            <TableCell className="font-mono text-xs"><Held>{n.subnets.join(", ")}</Held></TableCell>
+            <TableCell><Held>{protection(n)}</Held></TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -86,100 +175,185 @@ function Networks({ networks }: { networks: DockerNetwork[] }) {
   )
 }
 
-function DockerBody({ hostId, docker }: { hostId: string; docker: DockerStatus }) {
-  const [pending, setPending] = useState<Pending | null>(null)
-  const region = useRef<HTMLElement>(null)
-  const unsupported = docker.unsupported ?? []
+function Findings({ docker }: { docker: DockerStatus }) {
   const issues = docker.issues ?? []
   const foreignRules = docker.foreignRules ?? []
+  const manualDenials = docker.manualDenials ?? []
   const manualRoutes = docker.manualRoutes ?? []
-  const repairable = docker.enabled && (docker.health === "degraded" || docker.health === "broken")
-
   return (
-    <section aria-label="Docker integration" tabIndex={-1} ref={region} className="flex flex-col gap-6">
-      <Detection docker={docker} />
+    <>
       {!docker.supported && (
         <Alert variant="warning" role="status">
-          <AlertTitle>Unsupported Docker configuration</AlertTitle>
+          <AlertTitle as="h2">Unsupported Docker configuration</AlertTitle>
           <AlertDescription>
-            <ul aria-label="Unsupported Docker reasons" className="mt-1 list-disc pl-5">
-              {unsupported.map((reason) => (
+            <ul aria-label="Unsupported Docker reasons" className="mt-1 list-disc pl-5 wrap-anywhere">
+              {(docker.unsupported ?? []).map((reason) => (
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
           </AlertDescription>
         </Alert>
       )}
-      {issues.length > 0 && (
-        <ul aria-label="Docker health issues" className="flex flex-col gap-2">
-          {issues.map((issue) => (
-            <li key={`${issue.level}:${issue.reason}`} className="flex items-center gap-2">
-              <Badge variant={LEVEL_BADGES[issue.level]} size="sm">{issue.level}</Badge>
-              {issue.reason}
-            </li>
-          ))}
-        </ul>
-      )}
+      {issues.length > 0 && <Issues issues={issues} />}
       {foreignRules.length > 0 && (
         <Alert variant="warning" role="status">
-          <AlertTitle>Rules in DOCKER-USER that Darkpanel did not write</AlertTitle>
+          <AlertTitle as="h2">Rules in DOCKER-USER that Darkpanel did not write</AlertTitle>
           <AlertDescription>
-            <p>Darkpanel never discards them by itself.</p>
-            <ul aria-label="Foreign DOCKER-USER rules" className="mt-1 list-disc pl-5 font-mono text-xs">
-              {foreignRules.map((rule) => (
-                <li key={rule}>{rule}</li>
-              ))}
-            </ul>
+            <p>
+              {docker.backend?.strategy === "nftables"
+                ? "These rules in DOCKER-USER stop working at the next start of the host."
+                : "Darkpanel never discards them by itself."}
+            </p>
+            <Rules label="Foreign DOCKER-USER rules" rules={foreignRules} />
           </AlertDescription>
         </Alert>
       )}
+      {manualDenials.length > 0 && (
+        <div>
+          <p>These manual rules close container ports, whatever Darkpanel allows:</p>
+          <Rules label="Manual rules that close container ports" rules={manualDenials} />
+        </div>
+      )}
       {manualRoutes.length > 0 && (
-        <div className="flex flex-col gap-2">
+        <div>
           <p>These manual route rules do nothing for Docker until a container rule binds a port:</p>
-          <ul aria-label="Manual route rules" className="list-disc pl-5 font-mono text-xs">
-            {manualRoutes.map((rule) => (
-              <li key={rule}>{rule}</li>
-            ))}
-          </ul>
+          <Rules label="Manual route rules" rules={manualRoutes} />
         </div>
       )}
       {docker.networks.length > 0 && <Networks networks={docker.networks} />}
-      <Can need="operate"><div className="flex flex-wrap gap-2">
-        {!docker.enabled && (
-          <Button
-            disabled={!docker.supported}
-            onClick={() => setPending({ action: "firewall.docker.enable", title: "Enable the Docker integration", input: {} })}
-          >
-            Enable integration
+    </>
+  )
+}
+
+function Actions({ docker, guideButton, onPlan, onGuide }: {
+  docker: DockerStatus
+  guideButton: RefObject<HTMLButtonElement | null>
+  onPlan: (pending: Pending) => void
+  onGuide: (target: BackendName) => void
+}) {
+  const [keep, setKeep] = useState(true)
+  const { backend, enabled, supported, health, issues = [], foreignRules = [] } = docker
+  const pinnable = backend?.pin === "unset"
+  const repairable = enabled && (backend === undefined ? health === "degraded" || health === "broken" : issues.some((issue) => issue.repairable))
+  return (
+    <div className="flex flex-col gap-3">
+      <Can need="operate">{!enabled && pinnable && <KeepIptables checked={keep} disabled={!supported} onChange={setKeep} />}</Can>
+      <div className="flex flex-wrap gap-2">
+        <Can need="operate">
+          {!enabled && (
+            <Button
+              disabled={!supported}
+              onClick={() => onPlan({ action: "firewall.docker.enable", title: "Enable the Docker integration", input: pinnable && keep ? { pinBackend: true } : {} })}
+            >
+              Enable integration
+            </Button>
+          )}
+          {enabled && (
+            <Button
+              variant="outline"
+              onClick={() => onPlan({ action: "firewall.docker.disable", title: "Disable the Docker integration", input: {} })}
+            >
+              Disable integration
+            </Button>
+          )}
+          {repairable && (
+            <Button onClick={() => onPlan({ action: "firewall.docker.repair", title: "Repair the Docker integration", input: {} })}>Repair</Button>
+          )}
+          {enabled && foreignRules.length > 0 && backend?.strategy !== "nftables" && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                onPlan({
+                  action: "firewall.docker.repair",
+                  title: "Repair the Docker integration and discard foreign rules",
+                  input: { discardForeign: true },
+                })
+              }
+            >
+              Repair and discard foreign rules
+            </Button>
+          )}
+        </Can>
+        {backend !== undefined && (
+          <Button ref={guideButton} variant="outline" onClick={() => onGuide(otherBackend(backend))}>
+            How to change the backend
           </Button>
         )}
-        {docker.enabled && (
-          <Button
-            variant="outline"
-            onClick={() => setPending({ action: "firewall.docker.disable", title: "Disable the Docker integration", input: {} })}
-          >
-            Disable integration
-          </Button>
-        )}
-        {repairable && (
-          <Button onClick={() => setPending({ action: "firewall.docker.repair", title: "Repair the Docker integration", input: {} })}>Repair</Button>
-        )}
-        {docker.enabled && foreignRules.length > 0 && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              setPending({
-                action: "firewall.docker.repair",
-                title: "Repair the Docker integration and discard foreign rules",
-                input: { discardForeign: true },
-              })
-            }
-          >
-            Repair and discard foreign rules
-          </Button>
-        )}
-      </div></Can>
-      <DockerSources hostId={hostId} docker={docker} fallbackFocus={region} />
+      </div>
+    </div>
+  )
+}
+
+// DockerPanel shows what the Docker integration found on the host and its
+// health, enables, disables or repairs it through the change dialog, and
+// tells how Docker's firewall backend is changed. The dialogs stand outside
+// of what an answer shows, since Docker does not answer while it restarts.
+export function DockerPanel({ hostId, ufwOn }: { hostId: string; ufwOn: boolean }) {
+  const [pending, setPending] = useState<Pending | null>(null)
+  // The backend the open guide leads to. It stays when Docker has got there.
+  const [guide, setGuide] = useState<BackendName | null>(null)
+  const [answered, setAnswered] = useState(false)
+  const region = useRef<HTMLElement>(null)
+  // Once Docker has restarted, the button that opened the guide is a new one.
+  const guideButton = useReturnFocus(guide !== null || pending?.guided === true, region)
+  const read = useQuery({
+    queryKey: dockerQueryKey(hostId),
+    queryFn: () => readResource<DockerStatus>(hostId, FIREWALL_MODULE, "docker"),
+    refetchInterval: ({ state }) => (guide !== null || awaitsTable(state.data) ? WATCH_REFRESH_MS : IDLE_REFRESH_MS),
+  })
+  const state = <ReadState what="the Docker integration" read={read} />
+  const docker = read.data
+  if (docker === undefined) return state
+  if (docker.available && !answered) setAnswered(true)
+  const { backend } = docker
+
+  return (
+    <>
+      {state}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            Docker integration
+            <Badge variant={HEALTH_BADGES[docker.health]} size="sm">{docker.health}</Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <section aria-label="Docker integration" tabIndex={-1} ref={region} className="flex flex-col gap-6">
+            {docker.available ? (
+              <Detection docker={docker} />
+            ) : (
+              <p className="wrap-anywhere">{orNone(docker.reason, "") === "" ? "Docker is not available on this host." : `Docker is not available on this host: ${docker.reason}`}</p>
+            )}
+            <Backend hostId={hostId} docker={docker} ufwOn={ufwOn} region={region} onPlan={setPending} />
+            {docker.available && (
+              <>
+                <Findings docker={docker} />
+                <Actions docker={docker} guideButton={guideButton} onPlan={setPending} onGuide={setGuide} />
+              </>
+            )}
+            {/* Kept while Docker restarts: a draft in it, or the countdown of its change, would go. */}
+            {answered && (
+              <div hidden={!docker.available} className="flex flex-col gap-6">
+                <DockerSources hostId={hostId} docker={docker} fallbackFocus={region} />
+              </div>
+            )}
+          </section>
+        </CardContent>
+      </Card>
+      {backend !== undefined && (
+        <DockerBackendDialog
+          hostId={hostId}
+          docker={docker}
+          backend={backend}
+          ufwOn={ufwOn}
+          target={guide}
+          onClose={() => setGuide(null)}
+          onPrepare={() => {
+            setGuide(null)
+            setPending({ ...PREPARE, guided: true })
+          }}
+        />
+      )}
       <FirewallChange
         hostId={hostId}
         action={pending?.action ?? "firewall.docker.enable"}
@@ -188,41 +362,6 @@ function DockerBody({ hostId, docker }: { hostId: string; docker: DockerStatus }
         onClose={() => setPending(null)}
         fallbackFocus={region}
       />
-    </section>
-  )
-}
-
-// DockerPanel shows what the Docker integration found on the host and its
-// health, and enables, disables or repairs it through the change dialog.
-export function DockerPanel({ hostId }: { hostId: string }) {
-  const query = useQuery({
-    queryKey: dockerQueryKey(hostId),
-    queryFn: () => readResource<DockerStatus>(hostId, FIREWALL_MODULE, "docker"),
-  })
-  if (query.isPending) return <Spinner aria-label="Loading the Docker integration" />
-  if (query.isError) {
-    return (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription>{errorMessage(query.error)}</AlertDescription>
-      </Alert>
-    )
-  }
-  const docker = query.data
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          Docker integration
-          <Badge variant={HEALTH_BADGES[docker.health]} size="sm">{docker.health}</Badge>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        {docker.available ? (
-          <DockerBody hostId={hostId} docker={docker} />
-        ) : (
-          <p>{orNone(docker.reason, "") === "" ? "Docker is not available on this host." : `Docker is not available on this host: ${docker.reason}`}</p>
-        )}
-      </CardContent>
-    </Card>
+    </>
   )
 }
