@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { useQueryClient, type QueryKey } from "@tanstack/react-query"
 import { toast } from "darkraise-ui/components/sonner"
 import { changeError, changeInProgress, changeQueryKey } from "@/api/client"
+import { isNewEnd } from "@/api/events"
 import type { Change, Plan } from "@/api/types"
 
 // Review is a change a page shows in ChangeDialog, and what it says of it.
@@ -58,7 +59,7 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, o
 
   function ended(change: Change, of: R) {
     setRunning((all) => all.filter((a) => a.id !== change.id))
-    void client.invalidateQueries({ queryKey })
+    if (isNewEnd(client, change, queryKey)) void client.invalidateQueries({ queryKey })
     onEnded?.(of)
     const failure = changeError(change)
     if (failure !== null) {

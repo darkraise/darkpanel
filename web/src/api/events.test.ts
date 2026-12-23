@@ -1,7 +1,7 @@
 import { QueryClient, type QueryKey } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { EvtSource } from "@/test/evt-source"
-import { connectEvents } from "./events"
+import { connectEvents, isNewEnd } from "./events"
 
 const cached: QueryKey[] = [
   ["hosts"],
@@ -95,6 +95,21 @@ describe("connectEvents", () => {
     expect(client.getQueryState(["cloudflare", "zones"])?.isInvalidated).toBe(stale)
     expect(client.getQueryState(["change", "c1"])?.isInvalidated).toBe(true)
     expect(client.getQueryState(["hosts"])?.isInvalidated).toBe(false)
+  })
+
+  test("an end that the dialog of a change told first costs no second request, and the end after it does", () => {
+    const { client, source } = evtConnect()
+    const rereads = (state: string) => {
+      client.setQueryData(["cloudflare", "zones"], {})
+      source.emit("change", { hostId: "", changeId: "c1", action: "cloudflare.record.create", state, updatedAt: "2026-12-22T12:00:00Z" })
+      return client.getQueryState(["cloudflare", "zones"])!.isInvalidated
+    }
+    const change = (state: string) => ({ id: "c1", state })
+    expect(isNewEnd(client, change("needs_repair"), ["cloudflare"])).toBe(true)
+    expect(["needs_repair", "undoing", "needs_repair", "undoing", "reverted", "reverted"].map(rereads)).toEqual([false, false, true, false, true, false])
+    // The other way round, and for what the stream does not reread itself.
+    expect([isNewEnd(client, change("reverted"), ["cloudflare"]), isNewEnd(client, change("reverted"), ["resource", "h1"])]).toEqual([false, true])
+    expect(isNewEnd(evtConnect().client, change("reverted"), ["cloudflare"])).toBe(true)
   })
 
   test.each<[string, string]>([

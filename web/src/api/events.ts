@@ -2,6 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query"
 import { ALERT_RULES_QUERY_KEY } from "@/lib/alerts"
 import { CHANNELS_QUERY_KEY } from "@/lib/notify"
 import { changeInProgress, GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, MONITORS_QUERY_KEY, SIGN_IN_SETTINGS_QUERY_KEY, USERS_QUERY_KEY } from "./client"
+import type { Change } from "./types"
 
 export type EventSourceFactory = (url: string) => EventSource
 
@@ -30,11 +31,16 @@ function parse<K extends string>(event: MessageEvent, fields: readonly K[]): Rec
 // what somebody is choosing from.
 const NOT_REFETCHED = ["plan", "wireguard-ask"]
 
-// cloudflareKeys names what was read at Cloudflare when a change that may have
-// written there has ended. Any other event leaves it alone, because Cloudflare
-// counts the requests of a refetch.
-function cloudflareKeys({ action, state }: Record<"action" | "state", string>): QueryKey[] {
-  return /^(cloudflare|panel)\./.test(action) && !changeInProgress({ state }) ? [["cloudflare"]] : []
+// isNewEnd reports whether change has ended and nobody told so before of what is
+// refetched under queryKey. The dialog that applied it tells it, and so does the
+// event stream up to a second later: whichever comes second would only send the
+// same requests again. A change that goes on, as with its undo, ends anew. The
+// state told last stays in the client's cache, for the minutes that it matters.
+export function isNewEnd(client: QueryClient, { id, state }: Pick<Change, "id" | "state">, queryKey: QueryKey): boolean {
+  const told = ["told", id, queryKey]
+  const before = client.getQueryData(told)
+  client.setQueryData(told, state)
+  return !changeInProgress({ state }) && state !== before
 }
 
 // headscaleKeys names what is shown of the Headscale servers when a change of one, or of
@@ -58,6 +64,14 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
   let timer: ReturnType<typeof setTimeout> | undefined
   let delay = MIN_RETRY_MS
   let stopped = false
+
+  // cloudflareKeys names what was read at Cloudflare when a change that may have
+  // written there has ended. Any other event leaves it alone, because Cloudflare
+  // counts the requests of a refetch.
+  function cloudflareKeys({ changeId, action, state }: Record<"changeId" | "action" | "state", string>): QueryKey[] {
+    const queryKey = ["cloudflare"]
+    return /^(cloudflare|panel)\./.test(action) && isNewEnd(client, { id: changeId, state }, queryKey) ? [queryKey] : []
+  }
 
   function refetchAll() {
     void client.invalidateQueries({ predicate: (query) => !NOT_REFETCHED.includes(String(query.queryKey[0])) })

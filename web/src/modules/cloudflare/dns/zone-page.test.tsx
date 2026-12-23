@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, test, vi } from "vitest"
+import { connectEvents } from "@/api/events"
 import { App } from "@/app"
-import { stubDns } from "@/test/dns-stubs"
+import { inputsOf, stubDns } from "@/test/dns-stubs"
+import { EvtSource } from "@/test/evt-source"
 import { memberSession, renderWithProviders, type StubHandler } from "@/test/utils"
 import * as fx from "./fixtures"
 import type { DnsState } from "../../../../e2e/dns-fixtures"
@@ -33,10 +35,16 @@ async function menu(user: User, record: string) {
   await press(user, `Actions for the ${record}`)
   return (await screen.findAllByRole("menuitem")).map((i) => i.textContent)
 }
+const canApply = () => waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled).toBe(false))
+async function remove(user: User, record: string) {
+  await menu(user, record)
+  await user.click(screen.getByRole("menuitem", { name: "Delete" }))
+  await canApply()
+}
 // apply sends the open form, applies its plan and closes the review.
 async function apply(user: User) {
   await press(user, "Review change")
-  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled).toBe(false))
+  await canApply()
   await press(user, "Apply")
   await screen.findByText("completed")
   await user.click(screen.getAllByRole("button", { name: "Close" })[0]!)
@@ -101,6 +109,29 @@ test("a record that is added, or gets another name, is shown whatever was search
   await waitFor(() => expect(names().pop()).toBe("zulu.example.com"))
   expect([find().value, count()]).toEqual(["", "Showing 172 of 172 records"])
 }, 20_000)
+
+test("a change made here reads the domain again once, although the event stream tells of it as well", async () => {
+  let source: EvtSource | undefined
+  const { user, calls, client } = await show()
+  const close = connectEvents(client, (url) => (source = new EvtSource(url)) as unknown as EventSource)
+  await screen.findByRole("button", { name: "Recent changes" })
+  await remove(user, "A record mail.example.com")
+  const reads = () => ["cloudflare.record.list", "cloudflare.zone.get"].map((action) => inputsOf(calls, action, "read").length)
+  const before = reads()
+  const more = () => reads().map((n, i) => n - before[i]!)
+  await press(user, "Apply")
+  await screen.findByText("completed")
+  const [changeId] = screen.getByRole("link", { name: "View change" }).getAttribute("href")!.split("/").slice(-1)
+  const tell = (state: string) => act(async () => source!.emit("change", { hostId: "", changeId, action: "cloudflare.record.delete", state, updatedAt: fx.dnsNow }))
+  await waitFor(() => expect(names()).not.toContain("mail.example.com"))
+  await tell("completed")
+  expect(more()).toEqual([1, 1])
+  // Its undo, which no dialog of this page follows.
+  await tell("undoing")
+  await tell("reverted")
+  expect(more()).toEqual([2, 2])
+  close()
+})
 
 test("the changes made here lead to their page, and the copy is a file with the domain's text", async () => {
   const { user } = await show()
