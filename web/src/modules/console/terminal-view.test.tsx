@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { renderWithProviders, stubFetch } from "@/test/utils"
-import type { TerminalSurface } from "./terminal"
+import type { OpenSurface, TerminalSurface } from "./terminal"
 import { STEP_UP_REASON, TerminalView } from "./terminal-view"
 
 const TICKET = "POST /api/v1/hosts/h1/channels/console/terminal/ticket"
@@ -91,10 +91,10 @@ function socket(): FakeSocket {
   return s
 }
 
-function render(over: { online?: boolean; reported?: boolean } = {}) {
+function render(over: { online?: boolean; reported?: boolean; openSurface?: OpenSurface } = {}) {
   const calls = stubFetch({ [TICKET]: { body: { ticket: "T1" } } })
   vi.stubGlobal("WebSocket", FakeSocket)
-  renderWithProviders(<TerminalView hostId="h1" hostName="web-1" online={over.online ?? true} reported={over.reported ?? true} openSurface={() => surface} />)
+  renderWithProviders(<TerminalView hostId="h1" hostName="web-1" online={over.online ?? true} reported={over.reported ?? true} openSurface={over.openSurface ?? (() => surface)} />)
   return calls
 }
 
@@ -135,6 +135,41 @@ describe("states and reasons", () => {
     act(() => socket().open())
     expect(await screen.findByText("Connected")).toBeTruthy()
     expect(surface.focus).toHaveBeenCalled()
+  })
+
+  test("it connects once its own code has loaded, so that no output and no key is lost", async () => {
+    let loaded: (s: TerminalSurface) => void = () => {}
+    render({ openSurface: () => new Promise((resolve) => (loaded = resolve)) })
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    await screen.findByText("Connecting…")
+    expect(FakeSocket.instances).toHaveLength(0)
+    await act(async () => loaded(surface))
+    expect(Object.fromEntries(new URL(socket().url).searchParams)).toEqual({ ticket: "T1", cols: "100", rows: "30" })
+    act(() => socket().open())
+    expect(surface.focus).toHaveBeenCalled()
+  })
+
+  test("closed while its code loads, it does not connect", async () => {
+    let loaded: (s: TerminalSurface) => void = () => {}
+    render({ openSurface: () => new Promise((resolve) => (loaded = resolve)) })
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    await user.click(await screen.findByRole("button", { name: "Close" }))
+    await act(async () => loaded(surface))
+    expect(FakeSocket.instances).toHaveLength(0)
+    expect((await screen.findByRole("alert")).textContent).toBe("You closed the terminal")
+  })
+
+  test("it says so when its code cannot be loaded", async () => {
+    render({ openSurface: () => Promise.reject(new Error("Failed to fetch dynamically imported module")) })
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456")
+    await user.click(screen.getByRole("button", { name: "Verify" }))
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't open the terminal")
+    expect(FakeSocket.instances).toHaveLength(0)
   })
 
   test("typed data goes out as binary, output is written and resize sends a resize message", async () => {

@@ -57,6 +57,7 @@ export function TerminalView({ hostId, hostName, online, reported, openSurface =
   const area = useRef<HTMLDivElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
   const surface = useRef<TerminalSurface | null>(null)
+  const loaded = useRef<Promise<void>>(Promise.resolve())
   const socket = useRef<WebSocket | null>(null)
   const ctrl = useRef(false)
   const closeSocket = useRef<() => void>(() => {})
@@ -85,20 +86,23 @@ export function TerminalView({ hostId, hostName, online, reported, openSurface =
     const unsubscribe: (() => void)[] = []
     const el = area.current
     if (el === null) return
-    void Promise.resolve(openSurface(el)).then((s) => {
-      if (!live) {
-        s.dispose()
-        return
-      }
-      surface.current = s
-      unsubscribe.push(
-        s.onData(send),
-        s.onResize((cols, rows) => {
-          const ws = socket.current
-          if (ws !== null && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "resize", cols, rows }))
-        }),
-      )
-    })
+    loaded.current = Promise.resolve(openSurface(el)).then(
+      (s) => {
+        if (!live) {
+          s.dispose()
+          return
+        }
+        surface.current = s
+        unsubscribe.push(
+          s.onData(send),
+          s.onResize((cols, rows) => {
+            const ws = socket.current
+            if (ws !== null && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "resize", cols, rows }))
+          }),
+        )
+      },
+      () => undefined,
+    )
     let observer: ResizeObserver | undefined
     if (typeof ResizeObserver !== "undefined") {
       observer = new ResizeObserver(() => surface.current?.fit())
@@ -143,8 +147,12 @@ export function TerminalView({ hostId, hostName, online, reported, openSurface =
       if (!live()) return
       if (!ok || ticket === "") return setPhase({ kind: "closed", closed: NOT_OPENED })
       setPhase({ kind: "connecting" })
+      // The shell's first output and the keyboard need the surface, whose code may still load.
+      await loaded.current
+      if (!live()) return
       const s = surface.current
-      const ws = new WebSocket(terminalUrl(hostId, ticket, s?.cols ?? 80, s?.rows ?? 24))
+      if (byUser || s === null) return setPhase({ kind: "closed", closed: byUser ? CLOSED_BY_YOU : COULD_NOT_OPEN })
+      const ws = new WebSocket(terminalUrl(hostId, ticket, s.cols, s.rows))
       ws.binaryType = "arraybuffer"
       socket.current = ws
       ws.onopen = () => {
