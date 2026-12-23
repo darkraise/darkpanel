@@ -539,18 +539,6 @@ func (c *inprocChildren) on(method, hostID string) (*Engine, error) {
 	return c.agent, nil
 }
 
-// owner finds the engine holding changeID, the agent's first.
-func (c *inprocChildren) owner(method, changeID string) (*Engine, error) {
-	agent, err := c.on(method, testHost)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := agent.Change(context.Background(), changeID); err == nil {
-		return agent, nil
-	}
-	return c.ctrl, nil
-}
-
 func (c *inprocChildren) answer(method string, err error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -619,8 +607,8 @@ func (c *inprocChildren) Read(ctx context.Context, p core.Principal, hostID stri
 	return out, c.answer("Read", err)
 }
 
-func (c *inprocChildren) Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	e, err := c.owner("Confirm", changeID)
+func (c *inprocChildren) Confirm(ctx context.Context, p core.Principal, hostID, changeID string) (core.ChangeView, error) {
+	e, err := c.on("Confirm", hostID)
 	if err != nil {
 		return core.ChangeView{}, err
 	}
@@ -631,8 +619,8 @@ func (c *inprocChildren) Confirm(ctx context.Context, p core.Principal, changeID
 	return v, nil
 }
 
-func (c *inprocChildren) Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	e, err := c.owner("Revert", changeID)
+func (c *inprocChildren) Revert(ctx context.Context, p core.Principal, hostID, changeID string) (core.ChangeView, error) {
+	e, err := c.on("Revert", hostID)
 	if err != nil {
 		return core.ChangeView{}, err
 	}

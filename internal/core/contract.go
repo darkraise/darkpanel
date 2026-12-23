@@ -1274,6 +1274,18 @@ type ChangeView struct {
 	CompositeUndo                            bool            // a composite whose action sets ActionSpec.CompositeUndo
 }
 
+// ChangeRef is a change as somebody saw it who then acts on it. Its id alone
+// does not tell whose change it is: hosts make the ids.
+type ChangeRef struct {
+	ID, HostID string // HostID is "" for a change of the controller
+	Action     ActionRef
+}
+
+// Ref is what an act on v names, once the caller may do that to v.
+func (v ChangeView) Ref() ChangeRef {
+	return ChangeRef{ID: v.ID, HostID: v.HostID, Action: ActionRef{Name: v.Action, Version: v.Version}}
+}
+
 // The change states (spec section 3).
 const (
 	StateApplying    = "applying"
@@ -1545,14 +1557,16 @@ type AgentClient interface {
 
 // Dispatcher is what the HTTP API and the controller socket call. hostID is
 // empty for controller-side actions. The change operations of spec 1.3 are
-// DispatcherChangeOps.
+// DispatcherChangeOps. What acts on a change, or reads more of it, takes the
+// one its caller was allowed that for, and answers change.ambiguous when the
+// change of that id is another's by then.
 type Dispatcher interface {
 	Read(ctx context.Context, p Principal, hostID string, a ActionRef, input json.RawMessage) (json.RawMessage, error)
 	Resource(ctx context.Context, p Principal, hostID, name string) (json.RawMessage, error)
 	Plan(ctx context.Context, p Principal, hostID string, a ActionRef, input json.RawMessage, opts PlanOptions) (PlanView, error)
 	Apply(ctx context.Context, p Principal, hostID string, a ActionRef, planID string, opts ApplyOptions) (ChangeView, error)
-	Confirm(ctx context.Context, p Principal, changeID string) (ChangeView, error)
-	Revert(ctx context.Context, p Principal, changeID string) (ChangeView, error)
+	Confirm(ctx context.Context, p Principal, ch ChangeRef) (ChangeView, error)
+	Revert(ctx context.Context, p Principal, ch ChangeRef) (ChangeView, error)
 	Change(ctx context.Context, p Principal, changeID string) (ChangeView, error)
 	Changes(ctx context.Context, p Principal, f ChangeFilter) (ChangePage, error)
 	DispatcherChangeOps
@@ -1580,13 +1594,13 @@ type AgentChangeOps interface {
 
 // DispatcherChangeOps are the controller half of the change operations.
 type DispatcherChangeOps interface {
-	Undo(ctx context.Context, p Principal, changeID string) (ChangeView, error)
-	Repair(ctx context.Context, p Principal, changeID string, req RepairRequest) (RepairResult, error)
-	Release(ctx context.Context, p Principal, changeID, reason string) (ReleaseResult, error)
-	Effects(ctx context.Context, p Principal, changeID string) ([]EffectView, error)
-	Observe(ctx context.Context, p Principal, changeID string, seq int) (ObserveResult, error)
-	Resolve(ctx context.Context, p Principal, changeID string, seq int, req ResolveRequest) (EffectView, error)
-	Steps(ctx context.Context, p Principal, changeID string) ([]StepView, error)
+	Undo(ctx context.Context, p Principal, ch ChangeRef) (ChangeView, error)
+	Repair(ctx context.Context, p Principal, ch ChangeRef, req RepairRequest) (RepairResult, error)
+	Release(ctx context.Context, p Principal, ch ChangeRef, reason string) (ReleaseResult, error)
+	Effects(ctx context.Context, p Principal, ch ChangeRef) ([]EffectView, error)
+	Observe(ctx context.Context, p Principal, ch ChangeRef, seq int) (ObserveResult, error)
+	Resolve(ctx context.Context, p Principal, ch ChangeRef, seq int, req ResolveRequest) (EffectView, error)
+	Steps(ctx context.Context, p Principal, ch ChangeRef) ([]StepView, error)
 }
 
 // AgentEnablement pushes the controller's module enablement to the agent.
@@ -1621,7 +1635,7 @@ type AgentStreams interface {
 // and answers change_not_found in every other case.
 type DispatcherReveal interface {
 	Reveal(ctx context.Context, p Principal, hostID string, a ActionRef, input json.RawMessage) (json.RawMessage, error)
-	TakeOutput(ctx context.Context, p Principal, changeID string) (json.RawMessage, error)
+	TakeOutput(ctx context.Context, p Principal, ch ChangeRef) (json.RawMessage, error)
 }
 
 // DispatcherStreams opens a module stream for the relay.

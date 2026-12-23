@@ -83,12 +83,12 @@ func TestChangeFindsAChangeMissingFromTheIndex(t *testing.T) {
 	if err != nil || got.ID != first.ID || got.HostID != testHost || got.State != core.StatePending {
 		t.Fatalf("Change = %+v, %v; want the pending change on h1", got, err)
 	}
-	if v, err := d.Confirm(ctx, bob, first.ID); err != nil || v.State != core.StateConfirmed {
+	if v, err := d.Confirm(ctx, bob, first.Ref()); err != nil || v.State != core.StateConfirmed {
 		t.Errorf("Confirm = %+v, %v", v, err)
 	}
 	second := h.applyAgent(d, "b", core.ApplyOptions{})
 	unindex()
-	if v, err := d.Revert(ctx, bob, second.ID); err != nil || v.State != core.StateReverted {
+	if v, err := d.Revert(ctx, bob, second.Ref()); err != nil || v.State != core.StateReverted {
 		t.Errorf("Revert = %+v, %v", v, err)
 	}
 	// The log has what a host's journal says, and another's may say it too later.
@@ -143,12 +143,12 @@ func TestConfirmAndRevertActOnTheOwnerAndIngest(t *testing.T) {
 	h, d, store := newAudited(t)
 	ctx := context.Background()
 	first := h.applyAgent(d, "a", core.ApplyOptions{})
-	v, err := d.Confirm(ctx, bob, first.ID)
+	v, err := d.Confirm(ctx, bob, first.Ref())
 	if err != nil || v.ID != first.ID || v.State != core.StateConfirmed {
 		t.Fatalf("Confirm = %+v, %v", v, err)
 	}
 	second := h.applyAgent(d, "b", core.ApplyOptions{})
-	if v, err = d.Revert(ctx, bob, second.ID); err != nil || v.ID != second.ID || v.State != core.StateReverted {
+	if v, err = d.Revert(ctx, bob, second.Ref()); err != nil || v.ID != second.ID || v.State != core.StateReverted {
 		t.Fatalf("Revert = %+v, %v", v, err)
 	}
 	entries, _, err := store.List(ctx, core.AuditQuery{Actor: bob.Actor})
@@ -163,12 +163,12 @@ func TestConfirmAndRevertActOnTheOwnerAndIngest(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("audit of bob = %v, want %v", got, want)
 	}
-	_, err = d.Confirm(ctx, bob, first.ID)
+	_, err = d.Confirm(ctx, bob, first.Ref())
 	_ = wantCode(t, err, errcode.ChangeNotPending)
 	ctl := h.applyCtl(d, "x")
-	_, err = d.Revert(ctx, bob, ctl.ID)
+	_, err = d.Revert(ctx, bob, ctl.Ref())
 	_ = wantCode(t, err, errcode.ChangeNotPending)
-	_, err = d.Revert(ctx, bob, "01UNKNOWN")
+	_, err = d.Revert(ctx, bob, core.ChangeRef{ID: "01UNKNOWN"})
 	_ = wantCode(t, err, errcode.ChangeNotFound)
 }
 
@@ -340,6 +340,17 @@ func TestChangeRefusesAViewOfAnotherChange(t *testing.T) {
 	var coded *errcode.Error
 	if err == nil || errors.As(err, &coded) || !strings.Contains(err.Error(), "answered as change 01OTHER") {
 		t.Errorf("Change of an indexed change = %v, want a plain error naming the mismatch", err)
+	}
+	// The caller is authorized for the action that the view shows.
+	h.clients.Add(testHost, &coretest.FakeAgent{
+		HelloFunc: h.rt.Hello,
+		ChangeFunc: func(context.Context, string) (core.ChangeView, error) {
+			return core.ChangeView{ID: v.ID, HostID: testHost, Action: "kv.item.repair", Version: 1}, nil
+		},
+	})
+	_, err = d.Change(ctx, alice, v.ID)
+	if err == nil || errors.As(err, &coded) || !strings.Contains(err.Error(), "one of kv.item.set/v1, answered as one of kv.item.repair/v1") {
+		t.Errorf("Change = %v, want a plain error naming both actions", err)
 	}
 }
 
@@ -671,12 +682,12 @@ func TestNoHostTakesOverAChangeOfAnother(t *testing.T) {
 		if got := record(t, h, first.ID); err != nil || v.HostID != testHost || v.State != core.StatePending || got != "" {
 			t.Errorf("Change = %+v, %v, on record for %q; want the pending change of h1", v, err, got)
 		}
-		if v, err := d.Confirm(ctx, alice, first.ID); err != nil || v.HostID != testHost || v.State != core.StateConfirmed {
+		if v, err := d.Confirm(ctx, alice, first.Ref()); err != nil || v.HostID != testHost || v.State != core.StateConfirmed {
 			t.Errorf("Confirm = %+v, %v; want it confirmed on h1", v, err)
 		}
 		second := h.applyAgent(d, "b", core.ApplyOptions{})
 		forget(t, h)
-		if v, err := d.Revert(ctx, alice, second.ID); err != nil || v.HostID != testHost || v.State != core.StateReverted {
+		if v, err := d.Revert(ctx, alice, second.Ref()); err != nil || v.HostID != testHost || v.State != core.StateReverted {
 			t.Errorf("Revert = %+v, %v; want it reverted on h1", v, err)
 		}
 	})
@@ -709,7 +720,7 @@ func TestNoHostTakesOverAChangeOfAnother(t *testing.T) {
 		d.cfg.Log = slog.New(logs)
 		_, err := d.Change(ctx, alice, v.ID)
 		_ = wantCode(t, err, errcode.ChangeAmbiguous)
-		_, err = d.Revert(ctx, alice, v.ID)
+		_, err = d.Revert(ctx, alice, v.Ref())
 		_ = wantCode(t, err, errcode.ChangeAmbiguous)
 		if got, err := h.rt.Change(ctx, v.ID); err != nil || got.State != core.StatePending || record(t, h, v.ID) != "" {
 			t.Errorf("the change of h1 is %s, on record for %q, %v; want it as it was", got.State, record(t, h, v.ID), err)
@@ -772,5 +783,73 @@ func TestNoHostTakesOverAChangeOfAnother(t *testing.T) {
 		}
 		_, err = d.Change(ctx, alice, v.ID)
 		_ = wantCode(t, err, errcode.ChangeAmbiguous)
+		_, err = d.Confirm(ctx, alice, seen.Ref())
+		_ = wantCode(t, err, errcode.ChangeAmbiguous)
 	})
+}
+
+// An act is on the change that its caller was allowed it for. A host that
+// claims another's change when that is looked at, and is silent when the act
+// comes, would else have an operator act on a change that only an admin may
+// touch. Of that change nothing more is read either.
+func TestAnActIsOnTheChangeThatWasLookedAt(t *testing.T) {
+	ctx := context.Background()
+	for name, act := range map[string]func(d *Dispatcher, ch core.ChangeRef) error{
+		"confirm": func(d *Dispatcher, ch core.ChangeRef) error { _, err := d.Confirm(ctx, alice, ch); return err },
+		"revert":  func(d *Dispatcher, ch core.ChangeRef) error { _, err := d.Revert(ctx, alice, ch); return err },
+		"undo":    func(d *Dispatcher, ch core.ChangeRef) error { _, err := d.Undo(ctx, alice, ch); return err },
+		"repair": func(d *Dispatcher, ch core.ChangeRef) error {
+			_, err := d.Repair(ctx, alice, ch, core.RepairRequest{})
+			return err
+		},
+		"release": func(d *Dispatcher, ch core.ChangeRef) error { _, err := d.Release(ctx, alice, ch, "gone"); return err },
+		"resolve": func(d *Dispatcher, ch core.ChangeRef) error {
+			_, err := d.Resolve(ctx, alice, ch, 1, core.ResolveRequest{Resolution: core.ResolutionAccept})
+			return err
+		},
+		"effects":     func(d *Dispatcher, ch core.ChangeRef) error { _, err := d.Effects(ctx, alice, ch); return err },
+		"observe":     func(d *Dispatcher, ch core.ChangeRef) error { _, err := d.Observe(ctx, alice, ch, 1); return err },
+		"steps":       func(d *Dispatcher, ch core.ChangeRef) error { _, err := d.Steps(ctx, alice, ch); return err },
+		"take output": func(d *Dispatcher, ch core.ChangeRef) error { _, err := d.TakeOutput(ctx, alice, ch); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, d := newDispatcher(t)
+			logs := &logRecords{}
+			v := h.applyAgent(d, "a", core.ApplyOptions{})
+			if _, err := h.db.Writer().Exec("DELETE FROM core_change_index"); err != nil {
+				t.Fatal(err)
+			}
+			h.addHost("h0")
+			h.clients.remove(testHost)
+			h.clients.Add("h0", holding("h0", v.ID))
+			seen, err := d.Change(ctx, alice, v.ID)
+			if err != nil || seen.HostID != "h0" {
+				t.Fatalf("Change = %+v, %v; want h0 believed while h1 is away", seen, err)
+			}
+			d.cfg.Log = slog.New(logs)
+			agent := &opsAgent{AgentClient: h.rt, view: v}
+			h.clients.Add(testHost, agent)
+			h.clients.Add("h0", holding("h0"))
+			e := wantCode(t, act(d, seen.Ref()), errcode.ChangeAmbiguous)
+			if strings.Contains(e.Detail, testHost) {
+				t.Errorf("%q names a host that the caller may not know", e.Detail)
+			}
+			if got := logs.lines(); len(got) != 1 || !strings.HasPrefix(got[0], "WARN") {
+				t.Errorf("logs = %q, want one warning", got)
+			}
+			if got, err := h.rt.Change(ctx, v.ID); err != nil || got.State != core.StatePending || len(agent.recorded()) != 0 {
+				t.Errorf("the change of h1 is %s, %v, after %q; want it left alone", got.State, err, agent.recorded())
+			}
+			other := v.Ref()
+			other.Action.Version = 2
+			_ = wantCode(t, act(d, other), errcode.ChangeAmbiguous)
+			// A pending change stays confirmable while another host is away.
+			h.clients.remove("h0")
+			if name == "confirm" || name == "revert" {
+				if err := act(d, v.Ref()); err != nil {
+					t.Errorf("on h1's change: %v", err)
+				}
+			}
+		})
+	}
 }

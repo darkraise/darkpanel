@@ -1013,7 +1013,7 @@ func (e *Engine) stepAwaiting(ctx context.Context, c compositeRow, s stepRow, lk
 		if err != nil {
 			return err
 		}
-		_, err = kids.Confirm(ctx, recoveryPrincipal, s.ChildID)
+		_, err = kids.Confirm(ctx, recoveryPrincipal, s.Host, s.ChildID)
 		switch {
 		case err == nil:
 			return nil
@@ -1342,7 +1342,7 @@ func (e *Engine) confirmComposite(ctx context.Context, p core.Principal, id stri
 	if err != nil {
 		return core.ChangeView{}, err
 	}
-	if _, err := kids.Confirm(ctx, p, s.ChildID); err != nil {
+	if _, err := kids.Confirm(ctx, p, s.Host, s.ChildID); err != nil {
 		e.cfg.Base.Log.Warn("lifecycle: confirm a composite's child", "change", id, "child", s.ChildID, "error", err)
 	}
 	if err := e.settleComposite(ctx, id, &compositeRun{P: p}); err != nil {

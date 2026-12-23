@@ -154,22 +154,22 @@ func stepUpChanges(t *testing.T, state string, actions map[string]string, calls 
 		}
 		return view(id), nil
 	}
-	h.disp.UndoFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
+	h.disp.UndoFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
 		*calls++
-		if actions[id] == "users.sudo.remove" {
+		if actions[ch.ID] == "users.sudo.remove" {
 			return core.ChangeView{}, errcode.New(errcode.ChangeNotPending, "nothing to undo")
 		}
-		v := view(id)
+		v := view(ch.ID)
 		v.State = core.StateUndoing
 		return v, nil
 	}
-	h.disp.RevertFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
+	h.disp.RevertFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
 		*calls++
-		return view(id), nil
+		return view(ch.ID), nil
 	}
-	h.disp.RepairFunc = func(_ context.Context, _ core.Principal, id string, _ core.RepairRequest) (core.RepairResult, error) {
+	h.disp.RepairFunc = func(_ context.Context, _ core.Principal, ch core.ChangeRef, _ core.RepairRequest) (core.RepairResult, error) {
 		*calls++
-		v := view(id)
+		v := view(ch.ID)
 		return core.RepairResult{Change: &v}, nil
 	}
 	return h

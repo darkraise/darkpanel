@@ -132,24 +132,12 @@ func (k kids) Read(ctx context.Context, p core.Principal, host string, a core.Ac
 	return k.on(host).Read(ctx, p, a, in)
 }
 
-func (k kids) owner(ctx context.Context, changeID string) *lifecycle.Engine {
-	if _, err := k.ctrl.Change(ctx, changeID); err == nil {
-		return k.ctrl
-	}
-	for _, a := range k.agents {
-		if _, err := a.Change(ctx, changeID); err == nil {
-			return a
-		}
-	}
-	return k.ctrl
+func (k kids) Confirm(ctx context.Context, p core.Principal, host, id string) (core.ChangeView, error) {
+	return k.on(host).Confirm(ctx, p, id)
 }
 
-func (k kids) Confirm(ctx context.Context, p core.Principal, id string) (core.ChangeView, error) {
-	return k.owner(ctx, id).Confirm(ctx, p, id)
-}
-
-func (k kids) Revert(ctx context.Context, p core.Principal, id string) (core.ChangeView, error) {
-	return k.owner(ctx, id).Revert(ctx, p, id)
+func (k kids) Revert(ctx context.Context, p core.Principal, host, id string) (core.ChangeView, error) {
+	return k.on(host).Revert(ctx, p, id)
 }
 
 func (k kids) Undo(ctx context.Context, p core.Principal, host, id string, call *core.CallContext) (core.ChangeView, error) {

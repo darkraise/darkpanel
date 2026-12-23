@@ -226,7 +226,9 @@ see.
 - `darkpanel change show <id>` shows one. The error `change.ambiguous` means that
   more than one host calls the change its own: one of them is a copy of the
   other, or not to be trusted. The controller's log names them. Revoke the one
-  that is wrong, and the change is the other's.
+  that is wrong, and the change is the other's. A confirm, a revert, an undo or
+  another act on a change gets this error too when the change is found on another
+  host than a moment before, and then changes nothing.
 
 ## Audit log
 

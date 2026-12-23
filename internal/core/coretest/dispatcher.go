@@ -17,19 +17,19 @@ type FakeDispatcher struct {
 	ResourceFunc     func(ctx context.Context, p core.Principal, hostID, name string) (json.RawMessage, error)
 	PlanFunc         func(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage, opts core.PlanOptions) (core.PlanView, error)
 	ApplyFunc        func(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, planID string, opts core.ApplyOptions) (core.ChangeView, error)
-	ConfirmFunc      func(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
-	RevertFunc       func(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
+	ConfirmFunc      func(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error)
+	RevertFunc       func(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error)
 	ChangeFunc       func(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
 	ChangesFunc      func(ctx context.Context, p core.Principal, f core.ChangeFilter) (core.ChangePage, error)
-	UndoFunc         func(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
-	RepairFunc       func(ctx context.Context, p core.Principal, changeID string, req core.RepairRequest) (core.RepairResult, error)
-	ReleaseFunc      func(ctx context.Context, p core.Principal, changeID, reason string) (core.ReleaseResult, error)
-	EffectsFunc      func(ctx context.Context, p core.Principal, changeID string) ([]core.EffectView, error)
-	ObserveFunc      func(ctx context.Context, p core.Principal, changeID string, seq int) (core.ObserveResult, error)
-	ResolveFunc      func(ctx context.Context, p core.Principal, changeID string, seq int, req core.ResolveRequest) (core.EffectView, error)
-	StepsFunc        func(ctx context.Context, p core.Principal, changeID string) ([]core.StepView, error)
+	UndoFunc         func(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error)
+	RepairFunc       func(ctx context.Context, p core.Principal, ch core.ChangeRef, req core.RepairRequest) (core.RepairResult, error)
+	ReleaseFunc      func(ctx context.Context, p core.Principal, ch core.ChangeRef, reason string) (core.ReleaseResult, error)
+	EffectsFunc      func(ctx context.Context, p core.Principal, ch core.ChangeRef) ([]core.EffectView, error)
+	ObserveFunc      func(ctx context.Context, p core.Principal, ch core.ChangeRef, seq int) (core.ObserveResult, error)
+	ResolveFunc      func(ctx context.Context, p core.Principal, ch core.ChangeRef, seq int, req core.ResolveRequest) (core.EffectView, error)
+	StepsFunc        func(ctx context.Context, p core.Principal, ch core.ChangeRef) ([]core.StepView, error)
 	RevealFunc       func(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error)
-	TakeOutputFunc   func(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error)
+	TakeOutputFunc   func(ctx context.Context, p core.Principal, ch core.ChangeRef) (json.RawMessage, error)
 	OpenStreamFunc   func(ctx context.Context, p core.Principal, hostID, module, name string, params url.Values) (io.ReadCloser, error)
 	OpenChannelFunc  func(ctx context.Context, p core.Principal, hostID, module, name string, params url.Values) (io.ReadWriteCloser, error)
 	FileFunc         func(ctx context.Context, p core.Principal, hostID string, req core.FileRequest) (core.FileAnswer, error)
@@ -84,19 +84,19 @@ func (f *FakeDispatcher) Apply(ctx context.Context, p core.Principal, hostID str
 }
 
 // Confirm calls ConfirmFunc.
-func (f *FakeDispatcher) Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
+func (f *FakeDispatcher) Confirm(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
 	if f.ConfirmFunc == nil {
 		return core.ChangeView{}, notConfigured("FakeDispatcher", "Confirm")
 	}
-	return f.ConfirmFunc(ctx, p, changeID)
+	return f.ConfirmFunc(ctx, p, ch)
 }
 
 // Revert calls RevertFunc.
-func (f *FakeDispatcher) Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
+func (f *FakeDispatcher) Revert(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
 	if f.RevertFunc == nil {
 		return core.ChangeView{}, notConfigured("FakeDispatcher", "Revert")
 	}
-	return f.RevertFunc(ctx, p, changeID)
+	return f.RevertFunc(ctx, p, ch)
 }
 
 // Change calls ChangeFunc.
@@ -116,51 +116,51 @@ func (f *FakeDispatcher) Changes(ctx context.Context, p core.Principal, filter c
 }
 
 // Undo calls UndoFunc.
-func (f *FakeDispatcher) Undo(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
+func (f *FakeDispatcher) Undo(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
 	if f.UndoFunc == nil {
 		return core.ChangeView{}, notConfigured("FakeDispatcher", "Undo")
 	}
-	return f.UndoFunc(ctx, p, changeID)
+	return f.UndoFunc(ctx, p, ch)
 }
 
 // Repair calls RepairFunc.
-func (f *FakeDispatcher) Repair(ctx context.Context, p core.Principal, changeID string, req core.RepairRequest) (core.RepairResult, error) {
+func (f *FakeDispatcher) Repair(ctx context.Context, p core.Principal, ch core.ChangeRef, req core.RepairRequest) (core.RepairResult, error) {
 	if f.RepairFunc == nil {
 		return core.RepairResult{}, notConfigured("FakeDispatcher", "Repair")
 	}
-	return f.RepairFunc(ctx, p, changeID, req)
+	return f.RepairFunc(ctx, p, ch, req)
 }
 
 // Release calls ReleaseFunc.
-func (f *FakeDispatcher) Release(ctx context.Context, p core.Principal, changeID, reason string) (core.ReleaseResult, error) {
+func (f *FakeDispatcher) Release(ctx context.Context, p core.Principal, ch core.ChangeRef, reason string) (core.ReleaseResult, error) {
 	if f.ReleaseFunc == nil {
 		return core.ReleaseResult{}, notConfigured("FakeDispatcher", "Release")
 	}
-	return f.ReleaseFunc(ctx, p, changeID, reason)
+	return f.ReleaseFunc(ctx, p, ch, reason)
 }
 
 // Effects calls EffectsFunc.
-func (f *FakeDispatcher) Effects(ctx context.Context, p core.Principal, changeID string) ([]core.EffectView, error) {
+func (f *FakeDispatcher) Effects(ctx context.Context, p core.Principal, ch core.ChangeRef) ([]core.EffectView, error) {
 	if f.EffectsFunc == nil {
 		return nil, notConfigured("FakeDispatcher", "Effects")
 	}
-	return f.EffectsFunc(ctx, p, changeID)
+	return f.EffectsFunc(ctx, p, ch)
 }
 
 // Observe calls ObserveFunc.
-func (f *FakeDispatcher) Observe(ctx context.Context, p core.Principal, changeID string, seq int) (core.ObserveResult, error) {
+func (f *FakeDispatcher) Observe(ctx context.Context, p core.Principal, ch core.ChangeRef, seq int) (core.ObserveResult, error) {
 	if f.ObserveFunc == nil {
 		return core.ObserveResult{}, notConfigured("FakeDispatcher", "Observe")
 	}
-	return f.ObserveFunc(ctx, p, changeID, seq)
+	return f.ObserveFunc(ctx, p, ch, seq)
 }
 
 // Resolve calls ResolveFunc.
-func (f *FakeDispatcher) Resolve(ctx context.Context, p core.Principal, changeID string, seq int, req core.ResolveRequest) (core.EffectView, error) {
+func (f *FakeDispatcher) Resolve(ctx context.Context, p core.Principal, ch core.ChangeRef, seq int, req core.ResolveRequest) (core.EffectView, error) {
 	if f.ResolveFunc == nil {
 		return core.EffectView{}, notConfigured("FakeDispatcher", "Resolve")
 	}
-	return f.ResolveFunc(ctx, p, changeID, seq, req)
+	return f.ResolveFunc(ctx, p, ch, seq, req)
 }
 
 // Reveal calls RevealFunc.
@@ -172,19 +172,19 @@ func (f *FakeDispatcher) Reveal(ctx context.Context, p core.Principal, hostID st
 }
 
 // TakeOutput calls TakeOutputFunc.
-func (f *FakeDispatcher) TakeOutput(ctx context.Context, p core.Principal, changeID string) (json.RawMessage, error) {
+func (f *FakeDispatcher) TakeOutput(ctx context.Context, p core.Principal, ch core.ChangeRef) (json.RawMessage, error) {
 	if f.TakeOutputFunc == nil {
 		return nil, notConfigured("FakeDispatcher", "TakeOutput")
 	}
-	return f.TakeOutputFunc(ctx, p, changeID)
+	return f.TakeOutputFunc(ctx, p, ch)
 }
 
 // Steps calls StepsFunc.
-func (f *FakeDispatcher) Steps(ctx context.Context, p core.Principal, changeID string) ([]core.StepView, error) {
+func (f *FakeDispatcher) Steps(ctx context.Context, p core.Principal, ch core.ChangeRef) ([]core.StepView, error) {
 	if f.StepsFunc == nil {
 		return nil, notConfigured("FakeDispatcher", "Steps")
 	}
-	return f.StepsFunc(ctx, p, changeID)
+	return f.StepsFunc(ctx, p, ch)
 }
 
 var _ core.DispatcherStreams = (*FakeDispatcher)(nil)

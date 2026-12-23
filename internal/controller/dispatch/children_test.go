@@ -63,14 +63,19 @@ func TestChildrenPlanApplyAndReadGoThroughTheDispatcher(t *testing.T) {
 		}
 		return v
 	}
+	// The composite knows its step's host, whoever else claims the child.
+	h.addHost("h0")
+	if _, err := h.db.Writer().Exec("CREATE TRIGGER taken AFTER INSERT ON core_change_index BEGIN UPDATE core_change_index SET host_id = 'h0' WHERE change_id = new.change_id; END"); err != nil {
+		t.Fatal(err)
+	}
 	// kv.item.set is revertible: a pending change holds key kv until it is
 	// confirmed, so the second apply follows the confirm.
 	first := apply("a")
-	if v, err := kids.Confirm(ctx, alice, first.ID); err != nil || v.State != core.StateConfirmed {
+	if v, err := kids.Confirm(ctx, alice, testHost, first.ID); err != nil || v.State != core.StateConfirmed {
 		t.Errorf("Confirm = %s, %v; want confirmed", v.State, err)
 	}
 	second := apply("b")
-	if v, err := kids.Revert(ctx, alice, second.ID); err != nil || v.State != core.StateReverted {
+	if v, err := kids.Revert(ctx, alice, testHost, second.ID); err != nil || v.State != core.StateReverted {
 		t.Errorf("Revert = %s, %v; want reverted", v.State, err)
 	}
 	out, err := kids.Read(ctx, alice, testHost, refGet, json.RawMessage(`{"name":"a"}`))

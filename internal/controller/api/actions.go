@@ -503,7 +503,7 @@ func (s *Server) changeOp(confirm bool) http.HandlerFunc {
 		if confirm {
 			run = s.cfg.Dispatcher.Confirm
 		}
-		v, err = run(r.Context(), c.principal, id)
+		v, err = run(r.Context(), c.principal, v.Ref())
 		if err != nil {
 			writeProblem(w, s.log, err)
 			return

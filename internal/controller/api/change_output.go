@@ -29,7 +29,7 @@ func (s *Server) handleChangeOutput(w http.ResponseWriter, r *http.Request) {
 	}
 	var out json.RawMessage
 	if err == nil {
-		out, err = s.cfg.Dispatcher.TakeOutput(r.Context(), c.principal, v.ID)
+		out, err = s.cfg.Dispatcher.TakeOutput(r.Context(), c.principal, v.Ref())
 	}
 	if err != nil {
 		writeProblem(w, s.log, err)

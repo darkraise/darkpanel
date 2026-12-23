@@ -36,46 +36,44 @@ func isHostOffline(err error) bool {
 	return errors.As(err, &e) && e.Code == errcode.HostOffline
 }
 
-// owner returns the client of the host core_change_index names for an agent
-// change, or that find finds for one it does not hold: the agent commits a
-// change before the controller indexes it, and makes some that the controller
-// did not send it. A change no host holds is change.not_found.
-func (d *Dispatcher) owner(ctx context.Context, changeID string) (string, core.AgentClient, error) {
-	var hostID string
-	err := d.cfg.DB.Read().QueryRowContext(ctx,
-		"SELECT host_id FROM core_change_index WHERE change_id = ?", changeID).Scan(&hostID)
+// owner returns the agent change changeID as core_change_index has it, or as
+// find finds one that it does not hold: the agent commits a change before the
+// controller indexes it, and makes some that the controller did not send it. A
+// change no host holds is change.not_found.
+func (d *Dispatcher) owner(ctx context.Context, changeID string) (core.ChangeRef, error) {
+	ch := core.ChangeRef{ID: changeID}
+	err := d.cfg.DB.Read().QueryRowContext(ctx, "SELECT host_id, action, version FROM core_change_index WHERE change_id = ?", changeID).
+		Scan(&ch.HostID, &ch.Action.Name, &ch.Action.Version)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return d.find(ctx, changeID)
 	case err != nil:
-		return "", nil, fmt.Errorf("dispatch: read change index: %w", err)
+		return core.ChangeRef{}, fmt.Errorf("dispatch: read change index: %w", err)
 	}
-	c, err := d.cfg.Hosts.Agent(ctx, hostID)
-	return hostID, c, err
+	return ch, nil
 }
 
-// find returns the host that has changeID: the one whose journal had an entry of
-// it, or else the one that lists it among its changes of that time. Both are the
-// word of that host alone, and another one may have the change too and not have
-// said so yet: nothing is indexed, and each lookup asks again. No host is told
-// the id. One that lies would say of any that it is its own, and get the confirm
-// or the undo that was meant for another host. A change that more than one host
+// find returns changeID as the host has it whose journal had an entry of it, or
+// else the one that lists it among its changes of that time. Both are the word
+// of that host alone, and another one may have the change too and not have said
+// so yet: nothing is indexed, and each lookup asks again. No host is told the
+// id. One that lies would say of any that it is its own, and get the confirm or
+// the undo that was meant for another host. A change that more than one host
 // names is change.ambiguous. An offline host is skipped, and any other failure
 // is the answer only when no host has the change.
-func (d *Dispatcher) find(ctx context.Context, changeID string) (string, core.AgentClient, error) {
-	id, err := ulid.ParseStrict(changeID)
-	if err != nil {
-		return "", nil, noSuchChange(changeID)
+func (d *Dispatcher) find(ctx context.Context, changeID string) (core.ChangeRef, error) {
+	if _, err := ulid.ParseStrict(changeID); err != nil {
+		return core.ChangeRef{}, noSuchChange(changeID)
 	}
-	found, err := d.journaled(ctx, id)
+	found, err := d.journaled(ctx, changeID)
 	if err != nil {
-		return "", nil, err
+		return core.ChangeRef{}, err
 	}
 	var failed error
 	if len(found) == 0 {
 		hosts, err := d.hostIDs(ctx)
 		if err != nil {
-			return "", nil, err
+			return core.ChangeRef{}, err
 		}
 		lists := make([][]core.ChangeView, len(hosts))
 		errs := d.askAll(ctx, hosts, func(ctx context.Context, i int, c core.AgentClient) (err error) {
@@ -90,55 +88,54 @@ func (d *Dispatcher) find(ctx context.Context, changeID string) (string, core.Ag
 			}
 			for _, v := range lists[i] {
 				if v.ID == changeID {
-					found = append(found, v)
+					found = append(found, v.Ref())
 				}
 			}
 		}
 	}
 	switch {
 	case len(found) == 0 && failed != nil:
-		return "", nil, failed
+		return core.ChangeRef{}, failed
 	case len(found) == 0:
-		return "", nil, noSuchChange(changeID)
+		return core.ChangeRef{}, noSuchChange(changeID)
 	case len(found) > 1:
 		var hosts []string
-		for _, v := range found {
-			hosts = append(hosts, v.HostID)
+		for _, ch := range found {
+			hosts = append(hosts, ch.HostID)
 		}
 		d.cfg.Log.Warn("dispatch: several hosts have the same change; one lies, or is a copy of another", "change", changeID, "hosts", hosts)
-		return "", nil, errcode.New(errcode.ChangeAmbiguous, fmt.Sprintf(
+		return core.ChangeRef{}, errcode.New(errcode.ChangeAmbiguous, fmt.Sprintf(
 			"more than one host says that change %s is its own; the controller's log names them: revoke the one you do not trust", changeID))
 	}
-	c, err := d.cfg.Hosts.Agent(ctx, found[0].HostID)
-	return found[0].HostID, c, err
+	return found[0], nil
 }
 
 func noSuchChange(changeID string) error {
 	return errcode.New(errcode.ChangeNotFound, fmt.Sprintf("no change %s", changeID))
 }
 
-// journaled returns change id as the audit log has it from each host whose
+// journaled returns changeID as the audit log has it from each host whose
 // journal had an entry of it. Of several, the ones that are revoked do not
 // count.
-func (d *Dispatcher) journaled(ctx context.Context, id ulid.ULID) ([]core.ChangeView, error) {
+func (d *Dispatcher) journaled(ctx context.Context, changeID string) ([]core.ChangeRef, error) {
 	rows, err := d.cfg.DB.Read().QueryContext(ctx,
 		`SELECT a.host_id, a.action, a.version, h.state = ?, min(a.id) FROM core_audit a JOIN core_hosts h ON h.id = a.host_id
-		 WHERE a.change_id = ? GROUP BY a.host_id`, core.HostEnrolled, id.String())
+		 WHERE a.change_id = ? GROUP BY a.host_id`, core.HostEnrolled, changeID)
 	if err != nil {
-		return nil, fmt.Errorf("dispatch: look for change %s in the audit log: %w", id, err)
+		return nil, fmt.Errorf("dispatch: look for change %s in the audit log: %w", changeID, err)
 	}
 	defer func() { _ = rows.Close() }()
-	var all, enrolled []core.ChangeView
+	var all, enrolled []core.ChangeRef
 	for rows.Next() {
-		v := core.ChangeView{ID: id.String(), CreatedAt: id.Timestamp()}
+		ch := core.ChangeRef{ID: changeID}
 		var isEnrolled bool
 		var entry string
-		if err := rows.Scan(&v.HostID, &v.Action, &v.Version, &isEnrolled, &entry); err != nil {
-			return nil, fmt.Errorf("dispatch: look for change %s in the audit log: %w", id, err)
+		if err := rows.Scan(&ch.HostID, &ch.Action.Name, &ch.Action.Version, &isEnrolled, &entry); err != nil {
+			return nil, fmt.Errorf("dispatch: look for change %s in the audit log: %w", changeID, err)
 		}
-		all = append(all, v)
+		all = append(all, ch)
 		if isEnrolled {
-			enrolled = append(enrolled, v)
+			enrolled = append(enrolled, ch)
 		}
 	}
 	if len(all) > 1 && len(enrolled) > 0 {
@@ -174,7 +171,7 @@ func (d *Dispatcher) askAll(ctx context.Context, hosts []string, ask func(ctx co
 
 // checkChange refuses a view of another change than changeID, or of another
 // host (checkHost): the API authorizes from the view Change returns and then
-// acts on the id it asked for (register row 69, obligation 2).
+// acts on that change (register row 69, obligation 2).
 func checkChange(v core.ChangeView, hostID, changeID string) (core.ChangeView, error) {
 	if v.ID != changeID {
 		return core.ChangeView{}, fmt.Errorf("dispatch: change %s of host %s answered as change %s", changeID, hostID, v.ID)
@@ -201,46 +198,58 @@ func (d *Dispatcher) Change(ctx context.Context, _ core.Principal, changeID stri
 	if !isChangeNotFound(err) {
 		return v, err
 	}
-	hostID, c, err := d.owner(ctx, changeID)
+	ch, err := d.owner(ctx, changeID)
+	if err != nil {
+		return core.ChangeView{}, err
+	}
+	c, err := d.cfg.Hosts.Agent(ctx, ch.HostID)
 	if err != nil {
 		return core.ChangeView{}, err
 	}
 	if v, err = c.Change(ctx, changeID); err != nil {
 		return v, err
 	}
-	return checkChange(v, hostID, changeID)
-}
-
-// Confirm confirms the change Change returns for changeID, then ingests its
-// host's journal.
-func (d *Dispatcher) Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	return d.settle(ctx, changeID,
-		func() (core.ChangeView, error) { return d.cfg.Engine.Confirm(ctx, p, changeID) },
-		func(c core.AgentClient) (core.ChangeView, error) { return c.Confirm(ctx, p, changeID) })
-}
-
-// Revert reverts the change Change returns for changeID, then ingests its
-// host's journal.
-func (d *Dispatcher) Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {
-	return d.settle(ctx, changeID,
-		func() (core.ChangeView, error) { return d.cfg.Engine.Revert(ctx, p, changeID) },
-		func(c core.AgentClient) (core.ChangeView, error) { return c.Revert(ctx, p, changeID) })
-}
-
-// settle runs a confirm or revert on the controller engine, or, for a change
-// it does not hold, on the owning agent. Neither refuses an unusable module:
-// a pending change must stay confirmable and revertible.
-func (d *Dispatcher) settle(ctx context.Context, changeID string, onController func() (core.ChangeView, error),
-	onAgent func(core.AgentClient) (core.ChangeView, error)) (core.ChangeView, error) {
-	v, err := onController()
-	if !isChangeNotFound(err) {
-		return v, err
+	if v, err = checkChange(v, ch.HostID, changeID); err == nil && v.Ref() != ch {
+		return core.ChangeView{}, fmt.Errorf("dispatch: change %s of host %s, one of %s, answered as one of %s", changeID, ch.HostID, ch.Action, v.Ref().Action)
 	}
-	hostID, c, err := d.owner(ctx, changeID)
+	return v, err
+}
+
+// Confirm confirms ch, then ingests its host's journal.
+func (d *Dispatcher) Confirm(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+	if _, err := d.changeSide(ctx, ch); err != nil {
+		return core.ChangeView{}, err
+	}
+	return d.settle(ctx, p, ch.HostID, ch.ID, settler.Confirm)
+}
+
+// Revert reverts ch, then ingests its host's journal.
+func (d *Dispatcher) Revert(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
+	if _, err := d.changeSide(ctx, ch); err != nil {
+		return core.ChangeView{}, err
+	}
+	return d.settle(ctx, p, ch.HostID, ch.ID, settler.Revert)
+}
+
+// settler is what has a pending change: the controller engine or an agent.
+type settler interface {
+	Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
+	Revert(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error)
+}
+
+// settle runs act, a confirm or revert, on the controller engine for hostID "",
+// else on hostID's agent. Neither refuses an unusable module: a pending change
+// must stay confirmable and revertible.
+func (d *Dispatcher) settle(ctx context.Context, p core.Principal, hostID, changeID string,
+	act func(settler, context.Context, core.Principal, string) (core.ChangeView, error)) (core.ChangeView, error) {
+	if hostID == "" {
+		return act(d.cfg.Engine, ctx, p, changeID)
+	}
+	c, err := d.cfg.Hosts.Agent(ctx, hostID)
 	if err != nil {
 		return core.ChangeView{}, err
 	}
-	v, err = onAgent(c)
+	v, err := act(c, ctx, p, changeID)
 	if err != nil {
 		return v, err
 	}

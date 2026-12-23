@@ -385,7 +385,7 @@ func TestTakeOutputOwnerHost(t *testing.T) {
 	if string(v.Output) != `{"key":"[redacted]"}` {
 		t.Errorf("recorded output %s, want the key redacted", v.Output)
 	}
-	if out, err := d.TakeOutput(ctx, alice, v.ID); err != nil || string(out) != `{"key":"k-n"}` {
+	if out, err := d.TakeOutput(ctx, alice, v.Ref()); err != nil || string(out) != `{"key":"k-n"}` {
 		t.Errorf("take of a controller change = %s, %v", out, err)
 	}
 	if len(takes) != 0 {
@@ -393,7 +393,7 @@ func TestTakeOutputOwnerHost(t *testing.T) {
 	}
 
 	index("01AGENT", testHost)
-	if out, err := d.TakeOutput(ctx, alice, "01AGENT"); err != nil || string(out) != `{"password":"pw-1"}` {
+	if out, err := d.TakeOutput(ctx, alice, core.ChangeRef{ID: "01AGENT", HostID: testHost, Action: refSet}); err != nil || string(out) != `{"password":"pw-1"}` {
 		t.Errorf("take of an agent change = %s, %v", out, err)
 	}
 	if want := []take{{alice, "01AGENT"}}; !reflect.DeepEqual(takes, want) {
@@ -401,7 +401,7 @@ func TestTakeOutputOwnerHost(t *testing.T) {
 	}
 
 	index("01TAKEN", testHost)
-	if _, err := d.TakeOutput(ctx, alice, "01TAKEN"); !errors.Is(err, gone) {
+	if _, err := d.TakeOutput(ctx, alice, core.ChangeRef{ID: "01TAKEN", HostID: testHost, Action: refSet}); !errors.Is(err, gone) {
 		t.Errorf("an agent's change.not_found came back as %v", err)
 	}
 
@@ -410,7 +410,7 @@ func TestTakeOutputOwnerHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	index("01AWAY", "h9")
-	_, err = d.TakeOutput(ctx, alice, "01AWAY")
+	_, err = d.TakeOutput(ctx, alice, core.ChangeRef{ID: "01AWAY", HostID: "h9", Action: refSet})
 	_ = wantCode(t, err, errcode.HostOffline)
 	if len(takes) != 2 {
 		t.Errorf("takes = %+v, want the two on %s", takes, testHost)

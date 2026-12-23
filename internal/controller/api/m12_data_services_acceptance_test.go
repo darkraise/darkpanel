@@ -260,9 +260,9 @@ func m12UndoNeedsStepUp(t *testing.T) {
 			State: core.StateCompleted, Actor: "user:u1", CreatedAt: changeTime, UpdatedAt: changeTime}, nil
 	}
 	var undos int
-	h.disp.UndoFunc = func(ctx context.Context, p core.Principal, id string) (core.ChangeView, error) {
+	h.disp.UndoFunc = func(ctx context.Context, p core.Principal, ch core.ChangeRef) (core.ChangeView, error) {
 		undos++
-		v, err := h.disp.ChangeFunc(ctx, p, id)
+		v, err := h.disp.ChangeFunc(ctx, p, ch.ID)
 		v.State = core.StateUndoing
 		return v, err
 	}
