@@ -92,6 +92,8 @@ async function pick(page: Page, form: Locator, name: string, option: string) {
   await field(form, name).click()
   await page.getByRole("option", { name: option, exact: true }).click()
   await expect(field(form, name)).toHaveText(option)
+  // A list that closes takes the focus back once its animation has ended.
+  await expect(page.locator("[role=listbox]")).toHaveCount(0)
 }
 
 async function noDialog(page: Page) {

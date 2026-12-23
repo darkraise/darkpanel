@@ -60,6 +60,8 @@ async function pick(page: Page, form: Locator, field: string, option: string) {
   await form.getByRole("combobox", { name: field }).click()
   await page.getByRole("option", { name: option, exact: true }).click()
   await expect(form.getByRole("combobox", { name: field })).toHaveText(option)
+  // A list that closes takes the focus back once its animation has ended.
+  await expect(page.locator("[role=listbox]")).toHaveCount(0)
 }
 
 async function escape(page: Page) {

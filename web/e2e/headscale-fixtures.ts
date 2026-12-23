@@ -1,4 +1,4 @@
-import type { Change, Plan, Step } from "../src/api/types"
+import type { Change, Plan, SignInSettings, Step } from "../src/api/types"
 import * as fx from "../src/modules/headscale/fixtures"
 import type { Device, HostOptions, Policy, RelayChoice, Server, ServerStatus } from "../src/modules/headscale/types"
 import { statusLoggedOut, statusRunning } from "../src/modules/tailscale/fixtures"
@@ -82,6 +82,7 @@ export function headscaleMock({ list, server = "fine", own = false, without = "n
   }
 
   function read(action: string, hostId: string, input: Input): Answer | null {
+    if (action === "auth.settings.get") return output({ oidc: null, tailscale: { enabled: true, requireTotp: true } } satisfies SignInSettings)
     if (member && action.startsWith("headscale.")) return problem(403, "auth.forbidden", "this needs the admin scope")
     switch (action) {
       case "core.host.list": {
