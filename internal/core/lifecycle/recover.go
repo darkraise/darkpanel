@@ -501,7 +501,8 @@ func (e *Engine) verifyStored(ctx context.Context, changeID string) string {
 }
 
 // Purge deletes expired plans that never became a change, clears private
-// outputs nobody acknowledged or took within PrivateOutputTTL, and clears the
+// outputs nobody acknowledged or took within PrivateOutputTTL, the sealed
+// inputs and outputs of the steps of a composite that ended, and the
 // sealed secret of every made effect whose undo window has closed (spec
 // 1.2, 1.3); a step whose composite is terminal is cleared by AckPrivate's
 // final acknowledgement instead. It runs every 10 minutes, more often than
@@ -551,6 +552,11 @@ func (e *Engine) purge(ctx context.Context) error {
 		}
 		if err := e.eraseExpired(ctx, tx, now); err != nil {
 			return err
+		}
+		if e.cfg.Side == core.SideController {
+			if err := purgeStepValues(ctx, tx); err != nil {
+				return err
+			}
 		}
 		return purgeEffectSecrets(ctx, tx)
 	})
@@ -742,6 +748,17 @@ func eraseStruct(t reflect.Type, m map[string]json.RawMessage) (bool, error) {
 		m[name], changed = nv, changed || c
 	}
 	return changed, nil
+}
+
+func purgeStepValues(ctx context.Context, tx *sql.Tx) error {
+	ended, err := json.Marshal(sealedInputDoneStates)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE core_composite_steps SET input_ct = NULL, output_ct = NULL
+		WHERE (input_ct IS NOT NULL OR output_ct IS NOT NULL)
+		AND change_id IN (SELECT id FROM core_changes WHERE state IN (SELECT value FROM json_each(?)))`, string(ended))
+	return err
 }
 
 // purgeEffectSecrets clears the sealed secret of every made effect whose

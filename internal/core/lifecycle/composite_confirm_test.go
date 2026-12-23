@@ -277,6 +277,43 @@ func TestCompositeTerminalClearsStepSecrets(t *testing.T) {
 	}
 }
 
+// What a composite's steps are given and answer holds secrets. A purge leaves
+// them to one that still needs them, and none to one that ended.
+func TestPurgeClearsWhatEndedStepsKept(t *testing.T) {
+	f := newCfxFixture(t)
+	ctx := context.Background()
+	ended := f.applyC(refCfxAdd, `{"name":"done"}`, core.ApplyOptions{})
+	f.await(ended.ID, core.StateCompleted)
+	waiting, _ := awaitingGate(t, f)
+	kept := func(id string) (inputs, outputs int) {
+		t.Helper()
+		for _, s := range f.stepsOf(id) {
+			if len(s.InputCT) > 0 {
+				inputs++
+			}
+			if len(s.OutputCT) > 0 {
+				outputs++
+			}
+		}
+		return inputs, outputs
+	}
+	if err := f.ctrl.Purge(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if in, out := kept(ended.ID); in != 0 || out != 0 {
+		t.Errorf("the completed composite keeps %d inputs and %d outputs of its steps, want none", in, out)
+	}
+	if in, out := kept(waiting.ID); in == 0 || out == 0 {
+		t.Errorf("the waiting composite keeps %d inputs and %d outputs of its steps, want them", in, out)
+	}
+	if got, err := f.ctrl.Confirm(ctx, cfxRoot, waiting.ID); err != nil || got.State != core.StateCompleted {
+		t.Errorf("Confirm = %s, %v; want completed", got.State, err)
+	}
+	if err := f.agent.Purge(ctx); err != nil {
+		t.Errorf("Purge on a host: %v", err)
+	}
+}
+
 // lossyChildren loses the answer of the loseAt-th Apply after deleting the
 // child's private output, so the output is gone before it was sealed.
 type lossyChildren struct {

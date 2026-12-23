@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -604,16 +605,14 @@ func (e *Engine) runRevert(ctx context.Context, p core.Principal, changeID strin
 	return out, err
 }
 
-// sealedInputDone reports whether a change in state no longer needs its
-// plan's sealed input.
-func sealedInputDone(state string) bool {
-	switch state {
-	case core.StateCompleted, core.StateConfirmed, core.StateReverted, core.StateFailed, core.StateInterrupted,
-		core.StateKept, core.StateRepaired, core.StateAbandoned:
-		return true
-	}
-	return false
+// sealedInputDoneStates are the states in which a change no longer needs its
+// plan's sealed input, nor what its steps were given and answered.
+var sealedInputDoneStates = []string{
+	core.StateCompleted, core.StateConfirmed, core.StateReverted, core.StateFailed, core.StateInterrupted,
+	core.StateKept, core.StateRepaired, core.StateAbandoned,
 }
+
+func sealedInputDone(state string) bool { return slices.Contains(sealedInputDoneStates, state) }
 
 // claim is the one conditional update of spec 1.3, ownership: changeID moves
 // from fromState owned by fromOwner ("" is unowned) to toState owned by
