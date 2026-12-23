@@ -152,21 +152,54 @@ func (r *router) dead(p fwstate.Packet) bool {
 	})
 }
 
+// sealed reports whether only WireGuard interfaces have the address a, and none
+// of them can receive a packet from src, so that nobody at src comes to a.
+func (r *router) sealed(a, src netip.Addr) bool {
+	if len(r.sources) == 0 {
+		return false
+	}
+	holders := r.holders(a)
+	return len(holders) > 0 && !slices.ContainsFunc(holders, func(name string) bool { return r.receives(name, src) })
+}
+
 // destinations are the addresses of this host that an incoming packet p to an
 // address that is not known may go to: those of the WireGuard interface that
-// carries it, or else those of wildcardDsts but for the addresses that only
-// WireGuard interfaces have which cannot receive p.
+// carries it, or else those of wildcardDsts that are not sealed.
 func (r *router) destinations(p fwstate.Packet, pref netip.Addr) []netip.Addr {
 	if d, _, ok := r.carrier(p); ok {
 		return r.own(d, p.Family)
 	}
 	all := r.wildcardDsts(pref)
-	out := slices.DeleteFunc(slices.Clone(all), func(a netip.Addr) bool {
-		holders := r.holders(a)
-		return len(holders) > 0 && !slices.ContainsFunc(holders, func(name string) bool { return r.receives(name, p.Src) })
-	})
+	out := slices.DeleteFunc(slices.Clone(all), func(a netip.Addr) bool { return r.sealed(a, p.Src) })
 	if len(out) == 0 {
 		return all
+	}
+	return out
+}
+
+// used leaves out of flows the listeners that a client of the controller does
+// not use. The controller names its clients and its listeners, and not who came
+// to which. A client that a WireGuard interface carries to one of them, and
+// whose replies from another would leave by that interface too, comes to the
+// first. A connection that stands is a session, which stays in any case.
+func (r *router) used(flows []flow) []flow {
+	client := func(fl flow) string { return fl.label + " " + fl.pkt.Src.String() }
+	through, by := make([]string, len(flows)), map[string]string{} // the interface that carries a flow, and that of a client
+	for i, fl := range flows {
+		if !fl.client {
+			continue
+		}
+		if d, _, ok := r.carrier(fl.pkt); ok {
+			through[i], by[client(fl)] = d.Name, d.Name
+		}
+	}
+	var out []flow
+	for i, fl := range flows {
+		iface := by[client(fl)]
+		if fl.client && !fl.session && iface != "" && through[i] == "" && r.repliesBy(iface, fl.pkt, fl.pkt.Dst) {
+			continue
+		}
+		out = append(out, fl)
 	}
 	return out
 }

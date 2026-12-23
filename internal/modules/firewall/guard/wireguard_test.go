@@ -97,6 +97,19 @@ func wgOffice(sockets ...netstat.Socket) *wgHost {
 	}
 }
 
+// wgBusy has two addresses beside those of wgOffice: that of Tailscale, where a
+// controller always listens, and that of the network lab with the host 10.84.1.2.
+func wgBusy(sockets ...netstat.Socket) *wgHost {
+	h := wgOffice(sockets...)
+	h.ifaces = append(h.ifaces,
+		netstat.Interface{Index: 6, Name: "tailscale0", Up: true, Running: true, Addrs: []netip.Prefix{netip.MustParsePrefix("100.101.1.1/32")}},
+		netstat.Interface{Index: 7, Name: "wg-lab", Up: true, Running: true, Addrs: []netip.Prefix{netip.MustParsePrefix("10.84.1.1/24")}})
+	h.table = append(h.table, wgRoute("100.64.0.0/10", "tailscale0"), wgRoute("10.84.1.0/24", "wg-lab"))
+	h.tunnels = append(h.tunnels, wg.Device{Name: "wg-lab", Port: 51821, Up: true, Addresses: []netip.Prefix{netip.MustParsePrefix("10.84.1.1/24")},
+		Peers: []wg.Peer{wgPeer(9, "198.51.100.3:51821", "10.84.1.2/32")}})
+	return h.wgMark(0x80000, h.table...)
+}
+
 // wgSite makes wg0, 10.8.0.1, the interface to a peer with the allowed prefix.
 func wgSite(allowed string, sockets ...netstat.Socket) *wgHost {
 	h := wgOffice(sockets...)
@@ -121,6 +134,10 @@ func wgSSH(local, remote string) netstat.Socket {
 	return flSock(netstat.ProtoTCP, netstat.StateEstablished, local, remote, "sshd-session", 11)
 }
 
+func wgListen(at string) netstat.Socket {
+	return flSock(netstat.ProtoTCP, netstat.StateListen, at, "", "darkpanel-contr", 4242)
+}
+
 // wgCheck runs the guard with the real evaluator on a change of the incoming
 // rules from before, nil for a state that was not read, to after. Both drop
 // what no rule accepts.
@@ -131,7 +148,9 @@ func wgCheck(t *testing.T, h *wgHost, plan *core.GuardContext, before, after []s
 	}
 	env, files, _ := gEnv()
 	files.sysctl["net/ipv4/conf/all/rp_filter"] = "2"
-	files.sysctl["net/ipv4/conf/wg-office/rp_filter"], files.sysctl["net/ipv4/conf/wg0/rp_filter"] = "0", "0"
+	for _, i := range h.ifaces {
+		files.sysctl["net/ipv4/conf/"+i.Name+"/rp_filter"] = "0"
+	}
 	env.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	if h.controller {
 		ckRunning(env)
@@ -148,10 +167,14 @@ func wgCheck(t *testing.T, h *wgHost, plan *core.GuardContext, before, after []s
 	return g
 }
 
-// wgAgents is a guard context of a controller here that agents at peers and a
-// panel client reach on every address.
-func wgAgents(client string, peers ...string) *core.GuardContext {
-	gc := &core.GuardContext{Complete: true, AgentListen: flAddrPorts("0.0.0.0:7443"), PanelListen: flAddrPorts("0.0.0.0:443")}
+// wgAgents is a guard context of a controller that listens at each of the
+// addresses at, with agents at peers and a panel client.
+func wgAgents(at []string, client string, peers ...string) *core.GuardContext {
+	gc := &core.GuardContext{Complete: true}
+	for _, a := range at {
+		gc.AgentListen = append(gc.AgentListen, netip.MustParseAddrPort(a+":7443"))
+		gc.PanelListen = append(gc.PanelListen, netip.MustParseAddrPort(a+":443"))
+	}
 	for _, p := range peers {
 		gc.AgentPeers = append(gc.AgentPeers, netip.MustParseAddr(p))
 	}
@@ -180,7 +203,7 @@ func TestWireGuardInterface(t *testing.T) {
 		office = "-A INPUT -i wg-office -p tcp -m tcp --dport 22 -j ACCEPT"
 		public = "-A INPUT -d 192.0.2.1/32 -p tcp -m tcp --dport 7443 -j ACCEPT"
 	)
-	agents := wgOffice(flSock(netstat.ProtoTCP, netstat.StateListen, "0.0.0.0:7443", "", "darkpanel-contr", 4242))
+	agents := wgOffice(wgListen("192.0.2.1:7443"), wgListen("10.83.7.1:7443"))
 	agents.controller = true
 	tunnel := wgSSH("10.83.7.1:22", "10.83.7.2:50000")
 	tailscale := wgOffice(tunnel)
@@ -194,7 +217,7 @@ func TestWireGuardInterface(t *testing.T) {
 		{"an SSH rule bound to eth0", wgOffice(wgSSH("192.0.2.1:22", "203.0.113.7:50000")), nil, eth0},
 		{"an SSH session through the tunnel, allowed there only", wgOffice(tunnel), nil, office},
 		{"the same beside Tailscale's policy rules", tailscale, nil, office},
-		{"the agent port open at the public address only", agents, wgAgents("", "198.51.100.7"), public},
+		{"the agent port open at the public address only", agents, wgAgents([]string{"192.0.2.1", "10.83.7.1"}, "", "198.51.100.7"), public},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rules := []string{tt.rule}
@@ -210,9 +233,11 @@ func TestWireGuardInterface(t *testing.T) {
 // wherever it may come in.
 func TestWireGuardAsToday(t *testing.T) {
 	ssh := wgSSH("192.0.2.1:22", "203.0.113.7:50000")
-	eth0 := wgRoute("0.0.0.0/0", "eth0")
+	eth0, both := wgRoute("0.0.0.0/0", "eth0"), []string{"192.0.2.1", "10.8.0.1"}
 	agent, exit, half := wgSite("203.0.113.0/24").wgMark(1, eth0), wgSite("0.0.0.0/0"), wgSite("128.0.0.0/1")
-	agent.controller, exit.controller, half.controller = true, true, true
+	linked := wgSite("203.0.113.0/24", wgListen("192.0.2.1:7443"), wgListen("10.8.0.1:7443"),
+		flSock(netstat.ProtoTCP, netstat.StateEstablished, "192.0.2.1:7443", "203.0.113.7:50000", "darkpanel-contr", 4242))
+	agent.controller, exit.controller, half.controller, linked.controller = true, true, true, true
 	half.rules = []netstat.Rule{{Family: netstat.IPv4, Priority: 100, Table: 200, Src: netip.MustParsePrefix("192.0.2.1/32")}}
 	half.from = map[netip.Addr][]netstat.Route{netip.MustParseAddr("192.0.2.1"): {eth0}}
 	byRoute := wgOffice(wgSSH("203.0.113.65:22", "198.51.100.9:50000"))
@@ -228,11 +253,13 @@ func TestWireGuardAsToday(t *testing.T) {
 			"ssh from 203.0.113.7 to 192.0.2.1:22 on eth0: drop"},
 		{"a site's public range through the tunnel", wgSite("203.0.113.0/24", ssh), nil, "22",
 			"ssh from 203.0.113.7 to 192.0.2.1:22 on eth0: drop"},
-		{"an agent in a site's range, answers kept on eth0 by a mark", agent, wgAgents("", "203.0.113.7"), "7443",
+		{"an agent in a site's range, answers kept on eth0 by a mark", agent, wgAgents(both, "", "203.0.113.7"), "7443",
 			"agent link from 203.0.113.7 to 192.0.2.1:7443 on eth0: drop"},
-		{"an agent, all addresses through the tunnel", exit, wgAgents("", "203.0.113.7"), "7443",
+		{"an agent, all addresses through the tunnel", exit, wgAgents(both, "", "203.0.113.7"), "7443",
 			"agent link from 203.0.113.7 to 192.0.2.1:7443 on eth0: drop"},
-		{"an agent, half of all addresses through the tunnel, eth0's own answers kept there", half, wgAgents("", "203.0.113.7"), "7443",
+		{"an agent, half of all addresses through the tunnel, eth0's own answers kept there", half, wgAgents(both, "", "203.0.113.7"), "7443",
+			"agent link from 203.0.113.7 to 192.0.2.1:7443 on eth0: drop"},
+		{"the connection of an agent in a site's range to the public address", linked, wgAgents(both, "", "203.0.113.7"), "7443",
 			"agent link from 203.0.113.7 to 192.0.2.1:7443 on eth0: drop"},
 		{"an address that only a local route holds", byRoute, nil, "22",
 			"203.0.113.65 is not an address of this host"},
@@ -243,6 +270,30 @@ func TestWireGuardAsToday(t *testing.T) {
 			wgWant(t, "the port closes but for the tunnel", wgCheck(t, tt.h, tt.plan, []string{rule}, []string{onTunnel}), tt.refusal)
 		})
 	}
+}
+
+// TestWireGuardListeners: a listener of the controller concerns only who can come
+// to it. The port is open to the internet at the public address, and in the
+// tunnels.
+func TestWireGuardListeners(t *testing.T) {
+	at := []string{"192.0.2.1", "10.83.7.1", "10.84.1.1", "100.101.1.1"}
+	h := wgBusy()
+	for _, a := range at {
+		h.sockets = append(h.sockets, wgListen(a+":7443"))
+	}
+	h.controller = true
+	const all, public = "-A INPUT -p tcp -m tcp --dport 7443 -j ACCEPT", "-A INPUT -d 192.0.2.1/32 -p tcp -m tcp --dport 7443 -j ACCEPT"
+	inside := []string{"-A INPUT -i wg-office -j ACCEPT", "-A INPUT -i wg-lab -j ACCEPT", "-A INPUT -i tailscale0 -j ACCEPT"}
+	rules := append(inside, public)
+	agents := wgAgents(at[:3], "", "198.51.100.7", "10.83.7.2", "10.84.1.2")
+	wgWant(t, "agents from everywhere", wgCheck(t, h, agents, rules, rules), "")
+	wgWant(t, "the public address closes", wgCheck(t, h, agents, rules, inside), "agent link from 198.51.100.7 to 192.0.2.1:7443 on eth0: drop")
+	wgWant(t, "a network closes", wgCheck(t, h, agents, rules, rules[1:]), "agent link from 10.83.7.2 to 10.83.7.1:7443 on wg-office: drop")
+	tailnet := wgAgents(at, "", "100.101.1.9")
+	wgWant(t, "an agent of the tailnet", wgCheck(t, h, tailnet, rules, rules), "")
+
+	h.sockets = h.sockets[:len(h.sockets)-1] // without the one of Tailscale, where strangers count as they did
+	wgWant(t, "the addresses of the tunnels close to strangers", wgCheck(t, h, nil, append(inside, all), rules), "")
 }
 
 func TestDeadSessions(t *testing.T) {
@@ -269,10 +320,11 @@ func TestWireGuardFlow(t *testing.T) {
 		hosts = "-A INPUT -i wg-office -s 10.83.7.0/24 -j ACCEPT"
 	)
 	here := func() *wgHost {
-		h := wgOffice()
+		h := wgBusy()
 		h.controller = true
 		return h
 	}
+	at := []string{"192.0.2.1", "10.83.7.1", "10.84.1.1", "100.101.1.1"}
 	for _, tt := range []struct {
 		name string
 		h    *wgHost
@@ -282,9 +334,9 @@ func TestWireGuardFlow(t *testing.T) {
 	}{
 		{"this host's agent", wgOffice(flSock(netstat.ProtoTCP, netstat.StateEstablished, "10.83.7.1:40100", "10.83.7.2:7443", "darkpanel-agent", 99)),
 			nil, "", "198.51.100.2"},
-		{"another host's agent", here(), wgAgents("", "10.83.7.2"), "agent link from 10.83.7.2 to 10.83.7.1:7443 on wg-office: drop", "198.51.100.2"},
+		{"another host's agent", here(), wgAgents(at, "", "10.83.7.2"), "agent link from 10.83.7.2 to 10.83.7.1:7443 on wg-office: drop", "198.51.100.2"},
 		{"an SSH session", wgOffice(wgSSH("10.83.7.1:22", "10.83.7.2:50000")), nil, "ssh from 10.83.7.2 to 10.83.7.1:22 on wg-office: drop", "198.51.100.2"},
-		{"the panel's client", here(), wgAgents("10.83.7.130"), "panel from 10.83.7.130 to 10.83.7.1:443 on wg-office: drop", "198.51.100.130"},
+		{"the panel's client", here(), wgAgents(at, "10.83.7.130"), "panel from 10.83.7.130 to 10.83.7.1:443 on wg-office: drop", "198.51.100.130"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			both := []string{port, hosts}

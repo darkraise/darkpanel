@@ -69,13 +69,14 @@ type flow struct {
 	unicast    bool         // the wild end ranges over the whole unicast space, private and special-purpose ranges included, rather than the internet's
 	compared   bool         // compared with the before-state as a wild-source flow is: a flow the rules already cut does not refuse a change
 	session    bool         // a connection that a socket of this host holds; it protects nothing once it is dead
+	client     bool         // a client of the controller at one of its listeners, of which it uses one that nobody names
 	unknown    string
 }
 
 // flowSet collects flows in order without duplicates. Two flows with the
 // same packet, wild end and source space are one flow, whichever label came
-// first; no flow that is one without a session comes after the session's. It
-// keeps every forwarded reply, as checking every reply only skips fewer cells.
+// first, and a session when one of them is. It keeps every forwarded reply, as
+// checking every reply only skips fewer cells.
 type flowSet struct {
 	flows []flow
 	seen  map[flowKey]int // the index of the kept flow
@@ -95,6 +96,7 @@ func (s *flowSet) add(f flow) {
 		k = flowKey{label: f.label, unknown: f.unknown}
 	}
 	if i, ok := s.seen[k]; ok {
+		s.flows[i].session = s.flows[i].session || f.session
 		for _, a := range f.fwdReplies {
 			if !slices.Contains(s.flows[i].fwdReplies, a) {
 				s.flows[i].fwdReplies = append(s.flows[i].fwdReplies, a)
@@ -256,7 +258,7 @@ func panelFlows(s *flowSet, ctxs []*core.GuardContext, local map[netip.Addr]bool
 		}
 		for _, l := range listen {
 			if dst, ok := listenFor(g.Client.Addr, l.Addr(), local); ok {
-				s.add(flow{label: "panel", pkt: newPacket("input", g.Client.Addr, unknownPort, dst, l.Port(), "tcp")})
+				s.add(flow{label: "panel", client: true, pkt: newPacket("input", g.Client.Addr, unknownPort, dst, l.Port(), "tcp")})
 			}
 		}
 	}
@@ -501,7 +503,7 @@ func agentLinkFlows(s *flowSet, ctxs []*core.GuardContext, local map[netip.Addr]
 		}
 		for _, l := range listen {
 			if dst, ok := listenFor(p, l.Addr(), local); ok {
-				s.add(flow{label: "agent link", pkt: newPacket("input", p, unknownPort, dst, l.Port(), "tcp")})
+				s.add(flow{label: "agent link", client: true, pkt: newPacket("input", p, unknownPort, dst, l.Port(), "tcp")})
 			}
 		}
 	}

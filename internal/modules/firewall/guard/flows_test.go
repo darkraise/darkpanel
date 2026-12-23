@@ -115,17 +115,17 @@ func TestBuildFlows(t *testing.T) {
 			},
 			f: facts{ifaces: gIfaces(), controller: 4242},
 			want: []flow{
-				{label: "panel", pkt: flPkt("input", "203.0.113.7", 0, "0.0.0.0", 443, "tcp")},
-				{label: "panel", pkt: flPkt("input", "203.0.113.7", 0, "0.0.0.0", 8443, "tcp")},
-				{label: "panel", pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 9443, "tcp")},
-				{label: "panel", pkt: flPkt("input", "2001:db8:5::7", 0, "::", 8443, "tcp")},
+				{label: "panel", client: true, pkt: flPkt("input", "203.0.113.7", 0, "0.0.0.0", 443, "tcp")},
+				{label: "panel", client: true, pkt: flPkt("input", "203.0.113.7", 0, "0.0.0.0", 8443, "tcp")},
+				{label: "panel", client: true, pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 9443, "tcp")},
+				{label: "panel", client: true, pkt: flPkt("input", "2001:db8:5::7", 0, "::", 8443, "tcp")},
 			},
 		},
 		{
 			name: "panel listener on a host address means the controller runs here",
 			in:   Input{Plan: &core.GuardContext{Client: client4, PanelListen: flAddrPorts("192.0.2.1:443", "198.51.100.80:443"), Complete: true}},
 			f:    facts{ifaces: gIfaces()},
-			want: []flow{{label: "panel", pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 443, "tcp")}},
+			want: []flow{{label: "panel", client: true, pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 443, "tcp")}},
 		},
 		// A controller on another host listens on loopback too, which every host has.
 		{
@@ -189,9 +189,9 @@ func TestBuildFlows(t *testing.T) {
 				AgentPeers: []netip.Addr{netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8:7::7")}}},
 			f: facts{ifaces: gIfaces(), controller: 4242},
 			want: []flow{
-				{label: "agent link", pkt: flPkt("input", "198.51.100.7", 0, "0.0.0.0", 7443, "tcp")},
-				{label: "agent link", pkt: flPkt("input", "198.51.100.7", 0, "0.0.0.0", 7444, "tcp")},
-				{label: "agent link", pkt: flPkt("input", "2001:db8:7::7", 0, "::", 7444, "tcp")},
+				{label: "agent link", client: true, pkt: flPkt("input", "198.51.100.7", 0, "0.0.0.0", 7443, "tcp")},
+				{label: "agent link", client: true, pkt: flPkt("input", "198.51.100.7", 0, "0.0.0.0", 7444, "tcp")},
+				{label: "agent link", client: true, pkt: flPkt("input", "2001:db8:7::7", 0, "::", 7444, "tcp")},
 			},
 		},
 		{
@@ -200,7 +200,7 @@ func TestBuildFlows(t *testing.T) {
 				AgentPeers: []netip.Addr{netip.MustParseAddr("10.77.0.11"), netip.MustParseAddr("2001:db8:7::7")}}},
 			f: facts{ifaces: gIfaces(), controller: 4242},
 			want: []flow{
-				{label: "agent link", pkt: flPkt("input", "10.77.0.11", 0, "192.0.2.1", 7443, "tcp")},
+				{label: "agent link", client: true, pkt: flPkt("input", "10.77.0.11", 0, "192.0.2.1", 7443, "tcp")},
 			},
 		},
 		{
@@ -312,8 +312,8 @@ func TestBuildFlows(t *testing.T) {
 			},
 			f: facts{ifaces: gIfaces()},
 			want: []flow{
-				{label: "panel", pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 443, "tcp")},
-				{label: "panel", pkt: flPkt("input", "203.0.113.7", 0, "10.0.0.1", 443, "tcp")},
+				{label: "panel", client: true, pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 443, "tcp")},
+				{label: "panel", client: true, pkt: flPkt("input", "203.0.113.7", 0, "10.0.0.1", 443, "tcp")},
 			},
 		},
 		{

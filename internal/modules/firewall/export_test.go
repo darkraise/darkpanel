@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/guard"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
@@ -182,25 +183,45 @@ func (rwNet) WireGuards() ([]wg.Device, error) {
 		Peers: []wg.Peer{{Endpoint: netip.MustParseAddrPort("198.51.100.2:51820"), Allowed: []netip.Prefix{netip.MustParsePrefix("10.83.7.2/32")}}}}}, nil
 }
 
-// TestRevertWireGuard: the closed port of a tunnel that carries a session does
-// not make a revert restore the whole snapshot over a manual edit; a session
-// that is cut does.
+// rwController is rwNet as the host of a controller, which listens at its
+// address of Tailscale as well.
+type rwController struct{ rwNet }
+
+func (rwController) Sockets() ([]netstat.Socket, error) { return nil, nil }
+
+func (rwController) Interfaces() ([]netstat.Interface, error) {
+	ifaces, _ := rwNet{}.Interfaces()
+	return append(ifaces, netstat.Interface{Index: 9, Name: "tailscale0", Up: true, Addrs: []netip.Prefix{netip.MustParsePrefix("100.101.1.1/32")}}), nil
+}
+
+// TestRevertWireGuard: neither the closed port of a tunnel that carries a session
+// nor a listener that the client in the tunnel does not use makes a revert
+// restore the whole snapshot over a manual edit; a session that is cut does.
 func TestRevertWireGuard(t *testing.T) {
+	agent := &core.GuardContext{Complete: true, AgentPeers: []netip.Addr{netip.MustParseAddr("10.83.7.2")},
+		AgentListen: []netip.AddrPort{netip.MustParseAddrPort("10.83.7.1:7443"), netip.MustParseAddrPort("100.101.1.1:7443")}}
 	for name, tt := range map[string]struct {
+		host     guard.Host
+		agent    *core.GuardContext
 		rule     string
 		override bool
 	}{
-		"the session passes":  {"-A INPUT -i wg-office -p tcp -m tcp --dport 22 -j ACCEPT", false},
-		"the session was cut": {"-A INPUT -i eth0 -p tcp -m tcp --dport 22 -j ACCEPT", true},
+		"the session passes":        {rwNet{}, nil, "-A INPUT -i wg-office -p tcp -m tcp --dport 22 -j ACCEPT", false},
+		"the session was cut":       {rwNet{}, nil, "-A INPUT -i eth0 -p tcp -m tcp --dport 22 -j ACCEPT", true},
+		"the agent of another host": {rwController{}, agent, "-A INPUT -i wg-office -p tcp -m tcp --dport 7443 -j ACCEPT", false},
+		"that agent was cut":        {rwController{}, agent, "-A INPUT -i eth0 -p tcp -m tcp --dport 7443 -j ACCEPT", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, snap := rvTestSetup(t)
 			rvTestRemoveOwnRule(h)
 			h.loaded = fwstate.Loaded{Variant: "nft", V6: fhParse(t, fhSave),
 				V4: fhParse(t, "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n"+tt.rule+"\nCOMMIT\n")}
-			h.sysctl["net/ipv4/conf/wg-office/rp_filter"] = "0"
+			h.sysctl["net/ipv4/conf/wg-office/rp_filter"], h.sysctl["net/ipv4/conf/tailscale0/rp_filter"] = "0", "0"
 			d, env := h.deps(), h.env()
-			d.lockout = lockoutVia(guard.Checker{Host: rwNet{}}.Check)
+			check := lockoutVia(guard.Checker{Host: tt.host}.Check)
+			d.lockout = func(ctx context.Context, env core.Env, st fwstate.Loaded, _ *core.GuardContext) (bool, string, error) {
+				return check(ctx, env, st, tt.agent)
+			}
 			env.Units = e2eUnits{}
 			out, err := revert(context.Background(), env, d, []byte(snap.ID))
 			if err != nil {

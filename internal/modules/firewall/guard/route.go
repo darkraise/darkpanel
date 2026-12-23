@@ -60,9 +60,11 @@ func (r *router) forState(st fwstate.Loaded) *router {
 // without a fixed in-interface on every eligible in-interface, any other
 // flow once with the out-interface its route gives. An incoming flow to an
 // unspecified destination is checked once for every address it may reach
-// (destinations). A route that cannot be resolved makes the flow unknown,
-// except that a stand-in destination without a route of its family, or a
-// stand-in source that no reply reaches (noReply), has nothing to protect.
+// (destinations), and one that is no session to an address that nobody at its
+// source comes to (sealed) not at all. A route that cannot be resolved makes the
+// flow unknown, except that a stand-in destination without a route of its
+// family, or a stand-in source that no reply reaches (noReply), has nothing to
+// protect.
 // Every lookup carries the packet's mark, which policy rules may match, and
 // its protocol and ports when a policy rule selects by them (selectors).
 func (r *router) probes(fl flow) []probe {
@@ -120,6 +122,9 @@ func (r *router) probes(fl flow) []probe {
 		return []probe{{desc: describeFlow(fl, p), pkt: p}}
 	}
 	if !p.Dst.IsUnspecified() {
+		if !fl.session && r.sealed(p.Dst, p.Src) {
+			return nil
+		}
 		return r.inputProbes(fl, p)
 	}
 	rt, err := r.host.RouteGet(r.selectors(netstat.RouteQuery{Dst: p.Src, Mark: p.Mark}, p.Proto, p.DstPort, 0))

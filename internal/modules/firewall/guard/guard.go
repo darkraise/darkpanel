@@ -37,8 +37,9 @@ func Check(ctx context.Context, env core.Env, st fwstate.Loaded, in Input) (core
 // FlowResult per flow and interface. The guard fails when any flow is not
 // accepted, except that a flow from any internet address, given in.Before,
 // fails only on a cell that in.Before neither drops nor rejects. A session that
-// is dead is left out, and given in.Before the packets below a flow that a
-// WireGuard interface carries are protected too. A change of IPv6 forwarding
+// is dead is left out, and so is a listener of the controller that a client does
+// not use. Given in.Before the packets below a flow that a WireGuard interface
+// carries are protected too. A change of IPv6 forwarding
 // that stops router advertisements adds one unknown flow (raFlows). Check never
 // decides overridability or hard refusals; a fact it cannot read is an error.
 func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in Input) (core.Guard, []FlowResult, error) {
@@ -59,7 +60,7 @@ func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in 
 		return core.Guard{}, nil, err
 	}
 	r := newRouter(h, f, st)
-	flows = slices.DeleteFunc(flows, func(fl flow) bool { return fl.session && r.dead(fl.pkt) })
+	flows = r.used(slices.DeleteFunc(flows, func(fl flow) bool { return fl.session && r.dead(fl.pkt) }))
 	if in.Before != nil {
 		flows = append(flows, r.wireguardFlows(flows)...)
 	}
