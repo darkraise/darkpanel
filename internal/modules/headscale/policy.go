@@ -13,6 +13,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/tailnet/policy"
@@ -244,6 +245,8 @@ func (h policySet) Apply(ctx context.Context, env core.Env, in wire.PolicySetInp
 		}); err != nil {
 			return wire.Policy{}, err
 		}
+	} else if err := lifecycle.KeepUndoWindow(ctx, env.DB, env.ChangeID); err != nil {
+		return wire.Policy{}, err
 	}
 	stored, err := ask(ctx, env, h.m, storedPolicy)
 	if err != nil {

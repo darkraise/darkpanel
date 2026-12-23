@@ -12,6 +12,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
@@ -172,7 +173,7 @@ func (h setting[In, V]) Apply(ctx context.Context, env core.Env, in In) (wire.No
 	}
 	before, after := h.state(n, h.of(n)), h.state(n, v)
 	if same(before, after) {
-		return wireNode(n), nil
+		return wireNode(n), lifecycle.KeepUndoWindow(ctx, env.DB, env.ChangeID)
 	}
 	resource := nodeResource + n.ID
 	if _, err := h.m.perform(ctx, env, t.r, h, core.Effect{Kind: core.EffectModify, Resource: resource, Before: before, After: &after}, nil, func() (entry, error) {

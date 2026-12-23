@@ -19,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
@@ -165,7 +166,7 @@ func (h updateHandler) Task(ctx context.Context, env core.Env, _ wire.UpdateInpu
 	r := b.r
 	out := wire.Updated{From: releaseOf(r.Image), To: releaseOf(Image)}
 	if r.Image == Image {
-		return out, nil
+		return out, lifecycle.KeepUndoWindow(ctx, env.DB, env.ChangeID)
 	}
 	after := imageState(Image)
 	seq, err := env.Effects.Intend(ctx, core.Effect{Kind: core.EffectModify, Resource: imageResource + r.Domain, Local: true, InverseLocal: true,

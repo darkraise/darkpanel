@@ -13,6 +13,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -162,7 +163,7 @@ func (h relaysHandler) apply(ctx context.Context, env core.Env, in wire.RelaysIn
 		return wire.Relays{}, err
 	}
 	if same(c.before, c.after) {
-		return relaysOf(c.r), nil
+		return relaysOf(c.r), lifecycle.KeepUndoWindow(ctx, env.DB, env.ChangeID)
 	}
 	present, err := h.present(c.volume, c.r)
 	if err != nil {

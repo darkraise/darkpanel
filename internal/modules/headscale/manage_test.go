@@ -180,7 +180,8 @@ func TestLocksPerObject(t *testing.T) {
 	run := r.deploy(wire.RunInput{Domain: rigDomain, UseExisting: true})
 	one := r.done("node.rename", wire.NodeRenameInput{Node: "1", Name: "db-1"})
 	two := r.done("node.rename", wire.NodeRenameInput{Node: "2", Name: "db-2"})
-	later := r.done("node.set-expiry", wire.NodeExpiryInput{Node: "2", Expires: nil})
+	tomorrow := r.clock.Now().Add(24 * time.Hour)
+	later := r.done("node.set-expiry", wire.NodeExpiryInput{Node: "2", Expires: &tomorrow})
 	r.undone(one)
 	_, err := r.undo(two.ID)
 	refuses(t, "the undo of an earlier change of the same device", err, errcode.UndoConflict, "a later change")
@@ -200,6 +201,29 @@ func TestLocksPerObject(t *testing.T) {
 	r.done("server.restart", wire.RestartInput{})
 	_, err = r.undo(update.ID)
 	refuses(t, "the undo of an update after a restart", err, errcode.UndoConflict, "a later change")
+}
+
+// TestUndoBeforeNothing: a change that finds nothing to do is no later change, so the one before it can still be undone.
+func TestUndoBeforeNothing(t *testing.T) {
+	r := outdated(t)
+	web := r.device("web-1").ID
+	for _, tt := range []struct {
+		name string
+		in   any
+	}{
+		{"server.update", wire.UpdateInput{}},
+		{"relays.apply", wire.RelaysInput{Relays: []wire.Relay{office}}},
+		{"policy.set", wire.PolicySetInput{Base: read[wire.Policy](r, "policy.get").Hash, Text: `{"tagOwners": {"tag:server": []}}`}},
+		{"node.rename", wire.NodeRenameInput{Node: web, Name: "edge"}},
+		{"node.set-routes", wire.NodeRoutesInput{Node: web, Routes: []string{"10.0.0.0/24"}}},
+	} {
+		first := r.done(tt.name, tt.in)
+		if p, err := r.plan(tt.name, tt.in); err != nil || len(p.Diff) != 0 {
+			t.Fatalf("the second %s plans %v\n%s", tt.name, err, text(p))
+		}
+		r.done(tt.name, tt.in)
+		r.undone(first)
+	}
 }
 
 // TestPlanHash: a plan stays good while devices come and go and keys are used, and not when what it changes has changed.
