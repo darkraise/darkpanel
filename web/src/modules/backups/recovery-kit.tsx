@@ -5,19 +5,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ApiError, errorMessage } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
 import { CopyField } from "@/components/secret-clipboard"
+import { downloadText } from "@/lib/download"
 import type { RecoveryKit } from "./backups"
 import { KEEP, kitText, revealKit } from "./kit"
-
-function download(hostName: string, kit: RecoveryKit) {
-  const url = URL.createObjectURL(new Blob([kitText(hostName, kit)], { type: "text/plain" }))
-  const a = document.createElement("a")
-  a.href = url
-  a.download = `${hostName}-recovery-kit.txt`
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
-}
 
 export interface RecoveryKitDialogProps {
   hostId: string
@@ -105,7 +95,7 @@ export function RecoveryKitDialog({ hostId, hostName, destination, kit: given, m
                   Reveal
                 </BusyButton>
               )}
-              <Button variant="outline" onClick={() => download(hostName, kit)}>
+              <Button variant="outline" onClick={() => downloadText(`${hostName}-recovery-kit.txt`, kitText(hostName, kit))}>
                 Download
               </Button>
               <Button onClick={onClose}>Done</Button>
