@@ -17,6 +17,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -162,8 +163,8 @@ func names(list []dockerapi.ContainerSummary) []string {
 	return out
 }
 
-// ensureImage pulls an image that the host does not have.
-func (m module) ensureImage(ctx context.Context, _ core.Env, ref string) error {
+// ensureImage pulls an image that the host does not have, with the host's sign-in to its registry if it has one.
+func (m module) ensureImage(ctx context.Context, env core.Env, ref string) error {
 	_, err := m.d.docker.InspectImage(ctx, ref)
 	if err == nil {
 		return nil
@@ -171,10 +172,14 @@ func (m module) ensureImage(ctx context.Context, _ core.Env, ref string) error {
 	if !dockerapi.IsNotFound(err) {
 		return dockerError("look for the image "+ref, err)
 	}
-	if err := m.d.docker.Pull(ctx, ref); err != nil {
-		return dockerError("pull the image "+ref, err)
+	err = registryauth.New(env, m.d.docker, m.d.lstat, m.d.readFile).Ask(ctx, ref, func(auth dockerapi.RegistryAuth) error {
+		return m.d.docker.Pull(ctx, ref, auth)
+	})
+	var answered *errcode.Error
+	if err == nil || errors.As(err, &answered) {
+		return err
 	}
-	return nil
+	return dockerError("pull the image "+ref, err)
 }
 
 // dropContainer stops the server's container, so that the server closes its database, and removes it.

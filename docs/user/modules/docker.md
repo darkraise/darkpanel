@@ -524,8 +524,9 @@ their registry once, with a user and a password or token. From then on everythin
 that Darkpanel pulls on the host uses the sign-in, and so does every image update
 check: Compose projects, Git [stacks](stacks.md), [database](databases.md)
 instances, `docker.image.pull`, and the containers of
-[Nginx Proxy Manager](npm.md) and [Cloudflare tunnels](cloudflare.md). A host
-keeps one sign-in for each registry, 20 at most, and no other host gets them.
+[Nginx Proxy Manager](npm.md), [Headscale](headscale.md) and
+[Cloudflare tunnels](cloudflare.md). A host keeps one sign-in for each registry,
+20 at most, and no other host gets them.
 
 Whoever writes a stack or Compose file for the host can run every image that its
 sign-ins can read, and the writer of an untrusted Git stack is no exception.

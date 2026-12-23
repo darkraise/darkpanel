@@ -173,6 +173,8 @@ func TestRunCutOff(t *testing.T) {
 			switch step {
 			case "read relays":
 				words = relayList
+			case "pull image":
+				words = "Docker could not ask ghcr.io"
 			case "GET /health":
 				words = "says that it is not healthy"
 			}

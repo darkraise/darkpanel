@@ -179,7 +179,7 @@ func TestUpdateRollsBack(t *testing.T) {
 		step func(r *rig) func(step string) error
 		why  string
 	}{
-		{"no image", at("pull image"), "Docker could not pull the image " + Image + ": no more room"},
+		{"no image", at("pull image"), "Docker could not ask ghcr.io; the agent's log has its answer"},
 		{"no stop", at("stop container"), "Docker could not stop the container"},
 		{"no copy", at("copy data"), "Docker could not copy the server's data: no more room"},
 		{"half a copy", func(r *rig) func(string) error {

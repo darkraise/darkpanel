@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strconv"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/link"
 	"github.com/darkraise/darkpanel/internal/paths"
@@ -23,6 +26,7 @@ import (
 // dockerAPI is the part of the Docker Engine that the module uses.
 type dockerAPI interface {
 	engine.API
+	registryauth.Engine
 	subnets.Networks
 	InspectNetwork(ctx context.Context, id string) (dockerapi.Network, error)
 	CreateNetwork(ctx context.Context, n dockerapi.NetworkCreate) (string, error)
@@ -41,8 +45,8 @@ type dockerAPI interface {
 	CopyToContainer(ctx context.Context, id, path string, archive io.Reader) error
 	ExecAttach(ctx context.Context, container string, ec dockerapi.ExecCreate, stdin io.Reader, stdout io.Writer) (exitCode int, stderrTail []byte, err error)
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
-	// Pull returns once the image is there.
-	Pull(ctx context.Context, ref string) error
+	// Pull returns once the image is there. Its error is the registry's, which may repeat the password of auth.
+	Pull(ctx context.Context, ref string, auth dockerapi.RegistryAuth) error
 	// LogTail is the end of a container's log, its two streams together.
 	LogTail(ctx context.Context, id string) ([]byte, error)
 }
@@ -50,6 +54,9 @@ type dockerAPI interface {
 // deps is what the module reaches beside core.Env; tests replace it.
 type deps struct {
 	docker dockerAPI
+	// lstat and readFile find the host's registry sign-ins.
+	lstat    func(string) (fs.FileInfo, error)
+	readFile func(string) ([]byte, error)
 	// copies is the directory of copiesDir.
 	copies string
 	// base is where the server at an address of its network listens, and dial how the module gets there.
@@ -73,6 +80,8 @@ type deps struct {
 func production() deps {
 	return deps{
 		docker:    dockerClient{dockerapi.New(dockerapi.DefaultSocket)},
+		lstat:     os.Lstat,
+		readFile:  os.ReadFile,
 		copies:    copiesDir,
 		base:      func(a netip.Addr) string { return "http://" + net.JoinHostPort(a.String(), strconv.Itoa(serverPort)) },
 		dial:      (&net.Dialer{}).DialContext,
@@ -84,8 +93,8 @@ func production() deps {
 
 type dockerClient struct{ *dockerapi.Client }
 
-func (c dockerClient) Pull(ctx context.Context, ref string) error {
-	s, err := c.PullImage(ctx, ref, dockerapi.RegistryAuth{})
+func (c dockerClient) Pull(ctx context.Context, ref string, auth dockerapi.RegistryAuth) error {
+	s, err := c.PullImage(ctx, ref, auth)
 	if err != nil {
 		return err
 	}

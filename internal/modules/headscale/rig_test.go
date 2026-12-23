@@ -32,6 +32,9 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/docker"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi/fake"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
@@ -72,6 +75,9 @@ type fakeDocker struct {
 	step func(name string) error
 	// hang holds a lost answer back, once the server did what was asked.
 	hang func()
+	registryauthtest.Registries
+	// onPull says whether the registry gives an image to a pull with a sign-in; nil gives it to anybody.
+	onPull func(dockerapi.RegistryAuth) error
 
 	mu         sync.Mutex
 	made       int
@@ -439,9 +445,14 @@ func (d *fakeDocker) InspectImage(_ context.Context, ref string) (dockerapi.Imag
 	return dockerapi.ImageInspect{}, nil
 }
 
-func (d *fakeDocker) Pull(_ context.Context, ref string) error {
+func (d *fakeDocker) Pull(_ context.Context, ref string, auth dockerapi.RegistryAuth) error {
 	if err := d.do("pull image"); err != nil {
 		return err
+	}
+	if d.onPull != nil {
+		if err := d.onPull(auth); err != nil {
+			return err
+		}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -561,6 +572,7 @@ type rig struct {
 	db      *store.DB
 	dbFile  string
 	docker  *fakeDocker
+	signIns *registryauthtest.Dir
 	m       module
 	journal *coretest.MemJournal
 	clock   *coretest.FakeClock
@@ -593,12 +605,12 @@ func (s *syncBuffer) String() string {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{t: t, dbFile: filepath.Join(t.TempDir(), "agent.db"), docker: newFakeDocker(t), journal: &coretest.MemJournal{}, clock: coretest.NewFakeClock(rigT0),
+	r := &rig{t: t, dbFile: filepath.Join(t.TempDir(), "agent.db"), docker: newFakeDocker(t), signIns: &registryauthtest.Dir{}, journal: &coretest.MemJournal{}, clock: coretest.NewFakeClock(rigT0),
 		log: &syncBuffer{}, units: &taskUnits{active: map[string]bool{}}, relays: func() ([]byte, error) { return []byte(rigRelays), nil }}
 	host := netip.MustParsePrefix("203.0.113.7/24")
 	r.leads = func() ([]netip.Addr, bool, error) { return []netip.Addr{host.Addr()}, false, nil }
 	r.m = module{d: deps{
-		docker: r.docker, copies: filepath.Join(t.TempDir(), "copies"), base: func(netip.Addr) string { return r.docker.srv.URL }, dial: (&net.Dialer{}).DialContext,
+		docker: r.docker, lstat: r.signIns.Lstat(enginetest.Lstat), readFile: r.signIns.ReadFile(enginetest.ReadFile), copies: filepath.Join(t.TempDir(), "copies"), base: func(netip.Addr) string { return r.docker.srv.URL }, dial: (&net.Dialer{}).DialContext,
 		relayList: func(context.Context) ([]byte, error) {
 			if err := r.docker.do("read relays"); err != nil {
 				return nil, err
@@ -626,7 +638,8 @@ func newRig(t *testing.T) *rig {
 	}
 	if _, err := store.Migrate(ctx, r.db, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "b"), Keep: 5, Now: rigT0},
 		set, []store.MigrationSet{{Module: ID, FS: agentMigrations()}, {Module: backups.ID, FS: backups.Module().Manifest().Migrations[core.SideAgent]},
-			{Module: npm.ID, FS: npm.Module().Manifest().Migrations[core.SideAgent]}}); err != nil {
+			{Module: npm.ID, FS: npm.Module().Manifest().Migrations[core.SideAgent]},
+			{Module: docker.ID, FS: docker.Module().Manifest().Migrations[core.SideAgent]}}); err != nil {
 		t.Fatal(err)
 	}
 	r.open()
@@ -643,7 +656,7 @@ func (r *rig) open() {
 	}
 	cfg := lifecycle.Config{
 		Side: core.SideAgent, Registry: reg, Validator: schema.NewValidator(), Journal: r.journal, Redact: schema.Redact,
-		Base: core.Env{HostID: "h1", DB: r.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.NewTextHandler(r.log, nil)), Files: files{d: r.docker}},
+		Base: core.Env{HostID: "h1", DB: r.db, Sealer: coretest.Sealer{}, Clock: r.clock, Log: slog.New(slog.NewTextHandler(r.log, nil)), Files: r.signIns.Files(files{d: r.docker})},
 	}
 	process, err := lifecycle.New(cfg)
 	if err != nil {
