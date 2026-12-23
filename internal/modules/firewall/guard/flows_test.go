@@ -127,10 +127,17 @@ func TestBuildFlows(t *testing.T) {
 			f:    facts{ifaces: gIfaces()},
 			want: []flow{{label: "panel", pkt: flPkt("input", "203.0.113.7", 0, "192.0.2.1", 443, "tcp")}},
 		},
+		// A controller on another host listens on loopback too, which every host has.
 		{
-			name: "no controller on this host",
-			in: Input{Plan: &core.GuardContext{Client: client4, Via: npm, PanelListen: flAddrPorts("198.51.100.80:443"),
-				AgentListen: flAddrPorts("198.51.100.80:7443"), AgentPeers: []netip.Addr{netip.MustParseAddr("192.0.2.77")}, Complete: true}},
+			name: "no controller on this host, opened through Nginx Proxy Manager",
+			in: Input{Plan: &core.GuardContext{Client: client4, Via: npm, PanelListen: flAddrPorts("127.0.0.1:8080", "[::1]:8080", "198.51.100.80:443"),
+				AgentListen: flAddrPorts("127.0.0.1:7443", "198.51.100.80:7443"), AgentPeers: []netip.Addr{netip.MustParseAddr("192.0.2.77")}, Complete: true}},
+			f: facts{ifaces: gIfaces()},
+		},
+		{
+			name: "no controller on this host, opened through a tunnel",
+			in: Input{Refresh: &core.GuardContext{Client: client4, Via: tunnel, PanelListen: flAddrPorts("[::1]:8080", "198.51.100.80:443"),
+				AgentListen: flAddrPorts("127.0.0.1:7443", "198.51.100.80:7443"), AgentPeers: []netip.Addr{netip.MustParseAddr("192.0.2.77")}, Complete: true}},
 			f: facts{ifaces: gIfaces()},
 		},
 		{

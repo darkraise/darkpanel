@@ -152,11 +152,12 @@ func fromHere(a netip.Addr, local map[netip.Addr]bool) bool {
 }
 
 // listensHere reports whether a guard context names a listener on one of
-// this host's addresses, so the controller runs here.
+// this host's addresses, so the controller runs here. Loopback tells
+// nothing: every controller listens there, and every host has it.
 func listensHere(ctxs []*core.GuardContext, local map[netip.Addr]bool) bool {
 	for _, g := range ctxs {
 		for _, l := range slices.Concat(g.PanelListen, g.AgentListen) {
-			if local[l.Addr().Unmap()] {
+			if a := l.Addr().Unmap(); local[a] && !a.IsLoopback() {
 				return true
 			}
 		}
