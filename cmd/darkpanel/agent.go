@@ -73,7 +73,7 @@ type systemdConn interface {
 }
 
 // errDevSystemd is every unit operation of a development agent's updater.
-var errDevSystemd = errors.New("agent run --dev does not manage systemd units")
+var errDevSystemd = fmt.Errorf("agent run --dev: %w", core.ErrNoUnits)
 
 // devSystemd is the systemd provider of a development agent: the host's units
 // belong to the installed services, so a development agent's update actions

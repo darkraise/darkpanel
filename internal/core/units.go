@@ -2,9 +2,14 @@ package core
 
 import (
 	"context"
+	"errors"
 	"syscall"
 	"time"
 )
+
+// ErrNoUnits is what each call answers on an agent that has no business with the
+// host's units, such as a development agent.
+var ErrNoUnits = errors.New("this agent does not manage systemd units")
 
 // Units manages systemd units through systemd's D-Bus API; Darkpanel never
 // runs systemctl (ADR 0009). Every method queues its job and returns without

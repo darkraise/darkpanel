@@ -51,6 +51,9 @@ func MayAskDocker(ctx context.Context, units core.Units) error {
 		return nil
 	}
 	socket, err := units.State(ctx, DockerSocket)
+	if errors.Is(err, core.ErrNoUnits) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

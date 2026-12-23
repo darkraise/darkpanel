@@ -409,3 +409,31 @@ func TestRcFinishesCleanup(t *testing.T) {
 		t.Errorf("applied %v, Docker asked %q; want neither", calls, d.calls)
 	}
 }
+
+// failingUnits answers every question about a unit with err.
+type failingUnits struct {
+	core.Units
+	err error
+}
+
+func (f failingUnits) State(context.Context, string) (core.UnitState, error) {
+	return core.UnitState{}, f.err
+}
+
+// A development agent has no systemd to ask, so whether somebody stopped Docker is
+// not known there; where systemd fails to answer, Docker is left alone.
+func TestMayAskDockerWithoutUnits(t *testing.T) {
+	broken := errors.New("the bus is gone")
+	for _, tt := range []struct {
+		units core.Units
+		want  error
+	}{
+		{nil, nil},
+		{failingUnits{err: fmt.Errorf("agent run --dev: %w", core.ErrNoUnits)}, nil},
+		{failingUnits{err: broken}, broken},
+	} {
+		if err := MayAskDocker(t.Context(), tt.units); !errors.Is(err, tt.want) {
+			t.Errorf("%v: %v, want %v", tt.units, err, tt.want)
+		}
+	}
+}
