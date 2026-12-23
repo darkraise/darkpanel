@@ -1,0 +1,98 @@
+table ip6 docker-bridges {
+	map filter-forward-in-jumps {
+		type ifname : verdict
+		elements = { "vrouted6" : jump filter-forward-in__vrouted6,
+			     "br-6c22541a12a6" : jump filter-forward-in__br-6c22541a12a6 }
+	}
+
+	map filter-forward-out-jumps {
+		type ifname : verdict
+		elements = { "vrouted6" : jump filter-forward-out__vrouted6,
+			     "br-6c22541a12a6" : jump filter-forward-out__br-6c22541a12a6 }
+	}
+
+	map nat-postrouting-in-jumps {
+		type ifname : verdict
+		elements = { "vrouted6" : jump nat-postrouting-in__vrouted6,
+			     "br-6c22541a12a6" : jump nat-postrouting-in__br-6c22541a12a6 }
+	}
+
+	map nat-postrouting-out-jumps {
+		type ifname : verdict
+		elements = { "vrouted6" : jump nat-postrouting-out__vrouted6,
+			     "br-6c22541a12a6" : jump nat-postrouting-out__br-6c22541a12a6 }
+	}
+
+	chain filter-FORWARD {
+		type filter hook forward priority filter; policy accept;
+		oifname vmap @filter-forward-in-jumps
+		iifname vmap @filter-forward-out-jumps
+	}
+
+	chain nat-OUTPUT {
+		type nat hook output priority dstnat; policy accept;
+		ip6 daddr != ::1 fib daddr type local counter packets 0 bytes 0 jump nat-prerouting-and-output
+	}
+
+	chain nat-POSTROUTING {
+		type nat hook postrouting priority srcnat; policy accept;
+		iifname vmap @nat-postrouting-out-jumps
+		oifname vmap @nat-postrouting-in-jumps
+	}
+
+	chain nat-PREROUTING {
+		type nat hook prerouting priority dstnat; policy accept;
+		fib daddr type local counter packets 0 bytes 0 jump nat-prerouting-and-output
+	}
+
+	chain nat-prerouting-and-output {
+		iifname != "br-6c22541a12a6" ip6 saddr != fe80::/10 udp dport 5054 counter packets 0 bytes 0 dnat to [fd00:dead::2]:53 comment "DNAT"
+		iifname != "br-6c22541a12a6" ip6 saddr != fe80::/10 udp dport 5056 counter packets 0 bytes 0 dnat to [fd00:dead::2]:53 comment "DNAT"
+		iifname != "br-6c22541a12a6" ip6 saddr != fe80::/10 tcp dport 8443 counter packets 0 bytes 0 dnat to [fd00:dead::2]:80 comment "DNAT"
+		iifname != "br-6c22541a12a6" ip6 saddr != fe80::/10 tcp dport 8444 counter packets 0 bytes 0 dnat to [fd00:dead::2]:80 comment "DNAT"
+	}
+
+	chain raw-PREROUTING {
+		type filter hook prerouting priority raw; policy accept;
+		ip6 daddr fd00:dead::2 iifname != "br-6c22541a12a6" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+	}
+
+	chain filter-forward-in__br-6c22541a12a6 {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "br-6c22541a12a6" counter packets 0 bytes 0 accept comment "ICC"
+		ip6 daddr fd00:dead::2 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr fd00:dead::2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__br-6c22541a12a6 {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__br-6c22541a12a6 {
+	}
+
+	chain nat-postrouting-out__br-6c22541a12a6 {
+		oifname != "br-6c22541a12a6" ip6 saddr fd00:dead::/64 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__vrouted6 {
+		ct state established,related counter packets 0 bytes 0 accept
+		meta l4proto ipv6-icmp counter packets 0 bytes 0 accept comment "ICMP"
+		iifname "vrouted6" counter packets 0 bytes 0 accept comment "ICC"
+		ip6 daddr 2001:db8:77::2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__vrouted6 {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__vrouted6 {
+	}
+
+	chain nat-postrouting-out__vrouted6 {
+	}
+}

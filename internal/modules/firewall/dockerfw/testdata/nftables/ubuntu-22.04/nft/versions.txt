@@ -1,0 +1,2 @@
+nftables v1.0.2 (Lester Gooch)
+5.15.0-198-generic

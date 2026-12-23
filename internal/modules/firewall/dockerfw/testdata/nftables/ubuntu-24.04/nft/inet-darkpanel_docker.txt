@@ -1,0 +1,109 @@
+table inet darkpanel_docker {
+	chain gate {
+		type filter hook forward priority filter - 10; policy accept;
+		meta mark set meta mark & 0xfeffffff
+		ct state established,related accept
+		iifname "docker0" meta mark set meta mark | 0x01000000 accept
+		iifname "br-*" jump from-bridge
+		iifname "dpcustom" meta mark set meta mark | 0x01000000 accept
+		iifname "vapart" meta mark set meta mark | 0x01000000 accept
+		iifname "vinternal" meta mark set meta mark | 0x01000000 accept
+		iifname "visolated" meta mark set meta mark | 0x01000000 accept
+		iifname "vplainsource" meta mark set meta mark | 0x01000000 accept
+		iifname "vrouted" meta mark set meta mark | 0x01000000 accept
+		iifname "vrouted6" meta mark set meta mark | 0x01000000 accept
+		iifname "vsource" meta mark set meta mark | 0x01000000 accept
+		iifname "vtrusting" meta mark set meta mark | 0x01000000 accept
+		iifname "vunprotected" meta mark set meta mark | 0x01000000 accept
+		ip saddr 10.0.0.0/8 jump private
+		ip saddr 172.16.0.0/12 jump private
+		ip saddr 192.168.0.0/16 jump private
+		ip saddr 100.64.0.0/10 jump private
+		ip6 saddr fc00::/7 jump private
+		ip6 saddr fe80::/10 jump private
+		iifname "ext0" ip daddr 10.8.0.2 tcp dport 22 ct status dnat ct original ip daddr 203.0.113.1 ct original proto-dst 2222 accept
+		ip6 daddr fd00:8::2 tcp dport 22 ct status dnat ct original ip6 daddr 2001:db8:1::1 ct original proto-dst 2222 accept
+		ct status dnat jump bindings
+		oifname "docker0" jump deny
+		oifname "br-lan" accept
+		oifname "br-*" jump deny
+		oifname "dpcustom" jump deny
+		oifname "vapart" jump deny
+		oifname "vinternal" jump deny
+		oifname "visolated" jump deny
+		oifname "vplainsource" jump deny
+		oifname "vrouted" jump deny
+		oifname "vrouted6" jump deny
+		oifname "vsource" jump deny
+		oifname "vtrusting" jump deny
+		oifname "vunprotected" jump deny
+		ip daddr 10.0.0.0/8 jump deny
+		ip daddr 172.16.0.0/12 jump deny
+		ip daddr 192.168.0.0/16 jump deny
+		ip6 daddr fc00::/7 jump deny
+	}
+
+	chain from-bridge {
+		iifname "br-lan" return
+		meta mark set meta mark | 0x01000000 accept
+	}
+
+	chain private {
+		oifname "docker0" meta mark set meta mark | 0x01000000 accept
+		oifname "br-lan" accept
+		oifname "br-*" meta mark set meta mark | 0x01000000 accept
+		oifname "dpcustom" meta mark set meta mark | 0x01000000 accept
+		oifname "vapart" meta mark set meta mark | 0x01000000 accept
+		oifname "vinternal" meta mark set meta mark | 0x01000000 accept
+		oifname "visolated" meta mark set meta mark | 0x01000000 accept
+		oifname "vplainsource" meta mark set meta mark | 0x01000000 accept
+		oifname "vrouted" meta mark set meta mark | 0x01000000 accept
+		oifname "vrouted6" meta mark set meta mark | 0x01000000 accept
+		oifname "vsource" meta mark set meta mark | 0x01000000 accept
+		oifname "vtrusting" meta mark set meta mark | 0x01000000 accept
+		oifname "vunprotected" meta mark set meta mark | 0x01000000 accept
+		accept
+	}
+
+	chain bindings {
+		ip daddr 172.17.0.2 tcp dport 80 ct original proto-dst 8080 jump dp-b-76d26265fc2a
+		ip daddr 172.17.0.2 tcp dport 80 ct original ip daddr 203.0.113.1 ct original proto-dst 8082 jump dp-b-75b4277f959c
+		ip daddr 172.17.0.2 udp dport 53 ct original proto-dst 5053 jump dp-b-dca3e039297b
+		ip daddr 172.18.0.2 tcp dport 80 ct original proto-dst 8443 jump dp-b-bd871df30246
+		ip6 daddr fd00:dead::2 tcp dport 80 ct original proto-dst 8443 jump dp-b-bd871df30246
+		ip daddr 172.18.0.2 udp dport 53 ct original proto-dst 5054 jump dp-b-6730ab15f53d
+		ip6 daddr fd00:dead::2 udp dport 53 ct original proto-dst 5054 jump dp-b-6730ab15f53d
+		jump deny
+	}
+
+	chain dp-b-76d26265fc2a {
+		ip saddr 203.0.113.0/24 jump deny
+		meta mark set meta mark | 0x01000000 accept
+	}
+
+	chain dp-b-75b4277f959c {
+		meta mark set meta mark | 0x01000000 accept
+	}
+
+	chain dp-b-dca3e039297b {
+		ip saddr 198.51.100.0/24 meta mark set meta mark | 0x01000000 accept
+		jump deny
+	}
+
+	chain dp-b-bd871df30246 {
+		ip saddr 198.51.100.0/24 meta mark set meta mark | 0x01000000 accept
+		ip6 saddr 2001:db8:1::/64 meta mark set meta mark | 0x01000000 accept
+		jump deny
+	}
+
+	chain dp-b-6730ab15f53d {
+		ip saddr 203.0.113.0/24 jump deny
+		ip6 saddr 2001:db8:2::/64 jump deny
+		meta mark set meta mark | 0x01000000 accept
+	}
+
+	chain deny {
+		limit rate 3/minute burst 10 packets log prefix "[DARKPANEL DOCKER DENY] "
+		drop
+	}
+}

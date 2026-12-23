@@ -1,0 +1,34 @@
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+enp0s2           UP             10.0.2.15/24 metric 1024 fec0::5054:ff:fecb:10b/64 fe80::5054:ff:fecb:10b/64 
+dpinet           UP             198.18.203.11/15 2001:db8:d0:cb::b/64 fe80::5054:ff:fecb:b/64 
+tailscale0       UNKNOWN        fe80::ce59:4f3d:b81c:b24a/64 
+docker0          UP             172.17.0.1/16 fe80::c822:85ff:fe6d:3d36/64 
+ext0@if2         UP             203.0.113.1/24 2001:db8:1::1/64 fe80::8017:5eff:fe74:14e/64 
+br-lan           UP             10.8.0.1/24 fd00:8::1/64 fe80::4ca3:5aff:fe64:2843/64 
+lan0@if2         UP             fe80::fcf0:6cff:fee1:e944/64 
+veth2ff8c04@if2  UP             fe80::5057:e0ff:feb0:6ba9/64 
+dpcustom         UP             172.30.0.1/24 fe80::c82:4ff:fe02:b003/64 
+vethfc05bf7@if2  UP             fe80::84bf:a0ff:fe66:4479/64 
+br-0fd26e407778  UP             172.18.0.1/16 fd00:dead::1/64 fe80::e4bd:ebff:feac:f374/64 
+veth5254a18@if2  UP             fe80::f43a:b9ff:fef9:ef6f/64 
+br-ceb609d8bdf4  UP             172.19.0.1/16 fe80::a0d0:c9ff:fe0d:c8b4/64 
+veth2e54976@if2  UP             fe80::2846:c8ff:fe26:1be8/64 
+veth03e8a52@if2  UP             fe80::a484:c4ff:fe9c:856a/64 
+vrouted          UP             172.20.0.1/24 fe80::cf1:5aff:fe94:afed/64 
+vethf040785@if2  UP             fe80::88b4:28ff:feb1:64a5/64 
+vunprotected     UP             172.21.0.1/24 fe80::e4c4:4eff:fe4a:b830/64 
+veth1b77849@if2  UP             fe80::58a9:dbff:fe30:c33b/64 
+vinternal        UP             172.22.0.1/24 fe80::6464:fff:fe6a:63de/64 
+veth90b25bc@if2  UP             fe80::1ccb:7cff:fe38:ac01/64 
+vapart           UP             172.23.0.1/24 fe80::6435:90ff:fe82:35f8/64 
+veth6292a33@if2  UP             fe80::80ab:1dff:feb2:8cac/64 
+vtrusting        UP             172.24.0.1/24 fe80::1874:6cff:fe55:d208/64 
+veth152ccca@if2  UP             fe80::e49e:afff:fe00:158a/64 
+vsource          UP             172.25.0.1/24 fe80::b8d4:c6ff:fe40:6219/64 
+vethf49ec5e@if2  UP             fe80::1c9a:7dff:fe87:450b/64 
+vplainsource     UP             172.26.0.1/24 fe80::f8e5:e3ff:fe44:e29a/64 
+veth8279a9d@if2  UP             fe80::8880:93ff:fe4f:b419/64 
+vrouted6         UP             172.27.0.1/24 2001:db8:77::1/64 fe80::9442:6ff:fe46:fe6c/64 
+veth4b607a7@if2  UP             fe80::7434:57ff:fe27:b511/64 
+visolated        UP             fe80::70c4:e1ff:feec:fb93/64 
+veth0301af2@if2  UP             fe80::a0de:60ff:fea3:f735/64 

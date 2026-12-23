@@ -1,0 +1,724 @@
+[
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "a7abb8e7fde6d329c902c899fc7297e9f658fd5afb14641c9de43ec9edba8bd7": {
+        "EndpointID": "cbea4fe20e940e0b2f0a3c1870ffd5bce05fe2ba1b31c8c28a9284cf97b9ae49",
+        "IPv4Address": "172.23.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "2a:f3:08:2b:c7:d2",
+        "Name": "apart"
+      }
+    },
+    "Created": "2026-12-23T12:54:10.392634043Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.23.0.1",
+          "Subnet": "172.23.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "5a9a28fb4a0e8f9396d6d2a3070a8cb2e801b60a842ba6b2b88dfe23a9896fdb",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "apart",
+    "Options": {
+      "com.docker.network.bridge.enable_icc": "false",
+      "com.docker.network.bridge.name": "vapart"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.23.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "7aab683441485b9b4505bfac672331c14a8f995deea7b406a6f10b0bf4dd604f": {
+        "EndpointID": "ae4d9c6c472a2183e1ac222438181b02bd3e7562bd5a2bfefa9bbfbd3826c3cf",
+        "IPv4Address": "172.17.0.2/16",
+        "IPv6Address": "",
+        "MacAddress": "c6:de:34:bb:bc:be",
+        "Name": "web"
+      }
+    },
+    "Created": "2026-12-23T12:51:59.1762906Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.17.0.1",
+          "Subnet": "172.17.0.0/16"
+        }
+      ],
+      "Driver": "default",
+      "Options": null
+    },
+    "Id": "f320bd2703766f42cb4ffc634fa6461ae6fd623c7d96c83ee2bf51ea2b50840b",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "bridge",
+    "Options": {
+      "com.docker.network.bridge.default_bridge": "true",
+      "com.docker.network.bridge.enable_icc": "true",
+      "com.docker.network.bridge.enable_ip_masquerade": "true",
+      "com.docker.network.bridge.host_binding_ipv4": "0.0.0.0",
+      "com.docker.network.bridge.name": "docker0",
+      "com.docker.network.driver.mtu": "1500"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.17.0.0/16": {
+            "DynamicIPsAvailable": 65532,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "a432177a2bef560080297eb61e614740ab1658850143175de9e43ea73eb5bf42": {
+        "EndpointID": "f6bad6a3e6243c118355246ae074f4f03f99c10f897b2fae8e3f560b50824fd4",
+        "IPv4Address": "172.30.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "1a:f3:e2:e0:23:cd",
+        "Name": "app"
+      }
+    },
+    "Created": "2026-12-23T12:53:10.358788643Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.30.0.1",
+          "Subnet": "172.30.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "278dff2aea7edb40515ee2cca4ae066594a115ebf8400a12952c7ba4c18fc22a",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "custom",
+    "Options": {
+      "com.docker.network.bridge.name": "dpcustom"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.30.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {},
+    "Created": "2026-12-23T12:51:59.113311077Z",
+    "Driver": "host",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": null,
+      "Driver": "default",
+      "Options": null
+    },
+    "Id": "b737506180c8d5a4804d8dcc6d1184f6c971a11b44b4712b7e1f778eb16f4f05",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "host",
+    "Options": {},
+    "Scope": "local",
+    "Status": {
+      "IPAM": {}
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "fd794b7ca146d068658f79a0b665e13a9bc8d37eaa9d290e4b6c7d398efb0daa": {
+        "EndpointID": "d3df8feaf65094670b2d259671ef1bf8b6193ea0b47021abf1612e7b6f07063f",
+        "IPv4Address": "172.22.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "42:1e:28:50:22:51",
+        "Name": "internal"
+      }
+    },
+    "Created": "2026-12-23T12:54:01.836679152Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.22.0.1",
+          "Subnet": "172.22.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "1f6eff6eba65aafe3f4d68b4f8a6dbe764d6410713ab406318dae7ea08aeb44e",
+    "Ingress": false,
+    "Internal": true,
+    "Labels": {},
+    "Name": "internal",
+    "Options": {
+      "com.docker.network.bridge.name": "vinternal"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.22.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "176ef76bd301dd177a00aff92a5f4fe8770213a9e5ebe94e113b54df3644a1be": {
+        "EndpointID": "1c69fa0c977718f2ee68ffee201f5fe56ad8578ff74d1278ce2f5499084d673e",
+        "IPv4Address": "172.28.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "82:79:3c:d1:ae:3f",
+        "Name": "isolated"
+      }
+    },
+    "Created": "2026-12-23T12:54:59.266891411Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.28.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "e1a2a473813a0fe28756bfb05d2aee875c1ec7f050397c59c560ebb460568812",
+    "Ingress": false,
+    "Internal": true,
+    "Labels": {},
+    "Name": "isolated",
+    "Options": {
+      "com.docker.network.bridge.gateway_mode_ipv4": "isolated",
+      "com.docker.network.bridge.name": "visolated"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.28.0.0/24": {
+            "DynamicIPsAvailable": 253,
+            "IPsInUse": 3
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {},
+    "Created": "2026-12-23T12:51:59.011462715Z",
+    "Driver": "null",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": null,
+      "Driver": "default",
+      "Options": null
+    },
+    "Id": "3ced190984939dc6de1af280aeef35a6184e79f5fd248314223a68fc6ed5e387",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "none",
+    "Options": {},
+    "Scope": "local",
+    "Status": {
+      "IPAM": {}
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "38a9881eb8d690c53398ed9e63a3da132dc9713ad8cc9928b2c76819d5791c92": {
+        "EndpointID": "22b601799e23200077f9b1234a01af5a4f97f594df9d68492b279eb42f9b4129",
+        "IPv4Address": "172.19.0.2/16",
+        "IPv6Address": "",
+        "MacAddress": "6a:7c:dc:4e:2f:37",
+        "Name": "plain"
+      },
+      "f61fdfab0c3114ab35e3f7f8c91a71f640a2b436337107309805404ef16607e8": {
+        "EndpointID": "ce35d3fb2166dba981bc7d4d067f43b878c6664e690d1c4a37bcbc6cecaa4307",
+        "IPv4Address": "172.19.0.3/16",
+        "IPv6Address": "",
+        "MacAddress": "9e:da:41:08:22:26",
+        "Name": "unpublished"
+      }
+    },
+    "Created": "2026-12-23T12:53:28.119130337Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.19.0.1",
+          "Subnet": "172.19.0.0/16"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "3d25e38baecfd0bae409e95e6b5d40da7725788430b6eddfdd1df025556976f3",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "plain",
+    "Options": {},
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.19.0.0/16": {
+            "DynamicIPsAvailable": 65531,
+            "IPsInUse": 5
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "baedb109f544c3ec2b8c944b3b10ea822c23f6c2746382e040c6e4746599db4d": {
+        "EndpointID": "9304a43d085bfc8ccec4a5d4a08a5ff42b8d27b0f27cf4f38edff5d2f6dac1c6",
+        "IPv4Address": "172.26.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "66:ef:71:78:0d:4b",
+        "Name": "plainsource"
+      }
+    },
+    "Created": "2026-12-23T12:54:39.432657753Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.26.0.1",
+          "Subnet": "172.26.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "c0c64b3b8738cdcbaa167cc0264080a67697b6bc7eae218ba7e58f59869843da",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "plainsource",
+    "Options": {
+      "com.docker.network.bridge.enable_ip_masquerade": "false",
+      "com.docker.network.bridge.name": "vplainsource"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.26.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "200cc608f073f77fc9072efc9b0de8f72cc209938c65d9864325d63aa4ed4424": {
+        "EndpointID": "6044751bfc79a104076c24e0bc8de4c63cfb84f0b67ed338fdc62c7e63d9279f",
+        "IPv4Address": "172.20.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "4a:75:4c:93:ed:db",
+        "Name": "routed"
+      }
+    },
+    "Created": "2026-12-23T12:53:43.757007421Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.20.0.1",
+          "Subnet": "172.20.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "45a3b39694f8e8fa4f39f8f8ad9a66ee094eb0818641d7ac9c1e2fb5499feaaf",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "routed",
+    "Options": {
+      "com.docker.network.bridge.gateway_mode_ipv4": "routed",
+      "com.docker.network.bridge.name": "vrouted"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.20.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "fd9855f1104f968353c0b00f1de91356f8f7cc799f9cb4084cc78c2e50d978b4": {
+        "EndpointID": "0038df518d8063838336ff7a05e7c96fadf5718b27ee6604cb33d433600e235f",
+        "IPv4Address": "172.27.0.2/24",
+        "IPv6Address": "2001:db8:77::2/64",
+        "MacAddress": "9e:ea:6e:db:a0:8e",
+        "Name": "routed6"
+      }
+    },
+    "Created": "2026-12-23T12:54:48.770875087Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": true,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.27.0.1",
+          "Subnet": "172.27.0.0/24"
+        },
+        {
+          "Gateway": "2001:db8:77::1",
+          "Subnet": "2001:db8:77::/64"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "5d7d25d02afe951d6c82c6ff17338ab25afa21e78199d4572714b0e15ffed882",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "routed6",
+    "Options": {
+      "com.docker.network.bridge.gateway_mode_ipv6": "routed",
+      "com.docker.network.bridge.name": "vrouted6"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.27.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          },
+          "2001:db8:77::/64": {
+            "DynamicIPsAvailable": 18446744073709552000,
+            "IPsInUse": 3
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "1a8c6d0a8a582ad9799ccfa052f6252242103d04d62b157c1e53c174b368511b": {
+        "EndpointID": "892e7c95fed89abcfa054020d4610a7b537b97873b4087a2e9683d9865782d39",
+        "IPv4Address": "172.25.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "fe:aa:c5:2f:cc:d6",
+        "Name": "source"
+      }
+    },
+    "Created": "2026-12-23T12:54:29.564875161Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.25.0.1",
+          "Subnet": "172.25.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "67c5528a06d6e24bfdefe09085aa6aa3fec6855602b2253886ffdd47921c1644",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "source",
+    "Options": {
+      "com.docker.network.bridge.name": "vsource",
+      "com.docker.network.host_ipv4": "203.0.113.1"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.25.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "bf7f4877b4d341e48318445d336c0c5a498d44500d44313fd2b1e02adb0f438c": {
+        "EndpointID": "5fb82bc4c4bd2e1d951e27e073bb13e08fc5a6ee9dea5c3427e472e844382018",
+        "IPv4Address": "172.24.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "5a:e7:6f:35:78:1a",
+        "Name": "trusting"
+      }
+    },
+    "Created": "2026-12-23T12:54:19.533699758Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.24.0.1",
+          "Subnet": "172.24.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "c51b2bbc1f2387f273d516ec0e60868f1eb49a998d34c4d2189b18b8ade104f8",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "trusting",
+    "Options": {
+      "com.docker.network.bridge.name": "vtrusting",
+      "com.docker.network.bridge.trusted_host_interfaces": "tailscale0:ext0"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.24.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "b06c76341bff28f83026f7e8e9ed46bf9eddd20d0b0a6e25c84c9cfd8ec6dafd": {
+        "EndpointID": "99a851e8abbac044e64020317b8ddf0dee4cdf455003cd6ba1d89f18820fa1d2",
+        "IPv4Address": "172.21.0.2/24",
+        "IPv6Address": "",
+        "MacAddress": "22:83:89:bd:27:a2",
+        "Name": "unprotected"
+      }
+    },
+    "Created": "2026-12-23T12:53:53.225423166Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.21.0.1",
+          "Subnet": "172.21.0.0/24"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "99e4063916b1bfed1ee7d0ecb4f06dd9f903f9d8009847b1909128f56e25a49c",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "unprotected",
+    "Options": {
+      "com.docker.network.bridge.gateway_mode_ipv4": "nat-unprotected",
+      "com.docker.network.bridge.name": "vunprotected"
+    },
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.21.0.0/24": {
+            "DynamicIPsAvailable": 252,
+            "IPsInUse": 4
+          }
+        }
+      }
+    }
+  },
+  {
+    "Attachable": false,
+    "ConfigFrom": {
+      "Network": ""
+    },
+    "ConfigOnly": false,
+    "Containers": {
+      "841e5a3c7e970657982441c3a9d8b2fafcdc5e0d4eca166c8934193312bbb35c": {
+        "EndpointID": "bd9ab48f7afd20530d820111d1cd47c72e4f3c0620f610db66cd953625a8bd69",
+        "IPv4Address": "172.18.0.2/16",
+        "IPv6Address": "fd00:dead::2/64",
+        "MacAddress": "82:f3:b6:f3:56:d7",
+        "Name": "six"
+      }
+    },
+    "Created": "2026-12-23T12:53:19.775943163Z",
+    "Driver": "bridge",
+    "EnableIPv4": true,
+    "EnableIPv6": true,
+    "IPAM": {
+      "Config": [
+        {
+          "Gateway": "172.18.0.1",
+          "Subnet": "172.18.0.0/16"
+        },
+        {
+          "Gateway": "fd00:dead::1",
+          "Subnet": "fd00:dead::/64"
+        }
+      ],
+      "Driver": "default",
+      "Options": {}
+    },
+    "Id": "cfb136d5033353bb820a92768f1affd20d5c0c249805c336f617826c4d704b00",
+    "Ingress": false,
+    "Internal": false,
+    "Labels": {},
+    "Name": "v6net",
+    "Options": {},
+    "Scope": "local",
+    "Status": {
+      "IPAM": {
+        "Subnets": {
+          "172.18.0.0/16": {
+            "DynamicIPsAvailable": 65532,
+            "IPsInUse": 4
+          },
+          "fd00:dead::/64": {
+            "DynamicIPsAvailable": 18446744073709552000,
+            "IPsInUse": 3
+          }
+        }
+      }
+    }
+  }
+]

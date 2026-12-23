@@ -1,0 +1,56 @@
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host noprefixroute \       valid_lft forever preferred_lft forever
+2: dpmgmt    inet 10.0.2.15/24 metric 100 brd 10.0.2.255 scope global dynamic dpmgmt\       valid_lft 85779sec preferred_lft 85779sec
+2: dpmgmt    inet6 fe80::5054:ff:fecb:10b/64 scope link \       valid_lft forever preferred_lft forever
+3: dpinet    inet 198.18.203.11/15 brd 198.19.255.255 scope global dpinet\       valid_lft forever preferred_lft forever
+3: dpinet    inet6 2001:db8:d0:cb::b/64 scope global \       valid_lft forever preferred_lft forever
+3: dpinet    inet6 fe80::5054:ff:fecb:b/64 scope link \       valid_lft forever preferred_lft forever
+4: tailscale0    inet6 fe80::e898:bc33:8984:44c3/64 scope link stable-privacy \       valid_lft forever preferred_lft forever
+5: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\       valid_lft forever preferred_lft forever
+5: docker0    inet6 fe80::6848:38ff:fefb:5c2a/64 scope link \       valid_lft forever preferred_lft forever
+6: ext0    inet 203.0.113.1/24 scope global ext0\       valid_lft forever preferred_lft forever
+6: ext0    inet6 2001:db8:1::1/64 scope global nodad \       valid_lft forever preferred_lft forever
+6: ext0    inet6 fe80::5878:24ff:fe3b:e9ba/64 scope link \       valid_lft forever preferred_lft forever
+7: br-lan    inet 10.8.0.1/24 scope global br-lan\       valid_lft forever preferred_lft forever
+7: br-lan    inet6 fd00:8::1/64 scope global nodad \       valid_lft forever preferred_lft forever
+7: br-lan    inet6 fe80::9408:6fff:fef5:4120/64 scope link \       valid_lft forever preferred_lft forever
+8: lan0    inet6 fe80::b41b:feff:fe02:1463/64 scope link \       valid_lft forever preferred_lft forever
+9: vethc89c6aa    inet6 fe80::34a1:b7ff:fe3c:ce44/64 scope link \       valid_lft forever preferred_lft forever
+10: dpcustom    inet 172.30.0.1/24 brd 172.30.0.255 scope global dpcustom\       valid_lft forever preferred_lft forever
+10: dpcustom    inet6 fe80::e83e:e6ff:fec2:8abd/64 scope link \       valid_lft forever preferred_lft forever
+11: vethb444980    inet6 fe80::20a2:9bff:feb7:6ad0/64 scope link \       valid_lft forever preferred_lft forever
+12: br-cfb136d50333    inet 172.18.0.1/16 brd 172.18.255.255 scope global br-cfb136d50333\       valid_lft forever preferred_lft forever
+12: br-cfb136d50333    inet6 fd00:dead::1/64 scope global nodad \       valid_lft forever preferred_lft forever
+12: br-cfb136d50333    inet6 fe80::e8cd:a9ff:fed4:21fa/64 scope link \       valid_lft forever preferred_lft forever
+13: veth5109abe    inet6 fe80::fc47:65ff:fe25:10e/64 scope link \       valid_lft forever preferred_lft forever
+14: br-3d25e38baecf    inet 172.19.0.1/16 brd 172.19.255.255 scope global br-3d25e38baecf\       valid_lft forever preferred_lft forever
+14: br-3d25e38baecf    inet6 fe80::3004:2bff:feca:7f13/64 scope link \       valid_lft forever preferred_lft forever
+15: veth725b8c1    inet6 fe80::c91:33ff:feed:a20b/64 scope link \       valid_lft forever preferred_lft forever
+16: veth6cdde00    inet6 fe80::c86b:e9ff:fe38:b48f/64 scope link \       valid_lft forever preferred_lft forever
+17: vrouted    inet 172.20.0.1/24 brd 172.20.0.255 scope global vrouted\       valid_lft forever preferred_lft forever
+17: vrouted    inet6 fe80::b8f5:2fff:fe40:5470/64 scope link \       valid_lft forever preferred_lft forever
+18: vethfbb9b4b    inet6 fe80::bc65:21ff:fed7:f8c1/64 scope link \       valid_lft forever preferred_lft forever
+19: vunprotected    inet 172.21.0.1/24 brd 172.21.0.255 scope global vunprotected\       valid_lft forever preferred_lft forever
+19: vunprotected    inet6 fe80::905e:c7ff:fe13:ee7b/64 scope link \       valid_lft forever preferred_lft forever
+20: vethb174eef    inet6 fe80::685e:64ff:feae:3cfd/64 scope link \       valid_lft forever preferred_lft forever
+21: vinternal    inet 172.22.0.1/24 brd 172.22.0.255 scope global vinternal\       valid_lft forever preferred_lft forever
+21: vinternal    inet6 fe80::d409:14ff:fe5e:2d27/64 scope link \       valid_lft forever preferred_lft forever
+22: veth2bf7ecb    inet6 fe80::c04b:8fff:fe3e:3751/64 scope link \       valid_lft forever preferred_lft forever
+23: vapart    inet 172.23.0.1/24 brd 172.23.0.255 scope global vapart\       valid_lft forever preferred_lft forever
+23: vapart    inet6 fe80::fcc7:abff:fe4c:e4b3/64 scope link \       valid_lft forever preferred_lft forever
+24: vethe2b21de    inet6 fe80::4477:76ff:fee7:a39e/64 scope link \       valid_lft forever preferred_lft forever
+25: vtrusting    inet 172.24.0.1/24 brd 172.24.0.255 scope global vtrusting\       valid_lft forever preferred_lft forever
+25: vtrusting    inet6 fe80::b0fc:a4ff:fec4:1e15/64 scope link \       valid_lft forever preferred_lft forever
+26: vethc97ddbc    inet6 fe80::cc67:83ff:fe48:ca2a/64 scope link \       valid_lft forever preferred_lft forever
+27: vsource    inet 172.25.0.1/24 brd 172.25.0.255 scope global vsource\       valid_lft forever preferred_lft forever
+27: vsource    inet6 fe80::c800:67ff:fe33:eace/64 scope link \       valid_lft forever preferred_lft forever
+28: veth382af0e    inet6 fe80::38ce:6aff:fec7:aa10/64 scope link \       valid_lft forever preferred_lft forever
+29: vplainsource    inet 172.26.0.1/24 brd 172.26.0.255 scope global vplainsource\       valid_lft forever preferred_lft forever
+29: vplainsource    inet6 fe80::41b:20ff:fe8a:45d0/64 scope link \       valid_lft forever preferred_lft forever
+30: veth5dbf5f8    inet6 fe80::181c:42ff:fe98:e6a/64 scope link \       valid_lft forever preferred_lft forever
+31: vrouted6    inet 172.27.0.1/24 brd 172.27.0.255 scope global vrouted6\       valid_lft forever preferred_lft forever
+31: vrouted6    inet6 2001:db8:77::1/64 scope global nodad \       valid_lft forever preferred_lft forever
+31: vrouted6    inet6 fe80::18de:f2ff:fe58:b7b4/64 scope link \       valid_lft forever preferred_lft forever
+32: veth434222e    inet6 fe80::88ae:84ff:feff:7431/64 scope link \       valid_lft forever preferred_lft forever
+33: visolated    inet6 fe80::cf5:30ff:fe46:9427/64 scope link \       valid_lft forever preferred_lft forever
+34: vethf4721a2    inet6 fe80::383f:42ff:fef0:7384/64 scope link \       valid_lft forever preferred_lft forever

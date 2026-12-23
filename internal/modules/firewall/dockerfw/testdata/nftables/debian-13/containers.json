@@ -1,0 +1,3677 @@
+[
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "0cf9926da709",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:51.373617414Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "apart",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7004"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/0cf9926da70926259d394c93783438e40449fe0e07402de2d691b50f5ab92025/hostname",
+    "HostsPath": "/var/lib/docker/containers/0cf9926da70926259d394c93783438e40449fe0e07402de2d691b50f5ab92025/hosts",
+    "Id": "0cf9926da70926259d394c93783438e40449fe0e07402de2d691b50f5ab92025",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/0cf9926da70926259d394c93783438e40449fe0e07402de2d691b50f5ab92025/0cf9926da70926259d394c93783438e40449fe0e07402de2d691b50f5ab92025-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/apart",
+    "NetworkSettings": {
+      "Networks": {
+        "apart": {
+          "Aliases": null,
+          "DNSNames": [
+            "apart",
+            "0cf9926da709"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "226fa131f4cb96f2c0ccaeb0701bcd9e394af2d6a69dcf1bd2c0c4a8188b3818",
+          "Gateway": "172.23.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.23.0.2"
+          },
+          "IPAddress": "172.23.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "6e:7c:71:8e:95:57",
+          "NetworkID": "e961d7a69a26c4a4882bcfa56b2f0f0404cb460c727ed3514a92ee436877f9d3"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "7004"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "7004"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "cb4de5ca217998b1682cf7051f0650b1e1916bb09b72104717bf65fe8e969f77",
+      "SandboxKey": "/var/run/docker/netns/cb4de5ca2179"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/0cf9926da70926259d394c93783438e40449fe0e07402de2d691b50f5ab92025/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9640,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:52.158220249Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "53/udp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "4e3f5ec0e931",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:12.383105136Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "custom",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "53/udp": [
+          {
+            "HostIp": "",
+            "HostPort": "5055"
+          }
+        ],
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "9090"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/4e3f5ec0e9313ee6c15eafb3984a8d25c92ad483aafbdcb6265e23689b20555b/hostname",
+    "HostsPath": "/var/lib/docker/containers/4e3f5ec0e9313ee6c15eafb3984a8d25c92ad483aafbdcb6265e23689b20555b/hosts",
+    "Id": "4e3f5ec0e9313ee6c15eafb3984a8d25c92ad483aafbdcb6265e23689b20555b",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/4e3f5ec0e9313ee6c15eafb3984a8d25c92ad483aafbdcb6265e23689b20555b/4e3f5ec0e9313ee6c15eafb3984a8d25c92ad483aafbdcb6265e23689b20555b-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/app",
+    "NetworkSettings": {
+      "Networks": {
+        "custom": {
+          "Aliases": null,
+          "DNSNames": [
+            "app",
+            "4e3f5ec0e931"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "0d4cfdbe15f008ffae05f6df39c4ed59c8712355f011ebbdaaebe726889cfcad",
+          "Gateway": "172.30.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.30.0.2"
+          },
+          "IPAddress": "172.30.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "6e:b3:db:d4:a7:49",
+          "NetworkID": "59b5a8dbdd1b347898f294b0a30d59a3a12bcba2205258589aefd31f37740d4b"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "53/udp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "5055"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "5055"
+          }
+        ],
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "9090"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "9090"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "ab5be4d270da8b618a191856c05e15db3d1ee590f58f00a6f69d7674bc101a9a",
+      "SandboxKey": "/var/run/docker/netns/ab5be4d270da"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/4e3f5ec0e9313ee6c15eafb3984a8d25c92ad483aafbdcb6265e23689b20555b/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 8939,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:13.347239698Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "11eb7b72c232",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:46.220857817Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "internal",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7003"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/11eb7b72c232f65e06a805b2b9f3561ed98e9a1c33f2493849bc7e76ee0dcaec/hostname",
+    "HostsPath": "/var/lib/docker/containers/11eb7b72c232f65e06a805b2b9f3561ed98e9a1c33f2493849bc7e76ee0dcaec/hosts",
+    "Id": "11eb7b72c232f65e06a805b2b9f3561ed98e9a1c33f2493849bc7e76ee0dcaec",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/11eb7b72c232f65e06a805b2b9f3561ed98e9a1c33f2493849bc7e76ee0dcaec/11eb7b72c232f65e06a805b2b9f3561ed98e9a1c33f2493849bc7e76ee0dcaec-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/internal",
+    "NetworkSettings": {
+      "Networks": {
+        "internal": {
+          "Aliases": null,
+          "DNSNames": [
+            "internal",
+            "11eb7b72c232"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "b46ca24733ef424a8727f13c592cdfc38b882a78915adab097bcd733c04bcf64",
+          "Gateway": "",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.22.0.2"
+          },
+          "IPAddress": "172.22.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "66:1f:0d:65:dc:05",
+          "NetworkID": "e2b9401db976f00c05b36c8396495808afe354bb04efc5e980a4a6eac2ab39f1"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": null,
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "d331f0db315302fe1368a79d2d7a09d7e79b7cc376def0e4da021e3a6158f04a",
+      "SandboxKey": "/var/run/docker/netns/d331f0db3153"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/11eb7b72c232f65e06a805b2b9f3561ed98e9a1c33f2493849bc7e76ee0dcaec/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9557,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:47.120399386Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "fa9c759c5d1e",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:12:17.648321447Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "isolated",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {},
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/fa9c759c5d1ea89732afeef8c89a4c6db68873108c64d54463b34e0e8c7ee6b5/hostname",
+    "HostsPath": "/var/lib/docker/containers/fa9c759c5d1ea89732afeef8c89a4c6db68873108c64d54463b34e0e8c7ee6b5/hosts",
+    "Id": "fa9c759c5d1ea89732afeef8c89a4c6db68873108c64d54463b34e0e8c7ee6b5",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/fa9c759c5d1ea89732afeef8c89a4c6db68873108c64d54463b34e0e8c7ee6b5/fa9c759c5d1ea89732afeef8c89a4c6db68873108c64d54463b34e0e8c7ee6b5-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/isolated",
+    "NetworkSettings": {
+      "Networks": {
+        "isolated": {
+          "Aliases": null,
+          "DNSNames": [
+            "isolated",
+            "fa9c759c5d1e"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "b6d2234fe2d5e7210d84229d967bfe7bf0abbabafc2dd841c31fe63ad9c1707e",
+          "Gateway": "",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.28.0.2"
+          },
+          "IPAddress": "172.28.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "c6:16:fe:87:96:bb",
+          "NetworkID": "dcd07fb136cc4fe367d707896e646aea86de85e85bc401cac4992431854dfa8c"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "ee2eb7cff9f6bfd0751f4dc23516b0175e4c5ad00c1206c515b839d6ff94f249",
+      "SandboxKey": "/var/run/docker/netns/ee2eb7cff9f6"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/fa9c759c5d1ea89732afeef8c89a4c6db68873108c64d54463b34e0e8c7ee6b5/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 10160,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:12:18.487258282Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "3c81bb3cd66c",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:25.162825839Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "plain",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "9191"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/3c81bb3cd66cbda8148e67952f07a182c9d59f070b7f999223c57780b3f4286c/hostname",
+    "HostsPath": "/var/lib/docker/containers/3c81bb3cd66cbda8148e67952f07a182c9d59f070b7f999223c57780b3f4286c/hosts",
+    "Id": "3c81bb3cd66cbda8148e67952f07a182c9d59f070b7f999223c57780b3f4286c",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/3c81bb3cd66cbda8148e67952f07a182c9d59f070b7f999223c57780b3f4286c/3c81bb3cd66cbda8148e67952f07a182c9d59f070b7f999223c57780b3f4286c-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/plain",
+    "NetworkSettings": {
+      "Networks": {
+        "plain": {
+          "Aliases": null,
+          "DNSNames": [
+            "plain",
+            "3c81bb3cd66c"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "a6991528fc708999acf0379baf8825233681bf3d5f2eb13ea1b11453259f0aff",
+          "Gateway": "172.19.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.19.0.2"
+          },
+          "IPAddress": "172.19.0.2",
+          "IPPrefixLen": 16,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "de:df:3a:07:7f:b6",
+          "NetworkID": "550ca9cc28110d19c844ffeb6f8eb7a231aa4abf1f1697a545de7d2bba600a2a"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "9191"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "9191"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "9a390fb8c45c719b66a92631861f7f701f5def350c85a060578e30fca6328a5e",
+      "SandboxKey": "/var/run/docker/netns/9a390fb8c45c"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/3c81bb3cd66cbda8148e67952f07a182c9d59f070b7f999223c57780b3f4286c/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9198,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:25.821204466Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "5a13374600d9",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:12:07.636188776Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "plainsource",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7009"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/5a13374600d9c34617228640e1561fe83a82eb49a22d7b64c5f35abdf99fc77a/hostname",
+    "HostsPath": "/var/lib/docker/containers/5a13374600d9c34617228640e1561fe83a82eb49a22d7b64c5f35abdf99fc77a/hosts",
+    "Id": "5a13374600d9c34617228640e1561fe83a82eb49a22d7b64c5f35abdf99fc77a",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/5a13374600d9c34617228640e1561fe83a82eb49a22d7b64c5f35abdf99fc77a/5a13374600d9c34617228640e1561fe83a82eb49a22d7b64c5f35abdf99fc77a-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/plainsource",
+    "NetworkSettings": {
+      "Networks": {
+        "plainsource": {
+          "Aliases": null,
+          "DNSNames": [
+            "plainsource",
+            "5a13374600d9"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "71eae35337e87c63a90df8d030c34bed5d75c02a22d5233e740229c464057538",
+          "Gateway": "172.26.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.26.0.2"
+          },
+          "IPAddress": "172.26.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "ca:8a:3e:ec:45:30",
+          "NetworkID": "0d4cdfa23a3c549af9c0f43f650822464d875519da3ebb9dd01cc2203547b7ec"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "7009"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "7009"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "3e47e753475145e82ff14783baba055ab333813f94da67fc2c19224c3637e111",
+      "SandboxKey": "/var/run/docker/netns/3e47e7534751"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/5a13374600d9c34617228640e1561fe83a82eb49a22d7b64c5f35abdf99fc77a/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9973,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:12:08.217350535Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "91c306a1ad58",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:35.034388155Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "routed",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7001"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/91c306a1ad58715dd138452ca3bc825f8791262e7ca15a0bad488405a7d506d8/hostname",
+    "HostsPath": "/var/lib/docker/containers/91c306a1ad58715dd138452ca3bc825f8791262e7ca15a0bad488405a7d506d8/hosts",
+    "Id": "91c306a1ad58715dd138452ca3bc825f8791262e7ca15a0bad488405a7d506d8",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/91c306a1ad58715dd138452ca3bc825f8791262e7ca15a0bad488405a7d506d8/91c306a1ad58715dd138452ca3bc825f8791262e7ca15a0bad488405a7d506d8-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/routed",
+    "NetworkSettings": {
+      "Networks": {
+        "routed": {
+          "Aliases": null,
+          "DNSNames": [
+            "routed",
+            "91c306a1ad58"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "62d9ef982b8883b9d02c7c06acaa3f046d2ec329e89be7bb6dfdcee748b2ed7c",
+          "Gateway": "172.20.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.20.0.2"
+          },
+          "IPAddress": "172.20.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "ee:e7:4b:30:a2:f2",
+          "NetworkID": "72e76335816be35161a5866e6559f23dd933aafc69b3c9a0d81f99692bb37b36"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": [
+          {
+            "HostIp": "::",
+            "HostPort": "7001"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": ""
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "7a34198b0ce8e12103d320568089b04ef2fbc3ab7a0cb695897b338714d9a238",
+      "SandboxKey": "/var/run/docker/netns/7a34198b0ce8"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/91c306a1ad58715dd138452ca3bc825f8791262e7ca15a0bad488405a7d506d8/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9368,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:36.142640468Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "9ea6c5d00189",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:12:12.39769048Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "routed6",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7010"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/9ea6c5d00189f9cd5db5299e2d87796196c81738e95f4201ef6883ca2bc95b6e/hostname",
+    "HostsPath": "/var/lib/docker/containers/9ea6c5d00189f9cd5db5299e2d87796196c81738e95f4201ef6883ca2bc95b6e/hosts",
+    "Id": "9ea6c5d00189f9cd5db5299e2d87796196c81738e95f4201ef6883ca2bc95b6e",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/9ea6c5d00189f9cd5db5299e2d87796196c81738e95f4201ef6883ca2bc95b6e/9ea6c5d00189f9cd5db5299e2d87796196c81738e95f4201ef6883ca2bc95b6e-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/routed6",
+    "NetworkSettings": {
+      "Networks": {
+        "routed6": {
+          "Aliases": null,
+          "DNSNames": [
+            "routed6",
+            "9ea6c5d00189"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "d101e4c1269092455d8b78a0afe8a397119aa961ba7960370dbb77a0e54a4afb",
+          "Gateway": "172.27.0.1",
+          "GlobalIPv6Address": "2001:db8:77::2",
+          "GlobalIPv6PrefixLen": 64,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.27.0.2",
+            "IPv6Address": "2001:db8:77::2"
+          },
+          "IPAddress": "172.27.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "2001:db8:77::1",
+          "Links": null,
+          "MacAddress": "4e:d3:44:3c:77:71",
+          "NetworkID": "59288ca89dc8943d12136ace6c61ba932d4fdbf3b4ddeb9a38bb3ca5dd0fe7e5"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "7010"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": ""
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "9339aaefa2fa9fbc94dfaf49ddf7737b02bafc9cee5912fdd42e18c835d8f9e7",
+      "SandboxKey": "/var/run/docker/netns/9339aaefa2fa"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/9ea6c5d00189f9cd5db5299e2d87796196c81738e95f4201ef6883ca2bc95b6e/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 10071,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:12:13.055118976Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "53/udp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "46063ded7c4e",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:18.940026466Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "v6net",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "53/udp": [
+          {
+            "HostIp": "",
+            "HostPort": "5054"
+          },
+          {
+            "HostIp": "",
+            "HostPort": "5056"
+          }
+        ],
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "8443"
+          },
+          {
+            "HostIp": "",
+            "HostPort": "8444"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/46063ded7c4e18356434ccb11bdc65c61971995f69d611bdbef0d94dbef64a0f/hostname",
+    "HostsPath": "/var/lib/docker/containers/46063ded7c4e18356434ccb11bdc65c61971995f69d611bdbef0d94dbef64a0f/hosts",
+    "Id": "46063ded7c4e18356434ccb11bdc65c61971995f69d611bdbef0d94dbef64a0f",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/46063ded7c4e18356434ccb11bdc65c61971995f69d611bdbef0d94dbef64a0f/46063ded7c4e18356434ccb11bdc65c61971995f69d611bdbef0d94dbef64a0f-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/six",
+    "NetworkSettings": {
+      "Networks": {
+        "v6net": {
+          "Aliases": null,
+          "DNSNames": [
+            "six",
+            "46063ded7c4e"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "86e839c745f2a21d7240a532cfd3283db6d6e7f4723cad96e05aaffea447293a",
+          "Gateway": "172.18.0.1",
+          "GlobalIPv6Address": "fd00:dead::2",
+          "GlobalIPv6PrefixLen": 64,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.18.0.2",
+            "IPv6Address": "fd00:dead::2"
+          },
+          "IPAddress": "172.18.0.2",
+          "IPPrefixLen": 16,
+          "IPv6Gateway": "fd00:dead::1",
+          "Links": null,
+          "MacAddress": "0e:b3:23:e1:a4:77",
+          "NetworkID": "6c22541a12a6c248130cae8121c7dfcc4d9caa0fba4d849170005035c205a152"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "53/udp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "5054"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "5054"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "5056"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "5056"
+          }
+        ],
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8443"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "8443"
+          },
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8444"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "8444"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "38a75c26ae32839eae63a08a59eaf24b5eab00e4d0dcd43330889193e9d4b7cf",
+      "SandboxKey": "/var/run/docker/netns/38a75c26ae32"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/46063ded7c4e18356434ccb11bdc65c61971995f69d611bdbef0d94dbef64a0f/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9052,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:19.749312976Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "81/tcp": {},
+        "82/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "960f08dfc2fd",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:12:02.260759367Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "source",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7006"
+          }
+        ],
+        "81/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7007"
+          }
+        ],
+        "82/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7008"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/960f08dfc2fd7eecd54dfcd178b92ac1c075cabf1e22984a3fc494871fe49d87/hostname",
+    "HostsPath": "/var/lib/docker/containers/960f08dfc2fd7eecd54dfcd178b92ac1c075cabf1e22984a3fc494871fe49d87/hosts",
+    "Id": "960f08dfc2fd7eecd54dfcd178b92ac1c075cabf1e22984a3fc494871fe49d87",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/960f08dfc2fd7eecd54dfcd178b92ac1c075cabf1e22984a3fc494871fe49d87/960f08dfc2fd7eecd54dfcd178b92ac1c075cabf1e22984a3fc494871fe49d87-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/source",
+    "NetworkSettings": {
+      "Networks": {
+        "source": {
+          "Aliases": null,
+          "DNSNames": [
+            "source",
+            "960f08dfc2fd"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "b3a491097961257e6f7f185ec8462fca0a57a174fc65b63118f7c6aedb10171b",
+          "Gateway": "172.25.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.25.0.2"
+          },
+          "IPAddress": "172.25.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "86:ce:3b:fe:1b:1c",
+          "NetworkID": "445dc44b9719efaf11478ab38e0f2ab82394b1027c39b6f5b4d2f39275fda3a4"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "7006"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "7006"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "81/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "7007"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "7007"
+          }
+        ],
+        "82/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "7008"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "7008"
+          }
+        ],
+        "8443/tcp": null
+      },
+      "SandboxID": "987ad4dbae0a4e41ff4fa1da40fb620f3777e81f9bd5bbae625d1df94f03f7fe",
+      "SandboxKey": "/var/run/docker/netns/987ad4dbae0a"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/960f08dfc2fd7eecd54dfcd178b92ac1c075cabf1e22984a3fc494871fe49d87/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9841,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:12:03.184185448Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "3b74d1020762",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:56.665355736Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "trusting",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7005"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/3b74d10207624038c4e3b7e91c0698b1f1342defcc3181d66bbc471aa50d945e/hostname",
+    "HostsPath": "/var/lib/docker/containers/3b74d10207624038c4e3b7e91c0698b1f1342defcc3181d66bbc471aa50d945e/hosts",
+    "Id": "3b74d10207624038c4e3b7e91c0698b1f1342defcc3181d66bbc471aa50d945e",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/3b74d10207624038c4e3b7e91c0698b1f1342defcc3181d66bbc471aa50d945e/3b74d10207624038c4e3b7e91c0698b1f1342defcc3181d66bbc471aa50d945e-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/trusting",
+    "NetworkSettings": {
+      "Networks": {
+        "trusting": {
+          "Aliases": null,
+          "DNSNames": [
+            "trusting",
+            "3b74d1020762"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "8fc7ec0ad5f635f7994e116b7acfde1ac261331d89c4bf95ddf8cc88dee7350f",
+          "Gateway": "172.24.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.24.0.2"
+          },
+          "IPAddress": "172.24.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "a2:01:4f:4d:cc:ab",
+          "NetworkID": "270cade5f6122f7d9a0a57251d8537deba916d6a9abbd9f853ef361c11b29eaa"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "7005"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "7005"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "b7994a20c4f6dff1a11e827600a730b60427207434b1da18a327ca424e2244f2",
+      "SandboxKey": "/var/run/docker/netns/b7994a20c4f6"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/3b74d10207624038c4e3b7e91c0698b1f1342defcc3181d66bbc471aa50d945e/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9745,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:57.331551846Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "84a95687ac0c",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:41.171193204Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "unprotected",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "7002"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/84a95687ac0cb5334c0a3f4e8cf996842678028288bbb8eba5ccc9a3ac27ee9c/hostname",
+    "HostsPath": "/var/lib/docker/containers/84a95687ac0cb5334c0a3f4e8cf996842678028288bbb8eba5ccc9a3ac27ee9c/hosts",
+    "Id": "84a95687ac0cb5334c0a3f4e8cf996842678028288bbb8eba5ccc9a3ac27ee9c",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/84a95687ac0cb5334c0a3f4e8cf996842678028288bbb8eba5ccc9a3ac27ee9c/84a95687ac0cb5334c0a3f4e8cf996842678028288bbb8eba5ccc9a3ac27ee9c-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/unprotected",
+    "NetworkSettings": {
+      "Networks": {
+        "unprotected": {
+          "Aliases": null,
+          "DNSNames": [
+            "unprotected",
+            "84a95687ac0c"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "4fb8f12cbf5682a9f7d7273eea41e5a76593804809715d243b9ba847a9898ec9",
+          "Gateway": "172.21.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.21.0.2"
+          },
+          "IPAddress": "172.21.0.2",
+          "IPPrefixLen": 24,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "ce:57:29:1b:b0:21",
+          "NetworkID": "53fd4c43aaf7d91ba1be1d7819eb31ebccfc2a6bbdf19c244816237797bb7800"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "7002"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "7002"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "380af6556d6c7cb6126659b56cc12cab6052e70cfa08eca13b0be439156f766e",
+      "SandboxKey": "/var/run/docker/netns/380af6556d6c"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/84a95687ac0cb5334c0a3f4e8cf996842678028288bbb8eba5ccc9a3ac27ee9c/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9459,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:41.897428455Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "997c78f74080",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:29.634482726Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "plain",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {},
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/997c78f7408087fc6fae17b64b3042d0ebd924ce249527a06f3dd72c07351b08/hostname",
+    "HostsPath": "/var/lib/docker/containers/997c78f7408087fc6fae17b64b3042d0ebd924ce249527a06f3dd72c07351b08/hosts",
+    "Id": "997c78f7408087fc6fae17b64b3042d0ebd924ce249527a06f3dd72c07351b08",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/997c78f7408087fc6fae17b64b3042d0ebd924ce249527a06f3dd72c07351b08/997c78f7408087fc6fae17b64b3042d0ebd924ce249527a06f3dd72c07351b08-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/unpublished",
+    "NetworkSettings": {
+      "Networks": {
+        "plain": {
+          "Aliases": null,
+          "DNSNames": [
+            "unpublished",
+            "997c78f74080"
+          ],
+          "DriverOpts": null,
+          "EndpointID": "0ee2f978125876186dbfcf5f6370efb2210954a7a25abdba0215e5a9ca9abbc8",
+          "Gateway": "172.19.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": {
+            "IPv4Address": "172.19.0.3"
+          },
+          "IPAddress": "172.19.0.3",
+          "IPPrefixLen": 16,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "36:11:6d:ce:8d:57",
+          "NetworkID": "550ca9cc28110d19c844ffeb6f8eb7a231aa4abf1f1697a545de7d2bba600a2a"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "7f2cc1d14a090314e86830902035b053b2a68a1080dc1b48c524e0c28bdf2cc6",
+      "SandboxKey": "/var/run/docker/netns/7f2cc1d14a09"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/997c78f7408087fc6fae17b64b3042d0ebd924ce249527a06f3dd72c07351b08/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 9287,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:30.699046062Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  },
+  {
+    "AppArmorProfile": "docker-default",
+    "Args": [
+      "-http01",
+      ":80",
+      "-dnsserver",
+      ":53",
+      "-https01",
+      "",
+      "-tlsalpn01",
+      "",
+      "-doh",
+      ""
+    ],
+    "Config": {
+      "AttachStderr": false,
+      "AttachStdin": false,
+      "AttachStdout": false,
+      "Cmd": [
+        "-http01",
+        ":80",
+        "-dnsserver",
+        ":53",
+        "-https01",
+        "",
+        "-tlsalpn01",
+        "",
+        "-doh",
+        ""
+      ],
+      "Domainname": "",
+      "Entrypoint": [
+        "/app"
+      ],
+      "Env": [
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+        "5001/tcp": {},
+        "5002/tcp": {},
+        "5003/tcp": {},
+        "53/udp": {},
+        "80/tcp": {},
+        "8053/tcp": {},
+        "8055/tcp": {},
+        "8443/tcp": {}
+      },
+      "Hostname": "06242e50664f",
+      "Image": "server:1",
+      "Labels": {
+        "org.opencontainers.image.created": "2026-04-20T20:52:33.997Z",
+        "org.opencontainers.image.description": "A miniature version of Boulder, Pebble is a small RFC 8555 ACME test server not suited for a production certificate authority.",
+        "org.opencontainers.image.licenses": "MPL-2.0",
+        "org.opencontainers.image.revision": "b1e1ca4f3c30abb64111adaca4544bc5374cc306",
+        "org.opencontainers.image.source": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.title": "pebble",
+        "org.opencontainers.image.url": "https://github.com/letsencrypt/pebble",
+        "org.opencontainers.image.version": "2"
+      },
+      "OpenStdin": false,
+      "StdinOnce": false,
+      "Tty": false,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    },
+    "Created": "2026-12-23T14:11:05.569074697Z",
+    "Driver": "overlayfs",
+    "ExecIDs": null,
+    "HostConfig": {
+      "AutoRemove": false,
+      "Binds": null,
+      "BlkioDeviceReadBps": [],
+      "BlkioDeviceReadIOps": [],
+      "BlkioDeviceWriteBps": [],
+      "BlkioDeviceWriteIOps": [],
+      "BlkioWeight": 0,
+      "BlkioWeightDevice": [],
+      "CapAdd": null,
+      "CapDrop": null,
+      "Cgroup": "",
+      "CgroupParent": "",
+      "CgroupnsMode": "private",
+      "ConsoleSize": [
+        0,
+        0
+      ],
+      "ContainerIDFile": "",
+      "CpuCount": 0,
+      "CpuPercent": 0,
+      "CpuPeriod": 0,
+      "CpuQuota": 0,
+      "CpuRealtimePeriod": 0,
+      "CpuRealtimeRuntime": 0,
+      "CpuShares": 0,
+      "CpusetCpus": "",
+      "CpusetMems": "",
+      "DeviceCgroupRules": null,
+      "DeviceRequests": null,
+      "Devices": [],
+      "Dns": null,
+      "DnsOptions": [],
+      "DnsSearch": [],
+      "ExtraHosts": null,
+      "GroupAdd": null,
+      "IOMaximumBandwidth": 0,
+      "IOMaximumIOps": 0,
+      "IpcMode": "private",
+      "Isolation": "",
+      "Links": null,
+      "LogConfig": {
+        "Config": {},
+        "Type": "json-file"
+      },
+      "MaskedPaths": [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/interrupts",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/sys/devices/virtual/powercap",
+        "/sys/firmware"
+      ],
+      "Memory": 0,
+      "MemoryReservation": 0,
+      "MemorySwap": 0,
+      "MemorySwappiness": null,
+      "NanoCpus": 0,
+      "NetworkMode": "bridge",
+      "OomKillDisable": null,
+      "OomScoreAdj": 0,
+      "PidMode": "",
+      "PidsLimit": null,
+      "PortBindings": {
+        "53/udp": [
+          {
+            "HostIp": "",
+            "HostPort": "5053"
+          }
+        ],
+        "80/tcp": [
+          {
+            "HostIp": "",
+            "HostPort": "8080"
+          },
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "8081"
+          },
+          {
+            "HostIp": "203.0.113.1",
+            "HostPort": "8082"
+          }
+        ]
+      },
+      "Privileged": false,
+      "PublishAllPorts": false,
+      "ReadonlyPaths": [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger"
+      ],
+      "ReadonlyRootfs": false,
+      "RestartPolicy": {
+        "MaximumRetryCount": 0,
+        "Name": "always"
+      },
+      "Runtime": "runc",
+      "SecurityOpt": null,
+      "ShmSize": 67108864,
+      "UTSMode": "",
+      "Ulimits": null,
+      "UsernsMode": "",
+      "VolumeDriver": "",
+      "VolumesFrom": null
+    },
+    "HostnamePath": "/var/lib/docker/containers/06242e50664ffd23f0de78f2b3655f4d811f06e3020dbd19109bbcf4b726d183/hostname",
+    "HostsPath": "/var/lib/docker/containers/06242e50664ffd23f0de78f2b3655f4d811f06e3020dbd19109bbcf4b726d183/hosts",
+    "Id": "06242e50664ffd23f0de78f2b3655f4d811f06e3020dbd19109bbcf4b726d183",
+    "Image": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+    "ImageManifestDescriptor": {
+      "digest": "sha256:b54284b42a9422b256e3523001244b920af72e6569c1a170d63b9e89245f2f4a",
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "size": 746
+    },
+    "LogPath": "/var/lib/docker/containers/06242e50664ffd23f0de78f2b3655f4d811f06e3020dbd19109bbcf4b726d183/06242e50664ffd23f0de78f2b3655f4d811f06e3020dbd19109bbcf4b726d183-json.log",
+    "MountLabel": "",
+    "Mounts": [],
+    "Name": "/web",
+    "NetworkSettings": {
+      "Networks": {
+        "bridge": {
+          "Aliases": null,
+          "DNSNames": null,
+          "DriverOpts": null,
+          "EndpointID": "04a6ee595ca32f291a185dfd93e0a96547783ee84c7adda0d3c83de6caed75cf",
+          "Gateway": "172.17.0.1",
+          "GlobalIPv6Address": "",
+          "GlobalIPv6PrefixLen": 0,
+          "GwPriority": 0,
+          "IPAMConfig": null,
+          "IPAddress": "172.17.0.2",
+          "IPPrefixLen": 16,
+          "IPv6Gateway": "",
+          "Links": null,
+          "MacAddress": "6e:07:4a:77:e2:f7",
+          "NetworkID": "fba271b8477b1b058a37e79d56dc6688656edb75d3fc305270b5ddb9566a13b4"
+        }
+      },
+      "Ports": {
+        "5001/tcp": null,
+        "5002/tcp": null,
+        "5003/tcp": null,
+        "53/udp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "5053"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "5053"
+          }
+        ],
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8080"
+          },
+          {
+            "HostIp": "::",
+            "HostPort": "8080"
+          },
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "8081"
+          },
+          {
+            "HostIp": "203.0.113.1",
+            "HostPort": "8082"
+          }
+        ],
+        "8053/tcp": null,
+        "8055/tcp": null,
+        "8443/tcp": null
+      },
+      "SandboxID": "5438fe35a9eb00dde45e189ec0976d009bd88f804beb8ccfd42836f6d8d11a17",
+      "SandboxKey": "/var/run/docker/netns/5438fe35a9eb"
+    },
+    "Path": "/app",
+    "Platform": "linux",
+    "ProcessLabel": "",
+    "ResolvConfPath": "/var/lib/docker/containers/06242e50664ffd23f0de78f2b3655f4d811f06e3020dbd19109bbcf4b726d183/resolv.conf",
+    "RestartCount": 0,
+    "State": {
+      "Dead": false,
+      "Error": "",
+      "ExitCode": 0,
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "OOMKilled": false,
+      "Paused": false,
+      "Pid": 8805,
+      "Restarting": false,
+      "Running": true,
+      "StartedAt": "2026-12-23T14:11:06.55867342Z",
+      "Status": "running"
+    },
+    "Storage": {
+      "RootFS": {
+        "Snapshot": {
+          "Name": "overlayfs"
+        }
+      }
+    }
+  }
+]

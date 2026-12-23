@@ -1,0 +1,9 @@
+table ip filter
+table ip nat
+table ip6 filter
+table ip6 nat
+table ip docker-bridges
+table ip6 docker-bridges
+table inet darkpanel_docker
+table ip mangle
+table ip6 mangle

@@ -1,0 +1,375 @@
+table ip docker-bridges {
+	map filter-forward-in-jumps {
+		type ifname : verdict
+		elements = { "vapart" : jump filter-forward-in__vapart,
+			     "docker0" : jump filter-forward-in__docker0,
+			     "vrouted" : jump filter-forward-in__vrouted,
+			     "vsource" : jump filter-forward-in__vsource,
+			     "vrouted6" : jump filter-forward-in__vrouted6,
+			     "dpcustom" : jump filter-forward-in__dpcustom,
+			     "visolated" : jump filter-forward-in__visolated,
+			     "vtrusting" : jump filter-forward-in__vtrusting,
+			     "vinternal" : jump filter-forward-in__vinternal,
+			     "vunprotected" : jump filter-forward-in__vunprotected,
+			     "vplainsource" : jump filter-forward-in__vplainsource,
+			     "br-cfb136d50333" : jump filter-forward-in__br-cfb136d50333,
+			     "br-3d25e38baecf" : jump filter-forward-in__br-3d25e38baecf }
+	}
+
+	map filter-forward-out-jumps {
+		type ifname : verdict
+		elements = { "vapart" : jump filter-forward-out__vapart,
+			     "docker0" : jump filter-forward-out__docker0,
+			     "vrouted" : jump filter-forward-out__vrouted,
+			     "vsource" : jump filter-forward-out__vsource,
+			     "vrouted6" : jump filter-forward-out__vrouted6,
+			     "dpcustom" : jump filter-forward-out__dpcustom,
+			     "visolated" : jump filter-forward-out__visolated,
+			     "vtrusting" : jump filter-forward-out__vtrusting,
+			     "vinternal" : jump filter-forward-out__vinternal,
+			     "vunprotected" : jump filter-forward-out__vunprotected,
+			     "vplainsource" : jump filter-forward-out__vplainsource,
+			     "br-cfb136d50333" : jump filter-forward-out__br-cfb136d50333,
+			     "br-3d25e38baecf" : jump filter-forward-out__br-3d25e38baecf }
+	}
+
+	map nat-postrouting-in-jumps {
+		type ifname : verdict
+		elements = { "vapart" : jump nat-postrouting-in__vapart,
+			     "docker0" : jump nat-postrouting-in__docker0,
+			     "vrouted" : jump nat-postrouting-in__vrouted,
+			     "vsource" : jump nat-postrouting-in__vsource,
+			     "vrouted6" : jump nat-postrouting-in__vrouted6,
+			     "dpcustom" : jump nat-postrouting-in__dpcustom,
+			     "visolated" : jump nat-postrouting-in__visolated,
+			     "vtrusting" : jump nat-postrouting-in__vtrusting,
+			     "vinternal" : jump nat-postrouting-in__vinternal,
+			     "vunprotected" : jump nat-postrouting-in__vunprotected,
+			     "vplainsource" : jump nat-postrouting-in__vplainsource,
+			     "br-cfb136d50333" : jump nat-postrouting-in__br-cfb136d50333,
+			     "br-3d25e38baecf" : jump nat-postrouting-in__br-3d25e38baecf }
+	}
+
+	map nat-postrouting-out-jumps {
+		type ifname : verdict
+		elements = { "vapart" : jump nat-postrouting-out__vapart,
+			     "docker0" : jump nat-postrouting-out__docker0,
+			     "vrouted" : jump nat-postrouting-out__vrouted,
+			     "vsource" : jump nat-postrouting-out__vsource,
+			     "vrouted6" : jump nat-postrouting-out__vrouted6,
+			     "dpcustom" : jump nat-postrouting-out__dpcustom,
+			     "visolated" : jump nat-postrouting-out__visolated,
+			     "vtrusting" : jump nat-postrouting-out__vtrusting,
+			     "vinternal" : jump nat-postrouting-out__vinternal,
+			     "vunprotected" : jump nat-postrouting-out__vunprotected,
+			     "vplainsource" : jump nat-postrouting-out__vplainsource,
+			     "br-cfb136d50333" : jump nat-postrouting-out__br-cfb136d50333,
+			     "br-3d25e38baecf" : jump nat-postrouting-out__br-3d25e38baecf }
+	}
+
+	chain filter-FORWARD {
+		type filter hook forward priority filter; policy accept;
+		oifname vmap @filter-forward-in-jumps
+		iifname vmap @filter-forward-out-jumps
+	}
+
+	chain nat-OUTPUT {
+		type nat hook output priority -100; policy accept;
+		ip daddr != 127.0.0.0/8 fib daddr type local counter packets 0 bytes 0 jump nat-prerouting-and-output
+	}
+
+	chain nat-POSTROUTING {
+		type nat hook postrouting priority srcnat; policy accept;
+		iifname vmap @nat-postrouting-out-jumps
+		oifname vmap @nat-postrouting-in-jumps
+	}
+
+	chain nat-PREROUTING {
+		type nat hook prerouting priority dstnat; policy accept;
+		fib daddr type local counter packets 0 bytes 0 jump nat-prerouting-and-output
+	}
+
+	chain nat-prerouting-and-output {
+		iifname != "docker0" udp dport 5053 counter packets 0 bytes 0 dnat to 172.17.0.2:53 comment "DNAT"
+		iifname != "docker0" tcp dport 8080 counter packets 0 bytes 0 dnat to 172.17.0.2:80 comment "DNAT"
+		iifname != "docker0" ip daddr 127.0.0.1 tcp dport 8081 counter packets 0 bytes 0 dnat to 172.17.0.2:80 comment "DNAT"
+		iifname != "docker0" ip daddr 203.0.113.1 tcp dport 8082 counter packets 0 bytes 0 dnat to 172.17.0.2:80 comment "DNAT"
+		iifname != "dpcustom" udp dport 5055 counter packets 0 bytes 0 dnat to 172.30.0.2:53 comment "DNAT"
+		iifname != "dpcustom" tcp dport 9090 counter packets 0 bytes 0 dnat to 172.30.0.2:80 comment "DNAT"
+		iifname != "br-cfb136d50333" udp dport 5054 counter packets 0 bytes 0 dnat to 172.18.0.2:53 comment "DNAT"
+		iifname != "br-cfb136d50333" udp dport 5056 counter packets 0 bytes 0 dnat to 172.18.0.2:53 comment "DNAT"
+		iifname != "br-cfb136d50333" tcp dport 8443 counter packets 0 bytes 0 dnat to 172.18.0.2:80 comment "DNAT"
+		iifname != "br-cfb136d50333" tcp dport 8444 counter packets 0 bytes 0 dnat to 172.18.0.2:80 comment "DNAT"
+		iifname != "br-3d25e38baecf" tcp dport 9191 counter packets 0 bytes 0 dnat to 172.19.0.2:80 comment "DNAT"
+		iifname != "vunprotected" tcp dport 7002 counter packets 0 bytes 0 dnat to 172.21.0.2:80 comment "DNAT"
+		iifname != "vapart" tcp dport 7004 counter packets 0 bytes 0 dnat to 172.23.0.2:80 comment "DNAT"
+		iifname != "vtrusting" tcp dport 7005 counter packets 0 bytes 0 dnat to 172.24.0.2:80 comment "DNAT"
+		iifname != "vsource" tcp dport 7006 counter packets 0 bytes 0 dnat to 172.25.0.2:80 comment "DNAT"
+		iifname != "vsource" tcp dport 7007 counter packets 0 bytes 0 dnat to 172.25.0.2:81 comment "DNAT"
+		iifname != "vsource" tcp dport 7008 counter packets 0 bytes 0 dnat to 172.25.0.2:82 comment "DNAT"
+		iifname != "vplainsource" tcp dport 7009 counter packets 0 bytes 0 dnat to 172.26.0.2:80 comment "DNAT"
+		iifname != "vrouted6" tcp dport 7010 counter packets 0 bytes 0 dnat to 172.27.0.2:80 comment "DNAT"
+	}
+
+	chain raw-PREROUTING {
+		type filter hook prerouting priority raw; policy accept;
+		ip daddr 172.17.0.2 iifname != "docker0" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		iifname != "lo" ip daddr 127.0.0.1 tcp dport 8081 counter packets 0 bytes 0 drop comment "DROP REMOTE LOOPBACK"
+		ip daddr 172.30.0.2 iifname != "dpcustom" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		ip daddr 172.18.0.2 iifname != "br-cfb136d50333" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		ip daddr 172.19.0.2 iifname != "br-3d25e38baecf" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		ip daddr 172.19.0.3 iifname != "br-3d25e38baecf" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		ip daddr 172.23.0.2 iifname != "vapart" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		ip daddr 172.24.0.2 iifname != { "ext0", "vtrusting", "tailscale0" } counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		ip daddr 172.25.0.2 iifname != "vsource" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		ip daddr 172.26.0.2 iifname != "vplainsource" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+		ip daddr 172.27.0.2 iifname != "vrouted6" counter packets 0 bytes 0 drop comment "DROP DIRECT ACCESS"
+	}
+
+	chain filter-forward-in__docker0 {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "docker0" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.17.0.2 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 172.17.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__docker0 {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__docker0 {
+	}
+
+	chain nat-postrouting-out__docker0 {
+		oifname != "docker0" ip saddr 172.17.0.0/16 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__dpcustom {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "dpcustom" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.30.0.2 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 172.30.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__dpcustom {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__dpcustom {
+	}
+
+	chain nat-postrouting-out__dpcustom {
+		oifname != "dpcustom" ip saddr 172.30.0.0/24 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__br-cfb136d50333 {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "br-cfb136d50333" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.18.0.2 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 172.18.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__br-cfb136d50333 {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__br-cfb136d50333 {
+	}
+
+	chain nat-postrouting-out__br-cfb136d50333 {
+		oifname != "br-cfb136d50333" ip saddr 172.18.0.0/16 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__br-3d25e38baecf {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "br-3d25e38baecf" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.19.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__br-3d25e38baecf {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__br-3d25e38baecf {
+	}
+
+	chain nat-postrouting-out__br-3d25e38baecf {
+		oifname != "br-3d25e38baecf" ip saddr 172.19.0.0/16 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__vrouted {
+		ct state established,related counter packets 0 bytes 0 accept
+		ip protocol icmp counter packets 0 bytes 0 accept comment "ICMP"
+		iifname "vrouted" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.20.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__vrouted {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__vrouted {
+	}
+
+	chain nat-postrouting-out__vrouted {
+	}
+
+	chain filter-forward-in__vunprotected {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "vunprotected" counter packets 0 bytes 0 accept comment "ICC"
+		counter packets 0 bytes 0 accept comment "UNPROTECTED"
+	}
+
+	chain filter-forward-out__vunprotected {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__vunprotected {
+	}
+
+	chain nat-postrouting-out__vunprotected {
+		oifname != "vunprotected" ip saddr 172.21.0.0/24 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__vinternal {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname != "vinternal" counter packets 0 bytes 0 drop comment "INTERNAL NETWORK INGRESS"
+		counter packets 0 bytes 0 accept comment "ICC"
+	}
+
+	chain filter-forward-out__vinternal {
+		ct state established,related counter packets 0 bytes 0 accept
+		oifname != "vinternal" counter packets 0 bytes 0 drop comment "INTERNAL NETWORK EGRESS"
+	}
+
+	chain nat-postrouting-in__vinternal {
+	}
+
+	chain nat-postrouting-out__vinternal {
+	}
+
+	chain filter-forward-in__vapart {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "vapart" ip daddr 172.23.0.2 tcp dport 80 ct original ip daddr != 172.23.0.2 counter packets 0 bytes 0 accept
+		iifname "vapart" counter packets 0 bytes 0 drop comment "ICC"
+		ip daddr 172.23.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__vapart {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__vapart {
+	}
+
+	chain nat-postrouting-out__vapart {
+		oifname != "vapart" ip saddr 172.23.0.0/24 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__vtrusting {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "vtrusting" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.24.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__vtrusting {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__vtrusting {
+	}
+
+	chain nat-postrouting-out__vtrusting {
+		oifname != "vtrusting" ip saddr 172.24.0.0/24 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__vsource {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "vsource" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.25.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		ip daddr 172.25.0.2 tcp dport 81 counter packets 0 bytes 0 accept
+		ip daddr 172.25.0.2 tcp dport 82 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__vsource {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__vsource {
+	}
+
+	chain nat-postrouting-out__vsource {
+		oifname != "vsource" ip saddr 172.25.0.0/24 counter packets 0 bytes 0 snat to 203.0.113.1 comment "SNAT"
+	}
+
+	chain filter-forward-in__vplainsource {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "vplainsource" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.26.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__vplainsource {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__vplainsource {
+	}
+
+	chain nat-postrouting-out__vplainsource {
+	}
+
+	chain filter-forward-in__vrouted6 {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname "vrouted6" counter packets 0 bytes 0 accept comment "ICC"
+		ip daddr 172.27.0.2 tcp dport 80 counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 drop comment "UNPUBLISHED PORT DROP"
+	}
+
+	chain filter-forward-out__vrouted6 {
+		ct state established,related counter packets 0 bytes 0 accept
+		counter packets 0 bytes 0 accept comment "OUTGOING"
+	}
+
+	chain nat-postrouting-in__vrouted6 {
+	}
+
+	chain nat-postrouting-out__vrouted6 {
+		oifname != "vrouted6" ip saddr 172.27.0.0/24 counter packets 0 bytes 0 masquerade comment "MASQUERADE"
+	}
+
+	chain filter-forward-in__visolated {
+		ct state established,related counter packets 0 bytes 0 accept
+		iifname != "visolated" counter packets 0 bytes 0 drop comment "INTERNAL NETWORK INGRESS"
+		counter packets 0 bytes 0 accept comment "ICC"
+	}
+
+	chain filter-forward-out__visolated {
+		ct state established,related counter packets 0 bytes 0 accept
+		oifname != "visolated" counter packets 0 bytes 0 drop comment "INTERNAL NETWORK EGRESS"
+	}
+
+	chain nat-postrouting-in__visolated {
+	}
+
+	chain nat-postrouting-out__visolated {
+	}
+}

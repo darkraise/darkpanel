@@ -1,0 +1,62 @@
+default via 10.0.2.2 dev dpmgmt proto dhcp src 10.0.2.15 metric 100 
+10.0.2.0/24 dev dpmgmt proto kernel scope link src 10.0.2.15 metric 100 
+10.0.2.2 dev dpmgmt proto dhcp scope link src 10.0.2.15 metric 100 
+10.0.2.3 dev dpmgmt proto dhcp scope link src 10.0.2.15 metric 100 
+10.8.0.0/24 dev br-lan proto kernel scope link src 10.8.0.1 
+10.9.9.9 dev ext0 scope link 
+172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 
+172.18.0.0/16 dev br-3531963a0a69 proto kernel scope link src 172.18.0.1 
+172.19.0.0/16 dev br-ba9674b7938f proto kernel scope link src 172.19.0.1 
+172.20.0.0/24 dev vrouted proto kernel scope link src 172.20.0.1 
+172.21.0.0/24 dev vunprotected proto kernel scope link src 172.21.0.1 
+172.22.0.0/24 dev vinternal proto kernel scope link src 172.22.0.1 
+172.23.0.0/24 dev vapart proto kernel scope link src 172.23.0.1 
+172.24.0.0/24 dev vtrusting proto kernel scope link src 172.24.0.1 
+172.25.0.0/24 dev vsource proto kernel scope link src 172.25.0.1 
+172.26.0.0/24 dev vplainsource proto kernel scope link src 172.26.0.1 
+172.27.0.0/24 dev vrouted6 proto kernel scope link src 172.27.0.1 
+172.30.0.0/24 dev dpcustom proto kernel scope link src 172.30.0.1 
+198.18.0.0/15 dev dpinet proto kernel scope link src 198.18.203.11 
+198.51.100.0/24 dev ext0 scope link 
+203.0.113.0/24 dev ext0 proto kernel scope link src 203.0.113.1 
+::1 dev lo proto kernel metric 256 pref medium
+2001:db8:1::/64 dev ext0 proto kernel metric 256 pref medium
+2001:db8:2::/64 dev ext0 metric 1024 pref medium
+2001:db8:77::/64 dev vrouted6 proto kernel metric 256 pref medium
+2001:db8:d0:cb::/64 dev dpinet proto kernel metric 256 pref medium
+fc00:9::/64 dev ext0 metric 1024 pref medium
+fd00:8::/64 dev br-lan proto kernel metric 256 pref medium
+fd00:dead::/64 dev br-3531963a0a69 proto kernel metric 256 pref medium
+fe80::/64 dev dpinet proto kernel metric 256 pref medium
+fe80::/64 dev dpmgmt proto kernel metric 256 pref medium
+fe80::/64 dev tailscale0 proto kernel metric 256 pref medium
+fe80::/64 dev ext0 proto kernel metric 256 pref medium
+fe80::/64 dev br-lan proto kernel metric 256 pref medium
+fe80::/64 dev lan0 proto kernel metric 256 pref medium
+fe80::/64 dev veth9f04bff proto kernel metric 256 pref medium
+fe80::/64 dev docker0 proto kernel metric 256 pref medium
+fe80::/64 dev veth839e9ac proto kernel metric 256 pref medium
+fe80::/64 dev dpcustom proto kernel metric 256 pref medium
+fe80::/64 dev veth0d10c9a proto kernel metric 256 pref medium
+fe80::/64 dev br-3531963a0a69 proto kernel metric 256 pref medium
+fe80::/64 dev vethbc72fd3 proto kernel metric 256 pref medium
+fe80::/64 dev br-ba9674b7938f proto kernel metric 256 pref medium
+fe80::/64 dev vetha90b5f9 proto kernel metric 256 pref medium
+fe80::/64 dev veth9fc62f3 proto kernel metric 256 pref medium
+fe80::/64 dev vrouted proto kernel metric 256 pref medium
+fe80::/64 dev veth432c701 proto kernel metric 256 pref medium
+fe80::/64 dev vunprotected proto kernel metric 256 pref medium
+fe80::/64 dev veth2d5cffd proto kernel metric 256 pref medium
+fe80::/64 dev vinternal proto kernel metric 256 pref medium
+fe80::/64 dev veth7ee5910 proto kernel metric 256 pref medium
+fe80::/64 dev vapart proto kernel metric 256 pref medium
+fe80::/64 dev veth7f2f367 proto kernel metric 256 pref medium
+fe80::/64 dev vtrusting proto kernel metric 256 pref medium
+fe80::/64 dev veth47dd773 proto kernel metric 256 pref medium
+fe80::/64 dev vsource proto kernel metric 256 pref medium
+fe80::/64 dev vethec80923 proto kernel metric 256 pref medium
+fe80::/64 dev vplainsource proto kernel metric 256 pref medium
+fe80::/64 dev vethfd3f075 proto kernel metric 256 pref medium
+fe80::/64 dev vrouted6 proto kernel metric 256 pref medium
+fe80::/64 dev veth5ee0b6e proto kernel metric 256 pref medium
+fe80::/64 dev visolated proto kernel metric 256 pref medium

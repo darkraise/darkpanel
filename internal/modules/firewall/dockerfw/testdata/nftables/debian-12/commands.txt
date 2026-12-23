@@ -1,0 +1,33 @@
+0	docker commit --change 'CMD ["-http01", ":80", "-dnsserver", ":53", "-https01", "", "-tlsalpn01", "", "-doh", ""]' seed server:1
+0	docker rm seed
+0	docker run -d --restart always --name web -p 8080:80 -p 127.0.0.1:8081:80 -p 203.0.113.1:8082:80 -p 5053:53/udp server:1
+0	docker network create -o com.docker.network.bridge.name=dpcustom --subnet 172.30.0.0/24 custom
+0	docker run -d --restart always --name app --network custom --ip 172.30.0.2 -p 9090:80 -p 5055:53/udp server:1
+0	docker network create --ipv6 --subnet 172.18.0.0/16 --subnet fd00:dead::/64 v6net
+0	docker run -d --restart always --name six --network v6net --ip 172.18.0.2 --ip6 fd00:dead::2 -p 8443:80 -p 8444:80 -p 5054:53/udp -p 5056:53/udp server:1
+0	docker network create --subnet 172.19.0.0/16 plain
+0	docker run -d --restart always --name plain --network plain --ip 172.19.0.2 -p 9191:80 server:1
+0	docker run -d --restart always --name unpublished --network plain --ip 172.19.0.3 server:1
+0	docker network create -o com.docker.network.bridge.name=vrouted -o com.docker.network.bridge.gateway_mode_ipv4=routed --subnet 172.20.0.0/24 routed
+0	docker run -d --restart always --name routed --network routed --ip 172.20.0.2 -p 7001:80 server:1
+0	docker network create -o com.docker.network.bridge.name=vunprotected -o com.docker.network.bridge.gateway_mode_ipv4=nat-unprotected --subnet 172.21.0.0/24 unprotected
+0	docker run -d --restart always --name unprotected --network unprotected --ip 172.21.0.2 -p 7002:80 server:1
+0	docker network create --internal -o com.docker.network.bridge.name=vinternal --subnet 172.22.0.0/24 internal
+0	docker run -d --restart always --name internal --network internal --ip 172.22.0.2 -p 7003:80 server:1
+0	docker network create -o com.docker.network.bridge.name=vapart -o com.docker.network.bridge.enable_icc=false --subnet 172.23.0.0/24 apart
+0	docker run -d --restart always --name apart --network apart --ip 172.23.0.2 -p 7004:80 server:1
+0	docker network create -o com.docker.network.bridge.name=vtrusting -o com.docker.network.bridge.trusted_host_interfaces=tailscale0:ext0 --subnet 172.24.0.0/24 trusting
+0	docker run -d --restart always --name trusting --network trusting --ip 172.24.0.2 -p 7005:80 server:1
+0	docker network create -o com.docker.network.bridge.name=vsource -o com.docker.network.host_ipv4=203.0.113.1 --subnet 172.25.0.0/24 source
+0	docker run -d --restart always --name source --network source --ip 172.25.0.2 -p 7006-7008:80-82 server:1
+0	docker network create -o com.docker.network.bridge.name=vplainsource -o com.docker.network.bridge.enable_ip_masquerade=false --subnet 172.26.0.0/24 plainsource
+0	docker run -d --restart always --name plainsource --network plainsource --ip 172.26.0.2 -p 7009:80 server:1
+0	docker network create --ipv6 -o com.docker.network.bridge.name=vrouted6 -o com.docker.network.bridge.gateway_mode_ipv6=routed --subnet 172.27.0.0/24 --subnet 2001:db8:77::/64 routed6
+0	docker run -d --restart always --name routed6 --network routed6 --ip 172.27.0.2 --ip6 2001:db8:77::2 -p 7010:80 server:1
+0	docker network create --internal -o com.docker.network.bridge.name=visolated -o com.docker.network.bridge.gateway_mode_ipv4=isolated --subnet 172.28.0.0/24 isolated
+0	docker run -d --restart always --name isolated --network isolated --ip 172.28.0.2 server:1
+0	ufw route allow proto tcp from 198.51.100.0/24 to 10.8.0.2 port 22
+0	ufw route allow proto tcp from 198.51.100.0/24 to 10.8.0.2 port 2200
+0	ufw route allow proto tcp from 2001:db8:1::/64 to fd00:8::2 port 22
+0	ufw route allow proto tcp from 10.8.0.2 to 203.0.113.2 port 9000
+0	ufw allow proto tcp from ::/0 to any port 8080

@@ -1,0 +1,7 @@
+*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+-A PREROUTING -d 2001:db8:1::1/128 -p tcp -m tcp --dport 2222 -j DNAT --to-destination [fd00:8::2]:22
+COMMIT

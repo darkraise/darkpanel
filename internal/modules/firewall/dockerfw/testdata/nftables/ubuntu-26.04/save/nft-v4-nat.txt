@@ -1,0 +1,8 @@
+*nat
+:PREROUTING ACCEPT [0:0]
+:INPUT ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+-A PREROUTING -d 203.0.113.1/32 -p tcp -m tcp --dport 2222 -j DNAT --to-destination 10.8.0.2:22
+-A PREROUTING -d 203.0.113.1/32 -p tcp -m tcp --dport 2223 -j DNAT --to-destination 10.8.0.2:2200
+COMMIT

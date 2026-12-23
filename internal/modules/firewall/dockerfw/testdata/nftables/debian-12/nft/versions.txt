@@ -1,0 +1,2 @@
+nftables v1.0.6 (Lester Gooch #5)
+6.1.0-54-cloud-amd64

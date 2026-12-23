@@ -1,0 +1,887 @@
+[
+  {
+    "name": "allowed, IPv4 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "203.0.113.1",
+    "port": 8080,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "denied, IPv4 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "203.0.113.2",
+    "dst": "203.0.113.1",
+    "port": 8080,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "no rule, IPv4 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "203.0.113.1",
+    "port": 9090,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "no rule, IPv4 TCP, a bridge with Docker's name",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "203.0.113.1",
+    "port": 9191,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "allowed on one address, IPv4 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "203.0.113.2",
+    "dst": "203.0.113.1",
+    "port": 8082,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "allowed, IPv4 UDP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "udp",
+    "src": "198.51.100.7",
+    "dst": "203.0.113.1",
+    "port": 5053,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "not among the allowed, IPv4 UDP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "udp",
+    "src": "203.0.113.2",
+    "dst": "203.0.113.1",
+    "port": 5053,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "denied, IPv4 UDP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "udp",
+    "src": "203.0.113.2",
+    "dst": "203.0.113.1",
+    "port": 5054,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "no rule, IPv4 UDP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "udp",
+    "src": "198.51.100.7",
+    "dst": "203.0.113.1",
+    "port": 5055,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "allowed, IPv6 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "2001:db8:1::2",
+    "dst": "2001:db8:1::1",
+    "port": 8443,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "not among the allowed, IPv6 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "2001:db8:2::2",
+    "dst": "2001:db8:1::1",
+    "port": 8443,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "no rule, IPv6 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "2001:db8:1::2",
+    "dst": "2001:db8:1::1",
+    "port": 8444,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "allowed, IPv6 UDP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "udp",
+    "src": "2001:db8:1::2",
+    "dst": "2001:db8:1::1",
+    "port": 5054,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "denied, IPv6 UDP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "udp",
+    "src": "2001:db8:2::2",
+    "dst": "2001:db8:1::1",
+    "port": 5054,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "no rule, IPv6 UDP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "udp",
+    "src": "2001:db8:1::2",
+    "dst": "2001:db8:1::1",
+    "port": 5056,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "no rule, and the sender sets the mark",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "203.0.113.1",
+    "port": 9090,
+    "mark": 16777216,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "private, IPv4 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "10.9.9.9",
+    "dst": "203.0.113.1",
+    "port": 9090,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "private, IPv4 TCP, a bridge with Docker's name",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "10.9.9.9",
+    "dst": "203.0.113.1",
+    "port": 9191,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "private, IPv4 UDP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "udp",
+    "src": "10.9.9.9",
+    "dst": "203.0.113.1",
+    "port": 5055,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "private, IPv6 TCP",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "fc00:9::5",
+    "dst": "2001:db8:1::1",
+    "port": 8444,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "docker-proxy, a port UFW allows",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "2001:db8:1::2",
+    "dst": "2001:db8:1::1",
+    "port": 8080,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "answer",
+      "no mark line": "answer"
+    }
+  },
+  {
+    "name": "docker-proxy, a port UFW does not allow",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "2001:db8:1::2",
+    "dst": "2001:db8:1::1",
+    "port": 9090,
+    "got": {
+      "Docker alone": "nothing",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "the host, a port on loopback",
+    "from": "",
+    "in": "",
+    "proto": "tcp",
+    "src": "",
+    "dst": "127.0.0.1",
+    "port": 8081,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "answer",
+      "no mark line": "answer"
+    }
+  },
+  {
+    "name": "straight to a container",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "172.17.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "nothing",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, private",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "10.9.9.9",
+    "dst": "172.30.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "nothing",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, routed",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "172.20.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, routed, private",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "10.9.9.9",
+    "dst": "172.20.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, routed, IPv6",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "2001:db8:1::2",
+    "dst": "2001:db8:77::2",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, routed, IPv6, private",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "fc00:9::5",
+    "dst": "2001:db8:77::2",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, unprotected",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "172.21.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, unprotected, private",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "10.9.9.9",
+    "dst": "172.21.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, trusted interface",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "172.24.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "straight to a container, trusted interface, private",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "10.9.9.9",
+    "dst": "172.24.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "out of docker0, IPv4 TCP",
+    "from": "web",
+    "in": "docker0",
+    "proto": "tcp",
+    "src": "172.17.0.2",
+    "dst": "203.0.113.2",
+    "port": 9000,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "out of docker0, IPv4 UDP",
+    "from": "web",
+    "in": "docker0",
+    "proto": "udp",
+    "src": "172.17.0.2",
+    "dst": "203.0.113.2",
+    "port": 9001,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "out of a bridge with its own name",
+    "from": "app",
+    "in": "dpcustom",
+    "proto": "tcp",
+    "src": "172.30.0.2",
+    "dst": "203.0.113.2",
+    "port": 9000,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "out of a bridge with Docker's name",
+    "from": "plain",
+    "in": "br-550ca9cc2811",
+    "proto": "tcp",
+    "src": "172.19.0.2",
+    "dst": "203.0.113.2",
+    "port": 9000,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "out, IPv6 TCP",
+    "from": "six",
+    "in": "br-6c22541a12a6",
+    "proto": "tcp",
+    "src": "fd00:dead::2",
+    "dst": "2001:db8:1::2",
+    "port": 9000,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "out of an internal network",
+    "from": "internal",
+    "in": "vinternal",
+    "proto": "tcp",
+    "src": "172.22.0.2",
+    "dst": "203.0.113.2",
+    "port": 9000,
+    "got": {
+      "Docker alone": "ENETUNREACH",
+      "gate and mark line": "ENETUNREACH",
+      "gate and mark line, and a rule before them sets the mark": "ENETUNREACH",
+      "gate, UFW off": "ENETUNREACH",
+      "no gate": "ENETUNREACH",
+      "no mark line": "ENETUNREACH"
+    }
+  },
+  {
+    "name": "between two containers of a network",
+    "from": "plain",
+    "in": "br-550ca9cc2811",
+    "proto": "tcp",
+    "src": "172.19.0.2",
+    "dst": "172.19.0.3",
+    "port": 80,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "to a container of another network",
+    "from": "plain",
+    "in": "br-550ca9cc2811",
+    "proto": "tcp",
+    "src": "172.19.0.2",
+    "dst": "172.17.0.2",
+    "port": 80,
+    "got": {
+      "Docker alone": "nothing",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "to a published port of another network",
+    "from": "plain",
+    "in": "br-550ca9cc2811",
+    "proto": "tcp",
+    "src": "172.19.0.2",
+    "dst": "203.0.113.1",
+    "port": 8080,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "behind br-lan, UFW allows",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "10.8.0.2",
+    "port": 22,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "answer",
+      "no mark line": "answer"
+    }
+  },
+  {
+    "name": "behind br-lan, UFW has no rule",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "203.0.113.2",
+    "dst": "10.8.0.2",
+    "port": 22,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "port forward with an exemption, UFW allows",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "203.0.113.1",
+    "port": 2222,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "answer",
+      "no mark line": "answer"
+    }
+  },
+  {
+    "name": "port forward with an exemption, UFW allows, IPv6",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "2001:db8:1::2",
+    "dst": "2001:db8:1::1",
+    "port": 2222,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "answer",
+      "no mark line": "answer"
+    }
+  },
+  {
+    "name": "port forward with an exemption, UFW has no rule",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "203.0.113.2",
+    "dst": "203.0.113.1",
+    "port": 2222,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "port forward without an exemption, UFW allows",
+    "from": "cli",
+    "in": "ext0",
+    "proto": "tcp",
+    "src": "198.51.100.7",
+    "dst": "203.0.113.1",
+    "port": 2223,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "nothing",
+      "no gate": "answer",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "out of br-lan, UFW allows",
+    "from": "lan",
+    "in": "br-lan",
+    "proto": "tcp",
+    "src": "10.8.0.2",
+    "dst": "203.0.113.2",
+    "port": 9000,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "answer",
+      "no mark line": "answer"
+    }
+  },
+  {
+    "name": "out of br-lan, UFW has no rule",
+    "from": "lan",
+    "in": "br-lan",
+    "proto": "udp",
+    "src": "10.8.0.2",
+    "dst": "203.0.113.2",
+    "port": 9001,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "nothing",
+      "gate and mark line, and a rule before them sets the mark": "nothing",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "from br-lan to a published port",
+    "from": "lan",
+    "in": "br-lan",
+    "proto": "tcp",
+    "src": "10.8.0.2",
+    "dst": "203.0.113.1",
+    "port": 8080,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  },
+  {
+    "name": "from a container to br-lan",
+    "from": "web",
+    "in": "docker0",
+    "proto": "tcp",
+    "src": "172.17.0.2",
+    "dst": "10.8.0.2",
+    "port": 22,
+    "got": {
+      "Docker alone": "answer",
+      "gate and mark line": "answer",
+      "gate and mark line, and a rule before them sets the mark": "answer",
+      "gate, UFW off": "answer",
+      "no gate": "nothing",
+      "no mark line": "nothing"
+    }
+  }
+]
