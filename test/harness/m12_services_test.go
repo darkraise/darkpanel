@@ -560,22 +560,25 @@ func (r *m12Run) rebuiltHost(t *testing.T) {
 	}
 }
 
-// rebuiltPlan: a plan created again on the rebuilt host backs up into the
-// attached repository, and its first run's retention and prune leave every
-// snapshot from before the rebuild.
+// rebuiltPlan: a plan created again under its old name on the rebuilt host
+// backs up into the attached repository. It keeps the last snapshot of its own,
+// and its retention and prune leave every snapshot from before the rebuild.
 func (r *m12Run) rebuiltPlan(t *testing.T) {
 	old := r.snapshots(t)
 	if !slices.ContainsFunc(old, func(s backups.Snapshot) bool { return s.Plan == "m12-files" && s.Kind == "files" }) {
 		t.Fatalf("the attached repository lists %d snapshots, and none of the files of m12-files", len(old))
 	}
-	r.plan(t, "m12-files", r.s3, m12Never, backups.Sources{Paths: []string{m12Files}})
-	id := m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files")
+	zero := 0
+	r.apply(t, "backups.plan.create", backups.PlanInput{Slug: "m12-files", Repo: r.s3, Schedule: m12Never, RandomDelaySeconds: &zero,
+		Retention: &backups.Retention{Last: 1}, Sources: backups.Sources{Paths: []string{m12Files}}}, nil)
+	first := m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files")
+	last := m12Snapshot(t, r.runNow(t, "m12-files", 10*time.Minute), "files")
 	now := map[string]bool{}
 	for _, s := range r.snapshots(t) {
 		now[s.ID] = true
 	}
-	if !now[id] {
-		t.Errorf("the repository does not list the new plan's snapshot %s", id)
+	if now[first] || !now[last] {
+		t.Errorf("the repository lists the new plan's first snapshot %v and its last %v; want the last alone", now[first], now[last])
 	}
 	for _, s := range old {
 		if !now[s.ID] {
