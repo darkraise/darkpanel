@@ -23,9 +23,11 @@ import (
 )
 
 var (
-	_ core.Runner        = (*dkHost)(nil)
-	_ core.FileWriter    = (*dkHost)(nil)
-	_ core.EffectJournal = (*dkJournal)(nil)
+	_ core.Runner         = (*dkHost)(nil)
+	_ core.FileWriter     = (*dkHost)(nil)
+	_ core.DirMaker       = (*dkHost)(nil)
+	_ core.ManagedSweeper = (*dkHost)(nil)
+	_ core.EffectJournal  = (*dkJournal)(nil)
 )
 
 // dkFile is one entry of the fake host's file system.
@@ -64,7 +66,8 @@ type dkHost struct {
 	docker  *fakeDocker
 	journal *dkJournal
 	files   map[string]dkFile
-	managed map[string][]byte
+	managed map[string][]byte // the files that WriteManaged wrote, which files has too
+	owned   map[string]bool   // the managed directories
 	cmds    []core.Cmd
 	results map[string]core.CmdResult
 	secrets [][]byte
@@ -103,6 +106,7 @@ func newDKHost(t *testing.T) *dkHost {
 		journal: &dkJournal{},
 		files:   map[string]dkFile{},
 		managed: map[string][]byte{},
+		owned:   map[string]bool{},
 		results: map[string]core.CmdResult{},
 		db:      db,
 	}
@@ -114,15 +118,25 @@ func (h *dkHost) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	return h.results[strings.Join(cmd.Args, " ")], nil
 }
 
-func (h *dkHost) WriteManaged(_ context.Context, _, dir, name string, data []byte, _ fs.FileMode, _, _ int) error {
-	h.managed[dir+"/"+name] = bytes.Clone(data)
+func (h *dkHost) MakeDir(_ context.Context, _, dir string) error {
+	h.files[dir], h.owned[dir] = dkFile{Mode: fs.ModeDir | 0o700}, true
 	return nil
+}
+
+func (h *dkHost) WriteManaged(ctx context.Context, module, dir, name string, data []byte, mode fs.FileMode, uid, _ int) error {
+	h.managed[dir+"/"+name] = bytes.Clone(data)
+	h.files[dir+"/"+name] = dkFile{Mode: mode, UID: uid, Data: bytes.Clone(data)}
+	return h.MakeDir(ctx, module, dir)
 }
 
 func (h *dkHost) RemoveManaged(_ context.Context, _, dir, name string) error {
 	delete(h.managed, dir+"/"+name)
+	delete(h.files, dir+"/"+name)
 	return nil
 }
+
+// No write to this host is ever killed.
+func (h *dkHost) SweepManaged(context.Context, string, string, string) error { return nil }
 
 func (h *dkHost) WriteFile(context.Context, string, string, []byte, fs.FileMode) error {
 	return errDKUnused
@@ -156,8 +170,8 @@ func (h *dkHost) RemoveIn(context.Context, string, string, string) error { retur
 
 func (h *dkHost) RemoveServiceDir(context.Context, string, string) error { return errDKUnused }
 
-func (h *dkHost) Owns(context.Context, string, string) (bool, error) { return false, errDKUnused }
-func (h *dkHost) Tree(string) (core.TreeFiles, error)                { return nil, errDKUnused }
+func (h *dkHost) Owns(_ context.Context, _, path string) (bool, error) { return h.owned[path], nil }
+func (h *dkHost) Tree(string) (core.TreeFiles, error)                  { return nil, errDKUnused }
 
 // dk wires the fakes into the module's dependencies.
 func (h *dkHost) dk() dk {

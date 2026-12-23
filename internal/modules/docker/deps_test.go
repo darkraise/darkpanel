@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -15,6 +16,9 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -210,6 +214,40 @@ func TestDKModuleWiresTheProductionDK(t *testing.T) {
 	m, ok := Module().(module)
 	if !ok || m.k.d.docker == nil {
 		t.Fatalf("Module() = %#v, want a module over the production dk", Module())
+	}
+}
+
+// TestRegistrySignIns: a call of an action finds the sign-ins that another one
+// stored, writes the file that Compose reads, and removes both.
+func TestRegistrySignIns(t *testing.T) {
+	h, k := icHost(t)
+	ctx := context.Background()
+	l := registryauth.Login{Registry: "ghcr.io", Username: "acme", Password: "right", Tag: "t1", State: registryauth.Accepted}
+	if err := k.signIns(h.env("")).Put(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.signIns(h.env("")).Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(h.managed[dockerConfigDir+"/config.json"]), `{"auths":{"ghcr.io":{"auth":"YWNtZTpyaWdodA=="}}}`+"\n"; got != want {
+		t.Errorf("the file holds %q, want %q", got, want)
+	}
+	if err := engine.CheckComposeRun(func(path string) (fs.FileInfo, error) {
+		if strings.HasPrefix(path, dockerConfigDir) {
+			return k.d.lstat(path)
+		}
+		return enginetest.Lstat(path)
+	}, k.d.readFile); err != nil {
+		t.Errorf("Compose does not run with the file: %v", err)
+	}
+	if err := k.signIns(h.env("")).InSync(ctx); err != nil {
+		t.Error(err)
+	}
+	if err := k.signIns(h.env("")).Remove(ctx, "ghcr.io"); err != nil {
+		t.Error(err)
+	}
+	if left, err := k.signIns(h.env("")).List(ctx); err != nil || len(left) != 0 || h.managed[dockerConfigDir+"/config.json"] != nil {
+		t.Errorf("after the sign-out there are %v (%v), and the file holds %q", left, err, h.managed[dockerConfigDir+"/config.json"])
 	}
 }
 

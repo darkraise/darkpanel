@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -39,6 +40,11 @@ type deps struct {
 	secrets     func(ctx context.Context, env core.Env, containerID string) ([][]byte, error) // production: the source registered for the container's module
 }
 
+// signIns are the host's registry sign-ins during one call of an action.
+func (k dk) signIns(env core.Env) *registryauth.Host {
+	return registryauth.New(env, k.d.docker, k.d.lstat, k.d.readFile)
+}
+
 // dockerAPI is the part of the Engine API client the module uses.
 type dockerAPI interface {
 	Version(ctx context.Context) (dockerapi.VersionInfo, error)
@@ -53,6 +59,7 @@ type dockerAPI interface {
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	InspectImageIdentity(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	TagImage(ctx context.Context, id, repo, tag string) error
+	CheckAuth(ctx context.Context, auth dockerapi.RegistryAuth) error
 	DistributionInspect(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (dockerapi.Descriptor, error)
 	PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error)
 	RemoveImage(ctx context.Context, ref string, o dockerapi.RemoveImageOptions) ([]dockerapi.ImageDeleteItem, error)

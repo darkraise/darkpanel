@@ -317,6 +317,8 @@ type fakeDocker struct {
 	failures   map[string][]error
 	registry   map[string]dockerapi.Descriptor     // DistributionInspect's answers by reference
 	regErr     map[string]error                    // DistributionInspect's failures by reference
+	authErr    map[string]error                    // CheckAuth's failures by server address
+	asked      []dockerapi.RegistryAuth            // what CheckAuth was asked about
 	imageErr   map[string]error                    // InspectImage's and InspectImageIdentity's failures by reference
 	inspectErr map[string]error                    // InspectContainer's failures by id; ListContainers then names the image by its id, as for a tag that moved
 	identity   map[string]*dockerapi.ImageIdentity // InspectImageIdentity's, by image id
@@ -341,6 +343,7 @@ func newFakeDocker(clock *coretest.FakeClock) *fakeDocker {
 		failures:   map[string][]error{},
 		registry:   map[string]dockerapi.Descriptor{},
 		regErr:     map[string]error{},
+		authErr:    map[string]error{},
 		imageErr:   map[string]error{},
 		inspectErr: map[string]error{},
 		identity:   map[string]*dockerapi.ImageIdentity{},
@@ -732,6 +735,17 @@ func (f *fakeDocker) TagImage(_ context.Context, id, repo, tag string) error {
 		f.images[k] = i
 	}
 	return nil
+}
+
+// CheckAuth answers the failure scripted for auth's registry.
+func (f *fakeDocker) CheckAuth(_ context.Context, auth dockerapi.RegistryAuth) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, auth)
+	if err := f.enter("CheckAuth"); err != nil {
+		return err
+	}
+	return f.authErr[auth.ServerAddress]
 }
 
 // DistributionInspect answers the failure or digest scripted for ref, and

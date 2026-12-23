@@ -380,6 +380,25 @@ func TestDKFakePull(t *testing.T) {
 	}
 }
 
+func TestRegistryFakeCheckAuth(t *testing.T) {
+	f, ctx := newDKHost(t).docker, context.Background()
+	good := dockerapi.RegistryAuth{ServerAddress: "ghcr.io"}
+	f.authErr["quay.io"] = dkAPIError(500, "denied")
+	if err := f.CheckAuth(ctx, good); err != nil {
+		t.Errorf("CheckAuth without a scripted failure = %v", err)
+	}
+	if err := f.CheckAuth(ctx, dockerapi.RegistryAuth{ServerAddress: "quay.io"}); err == nil {
+		t.Error("CheckAuth ignored the scripted failure")
+	}
+	f.fail("CheckAuth", errDKBoom)
+	if err := f.CheckAuth(ctx, good); !errors.Is(err, errDKBoom) {
+		t.Errorf("CheckAuth = %v, want the queued failure", err)
+	}
+	if len(f.asked) != 3 || f.asked[0] != good || f.asked[1].ServerAddress != "quay.io" {
+		t.Errorf("asked about %d sign-ins, want each", len(f.asked))
+	}
+}
+
 func TestDKFakeLogs(t *testing.T) {
 	f, ctx := newDKHost(t).docker, context.Background()
 	f.put(dkContainer("web"))
@@ -526,6 +545,22 @@ func TestDKHostFiles(t *testing.T) {
 	}
 	if err := h.RemoveManaged(ctx, ID, "/var/lib/x", "config.json"); err != nil || len(h.managed) != 0 {
 		t.Errorf("RemoveManaged: %v, %v", err, h.managed)
+	}
+	if _, err := h.dk().d.readFile("/var/lib/x/config.json"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a removed file reads with %v", err)
+	}
+	for _, dir := range []string{"/var/lib/x", "/var/lib/y"} {
+		if err := h.MakeDir(ctx, ID, "/var/lib/y"); err != nil {
+			t.Fatal(err)
+		}
+		owned, err := h.Owns(ctx, ID, dir)
+		if fi, lerr := h.dk().d.lstat(dir); err != nil || !owned || lerr != nil || fi.Mode() != fs.ModeDir|0o700 {
+			t.Errorf("%s: owned %t (%v), %v (%v)", dir, owned, err, fi, lerr)
+		}
+	}
+	h.files["/var/lib/z"] = dkFile{Mode: fs.ModeDir | 0o700}
+	if owned, err := h.Owns(ctx, ID, "/var/lib/z"); owned || err != nil {
+		t.Errorf("a directory of somebody else is owned: %t, %v", owned, err)
 	}
 	for name, err := range map[string]error{
 		"WriteFile": h.WriteFile(ctx, ID, "/p", nil, 0o600), "Remove": h.Remove(ctx, ID, "/p"),
