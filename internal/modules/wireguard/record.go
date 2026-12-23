@@ -68,9 +68,9 @@ func readRecord(name string, b []byte) (record, error) {
 	return r, nil
 }
 
-// records are the networks this host holds, by name. One that is damaged is left
-// out: nobody can tell whose it is, and the next change of the network of that
-// name writes it anew.
+// records are the networks this host holds, by name. One that is damaged or
+// cannot be read is left out: nobody can tell whose it is, and the next change of
+// the network of that name writes it anew.
 func (h host) records(env core.Env) ([]record, error) {
 	entries, err := os.ReadDir(h.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -85,16 +85,17 @@ func (h host) records(env core.Env) ([]record, error) {
 		if !ok || !mesh.ValidName(name) { // such as the saved addresses
 			continue
 		}
+		var r record
 		file, err := os.ReadFile(filepath.Join(h.dir, recordFile(name)))
-		if err != nil {
-			return nil, fmt.Errorf("wireguard: %w", err)
+		if err == nil {
+			r, err = readRecord(name, file)
 		}
-		r, err := readRecord(name, file)
-		if err != nil {
+		switch {
+		case err == nil:
+			out = append(out, r)
+		case !errors.Is(err, fs.ErrNotExist): // a removal may have come between
 			env.Log.Warn("wireguard: a network is left out", "network", name, "error", err)
-			continue
 		}
-		out = append(out, r)
 	}
 	return out, nil
 }

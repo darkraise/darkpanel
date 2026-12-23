@@ -22,7 +22,9 @@ type hostStatus struct{ h host }
 
 // Read says how this host holds its networks. The controller asks every host
 // once a minute, so one that has nothing to do with WireGuard answers without
-// asking Docker or reading its addresses.
+// asking Docker or reading its addresses. A host that does not answer is told
+// nothing any more, not even to let go of somebody, so an interface or a peer
+// that cannot be read keeps nothing else back.
 func (s hostStatus) Read(ctx context.Context, env core.Env, _ mesh.NoInput) (mesh.HostStatus, error) {
 	h, fail := s.h, func(err error) (mesh.HostStatus, error) { return mesh.HostStatus{}, err }
 	records, err := h.records(env)
@@ -70,13 +72,12 @@ func (s hostStatus) Read(ctx context.Context, env core.Env, _ mesh.NoInput) (mes
 			continue
 		}
 		d, err := h.read(name)
-		if errors.Is(err, wg.ErrNotFound) {
-			continue
+		switch {
+		case err == nil:
+			out.Unmanaged = append(out.Unmanaged, mesh.Unmanaged{Interface: name, Port: d.Port, Peers: len(d.Peers)})
+		case !errors.Is(err, wg.ErrNotFound):
+			env.Log.Warn("wireguard: an interface cannot be read", "interface", name, "error", err)
 		}
-		if err != nil {
-			return fail(err)
-		}
-		out.Unmanaged = append(out.Unmanaged, mesh.Unmanaged{Interface: name, Port: d.Port, Peers: len(d.Peers)})
 	}
 	return out, nil
 }
@@ -130,7 +131,12 @@ func (h host) network(ctx context.Context, env core.Env, r record, held firewall
 			s.PublicKey = d.PublicKey.Text() // the one that the others see, also when a change ended before the kernel had the new one
 		}
 	case !errors.Is(err, wg.ErrNotFound):
-		return s, err
+		env.Log.Warn("wireguard: an interface cannot be read", "interface", mesh.Interface(r.Name), "error", err)
+		s.State, s.Difference = mesh.InterfaceDifferent, "it cannot be read"
+		// Without them the controller would take a removed device for gone.
+		for _, p := range r.Peers {
+			s.Peers = append(s.Peers, mesh.PeerStatus{PublicKey: p.PublicKey})
+		}
 	}
 	for _, p := range d.Peers {
 		peer := mesh.PeerStatus{PublicKey: p.PublicKey.Text(), Endpoint: p.Endpoint, RX: p.RX, TX: p.TX}
@@ -145,10 +151,7 @@ func (h host) network(ctx context.Context, env core.Env, r record, held firewall
 	if err != nil {
 		return s, err
 	}
-	s.BootUnit = u.placed(r.Name)
-	if s.PathMTU, err = h.pathMTU(r, interfaces); err != nil {
-		return s, err
-	}
+	s.BootUnit, s.PathMTU = u.placed(r.Name), h.pathMTU(env, r, interfaces)
 	s.PortOpen = h.portOpen(ctx, env, r, d, held, families)
 	return s, nil
 }
@@ -163,19 +166,19 @@ func differs(env core.Env, r record, d wg.Device) string {
 }
 
 // pathMTU is the smallest MTU of the interfaces through which this host sends
-// to the addresses of the peers of r, 0 when none has one.
-func (h host) pathMTU(r record, interfaces []netstat.Interface) (int, error) {
+// to the addresses of the peers of r, 0 when it is known of none.
+func (h host) pathMTU(env core.Env, r record, interfaces []netstat.Interface) int {
 	mtu := 0
 	for _, p := range r.Peers {
 		if !p.Endpoint.IsValid() {
 			continue
 		}
 		rt, err := h.route(netstat.RouteQuery{Dst: p.Endpoint.Addr()})
-		if errors.Is(err, netstat.ErrNoRoute) {
-			continue
-		}
 		if err != nil {
-			return 0, fmt.Errorf("wireguard: find the way to %s: %w", p.Name, err)
+			if !nowhere(err) {
+				env.Log.Warn("wireguard: find the way to a peer", "network", r.Name, "peer", p.Name, "error", err)
+			}
+			continue
 		}
 		for _, i := range interfaces {
 			if i.Name == rt.OutIface && !i.Loopback && (mtu == 0 || i.MTU < mtu) {
@@ -183,7 +186,7 @@ func (h host) pathMTU(r record, interfaces []netstat.Interface) (int, error) {
 			}
 		}
 	}
-	return mtu, nil
+	return mtu
 }
 
 // mostAsked is about how many addresses the loaded rules are asked, since each

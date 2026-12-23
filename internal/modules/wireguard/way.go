@@ -136,6 +136,13 @@ func (l loss) peer(a netip.Addr) string {
 	return "the host at " + a.String()
 }
 
+// nowhere reports whether a route lookup that failed with err says that this host
+// sends nothing there: it has no route, the route is a blackhole, or the kernel
+// has no such address family, as when it was booted with ipv6.disable=1.
+func nowhere(err error) bool {
+	return errors.Is(err, netstat.ErrNoRoute) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EOPNOTSUPP)
+}
+
 // cuts reports whether l ends a connection of this host with a.
 func (h host) cuts(l loss, a netip.Addr, key bool) (bool, error) {
 	if !l.whole && !slices.ContainsFunc(l.device.Peers, func(p wg.Peer) bool {
@@ -144,13 +151,10 @@ func (h host) cuts(l loss, a netip.Addr, key bool) (bool, error) {
 		return false, nil
 	}
 	rt, err := h.route(netstat.RouteQuery{Dst: a, Proto: unix.IPPROTO_TCP})
-	if errors.Is(err, netstat.ErrNoRoute) {
-		return false, nil
-	}
-	if err != nil {
+	if err != nil && !nowhere(err) {
 		return false, fmt.Errorf("wireguard: find the way to %s: %w", a, err)
 	}
-	return rt.OutIface == l.device.Name, nil
+	return err == nil && rt.OutIface == l.device.Name, nil
 }
 
 // keepsAgents refuses a change that would cut an agent off from the controller:

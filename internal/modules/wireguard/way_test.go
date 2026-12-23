@@ -1,12 +1,16 @@
 package wireguard
 
 import (
+	"fmt"
 	"net/netip"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/wireguard/mesh"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
 // TestAgentPath: no change of a network ends the way of an agent to the
@@ -47,6 +51,16 @@ func TestAgentPath(t *testing.T) {
 		"by the name, without a session": {func(m *machine) {
 			m.sockets, m.env.ControllerAddrs = m.sockets[:2], []string{"10.83.7.2"}
 		}, self, []string{"without the other peer", "another MTU"}},
+		"by a name of a family that the kernel has not": {func(m *machine) {
+			m.sockets, m.env.ControllerAddrs = m.sockets[:2], []string{"2001:db8::10", "198.51.100.10"}
+			real := m.h.route
+			m.h.route = func(q netstat.RouteQuery) (netstat.Route, error) {
+				if q.Dst.Is6() {
+					return netstat.Route{}, fmt.Errorf("netstat: route lookup: %w", unix.EOPNOTSUPP)
+				}
+				return real(q)
+			}
+		}, "", []string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "another MTU"}},
 		"neither is known": {func(m *machine) { m.sockets, m.env.ControllerAddrs = m.sockets[:2], nil }, cannot, []string{"another MTU"}},
 		"elsewhere, though the name leads here": {func(m *machine) { m.env.ControllerAddrs = []string{"10.83.7.2"} }, "",
 			[]string{"a new key", "another address", "without the peer", "a cut of the peer", "another key of it", "without the other peer", "another MTU"}},

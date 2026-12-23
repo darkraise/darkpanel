@@ -3,14 +3,93 @@ package wireguard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/wireguard/mesh"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
+
+// TestStatusInPart: a host answers for all that it can read. The controller tells
+// one that does not answer nothing at all, so a removed device would stay in.
+func TestStatusInPart(t *testing.T) {
+	unread := func(m *machine, broken string) {
+		real := m.h.read
+		m.h.read = func(name string) (wg.Device, error) {
+			if name == broken {
+				return wg.Device{}, fmt.Errorf("wg: read %s: %w", name, unix.EMSGSIZE)
+			}
+			return real(name)
+		}
+	}
+	lookup := func(err error) func(m *machine) {
+		return func(m *machine) {
+			real := m.h.route
+			m.h.route = func(q netstat.RouteQuery) (netstat.Route, error) {
+				if q.Dst == netip.MustParseAddr("203.0.113.9") {
+					return netstat.Route{}, fmt.Errorf("netstat: route lookup: %w", err)
+				}
+				return real(q)
+			}
+		}
+	}
+	for name, tt := range map[string]struct {
+		change             func(m *machine)
+		office, lab, other int // the peers that the host tells of, -1 for nothing
+		state              string
+		pathMTU            int
+	}{
+		"nothing is wrong":                         {func(*machine) {}, 2, 1, 3, mesh.InterfaceUp, 1500},
+		"a peer in a blackhole route":              {lookup(unix.EINVAL), 2, 1, 3, mesh.InterfaceUp, 0},
+		"a peer of a family the kernel has not":    {lookup(unix.EOPNOTSUPP), 2, 1, 3, mesh.InterfaceUp, 0},
+		"a peer that cannot be looked up":          {lookup(unix.ENOBUFS), 2, 1, 3, mesh.InterfaceUp, 0},
+		"an interface that cannot be read":         {func(m *machine) { unread(m, "wg-office") }, 2, 1, 3, mesh.InterfaceDifferent, 1500},
+		"one of somebody else that cannot be read": {func(m *machine) { unread(m, "wg0") }, 2, 1, -1, mesh.InterfaceUp, 1500},
+		"a record that cannot be read": {func(m *machine) {
+			path := filepath.Join(m.dir, recordFile("office"))
+			if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+				m.t.Fatal(err)
+			}
+		}, -1, 1, 3, "", 0},
+	} {
+		m, _ := member(t)
+		lab := wantedOffice(t)
+		lab.Network, lab.Name, lab.Port, lab.Address = "01JFR9B3T5Y6K7M8N9P0QRSTVZ", "lab", 51821, netip.MustParsePrefix("10.84.1.1/24")
+		lab.Peers = []mesh.InterfacePeer{{Name: "web-3", PublicKey: lab.Peers[0].PublicKey, Address: netip.MustParseAddr("10.84.1.2"), Endpoint: netip.MustParseAddrPort("198.51.100.3:51821")}}
+		if _, err := m.set(lab); err != nil {
+			t.Fatal(err)
+		}
+		m.devices["wg0"] = wg.Device{Name: "wg0", Port: 40000, Up: true, Peers: make([]wg.Peer, 3)}
+		tt.change(m)
+		s := m.status()
+		got := map[string]int{"office": -1, "lab": -1, "wg0": -1}
+		for _, n := range s.Networks {
+			got[n.Name] = len(n.Peers)
+			if n.Name == "office" && (n.State != tt.state || n.PathMTU != tt.pathMTU || !n.BootUnit) {
+				t.Errorf("%s: the host says %+v, want it %s with the MTU %d", name, n, tt.state, tt.pathMTU)
+			}
+			if n.Name == "lab" && (n.State != mesh.InterfaceUp || n.PathMTU != 1500) {
+				t.Errorf("%s: of the other network the host says %+v", name, n)
+			}
+		}
+		for _, u := range s.Unmanaged {
+			got[u.Interface] = u.Peers
+		}
+		delete(got, "wg-office") // whose record nobody can read
+		if want := map[string]int{"office": tt.office, "lab": tt.lab, "wg0": tt.other}; fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: the host tells of the peers %v, want %v", name, got, want)
+		}
+	}
+}
 
 // TestPortOpen: the network's own rule lets everybody in, and the loaded rules
 // are asked only about who is silent. What they cannot say speaks against it only
