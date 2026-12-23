@@ -12,7 +12,7 @@ import { axeScan, clipped, escaping, overprinted, settle, squeezed } from "./pag
 const VIEWPORTS = [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }] as const
 const THEMES = ["light", "dark"] as const
 type Here = { vp: (typeof VIEWPORTS)[number]; theme: (typeof THEMES)[number] }
-const EVIDENCE = "../.dforge/ui-ux/m12"
+const EVIDENCE = `${process.env.SHOTS_DIR ?? "node_modules/.playwright-results"}/m12`
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 
 test.describe.configure({ timeout: 180_000 })

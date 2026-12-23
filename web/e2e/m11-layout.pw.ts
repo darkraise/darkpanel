@@ -12,7 +12,7 @@ const VIEWPORTS = [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { 
 const THEMES = ["light", "dark"] as const
 type Theme = (typeof THEMES)[number]
 type Viewport = (typeof VIEWPORTS)[number]
-const EVIDENCE = "../.dforge/ui-ux/m11-host-admin"
+const EVIDENCE = `${process.env.SHOTS_DIR ?? "node_modules/.playwright-results"}/m11-host-admin`
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 const tab = (name: string, query = "") => url(`/hosts/${HOST_ID}/${name}${query}`)
 const CODE = "123456"

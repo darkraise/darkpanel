@@ -8,7 +8,7 @@ import { HOST_ID, mockApi } from "./fixtures"
 // spec §6, and the M10 screenshots for the proof report.
 const VIEWPORTS = [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }] as const
 const THEMES = ["light", "dark"] as const
-const EVIDENCE = "../.dforge/ui-ux/m10"
+const EVIDENCE = `${process.env.SHOTS_DIR ?? "node_modules/.playwright-results"}/m10`
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 const ok = (output: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ output }) })
 const GIB = 1024 ** 3

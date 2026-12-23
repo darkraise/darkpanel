@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test"
 import { mockApi } from "./fixtures"
 
 // The M10 boards (spec UI-1 to UI-7), screenshotted at 1440x900 in both
-// themes to the untracked boards directory for review.
+// themes to BOARDS_DIR, or to the Playwright results.
+const OUT = process.env.BOARDS_DIR ?? "node_modules/.playwright-results/boards"
 const BOARDS = {
   users: ["UI-1 Users: default", "UI-1 Users: empty but me", "UI-1 Users: worst case", "UI-1 Users: invite dialog", "UI-1 Users: link shown once"],
   groups: ["UI-2 Host groups"],
@@ -32,7 +33,7 @@ for (const [board, states] of Object.entries(BOARDS)) {
           .not.toContain("none")
       }
       const file = mode === "light" ? `m10-${board}.png` : `m10-${board}-dark.png`
-      await page.screenshot({ path: `../docs/dforge/ui-ux/boards/${file}`, fullPage: true, animations: "disabled" })
+      await page.screenshot({ path: `${OUT}/${file}`, fullPage: true, animations: "disabled" })
     })
   }
 }

@@ -8,7 +8,7 @@ import { HOST_ID, mockApi } from "./fixtures"
 const axePath = createRequire(createRequire(import.meta.url).resolve("vitest-axe")).resolve("axe-core/axe.min.js")
 const VIEWPORTS = [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }] as const
 const THEMES = ["light", "dark"] as const
-const EVIDENCE = "../.dforge/ui-ux/m6-tunnel-status"
+const EVIDENCE = `${process.env.SHOTS_DIR ?? "node_modules/.playwright-results"}/m6-tunnel-status`
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 
 const LONG_TUNNEL = `darkpanel-${"t".repeat(54)}`

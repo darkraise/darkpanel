@@ -3,7 +3,7 @@ import { HOST_ID, LONG_HOST_ID, PENDING_HOST_ID, REVOKED_HOST_ID, mockApi } from
 
 const VIEWPORTS = [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }] as const
 const THEMES = ["light", "dark"] as const
-const EVIDENCE = "../.dforge/ui-ux/m2-web-hosts"
+const EVIDENCE = `${process.env.SHOTS_DIR ?? "node_modules/.playwright-results"}/m2-web-hosts`
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 const LONG_NAME = `web-${"x".repeat(59)}`
 

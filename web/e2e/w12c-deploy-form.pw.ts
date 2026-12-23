@@ -6,7 +6,7 @@ import { HOST_ID, mockApi } from "./fixtures"
 const axePath = createRequire(createRequire(import.meta.url).resolve("vitest-axe")).resolve("axe-core/axe.min.js")
 const VIEWPORTS = [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }] as const
 const THEMES = ["light", "dark"] as const
-const EVIDENCE = "../.dforge/ui-ux/w12c-deploy-form"
+const EVIDENCE = `${process.env.SHOTS_DIR ?? "node_modules/.playwright-results"}/w12c-deploy-form`
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 
 const ON = "The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container."

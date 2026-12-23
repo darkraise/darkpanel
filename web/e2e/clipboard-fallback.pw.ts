@@ -3,7 +3,7 @@ import { PENDING_HOST_ID, mockApi } from "./fixtures"
 
 const VIEWPORTS = [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }] as const
 const THEMES = ["light", "dark"] as const
-const EVIDENCE = "../.dforge/ui-ux/public-http-listener"
+const EVIDENCE = `${process.env.SHOTS_DIR ?? "node_modules/.playwright-results"}/public-http-listener`
 const NOW = "2026-11-19T10:00:00.000Z"
 const LATER = "2026-12-19T10:00:00.000Z"
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
