@@ -235,6 +235,21 @@ test("Repair is offered only for an issue that it settles; an older agent does n
   expect(await screen.findByRole("button", { name: "Repair" })).toBeTruthy()
 })
 
+test("what keeps Darkpanel from a repair is named, and no Repair is offered", async () => {
+  dpRender(dockerStates.nftablesBlocked)
+  const reasons = within(await screen.findByRole("list", { name: "Reasons against a repair" })).getAllByRole("listitem")
+  expect(reasons.map((li) => li.textContent)).toEqual(["nftables table inet mine has a base chain with rules"])
+  expect(screen.queryByRole("button", { name: "Repair" })).toBeNull()
+})
+
+test("a host that must not go to nftables has no green pill, but the reasons and the way back", async () => {
+  dpRender(dockerStates.nextAgainst)
+  const reasons = within(await screen.findByRole("list", { name: "Reasons against nftables" })).getAllByRole("listitem")
+  expect(reasons.map((li) => li.textContent)).toEqual(dockerStates.nextAgainst.backend!.against)
+  expect(screen.queryByText("Prepared for nftables")).toBeNull()
+  expect(screen.getByText(/^To stay on iptables/).textContent).toContain("/etc/docker/daemon.json")
+})
+
 test("an issue has its detail in a tip and its command with Copy", async () => {
   dpRender(dockerStates.nftablesClosed)
   const [table, docker] = within(await screen.findByRole("list", { name: "Docker health issues" })).getAllByRole("listitem")

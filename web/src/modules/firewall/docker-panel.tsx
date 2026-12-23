@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from "react"
+import { useRef, useState, type ReactNode, type RefObject } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
@@ -15,10 +15,11 @@ import { useReturnFocus } from "@/lib/return-focus"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, WRAPPED } from "@/lib/table"
 import { UpdateNowButton } from "@/pages/update-now-dialog"
 import { Can } from "@/session/can"
-import { awaitsTable, backendLine, otherBackend } from "./docker-backend"
+import { awaitsTable, backendLine, guideTo } from "./docker-backend"
 import { DockerBackendDialog } from "./docker-backend-dialog"
 import { DockerSources } from "./docker-sources"
 import { FirewallChange } from "./firewall-change"
+import { InlineCode } from "./inline-code"
 import { KeepIptables } from "./keep-iptables"
 import { FIREWALL_MODULE, dockerQueryKey, type BackendName, type DockerIssue, type DockerNetwork, type DockerStatus } from "./types"
 
@@ -92,26 +93,41 @@ function Backend({ hostId, docker, ufwOn, region, onPlan }: {
   hostId: string
   docker: DockerStatus
   ufwOn: boolean
-  region: RefObject<HTMLElement | null>
+  region?: RefObject<HTMLElement | null>
   onPlan: (pending: Pending) => void
 }) {
   const line = backendLine(docker, ufwOn)
   if (line === null) return null
-  const { text, pill, tip, command, button } = line
+  const { text, pill, tip, reasons, help, command, button } = line
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <div role="status" className="flex min-w-0 flex-wrap items-center gap-2">
-          {pill !== undefined && <StatusPill status="ok" label={pill} />}
-          <p className="min-w-0 wrap-anywhere">
-            {text.split("`").map((part, i) => (i % 2 === 0 ? part : <code key={i} className="font-mono text-xs">{part}</code>))}
-          </p>
+        {/* The tip stays beside its text where that takes several lines. */}
+        <div className="flex min-w-0 items-center gap-2">
+          <div role="status" className="flex min-w-0 flex-wrap items-center gap-2">
+            {pill !== undefined && <StatusPill status="ok" label={pill} />}
+            <p className="min-w-0 wrap-anywhere">
+              <InlineCode text={text} />
+            </p>
+          </div>
+          {tip !== undefined && <InfoTip label={tip.label}>{tip.text}</InfoTip>}
         </div>
-        {tip !== undefined && <InfoTip label={tip.label}>{tip.text}</InfoTip>}
         {button === "update" && <Can need="admin"><UpdateAgent hostId={hostId} /></Can>}
         {button === "prepare" && <Can need="operate"><LeavingButton size="sm" busy={false} next={region} onClick={() => onPlan(PREPARE)}>Prepare now</LeavingButton></Can>}
         {button === "keep" && <Can need="operate"><LeavingButton size="sm" variant="outline" busy={false} next={region} onClick={() => onPlan(KEEP)}>Keep iptables</LeavingButton></Can>}
       </div>
+      {reasons !== undefined && (
+        <Alert variant="warning">
+          <AlertDescription className="flex flex-col gap-2">
+            <ul aria-label="Reasons against nftables" className="list-disc pl-5 wrap-anywhere">
+              {reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+            {help !== undefined && <p className="wrap-anywhere"><InlineCode text={help} /></p>}
+          </AlertDescription>
+        </Alert>
+      )}
       {command !== undefined && <CommandBlock {...command} />}
     </div>
   )
@@ -199,6 +215,19 @@ function Findings({ docker }: { docker: DockerStatus }) {
         </Alert>
       )}
       {issues.length > 0 && <Issues issues={issues} />}
+      {docker.repairBlocked !== undefined && (
+        <Alert variant="warning" role="status">
+          <AlertTitle as="h2">Darkpanel cannot repair this yet</AlertTitle>
+          <AlertDescription>
+            <p>It changes nothing beside rules that it cannot judge. Settle these first:</p>
+            <ul aria-label="Reasons against a repair" className="mt-1 list-disc pl-5 wrap-anywhere">
+              {docker.repairBlocked.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
       {foreignRules.length > 0 && (
         <Alert variant="warning" role="status">
           <AlertTitle as="h2">Rules in DOCKER-USER that Darkpanel did not write</AlertTitle>
@@ -235,12 +264,17 @@ function Findings({ docker }: { docker: DockerStatus }) {
   )
 }
 
-function Actions({ docker, guideButton, onPlan, onGuide }: {
-  docker: DockerStatus
-  guideButton: RefObject<HTMLButtonElement | null>
-  onPlan: (pending: Pending) => void
-  onGuide: (target: BackendName) => void
-}) {
+function GuideButton({ docker, button, onGuide }: { docker: DockerStatus; button?: RefObject<HTMLButtonElement | null>; onGuide: (target: BackendName) => void }) {
+  const target = guideTo(docker)
+  if (target === null) return null
+  return (
+    <Button ref={button} variant="outline" className="self-start" onClick={() => onGuide(target)}>
+      How to change the backend
+    </Button>
+  )
+}
+
+function Actions({ docker, onPlan, children }: { docker: DockerStatus; onPlan: (pending: Pending) => void; children: ReactNode }) {
   const [keep, setKeep] = useState(true)
   const { backend, enabled, supported, health, issues = [], foreignRules = [] } = docker
   const pinnable = backend?.pin === "unset"
@@ -284,13 +318,54 @@ function Actions({ docker, guideButton, onPlan, onGuide }: {
             </Button>
           )}
         </Can>
-        {backend !== undefined && (
-          <Button ref={guideButton} variant="outline" onClick={() => onGuide(otherBackend(backend))}>
-            How to change the backend
-          </Button>
-        )}
+        {children}
       </div>
     </div>
+  )
+}
+
+export interface DockerCardProps {
+  hostId: string
+  docker: DockerStatus
+  ufwOn: boolean
+  region?: RefObject<HTMLElement | null>
+  guideButton?: RefObject<HTMLButtonElement | null>
+  onPlan: (pending: Pending) => void
+  onGuide: (target: BackendName) => void
+  children?: ReactNode // what stands below the actions
+}
+
+// DockerCard is what one answer about the Docker integration shows.
+export function DockerCard({ hostId, docker, ufwOn, region, guideButton, onPlan, onGuide, children }: DockerCardProps) {
+  const opener = <GuideButton docker={docker} button={guideButton} onGuide={onGuide} />
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          Docker integration
+          <Badge variant={HEALTH_BADGES[docker.health]} size="sm">{docker.health}</Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <section aria-label="Docker integration" tabIndex={-1} ref={region} className="flex flex-col gap-6">
+          {docker.available ? (
+            <Detection docker={docker} />
+          ) : (
+            <p className="wrap-anywhere">{orNone(docker.reason, "") === "" ? "Docker is not available on this host." : `Docker is not available on this host: ${docker.reason}`}</p>
+          )}
+          <Backend hostId={hostId} docker={docker} ufwOn={ufwOn} region={region} onPlan={onPlan} />
+          {docker.available ? (
+            <>
+              <Findings docker={docker} />
+              <Actions docker={docker} onPlan={onPlan}>{opener}</Actions>
+            </>
+          ) : (
+            opener
+          )}
+          {children}
+        </section>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -309,7 +384,7 @@ export function DockerPanel({ hostId, ufwOn }: { hostId: string; ufwOn: boolean 
   const read = useQuery({
     queryKey: dockerQueryKey(hostId),
     queryFn: () => readResource<DockerStatus>(hostId, FIREWALL_MODULE, "docker"),
-    refetchInterval: ({ state }) => (guide !== null || awaitsTable(state.data) ? WATCH_REFRESH_MS : IDLE_REFRESH_MS),
+    refetchInterval: ({ state }) => (guide !== null || awaitsTable(state.data, ufwOn) ? WATCH_REFRESH_MS : IDLE_REFRESH_MS),
   })
   const state = <ReadState what="the Docker integration" read={read} />
   const docker = read.data
@@ -320,36 +395,14 @@ export function DockerPanel({ hostId, ufwOn }: { hostId: string; ufwOn: boolean 
   return (
     <>
       {state}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            Docker integration
-            <Badge variant={HEALTH_BADGES[docker.health]} size="sm">{docker.health}</Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <section aria-label="Docker integration" tabIndex={-1} ref={region} className="flex flex-col gap-6">
-            {docker.available ? (
-              <Detection docker={docker} />
-            ) : (
-              <p className="wrap-anywhere">{orNone(docker.reason, "") === "" ? "Docker is not available on this host." : `Docker is not available on this host: ${docker.reason}`}</p>
-            )}
-            <Backend hostId={hostId} docker={docker} ufwOn={ufwOn} region={region} onPlan={setPending} />
-            {docker.available && (
-              <>
-                <Findings docker={docker} />
-                <Actions docker={docker} guideButton={guideButton} onPlan={setPending} onGuide={setGuide} />
-              </>
-            )}
-            {/* Kept while Docker restarts: a draft in it, or the countdown of its change, would go. */}
-            {answered && (
-              <div hidden={!docker.available} className="flex flex-col gap-6">
-                <DockerSources hostId={hostId} docker={docker} fallbackFocus={region} />
-              </div>
-            )}
-          </section>
-        </CardContent>
-      </Card>
+      <DockerCard hostId={hostId} docker={docker} ufwOn={ufwOn} region={region} guideButton={guideButton} onPlan={setPending} onGuide={setGuide}>
+        {/* Kept while Docker restarts: a draft in it, or the countdown of its change, would go. */}
+        {answered && (
+          <div hidden={!docker.available} className="flex flex-col gap-6">
+            <DockerSources hostId={hostId} docker={docker} fallbackFocus={region} />
+          </div>
+        )}
+      </DockerCard>
       {backend !== undefined && (
         <DockerBackendDialog
           hostId={hostId}

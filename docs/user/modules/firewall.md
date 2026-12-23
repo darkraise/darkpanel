@@ -710,7 +710,9 @@ The steps:
    Darkpanel's table and turned on the unit that loads it at boot, at most 5
    minutes after step 2. **Prepare now** does it at once, and so does
    `darkpanel firewall docker repair --host <host> --gate-only`: with `gateOnly`
-   the repair does this and changes nothing else.
+   the repair does this and changes nothing else. If the page says instead that
+   this host should not use nftables yet, do not go on: it names the reasons, and
+   [how to call it off](#stop-half-way).
 
    **Do not restart the host before that.** An address that one of your rules
    denies could reach its port from Docker's start until the agent has run.
@@ -742,7 +744,8 @@ with iptables it does not happen.
    removed its table. Until then the table decides as before.
 
 While UFW or the integration is off, nothing protects published ports with
-iptables: they are open to everyone after the change.
+iptables: they are open to everyone after the change. The card says so as soon as
+iptables is named for Docker's next start.
 
 ### The reconcile task
 

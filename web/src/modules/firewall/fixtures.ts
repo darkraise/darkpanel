@@ -41,10 +41,11 @@ export function fwBinding(over: Partial<DockerBinding> = {}): DockerBinding {
   return { binding: { selector: "web", hostPort: 8080, proto: "tcp" }, id: "a1b2c3d4e5f6", containers: ["web"], containerPort: 80, allowed: ["any"], denied: [], ...over }
 }
 
+const DAEMON_FILE = "/etc/docker/daemon.json"
 const FORWARDS = { now: true, atBoot: true }
 
 export function fwBackend(over: Partial<DockerBackend> = {}): DockerBackend {
-  return { strategy: "iptables", next: "iptables", pin: "unset", whenOff: "open", forwarding: { ipv4: FORWARDS }, ...over }
+  return { strategy: "iptables", next: "iptables", configFile: DAEMON_FILE, pin: "unset", whenOff: "open", forwarding: { ipv4: FORWARDS }, ...over }
 }
 
 export function fwDocker(over: Partial<DockerStatus> = {}): DockerStatus {
@@ -67,7 +68,6 @@ export function fwDocker(over: Partial<DockerStatus> = {}): DockerStatus {
   }
 }
 
-const DAEMON_FILE = "/etc/docker/daemon.json"
 const DROP_IN = "/etc/systemd/system/docker.service.d/override.conf"
 
 // onIptables is a host whose Docker could use either backend, and onNftables one that has
@@ -90,6 +90,9 @@ const isOff: Partial<DockerStatus> = { enabled: false, health: "off", networks: 
 const FORWARDING =
   "printf '%s\\n' 'net.ipv6.conf.eth0.accept_ra = 2' 'net/ipv6/conf/eth0.100/accept_ra = 2' 'net.ipv4.ip_forward = 1' 'net.ipv6.conf.default.forwarding = 1' 'net.ipv6.conf.all.forwarding = 1' | sudo tee -a /etc/sysctl.d/60-docker-forwarding.conf && sudo sysctl -p /etc/sysctl.d/60-docker-forwarding.conf"
 const LEARNED_ROUTE = "The kernel then drops the route it learned from the router."
+
+const TOO_OLD = "Docker 29.10.0 or later is needed, and this host has 28.5.1"
+const FOREIGN_TABLE = "Another program's nftables table is loaded (inet mine). Darkpanel would close every published port, and containers would have no connections."
 
 // long is a name or rule that takes n characters, without a place to break.
 const long = (text: string, n: number) => text.padEnd(n, "x")
@@ -129,8 +132,14 @@ export const dockerStates = {
   pinBlocked: onIptables({ pin: "blocked", pinBlocked: "it starts with a byte order mark" }),
   unpinned: onIptables({ forwarding: { ipv4: { now: true, atBoot: false } } }),
   off: onIptables({}, isOff),
-  oldDocker: onIptables({ pin: "none", against: ["Docker 29.10.0 or later is needed, and this host has 28.5.1"] }, { version: "28.5.1" }),
-  foreignTable: onIptables({ against: ["Another program's nftables table is loaded (inet mine). Darkpanel would close every published port, and containers would have no connections."] }),
+  oldDocker: onIptables({ pin: "none", against: [TOO_OLD] }, { version: "28.5.1" }),
+  foreignTable: onIptables({ against: [FOREIGN_TABLE] }),
+  twice: onIptables(
+    { setIn: DAEMON_FILE, alsoIn: DROP_IN, pin: "other" },
+    { health: "degraded", issues: [{ level: "degraded", reason: 'Docker does not start again: "firewall-backend" is set twice.', detail: `In ${DAEMON_FILE} and in ${DROP_IN}.` }] },
+  ),
+  otherFile: onIptables({ configFile: "/etc/docker/other.json", pin: "blocked", pinBlocked: "Docker reads /etc/docker/other.json instead" }),
+  nextAgainst: onIptables({ next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "loaded", against: [TOO_OLD, FOREIGN_TABLE] }, { version: "28.5.1" }),
   nextNftablesOff: onIptables({ next: "nftables", setIn: DAEMON_FILE, pin: "none" }, isOff),
   nextNftables: onIptables(
     { next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "missing", forwarding: { ipv4: { now: true, atBoot: false }, ipv6: { now: false, atBoot: false }, acceptRa: ["eth0", "eth0.100"] } },
@@ -154,6 +163,18 @@ export const dockerStates = {
       issues: [{ level: "degraded", reason: "Darkpanel's table is not loaded at boot: its unit is missing or off.", detail: "Do not restart the host yet.", repairable: true }],
     },
   ),
+  offAtBoot: onIptables(
+    { next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "loaded", tableAtBoot: true, forwarding: { ipv4: { now: true, atBoot: false, offIn: "/etc/sysctl.d/99-sysctl.conf" } } },
+    {
+      health: "degraded",
+      issues: [
+        {
+          level: "degraded", reason: "IPv4 forwarding is not turned on at boot.",
+          detail: "After the next start Docker does not start. /etc/sysctl.d/99-sysctl.conf turns it off: change it there.",
+        },
+      ],
+    },
+  ),
   prepared: onIptables({ next: "nftables", setIn: DAEMON_FILE, pin: "none", table: "loaded", tableAtBoot: true }),
   nftables: onNftables({}),
   nftablesClosed: onNftables(
@@ -173,7 +194,16 @@ export const dockerStates = {
     { ...isOff, manualAllowances: ["allow route in on eth0 out on docker0 (manual)"] },
   ),
   nftablesOpen: onNftables({ table: undefined, tableAtBoot: undefined, published: "open", whenOff: "open" }, isOff),
+  nftablesBlocked: onNftables(
+    { published: "closed" },
+    {
+      health: "broken",
+      issues: [{ level: "broken", reason: "UFW lacks the rule for traffic that Darkpanel's table allows (IPv4).", detail: "Containers have no connections." }],
+      repairBlocked: ["nftables table inet mine has a base chain with rules"],
+    },
+  ),
   nextIptables: onNftables({ next: "iptables" }),
+  nextIptablesOff: onNftables({ next: "iptables", table: undefined, tableAtBoot: undefined, published: "closed" }, isOff),
   unsupported: onNftables(
     { published: "closed" },
     {
@@ -192,6 +222,7 @@ export const dockerStates = {
     },
   ),
   notForwarding: onNftables({ forwarding: { ipv4: { now: false, atBoot: false } } }, noAnswer),
+  notStarting: onNftables({ alsoIn: DROP_IN }, noAnswer),
   missing: onIptables({ pin: "blocked", pinBlocked: UNREACHABLE }, { ...noAnswer, enabled: false }),
   oldAgent: fwDocker({ backend: undefined }),
   worst,

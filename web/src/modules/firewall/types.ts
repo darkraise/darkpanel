@@ -200,6 +200,7 @@ export type BackendName = "iptables" | "nftables"
 export interface Forwarding {
   now: boolean
   atBoot: boolean
+  offIn?: string // the file to change by hand: no other can turn it on at boot
 }
 
 // Where Docker keeps its firewall rules, now and after its next start.
@@ -207,6 +208,8 @@ export interface DockerBackend {
   strategy: BackendName
   next: BackendName
   setIn?: string // the file that names next
+  alsoIn?: string // a second one; Docker does not start with both
+  configFile?: string // the file Docker reads its settings from; absent when it reads none
   // Who keeps Docker on iptables: "unset" is nobody, "none" that nothing has to.
   pin: "darkpanel" | "other" | "unset" | "blocked" | "none"
   pinBlocked?: string
@@ -237,6 +240,7 @@ export interface DockerStatus {
   enabled: boolean
   health: "off" | "ok" | "degraded" | "broken" | "unsupported"
   issues?: DockerIssue[]
+  repairBlocked?: string[] // why a repair is refused that would settle one of the issues
   foreignRules?: string[]
   foreignForwards?: Exemption[] // proposed exemptions for uncovered foreign DNAT rules
   manualRoutes?: string[] // manual route rules to containers: no effect without a Darkpanel binding
