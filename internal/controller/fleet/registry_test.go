@@ -548,6 +548,12 @@ func TestRegistryPeers(t *testing.T) {
 	if out := logs.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "addr=pipe") {
 		t.Errorf("logs %q, want a warning naming addr=pipe", out)
 	}
+	for host, want := range map[string]string{"H2": "127.0.0.1 true", "H3": "invalid IP true", "H4": "invalid IP false"} {
+		addr, live := e.r.PeerOf(host)
+		if got := fmt.Sprint(addr, live); got != want {
+			t.Errorf("PeerOf(%s) = %s, want %s", host, got, want)
+		}
+	}
 	for _, s := range []*transport.Session{agent1, agent2, pipeAgent} {
 		_ = s.Close()
 	}

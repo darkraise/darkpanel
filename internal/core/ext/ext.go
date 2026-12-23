@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/netip"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
@@ -58,6 +59,9 @@ type Deps struct {
 	Audit       core.Audit // services write their audit rows here (actor system:<Service.Name>)
 	LocalHostID string
 	Notifier    core.Notifier // records notifications (M10 spec section 4); nil records nothing
+	// AgentAddr is where the live session of a host's agent comes from, and
+	// false for a host without one; nil in tests that need none.
+	AgentAddr func(hostID string) (netip.Addr, bool)
 }
 
 // Dispatcher is the controller's dispatcher (internal/controller/dispatch);

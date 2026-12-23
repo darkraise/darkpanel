@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"net/netip"
 
 	"github.com/darkraise/darkpanel/internal/controller/audit"
 	"github.com/darkraise/darkpanel/internal/controller/backup"
@@ -52,8 +53,17 @@ func (s *Server) extDeps() ext.Deps {
 	return ext.Deps{
 		DB: s.controllerDB, Sealer: s.controllerSealer, Clock: s.clock, Log: s.log, Hosts: s.hosts,
 		Dispatch: s.dispatcher, Events: s.events, Listeners: s.runtimeListeners, Audit: s.auditLog, LocalHostID: s.localHostID,
-		Notifier: s.notifier, Resources: s.dispatcher,
+		Notifier: s.notifier, Resources: s.dispatcher, AgentAddr: s.agentAddr,
 	}
+}
+
+// agentAddr is where the live session of hostID's agent comes from. The
+// embedded agent has none and is always there.
+func (s *Server) agentAddr(hostID string) (netip.Addr, bool) {
+	if s.sessions == nil {
+		return netip.IPv6Loopback(), hostID == s.localHostID
+	}
+	return s.sessions.PeerOf(hostID)
 }
 
 // contributions calls Controller on every compiled-in module that has a

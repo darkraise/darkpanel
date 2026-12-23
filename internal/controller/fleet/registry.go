@@ -223,6 +223,20 @@ func (r *Registry) Peers() (addrs []netip.Addr, dropped []string) {
 	return slices.Compact(addrs), dropped
 }
 
+// PeerOf returns the source address of hostID's live session, an IPv4-mapped
+// one unmapped, and false for a host without a session. A session without an
+// IP address answers the zero address.
+func (r *Registry) PeerOf(hostID string) (netip.Addr, bool) {
+	r.mu.Lock()
+	ls, ok := r.live[hostID]
+	r.mu.Unlock()
+	if !ok {
+		return netip.Addr{}, false
+	}
+	ap, _ := netip.ParseAddrPort(ls.session.RemoteAddr().String())
+	return ap.Addr().Unmap(), true
+}
+
 // Disconnect closes hostID's live session, if any. A revoked or deleted
 // host calls it after its transaction commits, never inside it: Register's
 // check must be able to see the committed revocation. The handshake
