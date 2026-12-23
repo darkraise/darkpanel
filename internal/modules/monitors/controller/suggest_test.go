@@ -94,8 +94,8 @@ func TestSuggestionsJoin(t *testing.T) {
 			{HostID: "ctl", HostName: "all.example.com", Mode: "letsencrypt"},
 			{HostID: "web-1", HostName: "203.0.113.7", Mode: "ip"}, {HostID: "web-2", HostName: "2001:db8::7", Mode: "ip"},
 		}},
-		headscale: wire.Servers{Servers: []wire.Server{{HostID: "web-1", KeptDomain: "old.example.com"},
-			{HostID: "web-2", Facts: wire.Facts{Deployed: true, Domain: "hs.example.com"}}}},
+		headscale: wire.Servers{Servers: []wire.Server{{HostID: "web-1", KeptDomain: "old.example.com", Recorded: true}, {HostID: "web-1", Facts: wire.Facts{Domain: "www.bank.example"}},
+			{HostID: "web-2", Recorded: true, Facts: wire.Facts{Deployed: true, Domain: "hs.example.com"}}}},
 		tunnels: cloudflare.HostnameList{Hostnames: []cloudflare.HostnameView{
 			{Hostname: "all.example.com", Service: "http://npm:80", Phase: "active"}, {Hostname: "both.example.com", Service: "https://web:443", Phase: "active"},
 		}},

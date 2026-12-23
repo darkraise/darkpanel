@@ -212,6 +212,16 @@ func remember(ctx context.Context, env core.Env, in wire.DeployInput, address st
 	return nil
 }
 
+// vouched reports whether this controller deployed or published the server of a name on a host. Nobody is sent to a name
+// that only its host tells: one that was broken into could tell that of somebody else's server.
+func vouched(ctx context.Context, q querier, hostID, domain string) (bool, error) {
+	r, _, err := loadRecord(ctx, q, hostID)
+	if err != nil || r.recorded && r.Domain == domain {
+		return err == nil, err
+	}
+	return made(ctx, q, hostID, domain)
+}
+
 // made reports whether this controller's own history has a completed change that deployed or published a server of this
 // name on the host.
 func made(ctx context.Context, q querier, hostID, domain string) (found bool, err error) {

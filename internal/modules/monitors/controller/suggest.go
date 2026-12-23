@@ -81,14 +81,18 @@ func derpSites(ctx context.Context, env core.Env, hosts map[string]string) (site
 	return sites, err
 }
 
-// headscaleSites is the health of each server, for which it asks its database: its other pages answer without that.
+// headscaleSites is the health of each server, for which it asks its database: its other pages answer without that. A
+// server that only its host tells of is left out, since that can name any website.
 func headscaleSites(ctx context.Context, env core.Env, hosts map[string]string) (sites []site, err error) {
 	out, err := ask[struct {
-		Servers []struct{ HostID, Domain string }
+		Servers []struct {
+			HostID, Domain string
+			Recorded       bool
+		}
 	}](ctx, env, "", "headscale.server.list")
 	for _, s := range out.Servers {
-		if s.Domain == "" {
-			continue // the host has only the data of an earlier server
+		if s.Domain == "" || !s.Recorded { // without a name the host has only the data of an earlier server
+			continue
 		}
 		sites = append(sites, site{source: "Headscale server on " + hosts[s.HostID], host: s.HostID, url: address("https", s.Domain, "/health")})
 	}

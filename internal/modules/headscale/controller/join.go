@@ -93,6 +93,15 @@ func (joinComposer) Steps(ctx context.Context, env core.Env, in wire.JoinInput) 
 	if err != nil {
 		return nil, err
 	}
+	if _, err := originOf(st.Domain); err != nil {
+		return nil, err
+	}
+	if ours, err := vouched(ctx, env.DB.Read(), server.id, st.Domain); err != nil {
+		return nil, err
+	} else if !ours {
+		return nil, invalid("/serverHostId", "only %s says that it runs %s: this controller neither deployed nor published that server; "+
+			"publish it from here first, or remove it without its data and deploy it again with them", server.name, st.Domain)
+	}
 	if st.Phase != wire.PhaseReady || !answers(st) {
 		return nil, refuse(errcode.HeadscaleNotReady, "%s on %s does not answer: %s", st.Domain, server.name, trouble(st))
 	}

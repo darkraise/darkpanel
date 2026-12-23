@@ -263,7 +263,8 @@ place is named only to those who may read that host.
 DERP and [Headscale](headscale.md) servers, of Cloudflare tunnels, and those that
 Nginx Proxy Manager serves on any host. A name that several of them know is
 offered once, with the address that the first of these has for it. It belongs to
-the host they name, or to none when they name two.
+the host they name, or to none when they name two. Of the Headscale servers only
+those that this controller made are offered.
 
 Behind an access list the proxy answers 401 or 403 to a check, so both are
 accepted there. The proxy does so before it asks the site. Such a monitor

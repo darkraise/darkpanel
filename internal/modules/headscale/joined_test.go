@@ -2,11 +2,13 @@ package headscale
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
+	"github.com/darkraise/darkpanel/internal/modules/tailscale"
 )
 
 // planned is the plan of a composite, or why there is none.
@@ -47,3 +49,42 @@ func TestNameOfNewServer(t *testing.T) {
 	}
 }
 
+// TestJoinOnlyOurServer: no host joins a server that only the server's host tells of, in the plan and at the apply, and no
+// key is made for it.
+func TestJoinOnlyOurServer(t *testing.T) {
+	f := newFleet(t)
+	f.deploy(wire.RunInput{Domain: rigDomain})
+	f.says["h2 tailscale.status"] = tailscale.Status{Version: "1.106.7", BackendState: "NeedsLogin", ControlServer: "https://controlplane.tailscale.com"}
+	f.says["h2 tailscale.control.check"] = tailscale.ControlCheck{State: "ok", ServerKey: f.status().ServerKey}
+	in := wire.JoinInput{ServerHostID: "h1", HostID: "h2", Tags: []string{"tag:server"}}
+	refused := func(when string, err error) {
+		t.Helper()
+		if e := errcode.From(err); e.Code != errcode.InvalidInput || !strings.HasPrefix(e.Detail, "only web-1 says that it runs hs.example.com") {
+			t.Errorf("%s: %v, want it refused for the server", when, err)
+		}
+	}
+	_, err := f.planned("host.join", in)
+	refused("the plan for a server that was run on its host", err)
+
+	sql := func(query string) {
+		t.Helper()
+		if _, err := f.dbs[""].Writer().Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sql(`INSERT INTO headscale_servers (host_id, domain, recorded, checked_at) VALUES ('h1', 'hs.example.com', 1, '')`)
+	p, err := f.planned("host.join", in)
+	if err != nil {
+		t.Fatalf("the plan for a server of ours: %v", err)
+	}
+	sql(`UPDATE headscale_servers SET recorded = 0`)
+	_, err = f.kids[""].Apply(t.Context(), rigAdmin, p.PlanID, core.ApplyOptions{})
+	refused("the apply", err)
+	raw, err := f.engine.Read(t.Context(), rigAdmin, action("key.list"), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys := decoded[wire.JoinKeys](f.rig, raw); len(keys.Keys) != 0 || len(f.things.all()) != 0 {
+		t.Errorf("the refused join left %+v and %v", keys.Keys, f.things.all())
+	}
+}

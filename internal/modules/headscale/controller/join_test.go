@@ -18,6 +18,7 @@ func joining(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t)
 	e.says("web-1", status, server())
+	e.deployed("web-1", "headscale.server.deploy", "completed", origin)
 	e.says("web-1", nodes, wire.Nodes{Nodes: []wire.Node{
 		{ID: "1", Name: "laptop", User: "alice", NodeKey: "nodekey:aa", Addresses: []string{"100.64.0.1", "fd7a:115c:a1e0::1"}},
 		{ID: "3", Name: "web-3", Tags: []string{"tag:server"}, NodeKey: "nodekey:33", Addresses: []string{"100.64.0.5", "fd7a:115c:a1e0::5"}},
@@ -119,6 +120,9 @@ func TestJoinRefuses(t *testing.T) {
 			}))
 		}, errcode.HeadscaleNotReady, "hs.example.com on web-1 does not answer: opening the database: disk is full"},
 		{"to no server", func(e *env) { e.says("web-1", status, wire.Status{}) }, errcode.HeadscaleNotDeployed, "host web-1 runs no Headscale server"},
+		{"to a server with a name that is none", func(e *env) {
+			e.says("web-1", status, server(func(st *wire.Status) { st.Domain = "hs.example.com:8443" }))
+		}, errcode.HeadscaleNotReady, `the host reports the server name "hs.example.com:8443", which is no DNS name`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := joining(t)
@@ -127,6 +131,42 @@ func TestJoinRefuses(t *testing.T) {
 			e.refused("the join", err, tt.code, tt.detail)
 		})
 	}
+}
+
+// A host that was broken into names the server of somebody else. No host is sent there, not even to look.
+func TestJoinNeedsServerOfOurs(t *testing.T) {
+	const why = ": this controller neither deployed nor published that server; publish it from here first, or remove it without its data and deploy it again with them"
+	e := joining(t)
+	e.sql(`DELETE FROM core_changes`)
+	refused := func(what, name string) {
+		t.Helper()
+		e.asked = nil
+		_, err := e.steps("host.join", join("web-2"))
+		e.refused(what, err, errcode.InvalidInput, "only web-1 says that it runs "+name+why)
+		if got := errcode.From(err).Fields; len(got) != 1 || got[0].Path != "/serverHostId" {
+			t.Errorf("%s: it is refused at %+v", what, got)
+		}
+		if slices.ContainsFunc(e.asked, func(s string) bool { return strings.HasPrefix(s, "web-2 ") }) {
+			t.Errorf("%s: asked were %q, want nothing of the host that would join", what, e.asked)
+		}
+	}
+	refused("a server that only its host tells of", domain)
+	e.deployed("web-2", "headscale.server.deploy", "completed", origin)
+	e.deployed("web-1", "headscale.server.publish", "failed", origin)
+	refused("one of this name that was made on another host, or never", domain)
+
+	e.deployed("web-1", "headscale.server.publish", "completed", origin)
+	if _, err := e.steps("host.join", join("web-2")); err != nil {
+		t.Errorf("a server that was published from here: %v", err)
+	}
+	// What was made here once stays known when the history is gone, but only under its name.
+	e.pass()
+	e.sql(`DELETE FROM core_changes`)
+	if _, err := e.steps("host.join", join("web-2")); err != nil {
+		t.Errorf("a server that is on record as made from here: %v", err)
+	}
+	e.says("web-1", status, server(func(st *wire.Status) { st.Domain = "hs.evil.com" }))
+	refused("another server of its host", "hs.evil.com")
 }
 
 func TestHostListNotes(t *testing.T) {

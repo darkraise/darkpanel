@@ -188,7 +188,8 @@ list marks any other one with **Not deployed by this controller**: one that
 restored from an older backup. Publish such a server through Nginx Proxy Manager
 if it is not yet, or remove it without its data and [deploy it again with
 them](#go-on-with-the-data-of-an-earlier-server). Its devices come back by
-themselves.
+themselves. Until then its name is neither among the suggested monitors nor
+protected on the [DNS records](cloudflare.md#dns-records) page.
 
 Think twice about three hosts:
 

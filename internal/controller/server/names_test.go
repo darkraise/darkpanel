@@ -215,18 +215,19 @@ func TestNamesInUse(t *testing.T) {
 			name: "Headscale",
 			hosts: []host{{"vps-1", enrolled, "203.0.113.10:7443"}, {"vps-2", enrolled, "203.0.113.10:7443"}, {"vps-3", enrolled, "203.0.113.10:7443"},
 				{"vps-4", enrolled, "203.0.113.10:7443"}, {"vps-5", enrolled, "203.0.113.10:7443"}, {"vps-6", enrolled, "203.0.113.10:7443"},
-				{"vps-7", core.HostRevoked, ""}, {"vps-8", enrolled, "203.0.113.10:7443"}},
+				{"vps-7", core.HostRevoked, ""}, {"vps-8", enrolled, "203.0.113.10:7443"}, {"vps-9", enrolled, "203.0.113.10:7443"}},
 			modules: modules.All(),
 			rows: []string{
-				`INSERT INTO headscale_servers (host_id, domain, public_state, kept_domain, checked_at) VALUES
-				 ('id-vps-1', 'ok.example.com', 'ok', '', '2026-12-23T12:00:00.000000000Z'),
-				 ('id-vps-2', 'dns.example.com', 'dns', '', '2026-12-23T12:00:00.000000000Z'),
-				 ('id-vps-3', 'unreachable.example.com', 'unreachable', '', '2026-12-23T12:00:00.000000000Z'),
-				 ('id-vps-4', 'other.example.com', 'other', '', '2026-12-23T12:00:00.000000000Z'),
-				 ('id-vps-5', 'cloudflare.example.com', 'cloudflare', '', '2026-12-23T12:00:00.000000000Z'),
-				 ('id-vps-6', 'upgrade.example.com', 'upgrade', '', '2026-12-23T12:00:00.000000000Z'),
-				 ('id-vps-7', 'revoked.example.com', 'ok', '', '2026-12-23T12:00:00.000000000Z'),
-				 ('id-vps-8', '', 'unknown', 'kept.example.com', '2026-12-23T12:00:00.000000000Z')`,
+				`INSERT INTO headscale_servers (host_id, domain, public_state, kept_domain, checked_at, recorded) VALUES
+				 ('id-vps-1', 'ok.example.com', 'ok', '', '2026-12-23T12:00:00.000000000Z', 1),
+				 ('id-vps-2', 'dns.example.com', 'dns', '', '2026-12-23T12:00:00.000000000Z', 1),
+				 ('id-vps-3', 'unreachable.example.com', 'unreachable', '', '2026-12-23T12:00:00.000000000Z', 1),
+				 ('id-vps-4', 'other.example.com', 'other', '', '2026-12-23T12:00:00.000000000Z', 1),
+				 ('id-vps-5', 'cloudflare.example.com', 'cloudflare', '', '2026-12-23T12:00:00.000000000Z', 1),
+				 ('id-vps-6', 'upgrade.example.com', 'upgrade', '', '2026-12-23T12:00:00.000000000Z', 1),
+				 ('id-vps-7', 'revoked.example.com', 'ok', '', '2026-12-23T12:00:00.000000000Z', 1),
+				 ('id-vps-8', '', 'unknown', 'kept.example.com', '2026-12-23T12:00:00.000000000Z', 0),
+				 ('id-vps-9', 'www.example.com', 'ok', '', '2026-12-23T12:00:00.000000000Z', 0)`, // which only its host tells of
 			},
 			want: core.UsedNames{Names: []core.UsedName{
 				headscale("ok", "vps-1", false), headscale("dns", "vps-2", true), headscale("unreachable", "vps-3", true), headscale("other", "vps-4", true),

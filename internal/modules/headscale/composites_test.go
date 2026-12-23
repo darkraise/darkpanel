@@ -406,7 +406,7 @@ func TestJoinUnwinds(t *testing.T) {
 		}
 		return len(out.Keys)
 	}
-	f.deploy(wire.RunInput{Domain: rigDomain})
+	f.compose("server.deploy", wire.DeployInput{HostID: "h1", Domain: rigDomain, Proxy: wire.ProxyOwn})
 	f.says["h2 tailscale.control.check"] = tailscale.ControlCheck{State: "ok", ServerKey: f.status().ServerKey}
 	in := wire.JoinInput{ServerHostID: "h1", HostID: "h2", Tags: []string{"tag:server"}}
 	f.things.fail["tailscale.node.login"] = errcode.New(errcode.TailscaleLoginFailed, "tailscaled could not sign in: authkey expired")
