@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/darkraise/darkpanel/internal/platform/netlink"
 )
 
 // ifAddr builds an RTM_NEWADDR payload for interface 2: struct ifaddrmsg,
@@ -22,7 +24,7 @@ func ifAddr(family, prefixLen, flags uint8, attrs ...[]byte) []byte {
 }
 
 func TestParseAddress(t *testing.T) {
-	addr := func(typ uint16, s string) []byte { return nlAttr(typ, netip.MustParseAddr(s).AsSlice()) }
+	addr := func(typ uint16, s string) []byte { return netlink.Attr(typ, netip.MustParseAddr(s).AsSlice()) }
 	prefix := netip.MustParsePrefix
 	const permanent = unix.IFA_F_PERMANENT
 	for _, tt := range []struct {
@@ -31,7 +33,7 @@ func TestParseAddress(t *testing.T) {
 		want Address
 	}{
 		{"IPv4", ifAddr(unix.AF_INET, 24, permanent, addr(unix.IFA_ADDRESS, "203.0.113.10"), addr(unix.IFA_LOCAL, "203.0.113.10"),
-			addr(unix.IFA_BROADCAST, "203.0.113.255"), nlAttr(unix.IFA_LABEL, []byte("eth0\x00")), nlAttr(unix.IFA_CACHEINFO, make([]byte, 16))),
+			addr(unix.IFA_BROADCAST, "203.0.113.255"), netlink.Attr(unix.IFA_LABEL, []byte("eth0\x00")), netlink.Attr(unix.IFA_CACHEINFO, make([]byte, 16))),
 			Address{Prefix: prefix("203.0.113.10/24")}},
 		{"a second IPv4 address, whose flag is the one of temporary IPv6 addresses",
 			ifAddr(unix.AF_INET, 24, permanent|unix.IFA_F_SECONDARY, addr(unix.IFA_LOCAL, "203.0.113.11")), Address{Prefix: prefix("203.0.113.11/24")}},
@@ -48,7 +50,7 @@ func TestParseAddress(t *testing.T) {
 			Address{Prefix: prefix("2001:db8::12/64"), Deprecated: true}},
 		{"tentative", ifAddr(unix.AF_INET6, 64, permanent|unix.IFA_F_TENTATIVE, addr(unix.IFA_ADDRESS, "2001:db8::13")),
 			Address{Prefix: prefix("2001:db8::13/64"), Tentative: true}},
-		{"another family", ifAddr(unix.AF_PHONET, 0, 0, nlAttr(unix.IFA_LOCAL, []byte{1})), Address{}},
+		{"another family", ifAddr(unix.AF_PHONET, 0, 0, netlink.Attr(unix.IFA_LOCAL, []byte{1})), Address{}},
 	} {
 		if got, index, err := parseAddress(tt.m); err != nil || got != tt.want || index != 2 {
 			t.Errorf("%s: %+v on interface %d, %v; want %+v on 2", tt.name, got, index, err, tt.want)
@@ -59,9 +61,9 @@ func TestParseAddress(t *testing.T) {
 	for name, bad := range map[string][]byte{
 		"no message":              nil,
 		"short header":            {unix.AF_INET, 24, 0, 0, 2, 0, 0},
-		"no address":              ifAddr(unix.AF_INET, 24, 0, nlAttr(unix.IFA_LABEL, []byte("eth0\x00"))),
+		"no address":              ifAddr(unix.AF_INET, 24, 0, netlink.Attr(unix.IFA_LABEL, []byte("eth0\x00"))),
 		"prefix too long":         ifAddr(unix.AF_INET, 33, 0, v4),
-		"address of three bytes":  ifAddr(unix.AF_INET, 24, 0, nlAttr(unix.IFA_LOCAL, []byte{1, 2, 3})),
+		"address of three bytes":  ifAddr(unix.AF_INET, 24, 0, netlink.Attr(unix.IFA_LOCAL, []byte{1, 2, 3})),
 		"address of other family": ifAddr(unix.AF_INET6, 24, 0, v4),
 		"attribute too long":      append(ifAddr(unix.AF_INET, 24, 0, v4), 0xff, 0, unix.IFA_LOCAL, 0),
 		"attribute too short":     append(ifAddr(unix.AF_INET, 24, 0, v4), 2, 0, unix.IFA_LOCAL, 0),
@@ -72,24 +74,19 @@ func TestParseAddress(t *testing.T) {
 	}
 }
 
-// TestAddressesDump: one dump asks for both families, is made again when an
-// address changed meanwhile, and leaves out what is no IP address. An
-// interface that is gone has no name.
+// TestAddressesDump: one dump asks for both families, and what is no IP
+// address is left out. An interface that is gone has no name.
 func TestAddressesDump(t *testing.T) {
-	calls := 0
 	got, err := addressesFrom(func(typ, flags uint16, body []byte) ([][]byte, error) {
 		if typ != unix.RTM_GETADDR || flags != unix.NLM_F_DUMP || len(body) != unix.SizeofIfAddrmsg || body[0] != unix.AF_UNSPEC {
 			t.Errorf("request %d with flags %#x and body %v, want a dump of the addresses of every family", typ, flags, body)
 		}
-		if calls++; calls == 1 {
-			return nil, errDumpInterrupted
-		}
-		gone := ifAddr(unix.AF_INET, 24, 0, nlAttr(unix.IFA_LOCAL, []byte{203, 0, 113, 10}))
+		gone := ifAddr(unix.AF_INET, 24, 0, netlink.Attr(unix.IFA_LOCAL, []byte{203, 0, 113, 10}))
 		copy(gone[4:], nlUint32(1<<30))
 		return [][]byte{ifAddr(unix.AF_PHONET, 0, 0), gone}, nil
 	})
-	if want := []Address{{Prefix: netip.MustParsePrefix("203.0.113.10/24")}}; err != nil || calls != 2 || !slices.Equal(got, want) {
-		t.Errorf("addresses = %+v, %v after %d dumps; want %+v after 2", got, err, calls, want)
+	if want := []Address{{Prefix: netip.MustParsePrefix("203.0.113.10/24")}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("addresses = %+v, %v; want %+v", got, err, want)
 	}
 	broken := func(uint16, uint16, []byte) ([][]byte, error) { return [][]byte{{1}}, nil }
 	if _, err := addressesFrom(broken); err == nil {

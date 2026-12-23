@@ -12,20 +12,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/unix"
-)
 
-// rtMessage frames payload as one netlink message of type typ.
-func rtMessage(typ uint16, seq uint32, payload []byte) []byte {
-	b := make([]byte, unix.SizeofNlMsghdr, unix.SizeofNlMsghdr+len(payload))
-	binary.NativeEndian.PutUint32(b[0:], uint32(unix.SizeofNlMsghdr+len(payload))) //nolint:gosec // G115: test payloads are a few bytes
-	binary.NativeEndian.PutUint16(b[4:], typ)
-	binary.NativeEndian.PutUint32(b[8:], seq)
-	b = append(b, payload...)
-	return append(b, make([]byte, nlAlign(len(b))-len(b))...)
-}
+	"github.com/darkraise/darkpanel/internal/platform/netlink"
+)
 
 // rtRoute builds an RTM_NEWROUTE payload.
 func rtRoute(family, dstLen, table, proto, typ uint8, attrs ...[]byte) []byte {
@@ -41,11 +32,11 @@ func TestParseRoute(t *testing.T) {
 	// The header's table byte and the attribute differ so that ignoring the
 	// attribute, which carries tables above 255, fails the comparison.
 	m := rtRoute(unix.AF_INET6, 0, 252, RouteProtoRA, unix.RTN_UNICAST,
-		nlAttr(unix.RTA_TABLE, nlUint32(1000)),
-		nlAttr(unix.RTA_GATEWAY, netip.MustParseAddr("fe80::1").AsSlice()),
-		nlAttr(unix.RTA_OIF, nlUint32(2)),
-		nlAttr(unix.RTA_PRIORITY, nlUint32(1024)),
-		nlAttr(unix.RTA_CACHEINFO, make([]byte, 32)),
+		netlink.Attr(unix.RTA_TABLE, nlUint32(1000)),
+		netlink.Attr(unix.RTA_GATEWAY, netip.MustParseAddr("fe80::1").AsSlice()),
+		netlink.Attr(unix.RTA_OIF, nlUint32(2)),
+		netlink.Attr(unix.RTA_PRIORITY, nlUint32(1024)),
+		netlink.Attr(unix.RTA_CACHEINFO, make([]byte, 32)),
 	)
 	r, err := parseRoute(m)
 	if err != nil {
@@ -60,8 +51,8 @@ func TestParseRoute(t *testing.T) {
 	}
 
 	m = rtRoute(unix.AF_INET, 32, unix.RT_TABLE_LOCAL, RouteProtoKernel, unix.RTN_LOCAL,
-		nlAttr(unix.RTA_DST, netip.MustParseAddr("127.0.0.1").AsSlice()),
-		nlAttr(unix.RTA_PREFSRC, netip.MustParseAddr("127.0.0.1").AsSlice()),
+		netlink.Attr(unix.RTA_DST, netip.MustParseAddr("127.0.0.1").AsSlice()),
+		netlink.Attr(unix.RTA_PREFSRC, netip.MustParseAddr("127.0.0.1").AsSlice()),
 	)
 	want = []Route{{Type: "local", Table: unix.RT_TABLE_LOCAL, Protocol: RouteProtoKernel, Dst: netip.MustParsePrefix("127.0.0.1/32"),
 		PrefSrc: netip.MustParseAddr("127.0.0.1")}}
@@ -74,9 +65,9 @@ func TestParseRoute(t *testing.T) {
 		"attr too long":  append(rtRoute(unix.AF_INET, 0, 254, 0, 1), 0xff, 0, 1, 0),
 		"attr too short": append(rtRoute(unix.AF_INET, 0, 254, 0, 1), 2, 0, 1, 0),
 		"dst length":     rtRoute(unix.AF_INET, 33, 254, 0, 1),
-		"hop too long":   rtRoute(unix.AF_INET, 0, 254, 0, 1, nlAttr(unix.RTA_MULTIPATH, []byte{12, 0, 0, 0, 2, 0, 0, 0})),
-		"hop too short":  rtRoute(unix.AF_INET, 0, 254, 0, 1, nlAttr(unix.RTA_MULTIPATH, []byte{4, 0, 0, 0, 2, 0, 0, 0})),
-		"hop's gateway":  rtRoute(unix.AF_INET, 0, 254, 0, 1, nlAttr(unix.RTA_MULTIPATH, []byte{12, 0, 0, 0, 2, 0, 0, 0, 9, 0, 5, 0})),
+		"hop too long":   rtRoute(unix.AF_INET, 0, 254, 0, 1, netlink.Attr(unix.RTA_MULTIPATH, []byte{12, 0, 0, 0, 2, 0, 0, 0})),
+		"hop too short":  rtRoute(unix.AF_INET, 0, 254, 0, 1, netlink.Attr(unix.RTA_MULTIPATH, []byte{4, 0, 0, 0, 2, 0, 0, 0})),
+		"hop's gateway":  rtRoute(unix.AF_INET, 0, 254, 0, 1, netlink.Attr(unix.RTA_MULTIPATH, []byte{12, 0, 0, 0, 2, 0, 0, 0, 9, 0, 5, 0})),
 	} {
 		if _, err := parseRoute(bad); err == nil {
 			t.Errorf("%s: parsed", name)
@@ -114,164 +105,6 @@ func TestParseRouteNextHops(t *testing.T) {
 	}
 }
 
-func TestParseNetlink(t *testing.T) {
-	a := rtMessage(unix.RTM_NEWROUTE, 1, []byte{1, 2, 3})
-	b := rtMessage(unix.RTM_NEWROUTE, 1, []byte{4, 5, 6, 7})
-	msgs, done, err := parseNetlink(append(a, b...), 1)
-	if err != nil || done || len(msgs) != 2 || !slices.Equal(msgs[0], []byte{1, 2, 3}) || !slices.Equal(msgs[1], []byte{4, 5, 6, 7}) {
-		t.Fatalf("messages = %v, done %v, %v", msgs, done, err)
-	}
-	if _, done, err := parseNetlink(rtMessage(unix.NLMSG_DONE, 1, []byte{0, 0, 0, 0}), 1); err != nil || !done {
-		t.Fatalf("done = %v, %v", done, err)
-	}
-	code := -int32(unix.ENETUNREACH)
-	errMsg := binary.NativeEndian.AppendUint32(nil, uint32(code)) //nolint:gosec // G115: encodes the negative errno the kernel sends
-	if _, _, err := parseNetlink(rtMessage(unix.NLMSG_ERROR, 1, errMsg), 1); !errors.Is(err, unix.ENETUNREACH) {
-		t.Fatalf("error message = %v", err)
-	}
-	if _, done, err := parseNetlink(rtMessage(unix.NLMSG_ERROR, 1, make([]byte, 20)), 1); err != nil || !done {
-		t.Fatalf("acknowledgement = %v, %v", done, err)
-	}
-	for name, bad := range map[string][]byte{
-		"short":       {1, 0, 0},
-		"overlong":    rtMessage(unix.RTM_NEWROUTE, 1, []byte{1})[:12+4],
-		"wrong seq":   rtMessage(unix.RTM_NEWROUTE, 9, []byte{1}),
-		"short error": rtMessage(unix.NLMSG_ERROR, 1, []byte{1}),
-	} {
-		if _, _, err := parseNetlink(bad, 1); err == nil {
-			t.Errorf("%s: parsed", name)
-		}
-	}
-}
-
-func TestParseNetlinkDoneStatus(t *testing.T) {
-	code := -int32(unix.EINTR)
-	status := binary.NativeEndian.AppendUint32(nil, uint32(code)) //nolint:gosec // G115: encodes the negative errno the kernel sends
-	msgs, done, err := parseNetlink(append(rtMessage(unix.RTM_NEWROUTE, 1, []byte{1}), rtMessage(unix.NLMSG_DONE, 1, status)...), 1)
-	if !errors.Is(err, unix.EINTR) || done || msgs != nil {
-		t.Fatalf("a dump that ended with an errno = %v, done %v, messages %v; want the errno and no partial table", err, done, msgs)
-	}
-}
-
-func TestParseNetlinkDumpInterrupted(t *testing.T) {
-	for name, typ := range map[string]uint16{"data": unix.RTM_NEWROUTE, "done": unix.NLMSG_DONE} {
-		m := rtMessage(typ, 1, []byte{0, 0, 0, 0})
-		binary.NativeEndian.PutUint16(m[6:], unix.NLM_F_MULTI|unix.NLM_F_DUMP_INTR)
-		if _, _, err := parseNetlink(m, 1); !errors.Is(err, errDumpInterrupted) {
-			t.Errorf("%s message flagged as an inconsistent dump: err = %v", name, err)
-		}
-	}
-}
-
-func TestFromKernel(t *testing.T) {
-	if !fromKernel(&unix.SockaddrNetlink{Family: unix.AF_NETLINK}) {
-		t.Error("the kernel's port id 0 was refused")
-	}
-	for name, from := range map[string]unix.Sockaddr{
-		"another process": &unix.SockaddrNetlink{Family: unix.AF_NETLINK, Pid: 4242},
-		"unix address":    &unix.SockaddrUnix{Name: "/tmp/x"},
-		"no address":      nil,
-	} {
-		if fromKernel(from) {
-			t.Errorf("%s was accepted as the kernel", name)
-		}
-	}
-}
-
-// dlFake is a netlink socket for netlinkReader: it answers each receive
-// with the next datagram of answers, or with a datagram from another
-// process once they run out, and advances its clock by step per receive.
-type dlFake struct {
-	now     time.Time
-	step    time.Duration
-	answers [][]byte
-	waits   []time.Duration
-	recvs   int
-	err     error
-}
-
-func (f *dlFake) reader() netlinkReader {
-	return netlinkReader{
-		recv: func(buf []byte) (int, unix.Sockaddr, error) {
-			f.recvs++
-			f.now = f.now.Add(f.step)
-			if f.err != nil {
-				return 0, nil, f.err
-			}
-			if len(f.answers) == 0 {
-				return copy(buf, rtMessage(unix.RTM_NEWROUTE, 7, []byte{9})), &unix.SockaddrNetlink{Pid: 4242}, nil
-			}
-			n := copy(buf, f.answers[0])
-			f.answers = f.answers[1:]
-			return n, &unix.SockaddrNetlink{}, nil
-		},
-		setWait: func(d time.Duration) error {
-			f.waits = append(f.waits, d)
-			return nil
-		},
-		now: func() time.Time { return f.now },
-	}
-}
-
-// TestNetlinkAnswerDeadline: datagrams from another process never extend a
-// request past its overall deadline, and every receive waits at most what
-// remains of it.
-func TestNetlinkAnswerDeadline(t *testing.T) {
-	t0 := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
-	f := &dlFake{now: t0, step: 1500 * time.Millisecond}
-	_, err := f.reader().answer(7, false, t0.Add(netlinkTimeout))
-	if !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("err = %v, want a deadline error", err)
-	}
-	if f.recvs != 4 {
-		t.Errorf("%d receives, want 4 within %s", f.recvs, netlinkTimeout)
-	}
-	want := []time.Duration{5 * time.Second, 3500 * time.Millisecond, 2 * time.Second, 500 * time.Millisecond}
-	if !slices.Equal(f.waits, want) {
-		t.Errorf("receive timeouts %v, want %v", f.waits, want)
-	}
-
-	// The socket's own timeout ends the request the same way.
-	f = &dlFake{now: t0, err: unix.EAGAIN}
-	if _, err := f.reader().answer(7, false, t0.Add(netlinkTimeout)); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Errorf("a receive timeout: err = %v, want a deadline error", err)
-	}
-	f = &dlFake{now: t0, err: unix.EBADF}
-	if _, err := f.reader().answer(7, false, t0.Add(netlinkTimeout)); !errors.Is(err, unix.EBADF) || errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Errorf("a failed receive: err = %v, want EBADF", err)
-	}
-}
-
-func TestNetlinkAnswer(t *testing.T) {
-	t0 := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
-	// One answer; the foreign datagram before it is skipped.
-	f := &dlFake{now: t0, step: time.Second, answers: [][]byte{rtMessage(unix.RTM_NEWROUTE, 7, []byte{1, 2})}}
-	reader := f.reader()
-	recv := reader.recv
-	foreign := true
-	reader.recv = func(buf []byte) (int, unix.Sockaddr, error) {
-		if foreign {
-			foreign = false
-			f.now = f.now.Add(f.step)
-			return copy(buf, rtMessage(unix.RTM_NEWROUTE, 7, []byte{9})), &unix.SockaddrNetlink{Pid: 1}, nil
-		}
-		return recv(buf)
-	}
-	msgs, err := reader.answer(7, false, t0.Add(netlinkTimeout))
-	if err != nil || len(msgs) != 1 || !slices.Equal(msgs[0], []byte{1, 2}) {
-		t.Fatalf("answer = %v, %v", msgs, err)
-	}
-	// A dump reads until NLMSG_DONE.
-	f = &dlFake{now: t0, step: time.Second, answers: [][]byte{
-		rtMessage(unix.RTM_NEWROUTE, 7, []byte{1}), rtMessage(unix.RTM_NEWROUTE, 7, []byte{2}),
-		rtMessage(unix.NLMSG_DONE, 7, []byte{0, 0, 0, 0}),
-	}}
-	msgs, err = f.reader().answer(7, true, t0.Add(netlinkTimeout))
-	if err != nil || len(msgs) != 2 {
-		t.Fatalf("dump = %v, %v", msgs, err)
-	}
-}
-
 func TestRouteLookupResult(t *testing.T) {
 	dst := netip.MustParseAddr("192.0.2.1")
 	for _, errno := range []unix.Errno{unix.ENETUNREACH, unix.EHOSTUNREACH, unix.EACCES} {
@@ -283,7 +116,7 @@ func TestRouteLookupResult(t *testing.T) {
 	if _, err := routeLookupResult(dst, nil, unix.EPERM); err == nil || errors.Is(err, ErrNoRoute) || !errors.Is(err, unix.EPERM) {
 		t.Errorf("EPERM err = %v, want a plain failure", err)
 	}
-	one := rtRoute(unix.AF_INET, 32, 254, RouteProtoKernel, unix.RTN_UNICAST, nlAttr(unix.RTA_DST, dst.AsSlice()))
+	one := rtRoute(unix.AF_INET, 32, 254, RouteProtoKernel, unix.RTN_UNICAST, netlink.Attr(unix.RTA_DST, dst.AsSlice()))
 	for _, msgs := range [][][]byte{nil, {one, one}} {
 		if _, err := routeLookupResult(dst, msgs, nil); err == nil || !strings.Contains(err.Error(), "answered") {
 			t.Errorf("%d messages: err = %v", len(msgs), err)
@@ -320,10 +153,8 @@ func TestRouteRequest(t *testing.T) {
 		t.Fatalf("rtmsg = %v", b[:unix.SizeofRtMsg])
 	}
 	got := map[uint16][]byte{}
-	for a := b[unix.SizeofRtMsg:]; len(a) > 0; {
-		l := int(binary.NativeEndian.Uint16(a[0:]))
-		got[binary.NativeEndian.Uint16(a[2:])] = a[unix.SizeofRtAttr:l]
-		a = a[nlAlign(l):]
+	if err := netlink.Walk(b[unix.SizeofRtMsg:], func(typ uint16, v []byte) error { got[typ] = v; return nil }); err != nil {
+		t.Fatal(err)
 	}
 	want := map[uint16][]byte{
 		unix.RTA_DST:      {192, 0, 2, 1},
@@ -485,63 +316,6 @@ func lrHasIPv6Loopback(t *testing.T) bool {
 		}
 	}
 	return false
-}
-
-func TestW11b01RetryDump(t *testing.T) {
-	msgs := [][]byte{{1}}
-	other := errors.New("netstat: netlink receive: boom")
-	for _, tt := range []struct {
-		name  string
-		seq   []error // the outcome of each dump in turn, nil for a complete one
-		calls int
-		want  error
-	}{
-		{"a complete dump", []error{nil}, 1, nil},
-		{"interrupted once", []error{errDumpInterrupted, nil}, 2, nil},
-		{"interrupted twice", []error{errDumpInterrupted, errDumpInterrupted, nil}, 3, nil},
-		{"interrupted on every attempt", []error{errDumpInterrupted, errDumpInterrupted, errDumpInterrupted, nil}, 3, errDumpInterrupted},
-		{"another error is not retried", []error{other, nil}, 1, other},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			calls := 0
-			got, err := retryDump(func() ([][]byte, error) {
-				e := tt.seq[calls]
-				calls++
-				if e != nil {
-					return nil, e
-				}
-				return msgs, nil
-			})
-			if !errors.Is(err, tt.want) || calls != tt.calls {
-				t.Fatalf("retryDump = %v after %d calls, want %v after %d", err, calls, tt.want, tt.calls)
-			}
-			if tt.want == nil && !reflect.DeepEqual(got, msgs) {
-				t.Errorf("retryDump = %v, want %v", got, msgs)
-			}
-		})
-	}
-}
-
-func TestW11b01RoutesRetriesAnInterruptedDump(t *testing.T) {
-	calls := 0
-	_, err := routesFrom(IPv4, func(uint16, uint16, []byte) ([][]byte, error) {
-		calls++
-		if calls == 1 {
-			return nil, errDumpInterrupted
-		}
-		return nil, nil
-	})
-	if err != nil || calls != 2 {
-		t.Fatalf("routesFrom = %v after %d calls, want success after 2", err, calls)
-	}
-	calls = 0
-	_, err = routesFrom(IPv4, func(uint16, uint16, []byte) ([][]byte, error) {
-		calls++
-		return nil, errDumpInterrupted
-	})
-	if !errors.Is(err, errDumpInterrupted) || calls != 3 || !strings.Contains(err.Error(), "netstat: route dump:") {
-		t.Fatalf("routesFrom = %v after %d calls, want the wrapped interruption after 3", err, calls)
-	}
 }
 
 // TestInterfacesBridgePort: an interface whose sysfs directory holds brport

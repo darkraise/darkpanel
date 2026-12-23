@@ -7,6 +7,8 @@ import (
 	"net/netip"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/darkraise/darkpanel/internal/platform/netlink"
 )
 
 // Address is an address of an interface. The marks are those of IPv6 only:
@@ -26,9 +28,7 @@ func Addresses() ([]Address, error) {
 }
 
 func addressesFrom(request netlinkDump) ([]Address, error) {
-	msgs, err := retryDump(func() ([][]byte, error) {
-		return request(unix.RTM_GETADDR, unix.NLM_F_DUMP, make([]byte, unix.SizeofIfAddrmsg))
-	})
+	msgs, err := request(unix.RTM_GETADDR, unix.NLM_F_DUMP, make([]byte, unix.SizeofIfAddrmsg))
 	if err != nil {
 		return nil, fmt.Errorf("netstat: address dump: %w", err)
 	}
@@ -67,21 +67,17 @@ func parseAddress(m []byte) (Address, int, error) {
 	// On a link between two hosts IFA_ADDRESS is the other end, and the own
 	// address is in IFA_LOCAL. IPv6 sends IFA_LOCAL on such a link only.
 	var address, local netip.Addr
-	attrs := m[unix.SizeofIfAddrmsg:]
-	for len(attrs) >= unix.SizeofRtAttr {
-		l := int(binary.NativeEndian.Uint16(attrs[0:]))
-		typ := binary.NativeEndian.Uint16(attrs[2:])
-		if l < unix.SizeofRtAttr || l > len(attrs) {
-			return Address{}, 0, fmt.Errorf("netstat: address attribute of length %d in %d bytes", l, len(attrs))
-		}
-		v := attrs[unix.SizeofRtAttr:l]
+	err := netlink.Walk(m[unix.SizeofIfAddrmsg:], func(typ uint16, v []byte) error {
 		switch typ {
 		case unix.IFA_ADDRESS:
 			address, _ = netip.AddrFromSlice(v)
 		case unix.IFA_LOCAL:
 			local, _ = netip.AddrFromSlice(v)
 		}
-		attrs = attrs[min(nlAlign(l), len(attrs)):]
+		return nil
+	})
+	if err != nil {
+		return Address{}, 0, fmt.Errorf("netstat: address: %w", err)
 	}
 	if !local.IsValid() {
 		local = address

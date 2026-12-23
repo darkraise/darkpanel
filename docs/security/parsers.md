@@ -13,9 +13,11 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `netfilter.ParseRestore` | `iptables-restore` input: the UFW files of one load | `./internal/platform/netfilter` | `FuzzParseRestore` | - |
 | `netstat.parseEntry` | a line of `/proc/net/{tcp,udp}{,6}` | `./internal/platform/netstat` | `FuzzParseSocketLine` | - |
 | `netstat.parseAddrPort` | an address and port field of `/proc/net/{tcp,udp}{,6}` | `./internal/platform/netstat` | `FuzzParseSocketLine` | - |
-| `netstat.parseNetlink` | rtnetlink messages | `./internal/platform/netstat` | `FuzzParseNetlink` | - |
-| `netstat.parseRoute` | an rtnetlink route message | `./internal/platform/netstat` | `FuzzParseNetlink` | - |
-| `netstat.parseAddress` | an rtnetlink address message | `./internal/platform/netstat` | `FuzzParseNetlink` | - |
+| `netstat.parseRoute` | an rtnetlink route message | `./internal/platform/netstat` | `FuzzParseMessage` | - |
+| `netstat.parseAddress` | an rtnetlink address message | `./internal/platform/netstat` | `FuzzParseMessage` | - |
+| `netstat.parseRule` | an rtnetlink policy rule message | `./internal/platform/netstat` | `FuzzParseMessage` | - |
+| `netlink.parse` | netlink messages | `./internal/platform/netlink` | `FuzzParse` | - |
+| `netlink.Walk` | the attributes of a netlink message | `./internal/platform/netlink` | `FuzzParse` | - |
 | `platform.scanMarkers` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.replaceBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.removeBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |

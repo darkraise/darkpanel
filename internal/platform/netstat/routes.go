@@ -1,7 +1,6 @@
 package netstat
 
 import (
-	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -9,9 +8,10 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/darkraise/darkpanel/internal/platform/netlink"
 )
 
 // ErrNoRoute is a lookup the kernel answers with an unreachable,
@@ -122,29 +122,29 @@ func routeLookupResult(dst netip.Addr, msgs [][]byte, err error) (Route, error) 
 func routeRequest(q RouteQuery, iif uint32) ([]byte, error) {
 	dst, src := q.Dst.Unmap(), q.Src.Unmap()
 	family, bits := familyOf(dst)
-	attrs := nlAttr(unix.RTA_DST, dst.AsSlice())
+	attrs := netlink.Attr(unix.RTA_DST, dst.AsSlice())
 	srcLen := uint8(0)
 	if src.IsValid() {
 		if src.Is4() != dst.Is4() {
 			return nil, errors.New("netstat: route lookup mixes address families")
 		}
-		attrs = append(attrs, nlAttr(unix.RTA_SRC, src.AsSlice())...)
+		attrs = append(attrs, netlink.Attr(unix.RTA_SRC, src.AsSlice())...)
 		srcLen = bits
 	}
 	if iif != 0 {
-		attrs = append(attrs, nlAttr(unix.RTA_IIF, nlUint32(iif))...)
+		attrs = append(attrs, netlink.Attr(unix.RTA_IIF, nlUint32(iif))...)
 	}
 	if q.Mark != 0 {
-		attrs = append(attrs, nlAttr(unix.RTA_MARK, nlUint32(q.Mark))...)
+		attrs = append(attrs, netlink.Attr(unix.RTA_MARK, nlUint32(q.Mark))...)
 	}
 	if q.Proto != 0 {
-		attrs = append(attrs, nlAttr(unix.RTA_IP_PROTO, []byte{q.Proto})...)
+		attrs = append(attrs, netlink.Attr(unix.RTA_IP_PROTO, []byte{q.Proto})...)
 	}
 	if q.SrcPort != 0 {
-		attrs = append(attrs, nlAttr(unix.RTA_SPORT, binary.BigEndian.AppendUint16(nil, q.SrcPort))...)
+		attrs = append(attrs, netlink.Attr(unix.RTA_SPORT, binary.BigEndian.AppendUint16(nil, q.SrcPort))...)
 	}
 	if q.DstPort != 0 {
-		attrs = append(attrs, nlAttr(unix.RTA_DPORT, binary.BigEndian.AppendUint16(nil, q.DstPort))...)
+		attrs = append(attrs, netlink.Attr(unix.RTA_DPORT, binary.BigEndian.AppendUint16(nil, q.DstPort))...)
 	}
 	return append(rtMsg(family, bits, srcLen, unix.RTM_F_LOOKUP_TABLE), attrs...), nil
 }
@@ -152,21 +152,8 @@ func routeRequest(q RouteQuery, iif uint32) ([]byte, error) {
 // netlinkDump is the shape of netlinkRequest.
 type netlinkDump func(typ, flags uint16, body []byte) ([][]byte, error)
 
-// dumpAttempts is how many times an interrupted dump is tried.
-const dumpAttempts = 3
-
-// retryDump runs dump again when the kernel reports that a table changed
-// while it was being read, and returns the last result.
-func retryDump(dump func() ([][]byte, error)) ([][]byte, error) {
-	var msgs [][]byte
-	var err error
-	for range dumpAttempts {
-		msgs, err = dump()
-		if !errors.Is(err, errDumpInterrupted) {
-			return msgs, err
-		}
-	}
-	return msgs, err
+func netlinkRequest(typ, flags uint16, body []byte) ([][]byte, error) {
+	return netlink.Request(unix.NETLINK_ROUTE, typ, flags, body)
 }
 
 // Routes lists every route of every table for one family, a route with several
@@ -180,9 +167,7 @@ func routesFrom(family Family, request netlinkDump) ([]Route, error) {
 	if family == IPv6 {
 		af = unix.AF_INET6
 	}
-	msgs, err := retryDump(func() ([][]byte, error) {
-		return request(unix.RTM_GETROUTE, unix.NLM_F_DUMP, rtMsg(af, 0, 0, 0))
-	})
+	msgs, err := request(unix.RTM_GETROUTE, unix.NLM_F_DUMP, rtMsg(af, 0, 0, 0))
 	if err != nil {
 		return nil, fmt.Errorf("netstat: route dump: %w", err)
 	}
@@ -302,18 +287,6 @@ func nlUint32(v uint32) []byte {
 	return binary.NativeEndian.AppendUint32(nil, v)
 }
 
-// nlAttr encodes one attribute, padded to 4 bytes.
-func nlAttr(typ uint16, payload []byte) []byte {
-	n := unix.SizeofRtAttr + len(payload)
-	b := make([]byte, nlAlign(n))
-	binary.NativeEndian.PutUint16(b[0:], uint16(n)) //nolint:gosec // G115: an attribute holds a few bytes
-	binary.NativeEndian.PutUint16(b[2:], typ)
-	copy(b[unix.SizeofRtAttr:], payload)
-	return b
-}
-
-func nlAlign(n int) int { return (n + 3) &^ 3 }
-
 // parseRoute decodes an RTM_NEWROUTE payload: struct rtmsg, then
 // attributes. A route with several next hops gives one Route for each.
 func parseRoute(m []byte) ([]Route, error) {
@@ -327,7 +300,7 @@ func parseRoute(m []byte) ([]Route, error) {
 	}
 	var dst netip.Addr
 	var hops []byte
-	err := eachAttr(m[unix.SizeofRtMsg:], func(typ uint16, v []byte) {
+	err := netlink.Walk(m[unix.SizeofRtMsg:], func(typ uint16, v []byte) error {
 		switch typ {
 		case unix.RTA_DST:
 			dst, _ = netip.AddrFromSlice(v)
@@ -350,9 +323,10 @@ func parseRoute(m []byte) ([]Route, error) {
 		case unix.RTA_MULTIPATH:
 			hops = v
 		}
+		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("netstat: route: %w", err)
 	}
 	if !dst.IsValid() {
 		dst = netip.IPv4Unspecified()
@@ -373,185 +347,20 @@ func parseRoute(m []byte) ([]Route, error) {
 		}
 		hop := r
 		hop.OutIndex = int(binary.NativeEndian.Uint32(hops[4:]))
-		err := eachAttr(hops[unix.SizeofRtNexthop:l], func(typ uint16, v []byte) {
+		err := netlink.Walk(hops[unix.SizeofRtNexthop:l], func(typ uint16, v []byte) error {
 			if typ == unix.RTA_GATEWAY {
 				hop.Gateway, _ = netip.AddrFromSlice(v)
 			}
+			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("netstat: next hop: %w", err)
 		}
 		out = append(out, hop)
-		hops = hops[min(nlAlign(l), len(hops)):]
+		hops = hops[min((l+3)&^3, len(hops)):] // each starts at a multiple of 4 bytes
 	}
 	if out == nil {
 		out = []Route{r}
 	}
 	return out, nil
-}
-
-// eachAttr calls f with the type and the value of each attribute in b.
-func eachAttr(b []byte, f func(typ uint16, v []byte)) error {
-	for len(b) >= unix.SizeofRtAttr {
-		l := int(binary.NativeEndian.Uint16(b[0:]))
-		if l < unix.SizeofRtAttr || l > len(b) {
-			return fmt.Errorf("netstat: route attribute of length %d in %d bytes", l, len(b))
-		}
-		f(binary.NativeEndian.Uint16(b[2:]), b[unix.SizeofRtAttr:l])
-		b = b[min(nlAlign(l), len(b)):]
-	}
-	return nil
-}
-
-// netlinkTimeout bounds the whole answer to one request, however many
-// datagrams from other senders arrive meanwhile.
-const netlinkTimeout = 5 * time.Second
-
-// errNetlinkTimeout is a request whose answer did not complete within
-// netlinkTimeout.
-var errNetlinkTimeout = fmt.Errorf("netstat: no netlink answer within %s: %w", netlinkTimeout, os.ErrDeadlineExceeded)
-
-// netlinkRequest sends one rtnetlink request and returns the payloads of
-// its answer: one message, or every message of a dump. An error message
-// is returned as its errno.
-func netlinkRequest(typ, flags uint16, body []byte) ([][]byte, error) {
-	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_ROUTE)
-	if err != nil {
-		return nil, fmt.Errorf("netstat: netlink socket: %w", err)
-	}
-	defer func() { _ = unix.Close(fd) }()
-	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
-		return nil, fmt.Errorf("netstat: netlink bind: %w", err)
-	}
-	// A random sequence number keeps another local process from predicting
-	// the one that identifies this request's answer.
-	var rnd [4]byte
-	if _, err := rand.Read(rnd[:]); err != nil {
-		return nil, fmt.Errorf("netstat: netlink sequence: %w", err)
-	}
-	seq := binary.NativeEndian.Uint32(rnd[:])
-	msg := make([]byte, unix.SizeofNlMsghdr, unix.SizeofNlMsghdr+len(body))
-	binary.NativeEndian.PutUint32(msg[0:], uint32(unix.SizeofNlMsghdr+len(body))) //nolint:gosec // G115: a request is well under 64 KiB
-	binary.NativeEndian.PutUint16(msg[4:], typ)
-	binary.NativeEndian.PutUint16(msg[6:], unix.NLM_F_REQUEST|flags)
-	binary.NativeEndian.PutUint32(msg[8:], seq)
-	msg = append(msg, body...)
-	deadline := time.Now().Add(netlinkTimeout)
-	if err := unix.Sendto(fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
-		return nil, fmt.Errorf("netstat: netlink send: %w", err)
-	}
-	r := netlinkReader{
-		recv: func(buf []byte) (int, unix.Sockaddr, error) { return unix.Recvfrom(fd, buf, 0) },
-		setWait: func(d time.Duration) error {
-			// NsecToTimeval rounds up to a microsecond, so a positive wait
-			// never becomes the zero timeout, which would block forever.
-			tv := unix.NsecToTimeval(d.Nanoseconds())
-			return unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv)
-		},
-		now: time.Now,
-	}
-	return r.answer(seq, flags&unix.NLM_F_DUMP != 0, deadline)
-}
-
-// netlinkReader receives the answer to one request: recv reads a datagram,
-// setWait sets how long the next recv may wait, and now is the clock. Tests
-// replace all three.
-type netlinkReader struct {
-	recv    func(buf []byte) (int, unix.Sockaddr, error)
-	setWait func(time.Duration) error
-	now     func() time.Time
-}
-
-// answer reads the datagrams answering request seq until the answer is
-// complete. Each read waits only for what remains until deadline, because a
-// local process that knows the socket's port id can send datagrams, which
-// are dropped, and a timeout restarted per read would let it keep the
-// request waiting forever.
-func (r netlinkReader) answer(seq uint32, dump bool, deadline time.Time) ([][]byte, error) {
-	var out [][]byte
-	buf := make([]byte, 1<<16)
-	for {
-		wait := deadline.Sub(r.now())
-		if wait <= 0 {
-			return nil, errNetlinkTimeout
-		}
-		if err := r.setWait(wait); err != nil {
-			return nil, fmt.Errorf("netstat: netlink timeout: %w", err)
-		}
-		n, from, err := r.recv(buf)
-		if errors.Is(err, unix.EAGAIN) {
-			return nil, errNetlinkTimeout
-		}
-		if err != nil {
-			return nil, fmt.Errorf("netstat: netlink receive: %w", err)
-		}
-		if !fromKernel(from) {
-			continue
-		}
-		msgs, done, err := parseNetlink(buf[:n], seq)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, msgs...)
-		if done || (!dump && len(out) > 0) {
-			return out, nil
-		}
-	}
-}
-
-// fromKernel reports whether a datagram's sender is the kernel, which has
-// netlink port id 0. Any other process can unicast datagrams to this socket,
-// and its answers must not be taken for the kernel's.
-func fromKernel(from unix.Sockaddr) bool {
-	sa, ok := from.(*unix.SockaddrNetlink)
-	return ok && sa.Pid == 0
-}
-
-// errDumpInterrupted is returned when the kernel flags a dump as
-// inconsistent because the table changed while it was being read.
-var errDumpInterrupted = errors.New("netstat: netlink dump interrupted by a concurrent change")
-
-// parseNetlink splits one datagram into message payloads. done reports a
-// NLMSG_DONE or a zero error (an acknowledgement); a non-zero error, also in
-// the status a NLMSG_DONE carries, is returned as its errno.
-func parseNetlink(b []byte, seq uint32) (msgs [][]byte, done bool, err error) {
-	for len(b) > 0 {
-		if len(b) < unix.SizeofNlMsghdr {
-			return nil, false, fmt.Errorf("netstat: netlink header of %d bytes", len(b))
-		}
-		l := int(binary.NativeEndian.Uint32(b[0:]))
-		typ := binary.NativeEndian.Uint16(b[4:])
-		flags := binary.NativeEndian.Uint16(b[6:])
-		if l < unix.SizeofNlMsghdr || l > len(b) {
-			return nil, false, fmt.Errorf("netstat: netlink message of length %d in %d bytes", l, len(b))
-		}
-		payload := b[unix.SizeofNlMsghdr:l]
-		if got := binary.NativeEndian.Uint32(b[8:]); got != seq {
-			return nil, false, fmt.Errorf("netstat: netlink answer with sequence %d, want %d", got, seq)
-		}
-		if flags&unix.NLM_F_DUMP_INTR != 0 {
-			return nil, false, errDumpInterrupted
-		}
-		switch typ {
-		case unix.NLMSG_DONE:
-			if len(payload) >= 4 {
-				if code := int32(binary.NativeEndian.Uint32(payload)); code != 0 { //nolint:gosec // G115: the status field is a signed errno
-					return nil, false, unix.Errno(-code) //nolint:gosec // G115: the kernel sends a negative errno
-				}
-			}
-			return msgs, true, nil
-		case unix.NLMSG_ERROR:
-			if len(payload) < 4 {
-				return nil, false, errors.New("netstat: truncated netlink error")
-			}
-			if code := int32(binary.NativeEndian.Uint32(payload)); code != 0 { //nolint:gosec // G115: the error field is a signed errno
-				return nil, false, unix.Errno(-code) //nolint:gosec // G115: the kernel sends a negative errno
-			}
-			return msgs, true, nil
-		default:
-			msgs = append(msgs, append([]byte(nil), payload...))
-		}
-		b = b[min(nlAlign(l), len(b)):]
-	}
-	return msgs, false, nil
 }
