@@ -90,7 +90,7 @@ const STATES: Record<string, string[]> = {
     "Review: the worst case",
     "Review: words that pass by",
   ],
-  changes: ["Changes: ten", "Changes: none"],
+  changes: ["Changes: ten", "Changes: a later read failed", "Changes: none"],
 }
 
 async function open(board: string) {

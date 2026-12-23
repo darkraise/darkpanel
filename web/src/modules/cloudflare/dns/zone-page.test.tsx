@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { connectEvents } from "@/api/events"
 import { App } from "@/app"
-import { inputsOf, stubDns } from "@/test/dns-stubs"
+import { formatTime } from "@/lib/format"
+import { actionPath, inputsOf, refusedWith, stubDns } from "@/test/dns-stubs"
 import { EvtSource } from "@/test/evt-source"
 import { memberSession, renderWithProviders, type StubHandler } from "@/test/utils"
 import * as fx from "./fixtures"
@@ -131,6 +132,34 @@ test("a change made here reads the domain again once, although the event stream 
   await tell("reverted")
   expect(more()).toEqual([2, 2])
   close()
+})
+
+test("facts that could not be read again say so, and so does the list of changes", async () => {
+  let limited = false
+  const { user } = await show("default", {
+    [actionPath("cloudflare.zone.get", "read")]: () => (limited ? refusedWith(502, "cloud.rate_limited", "Provider rate limit") : { body: { output: fx.domains.default.details } }),
+  })
+  await screen.findByRole("button", { name: "Recent changes" })
+  expect(screen.queryByRole("alert")).toBeNull()
+  limited = true
+  await press(user, "Refresh")
+  const why = "Cloudflare was asked too often. Try again in 5 minutes."
+  expect((await screen.findByRole("alert")).textContent).toBe(`Couldn't load the facts of the domain: ${why}Retry`)
+  expect(screen.getByRole("group", { name: "About the domain" }).textContent).toContain("ada.ns.cloudflare.com")
+  await press(user, "Recent changes")
+  const dialog = await screen.findByRole("dialog", { name: "Recent changes" })
+  expect(within(dialog).getByText(`The newest changes of the records of example.com, read ${formatTime(fx.dnsNow)}`)).toBeTruthy()
+  expect(within(dialog).getByRole("alert").textContent).toBe(`Couldn't load the newest changes: ${why}Retry`)
+  limited = false
+  await user.click(within(dialog).getByRole("button", { name: "Retry" }))
+  await waitFor(() => expect(screen.queryByRole("alert", { hidden: true })).toBeNull())
+})
+
+test("facts that were never read are unknown, and say why", async () => {
+  await show("default", { [actionPath("cloudflare.zone.get", "read")]: refusedWith(502, "cloud.unavailable", "Provider unavailable") })
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load the facts of the domain: Cloudflare did not answer. Try again.Retry")
+  expect(screen.getByRole("group", { name: "About the domain" }).textContent).toContain("Unknown")
+  expect(screen.queryByRole("button", { name: "Recent changes" })).toBeNull()
 })
 
 test("the changes made here lead to their page, and the copy is a file with the domain's text", async () => {

@@ -18,6 +18,7 @@ import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 import { inWords } from "@/lib/dns-refusal"
+import { formatTime } from "@/lib/format"
 import type { Read } from "@/lib/use-failure"
 import { visible } from "@/lib/visible"
 import { CloudflareHead } from "@/modules/cloudflare/head"
@@ -70,17 +71,17 @@ function Domains({ zones, read, head = false, children }: { zones?: ZoneList; re
 
 interface DomainProps {
   domain?: fx.Domain
-  // Whether what is known of the domain beside its records could not be read.
-  unread?: boolean
+  // How the read of what is known of the domain beside its records failed.
+  facts?: Read
   find?: Partial<Filter>
   read?: Read
   head?: boolean
 }
 
-function Domain({ domain, unread = false, find, read, head = false }: DomainProps) {
+function Domain({ domain, facts, find, read, head = false }: DomainProps) {
   const [view, setView] = useState({ ...FIRST_VIEW, ...find })
   const list = domain?.list
-  const details = unread ? undefined : domain?.details
+  const details = facts?.isLoadingError ? undefined : domain?.details
   return (
     <div className={PAGE}>
       {head && <CloudflareHead links={LINKS} />}
@@ -94,6 +95,7 @@ function Domain({ domain, unread = false, find, read, head = false }: DomainProp
       {list !== undefined && (
         <>
           <ZoneNotices zone={list.zone} details={details} total={list.total} />
+          {facts !== undefined && <ReadState what="the facts of the domain" read={facts} />}
           <ZoneFacts details={details} total={list.total} />
           <RecordsView list={list} view={view} onView={setView} onPick={nothing} onAdd={nothing} />
         </>
@@ -262,9 +264,10 @@ function Answered({ title, action, state, error }: { title: string; action: stri
   )
 }
 
-function Changes({ changes }: { changes: RecordChange[] }) {
+function Changes({ changes, read }: { changes: RecordChange[]; read?: Read }) {
   return (
-    <DialogFrame wide title="Recent changes" description={`The newest changes of the records of ${example.name}`}>
+    <DialogFrame wide title="Recent changes" description={`The newest changes of the records of ${example.name}, read ${formatTime(fx.dnsNow)}`}>
+      {read !== undefined && <ReadState what="the newest changes" read={read} />}
       <ChangesList changes={changes} />
     </DialogFrame>
   )
@@ -323,7 +326,9 @@ const BOARDS: Record<string, Views> = {
         <Tag>Cloudflare said nothing of them</Tag>
         <Domain domain={fx.domains.unread} find={{ text: "www" }} />
         <Tag>the read failed</Tag>
-        <Domain domain={fx.domains.default} unread find={{ text: "www" }} />
+        <Domain domain={fx.domains.default} facts={failed} find={{ text: "www" }} />
+        <Tag>a later read failed</Tag>
+        <Domain domain={fx.domains.default} facts={stale} find={{ text: "www" }} />
       </>,
     ],
     locked: ["Domain: all records locked", <Domain domain={fx.domains.locked} />],
@@ -463,6 +468,7 @@ const BOARDS: Record<string, Views> = {
   },
   changes: {
     default: ["Changes: ten", <Changes changes={fx.domains.default.details.changes} />],
+    stale: ["Changes: a later read failed", <Changes changes={fx.domains.default.details.changes.slice(0, 1)} read={stale} />],
     empty: ["Changes: none", <Changes changes={[]} />],
   },
 }

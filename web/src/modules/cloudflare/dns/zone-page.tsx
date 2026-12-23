@@ -11,6 +11,7 @@ import { Loading, ReadState } from "@/components/section"
 import { SectionHeader } from "@/components/visual/section-header"
 import { failureText } from "@/lib/dns-refusal"
 import { downloadText } from "@/lib/download"
+import { formatTime } from "@/lib/format"
 import { useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { useReviews } from "@/lib/reviews"
 import { visible } from "@/lib/visible"
@@ -116,16 +117,18 @@ export function ZonePage({ id }: { id: string }) {
       />
       <ReadState what="the records" read={list} />
       <ZoneNotices zone={zone} details={details.data} total={total} />
-      {details.isPending ? <Skeleton className="h-10 w-full" /> : <ZoneFacts details={details.data} total={total} />}
+      <ReadState what="the facts of the domain" read={details} loading={<Skeleton className="h-10 w-full" />} />
+      {!details.isPending && <ZoneFacts details={details.data} total={total} />}
       <RecordsView list={list.data} view={view} onView={setView} onPick={pick} onAdd={add} />
       {dialogue?.kind === "details" && (
         <InfoDialog title={visible(dialogue.record.name)} description={`DNS record of ${zone.name}`} onClose={close}>
           <RecordDetails record={dialogue.record} zone={zone} />
         </InfoDialog>
       )}
-      {dialogue?.kind === "changes" && (
-        <InfoDialog wide title="Recent changes" description={`The newest changes of the records of ${zone.name}`} onClose={close}>
-          <ChangesList changes={details.data?.changes ?? []} />
+      {dialogue?.kind === "changes" && details.data && (
+        <InfoDialog wide title="Recent changes" description={`The newest changes of the records of ${zone.name}, read ${formatTime(details.data.readAt)}`} onClose={close}>
+          <ReadState what="the newest changes" read={details} />
+          <ChangesList changes={details.data.changes} />
         </InfoDialog>
       )}
       {form && <RecordForm zone={zone} record={dialogue.kind === "edit" ? dialogue.record : undefined} hidden={review !== null} onCancel={close} onReview={reviews.open} />}
