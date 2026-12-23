@@ -691,6 +691,7 @@ func (r *m12Run) databases(t *testing.T) {
 		{"new-instance-postgres", false, func(t *testing.T) { r.dbNewPostgres(t, pg) }},
 		{"new-instance-mysql", false, func(t *testing.T) { r.dbNewInstance(t, my) }},
 		{"update", false, func(t *testing.T) { r.dbUpdate(t, pg) }},
+		{"owner", false, r.dbOwner},
 		{"user-rights", false, r.dbUserRights},
 		{"user-definer", false, func(t *testing.T) { r.dbUserDefiner(t, my97) }},
 	})

@@ -66,6 +66,8 @@ jobs:
       # toolchain; a static binary runs on every pinned OS.
       - name: Build the dockerapi live test
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o bin/harness/dockerapi.test ./internal/platform/dockerapi
+      - name: Build the databases live test
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o bin/harness/databases.test ./internal/modules/databases
       # The tslocal live test runs on the harness VMs too, as a static binary.
       - name: Build the tslocal live test
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o bin/harness/tslocal.test ./internal/platform/tslocal
@@ -1229,6 +1231,7 @@ jobs:
           -args -os ${{ matrix.os }} -m12
           -bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"
           -m2 "$GITHUB_WORKSPACE/bin/harness"
+          -databases-test "$GITHUB_WORKSPACE/bin/harness/databases.test"
           -commit "$GITHUB_SHA"
           -workdir "$RUNNER_TEMP/harness-m12"
           -cache "$HOME/.cache/darkpanel-harness"
