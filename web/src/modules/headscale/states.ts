@@ -11,11 +11,13 @@ export interface Around {
   docker: boolean
   // Whether a Cloudflare account is connected, whose DNS records Darkpanel can change.
   cloudflare: boolean
+  // Whether somebody types another policy here, which starts from the one that is stored.
+  typing?: boolean
 }
 
 // Offer is what can be done about a trouble: a change, a page to go to, or something that
-// the page of the server opens.
-export type Offer = { label: string } & ({ review: ServerReview } | { to: string } | { open: "remove" | "add-line" | "relays" })
+// the page of the server opens. One with a reason cannot be taken now, and says why.
+export type Offer = { label: string; reason?: string } & ({ review: ServerReview } | { to: string } | { open: "remove" | "add-line" | "relays" })
 
 // Trouble is something about a server that is not as it should be.
 export interface Trouble {
@@ -135,8 +137,15 @@ const publicName: TroubleOf = (server, { cloudflare }) => {
   }
 }
 
-const missingLine: TroubleOf = ({ cacheLine }) =>
-  cacheLine !== false ? null : { id: "line", status: "warn", lines: ["Devices that restart while this server is down lose their addresses."], offers: [{ label: "Add the line", open: "add-line" }] }
+const missingLine: TroubleOf = ({ cacheLine }, { typing = false }) =>
+  cacheLine !== false
+    ? null
+    : {
+        id: "line",
+        status: "warn",
+        lines: ["Devices that restart while this server is down lose their addresses."],
+        offers: [{ label: "Add the line", open: "add-line", ...(typing && { reason: "Save or discard what you typed in the policy first." }) }],
+      }
 
 const changedRelays = ({ relayDrift, relaysFrom }: Seen): Trouble[] =>
   relayDrift.map(({ name, state }) => ({

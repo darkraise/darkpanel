@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { MoreHorizontal } from "lucide-react"
 import { Link } from "react-router"
@@ -121,6 +121,7 @@ export interface TroublesProps {
 }
 
 function OfferButton({ offer, opening, onReview, onOpen }: { offer: Offer } & Pick<TroublesProps, "opening" | "onReview" | "onOpen">) {
+  const why = useId()
   if ("to" in offer) {
     return (
       <Button asChild size="sm" variant="outline">
@@ -128,10 +129,25 @@ function OfferButton({ offer, opening, onReview, onOpen }: { offer: Offer } & Pi
       </Button>
     )
   }
+  const { label, reason } = offer
   return (
-    <LeavingButton size="sm" variant="outline" busy={"open" in offer && opening === offer.open} onClick={() => ("open" in offer ? onOpen(offer.open) : onReview(offer.review))}>
-      {offer.label}
-    </LeavingButton>
+    <>
+      <LeavingButton
+        size="sm"
+        variant="outline"
+        busy={"open" in offer && opening === offer.open}
+        disabled={reason !== undefined}
+        aria-describedby={reason === undefined ? undefined : why}
+        onClick={() => ("open" in offer ? onOpen(offer.open) : onReview(offer.review))}
+      >
+        {label}
+      </LeavingButton>
+      {reason !== undefined && (
+        <span id={why} className="self-center text-xs wrap-anywhere">
+          {reason}
+        </span>
+      )}
+    </>
   )
 }
 

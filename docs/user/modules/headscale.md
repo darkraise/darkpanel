@@ -253,6 +253,11 @@ network. If it still does, such a host goes offline in Darkpanel when it loses
 the network, and has to be signed in again on the host itself. When the
 controller's own host leaves the network, that is so for all of them.
 
+What you type in the policy stays while you look at other pages, until you save
+or discard it or sign out. Your browser asks before it closes the page meanwhile.
+When somebody else saves another policy, **Review mine against it** shows how
+yours differs from that one, and **Load it** takes theirs in place of yours.
+
 [Look after the network](#look-after-the-network) says what these changes do.
 
 ## Use it from the CLI

@@ -378,6 +378,7 @@ describe("the lists of a server", () => {
     stored = policies.changed
     await act(() => client.invalidateQueries({ queryKey: headscaleKey("policy") }))
     await press("Load it")
+    await press("Discard")
     await act(async () => answer({ body: makePlan("headscale.policy.set", { hostId: ID }) }))
     expect(screen.getByLabelText<HTMLTextAreaElement>("Access policy (HuJSON)").value).toBe(policies.changed.text)
     expect(screen.queryByRole("dialog")).toBeNull()

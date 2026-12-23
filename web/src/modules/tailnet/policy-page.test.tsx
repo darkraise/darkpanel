@@ -113,6 +113,7 @@ test("discarding the edits restores the stored text", async () => {
   await ppEdit(user, box, ppEdited)
   expect(box.value).toBe(ppEdited)
   await user.click(screen.getByRole("button", { name: "Discard edits" }))
+  await user.click(screen.getByRole("button", { name: "Discard" }))
   expect(box.value).toBe(ppText)
   expect(screen.getByRole("button", { name: "Review changes" }).hasAttribute("disabled")).toBe(true)
 })

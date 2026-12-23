@@ -29,6 +29,7 @@ import { RelaysDialog } from "./relays-dialog"
 import { RemoveDialog } from "./remove-dialog"
 import { blockedBy, frozen, PROXY_SECTION, stateOf, troublesOf, type Seen } from "./states"
 import type { Facts, Registered, Server, ServerStatus } from "./types"
+import { useDraft } from "./use-draft"
 import { UsersPage } from "./users-page"
 
 // Known is what only the controller can say of a server, beside its host.
@@ -186,8 +187,9 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
     onSuccess: ({ hash }) => reviews.open(addLineOf(server, hash)),
     onError: (err) => toast.error("Couldn't read the policy", { description: errorMessage(err) }),
   })
+  const [draft, setDraft] = useDraft(server.hostId)
 
-  const around = { docker, cloudflare }
+  const around = { docker, cloudflare, typing: draft !== null }
   const state = stateOf(server, around)
   const still = frozen(server, around)
   const blocked = blockedBy(server, around)
@@ -282,6 +284,7 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
             reviews.open({
               ...review,
               next: () => {
+                setDraft(null)
                 toast(review.done)
                 void navigate("/headscale")
               },
