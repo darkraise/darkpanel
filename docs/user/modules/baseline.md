@@ -103,9 +103,9 @@ last seen.
 A check that finds something new that is critical or high sends one message to
 your [notification channels](../notifications.md), and so does an accepted
 finding of that severity that is open again. The message names the host and
-counts the findings. It never says what they are, because it leaves your
-servers: the Security tab does. The first message about a host counts every
-critical and high finding of its first check.
+counts the findings. It never says what they are, because it passes through
+other services; the Security tab shows them. The first message about a host
+counts every critical and high finding of its first check.
 
 A finding that becomes critical or high is new as well. A container or an open
 port that is back within 7 days is not, and neither is a finding that a check
