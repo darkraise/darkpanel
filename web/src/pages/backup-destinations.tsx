@@ -85,7 +85,7 @@ function TestDialog({ destination, hosts, onClose }: { destination: BackupDestin
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{`Test ${destination.name}`}</DialogTitle>
-          <DialogDescription>Darkpanel asks one host to reach the destination with its credentials.</DialogDescription>
+          <DialogDescription>Darkpanel gives the host you pick the destination's credentials and has it reach the destination with them.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">
           <Label htmlFor="dst-test-host">Host</Label>

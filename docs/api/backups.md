@@ -177,7 +177,7 @@ Returned in the `output` field of the response.
 
 ## backups.destination.test v1
 
-Check from a host that restic reaches a backup destination with its credentials; changes nothing.
+Check from a host that restic reaches a backup destination; the host is given its credentials for that, and nothing changes.
 
 | Operation | Request |
 |---|---|

@@ -364,7 +364,7 @@ function DestinationsBoard() {
         </DialogFrame>
       </State>
       <State id="m12-dst-test" heading="UI-1 Destinations: test results">
-        <DialogFrame title="Test Offsite S3" description="Darkpanel asks one host to reach the destination with its credentials.">
+        <DialogFrame title="Test Offsite S3" description="Darkpanel gives the host you pick the destination's credentials and has it reach the destination with them.">
           <Picker label="Host" value="web-1" />
           <ul className="flex flex-col gap-3">
             {fx.destinationTests.map((t) => (

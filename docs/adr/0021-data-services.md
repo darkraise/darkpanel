@@ -109,8 +109,9 @@ each addition.
 - **Who is sent a destination's credentials.** Every host at a destination
   shares them, so the controller sends them only to a host whose repository a
   fleet admin set up or adopted there, until that repository is given up. A
-  host's list of its repositories never brings this back. That a host was asked
-  to forget one the controller keeps itself, through `ActionSpec.Planned` and
+  host's list of its repositories never brings this back, and a test of the
+  destination, which hands them out as well, is refused from such a host. That a
+  host was asked to forget one the controller keeps itself, through `ActionSpec.Planned` and
   `ActionSpec.Sent`, because a host that is no longer trusted need not say so.
   The host's refusal counts only as long as the credentials did not change, and
   its word that the forget failed not at all: it can be another one a moment

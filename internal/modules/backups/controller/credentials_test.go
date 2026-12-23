@@ -67,6 +67,41 @@ func TestDestinationTestNoSecretsAudited(t *testing.T) {
 	}
 }
 
+// A test hands the host the credentials it checks. A host whose repository was
+// given up is sent no newer ones, so it is given none this way either.
+func TestNoDestinationTestAfterAGiveUp(t *testing.T) {
+	for name, giveUp := range map[string]func(r *repoRig){
+		"by an update": func(r *repoRig) {
+			r.env.run("update", r.withholding("S3CRET-new"))
+			r.forgetLocally(repoHost)
+		},
+		"by a forget": func(r *repoRig) {
+			r.forget(repoHost)
+			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			giveUp(r)
+			r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+			_, err := r.destinationTest(admin, repoHost)
+			wantCode(t, "a test from the host", err, errcode.BackupsWithheld)
+			if len(r.run.envs) != 0 {
+				t.Errorf("the refused test ran restic on the host with %v", r.run.envs)
+			}
+			r.addHost("h2", "web-2")
+			if _, err := r.destinationTest(admin, "h2"); err != nil {
+				t.Errorf("a test from another host: %v", err)
+			}
+			r.setUp(repoHost, true)
+			if _, err := r.destinationTest(admin, repoHost); err != nil {
+				t.Errorf("a test from the host once it is set up again: %v", err)
+			}
+		})
+	}
+}
+
 // startPusher runs the module's controller services over the rig until the
 // test ends and returns the deps they use.
 func (r *repoRig) startPusher() ext.Deps {

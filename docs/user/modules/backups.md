@@ -125,7 +125,9 @@ with restic's message when it is not reachable. It writes nothing. restic
 tries again for a while when a server refuses a key, so the answer to a wrong
 S3 key can take 20 seconds. The first test from a host downloads restic to it,
 which can take minutes on a slow connection: the test waits up to 10 minutes
-for that.
+for that. For the test the host is given the destination's credentials, as by a
+setup: pick one that may have them. A host that is sent none since its
+repository there was given up is refused with `backups.withheld`.
 
 A destination's kind, endpoint, bucket, prefix, region, host, port and base
 path stay as they are while the controller holds the password of a repository
@@ -687,7 +689,7 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.destination.delete` | Irreversible | `admin` on every host | Deletes a destination no host repository uses, with the repository passwords the controller still holds for it. `giveUp` names hosts that cannot forget their repository and will not need its password, and hosts whose word alone says that they have one. The confirmation phrase is its name. |
 | `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. It marks the hosts with older credentials, those with newer ones than a restored controller, those that are sent none because no admin set their repository up, those that say theirs lies elsewhere, those that cannot forget it, and those whose repository password the controller does not hold. |
 | `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
-| `backups.destination.test` | Read | `admin` on every host | Checks that restic reaches a destination from a host with its credentials. |
+| `backups.destination.test` | Read | `admin` on every host | Gives a host the destination's credentials and checks that restic reaches it from there. |
 | `backups.repo.init` | Composite | `admin` on every host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.store` (its sealed copy, before the host is told it), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` again (that the host has it). The undo removes Darkpanel's record and secrets; the data stays. |
 | `backups.repo.adopt` | Compensable, never undone | `admin` on every host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host, and with `location` where the kit says that the repository is. The host is sent the destination's credentials from then on. Another password the controller held is kept beside it. Refused while the host has the repository as an admin set it up. |
 | `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the host's name. |
@@ -735,6 +737,7 @@ the undo of an earlier one.
 | `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
 | `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
 | `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot, or release the setup. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller. See [Destinations](#destinations). |
+| `backups.withheld` | The host is sent no credentials of the destination since its repository there was given up, and a test would give it the current ones. Test from another host, or set the repository up again. |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
 | `databases.engine_refused` | PostgreSQL or MySQL refused the dump, or a statement of the restore. An admin of the host reads the engine's own words in the run's cause or the change's error. |

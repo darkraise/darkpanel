@@ -702,12 +702,12 @@ type adoption struct {
 	// replaces says that the controller holds another password, which the
 	// pasted one takes the place of.
 	replaces bool
-	givenUp  string // when the host was last told to give it up
+	givenUp  string
 }
 
 // hash is the state hash of a plan made for a, of host hostID.
 func (a adoption) hash(hostID string) string {
-	return fmt.Sprintf("password of %s at %s: repository %s, recorded at %s, attached %t as %q, set up %t, given up at %q, replaces %t",
+	return fmt.Sprintf("password of %s at %s: repository %s, recorded at %s, attached %t as %q, set up %t, given up by %q, replaces %t",
 		hostID, a.dest.ID, a.location, a.recorded, a.attached, a.attachment, a.setUp, a.givenUp, a.replaces)
 }
 
@@ -743,9 +743,8 @@ func (repoAdopt) check(ctx context.Context, env core.Env, in AdoptInput) (adopti
 		return adoption{}, err
 	}
 	a.replaces = ok && held != in.Password
-	if err := q.QueryRowContext(ctx, `SELECT coalesce(max(at), '') FROM backups_given_up WHERE host_id = ? AND destination_id = ?`,
-		in.HostID, hr.dest.ID).Scan(&a.givenUp); err != nil {
-		return adoption{}, fmt.Errorf("backups: read whether %s gave its repository up: %w", in.HostID, err)
+	if a.givenUp, err = givenUp(ctx, q, in.HostID, hr.dest.ID); err != nil {
+		return adoption{}, err
 	}
 	d, err := dispatcher()
 	if err != nil {

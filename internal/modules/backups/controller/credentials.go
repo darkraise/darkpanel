@@ -57,7 +57,7 @@ func credentialsActions() []core.ActionDef {
 			HostData: core.HostDataFleet,
 			// A host's first test is what downloads restic there.
 			AnswerTimeout: platform.ToolDownloadTimeout + ProbeTimeout,
-			Summary:       "Check from a host that restic reaches a backup destination with its credentials; changes nothing.",
+			Summary:       "Check from a host that restic reaches a backup destination; the host is given its credentials for that, and nothing changes.",
 		}, destinationTest{}),
 	}
 }
@@ -78,6 +78,13 @@ func (destinationTest) Read(ctx context.Context, env core.Env, in DestinationTes
 	secret, err := destinationSecret(env.Sealer, r)
 	if err != nil {
 		return ProbeResult{}, err
+	}
+	// Asked once the secret is read, as a setup asks.
+	if by, err := givenUp(ctx, env.DB.Read(), in.HostID, r.ID); err != nil {
+		return ProbeResult{}, err
+	} else if by != "" {
+		return ProbeResult{}, errcode.New(errcode.BackupsWithheld, "the host is sent no credentials of destination "+r.Name+
+			", since its repository there was given up, and a test would give it the current ones; test from another host")
 	}
 	d, err := dispatcher()
 	if err != nil {

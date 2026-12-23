@@ -193,6 +193,7 @@ const (
 	BackupsNoSpace          Code = "backups.no_space"
 	BackupsDestinationInUse Code = "backups.destination_in_use"
 	BackupsSourceRefused    Code = "backups.source_refused"
+	BackupsWithheld         Code = "backups.withheld"
 )
 
 // Action-level codes of the databases module.
@@ -373,6 +374,7 @@ var registry = map[Code]info{
 	BackupsNoSpace:                   {http.StatusInsufficientStorage, "Not enough space"},
 	BackupsDestinationInUse:          {http.StatusConflict, "Destination in use"},
 	BackupsSourceRefused:             {http.StatusUnprocessableEntity, "Backup source refused"},
+	BackupsWithheld:                  {http.StatusConflict, "Credentials withheld"},
 	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
 	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},
 	DatabasesUserHasRights:           {http.StatusConflict, "Database user has other rights"},
