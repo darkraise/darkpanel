@@ -3,6 +3,7 @@ package controller_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/baseline/controller"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/facts"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/report"
+	"github.com/darkraise/darkpanel/internal/modules/baseline/rules"
 )
 
 // Both reads say why a host has no report, and when it was checked last.
@@ -156,6 +158,7 @@ func TestNoFindingToDecideOn(t *testing.T) {
 		"baseline.finding.accept": {"hostId": "h1", "check": "ssh.password", "reason": "behind a VPN", "fingerprint": "0123456789abcdef", "severity": "high"},
 		"baseline.finding.reopen": {"hostId": "h1", "check": "ssh.password"},
 	} {
+		kind := map[string]string{"baseline.finding.accept": "open", "baseline.finding.reopen": "accepted"}[name]
 		def := action(t, name)
 		plan := func() error {
 			raw, err := json.Marshal(in)
@@ -165,7 +168,7 @@ func TestNoFindingToDecideOn(t *testing.T) {
 			_, err = def.Handler.Plan(context.Background(), r.env(admin), raw)
 			return err
 		}
-		wantCode(t, plan(), errcode.NotFound, "No open finding ssh.password on web-h1")
+		wantCode(t, plan(), errcode.NotFound, "No "+kind+" finding ssh.password on web-h1")
 		in["hostId"] = "h9"
 		wantCode(t, plan(), errcode.NotFound, "no host h9")
 
@@ -212,5 +215,84 @@ func TestCommandsAreForAdmins(t *testing.T) {
 				t.Errorf("%s does not read %q", name, want)
 			}
 		}
+	}
+}
+
+// The list says of each host in short what its report says at length.
+func TestTheListAgreesWithTheReports(t *testing.T) {
+	r := newRig(t)
+	for _, h := range []string{"a", "b", "c", "d", "e", "f"} {
+		r.world(h)
+	}
+	r.change("a", redis, toor, unlocked("guest"), outdated("old"), waits("openssl"), func(w *world) {
+		w.facts.Failed = append(w.facts.Failed, facts.Gap{Part: facts.PartAccounts, Reason: "/etc/passwd line 12", Partly: true})
+	}, loses(facts.PartSecrets))
+	r.change("b", loses(facts.PartSetuid))
+	var many []func(*world)
+	for i := range 52 {
+		many = append(many, runs(fmt.Sprintf("c%02d", i)))
+	}
+	r.change("c", many...)
+	r.change("e", redis)
+	for _, h := range []string{"a", "b", "c", "d", "e", "f"} {
+		r.check(h)
+	}
+	r.exec(`UPDATE baseline_reports SET outcomes_json = replace(outcomes_json, '{"id":"accounts.weak-hash","outcome":"passed"',
+		'{"id":"accounts.weak-hash","outcome":"finding","more":{"critical":0,"high":0,"medium":3,"low":4}') WHERE host_id = 'f'`)
+	r.accept("a", "ports.no-login-service", "port:tcp/6379", nil)
+	for _, f := range r.outcome("c", "docker.privileged").Findings {
+		r.accept("c", "docker.privileged", f.Object, nil)
+	}
+	r.turnOff("e", "baseline")
+
+	want := map[string]report.Row{
+		"a": {Counts: report.Counts{Critical: 1, High: 1, Medium: 2, Accepted: 1, Unknown: 5}, Worst: &report.Worst{Title: "toor is a second root account", Severity: "critical"}},
+		"b": {Counts: report.Counts{Unknown: 1}},
+		// Only the number is known of those that are not listed.
+		"c": {Counts: report.Counts{High: 2, Accepted: 50}, Worst: &report.Worst{Title: "Containers with the host's rights", Severity: "high"}},
+		"d": {},
+		// What was found on a host that is not checked any more counts nowhere.
+		"e": {},
+		"f": {Counts: report.Counts{Medium: 3, Low: 4}, Worst: &report.Worst{Title: "Old password storage", Severity: "medium"}},
+	}
+	for h, w := range want {
+		row, rep := r.row(h), r.report(admin, h)
+		w.Counts.Passed, w.Counts.NotApplicable = row.Counts.Passed, row.Counts.NotApplicable
+		if row.Counts != w.Counts || mustJSON(t, row.Worst) != mustJSON(t, w.Worst) {
+			t.Errorf("the list has of %s %+v, %+v; want %+v, %+v", h, row.Counts, row.Worst, w.Counts, w.Worst)
+		}
+		if h == "e" {
+			if rep.State != report.StateOff || rep.Counts.Critical != 1 || len(rep.Checks) == 0 {
+				t.Errorf("the last report of a host that is turned off is %s with %+v", rep.State, rep.Counts)
+			}
+			continue
+		}
+		if rep.Counts != row.Counts || len(rep.Checks) != len(rules.Checks()) {
+			t.Errorf("the report of %s counts %+v in %d checks, the list %+v", h, rep.Counts, len(rep.Checks), row.Counts)
+		}
+		if c := rep.Counts; h == "d" && c.Passed+c.NotApplicable != len(rules.Checks()) || c.Passed == 0 || c.NotApplicable == 0 {
+			t.Errorf("of %s %d checks passed and %d do not apply", h, c.Passed, c.NotApplicable)
+		}
+	}
+	// The worst one can be one that the last check could not look at again.
+	r.change("a", loses(facts.PartAccounts))
+	r.fake.Advance(time.Hour)
+	r.check("a")
+	if w := r.row("a").Worst; w == nil || !w.Unconfirmed || w.Severity != "critical" {
+		t.Errorf("the worst finding is %+v, want an unconfirmed one", w)
+	}
+	// Of each check the worst findings come first, and of the worst ones the
+	// list names that of the first check.
+	r.change("d", redis, toor, func(w *world) { w.listens(11211, "memcached", "inside", "ufw") })
+	r.check("d")
+	if w := r.row("d").Worst; w == nil || w.Title != "toor is a second root account" {
+		t.Errorf("the worst finding is %+v", w)
+	}
+	var order []string
+	for _, f := range r.outcome("d", "ports.no-login-service").Findings {
+		order = append(order, f.Severity+" "+f.Object)
+	}
+	if want := []string{"critical port:tcp/6379", "high port:tcp/11211"}; !slices.Equal(order, want) {
+		t.Errorf("the open ports are %q, want %q", order, want)
 	}
 }
