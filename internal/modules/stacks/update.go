@@ -126,6 +126,10 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
+	images, err := update.ImagesOf(ctx, h.m.d.docker, cfg)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
 	runs, err := update.Capture(ctx, h.m.updateDeps(env), st.project)
 	if err != nil {
 		env.Log.Debug("stacks: the images a stack runs are unknown", "stack", r.Name, "error", err)
@@ -138,7 +142,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	diff := []core.DiffLine{{Op: " ", Text: "stack " + r.Name + " stays at commit " + short(commit)}}
 	var lines []core.DiffLine
 	for _, name := range slices.Sorted(maps.Keys(svcs)) {
-		lines = append(lines, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": " + imageLine(runs.Services[name].Ref, svcs[name]["image"])})
+		lines = append(lines, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": " + imageLine(runs.Services[name].Ref, svcs[name]["image"], images.Says(name))})
 		if len(stale[name]) > 0 {
 			lines = append(lines, changedLine(name, slices.Collect(maps.Keys(stale[name]))))
 		}
@@ -156,18 +160,18 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 
 // imageLine says what an update does to a service whose container was made
 // from the reference runs, "" when it has none, and whose configuration
-// names the image next. Only the reference in use is named, which the Docker
-// reads show already: the configuration's can hold a value of the stack's
-// environment that nothing has shown.
-func imageLine(runs string, next json.RawMessage) string {
+// names the image next, about which it says. Only the reference in use is
+// named, which the Docker reads show already: the configuration's can hold a
+// value of the stack's environment that nothing has shown.
+func imageLine(runs string, next json.RawMessage, says string) string {
 	var ref string
 	switch {
 	case runs == "" || json.Unmarshal(next, &ref) != nil:
-		return "its image is pulled, and its container recreated when the image changed"
+		return "its image " + says
 	case ref != runs:
 		return runs + " is replaced by the image its configuration names now"
 	}
-	return runs + " is pulled, and its container recreated when the image changed"
+	return runs + " " + says
 }
 
 // putBack runs the images of rec again: the policy check before the up, the
@@ -177,10 +181,7 @@ func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, r
 	if update.OnlyPulled(cause) {
 		return update.Retag(ctx, m.updateDeps(env), st.project, rec)
 	}
-	if err := m.freshEnv(ctx, env, st); err != nil {
-		return err
-	}
-	if err := checkBeforeUp(ctx, st); err != nil {
+	if err := m.ready(ctx, env, st); err != nil {
 		return err
 	}
 	if err := update.Rollback(ctx, m.updateDeps(env), st.project, rec); err != nil {
@@ -248,13 +249,11 @@ func (h stackUpdate) task(ctx context.Context, env core.Env, in UpdateInput) (Up
 	if err != nil {
 		return Updated{}, err
 	}
-	if err := h.m.freshEnv(ctx, env, st); err != nil {
+	images, err := h.ready(ctx, env, st)
+	if err != nil {
 		return Updated{}, h.refused(ctx, env, r, seq, err)
 	}
-	if err := checkBeforeUp(ctx, st); err != nil {
-		return Updated{}, h.refused(ctx, env, r, seq, err)
-	}
-	if err := update.PullUp(ctx, d, st.project, h.m.healthWait(r)); err != nil {
+	if err := update.Update(ctx, d, st.project, images, h.m.healthWait(r)); err != nil {
 		return Updated{}, h.failed(ctx, env, st, r, seq, rec, err)
 	}
 	now, err := update.Capture(ctx, d, st.project)
@@ -271,6 +270,23 @@ func (h stackUpdate) task(ctx context.Context, env core.Env, in UpdateInput) (Up
 		}
 	}
 	return Updated{Name: r.Name, Commit: commit, Changed: changed}, nil
+}
+
+// ready is module.ready for an update, and what that does about the images. It
+// reads them from the configuration that was checked: Compose runs nothing more
+// between the check and the pull.
+func (h stackUpdate) ready(ctx context.Context, env core.Env, st stackCtx) (update.Images, error) {
+	if err := h.m.freshEnv(ctx, env, st); err != nil {
+		return update.Images{}, err
+	}
+	cfg, err := checkBeforeUp(ctx, st)
+	if err == nil && st.trusted {
+		cfg, err = composeConfig(ctx, st)
+	}
+	if err != nil {
+		return update.Images{}, err
+	}
+	return update.ImagesOf(ctx, h.m.d.docker, cfg)
 }
 
 func updateDetail(name string, err error) (errcode.Code, string) {

@@ -100,7 +100,7 @@ func probeResult(err error, timedOut bool) (controller.ProbeResult, error) {
 	case err == nil:
 		return controller.ProbeResult{Result: controller.ProbeReachable}, nil
 	case errors.As(err, &x):
-		stderr = x.Stderr
+		stderr = x.output()
 	case !timedOut:
 		return controller.ProbeResult{}, err
 	case errors.As(err, &cut):

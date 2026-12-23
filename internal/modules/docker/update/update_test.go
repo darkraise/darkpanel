@@ -110,6 +110,25 @@ func (a *fakeAPI) InspectImage(_ context.Context, ref string) (dockerapi.ImageIn
 	return dockerapi.ImageInspect{ID: ref, Created: a.created[ref]}, nil
 }
 
+// InspectImageIdentity knows the image of each reference in tags, and that of
+// built as one that Docker built.
+func (a *fakeAPI) InspectImageIdentity(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.imageErr != nil {
+		return dockerapi.ImageInspect{}, a.imageErr
+	}
+	id, ok := a.tags[ref]
+	if !ok {
+		return dockerapi.ImageInspect{}, errNoSuch
+	}
+	img := dockerapi.ImageInspect{ID: id, RepoDigests: []string{ref + "@" + id}}
+	if id == "sha256:built" {
+		img.Identity = &dockerapi.ImageIdentity{Build: []dockerapi.ImageBuild{{}}}
+	}
+	return img, nil
+}
+
 func (a *fakeAPI) TagImage(_ context.Context, id, repo, tag string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -409,6 +428,60 @@ func TestRunRecordsAndPulls(t *testing.T) {
 			t.Errorf("commands = %q, want none", got)
 		}
 	})
+}
+
+// An update pulls what a registry can have, whatever the pull policies say, and
+// an image that none has does not keep the others from theirs.
+func TestUpdatePullsWhatARegistryHas(t *testing.T) {
+	ctx := context.Background()
+	const resolved = `{"name": "shop", "services": {
+		"always": {"image": "nginx:1.27", "pull_policy": "always"},
+		"both": {"image": "ghcr.io/acme/app:1", "build": {"context": "/srv/shop"}},
+		"built": {"image": "app:dev", "build": {"context": "/srv/shop"}, "pull_policy": "missing"},
+		"loaded": {"image": "app:dev"},
+		"missing": {"image": "nginx:1.27", "pull_policy": "if_not_present"},
+		"never": {"image": "nginx:1.27", "pull_policy": "never"},
+		"new": {"image": "redis:7"},
+		"unnamed": {"build": {"context": "/srv/shop"}},
+		"web": {"image": "nginx:1.27"}}}`
+	api, run, d := shopRig()
+	api.tags = map[string]string{"nginx:1.27": "sha256:web1", "ghcr.io/acme/app:1": "sha256:app1", "app:dev": "sha256:built"}
+	images, err := ImagesOf(ctx, api, []byte(resolved))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"always", "missing", "new", "web"}; !slices.Equal(images.Pull, want) || !slices.Equal(images.Try, []string{"both"}) {
+		t.Errorf("an update pulls %q and tries %q, want %q and both", images.Pull, images.Try, want)
+	}
+	for service, want := range map[string]string{
+		"web":     "is pulled, and its container recreated when the image changed",
+		"both":    "is pulled if a registry has it, since the project can build it too, and",
+		"built":   "is not pulled, because it came from no registry;",
+		"loaded":  "is not pulled, because it came from no registry;",
+		"never":   "is not pulled, because the service's pull policy is never;",
+		"unnamed": "is not pulled, because the project builds it;",
+	} {
+		if got := images.Says(service); !strings.HasPrefix(got, want) {
+			t.Errorf("of %s the plan says that it %q, want %q", service, got, want)
+		}
+	}
+	p := shop
+	p.RemoveOrphans = true
+	if err := Update(ctx, d, p, images, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := run.vectors(), []string{shopPrefix + "pull --policy always -- always missing new web",
+		shopPrefix + "pull --policy always --ignore-pull-failures -- both", shopPrefix + "up -d --no-build --remove-orphans"}; !slices.Equal(got, want) {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+
+	if some, err := ImagesOf(ctx, api, []byte(resolved), "never", "web"); err != nil || !slices.Equal(some.Pull, []string{"web"}) || len(some.Try) != 0 || len(some.Keep) != 1 {
+		t.Errorf("the images of two services are %+v, %v", some, err)
+	}
+	api.imageErr = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}
+	if _, err := ImagesOf(ctx, api, []byte(resolved)); errcode.From(err).Code != errcode.Unavailable {
+		t.Errorf("without an answer of Docker: %v, want %s", err, errcode.Unavailable)
+	}
 }
 
 // Compose makes a container under a name of its own before it takes the place
@@ -778,8 +851,8 @@ func TestRollback(t *testing.T) {
 		if got := api.logged(); !slices.Equal(got, want) {
 			t.Errorf("calls = %q, want %q", got, want)
 		}
-		if got, want := run.vectors(), []string{shopPrefix + "up -d --no-build"}; !slices.Equal(got, want) {
-			t.Errorf("commands = %q, want %q", got, want)
+		if got, want := run.vectors(), []string{shopPrefix + "up -d --no-build --pull missing"}; !slices.Equal(got, want) {
+			t.Errorf("commands = %q, want %q: a service that is always pulled would lose its image again", got, want)
 		}
 	})
 
@@ -790,7 +863,7 @@ func TestRollback(t *testing.T) {
 		if err := Rollback(ctx, d, p, rec); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := run.vectors(), []string{shopPrefix + "up -d --no-build --remove-orphans"}; !slices.Equal(got, want) {
+		if got, want := run.vectors(), []string{shopPrefix + "up -d --no-build --pull missing --remove-orphans"}; !slices.Equal(got, want) {
 			t.Errorf("commands = %q, want %q", got, want)
 		}
 	})
@@ -810,7 +883,7 @@ func TestRollback(t *testing.T) {
 		if err := Rollback(ctx, d, p, rec); err != nil {
 			t.Fatal(err)
 		}
-		up := shopPrefix + "up -d --no-build --remove-orphans --no-deps -- "
+		up := shopPrefix + "up -d --no-build --pull missing --remove-orphans --no-deps -- "
 		if got, want := run.vectors(), []string{up + "api db zero", up + "db web"}; !slices.Equal(got, want) {
 			t.Errorf("commands = %q, want %q", got, want)
 		}
@@ -960,14 +1033,15 @@ func TestVectorsPassTheExecRule(t *testing.T) {
 		api, run, d := shopRig()
 		api.images["sha256:1"], api.images["sha256:2"] = true, true
 		_ = PullUp(ctx, d, p, time.Second)
+		_ = Update(ctx, d, p, Images{Pull: []string{"db"}, Try: []string{"web"}}, time.Second)
 		_ = Down(ctx, d, p)
 		_ = Rollback(ctx, d, p, two)
 		for _, c := range run.cmds {
 			vectors = append(vectors, c.Args)
 		}
 	}
-	if len(vectors) < 12 {
-		t.Errorf("the routine ran %d commands, want a pull, a down and three ups for each project", len(vectors))
+	if len(vectors) < 21 {
+		t.Errorf("the routine ran %d commands, want three pulls, a down and four ups for each project", len(vectors))
 	}
 	for _, args := range append(vectors, stack.Args("config", "--format", "json")) {
 		matched := false

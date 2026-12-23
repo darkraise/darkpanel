@@ -87,7 +87,7 @@ const destinationsWorst = Array.from({ length: 40 }, (_, i) => ({
 const probes: [string, string | undefined][] = [
   ["reachable", undefined],
   ["unauthorised", "Fatal: unable to open config file: Stat: Access Denied."],
-  ["host_key_mismatch", "subprocess ssh: Host key verification failed."],
+  ["host_key_mismatch", "No ED25519 host key is known for [nas.example.com]:2222 and you have requested strict checking.\r\nHost key verification failed."],
   ["unreachable", `Fatal: unable to open repository at s3:https://s3.eu-central-1.amazonaws.com/acme-backups/${"nightly-".repeat(12)}: dial tcp: i/o timeout`],
 ]
 

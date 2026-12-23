@@ -121,6 +121,9 @@ func TestProductionRules(t *testing.T) {
 			{compose("up", "-d", "--no-build"), false},
 			{compose("-f", "/srv/a/c.yml", "exec", "web", "sh"), false},
 			{compose("-f", "/srv/a/c.yml", "up", "-d"), false},
+			{compose("-f", "/srv/a/c.yml", "up", "-d", "--no-build", "--pull", "missing"), true},
+			{compose("-f", "/srv/a/c.yml", "up", "-d", "--no-build", "--pull", "always"), false},
+			{compose("-f", "/srv/a/c.yml", "pull", "--policy", "always"), false},
 			{compose("-f", "/srv/a/c.yml", "--env-file", ".env", "down"), false},
 			{[]string{"run", "alpine"}, false},
 		},
@@ -239,7 +242,7 @@ func TestProductionRulesEnv(t *testing.T) {
 func TestResticShapes(t *testing.T) {
 	s3 := []string{"--repo", "s3:https://s3.example.com/bucket/prefix/host-a", "--cache-dir", ResticCacheDir, "--json"}
 	sftpCmd := "sftp.command=ssh -F /dev/null backup@nas.example.com -p 22 -i /run/darkpanel-backup-a/key " +
-		"-o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/darkpanel-backup-a/known_hosts -s sftp"
+		"-E /run/darkpanel-backup-a/ssh.log -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/darkpanel-backup-a/known_hosts -s sftp"
 	sftp := []string{"-o", sftpCmd, "--repo", "sftp:backup@nas.example.com:/srv/backups/host-a", "--cache-dir", ResticCacheDir}
 	ipv6 := []string{"-o", strings.ReplaceAll(sftpCmd, "nas.example.com", "2001:db8::1"),
 		"--repo", "sftp://backup@[2001:db8::1]//srv/backups/host-a", "--cache-dir", ResticCacheDir}
@@ -250,6 +253,8 @@ func TestResticShapes(t *testing.T) {
 		with(sftp, "init"),
 		with(ipv6, "init"),
 		with(s3, "cat", "config", "--no-lock"),
+		with(s3, "cat", "config", "--retry-lock", "30m"),
+		with(s3, "backup", "--retry-lock", "1m", "/srv/data"),
 		with(s3, "cat", "lock", id, "--no-lock"),
 		with(s3, "list", "locks"),
 		with(s3, "unlock"),
@@ -291,6 +296,8 @@ func TestResticShapes(t *testing.T) {
 		"sftp command shape":       with(sftp[2:], "-o", "sftp.command=sh -c id", "init"),
 		"sftp key outside /run":    with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "-i /run/darkpanel-backup-a/key", "-i /etc/key"), "init"),
 		"sftp key dotdot":          with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "/run/darkpanel-backup-a/key", "/run/../etc/key"), "init"),
+		"sftp log outside /run":    with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "-E /run/darkpanel-backup-a/ssh.log", "-E /etc/cron.d/x"), "init"),
+		"sftp log dotdot":          with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "/run/darkpanel-backup-a/ssh.log", "/run/../etc/cron.d/x"), "init"),
 		"sftp port":                with(sftp[2:], "-o", strings.ReplaceAll(sftpCmd, "-p 22", "-p 70000"), "init"),
 		"sftp without -o":          with(sftp[2:], "init"),
 		"s3 with -o":               with(append([]string{"-o", sftpCmd}, s3...), "init"),
@@ -306,6 +313,9 @@ func TestResticShapes(t *testing.T) {
 		"init operand":             with(s3, "init", "x"),
 		"cat other":                with(s3, "cat", "masterkey", "--no-lock"),
 		"cat config locks":         with(s3, "cat", "config"),
+		"cat config both ways":     with(s3, "cat", "config", "--no-lock", "--retry-lock", "30m"),
+		"cat lock waits":           with(s3, "cat", "lock", "89abcdef", "--retry-lock", "30m"),
+		"prune gives up early":     with(s3, "prune", "--retry-lock", "1m"),
 		"cat lock locks":           with(s3, "cat", "lock", id),
 		"cat lock bad id":          with(s3, "cat", "lock", "latest", "--no-lock"),
 		"cat lock no id":           with(s3, "cat", "lock", "--no-lock"),
@@ -455,6 +465,12 @@ func TestComposeServices(t *testing.T) {
 		{srv, "pull --", false},
 		{srv, "pull web", false},
 		{srv, "pull --no-deps -- web", false},
+		{srv, "pull --policy always -- web db", true},
+		{srv, "pull --policy always --ignore-pull-failures -- web", true},
+		{srv, "pull --ignore-pull-failures -- web", false},
+		{srv, "pull --policy missing -- web", false},
+		{srv, "up -d --no-build --pull missing --no-deps --scale=web=3 -- web", true},
+		{srv, "up -d --no-build --pull always --no-deps -- web", false},
 		{srv, "up -d --no-build --no-deps -- web db", true},
 		{srv, "up -d --no-build --no-deps --scale=web=3 --scale=db=1 -- web db", true},
 		{srv, "up -d --no-build --no-deps", false},
@@ -471,6 +487,9 @@ func TestComposeServices(t *testing.T) {
 		{srv, "up -d --no-build --no-deps -- we/b", false},
 		{srv, "up -d --no-build --remove-orphans --no-deps -- web", false},
 		{stack, "up -d --no-build --remove-orphans --no-deps -- web", true},
+		{stack, "up -d --no-build --pull missing --remove-orphans --no-deps -- web", true},
+		{stack, "up -d --no-build --pull missing --remove-orphans", true},
+		{srv, "up -d --no-build --pull missing --remove-orphans", false},
 		{srv, "down --no-deps -- web", false},
 		{srv, "down -- web", false},
 		{srv, "restart -- web", false},
@@ -534,7 +553,7 @@ func TestGitShapes(t *testing.T) {
 		{"-C", dir, "archive", "--format=tar", sha},
 		{"-C", dir, "checkout", "--force", "--detach", sha},
 		{"-C", dir, "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"},
-		{"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", sha},
+		{"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADMT", "-z", sha},
 	}
 	for _, args := range allowed {
 		if !execAllowed(GitPath, args...) {
@@ -582,8 +601,8 @@ func TestGitShapes(t *testing.T) {
 		"config":                   {"-C", dir, "config", "core.hooksPath", "/tmp"},
 		"listing elsewhere":        {"-C", "/etc", "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"},
 		"listing by a file":        {"-C", dir, "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--exclude-from=/etc/shadow"},
-		"diff-index of a ref":      {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", "HEAD"},
-		"diff-index with a patch":  {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-p", sha},
+		"diff-index of a ref":      {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADMT", "-z", "HEAD"},
+		"diff-index with a patch":  {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADMT", "-p", sha},
 		"no arguments":             {},
 	}
 	for name, args := range refused {

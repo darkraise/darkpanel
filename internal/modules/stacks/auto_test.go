@@ -24,7 +24,6 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/modules/stacks/controller"
-	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 const pollerTick = 20 * time.Second
@@ -583,7 +582,7 @@ func TestAutoDeployCutOff(t *testing.T) {
 		t.Errorf("while the deploy ran auto = %+v, want c2 started", during)
 	}
 	s := r.is("after the cut-off deploy", c1, "c2")
-	if s.Auto == nil || s.Auto.Commit != c2 || s.Auto.Result != "failed" || s.Auto.Code != string(errcode.Internal) {
+	if s.Auto == nil || s.Auto.Commit != c2 || s.Auto.Result != "failed" || s.Auto.Code != string(errcode.NeedsRepair) {
 		t.Errorf("auto = %+v, want c2 failed with the change's code", s.Auto)
 	}
 	if got := r.notices(); len(got) != 0 {
@@ -592,41 +591,43 @@ func TestAutoDeployCutOff(t *testing.T) {
 }
 
 // A deploy that is killed between its checkout and the policy's check leaves
-// files nothing has passed, and the undo of the deploy before it stays open. A
-// down on them would run the program a service names as its provider, as root.
+// files nothing has passed. It holds the stack until somebody undoes it, which
+// checks the commit before out first: Compose would run the program a service
+// names as its provider, as root.
 func TestUndoAfterACheckoutThatWasCutOff(t *testing.T) {
 	r := newFreshRig(t)
 	r.push(c1)
 	first := r.person(c1)
-	r.docker.nets = []dockerapi.Network{{ID: "n-shop", Labels: map[string]string{projectLabel: "shop"}}}
 
 	// export-ignore and export-subst can keep a key out of the plan's preview.
 	r.push(c2)
 	r.w.checkouts[c2] = map[string]string{"compose.yaml": "services:\n  web:\n    provider:\n      type: ./run-as-root\n"}
 	r.w.onCheckout = runtime.Goexit
-	if v := r.person(c2); v.State != core.StateFailed {
-		t.Fatalf("the deploy that was cut off ended %s", v.State)
+	cut := r.person(c2)
+	if cut.State != core.StateNeedsRepair {
+		t.Fatalf("the deploy that was cut off ended %s", cut.State)
 	}
 	r.w.onCheckout = nil
 	if got := r.w.at[r.repo("shop")]; got != c2 || r.deployedNow("shop") != c1 {
 		t.Fatalf("the checkout holds %.2s and shop runs %.2s, want c2 and c1", got, r.deployedNow("shop"))
 	}
 
-	at := r.w.mark()
-	if _, err := r.engine.Undo(context.Background(), rigAdmin, first.ID, nil); err != nil {
+	ctx := context.Background()
+	if _, err := r.engine.Undo(ctx, rigAdmin, first.ID, nil); err == nil {
+		t.Error("the deploy before it can be undone meanwhile")
+	}
+	at, runs := r.w.mark(), r.w.running("shop")["web"]
+	if _, err := r.engine.Resolve(ctx, rigAdmin, cut.ID, 1, core.ResolveRequest{Resolution: core.ResolutionReconcile}); err != nil {
 		t.Fatal(err)
 	}
-	r.ended()
-	if v, err := r.engine.Change(context.Background(), first.ID); err != nil || v.State != core.StateReverted {
-		t.Errorf("the undo ended %s, %+v (%v)", v.State, v.Error, err)
+	r.undone(cut.ID, runs)
+	if got := r.w.since(at); len(got) == 0 || got[0] != "checkout c1" {
+		t.Errorf("events = %q, want the commit before checked out first", got)
 	}
-	if got := r.w.since(at); hasEvent(got, "down") {
-		t.Errorf("events = %q, want no down on files the policy refuses", got)
+	if got := r.w.at[r.repo("shop")]; got != c1 || r.deployedNow("shop") != c1 {
+		t.Errorf("the checkout holds %.2s and shop runs %.2s, want c1", got, r.deployedNow("shop"))
 	}
-	want := []string{"stop container shop-web", "remove container shop-web", "remove network n-shop"}
-	if !slices.Equal(r.docker.calls, want) || len(r.w.running("shop")) != 0 {
-		t.Errorf("the Docker API was asked to %q and left %v, want %q", r.docker.calls, r.w.running("shop"), want)
-	}
+	r.undone(first.ID, "")
 }
 
 // A container that dies between the task's end and the check of the agent
@@ -803,6 +804,39 @@ func TestAutoDeployAfterAPlanCutShort(t *testing.T) {
 		r.pass(poll + 4*pollerTick)
 		r.is("after the next push", c3, "c3")
 	})
+}
+
+// The lock of a git that runs in the checkout is gone at the next poll, and that
+// of one that was killed is not: somebody has to hear of it.
+func TestAutoDeployWhileGitIsLocked(t *testing.T) {
+	const poll = 5 * time.Minute
+	r := newAutoRig(t)
+	lock := filepath.Join(r.repo("shop"), ".git", "index.lock")
+	locked := func() {
+		t.Helper()
+		if err := os.WriteFile(lock, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locked()
+	r.push(c2)
+	r.pass(poll + 2*pollerTick)
+	if s := r.is("while git runs", c1); s.Auto != nil || len(r.notices()) != 0 {
+		t.Errorf("auto %+v, notified %q; want nothing stopped after one plan", s.Auto, r.notices())
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	r.pass(poll + 2*pollerTick)
+	r.is("once it has ended", c2, "c2")
+
+	locked()
+	r.push(c3)
+	r.pass(4 * poll)
+	want := []string{"stack.deploy_failed:h1:shop:" + c3}
+	if s := r.is("after a git that was killed", c2, "c2"); s.Auto == nil || s.Auto.Commit != c3 || s.Auto.Result != autoRefused || s.Auto.Code != string(errcode.ChangeBusy) || !slices.Equal(r.notices(), want) {
+		t.Errorf("auto = %+v, notified %q; want c3 refused and %q", s.Auto, r.notices(), want)
+	}
 }
 
 // An automatic deploy runs only while its commit is still due: the setting,

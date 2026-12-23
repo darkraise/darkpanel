@@ -12,6 +12,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -111,6 +112,9 @@ func TestContainersThatShareStopAndStartTogether(t *testing.T) {
 					return
 				}
 				check(t, r.planRig, files[0], strings.TrimSuffix(strings.TrimPrefix(files[0], "restore-"), ".restore-stopped"))
+				if waits := r.fake.ran("cat"); len(waits) != 1 || !slices.Equal(values(waits[0].Args, "--retry-lock"), []string{"30m"}) {
+					t.Errorf("restic %+v before a container stops, want the wait for the repository", waits)
+				}
 			}
 			in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
 			pv, err := r.planRestore("inplace", in)
@@ -125,6 +129,9 @@ func TestContainersThatShareStopAndStartTogether(t *testing.T) {
 			r.restored(in)
 			if got := r.docker.take(); !slices.Equal(got, slices.Concat(want, []string{"restic backup", "restic restore"}, started)) {
 				t.Errorf("events %q, want %q, the restore and %q", got, want, started)
+			}
+			if wait := values(r.fake.ran("backup")[0].Args, "--retry-lock"); !slices.Equal(wait, []string{"1m"}) {
+				t.Errorf("the pre-restore snapshot waits %q for a lock while the containers are down, want 1m", wait)
 			}
 		})
 	}
@@ -322,6 +329,41 @@ func TestRunWhileSomebodyMeddles(t *testing.T) {
 		})
 	}
 
+	// The mark is set once the containers run again, since it can wait for
+	// another host, and before the dumps, which can take hours.
+	for name, spoil := range map[string]func(d *stopDocker, repo *resticRepo){
+		"a container that used the volume": func(d *stopDocker, _ *resticRepo) { d.start("c1") },
+		"a file that restic cannot read":   func(_ *stopDocker, repo *resticRepo) { repo.unread[pgdataPath] = true },
+	} {
+		t.Run("the mark for "+name, func(t *testing.T) {
+			r := newRunRig(t)
+			d := r.useStopDocker()
+			r.useDumps("pg1", "postgres").names["darkpanel-db-pg1"] = []string{"shop"}
+			repo := r.useRepository()
+			in := stopPlan("a")
+			in.Sources.Instances = []string{"pg1"}
+			r.apply("create", in)
+			backup, run := r.pipe.backup, r.pipe.run
+			r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+				if strings.Contains(strings.Join(cmd.Args, " "), "kind:db") {
+					panic(errKilled)
+				}
+				spoil(d, repo)
+				return backup(cmd, stdout)
+			}
+			r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
+				if cmd.Args[0] == "tag" && (!d.runs("c1") || !d.runs("c2") || len(r.lockRows()) != 0) {
+					t.Errorf("marked while c1 runs: %t, c2 runs: %t, with the lock rows %q", d.runs("c1"), d.runs("c2"), r.lockRows())
+				}
+				return run(cmd)
+			}
+			r.dies("a")
+			if len(repo.snaps) != 1 || !slices.Contains(repo.snaps[0].Tags, tagIncomplete) {
+				t.Errorf("a run that was killed in the dump after it left %+v, want the volume's snapshot marked", repo.snaps)
+			}
+		})
+	}
+
 	// Before restic has read anything there is nothing to keep.
 	t.Run("while the containers stop", func(t *testing.T) {
 		r := newRunRig(t)
@@ -341,6 +383,54 @@ func TestRunWhileSomebodyMeddles(t *testing.T) {
 			t.Errorf("events %q, want no snapshot and both containers started again", got)
 		}
 	})
+}
+
+// Another host has the repository to itself while it prunes or checks it. The
+// containers run meanwhile, and are down for a minute at most when it takes the
+// repository in the moment after the wait.
+func TestStoppedVolumeWaitsForTheRepositoryFirst(t *testing.T) {
+	locked := &platform.StreamExit{Code: resticLocked, Stderr: "repository is already locked exclusively by PID 7 on web-2\n"}
+	for name, tt := range map[string]struct {
+		busy  int // how many backups find the repository locked
+		never bool
+		want  []string
+	}{
+		"free":            {0, false, []string{"wait 30m", "stop c1 t=60", "stop c2 t=60", "backup 1m", "start c1", "start c2"}},
+		"taken once more": {1, false, []string{"wait 30m", "stop c1 t=60", "stop c2 t=60", "backup 1m", "start c1", "start c2", "wait 30m", "stop c1 t=60", "stop c2 t=60", "backup 1m", "start c1", "start c2"}},
+		"taken twice":     {2, false, []string{"wait 30m", "stop c1 t=60", "stop c2 t=60", "backup 1m", "start c1", "start c2", "wait 30m", "stop c1 t=60", "stop c2 t=60", "backup 1m", "start c1", "start c2"}},
+		"never free":      {0, true, []string{"wait 30m"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRunRig(t)
+			d := r.useStopDocker()
+			r.apply("create", stopPlan("a"))
+			backup, busy := r.pipe.backup, tt.busy
+			r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+				d.add("backup " + values(cmd.Args, "--retry-lock")[0])
+				if busy--; busy >= 0 {
+					return locked
+				}
+				return backup(cmd, stdout)
+			}
+			r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
+				if wait := values(cmd.Args, "--retry-lock"); cmd.Args[0] == "cat" && len(wait) == 1 {
+					d.add("wait " + wait[0])
+					if tt.never {
+						return core.CmdResult{ExitCode: locked.Code, Stderr: []byte(locked.Stderr)}, nil
+					}
+				}
+				return core.CmdResult{}, nil
+			}
+			d.take()
+			rec := r.mustRun("a")
+			if got := slices.DeleteFunc(d.take(), func(e string) bool { return strings.HasPrefix(e, "restic") }); !slices.Equal(got, tt.want) {
+				t.Errorf("events %q, want %q", got, tt.want)
+			}
+			if fails := tt.never || tt.busy == 2; len(rec.Snapshots) != 1 || (rec.State == RunFailed) != fails || fails && !strings.Contains(rec.Cause, "locked") {
+				t.Errorf("record %+v, want one snapshot that failed for the lock: %t", rec, fails)
+			}
+		})
+	}
 }
 
 // Docker's answer to a start says "not found" of a network that was removed,

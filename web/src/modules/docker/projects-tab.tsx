@@ -117,7 +117,7 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
         <CardContent className="flex flex-col gap-4">
           {project.hashChanged && (
             <Alert variant="warning" role="status">
-              <AlertDescription>The project's files changed since the last run.</AlertDescription>
+              <AlertDescription>The project's files changed since the last Up, which applies them.</AlertDescription>
             </Alert>
           )}
           {project.configHash === "" && (

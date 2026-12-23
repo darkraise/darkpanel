@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
 )
 
@@ -1600,6 +1601,18 @@ type AgentClient interface {
 	AgentAvailability
 	AgentReveal
 	AgentStreams
+}
+
+// Unanswered reports whether err, with which a call to a host ended, is no answer
+// of the host's: it was offline, or its agent went away meanwhile, as it does for
+// an update. A call that ran out of time is another matter: the host may still be
+// at work on it.
+func Unanswered(err error) bool {
+	var answer *errcode.Error
+	if errors.As(err, &answer) {
+		return answer.Code == errcode.HostOffline
+	}
+	return err != nil && !errors.Is(err, context.DeadlineExceeded)
 }
 
 // Dispatcher is what the HTTP API and the controller socket call. hostID is

@@ -201,8 +201,8 @@ sudo darkpanel system install --role controller --agent-advertise <host>:<port>
    for the passphrase. Remove the passphrase file once the restore is done.
 3. Stop both services. A restore refuses while either runs. A stop you ask for
    ends each unit cleanly within 10 seconds, whatever still runs, and does not
-   start `darkpanel-rollback.service`. What is cut off is taken up after the
-   next start, as after a power cut.
+   start `darkpanel-rollback.service`. A change that is cut off says so in its
+   record, or the next start takes it up.
 
 ```sh
 sudo systemctl stop darkpanel-controller.service darkpanel-agent.service

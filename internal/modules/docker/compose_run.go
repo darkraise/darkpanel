@@ -93,6 +93,9 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		return core.PlanOutcome{}, err
 	}
 	diff := planCompose(r, strings.Join(v.args, " "))
+	if v.word != "up" {
+		diff = planKept(r, strings.Join(v.args, " "), "a "+v.word)
+	}
 	var services []core.DiffLine
 	switch v.word {
 	case "up":
@@ -132,6 +135,7 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	stale, err := staleServices(ctx, env, r, cs)
+	included := k.includes(r.Project)
 	why := "env values or files of the project"
 	if err != nil {
 		why = "perhaps " + why
@@ -162,6 +166,10 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 			for _, d := range differs {
 				line("+", "%s", d)
 			}
+		}
+		if given := r.Config.GivenByValue(s); given != "" && included {
+			line("+", "service %s is given %s by its value, and the project's files include others, which Darkpanel does not compare: "+
+				"a container that is made anew gets the value they have now", s, given)
 		}
 		ref := of[0].Config.Image
 		if img, err := k.d.docker.InspectImage(ctx, ref); err == nil && !stale[s] &&
@@ -234,8 +242,13 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		}
 	}
 
+	// Only an up gives the containers what the files declare.
+	hash := r.Project.RunHash
+	if v.word == "up" {
+		hash = r.Hash
+	}
 	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
-		return setProjectRun(ctx, tx, name, r.Profiles, r.Hash, env.Clock.Now())
+		return setProjectRun(ctx, tx, name, r.Profiles, hash, env.Clock.Now())
 	})
 	if err != nil {
 		return ComposeResult{}, fmt.Errorf("docker: compose %s: %w", v.word, err)

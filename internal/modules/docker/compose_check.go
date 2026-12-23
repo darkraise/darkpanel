@@ -519,6 +519,16 @@ func planCompose(r composeRun, verb string) []core.DiffLine {
 	return lines
 }
 
+// planKept is planFiles of a run that does not give the containers what the
+// project's files declare, with what does when those changed since.
+func planKept(r composeRun, verb, run string) []core.DiffLine {
+	lines := planFiles(r, verb)
+	if r.Changed {
+		lines = append(lines, core.DiffLine{Op: " ", Text: "the project's files changed since Darkpanel last ran them: docker.compose.up applies them, not " + run})
+	}
+	return lines
+}
+
 // planFiles renders the diff every Compose action shows: "runs the project's
 // Compose file as root", the verb, the files and the profiles.
 func planFiles(r composeRun, verb string) []core.DiffLine {

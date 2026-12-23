@@ -187,7 +187,7 @@ func execMatchGit(args []string) error {
 		if len(rest) != 6 || !gitCommit.MatchString(rest[5]) {
 			return errExecVector
 		}
-		return execOneOf(rest, []string{"diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", rest[5]})
+		return execOneOf(rest, []string{"diff-index", "--cached", "--no-renames", "--diff-filter=ADMT", "-z", rest[5]})
 	}
 	return errExecVector
 }
@@ -381,8 +381,8 @@ var (
 // execMatchDocker allows compose --project-directory <dir> -p <name>
 // (-f <file>)+ (--env-file <f>)* (--profile <p>)* <verb>, every path
 // absolute and clean; up --remove-orphans only for a directory in
-// composeOrphanTrees; config --hash only with the literal "*"; an up or a pull
-// of some services as execComposeServices has it.
+// composeOrphanTrees; config --hash only with the literal "*"; up --pull only
+// with missing; an up or a pull of some services as execComposeServices has it.
 func execMatchDocker(args []string) error {
 	if len(args) < 5 || args[0] != "compose" || args[1] != "--project-directory" || !execCleanAbs(args[2]) ||
 		args[3] != "-p" || args[4] == "" {
@@ -402,10 +402,10 @@ func execMatchDocker(args []string) error {
 	if files == 0 {
 		return errExecVector
 	}
-	verbs := [][]string{{"up", "-d", "--no-build"}, {"down"}, {"pull"}, {"restart"}, {"config", "--format", "json"},
-		{"config", "--format", "json", "--no-interpolate"}, {"config", "--hash", "*"}}
+	verbs := [][]string{{"up", "-d", "--no-build"}, {"up", "-d", "--no-build", "--pull", "missing"}, {"down"}, {"pull"}, {"restart"},
+		{"config", "--format", "json"}, {"config", "--format", "json", "--no-interpolate"}, {"config", "--hash", "*"}}
 	if slices.ContainsFunc(composeOrphanTrees, func(tree string) bool { return strings.HasPrefix(args[2], tree) }) {
-		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"})
+		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"}, []string{"up", "-d", "--no-build", "--pull", "missing", "--remove-orphans"})
 	}
 	verb, err := execComposeServices(rest)
 	if err != nil {
@@ -415,8 +415,9 @@ func execMatchDocker(args []string) error {
 }
 
 // execComposeServices is the verb of args without the services it names:
-// pull -- <service>+, or up ... --no-deps (--scale=<service>=<n>)* --
-// <service>+. A name comes after --, so none is an option.
+// pull [--policy always [--ignore-pull-failures]] -- <service>+, or up ...
+// --no-deps (--scale=<service>=<n>)* -- <service>+. A name comes after --, so
+// none is an option.
 func execComposeServices(args []string) ([]string, error) {
 	i := slices.Index(args, "--")
 	if i < 1 {
@@ -434,8 +435,8 @@ func execComposeServices(args []string) ([]string, error) {
 			return verb[:last], nil
 		}
 	}
-	if verb[0] == "pull" {
-		return verb, nil
+	if verb[0] == "pull" && execOneOf(verb[1:], []string{}, []string{"--policy", "always"}, []string{"--policy", "always", "--ignore-pull-failures"}) == nil {
+		return verb[:1], nil
 	}
 	return nil, errExecVector
 }
@@ -576,10 +577,10 @@ var (
 	resticKeepCount = lazyregexp.New(`^[0-9]{1,6}$`)
 	resticGroupBy   = lazyregexp.New(`^(host|paths|tags)(,(host|paths|tags)){0,2}$`)
 	// resticSFTPCommand is the one -o restic is given: ssh with no user
-	// configuration, a key and known_hosts written into a runtime directory,
-	// and strict host key checking (spec 2.3).
+	// configuration, a key, a log and known_hosts in a runtime directory, and
+	// strict host key checking (spec 2.3).
 	resticSFTPCommand = lazyregexp.New(`^sftp\.command=ssh -F /dev/null [a-z_][a-z0-9_.-]{0,31}@[A-Za-z0-9.:-]{1,253} ` +
-		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes ` +
+		`-p ([0-9]{1,5}) -i (/run/[A-Za-z0-9._/-]+) -E (/run/[A-Za-z0-9._/-]+) -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes ` +
 		`-o UserKnownHostsFile=(/run/[A-Za-z0-9._/-]+) -s sftp$`)
 )
 
@@ -599,9 +600,11 @@ var resticGlobalFlags = map[string]resticFlag{
 
 var (
 	resticRetryLock = resticFlag{value: func(v string) bool { return v == "30m" }}
-	resticNoLock    = resticFlag{}
-	resticTags      = resticFlag{value: resticTagList, repeat: true}
-	resticHostFlag  = resticFlag{value: resticHost.MatchString}
+	// The shorter wait is for a backup of what is out of use until it ends.
+	resticBackupRetryLock = resticFlag{value: func(v string) bool { return v == "1m" || v == "30m" }}
+	resticNoLock          = resticFlag{}
+	resticTags            = resticFlag{value: resticTagList, repeat: true}
+	resticHostFlag        = resticFlag{value: resticHost.MatchString}
 	// restic reads an --include value as a pattern, so one holding a
 	// pattern character names more than the one path its caller checked.
 	resticIncludes = resticFlag{value: func(v string) bool { return execCleanAbs(v) && !strings.ContainsAny(v, `*?[\`) }, repeat: true}
@@ -616,12 +619,16 @@ var resticCommands = map[string]struct {
 }{
 	"init": {check: resticNoOperands},
 	"cat": {
-		flags: map[string]resticFlag{"--no-lock": resticNoLock},
+		flags: map[string]resticFlag{"--no-lock": resticNoLock, "--retry-lock": resticRetryLock},
 		check: func(ops []string, given map[string][]string) error {
 			if len(ops) == 2 && ops[0] == "lock" && resticSnapshotID.MatchString(ops[1]) {
 				return resticWith(given, "--no-lock", nil)
 			}
-			return resticWith(given, "--no-lock", execOneOf(ops, []string{"config"}))
+			// With the lock it waits until the repository is free.
+			if (given["--no-lock"] == nil) == (given["--retry-lock"] == nil) {
+				return errExecVector
+			}
+			return execOneOf(ops, []string{"config"})
 		},
 	},
 	"list": {check: func(ops []string, _ map[string][]string) error {
@@ -631,7 +638,7 @@ var resticCommands = map[string]struct {
 	"unlock": {check: resticNoOperands},
 	"backup": {
 		flags: map[string]resticFlag{
-			"--tag": resticTags, "--host": resticHostFlag, "--retry-lock": resticRetryLock, "--stdin": {},
+			"--tag": resticTags, "--host": resticHostFlag, "--retry-lock": resticBackupRetryLock, "--stdin": {},
 			"--stdin-filename": {value: resticFileName.MatchString},
 			"--exclude":        {value: func(v string) bool { return v != "" && !strings.HasPrefix(v, "-") }, repeat: true},
 		},
@@ -797,7 +804,7 @@ func execMatchRestic(args []string) error {
 
 func resticSFTPOption(v string) bool {
 	m := resticSFTPCommand.FindStringSubmatch(v)
-	if m == nil || !execCleanAbs(m[2]) || !execCleanAbs(m[3]) {
+	if m == nil || !execCleanAbs(m[2]) || !execCleanAbs(m[3]) || !execCleanAbs(m[4]) {
 		return false
 	}
 	port, err := strconv.Atoi(m[1])

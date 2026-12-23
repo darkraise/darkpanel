@@ -47,7 +47,7 @@ func newUpWorld(t *testing.T) *upWorld {
 	h := newDKHost(t)
 	w := &upWorld{h: h, p: cuProject(t, h)}
 	w.hashes("web " + uwHash + "\n")
-	h.docker.putImage(dockerapi.ImageSummary{ID: uwOld, RepoTags: []string{"nginx:1.27"}, Created: 1790812800, Containers: -1, SharedSize: -1})
+	h.docker.putImage(dockerapi.ImageSummary{ID: uwOld, RepoTags: []string{"nginx:1.27"}, RepoDigests: []string{"nginx@" + uwOld}, Created: 1790812800, Containers: -1, SharedSize: -1})
 	h.docker.putNetwork(dkNetwork("shop_default"))
 	w.add("web", 1, dkRunning)
 	return w
@@ -116,7 +116,7 @@ func (w *upWorld) before(cmd core.Cmd) {
 			i.RepoTags = slices.DeleteFunc(i.RepoTags, func(t string) bool { return t == "nginx:1.27" })
 			f.images[id] = i
 		}
-		f.images[uwFresh] = dockerapi.ImageSummary{ID: uwFresh, RepoTags: []string{"nginx:1.27"}, Created: 1790899200, Containers: -1, SharedSize: -1}
+		f.images[uwFresh] = dockerapi.ImageSummary{ID: uwFresh, RepoTags: []string{"nginx:1.27"}, RepoDigests: []string{"nginx@" + uwFresh}, Created: 1790899200, Containers: -1, SharedSize: -1}
 	case slices.Contains(cmd.Args, "up"):
 		w.ups++
 		for id, c := range f.containers {
@@ -319,7 +319,7 @@ func TestComposeUpdate(t *testing.T) {
 	t.Run("a registry refuses the pull and would refuse an up", func(t *testing.T) {
 		w := newUpWorld(t)
 		denied := core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied("nginx:1.27")}
-		for _, verb := range [][]string{{"pull", "--", "web"}, {"up", "-d", "--no-build", "--no-deps", "--scale=web=1", "--", "web"}} {
+		for _, verb := range [][]string{{"pull", "--policy", "always", "--", "web"}, {"up", "-d", "--no-build", "--no-deps", "--scale=web=1", "--", "web"}} {
 			w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, verb...))] = denied
 		}
 		_, err := w.task(t, w.env("chg1", ""), cuInput)

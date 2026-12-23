@@ -463,10 +463,21 @@ is left alone until it is 30 minutes old, because restic would send that
 program a signal; until then a run can end `partial`, and a restore can
 fail.
 
+Another host with the same repository has it to itself while it removes unneeded
+data or checks it, at most once in 7 days for each of the two. Every step of a
+run, and the pre-restore snapshot of a restore in place, waits up to 30 minutes
+for that. The containers of a volume with "Stop containers while reading" run
+meanwhile: they are stopped once the repository is free. When the other host
+takes it in just that moment, the run starts them again after a minute, waits
+once more and reads the volume then; a restore in place fails, having changed
+nothing.
+
 When restic cannot read every file, the snapshot lacks those files. It is then
 tagged `incomplete` too, the run ends `partial`, and its record names a file and
 the reason. This happens when a file goes away while restic reads its directory,
-as on a busy system, and when a disk fails.
+as on a busy system, and when a disk fails. The snapshot of a volume that a
+container used meanwhile is tagged so as well. A run sets the tag right after the
+snapshot, or once the volume's containers run again.
 
 A volume with "Stop containers while reading" gets a snapshot of its own,
 tagged `kind:volume` and `volume:<name>`. The run stops the running containers
@@ -543,8 +554,10 @@ What a database engine said when it refused a dump or a statement can quote the
 data, so only admins of the host read it there; others read that it refused.
 When an SFTP server does not let the host in, the cause is what `ssh` says, such
 as `ssh: Permission denied (publickey).` while the server lacks the
-destination's public key. The last 200 runs of each plan are kept. A run refuses
-to start while the module is off on the host.
+destination's public key. A cause that ends in `packet too long` means that the
+server let the host in, but the account there has no shell, or one that prints a
+text at the sign-in. The last 200 runs of each plan are kept. A run refuses to
+start while the module is off on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
 It first forgets the database snapshot that a dump cut short left behind, so

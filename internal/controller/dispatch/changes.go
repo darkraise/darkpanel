@@ -416,6 +416,21 @@ func msEnd(id string) string {
 	return end.String()
 }
 
+// dayBefore is the lowest id a day before id was made: the audit log, whose ids
+// tell when an entry arrived, can have nothing of that change under a lower one,
+// unless the clock of its host is a day ahead. Of what is no id it is the lowest.
+func dayBefore(id string) string {
+	u, err := ulid.ParseStrict(id)
+	if err != nil {
+		return ""
+	}
+	var first ulid.ULID
+	if day := uint64(24 * time.Hour / time.Millisecond); u.Time() > day {
+		_ = first.SetTime(u.Time() - day)
+	}
+	return first.String()
+}
+
 // changesOf lists, through c, the changes of hostID that f asks for. f.Before
 // can be the id of another host's change, and a host that learned it could claim
 // that change (see find). So the host is asked for all up to the end of that

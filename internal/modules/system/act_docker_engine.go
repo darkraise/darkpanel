@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -194,10 +195,47 @@ func (h engineInstallHandler) Observe(ctx context.Context, env core.Env, e core.
 	return installHandler(h).Observe(ctx, env, e)
 }
 
+// installed is what is left of the packages that the install e brought, sorted. It refuses to have them removed
+// while something on the host needs Docker, as the uninstall does.
+func (h engineInstallHandler) installed(ctx context.Context, env core.Env, e core.Effect) ([]string, error) {
+	set, err := installSet(e)
+	if err != nil {
+		return nil, err
+	}
+	present, err := presentOf(ctx, env, set)
+	if err != nil || len(present) == 0 {
+		return nil, err
+	}
+	if err := h.m.dockerHeld(ctx, env); err != nil {
+		return nil, err
+	}
+	unchecked, err := h.m.refuseLabelled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if unchecked != "" {
+		env.Log.Warn("system: the containers of Darkpanel modules are not checked before Docker is removed", "reason", unchecked)
+	}
+	return slices.Sorted(maps.Keys(present)), nil
+}
+
+// UndoCheck refuses an undo that Inverse would refuse for what needs Docker, before the engine claims it.
+func (h engineInstallHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	for _, e := range effects {
+		if repoFilePath(e) != "" || e.State == core.EffectSkipped || e.State == core.EffectUndone {
+			continue
+		}
+		if _, err := h.installed(ctx, env, e); err != nil {
+			return core.Definite(err)
+		}
+	}
+	return nil
+}
+
 // Inverse removes a repository file the install wrote, or the packages it installed that are still present, and
 // the registry sign-ins with them. Removing those packages may take the Docker packages, which every other package
-// change protects, but it refuses, having changed nothing, when apt would also remove another package or another
-// protected one.
+// change protects, but it refuses, having changed nothing, while something on the host needs Docker, and when apt
+// would also remove another package or another protected one.
 func (h engineInstallHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	if path := repoFilePath(e); path != "" {
 		if err := env.Files.Remove(ctx, ID, path); err != nil {
@@ -205,15 +243,11 @@ func (h engineInstallHandler) Inverse(ctx context.Context, env core.Env, e core.
 		}
 		return core.InverseResult{}, nil
 	}
-	set, err := installSet(e)
+	names, err := h.installed(ctx, env, e)
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
-	present, err := presentOf(ctx, env, set)
-	if err != nil {
-		return core.InverseResult{}, core.Definite(err)
-	}
-	if len(present) == 0 {
+	if len(names) == 0 {
 		// Somebody else took the packages off. What is signed in stays for a Docker that came in their place.
 		docker, err := h.m.dockerState(ctx, env)
 		if err != nil {
@@ -224,11 +258,6 @@ func (h engineInstallHandler) Inverse(ctx context.Context, env core.Env, e core.
 		}
 		return core.InverseResult{}, h.m.signIns(env).RemoveAll(ctx)
 	}
-	names := make([]string, 0, len(present))
-	for n := range present {
-		names = append(names, n)
-	}
-	slices.Sort(names)
 	sim, err := aptPlan(ctx, env, "remove", names, true)
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)

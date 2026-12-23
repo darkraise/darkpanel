@@ -465,11 +465,16 @@ func (r *m12Run) backupKilled(t *testing.T) {
 	unit := m12BackupUnit(plan)
 	t.Cleanup(func() { _, _ = r.f.agent.Run(r.ctx, "sudo systemctl kill --signal=KILL "+unit) })
 
-	// The server stops answering as soon as restic's lock is in the bucket.
+	// The server stops answering as soon as the lock of the read of the volume
+	// is in the bucket. While the container still runs, the run takes another
+	// one for a moment, to wait until it has the repository.
+	r.waitRunning(t, m12Stopper, true, time.Minute)
 	t.Cleanup(r.resumeS3)
 	locks := m12MinIOData + "/" + m12Bucket + "/killed/*/locks/*"
-	r.root(t, "systemd-run --quiet --collect --unit=m12-watch bash -c "+
-		m3Quote("until compgen -G '"+locks+"' >/dev/null; do sleep 0.02; done; docker pause "+m12MinIO))
+	r.put(t, "/run/m12-watch.sh", "0600", []byte(`while [ "$(docker inspect -f '{{.State.Running}}' `+m12Stopper+`)" = true ]; do sleep 0.02; done
+until compgen -G '`+locks+`' >/dev/null; do sleep 0.02; done
+docker pause `+m12MinIO+"\n"))
+	r.root(t, "systemd-run --quiet --collect --unit=m12-watch bash /run/m12-watch.sh")
 	r.apply(t, "backups.plan.run", backups.SlugInput{Slug: plan}, nil)
 	r.eventually(t, 2*time.Minute, func(ctx context.Context) error {
 		st, err := r.container(ctx, m12MinIO, "{{.State.Status}}")
@@ -827,8 +832,7 @@ func (r *m12Run) dbNetwork(t *testing.T, u *m12Users) {
 		const name = "m12-stack"
 		r.commit(t, "app", joined)
 		r.stack(t, "app", stacks.CreateInput{Name: name})
-		var f stacks.FetchOutput
-		r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: name}, &f)
+		f := r.fetch(t, name)
 		if f.Head == "" {
 			t.Fatalf("the fetch of %s found no commit: %s", name, f.Result)
 		}

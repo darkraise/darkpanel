@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -203,6 +204,11 @@ func (f *fakeRunner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, err
 	if cmd.Path == platform.GitPath && f.gitRun != nil {
 		return f.gitRun(ctx, cmd)
 	}
+	if cmd.Path == platform.GitPath && f.realGit {
+		var out bytes.Buffer
+		err := runGit(ctx, cmd, &out)
+		return core.CmdResult{Stdout: out.Bytes()}, err
+	}
 	if slices.Contains(cmd.Args, "install") {
 		if f.aptExit != 0 {
 			return core.CmdResult{ExitCode: f.aptExit, Stderr: []byte("Reading package lists...\nE: Unable to locate package git\n")}, nil
@@ -227,7 +233,7 @@ func (f *fakeRunner) Stream(context.Context, string, []string, func([]byte) erro
 
 func (f *fakeRunner) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, out io.Writer) error {
 	switch {
-	case cmd.Path != platform.GitPath || cmd.Args[2] != "ls-files":
+	case cmd.Path != platform.GitPath || cmd.Args[2] != "ls-files" && cmd.Args[2] != "diff-index":
 		return errors.New("fakeRunner: Pipe")
 	case f.gitErr == nil && f.realGit:
 		return runGit(ctx, cmd, out)

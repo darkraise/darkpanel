@@ -42,7 +42,7 @@ func TestRecoverPassSettlesCutOffApplies(t *testing.T) {
 		message string
 	}{
 		{"a remote call", false, "1", core.StateNeedsRepair, string(errcode.NeedsRepair),
-			core.EffectUnresolved, 1, 1, "rcv.item:a"},
+			core.EffectUnresolved, 1, 1, "interrupted by a restart during apply; verify passed; unresolved effects: 1 rcv.item:a (uncertain)"},
 		{"a local call that took effect", true, "1", core.StateInterrupted, string(errcode.Internal),
 			core.EffectMade, 0, 1, "interrupted by a restart during apply; verify passed"},
 		{"a local call that never ran", true, "", core.StateInterrupted, string(errcode.Internal),

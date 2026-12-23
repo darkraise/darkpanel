@@ -81,7 +81,7 @@ func TestStackUpdate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"config " + r.repo("shop"), "pull", "up -d --no-build --remove-orphans"}
+		want := []string{"config " + r.repo("shop"), "pull --policy always -- web", "up -d --no-build --remove-orphans"}
 		if got := r.w.since(at); !slices.Equal(got, want) {
 			t.Errorf("events = %q, want %q (no checkout)", got, want)
 		}
@@ -133,8 +133,24 @@ func TestStackUpdate(t *testing.T) {
 		if _, _, err := r.update("shop"); err != nil {
 			t.Fatalf("the update of a trusted stack: %v", err)
 		}
-		if got := r.w.since(at); hasEvent(got, "config ") || !hasEvent(got, "up ") {
-			t.Errorf("events = %q, want an up without the policy's config", got)
+		if got := r.w.since(at); !hasEvent(got, "up ") {
+			t.Errorf("events = %q, want an up of what the policy refuses", got)
+		}
+	})
+
+	t.Run("a service that is never pulled stays as it is", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.w.commit(c1, map[string]string{"compose.yaml": webCompose + "  cache:\n    image: redis:7\n    pull_policy: never\n"})
+		r.mustDeploy("shop", c1)
+		was := r.w.running("shop")
+		r.w.next["nginx:1"], r.w.next["redis:7"] = "sha256:next", "sha256:other"
+		pv, err := r.planUpdate("shop")
+		if err != nil || !says(pv.Diff, "service cache: redis:7 is not pulled, because the service's pull policy is never") || !says(pv.Diff, "service web: nginx:1 is pulled") {
+			t.Errorf("the plan %+v (%v) does not say which images are pulled", pv.Diff, err)
+		}
+		out, _, err := r.update("shop")
+		if err != nil || !slices.Equal(out.Changed, []string{"web"}) || r.w.running("shop")["cache"] != was["cache"] {
+			t.Errorf("the update answers %+v, %v and leaves %q", out, err, r.w.running("shop"))
 		}
 	})
 
@@ -148,8 +164,8 @@ func TestStackUpdate(t *testing.T) {
 			t.Errorf("error = %v, want a non-Definite failure saying the images were put back", err)
 		}
 		repo := r.repo("shop")
-		want := []string{"config " + repo, "pull", "up -d --no-build --remove-orphans", "config " + repo, "tag " + first + " nginx:1",
-			"up -d --no-build --remove-orphans"}
+		want := []string{"config " + repo, "pull --policy always -- web", "up -d --no-build --remove-orphans", "config " + repo,
+			"tag " + first + " nginx:1", "up -d --no-build --pull missing --remove-orphans"}
 		if got := r.w.since(at); !slices.Equal(got, want) {
 			t.Errorf("events = %q, want %q", got, want)
 		}

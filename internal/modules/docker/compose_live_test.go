@@ -520,6 +520,29 @@ func TestComposeUpdateLive(t *testing.T) {
 		l.byHand("stop", "web")
 		l.refused("service web does not run, and service app needs it", "+container web-1 does not run now and is started again")
 	})
+	run("a network of a service that does not run", func(l *live) {
+		l.start("services:\n  vpn:\n    SLEEPS\n    ALONE\n  app:\n    THREE\n    network_mode: service:vpn\n")
+		l.byHand("stop", "app")
+		text, app := l.updated(), l.name+"-app-1"
+		if line := "-container app-1 uses the network, processes or IPC of service vpn: once that one is recreated, it does not work again"; !strings.Contains(text, line) {
+			l.t.Errorf("the plan lacks %q:\n%s", line, text)
+		}
+		if _, err := liveTry("start", app); err == nil {
+			l.t.Error("the container of app starts again after all")
+		}
+		if _, err := l.k.composeUp().Handler.Apply(context.Background(), l.env("chg2"), l.input()); err != nil {
+			l.t.Fatal(err)
+		}
+		l.runs("after an up", "app-1 running three, vpn-1 running two")
+	})
+	// No registry has the project's image, so what is always pulled fails here.
+	run("a service that is always pulled", func(l *live) {
+		l.start(web+"    pull_policy: always\n", "--pull", "missing")
+		if _, err := l.update(); err == nil || !strings.Contains(err.Error(), "docker compose up command") || !strings.Contains(err.Error(), "were put back") {
+			l.t.Fatalf("the update answers %v, want the image put back after a failed up", err)
+		}
+		l.runs("after the rollback", "web-1 running one")
+	})
 	run("two images of one tag", func(l *live) {
 		l.start(web + "  api:\n    SLEEPS\n    ALONE\n  zero:\n    SLEEPS\n    ALONE\n")
 		liveDocker(l.t, "tag", im.three, l.ref)

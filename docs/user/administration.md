@@ -29,7 +29,7 @@ its exit status:
 | Status | Meaning |
 |---|---|
 | 0 | The change is completed or confirmed, or it waits for you to confirm it. |
-| 1 | The change ended in any other way, such as `failed` or `needs_repair`, or its end is not known. That is so when nobody has answered for 10 minutes: the change may still run, and the command says how to look at it. |
+| 1 | The change ended in any other way, such as `failed` or `needs_repair`, or its end is not known. That is so when nobody has answered for 10 minutes: the change may still run, and the command says how to look at it. It is so too when the answer to the apply was lost, as by a controller that stops: the command says that it does not know whether the plan was applied. Look at `darkpanel change list` before you run it again, or the change can run twice. |
 | 2 | The command line is wrong. |
 | 3 | Nothing was applied: a guard failed, or you did not agree. |
 | 4 | The sign-in or the token was refused. |
@@ -306,19 +306,26 @@ controller too. Each ends within 10 seconds, whatever it waits for, so a host, a
 Git server, a registry or a backup destination that is slow or does not answer
 holds up no update and causes no rollback. A request to the controller has 2
 seconds to end. A page or a command that still waits then gets "Unavailable"
-(`unavailable`): ask again a moment later. A change goes on where it runs, and
-applying its plan again shows the change and does nothing twice. A change of
-several steps, such as the setup of a repository, is undone or waits for its
-repair if a step was still to come. One that the controller makes itself, such as
-that of a DNS record or a monitor, can be cut off with it: its page then says what
-was done.
+(`unavailable`): ask again a moment later. What else is under way when they stop:
 
-A fetch of a stack that was due, and an automatic deploy or image update that had
-not started, follow within a minute, and an image check the next day or when you
-press "Check now". [Monitors](modules/monitors.md) are not checked while the
-controller is away, and none goes down in the two minutes after it is back. A
-[security check](modules/baseline.md) that was due meanwhile is made up. Terminals
-and file transfers end.
+- A change on a host goes on there. Applying its plan again shows the change and
+  does nothing twice. A command that is run again makes a plan of its own: look at
+  `darkpanel change list` first, which shows the change when it began.
+- A change that the controller makes itself, such as enabling a module, that of a
+  monitor, or one of a DNS record or at Tailscale, has 5 seconds to end. Then it is
+  cut off, and its record says that the controller stopped. Either it failed with
+  `unavailable`, and you plan it again, or it waits for its repair, since the
+  provider may have carried it out.
+- A change of several steps, such as the setup of a repository, is undone or waits
+  for its repair if a step was still to come.
+- A fetch of a stack that was due, and an automatic deploy or image update that had
+  not started, follow within a minute. So does a host's daily image check when only
+  its agent restarts. When the controller does, the check follows the next day, or
+  when you press "Check now".
+- [Monitors](modules/monitors.md) are not checked while the controller is away, and
+  none goes down in the two minutes after it is back. A
+  [security check](modules/baseline.md) that was due meanwhile is made up.
+- Terminals and file transfers end.
 
 - `core.update.apply`: `darkpanel update apply --host <host> --version <version> --channel <channel>`
   needs `operate`. It updates one host to a signed release. The change

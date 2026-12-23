@@ -16417,7 +16417,7 @@
             "type": "string"
           },
           "updatable": {
-            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is.",
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service whose pull policy is never or build, and one of a service that does not run, which docker.compose.update leaves as it is.",
             "type": "boolean"
           },
           "update": {
@@ -16768,7 +16768,7 @@
             "type": "string"
           },
           "updatable": {
-            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is.",
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service whose pull policy is never or build, and one of a service that does not run, which docker.compose.update leaves as it is.",
             "type": "boolean"
           },
           "update": {

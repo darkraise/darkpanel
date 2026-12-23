@@ -88,9 +88,9 @@ func TestComposeUpdateActsOnWhatRuns(t *testing.T) {
 	if want := []string{"job", "prep", "web"}; !slices.Equal(res.Services, want) || !slices.Equal(res.Changed, want) {
 		t.Errorf("output %+v, want %q updated", res, want)
 	}
-	const up = "up -d --no-build --no-deps --scale=job=1 --scale=prep=1 --scale=web=3 -- job prep web"
+	const services = " --no-deps --scale=job=1 --scale=prep=1 --scale=web=3 -- job prep web"
 	n := len(w.h.cmds)
-	if !slices.Equal(w.h.cmds[n-2].Args, csArgs(w, "pull -- job prep web")) || !slices.Equal(w.h.cmds[n-1].Args, csArgs(w, up)) {
+	if !slices.Equal(w.h.cmds[n-2].Args, csArgs(w, "pull --policy always -- job prep web")) || !slices.Equal(w.h.cmds[n-1].Args, csArgs(w, "up -d --no-build"+services)) {
 		t.Errorf("the update ran %q and %q", w.h.cmds[n-2].Args, w.h.cmds[n-1].Args)
 	}
 	e := w.h.journal.effects()[0]
@@ -112,7 +112,7 @@ func TestComposeUpdateActsOnWhatRuns(t *testing.T) {
 	if _, err := def.Handler.Inverse(ctx, w.env("chg2", ""), e); err != nil {
 		t.Fatal(err)
 	}
-	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, up)) {
+	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --pull missing"+services)) {
 		t.Errorf("the undo ran %q", last)
 	}
 	if obs, err := def.Handler.Observe(ctx, w.env("chg1", ""), e); err != nil || string(obs.Current.State) != string(e.Before.State) || string(obs.Current.Version) != string(e.Before.Version) {
@@ -253,7 +253,73 @@ func TestComposeUpdateHoldsValuesAgainstTheLastRun(t *testing.T) {
 	up()
 	w.h.files["/srv/shop/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("services: {web: {image: nginx:1.27}}\n")}
 	refused()
+	// Neither gives the container the value that the files have now.
+	for run, def := range map[string]core.ActionDef{"restart": w.h.dk().composeRestart(), "pull": w.h.dk().composePull()} {
+		out, err := w.plan(def)
+		if line := "the project's files changed since Darkpanel last ran them: docker.compose.up applies them, not a " + run; err != nil || !cuHasLine(out.Diff, " ", line) {
+			t.Errorf("the plan %+v of a %s (%v) lacks %q", out.Diff, run, err, line)
+		}
+		if _, err := def.Handler.Apply(context.Background(), w.env("chg-"+run, ""), json.RawMessage(cuInput)); err != nil {
+			t.Fatal(err)
+		}
+		refused()
+	}
 	up()
+}
+
+// An update leaves the image of a service alone that no registry has or whose
+// pull policy says so, and those of the others go on. The plan says which.
+func TestComposeUpdateKeepsWhatIsNotPulled(t *testing.T) {
+	w := newUpWorld(t)
+	const built, never = `"image": "shop/app:dev", "build": {"context": "/srv/shop"}, "networks": {"default": null}`, `"image": "nginx:1.27", "pull_policy": "never", "networks": {"default": null}`
+	w.h.docker.putImage(dockerapi.ImageSummary{ID: "sha256:" + dkID("built"), RepoTags: []string{"shop/app:dev"}, Containers: -1, SharedSize: -1})
+	w.add("app", 1, dkRunning, func(c *dockerapi.ContainerJSON) { c.Config.Image, c.Image = "shop/app:dev", "sha256:"+dkID("built") })
+	w.declare(`{"app": {`+built+`}, "web": `+csNginx+`}`, "")
+	out, err := w.plan(w.h.dk().composeUpdate())
+	const kept = "service app: shop/app:dev is not pulled, because it came from no registry; its container is recreated only when another image on this host has that name now"
+	if err != nil || !cuHasLine(out.Diff, "+", kept) {
+		t.Errorf("the plan %+v (%v) lacks %q", out.Diff, err, kept)
+	}
+	res, err := w.task(t, w.env("chg1", ""), cuInput)
+	if err != nil || !slices.Equal(res.Services, []string{"app", "web"}) || !slices.Equal(res.Changed, []string{"web"}) {
+		t.Errorf("the update answers %+v, %v; want web changed", res, err)
+	}
+	n := len(w.h.cmds)
+	if !slices.Equal(w.h.cmds[n-2].Args, csArgs(w, "pull --policy always -- web")) || !slices.Equal(w.h.cmds[n-1].Args, csArgs(w, "up -d --no-build --no-deps --scale=app=1 --scale=web=1 -- app web")) {
+		t.Errorf("the update ran %q and %q", w.h.cmds[n-2].Args, w.h.cmds[n-1].Args)
+	}
+
+	w.declare(`{"app": {`+built+`}, "web": {`+never+`}}`, "")
+	_, err = w.plan(w.h.dk().composeUpdate())
+	ccRefused(t, err, errcode.DockerComposeUnavailable, "would pull no image of project shop", "service app: it came from no registry", "service web: the service's pull policy is never")
+}
+
+// Docker has the network, the processes and the IPC that a container shares by
+// the ID of the other container. One that does not run is not recreated with that
+// one, and does not start again after it.
+func TestComposeUpdateNamesWhatItCutsOff(t *testing.T) {
+	for _, shares := range []func(h *dockerapi.HostConfig, id string){
+		func(h *dockerapi.HostConfig, id string) { h.NetworkMode = "container:" + id },
+		func(h *dockerapi.HostConfig, id string) { h.PidMode = "container:" + id },
+		func(h *dockerapi.HostConfig, id string) { h.IpcMode = "container:" + id },
+	} {
+		w := newUpWorld(t)
+		w.declare(`{"app": `+csNginx+`, "job": `+csNginx+`, "web": `+csNginx+`}`, "")
+		web, _ := w.h.docker.container("shop-web-1")
+		uses := func(c *dockerapi.ContainerJSON) { shares(&c.HostConfig, web.ID) }
+		w.add("app", 1, uses)
+		w.add("job", 1)
+		w.add("gone", 1, dkRunning, uses)
+		out, err := w.plan(w.h.dk().composeUpdate())
+		if err != nil {
+			t.Fatal(err)
+		}
+		const cut = " uses the network, processes or IPC of service web: once that one is recreated, it does not work again until it is made anew too, as docker.compose.up does"
+		if got, want := csLines(out)[1:], []string{" service app" + csLeaves, " service job" + csLeaves, "-container shop-app-1" + cut,
+			" container shop-gone-1 stays as it is: the project's files declare no service gone with its profiles", "-container shop-gone-1" + cut}; !slices.Equal(got, want) {
+			t.Errorf("the plan says\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
 }
 
 // Compose names the .env in the project's directory in no label, and no hash of
@@ -383,7 +449,7 @@ func TestComposeUndoAfterACut(t *testing.T) {
 	if _, err := def.Handler.Inverse(ctx, w.env("chg1", ""), es[0]); err != nil {
 		t.Fatalf("Inverse: %v", err)
 	}
-	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --no-deps --scale=web=1 -- web")) {
+	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --pull missing --no-deps --scale=web=1 -- web")) {
 		t.Errorf("the undo ran %q", last)
 	}
 
@@ -399,7 +465,7 @@ func TestComposeUndoAfterACut(t *testing.T) {
 	if _, err := def.Handler.Inverse(short, w.env("chg1", ""), es[0]); err == nil || w.ups != ups+1 {
 		t.Errorf("Inverse without a container ran %d ups and answered %v; want one, which starts none on this host", w.ups-ups, err)
 	}
-	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --no-deps --scale=web=1 -- web")) {
+	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --pull missing --no-deps --scale=web=1 -- web")) {
 		t.Errorf("the undo without a container ran %q", last)
 	}
 }
@@ -503,7 +569,7 @@ func TestComposeUpdateObservesACut(t *testing.T) {
 			w.add("web", 3)
 			w.add("job", 1)
 			// An update that ends at its pull records what it found.
-			w.h.results[cuKey(csArgs(w, "pull -- job web"))] = core.CmdResult{ExitCode: 1}
+			w.h.results[cuKey(csArgs(w, "pull --policy always -- job web"))] = core.CmdResult{ExitCode: 1}
 			env := w.env("chg1", "")
 			env.Exec = cuExec{Runner: w.h}
 			if _, err := w.task(t, env, cuInput); err == nil {
@@ -618,6 +684,14 @@ func TestComposeUpdateOfFilesThatIncludeOthers(t *testing.T) {
 	if want := byHandOf(s.dir, "-f", filepath.Join(s.dir, "compose.yaml")); strings.Contains(text, "docker.compose.up") || !strings.HasSuffix(text, want) {
 		t.Errorf("the refusal %q does not end with %q", text, want)
 	}
+	const line = "service web is given secret s by its value, and the project's files include others, which Darkpanel does not compare: a container that is made anew gets the value they have now"
+	if out, err := s.plan(s.k.composeUp()); err != nil || !cuHasLine(out.Diff, "+", line) || says(out, "service plain is given") {
+		t.Errorf("the plan of an up %+v (%v) lacks %q", out.Diff, err, line)
+	}
+}
+
+func says(out core.PlanOutcome, text string) bool {
+	return slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, text) })
 }
 
 // An up clears what one that was cut off left, or Compose can fail on it.

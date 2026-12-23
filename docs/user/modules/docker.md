@@ -122,6 +122,9 @@ The uninstall is refused with:
   so nothing can be counted, or when a data directory is a symbolic link or a
   mount point.
 
+The undo of an installation removes Docker too, so all of these but the last
+refuse it as well, and the installation stays as it is.
+
 Turning the integration off has its effect at once. Published ports are open to
 everyone until Docker is removed, or, where Docker keeps its firewall rules in
 nftables, usually close, and containers lose their connections.
@@ -282,7 +285,10 @@ The plan of `up` names each service without a container, and each whose
 configuration changed since its container was made, be it in the Compose files,
 in an `env_file` or in the project's `.env`. It names no value, and says
 "perhaps" when Compose does not answer in time. Containers that use the network,
-processes, IPC or volumes of a service it names are recreated too.
+processes, IPC or volumes of a service it names are recreated too. When the
+project's files `include` others, which Darkpanel does not compare, it also names
+each service that is given a config or secret by its value: a container that is
+made anew gets the value those files have then.
 
 Every Compose action takes `project`, the project's name, and an optional list
 of Compose profiles, `profiles`. When you give the list, it replaces the
@@ -304,8 +310,10 @@ Compose profiles are not stored in the labels. Each project has a `profile`
 list of its own that you set, empty by default. Every run passes it as
 `--profile`, and the plan shows it. The projects tab has a Profiles field. The
 list `projects` also shows the config hash, and whether the project's files, its
-environment files included, changed since the last run, which the plan shows
-too. A file that one of them names in `include` is not compared. Versions up to
+environment files included, changed since the last `up`, which the plan shows
+too. The other commands do not give the containers what the files say now, so
+after a `restart` or a `pull` the files stay marked as changed. A file that one
+of them names in `include` is not compared. Versions up to
 1.0.0-rc.5 kept no record of a `.env` that no label names, so a change of that
 file alone shows only after the next run.
 
@@ -447,7 +455,7 @@ and even then Docker reports nothing for some local builds. Darkpanel then
 asks the registry for the image's name as for any other. That usually shows
 as `unknown`, but when the registry has an image of the same name it shows
 as an update available, and an update pulls that image in place of yours.
-Set no automatic update window on a project with such an image.
+Give a service with such an image `pull_policy: never`.
 
 A registry that answered with a rate limit is asked again after 6 hours, and one
 that has locked the host or its user out after too many wrong sign-ins after 15
@@ -466,12 +474,29 @@ connected it to by hand, and the plan says so, with the image each service
 runs. A container that uses the network, processes, IPC or volumes of another
 service's container, such as one behind a VPN container, is recreated with it.
 
+An update pulls an image also when the service's `pull_policy` says to pull only
+one that is missing. These keep the image that the host has under their name,
+and the plan says so:
+
+- a service with `pull_policy: never` or `build`. Its container can show an
+  update available, which does not count for the project;
+- a service whose image came from no registry, such as one built on the host.
+
+A service that has a `build` section and an image of a registry gets the
+registry's, and keeps what it has when the registry has none. When an update
+would pull no image at all, it is refused with `docker.compose_unavailable`. The
+rollback and the undo pull nothing that is still on the host, also for a service
+with `pull_policy: always`.
+
 An update changes images alone. A service that does not run or is paused, one
 with `scale: 0`, and a container of a service that the files no longer declare
-stay as they are, and the plan names them. A service that was scaled by hand, or
+stay as they are, and the plan names them. When the container of such a service
+uses the network, processes or IPC of one that is updated, it cannot start again
+once that one is recreated; the plan names it, and `docker.compose.up` makes it
+anew. A service that was scaled by hand, or
 whose number of replicas was edited since, keeps the containers it has. An
 update does not count as a run of the project's files: those that changed since
-the last run stay marked as changed. While no service of the project runs, the
+the last `up` stay marked as changed. While no service of the project runs, the
 update is refused with `docker.compose_unavailable`: start the project first.
 
 The update applies no configuration you have not reviewed. It refuses with
@@ -483,8 +508,8 @@ The update applies no configuration you have not reviewed. It refuses with
 - a network, volume, config or secret of a service is another one than the
   files declare now, or a network has another definition;
 - a config or secret has its value in the project's files or in a variable, and
-  Darkpanel has no record of running the files as they are now: they or the
-  project's `.env` changed since, it never ran them, or a version up to
+  Darkpanel has no record of an `up` of the files as they are now: they or the
+  project's `.env` changed since, it never ran one, or a version up to
   1.0.0-rc.5 did, which kept no record of that `.env`. Docker keeps nothing that
   tells whether the value is still the same;
 - a service does not run that another one needs: because it uses its network,

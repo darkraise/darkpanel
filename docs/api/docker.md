@@ -605,7 +605,7 @@ Returned in the `output` field of the response.
 | `containers[].project` | string | no | The Compose project the container belongs to. |
 | `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container. |
 | `containers[].status` | string | yes | Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference. Values: , current, update_available, pinned, local, unknown. |
-| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is. |
+| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service whose pull policy is never or build, and one of a service that does not run, which docker.compose.update leaves as it is. |
 | `containers[].update` | boolean | yes | The container has an update available. |
 | `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
 | `projects[].digest` | string | yes | The registry digests of the project's references with an update available, sorted and joined by commas; empty when none. |
@@ -661,7 +661,7 @@ Returned in the `output` field of the response.
 | `containers[].project` | string | no | The Compose project the container belongs to. |
 | `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container. |
 | `containers[].status` | string | yes | Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference. Values: , current, update_available, pinned, local, unknown. |
-| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is. |
+| `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service whose pull policy is never or build, and one of a service that does not run, which docker.compose.update leaves as it is. |
 | `containers[].update` | boolean | yes | The container has an update available. |
 | `projects` | array of object | yes | Each recorded Compose project, ordered by name. |
 | `projects[].digest` | string | yes | The registry digests of the project's references with an update available, sorted and joined by commas; empty when none. |

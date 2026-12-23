@@ -97,7 +97,8 @@ type Tab = { label: string; value: string; href: string }
 // The kit's PageHeader takes its title as a string, so the host page draws the
 // same header parts itself to carry the icon and status pill beside the name.
 function HostHeader({ host, tabs, open }: { host: Host; tabs: Tab[]; open: string }) {
-  const strip = useTabStrip<HTMLElement>(open)
+  // Another host can have more tabs or fewer.
+  const strip = useTabStrip<HTMLElement>(`${host.id} ${open}`)
   return (
     <div className="dr-page-header">
       <Breadcrumb>

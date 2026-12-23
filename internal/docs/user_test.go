@@ -296,7 +296,7 @@ func TestDuAdministration(t *testing.T) {
 		"darkpanel controller backup", "darkpanel controller restore", "darkpanel controller quarantine")
 	// What an update or a stop cuts off, and what is taken up again after it.
 	dcSays(t, "docs/user/administration.md",
-		"One that the controller makes itself, such as that of a DNS record or a monitor, can be cut off with it",
+		"A change that the controller makes itself, such as enabling a module, that of a monitor, or one of a DNS record or at Tailscale, has 5 seconds to end",
 		"[Monitors](modules/monitors.md) are not checked while the controller is away, and none goes down in the two minutes after it is back",
 		"A [security check](modules/baseline.md) that was due meanwhile is made up")
 }

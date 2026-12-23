@@ -95,23 +95,27 @@ func resticCtxFor(exec core.Runner, bin string, t controller.Target, location, p
 }
 
 // resticExit is a restic call that exited non-zero; Stderr is redacted of
-// every secret environment value by the runner. It still tells where the
-// repository is, which said leaves out.
+// every secret environment value by the runner, and SSH is what ssh logged for an
+// sftp location. Both still tell where the repository is, which said leaves out.
 type resticExit struct {
 	Code     int
 	Stderr   string
+	SSH      string
 	location string
 	hides    *controller.Target
 }
 
+// output is all that the call said, ssh first.
+func (e *resticExit) output() string { return e.SSH + e.Stderr }
+
 func (e *resticExit) Error() string {
-	return fmt.Sprintf("restic exited %d: %s", e.Code, strings.TrimSpace(e.Stderr))
+	return fmt.Sprintf("restic exited %d: %s", e.Code, strings.TrimSpace(e.output()))
 }
 
-// said is what restic's stderr gives as the reason, for a run record, a
-// change's error or a log, which every reader of the host may see.
+// said is what restic or ssh gives as the reason, for a run record, a change's
+// error or a log, which every reader of the host may see.
 func (e *resticExit) said() string {
-	text := sshReason(e.Stderr)
+	text := e.sshReason()
 	if text == "" {
 		text = lastMessage(e.Stderr, e.location)
 	}
@@ -124,20 +128,28 @@ func (e *resticExit) said() string {
 	return strings.Replace(text, "ssh: [redacted]: ", "ssh: ", 1)
 }
 
-// sshReason is why ssh gave restic no session, "" when it gave one. restic
-// itself then only ends on a connection that was closed, and passes on what ssh
-// wrote, whose last line is the reason.
-func sshReason(stderr string) string {
-	if !strings.Contains(stderr, "unable to start the sftp session") {
+// sshReason is why ssh got restic no session, the last line it logged, and "" when
+// it did get one. restic itself then only ends on a connection that was closed.
+func (e *resticExit) sshReason() string {
+	lines := strings.Split(strings.TrimSpace(e.SSH), "\n")
+	last := lines[len(lines)-1]
+	if last == "" || !strings.Contains(e.Stderr, "unable to start the sftp session") {
 		return ""
 	}
-	reason := ""
-	for line := range strings.Lines(stderr) {
-		if said, ok := strings.CutPrefix(strings.TrimSpace(line), "subprocess ssh: "); ok {
-			reason = "ssh: " + strings.TrimPrefix(said, "ssh: ")
+	return "ssh: " + strings.TrimPrefix(last, "ssh: ")
+}
+
+// sshLog is what ssh logged to the file at path, except for its warnings about a
+// server's algorithms: they begin with "** " and end no session.
+func sshLog(path string) string {
+	raw, _ := os.ReadFile(path) //nolint:gosec // G304: a file in a directory of the module's own
+	var said strings.Builder
+	for line := range strings.Lines(string(raw)) {
+		if line = strings.TrimRight(line, "\r\n"); !strings.HasPrefix(line, "** ") {
+			said.WriteString(line + "\n")
 		}
 	}
-	return reason
+	return said.String()
 }
 
 // settingsOf matches the location and what it is made of, the settings of
@@ -257,7 +269,8 @@ func (rc resticCtx) exit(code int, stderr string) error {
 
 // with calls run with args followed by the global options. For an sftp
 // location it first writes the key and known_hosts files, 0600 in a new
-// 0700 directory, and removes them when run returns.
+// 0700 directory, and removes them when run returns. A resticExit is given what
+// ssh logged there.
 func (rc resticCtx) with(run func(full []string) error, args []string) error {
 	full := append(append([]string{}, args...), "--repo", rc.location, "--cache-dir", platform.ResticCacheDir)
 	if rc.sftp == nil {
@@ -278,7 +291,7 @@ func (rc resticCtx) with(run func(full []string) error, args []string) error {
 	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its search bit; only root reads it
 		return fmt.Errorf("backups: make the SFTP file directory: %w", err)
 	}
-	key, known := filepath.Join(dir, "key"), filepath.Join(dir, "known_hosts")
+	key, known, log := filepath.Join(dir, "key"), filepath.Join(dir, "known_hosts"), filepath.Join(dir, "ssh.log")
 	if err := os.WriteFile(key, []byte(rc.key), 0o600); err != nil {
 		return fmt.Errorf("backups: write the SFTP key: %w", err)
 	}
@@ -288,8 +301,15 @@ func (rc resticCtx) with(run func(full []string) error, args []string) error {
 	t := rc.sftp
 	// restic starts ssh in a process group of its own, which ending restic does
 	// not end. Without ConnectTimeout an ssh whose server never answers stays.
+	// ssh logs to a file: restic passes on what it prints, but mixed with the
+	// server's banner, and loses the last line when it exits first.
 	command := "sftp.command=ssh -F /dev/null " + t.User + "@" + t.Host + " -p " + strconv.Itoa(t.Port) +
-		" -i " + key + " -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + known +
+		" -i " + key + " -E " + log + " -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + known +
 		" -s sftp"
-	return run(append(full, "-o", command))
+	err = run(append(full, "-o", command))
+	var x *resticExit
+	if errors.As(err, &x) {
+		x.SSH = sshLog(log)
+	}
+	return err
 }

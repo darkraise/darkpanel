@@ -107,6 +107,33 @@ func Includes(file []byte) bool {
 	}
 }
 
+// NeverPulled are the services that files, the Compose files of a project in
+// their order, give a pull policy with which no image is pulled for them. It
+// resolves nothing: a policy from a variable or from another file is not seen,
+// nor any of a file that is no YAML.
+func NeverPulled(files ...[]byte) map[string]bool {
+	never := map[string]bool{}
+	for _, file := range files {
+		dec := yaml.NewDecoder(bytes.NewReader(file))
+		for {
+			var doc struct {
+				Services map[string]struct {
+					Policy string `yaml:"pull_policy"`
+				} `yaml:"services"`
+			}
+			if dec.Decode(&doc) != nil {
+				break
+			}
+			for name, s := range doc.Services {
+				if s.Policy != "" {
+					never[name] = s.Policy == "never" || s.Policy == "build"
+				}
+			}
+		}
+	}
+	return never
+}
+
 // ImageName is the image a service runs: its image member, else
 // "<project>-<service>" (Compose's name for a built image).
 func ImageName(project, service string, s Service) string {

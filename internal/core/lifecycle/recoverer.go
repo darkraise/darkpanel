@@ -36,7 +36,7 @@ func (e *Engine) failSettled(ctx context.Context, p core.Principal, changeID str
 	if err != nil {
 		return core.ChangeView{}, err
 	}
-	tr, err := e.failure(ctx, changeID, def, cause, false)
+	tr, err := e.failure(ctx, changeID, e.changeError(def.Ref(), cause), false)
 	if err != nil {
 		return core.ChangeView{}, err
 	}
@@ -138,8 +138,8 @@ func (e *Engine) runRecoverer(ctx context.Context, changeID string) (core.Change
 		if out, herr, stop = e.taskRecover(ctx, def, changeID); stop != nil {
 			return core.ChangeView{}, stop
 		}
-	} else {
-		out, herr = e.recovererCall(def, env)
+	} else if out, herr = e.recovererCall(def, env); herr != nil && e.runCtx.Err() != nil {
+		return core.ChangeView{}, fmt.Errorf("lifecycle: the recovery handler of %s was cut off; the next start runs it again: %w", changeID, herr)
 	}
 	sctx, scancel := context.WithTimeout(context.WithoutCancel(e.runCtx), e.applyTimeout(def))
 	if err := e.settle(sctx, env, def, changeID); err != nil && herr == nil {

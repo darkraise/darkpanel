@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -90,7 +91,7 @@ type ContainerUpdate struct {
 	Project   string `json:"project,omitempty" jsonschema_description:"The Compose project the container belongs to."`
 	Status    string `json:"status" jsonschema:"enum=,enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown" jsonschema_description:"Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference."`
 	Update    bool   `json:"update" jsonschema_description:"The container has an update available."`
-	Updatable bool   `json:"updatable" jsonschema_description:"An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service that does not run, which docker.compose.update leaves as it is."`
+	Updatable bool   `json:"updatable" jsonschema_description:"An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service whose pull policy is never or build, and one of a service that does not run, which docker.compose.update leaves as it is."`
 }
 
 func (k dk) imagesCheck() core.ActionDef {
@@ -361,6 +362,21 @@ func (s *refState) see(status, digest string) {
 	}
 }
 
+// neverPulled is compose.NeverPulled of the files that a container's label
+// names.
+func (k dk) neverPulled(label string) map[string]bool {
+	var files [][]byte
+	for _, path := range projectSplit(label) {
+		if !filepath.IsAbs(path) {
+			continue
+		}
+		if file, err := k.d.readRegular(path, compose.MaxConfigBytes); err == nil {
+			files = append(files, file)
+		}
+	}
+	return compose.NeverPulled(files...)
+}
+
 // updates joins the last check with the containers, their images and the
 // recorded projects as they are now. It writes nothing and asks no
 // registry.
@@ -414,17 +430,23 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 	for _, c := range containers {
 		made[c.Labels[projectLabelName]] = append(made[c.Labels[projectLabelName]], serviceContainer{c.Labels, c.State == "running" || c.State == "restarting"})
 	}
-	acts := map[string]map[string]bool{}
+	acts, never := map[string]map[string]bool{}, map[string]map[string]bool{}
 	for project, cs := range made {
 		acts[project] = updatedServices(cs)
 	}
 	for _, c := range containers {
 		name := projectContainerName(c.Names)
 		project := c.Labels[projectLabelName]
-		// No update recreates a container of docker compose run, and only the
-		// owner of a stack or a database one of a service that does not run.
-		updated := project != "" && !strings.EqualFold(c.Labels[oneOffLabel], "true") &&
-			(acts[project][serviceOf(c.Labels)] || projectOwnerOf(project, c.Labels[projectLabelDir]) != ownerDocker)
+		files := c.Labels[projectLabelFiles]
+		if never[files] == nil {
+			never[files] = k.neverPulled(files)
+		}
+		// No update recreates a container of docker compose run or pulls the image
+		// of a service whose files say so, and only the owner of a stack or a
+		// database recreates one of a service that does not run.
+		service := serviceOf(c.Labels)
+		updated := project != "" && !strings.EqualFold(c.Labels[oneOffLabel], "true") && !never[files][service] &&
+			(acts[project][service] || projectOwnerOf(project, c.Labels[projectLabelDir]) != ownerDocker)
 		ref, err := k.containerRef(ctx, c)
 		switch {
 		case unreadable(err):

@@ -396,17 +396,15 @@ func (e *Engine) recoverSettle(ctx context.Context, c recoverClaim) error {
 		_, err := e.runRecoverer(ctx, c.id)
 		return err
 	}
-	msg := "interrupted by a restart during apply; " + e.verifyStored(ctx, c.id)
-	tr, err := e.failure(ctx, c.id, c.def, errcode.New(errcode.Internal, msg), !c.repair)
+	tr, err := e.failure(ctx, c.id, &core.ChangeError{
+		Code: string(errcode.Internal), Message: "interrupted by a restart during apply; " + e.verifyStored(ctx, c.id),
+	}, !c.repair)
 	if err != nil {
 		return err
 	}
 	tr.from, tr.owner = c.state, recovererOwner("")
 	tr.phase, tr.result, tr.actor, tr.source = phaseInterrupt, resultError, ActorRecovery, ""
-	switch tr.to {
-	case core.StateInterrupted, core.StateFailed:
-		tr.err = &core.ChangeError{Code: string(errcode.Internal), Message: msg}
-	case core.StateNeedsRepair:
+	if tr.to == core.StateNeedsRepair {
 		tr.retry = recovererFlag(recoverable)
 	}
 	rctx, cancel := e.cleanup()

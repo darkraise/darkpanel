@@ -53,7 +53,7 @@ type intent struct {
 // change, every later view and the journal carry it redacted.
 //
 // Once the intent is persisted the change runs on the engine's run context,
-// which only Close cancels, so a cancelled request never stops it half way
+// which only Shutdown cancels, so a cancelled request never stops it half way
 // (spec 1.3, deadlines). A LongRunning action answers the applying change at
 // once; any other answers its result, or the applying change when the run
 // has not finished within Config.SyncAnswer (spec 1.3, asynchronous apply) or
@@ -497,8 +497,12 @@ func (e *Engine) run(ctx context.Context, p core.Principal, it *intent) (core.Ch
 	if err == nil {
 		err = e.protect(ref, "Verify", func() error { return h.Verify(dctx, env, it.input, out) })
 	}
-	if err != nil && errors.Is(dctx.Err(), context.DeadlineExceeded) {
+	switch {
+	case err == nil:
+	case errors.Is(dctx.Err(), context.DeadlineExceeded):
 		err = errcode.Wrap(errcode.DeadlineExceeded, err, fmt.Sprintf("%s did not finish within %s", ref, timeout))
+	case ctx.Err() != nil:
+		err = errcode.Wrap(errcode.Unavailable, err, fmt.Sprintf("%s was cut off when the %s stopped", ref, e.cfg.Side))
 	}
 	ctx, cancelTx := e.cleanup()
 	defer cancelTx()

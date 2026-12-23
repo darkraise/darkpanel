@@ -2,6 +2,7 @@ package system
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -253,6 +254,70 @@ func TestEngineInstallUndoExemptsOnlyTheDockerPackages(t *testing.T) {
 	}
 	if slices.Contains(h2.calls(), runVec("remove", sortedDockerPackages)) {
 		t.Fatal("the undo removed packages after refusing")
+	}
+}
+
+// The undo of the installation takes Docker away as the uninstall does, so it is refused for the same reasons, before
+// it starts and, when that was not asked, before it changes anything.
+func TestEngineInstallUndoRefusedWhileDockerIsNeeded(t *testing.T) {
+	h := newSysHost(t)
+	h.installed("bash")
+	h.osRelease("ubuntu", "noble", "amd64")
+	h.run(aptGet+" "+strings.Join(platform.SystemAptUpdate(dockerListPath), " "), "Hit:1 https://download.docker.com/linux/ubuntu noble InRelease\n", 0)
+	h.run(resimVec("install", dockerPackages), "Inst docker-ce (5:27.3 Docker:noble [amd64])\n0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\n", 0)
+	h.runChanges(runVec("install", dockerPackages), "", 0, append([]string{"bash"}, dockerPackages...)...)
+	if _, err := h.applyTask("system.docker.engine-install", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	removeAll := "Remv docker-compose-plugin [2]\nRemv docker-buildx-plugin [0.17]\nRemv docker-ce [5:27.3]\nRemv docker-ce-cli [5:27.3]\nRemv containerd.io [1.7]\n0 upgraded, 0 newly installed, 5 to remove and 0 not upgraded.\n"
+	h.run(planVec("remove", sortedDockerPackages), removeAll, 0)
+	h.runChanges(runVec("remove", sortedDockerPackages), "", 0, "bash")
+	h.dockerDaemon(true)
+	check := func() error {
+		t.Helper()
+		a, err := h.action("system.docker.engine-install")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := h.last["system.docker.engine-install"]
+		return a.Handler.UndoCheck(context.Background(), h.envOf(id), h.journal.of(id))
+	}
+	refused := func(code errcode.Code, names string) {
+		t.Helper()
+		_, uninstall := h.planErr("system.docker.uninstall", `{}`)
+		for what, err := range map[string]error{"the check": check(), "the undo": h.undo("system.docker.engine-install")} {
+			if e := errcode.From(err); err == nil || e.Code != code || !strings.Contains(e.Detail, names) || !core.IsDefinite(err) || e.Detail != errcode.From(uninstall).Detail {
+				t.Errorf("%s answers %v, want a definite %s that names %s, as the uninstall answers: %v", what, err, code, names, uninstall)
+			}
+		}
+		if slices.Contains(h.calls(), runVec("remove", sortedDockerPackages)) || !h.exists(dockerListPath) {
+			t.Fatal("the refused undo removed something")
+		}
+	}
+
+	h.docker.labels = map[string]map[string]string{"shop-web-1": {"com.docker.compose.project": "shop",
+		"com.docker.compose.project.working_dir": "/var/lib/darkpanel-data/stacks/shop/repo"}}
+	refused(errcode.SystemDockerLabelled, "shop-web-1")
+	h.pendingChange("c-st", "stacks.stack.deploy", core.StateApplying)
+	refused(errcode.SystemChangePending, "stacks.stack.deploy")
+	h.pendingChange("c-fw", "firewall.docker.enable", core.StateAwaitingConfirmation)
+	refused(errcode.SystemFirewallPending, "firewall.docker.enable")
+	h.firewallDockerIntegration(true)
+	refused(errcode.SystemFirewallIntegrationOn, "firewall.docker.disable")
+
+	h.clearChanges()
+	h.firewallDockerIntegration(false)
+	h.docker.labels = nil
+	if err := check(); err != nil {
+		t.Fatalf("the check beside nothing that needs Docker: %v", err)
+	}
+	// An installation whose daemon never started can be undone.
+	h.dockerDaemon(false)
+	if err := h.undo("system.docker.engine-install"); err != nil || !slices.Contains(h.calls(), runVec("remove", sortedDockerPackages)) {
+		t.Fatalf("the undo: %v", err)
+	}
+	if err := check(); err != nil {
+		t.Errorf("the check once the packages are gone: %v", err)
 	}
 }
 

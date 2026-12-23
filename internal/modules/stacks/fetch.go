@@ -141,7 +141,7 @@ func (m module) checkoutCtx(env core.Env, r row) (stackCtx, error) {
 	}
 	st := stackCtx{
 		exec: env.Exec, lstat: m.d.lstat, dir: m.d.treeDir + "/" + r.Name + "/" + repoDir,
-		name: r.Name, trusted: r.Trusted, project: m.project(r), dataDir: m.d.treeDir + "/" + r.Name + "/" + dataDir,
+		name: r.Name, branch: r.Branch, trusted: r.Trusted, project: m.project(r), dataDir: m.d.treeDir + "/" + r.Name + "/" + dataDir,
 		tree: tree, readFile: m.d.readFile, resolved: m.d.resolved, configTimeout: m.d.config,
 	}
 	for _, f := range r.ComposeFiles {
@@ -160,7 +160,7 @@ func (m module) stackCtx(ctx context.Context, env core.Env, r row) (stackCtx, er
 	if err != nil {
 		return stackCtx{}, err
 	}
-	st.runtime, st.branch = m.d.runtime, r.Branch
+	st.runtime = m.d.runtime
 	st.url, st.repo = r.URL, u
 	st.knownHosts, st.hostKey = r.KnownHosts, r.HostKey
 	switch r.Auth {

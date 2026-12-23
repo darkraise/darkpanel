@@ -30,6 +30,6 @@ export function useTabStrip<T extends HTMLElement = HTMLDivElement>(chosen: stri
       list.removeEventListener("scroll", mark)
       window.removeEventListener("resize", mark)
     }
-  }, [])
+  }, [chosen])
   return strip
 }

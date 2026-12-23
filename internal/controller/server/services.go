@@ -179,9 +179,9 @@ func (s *Server) startServices(ctx context.Context) error {
 	if err := eng.RecoverComposites(ctx); err != nil {
 		return fmt.Errorf("server: recover composites: %w", err)
 	}
-	// Once more, to come before the agent sessions close: a change that still
-	// runs must be left to the next start, not fail with the host it calls.
-	s.onStop("controller changes", eng.Close)
+	// Before the agent sessions close: a change that still runs may wait for its
+	// host, and a composite must be left to the next start, not fail with it.
+	s.onStop("controller changes", func() { eng.Shutdown(s.changes) })
 	s.requestSteps = len(s.closers)
 	return s.startRollouts(clients)
 }

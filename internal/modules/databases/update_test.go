@@ -247,7 +247,7 @@ func tagCalls(r *rig) []string {
 func TestInstanceUpdate(t *testing.T) {
 	ctx := context.Background()
 	in := UpdateInput{Name: "pg1"}
-	const up = "up -d --no-build"
+	const up, upBack = "up -d --no-build", "up -d --no-build --pull missing"
 	retag := []string{"tag " + pgFirst + " " + pgRef}
 
 	t.Run("declared as a task action", func(t *testing.T) {
@@ -441,7 +441,7 @@ func TestInstanceUpdate(t *testing.T) {
 			!strings.Contains(e.Detail, "restored") {
 			t.Errorf("err = %v, want %s saying the new container was unhealthy and the previous image was restored", err, errcode.Unavailable)
 		}
-		rolledBack(t, r, im, j, "pull", up, up)
+		rolledBack(t, r, im, j, "pull", up, upBack)
 	})
 
 	t.Run("a failed pull puts the tag back and leaves the container", func(t *testing.T) {
@@ -461,7 +461,7 @@ func TestInstanceUpdate(t *testing.T) {
 		if e := errcode.From(err); e.Code != errcode.Unavailable || !strings.Contains(e.Detail, "deadline") || !strings.Contains(e.Detail, "restored") {
 			t.Errorf("err = %v, want %s naming the deadline and the restored image", err, errcode.Unavailable)
 		}
-		rolledBack(t, r, im, j, "pull", up, up)
+		rolledBack(t, r, im, j, "pull", up, upBack)
 	})
 
 	t.Run("a rollback that fails says so and leaves the effect open", func(t *testing.T) {
@@ -601,7 +601,7 @@ func TestInstanceUpdate(t *testing.T) {
 		if got := tagCalls(r); !slices.Equal(got, retag) {
 			t.Errorf("tag calls = %q, want %q", got, retag)
 		}
-		if got, want := r.run.vectors()[before:], r.updateVectors(up); !slices.Equal(got, want) {
+		if got, want := r.run.vectors()[before:], r.updateVectors(upBack); !slices.Equal(got, want) {
 			t.Errorf("commands = %q, want %q", got, want)
 		}
 		if c := r.docker.container("darkpanel-db-pg1"); c.Image != pgFirst || im.tag(pgRef) != pgFirst {

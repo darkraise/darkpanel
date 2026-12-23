@@ -353,13 +353,14 @@ func (p *poller) refused(ctx context.Context, host, name string, a *auto) {
 }
 
 // fetch fetches stack k. What it finds is read, and deployed when due, at
-// the next tick.
+// the next tick. One that the host never answered is due again then.
 func (p *poller) fetch(ctx context.Context, k key) {
 	in, _ := json.Marshal(map[string]string{"name": k.stack})
 	var ans struct {
 		FetchedAt string `json:"fetchedAt"`
 	}
 	raw, err := p.deps.Dispatch.Read(ctx, pollPrincipal, k.host, refFetch, in)
+	lost := core.Unanswered(err)
 	if err == nil {
 		err = json.Unmarshal(raw, &ans)
 	}
@@ -370,8 +371,11 @@ func (p *poller) fetch(ctx context.Context, k key) {
 	defer p.mu.Unlock()
 	st := p.stacks[k]
 	st.fetching = false
-	if err == nil {
+	switch {
+	case err == nil:
 		st.fetchedAt = ans.FetchedAt
+	case lost:
+		st.last = time.Time{}
 	}
 }
 

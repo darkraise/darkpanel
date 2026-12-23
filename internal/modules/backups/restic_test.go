@@ -111,7 +111,7 @@ func TestSFTPInvocation(t *testing.T) {
 		}
 		key := strings.Fields(o[i+4:])[0]
 		dir = filepath.Dir(key)
-		want := "sftp.command=ssh -F /dev/null bk@h -p 2222 -i " + dir + "/key -o IdentitiesOnly=yes -o BatchMode=yes " +
+		want := "sftp.command=ssh -F /dev/null bk@h -p 2222 -i " + dir + "/key -E " + dir + "/ssh.log -o IdentitiesOnly=yes -o BatchMode=yes " +
 			"-o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + dir + "/known_hosts -s sftp"
 		if o != want {
 			t.Errorf("-o %q\nwant %q", o, want)
@@ -217,27 +217,77 @@ func gone(why, location string, asJSON bool) string {
 	return string(raw) + "\n"
 }
 
-// changedHostKey is what restic 0.20.0 passes on from OpenSSH 10 when the server
-// has another host key than the known one.
-const changedHostKey = `subprocess ssh: @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-subprocess ssh: @    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
-subprocess ssh: @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-subprocess ssh: IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
-subprocess ssh: Someone could be eavesdropping on you right now (man-in-the-middle attack)!
-subprocess ssh: It is also possible that a host key has just been changed.
-subprocess ssh: The fingerprint for the ED25519 key sent by the remote host is
-subprocess ssh: SHA256:94FrrASo3quNTADQglw5H5w/vd2Qmmk/3G8MMYFL6lM.
-subprocess ssh: Please contact your system administrator.
-subprocess ssh: Add correct host key in /run/backups-sftp-1/known_hosts to get rid of this message.
-subprocess ssh: Offending ED25519 key in /run/backups-sftp-1/known_hosts:1
-subprocess ssh:   remove with:
-subprocess ssh:   ssh-keygen -f '/run/backups-sftp-1/known_hosts' -R 'nas.example.com'
-subprocess ssh: Host key for nas.example.com has changed and you have requested strict checking.
-subprocess ssh: Host key verification failed.
+// changedHostKey is what OpenSSH 10 logs when the server has another host key
+// than the known one.
+const changedHostKey = `@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:94FrrASo3quNTADQglw5H5w/vd2Qmmk/3G8MMYFL6lM.
+Please contact your system administrator.
+Add correct host key in /run/backups-sftp-1/known_hosts to get rid of this message.
+Offending ED25519 key in /run/backups-sftp-1/known_hosts:1
+  remove with:
+  ssh-keygen -f '/run/backups-sftp-1/known_hosts' -R 'nas.example.com'
+Host key for nas.example.com has changed and you have requested strict checking.
+Host key verification failed.
 `
 
+// weakAlgorithms is what OpenSSH from 10.1 on logs of every server that has no
+// post-quantum key exchange.
+const weakAlgorithms = `** WARNING: connection is not using a post-quantum key exchange algorithm.
+** This session may be vulnerable to "store now, decrypt later" attacks.
+** The server may need to be upgraded. See https://openssh.com/pq.html
+`
+
+// sshLogs writes what ssh said where cmd, a restic call for an SFTP location, has
+// it logged.
+func sshLogs(t *testing.T, cmd core.Cmd, said string) {
+	t.Helper()
+	if said == "" {
+		return
+	}
+	command, _ := optionValue(cmd.Args, "-o")
+	_, after, ok := strings.Cut(command, " -E ")
+	if !ok {
+		t.Errorf("ssh has no log in %q", command)
+		return
+	}
+	path, _, _ := strings.Cut(after, " ")
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(said, "\n", "\r\n")), 0o600); err != nil {
+		t.Error(err)
+	}
+}
+
+// causes is what a record gives as the reason of a restic call for target that
+// ended with stderr after ssh had logged said, by the way it was made.
+func causes(t *testing.T, target controller.Target, said, stderr string) map[string]string {
+	t.Helper()
+	withRuntimeBase(t)
+	withSSH(t, true)
+	run := &pipeFake{
+		backup: func(cmd core.Cmd, _ io.Writer) error {
+			sshLogs(t, cmd, said)
+			return &platform.StreamExit{Code: 1, Stderr: stderr}
+		},
+		run: func(cmd core.Cmd) (core.CmdResult, error) {
+			sshLogs(t, cmd, said)
+			return core.CmdResult{ExitCode: 1, Stderr: []byte(stderr)}, nil
+		},
+	}
+	rc := resticCtxFor(run, platform.ResticPath(), target, target.Location("web-1"), "pw", "sk")
+	_, runErr := resticRun(context.Background(), rc, "forget")
+	out := map[string]string{}
+	for how, err := range map[string]error{"Run": runErr, "Pipe": resticPipe(context.Background(), rc, nil, io.Discard, "backup")} {
+		_, out[how] = failure(fmt.Errorf("read the repository: %w", err), nil)
+	}
+	return out
+}
+
 func TestCauseHidesTheRepository(t *testing.T) {
-	const eof = "unable to start the sftp session, error: error receiving version packet from server: server unexpectedly closed connection: unexpected EOF"
 	b2 := controller.Target{Kind: controller.KindB2, Bucket: "panel-backups", Prefix: "fleet", Region: "us-west-004", KeyID: "0012ab"}
 	aws := controller.Target{Kind: controller.KindS3, Endpoint: "https://s3.amazonaws.com", Bucket: "shop-backups", AccessKeyID: "AKIA1"}
 	for _, c := range []struct {
@@ -259,29 +309,8 @@ func TestCauseHidesTheRepository(t *testing.T) {
 		{"a certificate of another name", hiddenS3, "Fatal: tls: failed to verify certificate: x509: certificate is valid for s3.acme.example, not nas.example.com",
 			"Fatal: tls: failed to verify certificate: x509: certificate is valid for [redacted]"},
 		{"the endpoint of a region", b2, "Fatal: S3.us-west-004.backblazeb2.com answered 403 for panel-backups below fleet/web-1", "Fatal: [redacted] answered 403 for [redacted] below [redacted]"},
-		{"an SFTP server that refuses the key", hiddenSFTP, "subprocess ssh: keeper@nas.example.com: Permission denied (publickey).\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
-			"ssh: Permission denied (publickey)."},
-		{"an SFTP server that refuses the key, as JSON", hiddenSFTP, "subprocess ssh: keeper@nas.example.com: Permission denied (publickey,password).\n" +
-			`{"message_type":"exit_error","code":1,"message":"Fatal: unable to open repository at ` + hiddenSFTP.Location("web-1") + ": " + eof + `"}` + "\n",
-			"ssh: Permission denied (publickey,password)."},
-		{"an SFTP server with another host key", hiddenSFTP, changedHostKey + "Fatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
-			"ssh: Host key verification failed."},
-		{"an SFTP server that is not there", hiddenSFTP, "subprocess ssh: ssh: connect to host nas.example.com port 22: Connection refused\nFatal: Fatal: create repository at " + hiddenSFTP.Location("web-1") + " failed: " + eof,
-			"ssh: connect to host [redacted] port 22: Connection refused"},
-		{"an SFTP server whose name is gone", hiddenSFTP, "subprocess ssh: ssh: Could not resolve hostname nas.example.com: Name or service not known\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
-			"ssh: Could not resolve hostname [redacted]: Name or service not known"},
-		{"an SFTP server that never answers", hiddenSFTP, "subprocess ssh: Connection timed out during banner exchange\nsubprocess ssh: Connection to nas.example.com port 22 timed out\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
-			"ssh: Connection to [redacted] port 22 timed out"},
-		{"an SFTP server with a banner", hiddenSFTP, "subprocess ssh: Authorized use only.\nsubprocess ssh: keeper@nas.example.com: Permission denied (publickey).\nFatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
-			"ssh: Permission denied (publickey)."},
-		{"an SFTP server that closes without a word", hiddenSFTP, "Fatal: unable to open repository at " + hiddenSFTP.Location("web-1") + ": " + eof,
-			"Fatal: unable to open repository at [redacted]: " + eof},
-		{"an SFTP server that worked", hiddenSFTP, "subprocess ssh: Connection to nas.example.com closed by remote host.\nFatal: unable to save snapshot: connection lost",
-			"Fatal: unable to save snapshot: connection lost"},
 		{"ssh's own words", hiddenSFTP, "ssh: connect to host nas.example.com port 22: Connection refused\nConnection closed by 203.0.113.7 port 22", "Connection closed by [redacted] port 22"},
 		{"a host key", hiddenSFTP, "Host key for nas.example.com has changed and you have requested strict checking.", "Host key for [redacted] has changed and you have requested strict checking."},
-		{"an SFTP server at an IPv6 address", ipv6SFTP, "subprocess ssh: keeper@2001:db8::7: Permission denied (publickey).\nFatal: unable to open repository at " + ipv6SFTP.Location("web-1") + ": " + eof,
-			"ssh: Permission denied (publickey)."},
 		{"the host key of an IPv6 address", ipv6SFTP, "No ED25519 host key is known for [2001:db8::7]:2222 and you have requested strict checking.",
 			"No ED25519 host key is known for [redacted]:2222 and you have requested strict checking."},
 		// A setting is a whole word: b, p, n, u and / stand in most words and paths.
@@ -299,19 +328,68 @@ func TestCauseHidesTheRepository(t *testing.T) {
 		{"nothing but the location", hiddenS3, "Is there a repository at the following location?\n" + hiddenS3.Location("web-1"), "restic failed without a message"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			withRuntimeBase(t)
-			withSSH(t, true)
-			run := &pipeFake{
-				backup: func(core.Cmd, io.Writer) error { return &platform.StreamExit{Code: 1, Stderr: c.stderr} },
-				run: func(core.Cmd) (core.CmdResult, error) {
-					return core.CmdResult{ExitCode: 1, Stderr: []byte(c.stderr)}, nil
-				},
-			}
-			rc := resticCtxFor(run, platform.ResticPath(), c.target, c.target.Location("web-1"), "pw", "sk")
-			_, runErr := resticRun(context.Background(), rc, "forget")
-			for how, err := range map[string]error{"Run": runErr, "Pipe": resticPipe(context.Background(), rc, nil, io.Discard, "backup")} {
-				if _, cause := failure(fmt.Errorf("read the repository: %w", err), nil); cause != c.want {
+			for how, cause := range causes(t, c.target, "", c.stderr) {
+				if cause != c.want {
 					t.Errorf("%s: cause %q\nwant %q", how, cause, c.want)
+				}
+			}
+		})
+	}
+}
+
+// TestCauseNamesWhatSSHSaid: when ssh gets restic no session, the reason is in
+// ssh's log. When it does and the session fails, restic says how. The server's
+// banner, which restic passes on, is never the reason. The words are those of
+// restic 0.20.0 and of OpenSSH 8.9 to 10.2.
+func TestCauseNamesWhatSSHSaid(t *testing.T) {
+	const (
+		banner = "subprocess ssh: Authorized users only.\nsubprocess ssh: All activity is monitored and reported.\n"
+		closed = "server unexpectedly closed connection: unexpected EOF"
+		noise  = "packet too long" // the account has no shell, or one that talks
+	)
+	noSession := func(target controller.Target, how string) string {
+		return "Fatal: unable to open repository at " + target.Location("web-1") + ": unable to start the sftp session, error: error receiving version packet from server: " + how
+	}
+	for _, c := range []struct {
+		name        string
+		target      controller.Target
+		ssh, stderr string
+		want        string
+	}{
+		{"the key is refused", hiddenSFTP, "keeper@nas.example.com: Permission denied (publickey).\n", noSession(hiddenSFTP, closed), "ssh: Permission denied (publickey)."},
+		{"the key is refused at an IPv6 address", ipv6SFTP, "keeper@2001:db8::7: Permission denied (publickey).\n", noSession(ipv6SFTP, closed), "ssh: Permission denied (publickey)."},
+		{"the key is refused after a warning", hiddenSFTP, weakAlgorithms + "keeper@nas.example.com: Permission denied (publickey,password).\n", noSession(hiddenSFTP, closed),
+			"ssh: Permission denied (publickey,password)."},
+		{"another host key", hiddenSFTP, changedHostKey, noSession(hiddenSFTP, closed), "ssh: Host key verification failed."},
+		{"nobody there", hiddenSFTP, "ssh: connect to host nas.example.com port 22: Connection refused\n",
+			"Fatal: Fatal: create repository at " + hiddenSFTP.Location("web-1") + " failed: unable to start the sftp session, error: error receiving version packet from server: " + closed,
+			"ssh: connect to host [redacted] port 22: Connection refused"},
+		{"a name that is gone", hiddenSFTP, "ssh: Could not resolve hostname nas.example.com: Name or service not known\n", noSession(hiddenSFTP, closed),
+			"ssh: Could not resolve hostname [redacted]: Name or service not known"},
+		{"no answer", hiddenSFTP, "Connection timed out during banner exchange\nConnection to nas.example.com port 22 timed out\n", noSession(hiddenSFTP, closed),
+			"ssh: Connection to [redacted] port 22 timed out"},
+		{"an old server", hiddenSFTP, "Unable to negotiate with 203.0.113.7 port 22: no matching host key type found. Their offer: ssh-rsa\n", noSession(hiddenSFTP, closed),
+			"ssh: Unable to negotiate with [redacted] port 22: no matching host key type found. Their offer: ssh-rsa"},
+		{"no sftp on the server", hiddenSFTP, "subsystem request failed on channel 0\n", noSession(hiddenSFTP, closed), "ssh: subsystem request failed on channel 0"},
+		{"an account without a shell", hiddenSFTP, "", noSession(hiddenSFTP, noise),
+			"Fatal: unable to open repository at [redacted]: unable to start the sftp session, error: error receiving version packet from server: packet too long"},
+		{"an account without a shell, after a warning", hiddenSFTP, weakAlgorithms, noSession(hiddenSFTP, noise),
+			"Fatal: unable to open repository at [redacted]: unable to start the sftp session, error: error receiving version packet from server: packet too long"},
+		{"an account whose shell says nothing", hiddenSFTP, weakAlgorithms, noSession(hiddenSFTP, closed),
+			"Fatal: unable to open repository at [redacted]: unable to start the sftp session, error: error receiving version packet from server: server unexpectedly closed connection: unexpected EOF"},
+		{"a session that ended later", hiddenSFTP, "Connection to nas.example.com closed by remote host.\n", "Fatal: unable to save snapshot: connection lost",
+			"Fatal: unable to save snapshot: connection lost"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			asJSON, err := json.Marshal(map[string]any{"message_type": "exit_error", "code": 1, "message": c.stderr})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, stderr := range []string{c.stderr, string(asJSON)} {
+				for how, cause := range causes(t, c.target, c.ssh, banner+stderr+"\n") {
+					if cause != c.want {
+						t.Errorf("%s of %q: cause %q\nwant %q", how, stderr, cause, c.want)
+					}
 				}
 			}
 		})

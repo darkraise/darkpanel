@@ -187,33 +187,38 @@ func checkApplied(v core.ChangeView, hostID string, a core.ActionRef) error {
 // change was committed, so the plan may be unmarked. The engines answer a code
 // only then: what a handler returns once its change is committed is recorded in
 // the change. An error without a code keeps the plan marked, since a lost reply
-// or an internal error may follow a committed change, and so do these codes:
-// three name a change, plan.principal_mismatch is checked before the plan's
-// change is looked up, so another principal's concurrent apply may hold one,
-// and the others say that no answer was had.
+// may follow a committed change, and so does a code that is no answer. So do
+// these: three name a change, and plan.principal_mismatch is checked before the
+// plan's change is looked up, so another principal's concurrent apply may hold
+// one.
 func noChange(err error) bool {
 	var coded *errcode.Error
 	if !errors.As(err, &coded) {
 		return false
 	}
 	switch coded.Code {
-	case errcode.Internal, errcode.Unavailable, errcode.HostOffline, errcode.DeadlineExceeded, errcode.PlanPrincipalMismatch,
-		errcode.ChangeNotFound, errcode.ChangeNotPending, errcode.ChangeBusy:
+	case errcode.PlanPrincipalMismatch, errcode.ChangeNotFound, errcode.ChangeNotPending, errcode.ChangeBusy:
 		return false
 	}
-	return true
+	return coded.Code.Answered()
 }
 
 // index records the host of an agent change, so Change, Confirm and Revert
-// find it. A failure is logged, not returned: the change exists and its
-// apply response may carry a secret output shown only once.
+// find it. The answer to an apply is the word of its host alone: a change that
+// the audit log has from another enrolled host stays off the record, and find
+// decides each time. A failure is logged, not returned: the change exists and
+// its apply response may carry a secret output shown only once.
 func (d *Dispatcher) index(ctx context.Context, hostID string, v core.ChangeView) {
 	ctx = context.WithoutCancel(ctx)
 	err := d.cfg.DB.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
 			`INSERT INTO core_change_index (change_id, host_id, action, version, created_at)
-			 VALUES (?, ?, ?, ?, ?) ON CONFLICT (change_id) DO NOTHING`,
-			v.ID, hostID, v.Action, v.Version, v.CreatedAt.UTC().Format(timeFormat))
+			 SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
+			   SELECT 1 FROM core_audit a JOIN core_hosts h ON h.id = a.host_id
+			   WHERE a.id >= ? AND a.change_id = ? AND a.host_id <> ? AND h.state = ?)
+			 ON CONFLICT (change_id) DO NOTHING`,
+			v.ID, hostID, v.Action, v.Version, v.CreatedAt.UTC().Format(timeFormat),
+			dayBefore(v.ID), v.ID, hostID, core.HostEnrolled)
 		return err
 	})
 	if err != nil {

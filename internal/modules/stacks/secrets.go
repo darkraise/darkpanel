@@ -875,7 +875,7 @@ func (h remove) Plan(ctx context.Context, env core.Env, in DeleteInput) (core.Pl
 		return core.PlanOutcome{}, err
 	}
 	dir := h.m.d.treeDir + "/" + in.Name
-	data, repo, written := dir+"/"+dataDir, dir+"/"+repoDir, st.written(ctx)
+	data, repo, written := dir+"/"+dataDir, dir+"/"+repoDir, st.written(ctx, env.DB.Read())
 	files := repo + " and " + dir + "/" + envFileName
 	if written != "" && !in.DeleteData {
 		files = dir + "/" + envFileName
@@ -972,7 +972,7 @@ func (h remove) Apply(ctx context.Context, env core.Env, in DeleteInput) (Delete
 	if out.KeptVolumes, err = h.m.projectVolumes(ctx, in.Name); err != nil {
 		return Deleted{}, err
 	}
-	if out.KeptPaths, err = h.m.removeFiles(ctx, st, in); err != nil {
+	if out.KeptPaths, err = h.m.removeFiles(ctx, env.DB.Read(), st, in); err != nil {
 		return Deleted{}, err
 	}
 	if err := unrecord(ctx, env, in.Name); err != nil {
@@ -1010,7 +1010,7 @@ func (m module) othersIn(st stackCtx) ([]string, error) {
 // left. A data directory that is empty once the containers are gone holds
 // nothing to keep, and with nothing left the stack's directory goes, so the
 // name is free again.
-func (m module) removeFiles(ctx context.Context, st stackCtx, in DeleteInput) (kept []string, err error) {
+func (m module) removeFiles(ctx context.Context, q querier, st stackCtx, in DeleteInput) (kept []string, err error) {
 	kept = []string{}
 	if in.DeleteData {
 		if err := st.tree.RemoveAll(st.name); err != nil {
@@ -1030,7 +1030,7 @@ func (m module) removeFiles(ctx context.Context, st stackCtx, in DeleteInput) (k
 		rel, goes := st.name+"/"+name, madeHere(name)
 		switch name {
 		case repoDir:
-			goes = st.written(ctx) == ""
+			goes = st.written(ctx, q) == ""
 		case dataDir:
 			held, err := st.tree.ReadDir(rel)
 			goes = err == nil && len(held) == 0 && in.removeContainers()
@@ -1049,7 +1049,9 @@ func (m module) removeFiles(ctx context.Context, st stackCtx, in DeleteInput) (k
 	return kept, nil
 }
 
-func (h remove) Verify(ctx context.Context, env core.Env, in DeleteInput, _ Deleted) error {
+// Verify takes the word of out for a checkout that was kept. Recovery has none,
+// and with the record of the deploys gone nothing tells what was written there.
+func (h remove) Verify(ctx context.Context, env core.Env, in DeleteInput, out Deleted) error {
 	r, err := loadRow(ctx, env.DB.Read(), in.Name)
 	if err != nil {
 		return err
@@ -1079,7 +1081,7 @@ func (h remove) Verify(ctx context.Context, env core.Env, in DeleteInput, _ Dele
 	switch {
 	case in.DeleteData:
 		gone = append(gone, in.Name)
-	case st.written(ctx) == "":
+	case out.Name != "" && !slices.Contains(out.KeptPaths, h.m.d.treeDir+"/"+in.Name+"/"+repoDir):
 		gone = append(gone, in.Name+"/"+repoDir)
 	}
 	for _, rel := range gone {

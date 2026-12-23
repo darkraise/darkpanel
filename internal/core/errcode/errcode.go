@@ -534,6 +534,17 @@ func Known(c Code) bool {
 	return ok
 }
 
+// Answered reports whether c is the answer of whoever was asked. The other
+// codes say that he gave none, as one who stops or cannot be reached: what he
+// was asked for may be done all the same, or still run.
+func (c Code) Answered() bool {
+	switch c {
+	case Internal, Unavailable, HostOffline, DeadlineExceeded:
+		return false
+	}
+	return true
+}
+
 // Status is the HTTP status for c; unknown codes map to 500.
 func (c Code) Status() int {
 	if i, ok := registry[c]; ok {

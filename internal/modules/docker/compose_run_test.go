@@ -341,6 +341,8 @@ func TestCUUpChecksTheConfigThenRuns(t *testing.T) {
 	}
 }
 
+// Only an up gives the containers what the files declare, so no other verb takes
+// them for run.
 func TestCUOtherVerbsRunTheirVectorAndRecordTheRun(t *testing.T) {
 	tests := []struct {
 		name string
@@ -363,8 +365,8 @@ func TestCUOtherVerbsRunTheirVectorAndRecordTheRun(t *testing.T) {
 			if last.Path != "/usr/bin/docker" || cuKey(last.Args) != cuKey(composeArgs(p, p.Profiles, tc.verb...)) {
 				t.Errorf("last command %s %q, want the %s vector", last.Path, cuKey(last.Args), tc.verb[0])
 			}
-			if row := cuRow(t, h); row.RunHash != h.dk().configHash(p) {
-				t.Errorf("run hash %q, want %q", row.RunHash, h.dk().configHash(p))
+			if row := cuRow(t, h); row.RunHash != p.RunHash || !row.LastRun.Equal(h.clock.Now()) {
+				t.Errorf("the run is recorded as %+v, want one now and the hash %q of the last up", row, p.RunHash)
 			}
 		})
 	}

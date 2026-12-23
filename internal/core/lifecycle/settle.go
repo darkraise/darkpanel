@@ -76,17 +76,16 @@ func (e *Engine) settled(ctx context.Context, env core.Env, def core.ActionDef, 
 }
 
 // failure is spec 1.2's failure table for a compensable or irreversible
-// change whose Apply or Verify failed with cause, read once its effects are
-// settled: with an effect unresolved the change needs repair and keeps its
-// locks; otherwise it failed (interrupted when cutOff) and releases them,
-// giving its epochs back when nothing is left. The owner is cleared either
-// way. The caller sets the journal fields.
-func (e *Engine) failure(ctx context.Context, changeID string, def core.ActionDef, cause error, cutOff bool) (transition, error) {
+// change that ended with the error failed, read once its effects are settled:
+// with an effect unresolved the change needs repair and keeps its locks;
+// otherwise it failed (interrupted when cutOff) and releases them, giving its
+// epochs back when nothing is left. The owner is cleared either way. The
+// caller sets the journal fields.
+func (e *Engine) failure(ctx context.Context, changeID string, failed *core.ChangeError, cutOff bool) (transition, error) {
 	effects, err := loadEffects(ctx, e.cfg.Base.DB.Read(), changeID)
 	if err != nil {
 		return transition{}, err
 	}
-	failed := e.changeError(def.Ref(), cause)
 	var unresolved []string
 	for _, eff := range effects {
 		if eff.State == core.EffectUnresolved {

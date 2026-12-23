@@ -745,10 +745,12 @@ func TestUpdatesLeaveOutWhatDoesNotRun(t *testing.T) {
 	put("loop", "web", "redis:7", "", func(c *dockerapi.ContainerJSON) { c.State.Status, c.State.Restarting = "restarting", true })
 	put("held", "web", "redis:7", "", func(c *dockerapi.ContainerJSON) { c.State.Status, c.State.Paused = "paused", true })
 	put("blog", "worker", "redis:7", "", icStopped)
+	put("kept", "web", "redis:7", "")
+	h.files["/srv/kept/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("x-own: &own {pull_policy: never}\nservices:\n  web: {<<: *own, image: \"redis:7\"}\n")}
 	p := ccProject(t, h, "gone")
 	ccConfig(h, p, p.Profiles, `{"name":"gone","services":{"cache":{"image":"redis:7"}}}`)
 	icCheck(t, h, k, `{}`)
-	for _, name := range []string{"jobs", "part", "idle", "loop", "held", "blog", "gone"} {
+	for _, name := range []string{"jobs", "part", "idle", "loop", "held", "blog", "gone", "kept"} {
 		if err := autoupdate.SetWindow(ctx, h.db, name, autoupdate.Window{Start: "11:30", End: "12:30"}); err != nil {
 			t.Fatal(err)
 		}
@@ -756,6 +758,7 @@ func TestUpdatesLeaveOutWhatDoesNotRun(t *testing.T) {
 	u := icUpdates(t, h, k)
 	for name, want := range map[string][2]bool{ // has an update, and is due
 		"jobs": {true, true}, "part": {false, false}, "idle": {false, false}, "loop": {true, true}, "held": {false, false}, "blog": {true, true},
+		"kept": {false, false},
 		// A project without containers starts from the image that its tag names.
 		"gone": {true, false},
 	} {
@@ -764,12 +767,12 @@ func TestUpdatesLeaveOutWhatDoesNotRun(t *testing.T) {
 		}
 	}
 	for name, updatable := range map[string]bool{"jobs-migrate-1": true, "jobs-seed-1": false, "part-worker-1": false, "idle-web-1": false,
-		"loop-web-1": true, "held-web-1": false, "blog-worker-1": true} {
+		"loop-web-1": true, "held-web-1": false, "blog-worker-1": true, "kept-web-1": false} {
 		if c := icContainerOf(u, name); !c.Update || c.Updatable != updatable {
 			t.Errorf("container %s = %+v, want its update reported and updatable %t", name, c, updatable)
 		}
 	}
-	if r := icRef(t, u, "redis:7"); r.Status != "update_available" || len(r.Containers) != 7 {
+	if r := icRef(t, u, "redis:7"); r.Status != "update_available" || len(r.Containers) != 8 {
 		t.Errorf("redis:7 = %+v, want an update available for the containers that do not run too", r)
 	}
 }

@@ -162,6 +162,17 @@ func TestIncludes(t *testing.T) {
 	}
 }
 
+func TestNeverPulled(t *testing.T) {
+	got := NeverPulled([]byte("x-own: &own {pull_policy: never}\nservices:\n  a: {<<: *own, image: x}\n  b: {build: ., pull_policy: build}\n"+
+		"  c: {pull_policy: always}\n  d: {image: x}\n  e: {pull_policy: \"${P:-never}\"}\n  f: {pull_policy: never}\n  g: {pull_policy: missing}\n"),
+		[]byte("services: [\n"), []byte("services: {c: {pull_policy: never}, f: {pull_policy: always}}\n---\nservices: {a: {image: y}}\n"))
+	for service, want := range map[string]bool{"a": true, "b": true, "c": true, "d": false, "e": false, "f": false, "g": false} {
+		if got[service] != want {
+			t.Errorf("service %s is never pulled: %t, want %t", service, got[service], want)
+		}
+	}
+}
+
 // TestCPParseNamedVolumes: only mounts of type volume with a source count,
 // once each.
 func TestCPParseNamedVolumes(t *testing.T) {

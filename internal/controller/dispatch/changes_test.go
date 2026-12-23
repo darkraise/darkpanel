@@ -756,6 +756,36 @@ func TestNoHostTakesOverAChangeOfAnother(t *testing.T) {
 			t.Errorf("Change = %+v, %v; want h1's once h0 is revoked", got, err)
 		}
 	})
+	t.Run("by answering an apply with its id", func(t *testing.T) {
+		h, d, _ := newAudited(t)
+		ctx := context.Background()
+		// A change made on h1's own socket, which the controller has from its journal alone.
+		pl, err := h.rt.Plan(ctx, alice, refSet, []byte(`{"name":"a","value":"1"}`), core.PlanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := h.rt.Apply(ctx, alice, pl.PlanID, core.ApplyOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.cfg.Ingest.IngestHost(ctx, testHost); err != nil {
+			t.Fatal(err)
+		}
+		h.addHost("h0")
+		h.clients.Add("h0", listing("h0", none))
+		if _, err := h.db.Writer().Exec("UPDATE core_hosts SET state = 'enrolled'"); err != nil {
+			t.Fatal(err)
+		}
+		d.index(ctx, "h0", core.ChangeView{ID: v.ID, HostID: "h0", Action: refSet.Name, Version: 1, CreatedAt: v.CreatedAt})
+		got, err := d.Change(ctx, alice, v.ID)
+		if on := record(t, h, v.ID); err != nil || got.HostID != testHost || on != "" {
+			t.Errorf("Change = %+v, %v, on record for %q; want h1's, and h0 not on record", got, err, on)
+		}
+		d.index(ctx, testHost, v)
+		if on := record(t, h, v.ID); on != testHost {
+			t.Errorf("on record for %q, want h1, whose journal has it", on)
+		}
+	})
 	t.Run("whose id it wrote into its journal first", func(t *testing.T) {
 		h, d, store := newAudited(t)
 		ctx := context.Background()
