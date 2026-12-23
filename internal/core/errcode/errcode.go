@@ -72,6 +72,7 @@ const (
 // Problem codes of the fleet, enrollment, update and rollout.
 const (
 	HostOffline              Code = "host.offline"
+	HostNoAnswer             Code = "host.no_answer"
 	HostVersionUnsupported   Code = "host.version_unsupported"
 	AgentNotEnrolled         Code = "agent.not_enrolled"
 	EnrollTokenInvalid       Code = "enroll.token_invalid" //nolint:gosec // G101: an error code, not a credential
@@ -80,6 +81,7 @@ const (
 	UpdateUnconfirmedChanges Code = "update.unconfirmed_changes"
 	UpdateDowngradeRefused   Code = "update.downgrade_refused"
 	UpdateNotFound           Code = "update.not_found"
+	UpdateIndexUnavailable   Code = "update.index_unavailable"
 	UpdateNothingToRollBack  Code = "update.nothing_to_roll_back"
 	RolloutInProgress        Code = "rollout.in_progress"
 )
@@ -284,6 +286,7 @@ var registry = map[Code]info{
 
 	// A host whose agent has no live session may answer later unchanged.
 	HostOffline:              {http.StatusServiceUnavailable, "Host offline"},
+	HostNoAnswer:             {http.StatusGatewayTimeout, "Host does not answer"},
 	HostVersionUnsupported:   {http.StatusConflict, "Agent version unsupported"},
 	AgentNotEnrolled:         {http.StatusConflict, "Agent not enrolled"},
 	EnrollTokenInvalid:       {http.StatusForbidden, "Invalid enrollment token"},
@@ -292,6 +295,7 @@ var registry = map[Code]info{
 	UpdateUnconfirmedChanges: {http.StatusConflict, "Unconfirmed changes"},
 	UpdateDowngradeRefused:   {http.StatusConflict, "Downgrade refused"},
 	UpdateNotFound:           {http.StatusNotFound, "Release not found"},
+	UpdateIndexUnavailable:   {http.StatusConflict, "Release index unavailable"},
 	UpdateNothingToRollBack:  {http.StatusConflict, "Nothing to roll back"},
 	RolloutInProgress:        {http.StatusConflict, "Rollout in progress"},
 	UpdateSignatureInvalid:   {http.StatusInternalServerError, "Release signature invalid"},

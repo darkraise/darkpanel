@@ -38,10 +38,6 @@ import (
 // and tokens (spec section 20). The agent runtime runs its own purge.
 const PurgeInterval = 10 * time.Minute
 
-// indexTimeout bounds one read of the release index. The index is one small
-// file, so its client may bound the whole request.
-const indexTimeout = 30 * time.Second
-
 // services are the controller's services, with the embedded agent's runtime
 // or the agent listener's.
 type services struct {
@@ -352,7 +348,7 @@ func wakeComposites(wake func(changeIDs ...string)) func(hostID string, entries 
 func (s *Server) startRollouts(clients dispatch.ClientSource) error {
 	index := s.opts.ReleaseIndex
 	if index == nil {
-		index = update.NewIndexSource(trustedkeys.BaseURL(), &http.Client{Timeout: indexTimeout}, s.clock)
+		index = update.NewIndexSource(trustedkeys.BaseURL(), &http.Client{}, s.clock)
 	}
 	driver, err := rollout.NewDriver(rollout.DriverConfig{
 		DB: s.controllerDB, Dispatcher: s.dispatcher, Clock: s.clock, Log: s.log, Suspended: s.quarantined,

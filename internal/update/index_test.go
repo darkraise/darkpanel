@@ -2,6 +2,8 @@ package update
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
 // indexServer answers /index/releases.json with the body and status that
@@ -98,9 +101,44 @@ func TestIndexSourceRefusesBadIndexes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv, _ := indexServer(t, func(int64) (int, string) { return tt.status, tt.body })
 			_, err := NewIndexSource(srv.URL, srv.Client(), coretest.NewFakeClock(time.Unix(0, 0))).Releases(context.Background())
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("Releases error = %v, want one mentioning %q", err, tt.want)
-			}
+			wantUnavailable(t, err, srv.URL+"/index/releases.json", tt.want)
 		})
 	}
+}
+
+// wantUnavailable wants an error that tells a person which index could not be
+// read, and why.
+func wantUnavailable(t *testing.T, err error, want ...string) {
+	t.Helper()
+	var coded *errcode.Error
+	if !errors.As(err, &coded) || coded.Code != errcode.UpdateIndexUnavailable {
+		t.Fatalf("Releases error = %v, want %s", err, errcode.UpdateIndexUnavailable)
+	}
+	for _, w := range want {
+		if !strings.Contains(coded.Detail, w) {
+			t.Errorf("detail %q does not say %q", coded.Detail, w)
+		}
+	}
+}
+
+// The release server of a host can refuse it, or say nothing: the firewall on
+// the way drops what the host sends. The host says so while it is still asked.
+func TestIndexSourceWithoutTheReleaseServer(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	silent := NewIndexSource("http://"+l.Addr().String(), &http.Client{}, coretest.NewFakeClock(time.Unix(0, 0)))
+	silent.timeout = 50 * time.Millisecond
+	_, err = silent.Releases(context.Background())
+	wantUnavailable(t, err, l.Addr().String(), "no answer within 50ms")
+
+	refusing, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = refusing.Close()
+	_, err = NewIndexSource("http://"+refusing.Addr().String(), &http.Client{}, coretest.NewFakeClock(time.Unix(0, 0))).Releases(context.Background())
+	wantUnavailable(t, err, "connection refused")
 }

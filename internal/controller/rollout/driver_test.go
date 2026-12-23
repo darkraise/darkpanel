@@ -3,6 +3,7 @@ package rollout
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -458,10 +459,9 @@ func TestDriverSaysWhatAHostWaitsFor(t *testing.T) {
 	e.fleet.planErr["OWN"] = held("change 01M")
 	e.passes(1)
 	says("once a change holds it instead", held("change 01M"))
-	// An error without a code says nothing a person may read.
 	e.fleet.planErr["OWN"] = errors.New("transport: connection reset")
 	e.passes(1)
-	says("after an answer that was lost", held("change 01M"))
+	says("after an answer that was lost", errcode.New(errcode.HostNoAnswer, "the host is connected but does not answer"))
 	delete(e.fleet.planErr, "OWN")
 	e.fleet.applyErr["OWN"] = offline("OWN")
 	e.passes(1)
@@ -469,6 +469,108 @@ func TestDriverSaysWhatAHostWaitsFor(t *testing.T) {
 	delete(e.fleet.applyErr, "OWN")
 	e.passes(1)
 	says("once its update runs", nil)
+}
+
+// A host can keep its session and answer nothing: its agent hangs, or whoever
+// is root there makes it. It is waited for as long as HostTimeout, and
+// everyone who waits with it is told why.
+func TestDriverGivesUpAMuteHost(t *testing.T) {
+	mute := fmt.Errorf("api: POST actions/core.update.apply/v1/plan: %w", context.DeadlineExceeded)
+	limit := int(HostTimeout / PollInterval)
+	setup := func(t *testing.T) (*driverEnv, record, *recordedNotices) {
+		t.Helper()
+		e, n := newDriverEnv(t), &recordedNotices{}
+		r := mustCreate(t, e.db, "1.3.0", "1.2.0", "OWN", "A")
+		d, err := NewDriver(DriverConfig{DB: e.db, Dispatcher: e.fleet, Clock: e.clock, Notifier: n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Start()
+		t.Cleanup(d.Stop)
+		return e, mustLoad(t, e.db, r.ID), n
+	}
+	saysMute := func(t *testing.T, r record, when string) {
+		t.Helper()
+		if h := r.Hosts[0]; h.Error == nil || h.Error.Code != string(errcode.HostNoAnswer) {
+			t.Errorf("%s the host says %+v, want %s", when, h.Error, errcode.HostNoAnswer)
+		}
+	}
+	t.Run("before its update was sent", func(t *testing.T) {
+		e, r, n := setup(t)
+		e.fleet.planErr["OWN"] = mute
+		e.passes(1)
+		saysMute(t, e.want(t, r.ID, core.RolloutRunning, "OWN=updating", "A=waiting"), "at once")
+		e.passes(limit - 1)
+		// An offline host is waited for without a limit, so that time does not count.
+		e.fleet.setOffline("OWN", true)
+		e.passes(3 * limit)
+		e.want(t, r.ID, core.RolloutRunning, "OWN=updating", "A=waiting")
+		e.fleet.setOffline("OWN", false)
+		e.passes(limit)
+		saysMute(t, e.want(t, r.ID, core.RolloutRunning, "OWN=updating", "A=waiting"), "before the limit")
+		e.passes(1)
+		got := e.want(t, r.ID, core.RolloutFailed, "OWN=failed", "A=skipped")
+		saysMute(t, got, "at the end")
+		if got.Error == nil || !strings.Contains(got.Error.Message, "OWN") || !strings.Contains(got.Error.Message, "10m0s") {
+			t.Errorf("the rollout says %+v, want the host and how long it was silent", got.Error)
+		}
+		if want := []string{"rollout.failed OWN host.no_answer"}; !slices.Equal(n.sent, want) {
+			t.Errorf("notified %v, want %v", n.sent, want)
+		}
+		mustCreate(t, e.db, "1.3.0", "1.3.0", "A")
+	})
+	t.Run("after its update was sent", func(t *testing.T) {
+		e, r, n := setup(t)
+		e.fleet.applyErr["OWN"] = mute
+		e.passes(1)
+		saysMute(t, e.want(t, r.ID, core.RolloutRunning, "OWN=updating", "A=waiting"), "at once")
+		e.passes(limit - 1)
+		e.want(t, r.ID, core.RolloutRunning, "OWN=updating", "A=waiting")
+		// It may be updating, so no other rollout starts before it says how that ended.
+		e.passes(1)
+		got := e.want(t, r.ID, core.RolloutDraining, "OWN=updating", "A=skipped")
+		saysMute(t, got, "while the rollout drains")
+		if got.Outcome != core.RolloutFailed || got.Error == nil || got.Error.Code != string(errcode.HostNoAnswer) {
+			t.Errorf("rollout = %+v", got)
+		}
+		e.passes(limit)
+		if want := []string{"rollout.failed OWN host.no_answer"}; !slices.Equal(n.sent, want) {
+			t.Errorf("notified %v, want %v once, as the rollout stops", n.sent, want)
+		}
+		delete(e.fleet.applyErr, "OWN")
+		e.passes(1) // it never took the plan, which has expired
+		e.want(t, r.ID, core.RolloutFailed, "OWN=skipped", "A=skipped")
+	})
+	t.Run("that says for ever that it is at work", func(t *testing.T) {
+		e, r, n := setup(t)
+		e.fleet.failNext["OWN"] = fakeFailure{state: core.StateApplying}
+		e.passes(limit)
+		e.want(t, r.ID, core.RolloutRunning, "OWN=updating", "A=waiting")
+		e.passes(1)
+		got := e.want(t, r.ID, core.RolloutDraining, "OWN=updating", "A=skipped")
+		if got.Outcome != core.RolloutFailed || got.Error == nil || got.Error.Code != string(errcode.UpdateInterrupted) || len(n.sent) != 1 {
+			t.Errorf("rollout = %+v, notified %v", got, n.sent)
+		}
+	})
+	t.Run("that answers in time", func(t *testing.T) {
+		e, r, n := setup(t)
+		e.fleet.planErr["OWN"] = mute
+		e.passes(limit)
+		delete(e.fleet.planErr, "OWN")
+		e.passes(1)
+		got := e.want(t, r.ID, core.RolloutRunning, "OWN=updating", "A=waiting")
+		if h := got.Hosts[0]; h.Error != nil || h.OperationID == nil || len(n.sent) != 0 {
+			t.Errorf("host = %+v, notified %v; want its update followed", h, n.sent)
+		}
+	})
+}
+
+// recordedNotices keeps "<kind> <host> <error code>" of each event.
+type recordedNotices struct{ sent []string }
+
+func (n *recordedNotices) Emit(_ context.Context, _ *sql.Tx, e core.NotifyEvent) error {
+	n.sent = append(n.sent, e.Kind+" "+e.HostID+" "+e.Facts.ErrorCode)
+	return nil
 }
 
 func TestDriverCancelledWhileABackupRunHoldsItsLock(t *testing.T) {

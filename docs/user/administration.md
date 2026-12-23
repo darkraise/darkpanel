@@ -253,6 +253,14 @@ host at its version. A change that needs a person, to confirm or to repair it,
 is not waited for: it fails the host with `update.unconfirmed_changes`, and
 the rollout stops.
 
+A host that is connected but does not answer is asked for 10 minutes, and its
+row says so. Then it fails with `host.no_answer`, and the rollout stops. If the
+host was sent its update before that, the update may still run. The rollout then
+stops as well, but it stays "Draining" until the host says how the update ended.
+"Cancel rollout" ends that too, with "Cancel without waiting for the host that
+is updating". A host that cannot read the list of releases fails at once with
+`update.index_unavailable`, and its row says what is in the way.
+
 - `core.update.apply`: `darkpanel update apply --host <host> --version <version> --channel <channel>`
   needs `operate`. It updates one host to a signed release. The change
   completes before the services restart, and `core.update.status` follows the

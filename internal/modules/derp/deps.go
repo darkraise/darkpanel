@@ -110,7 +110,7 @@ func productionDP() dp {
 		socket = absentSocket
 	}
 	client := tslocal.New(socket)
-	index := update.NewIndexSource(trustedkeys.BaseURL(), &http.Client{Timeout: 30 * time.Second}, core.SystemClock{})
+	index := update.NewIndexSource(trustedkeys.BaseURL(), &http.Client{}, core.SystemClock{})
 	src := download.Source{
 		Client:   &http.Client{Timeout: 5 * time.Minute},
 		BaseURL:  trustedkeys.BaseURL(),
