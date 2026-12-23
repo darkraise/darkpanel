@@ -175,9 +175,13 @@ function Exposure({
     const rows = exposure.data.rows.filter(
       (row) => row.container?.name === ref.name && ref.ports.some((p) => p.protocol === row.proto && p.bindings.some((b) => b.hostPort === row.port)),
     )
+    const { unsupported = [], dockerUnavailable } = exposure.data
+    const unknown = unsupported.length > 0 ? unsupported.join("; ") : dockerUnavailable
     body =
       rows.length === 0 ? (
-        <p>The firewall reports no listening port for this container.</p>
+        <p className="wrap-anywhere">
+          {unknown === undefined ? "The firewall reports no listening port for this container." : `Who reaches this container's ports is unknown: ${unknown}`}
+        </p>
       ) : (
         <ul aria-label="Published ports" className="flex flex-col gap-2">
           {rows.map((row, i) => (

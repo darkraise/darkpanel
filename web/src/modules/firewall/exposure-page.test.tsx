@@ -183,6 +183,12 @@ test("a host with no listening ports shows an empty state and its notes", async 
   expect(screen.queryByRole("radio")).toBeNull()
 })
 
+test.each([{ unsupported: ["nftables table inet mine has a base chain with rules"] }, { dockerUnavailable: "the Docker daemon is not reachable" }])("a host that could not be judged does not say that nothing listens: %o", async (over) => {
+  epRender({ [EXPOSURE]: { body: fwExposure({ rows: [], notes: ["no verdict is computed"], ...over }) } })
+  expect(await screen.findByText("no verdict is computed")).toBeTruthy()
+  expect(screen.queryByText("No listening ports")).toBeNull()
+})
+
 test("a failed read shows the server's reason", async () => {
   epRender({ [EXPOSURE]: { status: 409, body: { type: "about:blank", title: "Unavailable", status: 409, detail: "the firewall module is unavailable on this host", code: "module.unavailable" } } })
   expect((await screen.findByRole("alert")).textContent).toBe("the firewall module is unavailable on this host")

@@ -295,4 +295,6 @@ export interface ExposureRow {
 export interface ExposureView {
   rows: ExposureRow[]
   notes?: string[] // out of sync, unsupported, Docker unavailable
+  unsupported?: string[] // why nothing on this host can be judged; rows is empty then
+  dockerUnavailable?: string // why Docker's published ports are missing from rows
 }

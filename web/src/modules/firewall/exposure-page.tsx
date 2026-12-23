@@ -91,7 +91,7 @@ function Reachability({ row }: { row: ExposureRow }) {
   )
 }
 
-function ExposureTable({ view }: { view: ExposureView }) {
+export function ExposureTable({ view }: { view: ExposureView }) {
   const [proto, setProto] = useState("all")
   const [family, setFamily] = useState("all")
   const [internetOnly, setInternetOnly] = useState(false)
@@ -105,11 +105,13 @@ function ExposureTable({ view }: { view: ExposureView }) {
       </AlertDescription>
     </Alert>
   )
+  // The notes say why, and ports that nobody has judged are not ports that nobody reaches.
+  const unjudged = (view.unsupported ?? []).length > 0 || view.dockerUnavailable !== undefined
   if (view.rows.length === 0) {
     return (
       <div className="flex flex-col gap-4">
         {noteList}
-        <EmptyState title="No listening ports" description="Nothing on this host is listening for connections." />
+        {!unjudged && <EmptyState title="No listening ports" description="Nothing on this host is listening for connections." />}
       </div>
     )
   }

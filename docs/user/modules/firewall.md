@@ -801,7 +801,7 @@ of a framework file, a Docker or tailscaled chain, a line of the block, or
 `[Docker nftables]` stand behind the rules of the two tables. The exposure page
 can show only TCP or UDP, only IPv4 or IPv6, and only the ports the internet can
 reach. A host with an unsupported configuration has no rows, and the page says
-why.
+why. The page of a container then says that who reaches its ports is unknown.
 
 On a WireGuard interface only the addresses that its peers may use count. So a
 port that is open to everyone stays `open` when a network comes up. One that

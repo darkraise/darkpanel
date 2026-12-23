@@ -200,6 +200,15 @@ test("exposure lists the firewall rows of this container's published ports only"
   expect(cpCalls(calls, CP_EXPOSURE)).toHaveLength(1)
 })
 
+test.each<[why: string, view: ExposureView]>([
+  ["nftables table inet mine has a base chain with rules", { rows: [], unsupported: ["nftables table inet mine has a base chain with rules"] }],
+  ["the Docker daemon is not reachable", { rows: [cpRow({ name: "db", port: 5432 })], dockerUnavailable: "the Docker daemon is not reachable" }],
+])("ports that nobody could judge are unknown, not unreachable: %s", async (why, body) => {
+  cpRender({ exposure: { body } })
+  expect(await screen.findByText(`Who reaches this container's ports is unknown: ${why}`)).toBeTruthy()
+  expect(screen.queryByText("The firewall reports no listening port for this container.")).toBeNull()
+})
+
 test.each([
   { name: "not listed", firewall: null, text: "The firewall module is not enabled on this host." },
   { name: "disabled", firewall: cpState("firewall", false), text: "The firewall module is not enabled on this host." },
