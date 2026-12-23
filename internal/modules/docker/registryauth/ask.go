@@ -124,6 +124,9 @@ func (h *Host) failed(ref string, auth dockerapi.RegistryAuth, err error) *errco
 func (h *Host) unanswered(registry string, auth dockerapi.RegistryAuth, err error) *errcode.Error {
 	e := h.Unanswered(registry, auth, err)
 	e.Err = imagecheck.Reason(imagecheck.ReasonOf(err))
+	if answer, _ := dockerapi.ClassifyRegistry(err); answer == dockerapi.AnswerLockedOut {
+		e.Err = errors.Join(e.Err, imagecheck.ErrLockedOut)
+	}
 	return e
 }
 

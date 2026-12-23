@@ -426,7 +426,9 @@ as `unknown`, but when the registry has an image of the same name it shows
 as an update available, and an update pulls that image in place of yours.
 Set no automatic update window on a project with such an image.
 
-A registry that answered with a rate limit is asked again after 6 hours.
+A registry that answered with a rate limit is asked again after 6 hours, and one
+that has locked the host or its user out after too many wrong sign-ins after 15
+minutes.
 
 `docker.compose.update` updates the images of a recorded project with its
 stored profiles. It needs the `operate` scope and runs for up to 30 minutes.

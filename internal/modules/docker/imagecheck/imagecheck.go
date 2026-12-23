@@ -42,6 +42,11 @@ type Reason string
 
 func (r Reason) Error() string { return string(r) }
 
+// ErrLockedOut stands beside ReasonRateLimited in the error of a
+// DistributionInspect when the limit is one of some minutes: too many wrong
+// sign-ins came from the host.
+var ErrLockedOut = errors.New("locked out after too many wrong sign-ins")
+
 // ReasonOf is the reason of the Unknown status of a reference whose registry
 // answered err: the one in its chain, or else what the answer says.
 func ReasonOf(err error) string {
@@ -71,8 +76,10 @@ const (
 	// force asks the registry again. It is an hour short of a day because a
 	// daily check may come earlier in the day than the one before.
 	Interval = 23 * time.Hour
-	// RateLimitWait is how long a rate-limited reference waits.
+	// RateLimitWait is how long a rate-limited reference waits, and LockoutWait
+	// how long one with ErrLockedOut.
 	RateLimitWait = 6 * time.Hour
+	LockoutWait   = 15 * time.Minute
 
 	// maxImages is how many images a Result keeps for a reference.
 	maxImages = 50
@@ -328,7 +335,10 @@ func Check(ctx context.Context, api API, ref string, running []string, store str
 			return Result{}, false, err
 		}
 		r.Status, r.Reason, r.Images = Unknown, ReasonOf(err), prev.Images
-		if r.Reason == ReasonRateLimited {
+		switch {
+		case errors.Is(err, ErrLockedOut):
+			r.RetryAfter = now.Add(LockoutWait)
+		case r.Reason == ReasonRateLimited:
 			r.RetryAfter = now.Add(RateLimitWait)
 		}
 		return r, true, nil

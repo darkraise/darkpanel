@@ -1199,6 +1199,24 @@ func TestRegistryCheckNoVerdict(t *testing.T) {
 	}
 }
 
+// A registry that has locked the host out for some minutes is asked again after
+// those, and not after the hours of a limit on requests.
+func TestRegistryCheckLockedOut(t *testing.T) {
+	for message, wait := range map[string]time.Duration{
+		"toomanyrequests: too many failed login attempts for username or IP address": 15 * time.Minute,
+		"toomanyrequests: You have reached your unauthenticated pull rate limit.":    6 * time.Hour,
+	} {
+		r := newRegistryRig(t)
+		r.uses("ghcr.io/acme/app:1")
+		r.h.docker.onRequest = func(string, dockerapi.RegistryAuth) error { return dkAPIError(429, "%s", message) }
+		at := r.h.clock.Now()
+		got := r.check(false)
+		if ref := icRef(t, icUpdates(t, r.h, r.k), "ghcr.io/acme/app:1"); got[ref.Ref] != "rate limited" || ref.RetryAfter != checkTime(at.Add(wait)) {
+			t.Errorf("%q: %q, asked again at %s; want it rate limited until %s", message, got[ref.Ref], ref.RetryAfter, checkTime(at.Add(wait)))
+		}
+	}
+}
+
 // Whatever changes the sign-in to a registry has the next check ask about that
 // registry's images, and about no others, before a day is over. A check that was
 // under way knew the sign-in of before.

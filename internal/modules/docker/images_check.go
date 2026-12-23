@@ -41,7 +41,7 @@ const (
 
 // ImagesCheckInput is docker.images.check's input.
 type ImagesCheckInput struct {
-	Force bool `json:"force,omitempty" jsonschema_description:"Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours."`
+	Force bool `json:"force,omitempty" jsonschema_description:"Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours, or 15 minutes when its registry has locked the host out after too many wrong sign-ins."`
 }
 
 // ImageUpdates is what docker.images.check and docker.images.updates answer.
