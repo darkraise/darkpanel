@@ -292,6 +292,9 @@ func TestAChangeWhoseEndIsUnknown(t *testing.T) {
 			"POST /api/v1/hosts/h1/actions/demo.item.add/v1/apply: unexpected answer 502 Bad Gateway": {status: 502, reply: "<html>"},
 			"Internal error (internal)": {status: 500, problem: true,
 				reply: `{"type":"about:blank","title":"Internal error","status":500,"detail":"Internal error","code":"internal"}`},
+			// The controller stops while it waits for the host.
+			"Unavailable (unavailable)": {status: 503, problem: true,
+				reply: `{"type":"about:blank","title":"Unavailable","status":503,"detail":"Unavailable","code":"unavailable"}`},
 		} {
 			lost.status, lost.reply, lost.problem = answer.status, answer.reply, answer.problem
 			errOut, code := run(t, lost)

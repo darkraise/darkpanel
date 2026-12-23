@@ -405,7 +405,7 @@ func (a *app) planAndApply(cmd *cobra.Command, calls actionCalls, input any, agr
 	switch {
 	case err == nil:
 		return waitChange(cmd, calls.change, ch, raw)
-	case ctx.Err() != nil, errors.As(err, &refusal) && refusal.Code != errcode.Internal:
+	case ctx.Err() != nil, errors.As(err, &refusal) && refusal.Code.Answered():
 		return changeWire{}, nil, err
 	}
 	// Whoever was asked may still finish an apply whose answer is lost, so

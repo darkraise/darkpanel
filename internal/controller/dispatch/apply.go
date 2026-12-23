@@ -187,21 +187,20 @@ func checkApplied(v core.ChangeView, hostID string, a core.ActionRef) error {
 // change was committed, so the plan may be unmarked. The engines answer a code
 // only then: what a handler returns once its change is committed is recorded in
 // the change. An error without a code keeps the plan marked, since a lost reply
-// or an internal error may follow a committed change, and so do these codes:
-// three name a change, plan.principal_mismatch is checked before the plan's
-// change is looked up, so another principal's concurrent apply may hold one,
-// and the others say that no answer was had.
+// may follow a committed change, and so does a code that is no answer. So do
+// these: three name a change, and plan.principal_mismatch is checked before the
+// plan's change is looked up, so another principal's concurrent apply may hold
+// one.
 func noChange(err error) bool {
 	var coded *errcode.Error
 	if !errors.As(err, &coded) {
 		return false
 	}
 	switch coded.Code {
-	case errcode.Internal, errcode.Unavailable, errcode.HostOffline, errcode.DeadlineExceeded, errcode.PlanPrincipalMismatch,
-		errcode.ChangeNotFound, errcode.ChangeNotPending, errcode.ChangeBusy:
+	case errcode.PlanPrincipalMismatch, errcode.ChangeNotFound, errcode.ChangeNotPending, errcode.ChangeBusy:
 		return false
 	}
-	return true
+	return coded.Code.Answered()
 }
 
 // index records the host of an agent change, so Change, Confirm and Revert

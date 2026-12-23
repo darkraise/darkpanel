@@ -29,7 +29,7 @@ its exit status:
 | Status | Meaning |
 |---|---|
 | 0 | The change is completed or confirmed, or it waits for you to confirm it. |
-| 1 | The change ended in any other way, such as `failed` or `needs_repair`, or its end is not known. That is so when nobody has answered for 10 minutes: the change may still run, and the command says how to look at it. |
+| 1 | The change ended in any other way, such as `failed` or `needs_repair`, or its end is not known. That is so when nobody has answered for 10 minutes: the change may still run, and the command says how to look at it. It is so too when the answer to the apply was lost, as by a controller that stops: the command says that it does not know whether the plan was applied. Look at `darkpanel change list` before you run it again, or the change can run twice. |
 | 2 | The command line is wrong. |
 | 3 | Nothing was applied: a guard failed, or you did not agree. |
 | 4 | The sign-in or the token was refused. |
@@ -284,7 +284,9 @@ Git server, a registry or a backup destination that is slow or does not answer
 holds up no update and causes no rollback. A request to the controller has 2
 seconds to end. A page or a command that still waits then gets "Unavailable"
 (`unavailable`): ask again a moment later. A change goes on where it runs, and
-applying its plan again shows the change and does nothing twice. A change of
+applying its plan again shows the change and does nothing twice. A command that
+is run again makes a plan of its own: look at `darkpanel change list` first,
+which shows the change when it began. A change of
 several steps, such as the setup of a repository, is undone or waits for its
 repair if a step was still to come. A fetch of a stack that was due, and an
 automatic deploy or image update that had not started, follow within a minute,

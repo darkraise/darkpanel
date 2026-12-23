@@ -223,3 +223,12 @@ func TestAdminDetail(t *testing.T) {
 		}
 	}
 }
+
+func TestAnswered(t *testing.T) {
+	for code := range registry {
+		none := code == Internal || code == Unavailable || code == HostOffline || code == DeadlineExceeded
+		if got := code.Answered(); got == none {
+			t.Errorf("%s.Answered() = %t, want %t", code, got, !none)
+		}
+	}
+}
