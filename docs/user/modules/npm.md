@@ -59,7 +59,8 @@ and refuse with `npm.not_public` otherwise.
   - With the integration off where Docker uses nftables, such rules do not reach
     a container, so the deploy opens nothing. Turn the integration on before you
     deploy: otherwise UFW's default for routed traffic decides, which closes
-    ports 80 and 443 or, if it is `ACCEPT`, opens them to everyone.
+    ports 80 and 443 unless a `ufw route allow` of yours fits them or, if it is
+    `ACCEPT`, opens them to everyone.
   - With the integration off on a host whose firewall Darkpanel cannot manage,
     open the ports yourself.
 

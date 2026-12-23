@@ -165,6 +165,7 @@ func TestDmDockerBackends(t *testing.T) {
 		"Docker Swarm is on, which Darkpanel does not support with Docker's nftables backend",
 		`Docker's firewall rules are switched off ("iptables": false in <file>)`,
 		"the packet mark 0x1000000 is used by a rule that is not Darkpanel's: <rule>",
+		`interface "<name>" is not Docker's, and Darkpanel's table would take it for Docker's: its name has other characters than letters, digits, '_', '-' and '.'`,
 
 		"the Docker integration is not supported on this host: <reasons>",
 		"the Docker integration needs UFW's default for routed traffic to be deny or reject while Docker uses its nftables backend",
@@ -187,9 +188,11 @@ func TestDmDockerBackends(t *testing.T) {
 		"Darkpanel's table is not loaded at boot: its unit is missing or off.",
 		`Docker does not start again: "firewall-backend" is set twice.`,
 		"Docker starts with nftables next, and Darkpanel's table is not loaded.",
+		"Docker writes no firewall rules after its next start.",
 		"nftables.service is running.",
 		"DOCKER-USER holds rules that stop working at the next start.",
 		"Docker's tables have parts that Darkpanel does not know.",
+		"Docker's tables could not be read.",
 		"IPV6=no in /etc/default/ufw: UFW drops the IPv6 traffic of Docker network <name>",
 		"UFW is off.",
 	)...)
@@ -199,7 +202,7 @@ func TestDmDockerBackends(t *testing.T) {
 	dcMentions(t, "docs/user/lockout-recovery.md", off, remove)
 	dcMentions(t, "docs/user/uninstall.md", "sudo ufw default allow routed", "/etc/ufw/darkpanel-docker.nft")
 	dcMentions(t, dmPages["docker"], "`pinBackend`", `Docker may change its firewall backend with this update. To stay on iptables, choose "Keep iptables" on the Firewall page first`)
-	dcMentions(t, dmPages["system"], "`pinBackend`")
+	dcMentions(t, dmPages["system"], "`pinBackend`", "`manual`")
 	dcMentions(t, "docs/user/modules/npm.md", "UFW's incoming rules do not reach container ports while Docker uses its nftables backend: turn the Docker integration on, or deploy without opening ports")
 }
 

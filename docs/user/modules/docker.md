@@ -67,6 +67,12 @@ command line that is `pinBackend`, which needs `firewallIntegration`:
 darkpanel system docker install --host-id <host-id> --firewall-integration --pin-backend
 ```
 
+On a host with an `/etc/docker/daemon.json` from before that names nftables, the
+integration can stop other traffic that the host forwards. The install is then
+undone, and its message names that traffic. **Retry** has the box **Let other
+forwarded traffic stop** for it, and the command line `--manual`. To keep the
+traffic, add the rules that the message names first.
+
 The install is refused with:
 
 - `system.docker_present` when Docker Engine or the distribution's Docker
@@ -92,6 +98,8 @@ explains:
 ```text
 Docker may change its firewall backend with this update. To stay on iptables, choose "Keep iptables" on the Firewall page first
 ```
+
+Where something is in the way of that button, the line gives the reason instead.
 
 ### Uninstall
 
