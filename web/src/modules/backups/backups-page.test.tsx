@@ -422,11 +422,11 @@ describe("runs", () => {
 
   test("a run whose sources are stored but whose later step failed says so", async () => {
     const base = runsDefault[0]!
-    const run = { ...base, id: "R1", state: "partial" as const, errorCode: "internal", cause: "repository is already locked", snapshots: [{ ...base.snapshots[0]!, state: "succeeded" as const, errorCode: undefined, cause: undefined }] }
+    const run = { ...base, id: "R1", state: "partial" as const, errorCode: "backups.restic_failed", cause: "repository is already locked", snapshots: [{ ...base.snapshots[0]!, state: "succeeded" as const, errorCode: undefined, cause: undefined }] }
     render("read", { [RUNS]: ok({ runs: [run], cursor: "", module: "on", plans: [] }) })
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "View runs of databases" }))
-    expect(await screen.findByText("The sources are stored, but a later step failed: internal")).toBeTruthy()
+    expect(await screen.findByText("The sources are stored, but a later step failed: backups.restic_failed")).toBeTruthy()
     expect(screen.queryByText(/Some sources failed/)).toBeNull()
     expect(screen.getByText("repository is already locked")).toBeTruthy()
   })
