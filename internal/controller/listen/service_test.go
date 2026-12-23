@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -408,6 +410,46 @@ func TestServiceShutdownDuringChecks(t *testing.T) {
 	}
 }
 
+// A check may wait for the host's agent; Shutdown ends it and does not wait.
+func TestServiceShutdownEndsACheck(t *testing.T) {
+	f := newServiceFixture(t)
+	f.ifs.set(true, "100.64.0.1")
+	specs, err := ParseSpecs([]string{"tailscale"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := make(chan struct{}, 1)
+	agent := &tcReader{answer: func(ctx context.Context, n int) (json.RawMessage, error) {
+		if n > 1 {
+			waits <- struct{}{}
+			<-ctx.Done()
+		}
+		return nil, errors.New("no certificate")
+	}}
+	deps := agent.deps(slog.New(slog.DiscardHandler))
+	s, err := Start(context.Background(), Config{
+		Specs: specs, Hostname: "panel", DB: f.db, Authority: f.auth, Clock: f.clock, Sources: &deps,
+		Handler: schemeHandler(), Log: slog.New(slog.DiscardHandler), Interfaces: f.ifs.list, Bind: f.binder.bind,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := make(chan struct{})
+	go func() {
+		defer close(checked)
+		f.clock.Advance(CheckInterval)
+	}()
+	<-waits
+	began := time.Now()
+	if err := s.Shutdown(context.Background()); err != nil {
+		t.Error(err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("Shutdown took %v while a check waited for the agent", took)
+	}
+	<-checked
+}
+
 func TestServiceSharesOneTLSConfig(t *testing.T) {
 	f := newServiceFixture(t)
 	specs, err := ParseSpecs([]string{"tailscale"})
@@ -425,11 +467,11 @@ func TestServiceSharesOneTLSConfig(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
 	issued := s.leaf.cur.Load()
-	cfg, err := s.TLSConfig()
+	cfg, err := s.TLSConfig(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.TLSConfig()
+	again, err := s.TLSConfig(context.Background())
 	if err != nil || cfg == nil || cfg != again || cfg != s.set.cfg.TLS {
 		t.Fatal("TLSConfig is not the one configuration the HTTPS listeners clone")
 	}
@@ -455,7 +497,7 @@ func TestServiceTLSConfigIssuesALeafForPlainListeners(t *testing.T) {
 	if s.leaf.cur.Load() != nil {
 		t.Fatal("plain listeners issued a leaf")
 	}
-	cfg, err := s.TLSConfig()
+	cfg, err := s.TLSConfig(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +512,7 @@ func TestServiceTLSConfigIssuesALeafForPlainListeners(t *testing.T) {
 	if !reflect.DeepEqual(leaf.DNSNames, []string{"panel", "localhost"}) || len(leaf.IPAddresses) != 0 {
 		t.Fatalf("leaf SANs %v %v, want the hostname and localhost without IP addresses", leaf.DNSNames, leaf.IPAddresses)
 	}
-	if _, err := s.TLSConfig(); err != nil || s.leaf.cur.Load().cert != first {
+	if _, err := s.TLSConfig(context.Background()); err != nil || s.leaf.cur.Load().cert != first {
 		t.Fatalf("a second TLSConfig = %v or replaced the leaf", err)
 	}
 	if issued, err := s.leaf.Ensure(context.Background(), addrs("100.64.0.1")); err != nil || !issued {
@@ -490,7 +532,7 @@ func TestServiceTLSConfigResumesSessionsAcrossClones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, err := s.TLSConfig()
+	shared, err := s.TLSConfig(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +589,7 @@ func TestServiceRenewsTheLeafTLSConfigIssued(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := s.TLSConfig()
+	cfg, err := s.TLSConfig(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

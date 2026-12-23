@@ -28,6 +28,8 @@ var ErrClosed = errors.New("listen: the listener set is shut down")
 // SetConfig configures a Set.
 type SetConfig struct {
 	Handler http.Handler
+	// BaseContext is every server's http.Server.BaseContext; nil is none.
+	BaseContext func(net.Listener) context.Context
 	// TLS serves the HTTPS endpoints; each server takes a clone.
 	TLS *tls.Config
 	// Bind opens the sockets; nil means Bind.
@@ -145,6 +147,7 @@ func addrUnavailable(err error) bool {
 func (s *Set) serve(e Endpoint, ln net.Listener) *running {
 	srv := &http.Server{
 		Handler:           s.cfg.Handler,
+		BaseContext:       s.cfg.BaseContext,
 		ReadHeaderTimeout: ReadHeaderTimeout,
 		ReadTimeout:       ReadTimeout,
 		WriteTimeout:      WriteTimeout,

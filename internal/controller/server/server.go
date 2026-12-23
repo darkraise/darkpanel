@@ -44,13 +44,21 @@ const LockName = "controller.lock"
 // BackupsKept is how many migration backups the controller database keeps.
 const BackupsKept = 5
 
-// ShutdownTimeout bounds the graceful shutdown of the listeners and the
-// controller socket in Run, and in the cleanup of a failed Start. The service
-// stops after them take no deadline: the process exits right after, and a
-// hung revert holds up Close (register row 51). The runtime listeners may use
-// half of the time left when their step starts, so the network listeners that
-// stop after them always keep the rest.
-const ShutdownTimeout = 30 * time.Second
+// How long a shutdown takes. systemd kills the controller TimeoutStopSec after
+// it was asked to stop and calls that a failure, which rolls back an update that
+// runs, so nothing may hold the shutdown up for as long as it likes.
+const (
+	// RequestGrace is how long the requests that run may go on. Then their
+	// contexts end.
+	RequestGrace = 2 * time.Second
+	// requestEnd is how long they, and the services, may take to end after that.
+	requestEnd = time.Second
+	// ShutdownTimeout bounds the whole shutdown. What still runs then ends with
+	// the process, and the next start finds it as after a power cut.
+	ShutdownTimeout = 7 * time.Second
+	// stepLeast is what a step has although another one used up the time.
+	stepLeast = 100 * time.Millisecond
+)
 
 // lockStep names the Shutdown steps that release the locks.
 const lockStep = "lock"
@@ -130,10 +138,17 @@ type Server struct {
 	services
 	listeners
 
-	mu       sync.Mutex // serialises Shutdown
-	closers  []closer
-	shutdown bool
-	err      error
+	// requests is the base context of every request; cutRequests ends it.
+	requests    context.Context
+	cutRequests context.CancelFunc
+
+	mu      sync.Mutex // serialises Shutdown
+	closers []closer
+	// requestSteps is the first of closers that ends with the requests, by
+	// requestEnd after RequestGrace.
+	requestSteps int
+	shutdown     bool
+	err          error
 }
 
 // Start opens the stores and starts the services and the listeners. On an
@@ -143,6 +158,7 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 		return nil, errors.New("server: Options.Paths is required")
 	}
 	s := &Server{opts: opts, clock: opts.Clock, log: opts.Log}
+	s.requests, s.cutRequests = context.WithCancel(context.Background())
 	if s.clock == nil {
 		s.clock = core.SystemClock{}
 	}
@@ -151,9 +167,7 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 	}
 	for _, step := range []func(context.Context) error{s.openStorage, s.startServices, s.startListeners} {
 		if err := step(ctx); err != nil {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
-			defer cancel()
-			return nil, errors.Join(err, s.Shutdown(cleanup))
+			return nil, errors.Join(err, s.Shutdown(context.WithoutCancel(ctx)))
 		}
 	}
 	return s, nil
@@ -166,12 +180,37 @@ func (s *Server) onShutdown(name string, stop func(ctx context.Context) error) {
 	s.closers = append(s.closers, closer{name, stop})
 }
 
+// onStop registers stop, which asks what runs to end and waits until it has.
+// Shutdown gives it up when the time is over, and after stepLeast at the
+// earliest.
+func (s *Server) onStop(name string, stop func()) {
+	s.onShutdown(name, func(ctx context.Context) error {
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			stop()
+		}()
+		select {
+		case <-stopped:
+			return nil
+		case <-ctx.Done():
+		}
+		select {
+		case <-stopped:
+			return nil
+		case <-time.After(stepLeast):
+			return ctx.Err()
+		}
+	})
+}
+
 // Shutdown stops everything Start started, in reverse order, one step at a
-// time; listeners let running requests finish until ctx ends. When a step
-// failed and ctx has ended, the locks are kept until the process exits: a
-// request that did not finish may still change the host, and another serve
-// must not recover its change meanwhile. A second call, concurrent or later,
-// waits for the first and returns its result.
+// time, within ShutdownTimeout or until ctx ends. Streams end at once, and other
+// requests once RequestGrace is over. A step that would wait longer than it may
+// is given up and logged, which is no error. The locks are then kept until the
+// process exits: what still runs may change the host, and another serve must
+// not recover its change meanwhile. A second call, concurrent or later, waits
+// for the first and returns its result.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -180,14 +219,32 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	s.shutdown = true
 	s.topo.close()
+	if s.apiServer != nil {
+		s.apiServer.CloseStreams()
+	}
+	defer s.cutRequests()
+	defer time.AfterFunc(RequestGrace, s.cutRequests).Stop()
+	ctx, cancel := context.WithTimeout(ctx, ShutdownTimeout)
+	defer cancel()
+	requests, cancel := context.WithTimeout(ctx, RequestGrace+requestEnd)
+	defer cancel()
 	var errs []error
+	cut := false
 	for i := len(s.closers) - 1; i >= 0; i-- {
-		if s.closers[i].name == lockStep && len(errs) > 0 && ctx.Err() != nil {
-			s.log.Warn("server: shutdown ran out of time; the lock is kept until the process exits")
+		c, limit := s.closers[i], ctx
+		if i >= s.requestSteps {
+			limit = requests
+		}
+		if c.name == lockStep && cut {
+			s.log.Warn("server: the lock is kept until the process exits, since something may still run")
 			continue
 		}
-		if err := s.closers[i].close(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("server: stop %s: %w", s.closers[i].name, err))
+		switch err := c.close(limit); {
+		case errors.Is(err, context.DeadlineExceeded):
+			cut = true
+			s.log.Warn("server: the shutdown cut off what a step still waited for", "step", c.name, "err", err)
+		case err != nil:
+			errs = append(errs, fmt.Errorf("server: stop %s: %w", c.name, err))
 		}
 	}
 	s.closers = nil

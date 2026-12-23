@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,20 +35,24 @@ type problem struct {
 }
 
 // writeProblem answers err as problem details. A code outside the registry
-// becomes internal. A 5xx answer carries only the code's title and no field
-// errors, because neither the detail nor the cause of an internal failure is
-// client-safe; the cause is logged instead.
+// becomes internal, and a request that was cut off, because the controller
+// stops or its client left, unavailable. A 5xx answer carries only the code's
+// title and no field errors, because neither the detail nor the cause of an
+// internal failure is client-safe; the cause is logged instead.
 func writeProblem(w http.ResponseWriter, log *slog.Logger, err error) {
 	e := errcode.From(err)
-	code := e.Code
-	if !errcode.Known(code) {
+	code, level := e.Code, slog.LevelError
+	switch {
+	case !errcode.Known(code):
 		code = errcode.Internal
+	case code == errcode.Internal && errors.Is(err, context.Canceled):
+		code, level = errcode.Unavailable, slog.LevelInfo
 	}
 	status := code.Status()
 	p := problem{Type: "about:blank", Title: code.Title(), Status: status, Detail: e.Detail, Code: code, Errors: e.Fields}
 	if status >= http.StatusInternalServerError {
 		p.Detail, p.Errors = code.Title(), nil
-		log.Error("api: request failed", "code", e.Code, "err", err)
+		log.Log(context.Background(), level, "api: request failed", "code", e.Code, "err", err)
 	}
 	if p.Detail == "" {
 		p.Detail = code.Title()

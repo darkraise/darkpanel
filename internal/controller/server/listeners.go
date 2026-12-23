@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
-	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/api"
 	"github.com/darkraise/darkpanel/internal/controller/listen"
@@ -64,7 +64,7 @@ func (s *Server) startListeners(ctx context.Context) error {
 	}
 	svc, err := listen.Start(ctx, listen.Config{
 		Specs: specs, Hostname: s.hostname, DB: s.controllerDB, Authority: authority, Clock: s.clock,
-		Handler: srv.Handler(), Log: s.log, Interfaces: s.opts.Interfaces, Bind: s.opts.Bind,
+		Handler: srv.Handler(), BaseContext: s.requestContext, Log: s.log, Interfaces: s.opts.Interfaces, Bind: s.opts.Bind,
 		OnServeError: s.serveFailure,
 		Sources:      &listen.SourceDeps{Dispatch: s.dispatcher, LocalHostID: s.localHostID, Log: s.log},
 	})
@@ -77,21 +77,14 @@ func (s *Server) startListeners(ctx context.Context) error {
 	// The runtime listeners share the HTTPS listeners' TLS configuration
 	// (spec 1.10); every listener recorded open, also one an action opened
 	// during startup recovery, is bound here.
-	tlsConfig, err := svc.TLSConfig()
+	tlsConfig, err := svc.TLSConfig(ctx)
 	if err != nil {
 		return err
 	}
 	if err := s.startRuntimeListeners(ctx, srv.RuntimeHandler, tlsConfig); err != nil {
 		return err
 	}
-	s.onShutdown("runtime listeners", func(ctx context.Context) error {
-		ctx, cancel := halfOfRemaining(ctx)
-		defer cancel()
-		return s.runtimeListeners.Shutdown(ctx)
-	})
-	// Registered after the listeners, so it runs before their shutdown,
-	// which waits for running requests.
-	s.onShutdown("stream responses", func(context.Context) error { srv.CloseStreams(); return nil })
+	s.onShutdown("runtime listeners", s.runtimeListeners.Shutdown)
 	// The source stays set after Shutdown, so the state then reads that the
 	// listeners are shut down.
 	srv.SetListenerState(func() api.ListenerState {
@@ -109,6 +102,7 @@ func (s *Server) startListeners(ctx context.Context) error {
 		return err
 	}
 	sock := srv.SocketServer()
+	sock.BaseContext = s.requestContext
 	served := make(chan error, 1)
 	go func() {
 		err := sock.Serve(srv.SocketListener(ln, nil))
@@ -120,6 +114,9 @@ func (s *Server) startListeners(ctx context.Context) error {
 	}()
 	s.onShutdown("controller socket", func(ctx context.Context) error {
 		err := sock.Shutdown(ctx)
+		if err != nil {
+			_ = sock.Close()
+		}
 		if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
 			err = errors.Join(err, serveErr)
 		}
@@ -129,7 +126,7 @@ func (s *Server) startListeners(ctx context.Context) error {
 	// Registered last, so the services stop first and see the dispatcher and
 	// the listeners until they have returned.
 	runner := startServiceRunner(serviceRunnerConfig{Services: services, Suspended: s.quarantined, Clock: s.clock, Log: s.log})
-	s.onShutdown("controller services", func(context.Context) error { runner.stop(); return nil })
+	s.onStop("controller services", runner.stop)
 
 	urls := make([]string, 0, len(svc.State().Listeners))
 	for _, b := range svc.State().Listeners {
@@ -150,18 +147,8 @@ func (s *Server) startRuntimeListeners(ctx context.Context, handler listen.Runti
 	return nil
 }
 
-// halfOfRemaining bounds a step to half of the time ctx has left. The runtime
-// listeners stop before the network listeners and share one deadline with
-// them, so a runtime listener that does not drain must not use all of it and
-// leave the network listeners no time to stop.
-func halfOfRemaining(ctx context.Context) (context.Context, context.CancelFunc) {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		return context.WithCancel(ctx)
-	}
-	now := time.Now()
-	return context.WithDeadline(ctx, now.Add(deadline.Sub(now)/2))
-}
+// requestContext is the BaseContext of every server that takes requests.
+func (s *Server) requestContext(net.Listener) context.Context { return s.requests }
 
 // withUnbound adds to the listener message that unbound runtime listeners
 // are down, so an exposure whose listener cannot bind does not look live.
@@ -185,9 +172,9 @@ func (s *Server) serveFailure(err error) {
 }
 
 // Run starts a server, serves until ctx ends or a listener or the socket
-// stops serving on its own, and then shuts it down, giving the listeners and
-// the socket ShutdownTimeout to finish. It returns that serving error joined
-// with Shutdown's. It is `darkpanel serve`.
+// stops serving on its own, and then shuts it down within ShutdownTimeout. It
+// returns that serving error joined with Shutdown's: none when it was asked to
+// stop, whatever it had to cut off. It is `darkpanel serve`.
 func Run(ctx context.Context, opts Options) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -202,9 +189,7 @@ func Run(ctx context.Context, opts Options) error {
 		s.log.Error("server: shutting down because a server stopped serving", "err", failed)
 		cancel()
 	}
-	stop, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
-	defer stopCancel()
-	err = s.Shutdown(stop)
+	err = s.Shutdown(context.WithoutCancel(ctx))
 	// The socket's shutdown step already reports its serving error.
 	if failed == nil || errors.Is(err, failed) {
 		return err

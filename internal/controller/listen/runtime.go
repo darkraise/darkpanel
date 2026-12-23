@@ -36,6 +36,8 @@ type RuntimeConfig struct {
 	Clock core.Clock
 	Log   *slog.Logger // nil discards
 	Bind  BindFunc     // nil: Bind
+	// BaseContext is every server's http.Server.BaseContext; nil is none.
+	BaseContext func(net.Listener) context.Context
 }
 
 // RuntimeHandlerFunc builds the handler of one runtime listener
@@ -313,6 +315,7 @@ func (r *Runtime) bindLocked(ctx context.Context, info core.ListenerInfo) error 
 	}
 	l.srv = &http.Server{
 		Handler:           r.handler(row, l.revoked, isRevoked),
+		BaseContext:       r.cfg.BaseContext,
 		TLSConfig:         r.tls.Clone(),
 		ReadHeaderTimeout: ReadHeaderTimeout,
 		ReadTimeout:       ReadTimeout,

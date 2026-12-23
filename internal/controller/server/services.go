@@ -79,7 +79,8 @@ type services struct {
 // alike and a development database keeps one controller id across modes.
 func (s *Server) startServices(ctx context.Context) error {
 	s.events = events.NewBus(s.log)
-	s.runtimeListeners = listen.NewRuntime(listen.RuntimeConfig{DB: s.controllerDB, Clock: s.clock, Log: s.log, Bind: s.opts.Bind})
+	s.runtimeListeners = listen.NewRuntime(listen.RuntimeConfig{DB: s.controllerDB, Clock: s.clock, Log: s.log, Bind: s.opts.Bind,
+		BaseContext: s.requestContext})
 	s.auditLog = audit.New(s.controllerDB, s.clock)
 	s.authService = auth.New(s.controllerDB, s.controllerSealer, s.clock, s.auditLog, auth.Options{Params: s.opts.AuthParams})
 	s.notifier = s.moduleNotifier()
@@ -133,7 +134,7 @@ func (s *Server) startServices(ctx context.Context) error {
 		return fmt.Errorf("server: %w", err)
 	}
 	s.engine = eng
-	s.onShutdown("controller engine", func(context.Context) error { eng.Close(); return nil })
+	s.onStop("controller engine", eng.Close)
 	if err := eng.Recover(ctx); err != nil {
 		return fmt.Errorf("server: recover: %w", err)
 	}
@@ -142,7 +143,7 @@ func (s *Server) startServices(ctx context.Context) error {
 	}
 	rechecks := []events.Option{events.WithRegistry(reg), events.WithRechecker(&s.rechecker)}
 	stopWatchers := events.StartWatchers(s.controllerDB, s.clock, s.events, s.networkVisible, s.log, rechecks...)
-	s.onShutdown("event watchers", func(context.Context) error { stopWatchers(); return nil })
+	s.onStop("event watchers", stopWatchers)
 
 	s.ingester = audit.NewIngester(audit.IngesterConfig{
 		Store: s.auditLog, Agents: s.hosts, Clock: s.clock, Log: s.log, OnEntries: s.ingestedEntries(eng.Wake, s.agentChange, rechecks...),
@@ -152,7 +153,7 @@ func (s *Server) startServices(ctx context.Context) error {
 		s.log.Warn("server: audit ingestion", "error", err)
 	}
 	s.ingester.Start()
-	s.onShutdown("audit ingester", func(context.Context) error { s.ingester.Stop(); return nil })
+	s.onStop("audit ingester", s.ingester.Stop)
 
 	if s.sessions != nil {
 		s.topo.setPeers(s.sessions.Peers)
@@ -178,6 +179,10 @@ func (s *Server) startServices(ctx context.Context) error {
 	if err := eng.RecoverComposites(ctx); err != nil {
 		return fmt.Errorf("server: recover composites: %w", err)
 	}
+	// Once more, to come before the agent sessions close: a change that still
+	// runs must be left to the next start, not fail with the host it calls.
+	s.onStop("controller changes", eng.Close)
+	s.requestSteps = len(s.closers)
 	return s.startRollouts(clients)
 }
 
@@ -291,7 +296,7 @@ func (s *Server) refuseQuarantined(ctx context.Context) error {
 func (s *Server) ingestedEntries(wake func(changeIDs ...string),
 	change func(ctx context.Context, hostID, changeID string) (core.ChangeView, error), opts ...events.Option) func(hostID string, entries []core.JournalEntry) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s.onShutdown("policy rechecks", func(context.Context) error { cancel(); return nil })
+	s.onStop("policy rechecks", cancel)
 	wakeFn, publish := wakeComposites(wake), events.AgentChanges(s.events, change, s.networkVisible, s.log, opts...)
 	reloads := events.PolicyReloads(ctx, s.hosts.RepushEnablement, s.log, opts...)
 	return func(hostID string, entries []core.JournalEntry) {
@@ -365,9 +370,9 @@ func (s *Server) startRollouts(clients dispatch.ClientSource) error {
 		return fmt.Errorf("server: %w", err)
 	}
 	driver.Start()
-	s.onShutdown("rollout driver", func(context.Context) error { driver.Stop(); return nil })
+	s.onStop("rollout driver", driver.Stop)
 	scheduler.Start()
-	s.onShutdown("update scheduler", func(context.Context) error { scheduler.Stop(); return nil })
+	s.onStop("update scheduler", scheduler.Stop)
 	return nil
 }
 
@@ -383,7 +388,7 @@ func (s *Server) startEmbeddedAgent(ctx context.Context) (dispatch.ClientSource,
 		return nil, err
 	}
 	s.runtime = rt
-	s.onShutdown("agent runtime", func(context.Context) error { rt.Close(); return nil })
+	s.onStop("agent runtime", rt.Close)
 
 	// Every core_hosts row needs a client here, or Changes and ingestion
 	// fail on it; the local host is the only one the embedded agent serves.
@@ -398,14 +403,14 @@ func (s *Server) startEmbeddedAgent(ctx context.Context) (dispatch.ClientSource,
 // fleet server closes the connections, and the registry ends the sessions,
 // all before the dispatcher's services stop.
 func (s *Server) startAgentListener(ctx context.Context) error {
-	s.onShutdown("agent sessions", func(context.Context) error { s.sessions.Close(); return nil })
+	s.onStop("agent sessions", s.sessions.Close)
 	srv, err := fleet.NewServer(fleet.ServerConfig{
 		Authority: s.authority, Registry: s.sessions, Limiter: fleet.NewEnrollLimiter(s.clock), Log: s.log,
 	})
 	if err != nil {
 		return fmt.Errorf("server: %w", err)
 	}
-	s.onShutdown("agent connections", func(context.Context) error { srv.Close(); return nil })
+	s.onStop("agent connections", srv.Close)
 	svc, err := listen.StartAgent(ctx, listen.AgentConfig{
 		Extra: s.opts.AgentListen, DB: s.controllerDB, Clock: s.clock, Serve: srv.Serve, Log: s.log,
 		Interfaces: s.opts.Interfaces, Bind: s.opts.AgentBind,
@@ -439,12 +444,11 @@ func (s *Server) startPurges(ctx context.Context) error {
 	s.purgeMu.Lock()
 	s.purgeTimer = s.clock.AfterFunc(PurgeInterval, s.purgeTick)
 	s.purgeMu.Unlock()
-	s.onShutdown("purges", func(context.Context) error {
+	s.onStop("purges", func() {
 		s.purgeMu.Lock()
 		defer s.purgeMu.Unlock()
 		s.purgeClosed = true
 		s.purgeTimer.Stop()
-		return nil
 	})
 	return nil
 }

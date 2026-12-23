@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -28,6 +29,8 @@ type Config struct {
 	Authority *Authority
 	Clock     core.Clock
 	Handler   http.Handler
+	// BaseContext is SetConfig.BaseContext.
+	BaseContext func(net.Listener) context.Context
 	// Log receives the listener changes and the state message; nil discards.
 	Log *slog.Logger
 	// Interfaces lists interface addresses; nil means SystemInterfaceAddrs.
@@ -62,6 +65,10 @@ type Service struct {
 	tls   *tls.Config // the one configuration every HTTPS listener clones
 	set   *Set
 	state atomic.Pointer[State]
+	// checks is every check's context. Shutdown ends it, since a check may
+	// wait for the host's agent or for a request while it holds mu.
+	checks     context.Context
+	stopChecks context.CancelFunc
 
 	mu     sync.Mutex        // serialises checks and Shutdown
 	ts     *TailscaleWatcher // nil without the tailscale listener
@@ -80,11 +87,13 @@ func Start(ctx context.Context, cfg Config) (*Service, error) {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
 	s := &Service{cfg: cfg, leaf: NewLeaf(cfg.Authority, cfg.Clock, cfg.Hostname)}
+	s.checks, s.stopChecks = context.WithCancel(context.Background())
 	if cfg.Sources != nil {
 		s.leaf.useSources(*cfg.Sources)
 	}
 	s.tls = s.leaf.TLSConfig()
-	s.set = NewSet(SetConfig{Handler: cfg.Handler, TLS: s.tls, Bind: cfg.Bind, Log: cfg.Log, OnServeError: cfg.OnServeError})
+	s.set = NewSet(SetConfig{Handler: cfg.Handler, BaseContext: cfg.BaseContext, TLS: s.tls, Bind: cfg.Bind, Log: cfg.Log,
+		OnServeError: cfg.OnServeError})
 	if HasTailscale(cfg.Specs) {
 		ts, err := NewTailscaleWatcher(ctx, cfg.DB, cfg.Interfaces, cfg.Log)
 		if err != nil {
@@ -110,8 +119,8 @@ func Start(ctx context.Context, cfg Config) (*Service, error) {
 // listener generates its own keys: a TLS session resumes only on the listener
 // that issued it. It first issues the leaf when none exists yet: with only
 // plain listeners nothing else issues one.
-func (s *Service) TLSConfig() (*tls.Config, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), CheckInterval)
+func (s *Service) TLSConfig(ctx context.Context) (*tls.Config, error) {
+	ctx, cancel := context.WithTimeout(ctx, CheckInterval)
 	defer cancel()
 	if err := s.leaf.EnsureIssued(ctx); err != nil {
 		return nil, err
@@ -129,6 +138,7 @@ func (s *Service) State() State {
 // Shutdown stops the checks and the listeners, letting running requests
 // finish until ctx ends.
 func (s *Service) Shutdown(ctx context.Context) error {
+	s.stopChecks()
 	s.mu.Lock()
 	s.closed = true
 	if s.timer != nil {
@@ -149,7 +159,7 @@ func (s *Service) check() {
 	if s.closed {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), CheckInterval)
+	ctx, cancel := context.WithTimeout(s.checks, CheckInterval)
 	defer cancel()
 	if s.ts != nil {
 		s.ts.Refresh(ctx)
