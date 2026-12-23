@@ -177,23 +177,32 @@ test("another host closes the guide", async () => {
     ),
   )
   // As the page of a host has it: one route for all hosts, which stays when the id changes.
+  // The other host has been looked at before, so its page is there without a wait.
   function Host() {
     const { hostId = "" } = useParams()
     const go = useNavigate()
     return (
       <>
-        <button onClick={() => void go("/hosts/h2/firewall")}>Next host</button>
+        <button onClick={() => void go(`/hosts/${hostId === "h1" ? "h2" : "h1"}/firewall`)}>Next host</button>
+        <p>{`On ${hostId}`}</p>
         <FirewallRoutes hostId={hostId} />
       </>
     )
   }
-  renderWithProviders(<Routes><Route path="/hosts/:hostId/firewall/*" element={<Host />} /></Routes>, { path: "/hosts/h1/firewall" })
+  renderWithProviders(<Routes><Route path="/hosts/:hostId/firewall/*" element={<Host />} /></Routes>, { path: "/hosts/h2/firewall" })
   const user = userEvent.setup()
-  await user.click(await screen.findByRole("button", { name: "How to change the backend" }))
+  const opener = () => screen.findByRole("button", { name: "How to change the backend" })
+  const next = async (host: string) => {
+    screen.getByRole("button", { name: "Next host", hidden: true }).click()
+    await screen.findByText(`On ${host}`)
+  }
+  await opener()
+  await next("h1")
+  await user.click(await opener())
   await screen.findByRole("dialog", { name: GUIDE })
-  screen.getByRole("button", { name: "Next host", hidden: true }).click()
+  await next("h2")
+  expect(await opener()).toBeTruthy()
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-  expect(await screen.findByRole("button", { name: "How to change the backend" })).toBeTruthy()
 })
 
 test("a viewer reads the steps and cannot prepare the host", async () => {
