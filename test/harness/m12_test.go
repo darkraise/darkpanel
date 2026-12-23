@@ -828,8 +828,7 @@ func (r *m12Run) dbNetwork(t *testing.T, u *m12Users) {
 		const name = "m12-stack"
 		r.commit(t, "app", joined)
 		r.stack(t, "app", stacks.CreateInput{Name: name})
-		var f stacks.FetchOutput
-		r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: name}, &f)
+		f := r.fetch(t, name)
 		if f.Head == "" {
 			t.Fatalf("the fetch of %s found no commit: %s", name, f.Result)
 		}

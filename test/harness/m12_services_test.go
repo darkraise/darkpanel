@@ -99,6 +99,20 @@ func (r *m12Run) stack(t *testing.T, repo string, in stacks.CreateInput) {
 	r.authorize(t, "m12git", made.PublicKey)
 }
 
+// fetch asks for a fetch of a stack. The controller fetches a new stack by
+// itself too; while that one runs, the answer is what the last one found.
+func (r *m12Run) fetch(t *testing.T, name string) (f stacks.FetchOutput) {
+	t.Helper()
+	r.eventually(t, 2*time.Minute, func(ctx context.Context) error {
+		r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: name}, &f)
+		if f.Result == "" {
+			return fmt.Errorf("harness: another fetch of %s is running", name)
+		}
+		return nil
+	})
+	return f
+}
+
 func (r *m12Run) deploy(t *testing.T, name, commit string) {
 	t.Helper()
 	r.apply(t, "stacks.stack.deploy", stacks.DeployInput{Name: name, Commit: commit}, nil)
@@ -673,8 +687,7 @@ func (r *m12Run) rebuiltStack(t *testing.T, data string) {
 	r.stack(t, m12App, stacks.CreateInput{Name: m12App})
 	r.stepUp(t)
 	r.apply(t, "backups.restore.inplace", backups.RestoreInplaceInput{Repo: r.s3, Snapshot: data, Kind: "files"}, nil)
-	var f stacks.FetchOutput
-	r.read(t, "stacks.stack.fetch", stacks.FetchInput{Name: m12App}, &f)
+	f := r.fetch(t, m12App)
 	r.deploy(t, m12App, f.Head)
 	r.stackKept(t, "the stack was brought back", f.Head)
 }
