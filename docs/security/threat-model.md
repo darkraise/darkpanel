@@ -4,7 +4,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 
 ## Scope
 
-- Covered: the controller, the agents it manages, the modules shipped in v1 (firewall, Docker, Tailscale, tailnet, DERP, Nginx Proxy Manager, Cloudflare, panel exposure, system, notifications and metrics) and the host administration modules (services, users, fail2ban, console, jobs and tuning), the sign-in methods (password and TOTP, OIDC, Tailscale identity), the CLI, the web UI, backup and restore, and the update path.
+- Covered: the controller, the agents it manages, the modules shipped in v1 (firewall, Docker, Tailscale, tailnet, DERP, Nginx Proxy Manager, Cloudflare, panel exposure, system, notifications and metrics) and the host administration modules (services, users, fail2ban, console, jobs and tuning), the security check, the sign-in methods (password and TOTP, OIDC, Tailscale identity), the CLI, the web UI, backup and restore, and the update path.
 - Not covered: a compromised root account on a host (the agent runs as root, so a root attacker already holds the host), physical access, and the security of Tailscale, Cloudflare, Let's Encrypt and Docker themselves.
 - Not covered: a malicious administrator. An admin can do everything an admin may do; the model limits what a lower scope, a stolen credential or a mistake can do.
 
@@ -25,6 +25,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - Notification channel credentials: ntfy topics and tokens, Telegram bot tokens, Discord and webhook URLs, webhook signing keys and SMTP passwords, and the OIDC client secret. Theft lets an attacker post to those destinations or act as Darkpanel at the provider.
 - The packages of every managed host and Docker's data on it. A wrong package change removes what keeps the host reachable or bootable; a purge deletes every container, image and volume.
 - Root on every host where the console or jobs module is on, and the login accounts and SSH configuration of every host. A misuse of the console or a job is a root action; a wrong SSH change locks every account out.
+- The security reports: the weaknesses of every host with what was read of it. Disclosure tells an attacker where to begin; a report that is wrong, or a finding accepted without a good reason, leaves a hole open that somebody would have closed.
 
 ## Actors
 
@@ -510,6 +511,41 @@ The `backups`, `databases` and `stacks` modules and the docker module's image up
 - Whether a registry refused a sign-in is read from Docker's words, which differ by release and by registry. An answer that is read wrong can set a good sign-in aside until it is asked about again, or leave an expired one in use.
 - An operator can pull any image that the host's sign-ins can read, though only an admin can run it there, and can remove the sign-ins by uninstalling Docker.
 - The plan of a sign-in has Docker connect to the host and port that an admin names, and tells what kind of answer came. Only an admin can do this, after a step-up, and an admin can run containers on that host anyway.
+
+### Security check
+
+The `baseline` module reads every host once a day as root, judges on the controller what it read, and shows what an attacker could use. ADR 0022 records its decisions.
+
+#### Threats
+
+- A member reading the weaknesses of a host outside their grants, or learning from an answer that the host exists.
+- A viewer reading a secret, a command for a root shell or the path of a unit's program through a finding, or keeping a host busy with checks.
+- An operator, or whoever holds an API token, accepting a finding to hide it.
+- Whoever reads the notification channel, or runs its service, learning what is open on which host.
+- A compromised host attacking the controller, its database or an admin with its answer: megabytes of invented findings with other names each day, or a file name that turns the command an admin copies into another one.
+- An unprivileged local user of a host making the agent follow a link, wait on a pipe or a dead mount, read a key, or search a full `/tmp` without end, or hiding an open port behind a program called `darkpanel`.
+- The check itself changing the host it looks at, such as by making the kernel load a module or starting a stopped service.
+
+#### Mitigations
+
+- Both reads that name a host answer `not_found` for one outside the caller's grants, the list leaves such a host out, and a test reads each of them as a member and looks for the other host in the answer (`internal/controller/api/scope.go`, `internal/controller/api/leak_test.go`).
+- Secrets are dropped on the host. Of a password hash only the name of its method is sent, of an SSH key its type, length and fingerprint, and of sudo rules, units, containers and package sources no command, argument, environment variable or address. Private host keys are never opened. A test plants one secret of each kind and looks for it in the answer (`internal/modules/baseline/facts/whole_test.go`).
+- The controller leaves the commands, and the path of a program that a unit starts, out of a report for everybody below admin on that host; the page does not decide it (`internal/modules/baseline/rules/remedy.go`, `internal/modules/baseline/controller/reads.go`).
+- **Check now** asks for `operate` on the host. A host is checked once at a time, a check that ended less than 10 seconds ago is not repeated, and one of the four places stays with the daily checks (`internal/modules/baseline/controller/checknow.go`, `internal/modules/baseline/controller/service.go`).
+- Accepting a finding is a change that needs admin on the whole fleet and a reason, which everybody who may read the host sees with the name of who gave it. It carries the fingerprint and the severity that person saw, ends when the finding changes or becomes more severe, and stands in the audit log (`internal/modules/baseline/controller/decide.go`).
+- A message holds the host's name and two numbers. The notifier refuses a subject of any other form (`internal/modules/notify/templates.go`).
+- The controller applies every limit of the agent again and refuses facts above 1 MiB. It cuts names to 255 characters, replaces control characters and those that turn the direction of a text, keeps at most 50 findings of a check and 1,000 waiting packages of a host, and recovers from a panic in one host's check (`internal/modules/baseline/rules/answers.go`, `internal/modules/baseline/controller/settle.go`, `internal/modules/baseline/controller/check.go`).
+- A command is written from a fixed pattern. A word that holds a name from the host stands in single quotes as a whole, and a name with anything but printable ASCII, or one that would read as an option, gets no command (`internal/modules/baseline/rules/remedy.go`).
+- The search for programs that start as root opens directories only, never through a link, stays on local file systems and ends after 30 seconds. Authorized keys are read through the reader that refuses links, pipes and foreign owners. A part that hangs costs its own checks only, and what is Darkpanel's own port is told by the program's file and the socket's owner, not by a name (`internal/modules/baseline/facts/disk.go`, `internal/platform/homefiles.go`, `internal/modules/baseline/facts/ports.go`).
+- The agent got no right to change anything for it: sshd may run with three more argument vectors, all of which print its settings (`internal/platform/exec_rules_system.go`). On a host without a loaded nf_tables no program is started that would load it (`internal/modules/firewall/bare.go`).
+
+#### Residual risk
+
+- A report is the host's own word. Whoever is root on a host can make it look healthy, so the check helps against neglect and not against somebody who is in already.
+- Accepting a finding asks for no authenticator code, because it changes nothing on a host. A stolen admin session or API token can hide findings until somebody looks at the accepted ones. The owner accepted this.
+- Everybody who may read a host sees its findings and why some were accepted, because operators have to act on them. The owner accepted this.
+- The reports lie in clear text in `controller.db`, which only the controller's user can read. Backups of it are sealed.
+- A check that passes says what it looked at and no more. It does not follow what a script starts, sees no firewall in front of the host, and does not look inside images; the user page lists these gaps.
 
 ## Known residual risks
 
