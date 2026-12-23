@@ -158,7 +158,9 @@ const publicName: TroubleOf = (server, { cloudflare }) => {
     case "cloudflare":
       return trouble("Behind Cloudflare", ["Cloudflare's proxy is in between.", "Set the DNS record to DNS only."], { offers: records })
     case "unpublished":
-      return trouble("Not published", ["Not published: Nginx Proxy Manager has no proxy host for it."], { offers: [{ label: "Publish", review: publishOf(server) }] })
+      return detail.startsWith("its proxy host is turned off")
+        ? trouble("Proxy host turned off", ["Its proxy host is turned off in Nginx Proxy Manager.", "Turn it on there."], { offers: [{ label: `Nginx Proxy Manager of ${host}`, to: hostPath(hostId, "/npm") }] })
+        : trouble("Not published", ["Not published: Nginx Proxy Manager has no proxy host for it."], { offers: [{ label: "Publish", review: publishOf(server) }] })
   }
 }
 

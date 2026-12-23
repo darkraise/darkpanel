@@ -97,6 +97,7 @@ export const servers = {
   otherServer: named("other", "another Headscale server answers there"),
   cloudflare: named("cloudflare", "Cloudflare's proxy is in between"),
   unpublished: named("unpublished", "Nginx Proxy Manager has no proxy host for it"),
+  proxyHostOff: named("unpublished", "its proxy host is turned off in Nginx Proxy Manager"),
 } satisfies Record<string, Found>
 
 // behindOwn is the same server behind a proxy of the admin's.

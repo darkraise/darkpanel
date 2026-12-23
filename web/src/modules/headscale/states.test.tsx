@@ -99,6 +99,7 @@ const STATES: Record<Exclude<keyof typeof servers, "fine" | "updateAvailable">, 
   otherServer: { pill: "Another server answers", said: "Another Headscale server answers at hs.example.com. Point its DNS record at web-1.", offers: RECORDS },
   cloudflare: { pill: "Behind Cloudflare", said: "Cloudflare's proxy is in between. Set the DNS record to DNS only.", offers: RECORDS },
   unpublished: { pill: "Not published", said: "Not published: Nginx Proxy Manager has no proxy host for it.", offers: ["Publish", "Check now"] },
+  proxyHostOff: { pill: "Proxy host turned off", said: "Its proxy host is turned off in Nginx Proxy Manager. Turn it on there.", offers: ["Nginx Proxy Manager of web-1", "Check now"] },
 }
 
 type State = keyof typeof STATES
@@ -122,7 +123,7 @@ describe("each state shows its words and its button", () => {
   })
 
   // Nginx Proxy Manager can miss a proxy host only where it is to have one.
-  test.each(each.filter((s) => s !== "unpublished"))("%s, through a proxy of the admin's own", async (state) => {
+  test.each(each.filter((s) => servers[s].server.public.state !== "unpublished"))("%s, through a proxy of the admin's own", async (state) => {
     show(state, behindOwn(servers[state]))
     const { own, ...both } = STATES[state]
     await expectShown({ ...both, ...own })
