@@ -474,8 +474,11 @@ func (r *Rule) nftMark(word func(int) string, i int, goesOn func(Target)) (words
 	case word(i) == "&" && (op == "==" || op == "!="):
 		mask, okMask := number(1)
 		val, okVal := number(3)
+		if !okMask || !okVal {
+			return 0, false
+		}
 		asks(val, mask, op == "!=")
-		return 4, okMask && okVal
+		return 4, true
 	case word(i) == "set" && word(i+1) == "meta" && op == "mark" && !asked:
 		v, okVal := number(4)
 		spec := fmt.Sprintf("%#x/%#x", v, v)
@@ -492,8 +495,9 @@ func (r *Rule) nftMark(word func(int) string, i int, goesOn func(Target)) (words
 	return 0, false
 }
 
-// nftMatch adds the match on what with the value v to r. ok is false when it
-// has no counterpart, or when r asks for the same thing already.
+// nftMatch adds the match on what with the value v to r. It leaves r as it is,
+// and ok is false, when the match has no counterpart or r asks for the same
+// thing already: what an opaque rule holds is relied on.
 func (r *Rule) nftMatch(what string, v token, neg bool) (ok bool) {
 	option := func(module, name, value string) {
 		r.Matches = append(r.Matches, Match{Module: module, Options: []Option{{Name: name, Neg: neg, Values: []string{value}}}})
@@ -532,22 +536,26 @@ func (r *Rule) nftMatch(what string, v token, neg bool) (ok bool) {
 		option("multiport", "dports", v.text)
 	case "ct state":
 		for s := range strings.SplitSeq(v.text, ",") {
-			if !slices.Contains([]string{"new", "established", "related", "invalid", "untracked"}, s) {
+			if neg || !slices.Contains([]string{"new", "established", "related", "invalid", "untracked"}, s) {
 				return false
 			}
 		}
 		option("conntrack", "ctstate", strings.ToUpper(v.text))
-		return !neg
 	case "ct status":
+		if neg || v.text != "dnat" {
+			return false
+		}
 		option("conntrack", "ctstate", "DNAT")
-		return v.text == "dnat" && !neg
 	case "ct original daddr", "ct original ip daddr", "ct original ip6 daddr":
+		if _, ok := nftPrefix(v.text, strings.Contains(v.text, ":")); !ok {
+			return false
+		}
 		option("conntrack", "ctorigdst", v.text)
-		_, ok := nftPrefix(v.text, strings.Contains(v.text, ":"))
-		return ok
 	case "ct original proto-dst":
+		if !nftPort(v.text) {
+			return false
+		}
 		option("conntrack", "ctorigdstport", v.text)
-		return nftPort(v.text)
 	case "icmp type", "icmpv6 type":
 		// The evaluator tells no types apart, so those named here only have to
 		// keep every other protocol out.
@@ -555,11 +563,15 @@ func (r *Rule) nftMatch(what string, v token, neg bool) (ok bool) {
 		if what == "icmpv6 type" {
 			proto, module = "ipv6-icmp", "icmp6"
 		}
+		if !r.nftProto(proto, false) {
+			return false
+		}
 		option(module, strings.Replace(what, " ", "-", 1), v.text)
-		return r.nftProto(proto, false)
 	case "fib daddr type", "fib saddr type":
+		if v.text != "local" {
+			return false
+		}
 		option("addrtype", map[string]string{"fib daddr type": "dst-type", "fib saddr type": "src-type"}[what], "LOCAL")
-		return v.text == "local"
 	default:
 		return false
 	}
