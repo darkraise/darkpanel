@@ -72,12 +72,14 @@ The `firewall` module has the option `rules`:
   first change.
 
 With any of the three, the uninstall also finishes the Docker cleanups that an
-earlier change left, and removes the block and the chains that the Docker
-integration put in place. If a foreign rule sits in the `DOCKER-USER` chain of
-a host where the integration left something, the cleanup refuses it and the
-uninstall fails once the rules work is done. Remove that rule and run the
-uninstall again. On a host without UFW, the uninstall leaves the rules as they
-are.
+earlier change left, and removes what the Docker integration put in place: the
+block and the chains, Darkpanel's nftables table for Docker with its file and
+its unit, and the line in `/etc/docker/daemon.json` that keeps Docker on
+iptables. If a foreign rule sits in the `DOCKER-USER` chain of a host where the
+integration left something, the cleanup refuses it and the uninstall fails once
+the rules work is done. Remove that rule and run the uninstall again. Where
+Docker uses nftables such a rule stops nothing. On a host without UFW, the
+uninstall leaves the rules as they are.
 
 The `tailscale` module has the option `package`:
 
@@ -110,6 +112,23 @@ does. The plan names each effect after the file:
 - Removing `/etc/sysctl.d/99-zz-darkpanel.conf`:
   kernel parameters fall back to their boot values at the next boot; the live
   values stay until then.
+- Removing `/etc/ufw/darkpanel-docker.nft`:
+  Docker's published ports are then open or closed as UFW's default for routed
+  traffic says; a default that Darkpanel changed goes back to allow.
+
+The last of these matters where Docker [keeps its firewall rules in
+nftables](modules/firewall.md#dockers-firewall-backend). UFW comes with the
+default `deny`, and then **containers have no connections after the uninstall**
+and their published ports are closed. The step `modules` says so when it runs.
+This gives them back:
+
+```sh
+sudo ufw default allow routed
+```
+
+It also opens every published port to everyone, and lets through whatever else
+the host forwards. Where Docker uses iptables, the uninstall opens published
+ports itself, because nothing stands before Docker's rules any more.
 
 When the host has Darkpanel's swap file, a `swap` step runs `swapoff` on
 `/darkpanel.swap` before the file and its `/etc/fstab` line go. Before any

@@ -57,6 +57,16 @@ removes the host's sign-ins to container registries, passwords included.
 Without the integration the install completes at once, and Uninstall removes
 Docker again.
 
+Below the integration's box stands **Keep Docker on iptables**, checked at
+first. It has the install write one line into `/etc/docker/daemon.json`, so that
+no later update of Docker moves the host to [Docker's other firewall
+backend](firewall.md#dockers-firewall-backend). On the command line that is
+`pinBackend`, which needs `firewallIntegration`:
+
+```sh
+darkpanel system docker install --host-id <host-id> --firewall-integration --pin-backend
+```
+
 The install is refused with:
 
 - `system.docker_present` when Docker Engine or the distribution's Docker
@@ -73,6 +83,15 @@ The install is refused with:
 When Docker's repository offers newer packages, the Docker Engine tile shows
 Update available. Update runs `system.docker.engine-update`, which upgrades
 the installed Docker packages and asks you to type the host's name.
+
+A new version can bring another default for Docker's firewall backend. While the
+firewall's Docker integration is on and nothing names a backend, the plan has
+this line, which [Keep Docker on iptables](firewall.md#keep-docker-on-iptables)
+explains:
+
+```text
+Docker may change its firewall backend with this update. To stay on iptables, choose "Keep iptables" on the Firewall page first
+```
 
 ### Uninstall
 
@@ -102,6 +121,10 @@ The uninstall is refused with:
 - `system.purge_refused` for a purge when the Docker daemon does not answer,
   so nothing can be counted, or when a data directory is a symbolic link or a
   mount point.
+
+Turning the integration off has its effect at once. Published ports are open to
+everyone until Docker is removed, or, where Docker keeps its firewall rules in
+nftables, usually close, and containers lose their connections.
 
 ### Replace distro Docker
 

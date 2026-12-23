@@ -64,7 +64,9 @@ names each of them as an exception:
 - Published container ports do not follow the settings. With the firewall's
   [Docker integration](firewall.md#docker-integration) on, its private sources
   decide, and by default these are all private addresses, those of your networks
-  too. With it off, Docker lets everybody in.
+  too. With it off, Docker lets everybody in. Where Docker keeps its rules in
+  nftables, [UFW's default for routed
+  traffic](firewall.md#ufws-default-for-routed-traffic) decides then.
 - Rules of your own count as well.
 
 Turning a setting off does not end a connection that stands.

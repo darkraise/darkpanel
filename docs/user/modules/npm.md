@@ -30,9 +30,11 @@ and refuse with `npm.not_public` otherwise.
 ## Before you start
 
 - Docker 28.0 or later, with the protection of published ports in the raw table
-  of iptables that Docker loads from that version. Without either, the module
-  reports itself unavailable on the host and `npm.instance.deploy` refuses with
-  `module.unavailable` and the reason.
+  of iptables that Docker loads from that version. A Docker that [keeps its
+  rules in nftables](firewall.md#dockers-firewall-backend) loads the same
+  protection there. Without either, the module reports itself unavailable on the
+  host and `npm.instance.deploy` refuses with `module.unavailable` and the
+  reason.
 - Ports 80 and 443 are free on the host, and no DERP server is installed on it.
   The deploy refuses with `derp.port_in_use` when a program listens on either
   port, and names the program, or when the [DERP server](derp.md) of the host
@@ -54,6 +56,10 @@ and refuse with `npm.not_public` otherwise.
   - With the integration off and a firewall Darkpanel can manage, the deploy
     allows ports 80 and 443 as UFW rules in its last step, for IPv6 too when
     UFW's IPv6 setting is on. That step waits for your confirmation too.
+  - With the integration off where Docker uses nftables, such rules do not reach
+    a container, so the deploy opens nothing. Turn the integration on before you
+    deploy: otherwise UFW's default for routed traffic decides, which closes
+    ports 80 and 443 or, if it is `ACCEPT`, opens them to everyone.
   - With the integration off on a host whose firewall Darkpanel cannot manage,
     open the ports yourself.
 
@@ -72,16 +78,18 @@ The page has four tabs.
 - **Instance** shows the deploy form while no instance exists. The form asks for
   the **Let's Encrypt email**. It reads the Docker integration and the firewall
   status of the host and says how the ports will be opened: by the integration,
-  by UFW rules the deploy adds, or by you. **Plan** shows the plan of
-  `npm.instance.deploy-public` version 2 with what the form read. Once an instance exists, the tab lists its
-  status, whether its API answers, its image and the image this release pins,
-  the admin email, whether it is public, and its admin interface. It warns while
-  public access is not confirmed. Its buttons are **Confirm public** (until
-  confirmed), **Upgrade**, **Remove instance**, **Reveal admin password**,
-  and **Expose admin interface** or **Remove admin exposure**. A badge says
-  **Upgrade available** when your release pins another image. **Reveal admin
-  password** opens a dialog that shows the email and the password once; **Hide
-  password** closes it.
+  by UFW rules the deploy adds, or by you. Where Docker uses nftables and the
+  integration is off, it says that UFW closes the ports, with a link to the
+  firewall page, or that they will be open to everyone. **Plan** shows the plan
+  of `npm.instance.deploy-public` version 2 with what the form read. Once an
+  instance exists, the tab lists its status, whether its API answers, its image
+  and the image this release pins, the admin email, whether it is public, and
+  its admin interface. It warns while public access is not confirmed. Its
+  buttons are **Confirm public** (until confirmed), **Upgrade**, **Remove
+  instance**, **Reveal admin password**, and **Expose admin interface** or
+  **Remove admin exposure**. A badge says **Upgrade available** when your
+  release pins another image. **Reveal admin password** opens a dialog that
+  shows the email and the password once; **Hide password** closes it.
 - **Proxy hosts** lists the ID, domains, target, certificate, access list,
   options and status of each. **Add proxy host** asks for the domains, the
   scheme, the forward host and port, an optional certificate ID and access list
@@ -172,7 +180,10 @@ from what you gave:
 - `--integration`: the host's Docker firewall integration is on (`enabled` and
   `supported` in `darkpanel firewall docker get`).
 - `--firewall`: Darkpanel can manage the host's firewall (`supported` in
-  `darkpanel firewall status get`).
+  `darkpanel firewall status get`). Leave it out while the integration is off
+  and Docker uses nftables (`backend.strategy` in
+  `darkpanel firewall docker get`). The check refuses it there with
+  `module.unavailable`.
 - `--ipv6`: UFW's IPv6 setting is on (`configured.ipv6` in
   `darkpanel firewall status get`).
 
@@ -230,14 +241,15 @@ opens ports 80 and 443 from any source:
   | allow in tcp port 80, IPv6 (only with `--ipv6`) | `0QSMKDEJA5YXDMQM1MNS2FXN05` |
   | allow in tcp port 443, IPv6 (only with `--ipv6`) | `0XZS5RBT87XEQW3BMX0WTC6YQW` |
 
-  IPv4 visitors reach NPM through Docker's DNAT, around UFW. IPv6 visitors do
-  not: NPM's network is IPv4 only, so Docker's userland proxy serves `[::]:80`
-  and `[::]:443` as sockets of the host, and UFW's INPUT rules decide whether an
+  With iptables, the backend for which the deploy adds these rules, IPv4
+  visitors reach NPM through Docker's DNAT, around UFW. IPv6 visitors do not:
+  NPM's network is IPv4 only, so Docker's userland proxy serves `[::]:80` and
+  `[::]:443` as sockets of the host, and UFW's INPUT rules decide whether an
   IPv6 visitor gets in. That is why the IPv6 rules are needed. A manual rule
   that already allows a port, such as one `ufw allow 443/tcp` added, is kept,
   and the plan names it in a line of this form:
-  `rule <id> left out: manual rule <manual id> already allows it`. A host
-  whose UFW is out of sync fails the firewall's lockout guard until
+  `rule <id> left out: manual rule <manual id> already allows it`. A host whose
+  UFW is out of sync fails the firewall's lockout guard until
   `darkpanel firewall state repair` brings it back.
 
 The plan shows the step, the firewall's guards check it, and it waits for your
@@ -435,6 +447,7 @@ an object of those names lacks the module's label.
 | `npm.unhealthy` | The instance does not answer as expected. Among other causes: its container is missing or stopped, its API is unreachable, NPM refused the stored administrator's login, an upgrade's new container did not answer, NPM's API could not list the proxy hosts that an attach, an undone detach, an upgrade or the undo of a finished upgrade checks first, or nginx could not be reloaded for a reason other than its configuration test. | Read the message. Run `npm instance status`, start the container with the docker module if it stopped, and for a failed upgrade check that the original was restored. For a refused upgrade or undo, start NPM and retry, or remove and redeploy the instance. |
 | `derp.port_in_use` | A program listens on port 80 or 443, or a DERP server is installed on the host. | Stop the program, remove the DERP server, or use another host. |
 | `module.unavailable` | The host runs Docker older than 28.0, or the raw-table protection is not loaded. | Update Docker or load its protection, then plan again. |
+| `module.unavailable` with `UFW's incoming rules do not reach container ports while Docker uses its nftables backend: turn the Docker integration on, or deploy without opening ports` | `--firewall` was given although Docker uses nftables and the integration is off. | Turn the integration on, then plan with `--integration`. Or plan without `--firewall` and see to the ports yourself. |
 | `docker.in_use` | A Docker object of the module's names exists before a deploy, or another container uses the network or a volume you remove. | Remove or rename the object, or disconnect the container the message names. |
 | `backups.busy` | A [backup run or a restore in place](backups.md#runs) works on a volume of the instance, whose container it keeps stopped: the instance is not removed or upgraded meanwhile, and its deploy or upgrade not undone. | Wait until the backup plan or the restore that the message names has ended, then retry. |
 | `request.invalid_input` | An input is wrong: for example the `acmeEmail`, a domain, a rule of an access list, an instance that already exists, or an object that proxy hosts still use. | The message names the field. Correct it. |

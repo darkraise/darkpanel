@@ -115,6 +115,32 @@ If the rollback had started to replace the binary, `update recover` finishes it
 and restarts the services. If it had not, `update recover` ends it. You can run
 it again safely.
 
+### The older agent refuses every firewall change
+
+A Darkpanel that does not support [Docker's nftables
+backend](modules/firewall.md#dockers-firewall-backend) yet does not know the
+table that a newer one loads for it, `inet darkpanel_docker`. After a rollback
+to such a version the rules go on working, but the agent refuses every change of
+the firewall with `firewall.unsupported_configuration` and names the table.
+
+Look at what `docker info --format '{{.FirewallBackend.Driver}}'` prints:
+
+- `iptables`: the table was only loaded in advance, because `nftables` is named
+  for Docker's next start, usually in `/etc/docker/daemon.json`. Change that
+  back to `iptables` first, because the older agent cannot protect published
+  ports with nftables. Then remove the table:
+
+  ```sh
+  sudo systemctl disable --now darkpanel-docker-gate.service
+  sudo nft delete table inet darkpanel_docker
+  ```
+
+- `nftables`: leave the table alone. It protects the published ports, and the
+  older agent refuses changes there in any case, because it does not know
+  Docker's own tables either. Update Darkpanel again. If you remove the table
+  all the same, with the two commands above, UFW closes the published ports and
+  the containers have no connections.
+
 ## Restore the controller from a backup
 
 If the controller's database or key is lost or damaged, restore a backup with

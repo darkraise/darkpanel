@@ -50,10 +50,10 @@ from 10 to 900; "Auto-revert" explains both.
 | `firewall.snapshots` | `darkpanel firewall snapshots get` | Read | `read` | Lists the snapshots, newest first. |
 | `firewall.snapshot.compare` | `darkpanel firewall snapshot compare` | Read | `read` | Compares two snapshots, or one with the host now. |
 | `firewall.snapshot.restore` | `darkpanel firewall snapshot restore` | Revertible | `operate` | Restores a snapshot. |
-| `firewall.docker` | `darkpanel firewall docker get` | Read | `read` | Shows what the Docker integration sees, whether it is on and healthy, and its container rules. |
-| `firewall.docker.enable` | `darkpanel firewall docker enable` | Revertible | `operate` | Turns the Docker integration on. |
-| `firewall.docker.disable` | `darkpanel firewall docker disable` | Revertible | `operate` | Turns the Docker integration off and removes its chains. |
-| `firewall.docker.repair` | `darkpanel firewall docker repair` | Revertible | `operate` | Rewrites the integration's block, loads its chains live, and restarts UFW when the differences reach outside Darkpanel's chains. |
+| `firewall.docker` | `darkpanel firewall docker get` | Read | `read` | Shows what the Docker integration sees, which [firewall backend](#dockers-firewall-backend) Docker uses, whether the integration is on and healthy, and its container rules. |
+| `firewall.docker.enable` | `darkpanel firewall docker enable` | Revertible | `operate` | Turns the Docker integration on. With `pinBackend` it also keeps Docker on iptables. |
+| `firewall.docker.disable` | `darkpanel firewall docker disable` | Revertible | `operate` | Turns the Docker integration off and removes what it put in place. |
+| `firewall.docker.repair` | `darkpanel firewall docker repair` | Revertible | `operate` | Writes and loads the integration's rules again, and restarts UFW when the differences reach outside Darkpanel's own. With `pinBackend` it only keeps Docker on iptables, with `gateOnly` it only loads Darkpanel's table for nftables. |
 | `firewall.docker.set-sources` | `darkpanel firewall docker set-sources` | Revertible | `operate` | Sets the private sources and the forward exemptions. |
 | `firewall.container.allow` | `darkpanel firewall container allow` | Revertible | `operate` | Allows a source to a published container port. |
 | `firewall.container.deny` | `darkpanel firewall container deny` | Revertible | `operate` | Denies a source range on an allowed container port. |
@@ -81,14 +81,18 @@ Two conditions limit what you can change:
 - A host with an unsupported configuration refuses every change with
   `firewall.unsupported_configuration`. That includes an executable
   `before.init` or `after.init` script in `/etc/ufw`, `MANAGE_BUILTINS=yes`,
-  rules in the other iptables variant or in native nftables chains, and sysctl
-  settings that affect filtering outside the keys Darkpanel knows. The status
-  names the reason.
-- A host that is out of sync fails the lockout guard for every change, and
-  the failure cannot be overridden. The exception is a repair
+  rules in the other iptables variant, an nftables table that Darkpanel does not
+  know, and sysctl settings that affect filtering outside the keys Darkpanel
+  knows. The status names the reason. Of nftables tables Darkpanel knows its
+  own, those that Docker writes (`docker-bridges` and `docker-overlay`) and the
+  one of [fail2ban](fail2ban.md).
+- A host that is out of sync fails the lockout guard for every change, and the
+  failure cannot be overridden. The exception is a repair
   (`firewall.state.repair` or `firewall.docker.repair`) when the difference is
   in UFW's and Darkpanel's own chains. A repair plans from the loaded state, so
-  it brings the host back in sync.
+  it brings the host back in sync. Darkpanel's table for Docker counts here too:
+  when the loaded one is not what its file says, the status lists it as the
+  table `darkpanel_docker` of the family `inet`.
 
 ## Rules
 
@@ -109,9 +113,10 @@ A rule has these fields:
 - `log`: `off`, `log` or `log-all`.
 - `comment`: up to 64 characters from letters, digits, space and `:._/-`.
 
-Darkpanel writes each rule through `ufw`, never into a file directly, and tags
-it with the comment `darkpanel:<id>`, followed by your comment. A rule without
-the tag is a manual rule. The rules table shows each rule's origin as a badge,
+Darkpanel writes each rule through `ufw`, never into a file directly (only [many
+container rules at once](#container-policy) are an exception), and tags it with
+the comment `darkpanel:<id>`, followed by your comment. A rule without the tag
+is a manual rule. The rules table shows each rule's origin as a badge,
 `darkpanel` or `manual`.
 
 Rules with the comment `WireGuard <network>` belong to a [WireGuard
@@ -151,13 +156,17 @@ as one change with one label.
 
 - `firewall.state.enable` and `firewall.state.disable` turn UFW on and off.
   Turning it off while the Docker integration is on also removes the
-  integration's chains.
+  integration's chains, or its table where Docker uses nftables. Docker alone
+  decides then, and published ports are open to everyone.
 - `firewall.state.repair` reloads UFW so the loaded state matches the
-  configuration. You also use it to repair a change whose revert failed, as
+  configuration, and loads Darkpanel's table for Docker from its file when the
+  two differ. You also use it to repair a change whose revert failed, as
   "Auto-revert" describes.
-- `firewall.defaults.set` sets the default policies for incoming, outgoing
-  and routed traffic to `ACCEPT`, `DROP` or `REJECT`. You can set one or all.
-  Changing a default policy restarts UFW briefly.
+- `firewall.defaults.set` sets the default policies for incoming, outgoing and
+  routed traffic to `ACCEPT`, `DROP` or `REJECT`. You can set one or all.
+  Changing a default policy restarts UFW briefly. While the Docker integration
+  is on and Docker uses nftables, routed traffic cannot be set to `ACCEPT`; see
+  [UFW's default for routed traffic](#ufws-default-for-routed-traffic).
 - `firewall.logging.set` sets the logging level to `off`, `low`, `medium`,
   `high` or `full`.
 
@@ -235,13 +244,13 @@ or `keep`, which brings the host to the state the change intended.
 
 ## Snapshots
 
-The module takes one snapshot before every change. A snapshot holds UFW's
-state files, the Docker integration's container rules and settings, and the
-integration flag. The first change on a host also pins a snapshot called the
-baseline, which is never pruned. Besides the baseline, the module keeps the
-newest 50 snapshots of changes you made and the newest 10 of changes the
-`firewall.reconcile` task made, plus any that an unconfirmed change or a
-change that needs repair still refers to.
+The module takes one snapshot before every change. A snapshot holds UFW's state
+files, the Docker integration's container rules and settings, the integration
+flag and, where there is one, Darkpanel's table for Docker. The first change on
+a host also pins a snapshot called the baseline, which is never pruned. Besides
+the baseline, the module keeps the newest 50 snapshots of changes you made and
+the newest 10 of changes the `firewall.reconcile` task made, plus any that an
+unconfirmed change or a change that needs repair still refers to.
 
 - `firewall.snapshots` lists them. The web page `snapshots` shows the list.
 - `firewall.snapshot.compare` shows what differs between two snapshots, or
@@ -249,6 +258,14 @@ change that needs repair still refers to.
 - `firewall.snapshot.restore` restores one by `id`. Its plan lists every
   manual rule the restore would add or remove, and you need `--manual` to give
   your consent. A restore is revertible like any other change.
+
+A snapshot also fits a host whose Docker has changed its firewall backend since:
+the restore brings the container rules back and writes them the way the present
+backend needs them. Where that is nftables and the integration is on afterwards,
+a default of `ACCEPT` for routed traffic in the snapshot becomes `DROP`, and the
+plan says so. The line that [keeps Docker on iptables](#keep-docker-on-iptables)
+is not part of a snapshot. A restore leaves it alone, unless the integration is
+off afterwards: then it goes.
 
 ## Docker integration
 
@@ -258,24 +275,51 @@ UFW rules say. The Docker integration closes that gap: it writes a marked
 block into `/etc/ufw/after.rules` and `after6.rules`, and the block sends
 traffic for published ports through a gate that your rules govern.
 
+Docker can also keep its rules in nftables. UFW then closes every published port
+and cuts the containers off, or opens all ports, as its default for routed
+traffic says. The integration puts the same gate into a table of its own there.
+[Docker's firewall backend](#dockers-firewall-backend) describes what differs.
+
 ### What the integration needs
 
-The status `firewall.docker` reports whether the host qualifies. The
-integration is supported when all of this holds:
+The status `firewall.docker` reports whether the host qualifies. UFW's default
+incoming policy has to be `DROP` or `REJECT`. This holds for as long as the
+integration is on, and the module refuses a change that would set it to
+`ACCEPT`. The rest depends on the backend that Docker uses.
 
-- Docker is version 28.0 or later and its firewall backend is `iptables`.
+With iptables, Docker's default:
+
+- Docker is version 28.0 or later.
 - Docker's chains and UFW's chains are in the same iptables variant.
 - Docker's protection of published ports in the `raw` table is loaded.
-- UFW's default incoming policy is `DROP` or `REJECT`. This holds for as
-  long as the integration is on, and the module refuses a change that would
-  set it to `ACCEPT`.
+
+With nftables:
+
+- Docker is version 29.10.0 or later, and not part of a Swarm.
+- Docker writes its rules, so `"iptables": false` is not set. That setting
+  switches the rules off with either backend.
+- No other rule uses the packet mark `0x1000000`, by which UFW knows what the
+  integration lets through.
+- UFW's default for routed traffic is `DROP` or `REJECT`. Turning the
+  integration on sees to that.
 
 Otherwise the integration reports why and refuses to enable with
-`firewall.unsupported_integration`. A Docker network that the block cannot
-protect, such as one with a routed gateway mode, is listed as unprotected and
-makes the integration `degraded`.
+`firewall.unsupported_integration`. When an integration that is on is no longer
+supported, and Docker uses nftables, Darkpanel still keeps its table loaded,
+because it only closes ports, and changes nothing else. These reasons are about
+nftables:
 
-### How the block decides
+| Reason | What to do |
+|---|---|
+| `Docker <version> uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in <file> and restart Docker` | One of the two. |
+| `Docker Swarm is on, which Darkpanel does not support with Docker's nftables backend` | [Go back to iptables](#go-back-to-iptables), or leave the Swarm. |
+| `Docker's firewall rules are switched off ("iptables": false in <file>)` | Take the setting out and restart Docker. |
+| `the packet mark 0x1000000 is used by a rule that is not Darkpanel's: <rule>` | Give that rule another mark. Docker's option `bridge-accept-fwmark` makes such a rule too. |
+
+A Docker network that the integration cannot protect, such as one with a routed
+gateway mode, is listed as unprotected and makes the integration `degraded`.
+
+### How it decides
 
 - Established traffic, and traffic that enters from a Docker bridge, passes.
 - Traffic from the `privateSources` ranges passes. The defaults are the
@@ -296,38 +340,62 @@ never share one. The container policy lives in the module, not in your UFW
 files, and the module draws the matching rules for the containers that exist
 now.
 
+This is the same with both backends, but for four differences that [How it works
+with nftables](#how-it-works-with-nftables) names.
+
 ### Turning it on and off
 
-`firewall.docker.enable` writes the block and loads its chains live. It refuses
-when:
+`firewall.docker.enable` writes the integration's rules and loads them live. It
+refuses when:
 
-- `DOCKER-USER` holds rules that are not Docker's own `-j RETURN` or the
-  block's. The refusal is `firewall.docker_user_in_use` and lists the rules.
-  Remove them, or run `firewall.docker.repair` with `discardForeign` and
-  `manual` set, which lists each rule it discards. Darkpanel never discards a
-  foreign rule by itself.
+- Docker uses iptables, and `DOCKER-USER` holds rules that are not Docker's own
+  `-j RETURN` or the block's. The refusal is `firewall.docker_user_in_use` and
+  lists the rules. Remove them, or run `firewall.docker.repair` with
+  `discardForeign` and `manual` set, which lists each rule it discards.
+  Darkpanel never discards a foreign rule by itself.
 - The host has a `DNAT` port forward that is not Docker's and no forward
-  exemption covers it, because the block's gate would catch that traffic. The
-  refusal is `firewall.unsupported_integration`. `firewall.docker` lists a
+  exemption covers it, because the integration's gate would catch that traffic.
+  The refusal is `firewall.unsupported_integration`. `firewall.docker` lists a
   proposed exemption for each such rule in `foreignForwards`. Add them with
   `firewall.docker.set-sources`, then enable again.
+- Docker uses nftables, and other traffic that the host forwards would stop. The
+  refusal is `firewall.manual_required`; [UFW's default for routed
+  traffic](#ufws-default-for-routed-traffic) says what to do.
 
-`firewall.docker.disable` removes the block and then cleans up the chains it
+`firewall.docker.disable` removes the rules again, also while Docker does not
+answer. With iptables it removes the block and then cleans up the chains it
 loaded, because deleting the block from the files does not unload them. The
 cleanup also runs when you turn UFW off while the integration is on, restore a
 snapshot taken without the integration, and uninstall. It refuses with
 `firewall.docker_user_in_use` if a foreign rule sits in `DOCKER-USER`. A revert
 is never refused for that reason; it puts the foreign rules back where they
-were.
+were. With nftables Darkpanel's table goes as well, with its file and its unit,
+and rules in `DOCKER-USER` hold nothing up.
+
+What becomes of published ports then depends on the backend. With iptables they
+are open to everyone again, because Docker's rules come before UFW's. With
+nftables UFW's default for routed traffic decides about all of them, and the
+plan says which it is:
+
+- Published ports close, and containers lose their connections until the
+  integration is on again. This is the usual case, because UFW comes with
+  `DROP`.
+- Published ports are open again to every address that UFW does not deny. That
+  is so when the default is `ACCEPT`, or goes back to it because turning the
+  integration on had changed it.
 
 The integration stays switched on when you turn UFW off with
-`firewall.state.disable`. Turning UFW on again writes the block before UFW
+`firewall.state.disable`. Turning UFW on again writes the rules before UFW
 starts.
 
-`firewall.docker.repair` rewrites the block, loads its chains live, and restarts
-UFW when the differences reach outside Darkpanel's chains. The status shows
-the integration's health: `off`, `ok`, `degraded`, `broken` or `unsupported`,
-with the issues. Offer `firewall.docker.repair` when it is `broken`.
+`firewall.docker.repair` writes the integration's rules anew, loads them live,
+and restarts UFW when the differences reach outside Darkpanel's own. The status
+shows the integration's health: `off`, `ok`, `degraded`, `broken` or
+`unsupported`, with the issues. [What the Docker card
+says](#what-the-docker-card-says) lists those of a host with nftables. Run
+`firewall.docker.repair` when an issue is marked `repairable`; the card then has
+the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
+`gateOnly` it takes one at a time, and refuses two with `request.invalid_input`.
 
 ### Sources and exemptions
 
@@ -365,16 +433,280 @@ has no address, such as IPv6 on an IPv4-only network, never crosses `FORWARD`.
 UFW's incoming rules govern it like a service on the host, and the allowance
 is a tagged `ufw allow in` rule.
 
+A change that adds or removes more than 20 rules for containers, such as after a
+restart of many projects, does not call `ufw` for each. It writes them into
+`/etc/ufw/user.rules` and `user6.rules` at once and loads these files as `ufw`
+does. Your own rules in them stay as they are.
+
+### Docker's firewall backend
+
+Docker writes the firewall rules of its networks itself. It uses iptables,
+unless it is told to keep them in nftables. It can do that since version 29.0,
+and calls it experimental. The integration protects published ports with both,
+and Darkpanel never moves a host from one to the other.
+
+The Docker card on the firewall page says which one is in use. In the output of
+`darkpanel firewall docker get` the object `backend` has it as `strategy`, the
+one that Docker's next start will use as `next`, and the file that names it as
+`setIn`.
+
+#### How it works with nftables
+
+In nftables a packet has to pass everybody's rules, so what Docker lets in can
+still be stopped by UFW. Darkpanel therefore has a table of its own there,
+`inet darkpanel_docker`. It looks at every packet that the host forwards, before
+UFW and Docker do. It drops what your container rules do not allow, and gives
+the rest the packet mark `0x1000000`. One line in `/etc/ufw/after.rules`, and
+its counterpart in `after6.rules`, has UFW let marked packets through:
+
+```text
+-A ufw-after-forward -m mark --mark 0x1000000/0x1000000 -j ACCEPT
+```
+
+The unit `darkpanel-docker-gate.service` loads the table from
+`/etc/ufw/darkpanel-docker.nft` at boot, before Docker starts. Darkpanel
+rewrites all of these, so change nothing in them.
+
+If the table or the line is missing, published ports are closed and containers
+have no connections. A reload of UFW, a restart of Docker or a reboot opens
+nothing.
+
+Four things differ from iptables:
+
+- Turning the integration off, or uninstalling Darkpanel, can cut containers off
+  instead of opening their ports, as [Turning it on and
+  off](#turning-it-on-and-off) says.
+- A manual `ufw route deny` or `ufw route reject` that fits a container's port
+  closes it, whatever Darkpanel allows. The card and the exposure page name such
+  rules. With iptables they do nothing for containers. A manual
+  `ufw route allow` opens no container port with either.
+- A new Docker network whose bridge you named yourself
+  (`com.docker.network.bridge.name`) has no connections until the reconcile task
+  has seen it, which its creation starts. While the agent is down, that waits
+  until the agent is back. A network with Docker's own bridge name works at
+  once.
+- Machines behind a bridge that has a name like Docker's, `br-` and something,
+  but is not Docker's follow UFW's rules for routed traffic. A new one counts as
+  Docker's until the reconcile task has seen it, for 5 minutes at most. With
+  iptables it always does.
+
+Rules in `DOCKER-USER` do nothing with nftables. Those from before stay loaded
+until the next start of the host and then stop working, so turn them into
+container rules. fail2ban's bans act on the host's own ports, not on those of
+containers, with both backends.
+
+Two commands need care:
+
+- `ufw disable`, typed on the host, leaves Darkpanel's table loaded. Published
+  ports stay filtered, and all other ports of the host are open. When you turn
+  UFW off through Darkpanel the table goes, and Docker alone decides.
+- `nft flush ruleset`, and a stop or restart of `nftables.service`, take away
+  the rules of UFW, Docker and Darkpanel at once. Every port of the host is then
+  open. Run `firewall.state.repair`, and restart Docker, which does not complete
+  its own rules otherwise. The reconcile task puts Darkpanel's table back within
+  5 minutes.
+
+#### Keep Docker on iptables
+
+Docker has announced that nftables becomes its default. Unless the backend is
+named, such an update moves the host at Docker's next start. Containers then
+have no connections until the agent has changed Darkpanel's rules, up to a
+minute, and if the host does not forward packets by itself, Docker does not
+start again after a reboot. One line in `/etc/docker/daemon.json` keeps Docker
+where it is:
+
+```json
+{"firewall-backend": "iptables"}
+```
+
+Darkpanel writes it when you ask for it, and never by itself:
+
+- With the box **Keep Docker on iptables**, beside **Enable integration** and
+  where you [install Docker](docker.md#install). It is checked at first.
+- With the button **Keep iptables** on the Docker card, where the integration is
+  on already.
+- With `pinBackend` on the command line, in one of these two commands. The
+  second is what the button does. It changes this line and no rule, and also
+  works on a host that is out of sync or not supported.
+
+```sh
+darkpanel firewall docker enable --host <host> --pin-backend
+darkpanel firewall docker repair --host <host> --pin-backend
+```
+
+Docker keeps running and is not restarted, because the line names what it uses
+anyway. The rest of the file stays as it is, byte for byte. Like every change of
+the firewall this one is undone unless you confirm it.
+
+Darkpanel does not write the line when:
+
+- Docker is older than 29.0. It would not start with it.
+- A backend is named already, in the file or on Docker's command line, also with
+  an empty value.
+- Docker reads another file than `/etc/docker/daemon.json`, or none.
+- The file is a symbolic link, starts with a byte order mark, names a key twice
+  or is not one JSON object.
+- Docker refuses the file as it is, or there is no `dockerd` in `/usr/bin` or
+  `/usr/sbin` to ask.
+  `sudo dockerd --validate --config-file=/etc/docker/daemon.json` says what is
+  wrong.
+
+Turning the integration on then goes ahead without it, and the plan says why.
+`firewall.docker.repair` refuses with `firewall.unsupported_integration` and
+`Docker's backend cannot be kept in /etc/docker/daemon.json: <reason>`.
+
+The line goes again when you turn the integration off, restore a snapshot
+without it or uninstall Darkpanel, if it is Darkpanel's and still says
+`iptables`. One that you wrote yourself stays.
+
+**Take the line out before you go back to a Docker older than 29.0**, which does
+not start with it. Turn the integration off first, or delete the line by hand.
+
+#### UFW's default for routed traffic
+
+With nftables this default is what keeps published ports closed while
+Darkpanel's table is missing. The integration therefore needs `DROP` or `REJECT`
+there, which the `ufw` command calls `deny` and `reject`. Turning it on changes
+`ACCEPT` to `DROP`, and so does a repair that you start. While it is on,
+`firewall.defaults.set` refuses `ACCEPT` for routed traffic with
+`firewall.unsupported_integration`.
+
+UFW comes with `DROP`, so on most hosts nothing changes. A host that forwards
+for others may live on `ACCEPT`, for example a VPN server or one with virtual
+machines. The plan looks for what would stop between the host's networks, and
+from them to the internet and back. It names each, with the rule that keeps it
+where there is one:
+
+```text
+traffic forwarded from wg0 to eth0 stops; ufw route allow in on wg0 out on eth0 keeps it
+```
+
+Such a change is refused with `firewall.manual_required` until you agree with
+`--manual`, or with **Change it anyway** on the page. To keep the traffic, add
+the rules first. You need one for each direction in which connections are
+opened; answers pass by themselves:
+
+```sh
+sudo ufw route allow in on wg0 out on eth0
+```
+
+`firewall.rule.add` adds the same rule with the direction `route`, `inIface` and
+`outIface`. The plan checks 16 interfaces at most and names those it left out.
+It does not ask about [WireGuard networks](wireguard.md) that Darkpanel keeps,
+because nothing is forwarded there.
+
+Turning the integration off, and uninstalling Darkpanel, put `ACCEPT` back if
+turning it on had changed it and the default is still `DROP`. Once you have set
+the default for routed traffic with `firewall.defaults.set`, it is yours and
+stays.
+
+#### Change to nftables
+
+You need not change: Docker calls this backend experimental. **How to change the
+backend** on the Docker card shows the same steps, with the commands that this
+host needs, and says when it should not be done.
+
+Do not change a host when one of these is true:
+
+- UFW or the integration is off. Without both, Darkpanel does not protect
+  published ports after the change.
+- Docker is older than 29.10.0 or part of a Swarm.
+- Another program has an nftables table on the host. That goes for one that you
+  made yourself, too, as Docker's documentation recommends in place of
+  `DOCKER-USER`. Darkpanel changes nothing in UFW beside such a table: after the
+  change every published port would be closed, and containers would have no
+  connections. Use container rules instead.
+
+The steps:
+
+1. Turn forwarding on, now and at boot. With iptables Docker does that itself.
+   With nftables it does not start without it, and networks that it cannot bring
+   back then stay without connections until you remove and create them again.
+
+   ```sh
+   echo 'net.ipv4.ip_forward = 1' | sudo tee -a /etc/sysctl.d/60-docker-forwarding.conf
+   sudo sysctl -p /etc/sysctl.d/60-docker-forwarding.conf
+   ```
+
+   If a Docker network has IPv6, the file needs these lines, in this order:
+
+   ```text
+   net.ipv6.conf.eth0.accept_ra = 2
+   net.ipv4.ip_forward = 1
+   net.ipv6.conf.default.forwarding = 1
+   net.ipv6.conf.all.forwarding = 1
+   ```
+
+   The first is for a host that learned its own IPv6 route from a router:
+   `ip -6 route show default` then says `proto ra`. A host that forwards drops
+   this route at once and learns no new one, unless `accept_ra` is 2. Write the
+   interface of that route in place of `eth0`, and slashes when its name has a
+   dot: `net/ipv6/conf/eth0.100/accept_ra = 2`.
+2. Set `"firewall-backend"` to `"nftables"` in `/etc/docker/daemon.json`, then
+   check the file:
+
+   ```sh
+   sudo dockerd --validate --config-file=/etc/docker/daemon.json
+   ```
+
+   Where the option `--firewall-backend` stands in Docker's unit file or a
+   drop-in, change it there and run `sudo systemctl daemon-reload` instead. The
+   card names the file. Set it in one place only: Docker does not start when
+   both name a backend, not even the same one.
+3. Wait until the page says **Prepared for nftables**. The agent has then loaded
+   Darkpanel's table, at most 5 minutes after step 2. **Prepare now** does it at
+   once, and so does
+   `darkpanel firewall docker repair --host <host> --gate-only`: with `gateOnly`
+   the repair loads the table and changes nothing else.
+
+   **Do not restart the host before that.** An address that one of your rules
+   denies could reach its port from Docker's start until the agent has run.
+4. Restart Docker with `sudo systemctl restart docker`. Its containers restart
+   too, unless `live-restore` is on, and have no connections for up to a minute.
+5. The page says **Docker uses nftables**. The agent has changed Darkpanel's
+   rules by itself. Look at the [exposure page](#exposure) once.
+
+A host that somebody has changed before Darkpanel supported this gets its rules
+the same way, after the agent's update, if the integration is on. Where UFW's
+default for routed traffic is `ACCEPT`, run `firewall.docker.repair` once,
+because the agent does not change that by itself.
+
+Docker 29.10.2 has a fault of its own with nftables. After a restart of the host
+it can try to add a rule that is there already, and then leaves that container
+down; `sudo journalctl -b -u docker` says `rule exists`. It was seen on Ubuntu
+22.04, after the containers had taken longer to stop than the 15 seconds that
+Docker gives them. Look at your containers after a restart of the host.
+`"shutdown-timeout": 60` in `/etc/docker/daemon.json` gives them more time, and
+with iptables it does not happen.
+
+#### Go back to iptables
+
+1. Set `"firewall-backend"` to `"iptables"` in the file that names it, and check
+   the file as in step 2 above.
+2. Restart Docker with `sudo systemctl restart docker`. Containers have no
+   connections for up to a minute.
+3. The page says **Docker uses iptables**. The agent has put the block back and
+   removed its table. Until then the table decides as before.
+
+While UFW or the integration is off, nothing protects published ports with
+iptables: they are open to everyone after the change.
+
 ### The reconcile task
 
-The background task `firewall.reconcile` keeps the integration in step with
-the containers. It wakes on Docker events, such as a container start or die or
-a network change, and every 5 minutes. It recomputes the rules from the stored
+The background task `firewall.reconcile` keeps the integration in step with the
+containers. It wakes on Docker events, such as a container start or die or a
+network change, and every 5 minutes. It recomputes the rules from the stored
 container policy and the current containers, and applies the difference as
 `firewall.containers.apply` or `firewall.docker.repair`, as the actor
-`system:firewall.reconcile`. It does nothing while `DOCKER-USER` holds a
-foreign rule. Docker objects labelled `darkpanel.module` belong to other
-Darkpanel modules, and the firewall never touches them.
+`system:firewall.reconcile`. With iptables it leaves the rules alone while
+`DOCKER-USER` holds a foreign rule. Docker objects labelled `darkpanel.module`
+belong to other Darkpanel modules, and the firewall never touches them.
+
+When Docker's backend has changed, the task changes Darkpanel's rules to the new
+one, in both directions. While Docker does not answer, or the host is not
+supported or out of sync, it only keeps Darkpanel's table for nftables as it
+should be. It never changes UFW's default for routed traffic, writes nothing
+into Docker's settings and overrides no guard.
 
 ## Exposure
 
@@ -401,13 +733,16 @@ The verdict is one of:
 - `filtered`: none do, and the host drops the traffic instead of refusing it,
   so a scanner gets no answer.
 - `unknown`: the module cannot decide, for example when a rule matches on
-  something it cannot evaluate.
+  something it cannot evaluate, or when a new version of Docker writes its
+  nftables rules in a way that Darkpanel does not know. A note names what it is.
 
-Each class also names the rule that decides it: a UFW rule with its tag, a
-line of a framework file, a Docker or tailscaled chain, a line of the block, or
-"bound to loopback". The exposure page can show only TCP or UDP, only IPv4 or
-IPv6, and only the ports the internet can reach. A host with an unsupported
-configuration has no rows, and the page says why.
+Each class also names the rule that decides it: a UFW rule with its tag, a line
+of a framework file, a Docker or tailscaled chain, a line of the block, or
+"bound to loopback". Where Docker uses nftables, `[Darkpanel Docker table]` and
+`[Docker nftables]` stand behind the rules of the two tables. The exposure page
+can show only TCP or UDP, only IPv4 or IPv6, and only the ports the internet can
+reach. A host with an unsupported configuration has no rows, and the page says
+why.
 
 On a WireGuard interface only the addresses that its peers may use count. So a
 port that is open to everyone stays `open` when a network comes up. One that
@@ -508,13 +843,86 @@ In every case the cleanup of the Docker integration's chains runs. If a
 foreign rule is in `DOCKER-USER`, the uninstall stops after the rules work with
 `firewall.docker_user_in_use`; remove the rule and run the uninstall again.
 
+Where Docker uses nftables, a rule in `DOCKER-USER` stops nothing. Darkpanel's
+table goes with its file and its unit, UFW's default for routed traffic goes
+back to `ACCEPT` if the integration had changed it, and the line that keeps
+Docker on iptables goes with either backend. Published ports are then open or
+closed as UFW's default says, and the uninstall prints which. If it closes them,
+containers have no connections until you run `sudo ufw default allow routed`,
+which opens published ports to everyone.
+
+### Remove it by hand
+
+When the uninstall cannot run, for example because the agent's data is gone,
+these commands take Darkpanel's table for Docker away:
+
+```sh
+sudo systemctl disable --now darkpanel-docker-gate.service
+sudo nft delete table inet darkpanel_docker
+sudo rm /etc/systemd/system/darkpanel-docker-gate.service /etc/ufw/darkpanel-docker.nft
+sudo systemctl daemon-reload
+```
+
+A host whose Docker uses iptables only has it when it was prepared for a change.
+Then:
+
+1. In `/etc/ufw/after.rules` and `/etc/ufw/after6.rules` delete everything from
+   `# BEGIN DARKPANEL docker` to `# END DARKPANEL docker`, these two lines
+   included, and run `sudo ufw reload`. The chains that the block loaded for
+   iptables stay until the next start of the host.
+2. Delete `"firewall-backend": "iptables"` from `/etc/docker/daemon.json`,
+   unless Docker is to stay there.
+3. Delete the rules whose comment begins with `darkpanel:`;
+   `sudo ufw status numbered` lists them.
+4. If Docker uses nftables, choose UFW's default for routed traffic: with
+   `sudo ufw default allow routed` published ports are open to everyone, and
+   with `deny` they are closed and containers have no connections.
+
 ## Troubleshooting
 
 | Code | Cause | What to do |
 |---|---|---|
 | `plan.guard_failed` | A guard failed. For the firewall this is `firewall.lockout`: the change would drop a flow you depend on, or the host is out of sync. | Read the flow the plan names. Change the rule so it keeps the flow, or override the guard with `--override firewall.lockout` when you have another way in. On an out-of-sync host, repair it first. |
-| `firewall.manual_required` | The change would add, change or remove manual rules. | Check the manual rules the plan lists, then repeat with `--manual`. |
+| `firewall.manual_required` | The change would add, change or remove manual rules, or it sets UFW's default for routed traffic to deny and other forwarded traffic stops with that. | Check the manual rules or the traffic that the message lists, then repeat with `--manual`. [UFW's default for routed traffic](#ufws-default-for-routed-traffic) says how to keep the traffic. |
 | `firewall.unsupported_configuration` | The host or the configuration the change leads to is outside what Darkpanel can predict. | Fix what the message names, for example remove `before.init`, or install `nftables`, and try again. This is not overridable. |
-| `firewall.unsupported_integration` | The Docker integration is not supported on this host, or the change would break its invariants. | Read the reason in `firewall.docker`. It names the Docker version, the backend, the iptables variant, the incoming policy or the network involved. |
+| `firewall.unsupported_integration` | The Docker integration is not supported on this host, or the change would break its invariants. | Read the reason in `firewall.docker`. It names the Docker version, the backend, the iptables variant, the incoming policy or the network involved. The next table has the messages that are about Docker's backend. |
 | `firewall.docker_user_in_use` | `DOCKER-USER` holds rules that the integration does not own. | Remove the rules, or run `firewall.docker.repair` with `discardForeign` and `manual` set and check the rules the plan lists. |
 | `firewall.prediction_mismatch` | After the apply, the loaded state differed from the prediction. The change was reverted. | Look at the change's output for the differing chains. If the host is out of sync, run `darkpanel firewall state repair`. |
+| `plan.state_changed` | UFW's files, the loaded rules, Docker's tables or Docker's settings changed between the plan and the apply. | Plan again and look at the new plan. |
+
+| Message | What it means |
+|---|---|
+| `the Docker integration is not supported on this host: <reasons>` | [What the integration needs](#what-the-integration-needs) explains the reasons. |
+| `the Docker integration needs UFW's default for routed traffic to be deny or reject while Docker uses its nftables backend` | `firewall.defaults.set` cannot set it to `ACCEPT` there. Allow the traffic that you want to forward with routed rules, or turn the integration off first. |
+| `Docker's backend cannot be kept in /etc/docker/daemon.json: <reason>` | [Keep Docker on iptables](#keep-docker-on-iptables) lists the reasons. |
+| `there is nothing to prepare: Docker uses iptables, and its next start does not use nftables` | `gateOnly` is for a host that is about to change, or has. Do step 2 of [Change to nftables](#change-to-nftables) first. |
+| `UFW's default for routed traffic changes to deny, and this traffic stops: <from> to <to>; set manual: true to go on` | See [UFW's default for routed traffic](#ufws-default-for-routed-traffic). |
+| `Darkpanel's table for Docker differs after the change: chain <name>` | The change was reverted. Something else writes to the table `inet darkpanel_docker`, or the change is one to report. |
+
+### What the Docker card says
+
+These issues appear where Docker uses nftables, and some of them where its next
+start will. **Repair** settles those marked so. For the others the card shows
+the command, or this table says what to do.
+
+| Issue | What it means | What to do |
+|---|---|---|
+| `Darkpanel's table for Docker is not loaded.` | Published ports are closed and containers have no connections. If UFW lets routed traffic pass, published ports are open instead. | Repair |
+| `Darkpanel's table for Docker differs from the stored rules.` | Something changed the table, or a container has a new address. The issue names the chain. | Repair |
+| `UFW lacks the rule for traffic that Darkpanel's table allows (IPv4).` | The line in `after.rules`, or `after6.rules` for IPv6, is missing, for example after `ufw reset`. Containers have no connections. | Repair |
+| `UFW lacks the rule for replies to containers (IPv4).` | `/etc/ufw/before.rules` does not accept established forwarded traffic, so answers do not arrive. | Put UFW's own line back, `-A ufw-before-forward -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT`, or in `before6.rules` the one for `ufw6-before-forward`. Then `sudo ufw reload` |
+| `Docker's nftables rules are incomplete.` | Something removed a part of Docker's tables. The issue names it. | `sudo systemctl restart docker` |
+| `IPv4 forwarding is off.` | Containers have no connections, and Docker does not start again. | `sudo sysctl -w net.ipv4.ip_forward=1`, and step 1 of [Change to nftables](#change-to-nftables) for the next boot |
+| `IPv6 forwarding is off.` | The same for IPv6. Docker loses its networks with IPv6 at its next start. | Step 1 of [Change to nftables](#change-to-nftables) |
+| `IPv4 forwarding is not turned on at boot.` | After the next start of the host Docker does not start. | Step 1 of [Change to nftables](#change-to-nftables) |
+| `IPv6 forwarding is not turned on at boot.` | After the next start of the host Docker loses its networks with IPv6. | Step 1 of [Change to nftables](#change-to-nftables) |
+| `eth0 loses its IPv6 route when forwarding is turned on.` | The host learned the route from a router, and the kernel drops it when the host forwards. | The line with `accept_ra` in step 1 of [Change to nftables](#change-to-nftables), before forwarding goes on |
+| `UFW lets routed traffic pass by default.` | If Darkpanel's table fails to load, published ports are open. | Repair, which sets the default to `DROP`; see [UFW's default for routed traffic](#ufws-default-for-routed-traffic) |
+| `Darkpanel's table is not loaded at boot: its unit is missing or off.` | After the next start of the host published ports stay closed until the agent runs. | Repair |
+| `Docker does not start again: "firewall-backend" is set twice.` | It stands in the file and on Docker's command line. | Take it out of one of the two files that the issue names |
+| `Docker starts with nftables next, and Darkpanel's table is not loaded.` | After a restart of the host an address that a rule denies could reach its port. | **Prepare now**, or wait up to 5 minutes. Do not restart the host before |
+| `nftables.service is running.` | Stopping or restarting this unit clears every firewall rule of the host. | `sudo systemctl disable nftables`, which does not stop it |
+| `DOCKER-USER holds rules that stop working at the next start.` | They are left from iptables. | Turn them into container rules |
+| `Docker's tables have parts that Darkpanel does not know.` | Docker is newer than what this Darkpanel can read. Your container rules still decide, but who reaches a published port is shown as `unknown`. | Update Darkpanel |
+| `IPV6=no in /etc/default/ufw: UFW drops the IPv6 traffic of Docker network <name>` | UFW does not handle IPv6 and drops it. | Set `IPV6=yes` there and run `sudo ufw reload`, or make the network without IPv6 |
+| `UFW is off.` | With nftables Darkpanel's table still filters published ports if it is loaded. With iptables, or without the table, they are open to everyone. | Turn UFW on |

@@ -144,6 +144,65 @@ func TestDmFirewall(t *testing.T) {
 	}
 }
 
+// TestDmDockerBackends holds the pages to what an admin meets on a host whose
+// Docker keeps its firewall rules in nftables, or is about to: the inputs, why a
+// change is refused, each issue of the Docker card, and what to run when
+// Darkpanel is gone or older.
+func TestDmDockerBackends(t *testing.T) {
+	page := dmPages["firewall"]
+	dcMentions(t, page, dmInputFields(t, "firewall.docker.repair")...)
+	dcMentions(t, page, "`pinBackend`", "`gateOnly`", "--pin-backend", "--gate-only", "`--manual`",
+		`{"firewall-backend": "iptables"}`, "--firewall-backend", "older than 29.0", "29.10.0", "net/ipv6/conf/eth0.100/accept_ra = 2",
+		"ufw route allow in on wg0 out on eth0 keeps it", "[Darkpanel Docker table]", "[Docker nftables]", "request.invalid_input")
+	row := func(texts ...string) (rows []string) {
+		for _, text := range texts {
+			rows = append(rows, "\n| `"+text+"` | ")
+		}
+		return rows
+	}
+	dcMentions(t, page, row(
+		`Docker <version> uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in <file> and restart Docker`,
+		"Docker Swarm is on, which Darkpanel does not support with Docker's nftables backend",
+		`Docker's firewall rules are switched off ("iptables": false in <file>)`,
+		"the packet mark 0x1000000 is used by a rule that is not Darkpanel's: <rule>",
+
+		"the Docker integration is not supported on this host: <reasons>",
+		"the Docker integration needs UFW's default for routed traffic to be deny or reject while Docker uses its nftables backend",
+		"Docker's backend cannot be kept in /etc/docker/daemon.json: <reason>",
+		"there is nothing to prepare: Docker uses iptables, and its next start does not use nftables",
+		"UFW's default for routed traffic changes to deny, and this traffic stops: <from> to <to>; set manual: true to go on",
+		"Darkpanel's table for Docker differs after the change: chain <name>",
+
+		"Darkpanel's table for Docker is not loaded.",
+		"Darkpanel's table for Docker differs from the stored rules.",
+		"UFW lacks the rule for traffic that Darkpanel's table allows (IPv4).",
+		"UFW lacks the rule for replies to containers (IPv4).",
+		"Docker's nftables rules are incomplete.",
+		"IPv4 forwarding is off.",
+		"IPv6 forwarding is off.",
+		"IPv4 forwarding is not turned on at boot.",
+		"IPv6 forwarding is not turned on at boot.",
+		"eth0 loses its IPv6 route when forwarding is turned on.",
+		"UFW lets routed traffic pass by default.",
+		"Darkpanel's table is not loaded at boot: its unit is missing or off.",
+		`Docker does not start again: "firewall-backend" is set twice.`,
+		"Docker starts with nftables next, and Darkpanel's table is not loaded.",
+		"nftables.service is running.",
+		"DOCKER-USER holds rules that stop working at the next start.",
+		"Docker's tables have parts that Darkpanel does not know.",
+		"IPV6=no in /etc/default/ufw: UFW drops the IPv6 traffic of Docker network <name>",
+		"UFW is off.",
+	)...)
+
+	const off, remove = "sudo systemctl disable --now darkpanel-docker-gate.service", "sudo nft delete table inet darkpanel_docker"
+	dcMentions(t, page, off, remove, "/etc/ufw/darkpanel-docker.nft", "# BEGIN DARKPANEL docker")
+	dcMentions(t, "docs/user/lockout-recovery.md", off, remove)
+	dcMentions(t, "docs/user/uninstall.md", "sudo ufw default allow routed", "/etc/ufw/darkpanel-docker.nft")
+	dcMentions(t, dmPages["docker"], "`pinBackend`", `Docker may change its firewall backend with this update. To stay on iptables, choose "Keep iptables" on the Firewall page first`)
+	dcMentions(t, dmPages["system"], "`pinBackend`")
+	dcMentions(t, "docs/user/modules/npm.md", "UFW's incoming rules do not reach container ports while Docker uses its nftables backend: turn the Docker integration on, or deploy without opening ports")
+}
+
 func TestDmDocker(t *testing.T) {
 	page := dmPages["docker"]
 	dcMentions(t, page, dmCodes(errcode.DockerEngineUnavailable, errcode.DockerInUse, errcode.DockerOwned, errcode.DockerComposeUnavailable,
