@@ -8,6 +8,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 )
 
 var (
@@ -81,6 +82,11 @@ func TestPassKeepsGate(t *testing.T) {
 		"UFW is off by hand": func(t *testing.T, h *gnHost) { h.byHand(t, "disable") },
 		"an older Docker":    func(_ *testing.T, h *gnHost) { h.docker.info.ServerVersion = "29.4.1" },
 		"a table of others":  func(_ *testing.T, h *gnHost) { h.loaded.Unsupported = []string{"nft table inet mine"} },
+		"every rule is flushed": func(t *testing.T, h *gnHost) {
+			for _, rs := range []**netfilter.Ruleset{&h.loaded.V4, &h.loaded.V6} {
+				*rs = fhParse(t, nbNoUFW)
+			}
+		},
 		"UFW is out of sync": func(t *testing.T, h *gnHost) { h.byHandInKernel(t) },
 		"Docker Swarm":       func(_ *testing.T, h *gnHost) { h.docker.info.Swarm.LocalNodeState = "active" },
 	} {

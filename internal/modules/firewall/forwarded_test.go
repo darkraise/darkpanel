@@ -228,4 +228,16 @@ func TestForwardedTrafficStops(t *testing.T) {
 	}
 	deeConfirm(t, h.engine(t), pkRepair, `{"manual":true}`)
 	h.routedIs(t, "repaired", "DROP", "allow")
+
+	// So does a restored snapshot with a default of allow. The block for iptables,
+	// which is still loaded, lets nothing in to a private address before either.
+	h = gnOnIPTables(t)
+	h.byHand(t, "default allow routed")
+	deeConfirm(t, h.engine(t), "firewall.logging.set", `{"level":"high"}`)
+	id := h.newest(t)
+	h.toNFT(t)
+	h.routes, h.more = routes, []netstat.Interface{wg0}
+	if _, err := h.plan(t, gsRestore, `{"id":"`+id+`"}`); errcode.From(err).Code != errcode.FirewallManualRequired || !strings.Contains(err.Error(), "stops: wg0 to eth0;") {
+		t.Errorf("restore: %v, want it refused for the traffic that stops", err)
+	}
 }
