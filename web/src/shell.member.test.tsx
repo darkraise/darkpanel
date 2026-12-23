@@ -39,7 +39,7 @@ function renderApp(session: Session, path: string, host: Host = hostWith("read")
 
 const link = (name: string) => screen.queryAllByRole("link", { name }).length > 0
 const ADMIN_ENTRIES = ["Users", "Host groups", "Sign-in", "Notifications"]
-const NETWORK = ["Tailnet", "DERP", "WireGuard", "Cloudflare"]
+const NETWORK = ["Tailnet", "DERP", "Headscale", "WireGuard", "Cloudflare"]
 
 describe("member navigation", () => {
   test("an admin sees the admin settings, the Network pages and API tokens", async () => {
@@ -77,7 +77,7 @@ describe("member navigation", () => {
     expect(next?.getAttribute("href")).toBe("/settings/devices")
   })
 
-  test.each(["/settings/users", "/settings/groups", "/settings/sign-in", "/settings/notifications", "/tailnet", "/wireguard", "/wireguard/office"])(
+  test.each(["/settings/users", "/settings/groups", "/settings/sign-in", "/settings/notifications", "/tailnet", "/headscale", "/headscale/h1", "/wireguard", "/wireguard/office"])(
     "a member's deep link to %s says only admins can see it",
     async (path) => {
       renderApp(memberSession(), path)

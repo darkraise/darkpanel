@@ -37,6 +37,12 @@ function cloudflareKeys({ action, state }: Record<"action" | "state", string>): 
   return /^(cloudflare|panel)\./.test(action) && !changeInProgress({ state }) ? [["cloudflare"]] : []
 }
 
+// headscaleKeys names what is shown of the Headscale servers when a change of one, or of
+// the Nginx Proxy Manager that publishes it, has ended.
+function headscaleKeys({ action, state }: Record<"action" | "state", string>): QueryKey[] {
+  return /^(headscale|npm)\./.test(action) && !changeInProgress({ state }) ? [["headscale"]] : []
+}
+
 // connectEvents keeps the controller's event stream open and refetches the
 // queries each event names (spec 1.6). While the browser reconnects on its
 // own it sends the last id it saw, so the controller replays what was missed
@@ -84,6 +90,7 @@ export function connectEvents(client: QueryClient, factory: EventSourceFactory =
       MONITORS_QUERY_KEY,
       ["wireguard"],
       ...cloudflareKeys(d),
+      ...headscaleKeys(d),
     ])
     on("composite.step", ["changeId"], (d) => [["change", d.changeId], ["steps", d.changeId]])
     on("host", [], () => [HOSTS_QUERY_KEY])

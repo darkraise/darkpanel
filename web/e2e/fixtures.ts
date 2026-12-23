@@ -12,6 +12,7 @@ import * as m11 from "../src/modules/m11-fixtures"
 import * as m12 from "../src/modules/m12-fixtures"
 import * as monitors from "../src/modules/monitors/fixtures"
 import { dnsMock, type DnsState } from "./dns-fixtures"
+import { headscaleMock, type HeadscaleState } from "./headscale-fixtures"
 import { wireguardMock, type WireguardState } from "./wireguard-fixtures"
 
 export const HOST_ID = "01JE00000000000000000000H1"
@@ -1058,9 +1059,10 @@ export interface Fixtures {
 // does the same for the M12 modules, all on, whose reads are M12_READS, and
 // baseline for the security check, whose fixtures are of baselineNow; dns
 // answers the reads and changes of the DNS pages, of example.com in the state
-// it names, and wireguard those of the WireGuard pages; editHost reshapes each
-// host the list answers; the step-up endpoint accepts the code 123456.
-export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?: boolean; systemState?: SystemState; m11?: boolean | "operate" | "read"; m12?: boolean | "operate" | "read"; baseline?: boolean | "operate" | "read"; console?: boolean; jobs?: boolean; dns?: boolean | DnsState; wireguard?: WireguardState; editHost?: (h: Host) => Host }): Promise<Fixtures> {
+// it names, headscale those for the Headscale servers, with hosts of its own, and
+// wireguard those of the WireGuard pages; editHost reshapes each host the list
+// answers; the step-up endpoint accepts the code 123456.
+export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?: boolean; systemState?: SystemState; m11?: boolean | "operate" | "read"; m12?: boolean | "operate" | "read"; baseline?: boolean | "operate" | "read"; console?: boolean; jobs?: boolean; dns?: boolean | DnsState; headscale?: HeadscaleState; wireguard?: WireguardState; editHost?: (h: Host) => Host }): Promise<Fixtures> {
   const fixtures: Fixtures = { unhandled: [] }
   const changes = new Map<string, Change>()
   const planned = new Map<string, Record<string, unknown>>()
@@ -1069,6 +1071,7 @@ export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?:
   const sys = systemContext(opts.systemState, worstCase)
   const steps = new Map<string, Step[]>()
   const dns = opts.dns ? dnsMock(opts.dns === true ? "default" : opts.dns) : null
+  const headscale = opts.headscale && headscaleMock(opts.headscale)
   const wireguard = opts.wireguard && wireguardMock(opts.wireguard)
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
@@ -1076,7 +1079,7 @@ export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?:
       const request = route.request()
       const method = request.method()
       const path = new URL(request.url()).pathname
-      const reply: Reply | "hang" | null = dns?.(path, bodyOf(route)) ?? wireguard?.(path, bodyOf(route)) ?? answer(method, path, route, opts.signedIn, { changes, planned, applied, worstCase, sys, steps, m11: opts.m11 === true ? "admin" : (opts.m11 ?? false) })
+      const reply: Reply | "hang" | null = dns?.(path, bodyOf(route)) ?? headscale?.(path, bodyOf(route)) ?? wireguard?.(path, bodyOf(route)) ?? answer(method, path, route, opts.signedIn, { changes, planned, applied, worstCase, sys, steps, m11: opts.m11 === true ? "admin" : (opts.m11 ?? false) })
       if (reply === "hang") return
       if (reply === null) {
         fixtures.unhandled.push(`${method} ${path}`)

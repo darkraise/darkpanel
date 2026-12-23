@@ -46,7 +46,7 @@ share) are helpers, not components. `status` is always `"ok" | "warn" | "error" 
 | `InfoTip` | Explanation behind an info button; opens on hover, keyboard focus or tap | `label`, `icon?`, `children` |
 | `SectionHeader` | A section title (`h2`, or `h1` with `level={1}`) with an optional icon, status and actions | `icon?`, `title`, `status?`, `actions?`, `level?` |
 | `ModuleIcon` | The icon of a module or resource kind; `dimmed` marks an unavailable module | `module`, `dimmed?` |
-| `Fact` | A labelled value as an outline badge; `secret` keeps the value out of `aria-label` | `label`, `value`, `mono?`, `secret?` |
+| `Fact` | A labelled value as an outline badge; `secret` keeps the value out of `aria-label`, `to` makes it a link | `label`, `value`, `mono?`, `secret?`, `to?` |
 | `SkeletonTiles` | The loading state of a row of tiles | `count`, `label?` |
 
 Figures (counts, sizes, percentages, versions) are set in the tabular

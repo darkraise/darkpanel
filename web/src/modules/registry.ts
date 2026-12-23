@@ -14,6 +14,7 @@ import {
   Layers,
   Network,
   RadioTower,
+  Router,
   Server,
   ShieldBan,
   ShieldCheck,
@@ -85,6 +86,7 @@ export const moduleRegistry: ModuleEntry[] = [
     global: { path: "tailnet", label: "Tailnet", routes: lazy(() => import("./tailnet/global")) },
   },
   { id: "derp", label: "DERP", icon: RadioTower, global: { path: "derp", label: "DERP", routes: lazy(() => import("./derp/global")) } },
+  { id: "headscale", label: "Headscale", icon: Router, global: { path: "headscale", label: "Headscale", routes: lazy(() => import("./headscale/global")) } },
   // The connections of a host name other hosts and their addresses: admins only.
   {
     id: "wireguard",
