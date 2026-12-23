@@ -487,7 +487,7 @@ func TestComposeConfigHash(t *testing.T) {
 	}
 }
 
-// TestGitShapes: git runs only the stacks module's six shapes, on a
+// TestGitShapes: git runs only the stacks module's shapes, on a
 // checkout in the stacks tree, with the stack's URL and an explicit refspec.
 func TestGitShapes(t *testing.T) {
 	const dir = "/var/lib/darkpanel-data/stacks/shop/repo"
@@ -513,6 +513,8 @@ func TestGitShapes(t *testing.T) {
 		{"-C", dir, "log", GitLogFormat, "-n", "50", sha + ".." + sha2},
 		{"-C", dir, "archive", "--format=tar", sha},
 		{"-C", dir, "checkout", "--force", "--detach", sha},
+		{"-C", dir, "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"},
+		{"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", sha},
 	}
 	for _, args := range allowed {
 		if !execAllowed(GitPath, args...) {
@@ -558,6 +560,10 @@ func TestGitShapes(t *testing.T) {
 		"checkout of a path":       {"-C", dir, "checkout", "--force", "--detach", sha, "--", "compose.yaml"},
 		"short sha":                {"-C", dir, "checkout", "--force", "--detach", "0123abcd"},
 		"config":                   {"-C", dir, "config", "core.hooksPath", "/tmp"},
+		"listing elsewhere":        {"-C", "/etc", "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"},
+		"listing by a file":        {"-C", dir, "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--exclude-from=/etc/shadow"},
+		"diff-index of a ref":      {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", "HEAD"},
+		"diff-index with a patch":  {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-p", sha},
 		"no arguments":             {},
 	}
 	for name, args := range refused {

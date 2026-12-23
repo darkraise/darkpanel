@@ -24355,6 +24355,10 @@
           "name": {
             "type": "string"
           },
+          "replaced": {
+            "description": "The directory that holds what the deploy moved out of the way in the checkout, when there was anything.",
+            "type": "string"
+          },
           "to": {
             "description": "The commit the stack runs now.",
             "type": "string"

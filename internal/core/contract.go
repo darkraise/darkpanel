@@ -1049,6 +1049,9 @@ type TreeFiles interface {
 	ReadDir(rel string) ([]fs.DirEntry, error)
 	Remove(rel string) error
 	RemoveAll(rel string) error
+	// Rename moves the file, link or directory from to to, which must not
+	// exist and whose directory must.
+	Rename(from, to string) error
 	// Scratch is the tree for files that nobody needs after a crash, such as
 	// those of a directory that is removed again: MkdirAll and WriteFile do
 	// not wait until the disk has them.

@@ -101,6 +101,7 @@ Returned in the `output` field of the change that apply returns.
 |---|---|---|---|
 | `from` | string | yes | The commit the stack ran before, empty for its first deploy. |
 | `name` | string | yes |  |
+| `replaced` | string | no | The directory that holds what the deploy moved out of the way in the checkout, when there was anything. |
 | `to` | string | yes | The commit the stack runs now. |
 
 ## stacks.stack.edit v1

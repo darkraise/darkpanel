@@ -200,6 +200,55 @@ func TestScratchTreeSyncsNothing(t *testing.T) {
 	}
 }
 
+func TestTreeRename(t *testing.T) {
+	f, root := treeFiles(t)
+	tr := openTree(t, f, root)
+	for _, dir := range []string{"a/data/sub", "b"} {
+		if err := tr.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := t.TempDir()
+	for _, err := range []error{
+		tr.WriteFile("a/file", []byte("first"), 0o640), tr.WriteFile("a/data/sub/rows", []byte("rows"), 0o600), tr.WriteFile("b/taken", []byte("second"), 0o600),
+		os.Symlink(outside, filepath.Join(root, "a", "link")), os.Symlink(outside, filepath.Join(root, "c")),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for from, to := range map[string]string{"a/file": "b/file", "a/data": "b/data", "a/link": "b/link"} {
+		if err := tr.Rename(from, to); err != nil {
+			t.Errorf("Rename(%s, %s): %v", from, to, err)
+		}
+	}
+	if got := dirNames(t, filepath.Join(root, "a")); len(got) != 0 {
+		t.Errorf("a still holds %q", got)
+	}
+	if got := readFile(t, filepath.Join(root, "b", "data", "sub", "rows")) + perm(t, filepath.Join(root, "b", "file")).String(); got != "rows-rw-r-----" {
+		t.Errorf("moved %q, want the directory with what is below it and the file with its mode", got)
+	}
+	if to, err := os.Readlink(filepath.Join(root, "b", "link")); err != nil || to != outside {
+		t.Errorf("the link leads to %q (%v), want it moved itself", to, err)
+	}
+
+	for name, c := range map[string][2]string{
+		"over a file": {"b/file", "b/taken"}, "over a directory": {"b/file", "b/data"}, "out through a link": {"b/file", "c/file"},
+		"in through a link": {"c/file", "b/x"}, "into nothing": {"b/file", "gone/file"}, "of nothing": {"b/gone", "b/x"},
+		"above the root": {"b/file", "../file"}, "of the root": {".", "b/x"},
+	} {
+		if err := tr.Rename(c[0], c[1]); err == nil {
+			t.Errorf("a rename %s succeeded", name)
+		}
+	}
+	if err := tr.Rename("b/gone", "b/x"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Rename of a missing path = %v, want fs.ErrNotExist", err)
+	}
+	if err := tr.Rename("b/file", "b/taken"); !errors.Is(err, fs.ErrExist) || readFile(t, filepath.Join(root, "b", "taken")) != "second" {
+		t.Errorf("Rename over a file = %v, want fs.ErrExist and the file as it was", err)
+	}
+}
+
 func TestTreeRefusesSymlinks(t *testing.T) {
 	f, root := treeFiles(t)
 	tr := openTree(t, f, root)

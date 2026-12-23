@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"archive/tar"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -84,6 +85,9 @@ type world struct {
 	onConfig  func(ctx context.Context) (core.CmdResult, error)
 	onArchive func(ctx context.Context) error
 	onCompose func(c composeCall)
+	// realGit runs the machine's git on the checkouts, but for a clone and a
+	// fetch, which would need a server.
+	realGit bool
 }
 
 // envHanded is an env file as a Compose call finds it.
@@ -585,6 +589,15 @@ func (d deployRunner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, er
 	d.record(cmd)
 	switch cmd.Path {
 	case platform.GitPath:
+		if d.w.realGit && cmd.Args[2] != "fetch" {
+			var out bytes.Buffer
+			err := runGit(ctx, cmd, &out)
+			var x *platform.StreamExit
+			if errors.As(err, &x) {
+				return core.CmdResult{ExitCode: x.Code, Stderr: []byte(x.Stderr)}, nil
+			}
+			return core.CmdResult{Stdout: out.Bytes()}, err
+		}
 		return d.w.git(cmd)
 	case update.DockerPath:
 		if d.w.onConfig != nil && slices.Contains(cmd.Args, "config") {
@@ -601,14 +614,20 @@ func (d deployRunner) Stream(context.Context, string, []string, func([]byte) err
 
 func (d deployRunner) Pipe(ctx context.Context, cmd core.Cmd, _ io.Reader, out io.Writer) error {
 	d.record(cmd)
-	if d.w.onArchive != nil {
+	switch {
+	case d.w.realGit:
+		return runGit(ctx, cmd, out)
+	case cmd.Args[2] != "archive":
+		return nil // The world's containers write nothing in a checkout.
+	case d.w.onArchive != nil:
 		return d.w.onArchive(ctx)
 	}
 	return d.w.archive(cmd, out)
 }
 
-// memEffects is a change's effect journal in memory.
+// memEffects is the effect journal of change id in memory.
 type memEffects struct {
+	id   string
 	mu   sync.Mutex
 	list []core.Effect
 }
@@ -616,7 +635,7 @@ type memEffects struct {
 func (j *memEffects) Intend(_ context.Context, e core.Effect, _ []byte) (int, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	e.Seq, e.State = len(j.list)+1, core.EffectIntended
+	e.ChangeID, e.Seq, e.State = j.id, len(j.list)+1, core.EffectIntended
 	j.list = append(j.list, e)
 	return e.Seq, nil
 }
@@ -668,9 +687,9 @@ func (r *deployRig) handler() deploy { return deploy{m: r.m} }
 // own, as principal p.
 func (r *deployRig) changeEnv(p core.Principal) (core.Env, *memEffects) {
 	r.n++
-	j := &memEffects{}
+	j := &memEffects{id: fmt.Sprintf("c-deploy-%d", r.n)}
 	env := r.env
-	env.Exec, env.Effects, env.ChangeID, env.Principal = deployRunner{w: r.w, f: r.run}, j, fmt.Sprintf("c-deploy-%d", r.n), p
+	env.Exec, env.Effects, env.ChangeID, env.Principal = deployRunner{w: r.w, f: r.run}, j, j.id, p
 	return env, j
 }
 
@@ -712,10 +731,11 @@ func (r *deployRig) mustDeploy(name, commit string) core.Effect {
 	return e
 }
 
-// undo runs the undo of a made deploy effect as principal p.
+// undo runs the undo of a deploy's effect, which goes under the deploy's
+// change, as principal p.
 func (r *deployRig) undo(e core.Effect, p core.Principal) error {
 	env, _ := r.changeEnv(p)
-	e.UndoTo = &e.Before
+	env.ChangeID, e.UndoTo = e.ChangeID, &e.Before
 	_, err := r.handler().Inverse(context.Background(), env, e)
 	return err
 }

@@ -107,6 +107,7 @@ const short = (commit: string) => commit.slice(0, 7)
 const deployPlan = (commits: { hash: string; subject: string }[]) => [
   { op: "+", text: `commit ${short(m12.stackDetail.deployed)} → ${short(commits[0]!.hash)}: ${commits.length} commits` },
   ...commits.map((c) => ({ op: " ", text: `${short(c.hash)} ${c.subject}` })),
+  { op: "~", text: `commit ${short(commits[0]!.hash)} takes the place of what a container or somebody on the host wrote in the checkout: conf/app.ini, state.json; it is moved to /var/lib/darkpanel-data/stacks/shop/replaced first, and back by a rollback or an undo` },
   { op: "+", text: "service api: configuration changed (healthcheck, volumes)" },
   { op: "+", text: "service redis: image changed" },
   { op: " ", text: "service web is unchanged" },

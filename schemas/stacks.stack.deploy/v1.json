@@ -46,6 +46,10 @@
           "to": {
             "type": "string",
             "description": "The commit the stack runs now."
+          },
+          "replaced": {
+            "type": "string",
+            "description": "The directory that holds what the deploy moved out of the way in the checkout, when there was anything."
           }
         },
         "type": "object",

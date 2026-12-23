@@ -121,10 +121,11 @@ func gitBranchOK(b string) bool { return gitBranch.MatchString(b) && !strings.Co
 
 func gitURLOK(u string) bool { return gitURL.MatchString(u) && !strings.Contains(u, "::") }
 
-// execMatchGit allows the six shapes of spec 4: a clone without checkout,
-// a fetch of one branch from the stack's URL, rev-parse, log of a commit
-// range, archive and a detached checkout of one commit, each in a stack's
-// checkout. Nothing sets configuration on the vector.
+// execMatchGit allows the shapes of spec 4: a clone without checkout, a fetch
+// of one branch from the stack's URL, rev-parse, log of a commit range,
+// archive and a detached checkout of one commit, and the two listings that
+// tell what that checkout would replace, each in a stack's checkout. Nothing
+// sets configuration on the vector.
 func execMatchGit(args []string) error {
 	if len(args) == 9 && args[0] == "clone" {
 		if !gitBranchOK(args[2]) || !gitURLOK(args[7]) || !gitCheckout.MatchString(args[8]) {
@@ -175,6 +176,13 @@ func execMatchGit(args []string) error {
 			return errExecVector
 		}
 		return execOneOf(rest, []string{"checkout", "--force", "--detach", rest[3]})
+	case "ls-files":
+		return execOneOf(rest, []string{"ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"})
+	case "diff-index":
+		if len(rest) != 6 || !gitCommit.MatchString(rest[5]) {
+			return errExecVector
+		}
+		return execOneOf(rest, []string{"diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", rest[5]})
 	}
 	return errExecVector
 }

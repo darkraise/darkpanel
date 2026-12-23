@@ -105,7 +105,9 @@ for a stack named `shop`:
 
 The `.env` file sets `DARKPANEL_STACK_DATA` to the data directory, so a
 Compose file mounts one level below it, such as
-`${DARKPANEL_STACK_DATA}/db:/var/lib/postgresql`.
+`${DARKPANEL_STACK_DATA}/db:/var/lib/postgresql`. Keep there what containers
+write, and not in the checkout (see [What containers write in the
+checkout](#what-containers-write-in-the-checkout)).
 
 For `key` auth the host generates an ed25519 deploy key. The private half is
 sealed in the agent's database and never shown. The change's result holds
@@ -258,6 +260,25 @@ data directory. No step cleans the checkout or the data directory.
 Every deploy and every undo of one adds a row to the stack's history, which
 keeps the last 20: who, the commit range, and `succeeded`, `failed` or
 `undone`. The deployed commit is the one the newest row leaves running.
+
+### What containers write in the checkout
+
+The containers of a [trusted](#trust) stack can write in the checkout, through
+a bind of `./db` or of a file of the repository, and so can you. A deploy
+loses none of it:
+
+- What the commit has no file for stays where it is.
+- What the commit would replace, such as a file of the repository that a
+  container changed, is moved first, and the plan names it. It goes to
+  `replaced/<change id>` in the stack's directory, and the change's result
+  names that directory.
+- A deploy that fails, and an undo, move it back. What was changed in the
+  checkout since the deploy goes to `replaced/<change id>-undone`.
+
+A container that the deploy does not make anew goes on with the file or
+directory it had, wherever it was moved to. Darkpanel removes nothing from
+`replaced`, so remove what you no longer need. A bind below `${DARKPANEL_STACK_DATA}` spares you all of this: no
+deploy touches the data directory.
 
 ### Automatic deploys
 
@@ -433,7 +454,9 @@ writes the `.env` file from them. The undo of `stacks.stack.rotate-key` puts
 the previous key back; when the rotation made the stack's first key and the
 stack now reads its repository with it, the undo is refused with
 `stacks.undo_refused`. The undo of a deploy does what a failed deploy does:
-it checks the previous commit out, checks the policy for an untrusted stack,
+it checks the previous commit out, moves back [what the deploy
+moved](#what-containers-write-in-the-checkout), checks the policy for an
+untrusted stack,
 puts the images the services ran back and starts them, or for a first deploy
 removes the containers as a delete does. The undo of an update puts the
 images the services ran back at the same commit, after the policy check for
@@ -473,8 +496,9 @@ a step-up cannot run with an API token, so it runs from the web UI.
 
 - `/var/lib/darkpanel-data/stacks/<name>`, holding the checkout in `repo`, the
   data directory `data` (passed to Compose as `DARKPANEL_STACK_DATA`), the
-  `.env` file of mode 600 and, while a deploy is planned or its undo is checked
-  before it starts, `plan-<id>`. The Compose files in the checkout of an
+  `.env` file of mode 600, what deploys moved out of the checkout in
+  `replaced` and, while a deploy is planned or its undo is checked before it
+  starts, `plan-<id>`. The Compose files in the checkout of an
   untrusted stack are the ones Darkpanel wrote when it checked them.
 - The Compose project `<name>`, its containers, networks and volumes.
 - The deploy key, the HTTPS token and the env values, sealed in the agent's
