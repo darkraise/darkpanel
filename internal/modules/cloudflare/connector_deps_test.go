@@ -126,7 +126,7 @@ func TestAgProductionDepsReachNothing(t *testing.T) {
 	if _, err := d.InspectContainer(ctx, "darkpanel-cloudflared-x"); !errors.Is(err, dockerapi.ErrUnavailable) {
 		t.Errorf("InspectContainer error %v, want the Engine unavailable", err)
 	}
-	s, err := d.PullImage(ctx, "cloudflare/cloudflared:2025.4.0")
+	s, err := d.PullImage(ctx, "cloudflare/cloudflared:2025.4.0", dockerapi.RegistryAuth{})
 	if err == nil || s != nil {
 		t.Errorf("PullImage = %v, %v; want a nil stream and an error", s, err)
 	}

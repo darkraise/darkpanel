@@ -176,14 +176,15 @@ func (p *PullStream) Close() error { return p.s.Close() }
 // PullImage starts pulling ref and returns its progress stream; the caller
 // reads it until Next returns io.EOF, and any other error means the pull
 // failed. A reference without a tag or digest pulls the tag "latest": the
-// daemon would otherwise pull every tag of the repository.
-func (c *Client) PullImage(ctx context.Context, ref string) (*PullStream, error) {
+// daemon would otherwise pull every tag of the repository. The daemon knows
+// no sign-in but auth.
+func (c *Client) PullImage(ctx context.Context, ref string, auth RegistryAuth) (*PullStream, error) {
 	if err := checkImageRef(ref); err != nil {
 		return nil, err
 	}
 	name, tag := splitImageRef(ref)
 	q := url.Values{"fromImage": {name}, "tag": {tag}}
-	res, err := c.do(ctx, request{method: http.MethodPost, path: "/images/create", query: q})
+	res, err := c.do(ctx, request{method: http.MethodPost, path: "/images/create", query: q, auth: auth})
 	if err != nil {
 		return nil, err
 	}
@@ -253,9 +254,8 @@ func (e *RegistryError) Error() string {
 }
 
 // DistributionInspect asks the registry, through the daemon, for the
-// manifest ref names. It sends no X-Registry-Auth: the daemon uses its own
-// stored credentials, if any.
-func (c *Client) DistributionInspect(ctx context.Context, ref string) (Descriptor, error) {
+// manifest ref names. The daemon knows no sign-in but auth.
+func (c *Client) DistributionInspect(ctx context.Context, ref string, auth RegistryAuth) (Descriptor, error) {
 	if err := checkImageRef(ref); err != nil {
 		return Descriptor{}, err
 	}
@@ -265,7 +265,7 @@ func (c *Client) DistributionInspect(ctx context.Context, ref string) (Descripto
 			Digest    string `json:"digest"`
 		}
 	}
-	_, err := c.call(ctx, request{method: http.MethodGet, path: "/distribution/" + ref + "/json"}, &out)
+	_, err := c.call(ctx, request{method: http.MethodGet, path: "/distribution/" + ref + "/json", auth: auth}, &out)
 	var ae *APIError
 	if errors.As(err, &ae) {
 		switch ae.StatusCode {

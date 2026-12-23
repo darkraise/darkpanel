@@ -219,7 +219,7 @@ func TestDKAdapterReturnsNilInterfaces(t *testing.T) {
 	c := newDockerClient(filepath.Join(t.TempDir(), "absent.sock"))
 	ctx := context.Background()
 
-	ps, err := c.PullImage(ctx, "busybox:1.36")
+	ps, err := c.PullImage(ctx, "busybox:1.36", dockerapi.RegistryAuth{})
 	if ps != nil || !errors.Is(err, dockerapi.ErrUnavailable) {
 		t.Errorf("PullImage = %v, %v; want a nil interface and ErrUnavailable", ps, err)
 	}

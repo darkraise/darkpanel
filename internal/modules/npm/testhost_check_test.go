@@ -307,7 +307,7 @@ func TestSdDockerImagesAndArchives(t *testing.T) {
 	} else {
 		sdAnswer(t, err, 404)
 	}
-	s, err := d.PullImage(ctx, Image)
+	s, err := d.PullImage(ctx, Image, dockerapi.RegistryAuth{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestSdDockerImagesAndArchives(t *testing.T) {
 		t.Errorf("inspect after the pull = %+v, %v", img, err)
 	}
 	d.Fail("PullImage", errSdBoom)
-	if s, err := d.PullImage(ctx, "other:1"); !errors.Is(err, errSdBoom) || s != nil {
+	if s, err := d.PullImage(ctx, "other:1", dockerapi.RegistryAuth{}); !errors.Is(err, errSdBoom) || s != nil {
 		t.Errorf("failed pull = %v, %v; want a nil stream", s, err)
 	}
 	if info, err := d.Info(ctx); err != nil || info.ServerVersion != "29.9.1" {

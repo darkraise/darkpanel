@@ -64,7 +64,7 @@ func TestDockerLive(t *testing.T) {
 		t.Fatalf("API %s reports no firewall backend: %+v", v, info)
 	}
 
-	pull, err := c.PullImage(ctx, image)
+	pull, err := c.PullImage(ctx, image, RegistryAuth{})
 	if err != nil {
 		t.Fatal(err)
 	}

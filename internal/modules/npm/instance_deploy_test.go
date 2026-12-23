@@ -1085,8 +1085,8 @@ type w10nvPullDocker struct {
 	during func()
 }
 
-func (d *w10nvPullDocker) PullImage(ctx context.Context, ref string) (pullStream, error) {
-	s, err := d.thDocker.PullImage(ctx, ref)
+func (d *w10nvPullDocker) PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
+	s, err := d.thDocker.PullImage(ctx, ref, auth)
 	d.during()
 	return s, err
 }

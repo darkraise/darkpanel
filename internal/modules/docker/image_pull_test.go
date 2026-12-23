@@ -78,7 +78,7 @@ type plDocker struct {
 	closed bool
 }
 
-func (d *plDocker) PullImage(context.Context, string) (pullStream, error) {
+func (d *plDocker) PullImage(context.Context, string, dockerapi.RegistryAuth) (pullStream, error) {
 	return &plStream{steps: d.steps, closed: &d.closed}, nil
 }
 

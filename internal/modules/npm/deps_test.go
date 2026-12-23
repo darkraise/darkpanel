@@ -103,7 +103,7 @@ func TestSdProductionNMReachesNothing(t *testing.T) {
 	if _, err := d.docker.Info(ctx); err == nil || !errors.Is(err, dockerapi.ErrUnavailable) {
 		t.Errorf("Info error %v, want the Engine unavailable", err)
 	}
-	s, err := d.docker.PullImage(ctx, "jc21/nginx-proxy-manager:2.13.5")
+	s, err := d.docker.PullImage(ctx, "jc21/nginx-proxy-manager:2.13.5", dockerapi.RegistryAuth{})
 	if err == nil || s != nil {
 		t.Errorf("PullImage = %v, %v; want a nil stream and an error", s, err)
 	}

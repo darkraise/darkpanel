@@ -504,7 +504,7 @@ type crPullReportsAnError struct {
 	msg string
 }
 
-func (d crPullReportsAnError) PullImage(_ context.Context, ref string) (pullStream, error) {
+func (d crPullReportsAnError) PullImage(_ context.Context, ref string, _ dockerapi.RegistryAuth) (pullStream, error) {
 	return &agPull{msgs: []dockerapi.PullMessage{{Status: "Pulling from " + ref}, {Error: d.msg}}}, nil
 }
 

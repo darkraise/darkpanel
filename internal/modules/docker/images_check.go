@@ -145,7 +145,7 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 	)
 	for _, ref := range slices.Sorted(maps.Keys(users)) {
 		p, ok := prev[ref]
-		r, present, err := imagecheck.Check(ctx, k.d.docker, ref, users[ref].images, st, p.Result, ok, now, in.Force)
+		r, present, err := imagecheck.Check(ctx, checkEngine{k.d.docker}, ref, users[ref].images, st, p.Result, ok, now, in.Force)
 		switch {
 		case refusedReference(err):
 			env.Log.Warn("docker: the Engine refuses an image reference", "reference", ref, "error", err)
@@ -175,6 +175,13 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 		return ImageUpdates{}, failed
 	}
 	return k.updates(context.WithoutCancel(ctx), env)
+}
+
+// checkEngine is the Engine as an image check asks it, without a sign-in.
+type checkEngine struct{ dockerAPI }
+
+func (e checkEngine) DistributionInspect(ctx context.Context, ref string) (dockerapi.Descriptor, error) {
+	return e.dockerAPI.DistributionInspect(ctx, ref, dockerapi.RegistryAuth{})
 }
 
 // refusedReference reports whether err refuses the image reference itself.
@@ -391,7 +398,7 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		}
 		cu := ContainerUpdate{Name: name, Ref: ref, Project: project, Updatable: service && projectUpdatable(project, c.Labels[projectLabelDir])}
 		if chk, ok := checks[ref]; ok {
-			status, digest, err := chk.Image(ctx, k.d.docker, c.ImageID, st)
+			status, digest, err := chk.Image(ctx, checkEngine{k.d.docker}, c.ImageID, st)
 			switch {
 			case unreadable(err):
 				status = imagecheck.Unknown
@@ -515,7 +522,7 @@ func (k dk) taggedImage(ctx context.Context, c storedCheck, st string) (status, 
 		return c.Status, c.LocalDigest, nil
 	}
 	if err == nil {
-		status, digest, err = c.Image(ctx, k.d.docker, img.ID, st)
+		status, digest, err = c.Image(ctx, checkEngine{k.d.docker}, img.ID, st)
 	}
 	switch {
 	case unreadable(err):

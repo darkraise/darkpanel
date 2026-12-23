@@ -331,7 +331,7 @@ func (h deployHandler) ensureImage(ctx context.Context) error {
 	case !dockerapi.IsNotFound(err):
 		return fmt.Errorf("npm: inspect image %s: %w", Image, engineCoded(err))
 	}
-	s, err := docker.PullImage(ctx, Image)
+	s, err := docker.PullImage(ctx, Image, dockerapi.RegistryAuth{})
 	if err != nil {
 		return core.Definite(fmt.Errorf("npm: pull %s: %w", Image, engineCoded(err)))
 	}

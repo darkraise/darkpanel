@@ -600,7 +600,7 @@ func (h instanceUpgradeHandler) pull(ctx context.Context, ref string) error {
 	if _, err := docker.InspectImage(ctx, ref); err == nil {
 		return nil
 	}
-	s, err := docker.PullImage(ctx, ref)
+	s, err := docker.PullImage(ctx, ref, dockerapi.RegistryAuth{})
 	if err != nil {
 		return fmt.Errorf("npm: pull %s: %w", ref, engineCoded(err))
 	}

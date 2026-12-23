@@ -105,7 +105,7 @@ type dockerAPI interface {
 	CreateVolume(ctx context.Context, v dockerapi.VolumeCreate) (dockerapi.Volume, error)
 	RemoveVolume(ctx context.Context, name string, force bool) error
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
-	PullImage(ctx context.Context, ref string) (pullStream, error)
+	PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error)
 	CopyFromContainer(ctx context.Context, id, path string) (io.ReadCloser, error)
 	CopyToContainer(ctx context.Context, id, path string, archive io.Reader) error
 	Info(ctx context.Context) (dockerapi.SystemInfo, error)
@@ -148,8 +148,8 @@ type npmAPI interface {
 type dockerClient struct{ *dockerapi.Client }
 
 // PullImage starts a pull; a failure returns a nil interface, not the client's nil pointer inside one.
-func (c dockerClient) PullImage(ctx context.Context, ref string) (pullStream, error) {
-	s, err := c.Client.PullImage(ctx, ref)
+func (c dockerClient) PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
+	s, err := c.Client.PullImage(ctx, ref, auth)
 	if err != nil {
 		return nil, err
 	}

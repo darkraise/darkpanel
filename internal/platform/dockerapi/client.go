@@ -259,7 +259,8 @@ type request struct {
 	query       url.Values
 	body        any
 	contentType string
-	version     string // the API version of this call alone; empty is the negotiated one
+	version     string       // the API version of this call alone; empty is the negotiated one
+	auth        RegistryAuth // the sign-in the daemon asks a registry with
 }
 
 // do sends r under its version or the negotiated one and returns the
@@ -315,6 +316,9 @@ func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
+	}
+	if r.auth != (RegistryAuth{}) {
+		req.Header.Set("X-Registry-Auth", r.auth.header())
 	}
 	res, err := c.hc.Do(req)
 	if err != nil {

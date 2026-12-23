@@ -75,7 +75,7 @@ func startLivePG(t *testing.T, m Major) livePG {
 	api := dockerapi.New(dockerapi.DefaultSocket)
 	t.Cleanup(api.Close)
 	if _, err := api.InspectImage(ctx, m.Image()); dockerapi.IsNotFound(err) {
-		pull, err := api.PullImage(ctx, m.Image())
+		pull, err := api.PullImage(ctx, m.Image(), dockerapi.RegistryAuth{})
 		if err != nil {
 			t.Fatal(err)
 		}

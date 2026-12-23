@@ -345,11 +345,11 @@ func TestDKFakeImageInspectAndRemove(t *testing.T) {
 
 func TestDKFakePull(t *testing.T) {
 	f, ctx := newDKHost(t).docker, context.Background()
-	if _, err := f.PullImage(ctx, "ghost:1"); !dockerapi.IsNotFound(err) {
+	if _, err := f.PullImage(ctx, "ghost:1", dockerapi.RegistryAuth{}); !dockerapi.IsNotFound(err) {
 		t.Errorf("PullImage with no scripted pull = %v, want a 404", err)
 	}
 	f.pulls["busybox:1.36"] = []dockerapi.PullMessage{{Status: "Pulling"}, {Status: "Downloading", ID: "l1", ProgressDetail: &dockerapi.ProgressDetail{Current: 1, Total: 2}}}
-	s, err := f.PullImage(ctx, "busybox:1.36")
+	s, err := f.PullImage(ctx, "busybox:1.36", dockerapi.RegistryAuth{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestDKFakePull(t *testing.T) {
 	}
 
 	f.pulls["bad:1"] = []dockerapi.PullMessage{{Status: "Pulling"}, {Error: "denied"}}
-	s, _ = f.PullImage(ctx, "bad:1")
+	s, _ = f.PullImage(ctx, "bad:1", dockerapi.RegistryAuth{})
 	_, _ = s.Next()
 	if _, err := s.Next(); err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Errorf("a failure message gave %v, want its error", err)

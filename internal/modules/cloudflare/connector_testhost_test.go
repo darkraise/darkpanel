@@ -596,7 +596,7 @@ func (d *agDocker) InspectImage(_ context.Context, ref string) (dockerapi.ImageI
 	return img, nil
 }
 
-func (d *agDocker) PullImage(_ context.Context, ref string) (pullStream, error) {
+func (d *agDocker) PullImage(_ context.Context, ref string, _ dockerapi.RegistryAuth) (pullStream, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.enter("PullImage"); err != nil {
@@ -896,7 +896,7 @@ func TestAgDockerCreatesInspectsAndConnects(t *testing.T) {
 	if d.hasImage(image) {
 		t.Fatal("the Engine holds an image before any pull")
 	}
-	stream, err := d.PullImage(ctx, image)
+	stream, err := d.PullImage(ctx, image, dockerapi.RegistryAuth{})
 	if err != nil {
 		t.Fatal(err)
 	}

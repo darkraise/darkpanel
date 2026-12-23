@@ -93,7 +93,7 @@ func (h imagePullHandler) Apply(ctx context.Context, env core.Env, in ImagePullI
 		return PulledImage{}, errors.New("docker: an image pull needs a change id")
 	}
 	defer h.hub.finish(env.ChangeID)
-	s, err := h.k.d.docker.PullImage(ctx, in.Image)
+	s, err := h.k.d.docker.PullImage(ctx, in.Image, dockerapi.RegistryAuth{})
 	if err != nil {
 		return PulledImage{}, engineError("image", in.Image, err)
 	}

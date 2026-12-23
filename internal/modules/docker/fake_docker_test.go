@@ -736,7 +736,7 @@ func (f *fakeDocker) TagImage(_ context.Context, id, repo, tag string) error {
 
 // DistributionInspect answers the failure or digest scripted for ref, and
 // 404 for a reference with neither.
-func (f *fakeDocker) DistributionInspect(_ context.Context, ref string) (dockerapi.Descriptor, error) {
+func (f *fakeDocker) DistributionInspect(_ context.Context, ref string, _ dockerapi.RegistryAuth) (dockerapi.Descriptor, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.enter("DistributionInspect"); err != nil {
@@ -752,7 +752,7 @@ func (f *fakeDocker) DistributionInspect(_ context.Context, ref string) (dockera
 	return d, nil
 }
 
-func (f *fakeDocker) PullImage(_ context.Context, ref string) (pullStream, error) {
+func (f *fakeDocker) PullImage(_ context.Context, ref string, _ dockerapi.RegistryAuth) (pullStream, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.enter("PullImage"); err != nil {

@@ -166,7 +166,7 @@ func TestPullImageStream(t *testing.T) {
 `)
 	})
 	c := newFakeDaemon(t, "1.49", mux)
-	s, err := c.PullImage(t.Context(), "alpine:3")
+	s, err := c.PullImage(t.Context(), "alpine:3", RegistryAuth{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestPullImageStream(t *testing.T) {
 		t.Fatalf("legacy error field = %v", err)
 	}
 	query = "unset"
-	if _, err := c.PullImage(t.Context(), "alpine:"); err == nil || query != "unset" {
+	if _, err := c.PullImage(t.Context(), "alpine:", RegistryAuth{}); err == nil || query != "unset" {
 		t.Fatalf("trailing colon: err = %v, query = %s", err, query)
 	}
 }
@@ -204,7 +204,7 @@ func TestPullImageCleanStreamEndsWithEOF(t *testing.T) {
 	mux.HandleFunc("POST /v1.49/images/create", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"Pulling from library/alpine","id":"3"}`+"\n"+`{"status":"Status: Downloaded newer image for alpine:3"}`+"\n")
 	})
-	s, err := newFakeDaemon(t, "1.49", mux).PullImage(t.Context(), "alpine:3")
+	s, err := newFakeDaemon(t, "1.49", mux).PullImage(t.Context(), "alpine:3", RegistryAuth{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestImageRefGuardsEveryCall(t *testing.T) {
 		if _, err := c.RemoveImage(ctx, bad, RemoveImageOptions{}); err == nil || !strings.Contains(err.Error(), "invalid image reference") {
 			t.Errorf("RemoveImage(%q) err = %v", bad, err)
 		}
-		if _, err := c.PullImage(ctx, bad); err == nil || !strings.Contains(err.Error(), "invalid image reference") {
+		if _, err := c.PullImage(ctx, bad, RegistryAuth{}); err == nil || !strings.Contains(err.Error(), "invalid image reference") {
 			t.Errorf("PullImage(%q) err = %v", bad, err)
 		}
 	}
@@ -305,18 +305,18 @@ func TestDistributionInspect(t *testing.T) {
 		}
 	})
 	c := newFakeDaemon(t, "1.49", mux)
-	d, err := c.DistributionInspect(t.Context(), "localhost:5000/app:1")
+	d, err := c.DistributionInspect(t.Context(), "localhost:5000/app:1", RegistryAuth{})
 	if err != nil || d.Digest != "sha256:feed" || d.MediaType != "application/vnd.oci.image.index.v1+json" {
 		t.Fatalf("DistributionInspect = %+v, %v", d, err)
 	}
 	for _, code := range []int{401, 403, 404, 429} {
-		_, err := c.DistributionInspect(t.Context(), "err:"+strconv.Itoa(code))
+		_, err := c.DistributionInspect(t.Context(), "err:"+strconv.Itoa(code), RegistryAuth{})
 		var re *RegistryError
 		if !errors.As(err, &re) || re.Status != code {
 			t.Errorf("status %d: err = %v, want *RegistryError{Status: %d}", code, err, code)
 		}
 	}
-	if _, err := c.DistributionInspect(t.Context(), "err:500"); err == nil || errors.As(err, new(*RegistryError)) {
+	if _, err := c.DistributionInspect(t.Context(), "err:500", RegistryAuth{}); err == nil || errors.As(err, new(*RegistryError)) {
 		t.Errorf("status 500: err = %v, want a daemon error, not a RegistryError", err)
 	}
 	for _, a := range auth {

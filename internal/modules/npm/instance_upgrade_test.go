@@ -88,11 +88,11 @@ func (d *upDocker) InspectImage(ctx context.Context, ref string) (dockerapi.Imag
 	return d.dockerAPI.InspectImage(ctx, ref)
 }
 
-func (d *upDocker) PullImage(ctx context.Context, ref string) (pullStream, error) {
+func (d *upDocker) PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
 	if err := d.note("PullImage"); err != nil {
 		return nil, err
 	}
-	return d.dockerAPI.PullImage(ctx, ref)
+	return d.dockerAPI.PullImage(ctx, ref, auth)
 }
 
 func (d *upDocker) StopContainer(ctx context.Context, id string, timeout time.Duration) (bool, error) {

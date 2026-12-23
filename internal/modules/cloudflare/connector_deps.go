@@ -88,7 +88,7 @@ type connectorDocker interface {
 	ConnectNetwork(ctx context.Context, network, container string, ep *dockerapi.EndpointSettings) error
 	DisconnectNetwork(ctx context.Context, network, container string, force bool) error
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
-	PullImage(ctx context.Context, ref string) (pullStream, error)
+	PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error)
 }
 
 // pullStream yields the progress messages of an image pull.
@@ -101,8 +101,8 @@ type pullStream interface {
 type engineClient struct{ *dockerapi.Client }
 
 // PullImage starts a pull; a failure returns a nil interface, not the client's nil pointer inside one.
-func (c engineClient) PullImage(ctx context.Context, ref string) (pullStream, error) {
-	s, err := c.Client.PullImage(ctx, ref)
+func (c engineClient) PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
+	s, err := c.Client.PullImage(ctx, ref, auth)
 	if err != nil {
 		return nil, err
 	}

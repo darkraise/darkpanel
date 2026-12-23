@@ -863,7 +863,7 @@ func (d *thDocker) InspectImage(_ context.Context, ref string) (dockerapi.ImageI
 	return img, nil
 }
 
-func (d *thDocker) PullImage(_ context.Context, ref string) (pullStream, error) {
+func (d *thDocker) PullImage(_ context.Context, ref string, _ dockerapi.RegistryAuth) (pullStream, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.enter("PullImage"); err != nil {

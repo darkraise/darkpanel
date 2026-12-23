@@ -216,7 +216,7 @@ func (h connectorRunHandler) ensureImage(ctx context.Context) error {
 	case !dockerapi.IsNotFound(err):
 		return fmt.Errorf("cloudflare: inspect image %s: %w", Image, engineCoded(err))
 	}
-	s, err := docker.PullImage(ctx, Image)
+	s, err := docker.PullImage(ctx, Image, dockerapi.RegistryAuth{})
 	if err != nil {
 		return core.Definite(fmt.Errorf("cloudflare: pull %s: %w", Image, engineCoded(err)))
 	}

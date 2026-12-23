@@ -53,8 +53,8 @@ type dockerAPI interface {
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	InspectImageIdentity(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	TagImage(ctx context.Context, id, repo, tag string) error
-	DistributionInspect(ctx context.Context, ref string) (dockerapi.Descriptor, error)
-	PullImage(ctx context.Context, ref string) (pullStream, error)
+	DistributionInspect(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (dockerapi.Descriptor, error)
+	PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error)
 	RemoveImage(ctx context.Context, ref string, o dockerapi.RemoveImageOptions) ([]dockerapi.ImageDeleteItem, error)
 	ListNetworks(ctx context.Context, f dockerapi.Filters) ([]dockerapi.Network, error)
 	InspectNetwork(ctx context.Context, id string) (dockerapi.Network, error)
@@ -94,8 +94,8 @@ type dockerClient struct{ *dockerapi.Client }
 var _ dockerAPI = dockerClient{}
 
 // PullImage starts a pull; a failure returns a nil interface, not the client's nil pointer inside one.
-func (c dockerClient) PullImage(ctx context.Context, ref string) (pullStream, error) {
-	s, err := c.Client.PullImage(ctx, ref)
+func (c dockerClient) PullImage(ctx context.Context, ref string, auth dockerapi.RegistryAuth) (pullStream, error) {
+	s, err := c.Client.PullImage(ctx, ref, auth)
 	if err != nil {
 		return nil, err
 	}
