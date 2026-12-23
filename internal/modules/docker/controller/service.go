@@ -275,7 +275,7 @@ func (c *checker) startCheck(ctx context.Context, host string, answered func()) 
 		return
 	}
 	c.wg.Go(func() {
-		ok := c.check(context.WithoutCancel(ctx), host)
+		ok := c.check(ctx, host)
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		delete(c.checking, host)
@@ -405,12 +405,9 @@ func subject(r reference) string {
 
 // updates reads host's project update states, creates the automatic updates
 // due, and starts a check when a rate-limited reference waited long enough:
-// the agent asks the registry only for the references that are due. An
-// update that is being created is not cut off when ctx ends, but no other
-// follows it.
+// the agent asks the registry only for the references that are due.
 func (c *checker) updates(ctx context.Context, host string) {
-	work := context.WithoutCancel(ctx)
-	rctx, cancel := context.WithTimeout(work, readTimeout)
+	rctx, cancel := context.WithTimeout(ctx, readTimeout)
 	raw, err := c.deps.Dispatch.Read(rctx, checkPrincipal, host, refUpdates, json.RawMessage(`{}`))
 	cancel()
 	if err != nil {
@@ -437,7 +434,7 @@ func (c *checker) updates(ctx context.Context, host string) {
 			c.malformed(host, "projects")
 			continue
 		}
-		c.update(work, host, p)
+		c.update(ctx, host, p)
 	}
 }
 
@@ -480,7 +477,8 @@ func (c *checker) canUpdate(host string) bool {
 // which makes the update no longer due. A busy plan or apply is tried again
 // at the next tick; any other failure, such as a module turned off on the
 // host, holds the digests for holdFor, so it is not asked again every
-// tick for the whole window.
+// tick for the whole window. One that ctx cuts off either is on the host's
+// record or is still due when the service starts again.
 func (c *checker) update(ctx context.Context, host string, p project) {
 	k := projectKey{host, p.Project}
 	now := c.clock.Now()
@@ -528,7 +526,7 @@ func (c *checker) update(ctx context.Context, host string, p project) {
 	}
 	c.mu.Unlock()
 	switch {
-	case err == nil:
+	case err == nil, ctx.Err() != nil:
 	case busy:
 		c.log.Debug("docker: an automatic update is busy; it is tried again at the next tick", "host", host, "project", p.Project, "error", err)
 	default:
