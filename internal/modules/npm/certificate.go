@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -262,9 +264,11 @@ func (h certificateRequestHandler) Apply(ctx context.Context, env core.Env, in C
 	var created npmapi.Certificate
 	e := npmEffect(core.EffectCreate, resourceOf(nounCertificate, "?"+certificateIdentity(domains)), json.RawMessage("null"), certCommitWait)
 	err = h.n.run(ctx, env, e, h.n.observeCertificate, func(ctx context.Context) (string, error) {
+		order := e
+		order.CommitBy = env.Clock.Now().Add(e.CommitWait)
 		c, err := api.CreateCertificate(ctx, npmapi.CertificateBody{Provider: "letsencrypt", DomainNames: domains})
 		if err != nil {
-			return "", err
+			return "", h.orderRefused(ctx, env, order, domains, err)
 		}
 		created = c
 		return resourceOf(nounCertificate, strconv.Itoa(c.ID)), nil
@@ -273,6 +277,26 @@ func (h certificateRequestHandler) Apply(ctx context.Context, env core.Env, in C
 		return CertificateView{}, err
 	}
 	return certificateView(created), nil
+}
+
+// orderRefused is err, the answer to an order, or the Definite npm.certificate_failed when it proves that nothing was
+// made. NPM answers a refused order with its own error code 500 once it has deleted what it had recorded of it, so no
+// certificate of the order is on its list then. A 5xx of the nginx in front of it proves nothing: the order goes on.
+func (h certificateRequestHandler) orderRefused(ctx context.Context, env core.Env, order core.Effect, domains []string, err error) error {
+	var answer *npmapi.APIError
+	if !errors.As(err, &answer) || answer.Status != http.StatusInternalServerError || answer.Code != http.StatusInternalServerError {
+		return err
+	}
+	if obs, seen := h.n.observeCertificate(ctx, env, order); seen != nil || obs.Matches != 0 {
+		return err
+	}
+	record := "its DNS record"
+	if len(domains) > 1 {
+		record = "their DNS records"
+	}
+	return core.Definite(errcode.Wrap(errcode.NPMCertificateFailed, err, fmt.Sprintf(
+		"Let's Encrypt did not issue a certificate for %s; %s must point at this host, and port 80 must be reachable from the internet",
+		strings.Join(domains, ", "), record)))
 }
 
 // Verify checks that NPM holds a certificate for exactly the input's names: the one out names, or, without an id in

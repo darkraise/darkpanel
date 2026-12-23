@@ -294,8 +294,10 @@ remove` does.
 - `npm certificate request` orders a certificate from Let's Encrypt, validated
   over HTTP on port 80. Among other things, it refuses an empty list of domains,
   more than 100 domains, a wildcard name, a name with one label, and a name
-  listed twice. It waits up to 10 minutes for the order. `npm certificate
-  remove` is irreversible and refuses a certificate that proxy hosts use.
+  listed twice. It waits up to 10 minutes for the order. When Let's Encrypt
+  refuses it, the request fails with `npm.certificate_failed` and leaves nothing
+  behind. `npm certificate remove` is irreversible and refuses a certificate
+  that proxy hosts use.
 - A proxy host that points at the local host or at NPM itself would let a visitor
   reach the admin interface or the panel. The module therefore refuses with
   `npm.reserved` a forward host that is `localhost`, `ip6-localhost`,
@@ -423,6 +425,7 @@ an object of those names lacks the module's label.
 |---|---|---|
 | `npm.not_public` | The instance is not deployed, or is not confirmed public: the confirmation is missing, and the Docker integration does not allow ports 80 and 443 from any source. | Open the ports, check them from outside, then run `npm instance confirm-public`. |
 | `npm.unsupported_target` | The container is not on a user-defined bridge network that you named. | Connect the container to a user-defined network, then plan again. |
+| `npm.certificate_failed` | Let's Encrypt did not issue the certificate. Nothing is left of the request. | Point the DNS record of each name at this host, make port 80 reachable from the internet, then request it again. Let's Encrypt limits how often a name may fail in an hour. |
 | `npm.reserved` | The change would touch an object that the admin or panel exposure owns, or point a proxy host at the local host, NPM's admin port or the panel network. `npm instance remove` gives the same code while an exposure reserves objects. Attaching NPM to a network, undoing a detach, upgrading NPM and undoing an upgrade give it while a proxy host or custom location forwards to an address NPM could take on that network, and an upgrade gives it when its new container took such an address, as does a rollback or an undo whose restored original took one on `darkpanel-npm`; the message names the proxy host. Attaching NPM and undoing a detach also give it when nginx's configuration test fails before or after the join and no custom location is found that forwards to a name with no answer. That message names no proxy host. The background task `npm.reconcile` gives it when NPM holds a forwarded address on `darkpanel-npm`, which NPM never leaves. | Change the object through its exposure, or remove the exposure first. For an attach, an undone detach, an upgrade or its undo, point the proxy host the message names at another address, or remove it. When nginx's configuration test failed, fix the configuration in NPM, then retry. |
 | `npm.forward_unanswered` | An enabled custom location forwards to a name that has no answer, so nginx's configuration test fails. Attaching NPM and undoing a detach give it when that test fails at a reload; upgrading NPM and undoing an upgrade give it before they change anything. The message names the location, its proxy host and the name. | Fix or remove that custom location's forward host in NPM, or start the container it names, then retry. |
 | `npm.forward_unresolved` | A forward host that is a name could not be resolved: the resolver gave no answer, not a definite one. A stopped or removed container's name is a usual cause. The message names the proxy host or location and its forward host, or says to retry when Docker's container names could not be read in time. | Start the container the name belongs to, or point the proxy host at another name, then retry. |
