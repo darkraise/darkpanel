@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -36,47 +37,56 @@ type GroupQuerier interface {
 // registers one with RegisterGroupReferrer.
 type GroupReferrer func(ctx context.Context, q GroupQuerier, groupID string) ([]string, error)
 
-var groupReferrers = struct {
-	sync.Mutex
-	byID map[string]GroupReferrer
-}{byID: map[string]GroupReferrer{"core.grants": grantReferrer}}
+// referrers are the functions that modules registered under an id each, such
+// as the group referrers.
+type referrers[F any] struct {
+	mu   sync.Mutex
+	byID map[string]F
+}
+
+func (r *referrers[F]) register(id string, f F) (remove func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byID == nil {
+		r.byID = map[string]F{}
+	}
+	r.byID[id] = f
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.byID, id)
+	}
+}
+
+// collect returns what ask gets from every registered function, in id order.
+// kind names them in an error.
+func (r *referrers[F]) collect(kind string, ask func(F) ([]string, error)) ([]string, error) {
+	r.mu.Lock()
+	byID := maps.Clone(r.byID)
+	r.mu.Unlock()
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(byID)) {
+		texts, err := ask(byID[id])
+		if err != nil {
+			return nil, fmt.Errorf("coreactions: %s referrer %s: %w", kind, id, err)
+		}
+		out = append(out, texts...)
+	}
+	return out, nil
+}
+
+var groupReferrers = referrers[GroupReferrer]{byID: map[string]GroupReferrer{"core.grants": grantReferrer}}
 
 // RegisterGroupReferrer adds r under id, replacing any referrer with that id,
 // and returns a function that removes it.
 func RegisterGroupReferrer(id string, r GroupReferrer) (remove func()) {
-	groupReferrers.Lock()
-	defer groupReferrers.Unlock()
-	groupReferrers.byID[id] = r
-	return func() {
-		groupReferrers.Lock()
-		defer groupReferrers.Unlock()
-		delete(groupReferrers.byID, id)
-	}
+	return groupReferrers.register(id, r)
 }
 
 // groupReferences returns what every registered referrer names for
 // groupID, in referrer id order.
 func groupReferences(ctx context.Context, q GroupQuerier, groupID string) ([]string, error) {
-	groupReferrers.Lock()
-	ids := make([]string, 0, len(groupReferrers.byID))
-	for id := range groupReferrers.byID {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	refs := make([]GroupReferrer, len(ids))
-	for i, id := range ids {
-		refs[i] = groupReferrers.byID[id]
-	}
-	groupReferrers.Unlock()
-	var out []string
-	for i, r := range refs {
-		names, err := r(ctx, q, groupID)
-		if err != nil {
-			return nil, fmt.Errorf("coreactions: group referrer %s: %w", ids[i], err)
-		}
-		out = append(out, names...)
-	}
-	return out, nil
+	return groupReferrers.collect("group", func(r GroupReferrer) ([]string, error) { return r(ctx, q, groupID) })
 }
 
 // grantReferrer names each member grant that targets groupID.

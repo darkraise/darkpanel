@@ -25,6 +25,30 @@ func (m module) hostRevokeActions() []core.ActionDef {
 	}
 }
 
+// HostReferrer says, one line each, what the revocation or the deletion of
+// host hostID means for a module's rows, such as "monitor shop stays and
+// belongs to no host". A module that stores host ids registers one with
+// RegisterHostReferrer.
+type HostReferrer func(ctx context.Context, q GroupQuerier, hostID string, deleted bool) ([]string, error)
+
+var hostReferrers referrers[HostReferrer]
+
+// RegisterHostReferrer adds r under id, replacing any referrer with that id,
+// and returns a function that removes it.
+func RegisterHostReferrer(id string, r HostReferrer) (remove func()) {
+	return hostReferrers.register(id, r)
+}
+
+// hostReferences returns what every registered referrer says about hostID,
+// in referrer id order, and the same as lines of a plan.
+func hostReferences(ctx context.Context, q GroupQuerier, hostID string, deleted bool) (texts []string, lines []core.DiffLine, err error) {
+	texts, err = hostReferrers.collect("host", func(r HostReferrer) ([]string, error) { return r(ctx, q, hostID, deleted) })
+	for _, t := range texts {
+		lines = append(lines, core.DiffLine{Op: " ", Text: t})
+	}
+	return texts, lines, err
+}
+
 // hostRecord is the part of a core_hosts row the host state rules read.
 type hostRecord struct {
 	name  string
@@ -78,8 +102,14 @@ func (h hostRevoke) Plan(ctx context.Context, env core.Env, in core.HostIDInput)
 		diff = []core.DiffLine{{Op: " ", Text: subject + ": already revoked; any live session closes"}}
 	}
 	diff = append(diff, core.DiffLine{Op: " ", Text: "core.host.token issues the host a new enrollment token"})
+	// The state hash leaves these lines out: a revocation must not wait
+	// because somebody edits what they name.
+	_, lines, err := hostReferences(ctx, env.DB.Read(), in.HostID, false)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	return core.PlanOutcome{
-		Diff: diff, Guards: []core.Guard{},
+		Diff: append(diff, lines...), Guards: []core.Guard{},
 		StateHash:    stateHash(in.HostID, r.state),
 		Confirmation: r.name,
 	}, nil
@@ -128,17 +158,21 @@ func (h hostDelete) Plan(ctx context.Context, env core.Env, in core.HostIDInput)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	texts, lines, err := hostReferences(ctx, env.DB.Read(), in.HostID, true)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	local, enrolled := deletable(r)
 	return core.PlanOutcome{
-		Diff: []core.DiffLine{
+		Diff: append([]core.DiffLine{
 			{Op: "-", Text: fmt.Sprintf("host %s (%s, %s), with its certificates, enrollment token, module state and update policy",
 				r.name, in.HostID, r.state)},
 			{Op: "-", Text: "the use of any backup repository password the controller holds for it: a new record of the same name cannot use one, " +
 				"so without their recovery kits its backups cannot be opened"},
 			{Op: " ", Text: "its audit entries are kept"},
-		},
+		}, lines...),
 		Guards:       []core.Guard{local, enrolled},
-		StateHash:    stateHash(in.HostID, r.state, strconv.FormatBool(r.local)),
+		StateHash:    stateHash(append([]string{in.HostID, r.state, strconv.FormatBool(r.local)}, texts...)...),
 		Confirmation: r.name,
 	}, nil
 }
