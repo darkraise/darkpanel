@@ -191,8 +191,8 @@ func (r *dnftRun) prepare(t *testing.T) {
 	}
 	m3drApply(r.ctx, t, r.f, "firewall.docker.repair", map[string]any{"gateOnly": true})
 	r.until(t, time.Minute, func(st dnftStatus) error {
-		if b := st.Backend; b.Strategy != dnftIPT || b.Table != "loaded" || st.Health != "ok" {
-			return fmt.Errorf("harness: the host is %s, its health %s with %s; want it on iptables, prepared and ok", m3JSON(b), st.Health, m3JSON(st.Issues))
+		if b := st.Backend; b.Strategy != dnftIPT || b.Table != "loaded" || !b.AtBoot || st.Health != "ok" {
+			return fmt.Errorf("harness: the host is %s, its health %s with %s; want it on iptables, prepared also for a restart, and ok", m3JSON(b), st.Health, m3JSON(st.Issues))
 		}
 		return nil
 	})

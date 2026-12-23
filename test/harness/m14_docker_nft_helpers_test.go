@@ -72,6 +72,7 @@ type dnftStatus struct {
 		PinBlocked string   `json:"pinBlocked,omitempty"`
 		Against    []string `json:"against,omitempty"`
 		Table      string   `json:"table,omitempty"`
+		AtBoot     bool     `json:"tableAtBoot,omitempty"`
 		Published  string   `json:"published,omitempty"`
 		WhenOff    string   `json:"whenOff"`
 		Forwarding struct {
