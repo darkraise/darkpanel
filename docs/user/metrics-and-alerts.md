@@ -2,7 +2,9 @@
 
 Every host records its CPU, memory, swap, load, disk use per mounted
 filesystem and network traffic per interface. The host's page shows them as
-charts, and alert rules turn them into notifications.
+charts, and alert rules turn them into notifications. The alerts of
+[monitors](modules/monitors.md), which watch websites, ports, certificates and
+machines, stand on the Alerts page as well.
 
 ## Metrics
 
@@ -43,6 +45,11 @@ Two rules exist from the start: "Host offline" (5 minutes, critical) and "Disk
 almost full" (above 90 % for 10 minutes, warning). Edit or delete them like
 any other.
 
+A rule for offline hosts also speaks for the
+[monitors](modules/monitors.md#alerts-and-messages) that such a host checks:
+while it covers the host, no message says that they get no results. Without such
+a rule one does after about 10 minutes.
+
 Create a rule with New rule on the Alerts page, or:
 
 ```sh
@@ -63,3 +70,14 @@ since, then the alerts resolved in the last 24 hours, and for admins the
 rules, each with a switch that turns it on or off. A member sees only the
 alerts of its own hosts. Alerts reach a phone or a chat through
 [Notifications](notifications.md).
+
+The alerts of monitors stand in the same lists. They need no rule, because each
+monitor has settings of its own.
+
+- One about a monitor, such as "shop is down", leads to that monitor. Its value
+  is the reason, and its host the one that the monitor belongs to, or a dash.
+- One about a host that checks, such as "web-1 reaches no address on the
+  internet", says how many monitors are checked from there and leads to them.
+
+A member sees those of the monitors that belong to its hosts, and those about
+its hosts.

@@ -176,6 +176,12 @@ A host is pending until its agent enrolls, then enrolled, and revoked after
   `beta`, and its weekly two-hour update window in UTC, or none for updates on
   demand only. Undo it by setting the old policy.
 
+[Monitors](modules/monitors.md#changing-monitors) outlive their hosts. The plan
+of `core.host.revoke` names those that the host checks: they are not measured
+until it is enrolled again or you choose another host to check them. The plan of
+`core.host.delete` names them too, because they then need another host, and it
+names those that belong to the host: they stay and belong to none.
+
 In the web, the Hosts page lists every host with its status, agent version,
 platform and modules, and marks pending, revoked and unsupported hosts. A
 host's Overview tab holds its removal actions: "New enrollment token" and
@@ -202,7 +208,7 @@ A module is enabled per host. A disabled module's actions and resources answer
   entries, newest first, and you can filter them by `--actor`, `--host-id` or
   `--action`. Secret fields are redacted when an entry is recorded. Below
   `admin`, the whole input reads `[redacted]` for an action that records what
-  only admins may read, such as where backups go.
+  only admins may read, such as where backups go or what a monitor checks.
 
 ## Updates and rollouts
 

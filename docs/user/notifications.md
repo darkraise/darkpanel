@@ -1,6 +1,7 @@
 # Notifications
 
-Darkpanel sends a message when an alert fires or resolves, a change fails or
+Darkpanel sends a message when an [alert](metrics-and-alerts.md) about a host
+or a [monitor](modules/monitors.md) fires or resolves, a change fails or
 is reverted automatically, a rollout fails on a host, an update is rolled
 back, a [backup](modules/backups.md#runs) fails or is overdue, the [security
 check](modules/baseline.md#messages) of a host finds something new, or a
@@ -27,6 +28,11 @@ sealed when saved and never shown again. To change one, enter a new value.
 Each channel also chooses what it receives: a lowest severity (info, warning
 or critical), the event kinds (none ticked means every kind) and the host
 groups (none means every host, and events about no host).
+
+The alert of a monitor counts for the host that the monitor belongs to, not for
+the one that checks it. A monitor that belongs to no host reaches only channels
+without host groups. The plan that adds a monitor names the channels that take
+its alerts.
 
 ## Add a channel
 
@@ -60,6 +66,12 @@ history lists every change meanwhile. New images and refused
 [registry sign-ins](modules/docker.md#registry-sign-ins) share another 200 a day,
 and the rest is sent later.
 
+When more than ten monitors go down or come back within a minute, one message
+counts them and names the first 20. [Alerts and
+messages](modules/monitors.md#alerts-and-messages) has the other limits of
+monitors. A message about a monitor names it and says what is wrong, but not
+which address it checks or which text it looks for.
+
 Messages carry the host name, the action, the change id, the state and the
 error code, never an action's input or output. That of a security check carries
 the host name and how many critical and high findings are new, never what they
@@ -70,6 +82,7 @@ are. A webhook body is:
 ```
 
 A webhook can receive the same event twice; use its `id` to drop the repeat.
+`hostId` is empty for an event about no host.
 
 Delivery pauses while a restored controller is in quarantine, and the restore
 marks unsent messages failed, because the backup cannot tell which were sent.
