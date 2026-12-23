@@ -42,7 +42,7 @@ share) are helpers, not components. `status` is always `"ok" | "warn" | "error" 
 | `StatusDonut` | The share of each state, such as Docker containers or rollout outcomes | `segments: {status, label, value}[]`, `label` |
 | `ResourceCard` | One resource: icon tile, title, status, figures, actions | `icon`, `title`, `status`, `figures?`, `actions?`, `children?` |
 | `Stepper` | The progress of a change: `ChangeDialog`, the change page, reboot and Docker install | `steps: {id, label}[]`, `current`, `failed?`, `done?` |
-| `InfoTip` | Explanation behind an info button; opens on hover, keyboard focus or tap | `label`, `children` |
+| `InfoTip` | Explanation behind an info button; opens on hover, keyboard focus or tap | `label`, `icon?`, `children` |
 | `SectionHeader` | A section title (`h2`, or `h1` with `level={1}`) with an optional icon, status and actions | `icon?`, `title`, `status?`, `actions?`, `level?` |
 | `ModuleIcon` | The icon of a module or resource kind; `dimmed` marks an unavailable module | `module`, `dimmed?` |
 | `Fact` | A labelled value as an outline badge; `secret` keeps the value out of `aria-label` | `label`, `value`, `mono?`, `secret?` |
