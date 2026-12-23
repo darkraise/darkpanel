@@ -189,10 +189,11 @@ func (h restoreInplace) cutOffLoad(ctx context.Context, env core.Env, r *inplace
 	}
 	if noRights != nil {
 		code, cause := failure(noRights, tidy.secrets)
-		text += "; its users did not get their rights on its tables back"
+		text += "; " + noRightsBack
 		if !errcode.Code(code).AdminDetail() {
 			text += ": " + cause
 		}
+		text += giveAgain
 	}
 	if r.superuser && begun {
 		text += "; statements of the dump ran as the superuser and may have changed something outside it"

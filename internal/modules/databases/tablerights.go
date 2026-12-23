@@ -235,9 +235,11 @@ func SetRightsAside(ctx context.Context, api Execer, inst Instance, db string) e
 	return err
 }
 
-// RepeatRights gives the users of db, after a load into it, what rights, the
-// answer of TableRights before it, says that they had.
-func RepeatRights(ctx context.Context, api Execer, inst Instance, db, rights string) error {
+// RepeatRights gives the users of db, after loader's load into it, what rights,
+// the answer of TableRights before it, says that they had. It is one
+// transaction, which another try can repeat, and does not wait for long behind
+// somebody else's. EndLoad and RemoveLoader end one whose caller has gone.
+func RepeatRights(ctx context.Context, api Execer, inst Instance, db, loader, rights string) error {
 	if rights == "" {
 		return nil
 	}
@@ -245,6 +247,7 @@ func RepeatRights(ctx context.Context, api Execer, inst Instance, db, rights str
 	if err != nil {
 		return fmt.Errorf("databases: repeat the rights on the tables of %s: %w", db, err)
 	}
-	_, err = execSQL(ctx, api, inst, db, pgRecordIn+rows+pgRecordEnd+pgRepeatRights, nil)
+	const limits = "SET application_name = :'loader';\nSET lock_timeout = '10s';\n"
+	_, err = execSQL(ctx, api, inst, db, limits+pgRecordIn+rows+pgRecordEnd+pgRepeatRights, map[string]string{"loader": loader})
 	return err
 }

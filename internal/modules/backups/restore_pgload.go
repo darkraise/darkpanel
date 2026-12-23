@@ -28,8 +28,9 @@ const (
 	watchFirst = time.Second
 	roomEvery  = time.Second
 	// tidyLimit bounds what a restore does in an instance whatever became of
-	// it: ending its load and removing its users. An engine that crashed needs
-	// time to come back, so it is tried every tidyEvery.
+	// it: ending its load, giving the rights back and removing its users. An
+	// engine that crashed needs time to come back, and an application can hold
+	// a table, so it is tried every tidyEvery.
 	tidyLimit = 3 * time.Minute
 	tidyEvery = 3 * time.Second
 	// leftLimit bounds removing the users of earlier restores.
@@ -230,10 +231,17 @@ func (u *tidyUp) drop(ctx context.Context, db string) (dropped bool) {
 // giveBack gives the users of database db the rights that they had on its tables
 // before a load made those anew.
 func (u *tidyUp) giveBack(ctx context.Context, db, rights string) error {
-	return asked(context.WithoutCancel(ctx), func(ctx context.Context) error {
-		return databases.RepeatRights(ctx, u.api, u.inst, db, rights)
+	return u.try(ctx, func(ctx context.Context) error {
+		return databases.RepeatRights(ctx, u.api, u.inst, db, u.loader, rights)
 	})
 }
+
+// noRightsBack begins what a restore says when it could not give the rights
+// back, and giveAgain ends it.
+const (
+	noRightsBack = "its users did not get their rights on its tables back and have those of the dump"
+	giveAgain    = "; restore it again to give them back"
+)
 
 // loaderStays says what becomes of a temporary user that could not be removed.
 func loaderStays(loader, cause string) string {
@@ -518,7 +526,7 @@ func (l *pgRestore) asItWas(ctx context.Context) string {
 	if !l.load.superuser {
 		l.owed = ""
 	} else if l.giveBack(ctx); l.noRights != nil {
-		left += ", without the rights that its users had on later tables"
+		left += ", without the rights that its users had on later tables" + giveAgain
 	}
 	return left
 }
@@ -667,12 +675,16 @@ func (l *pgRestore) afterWhole(ctx context.Context, end pgEnd, dumpErr error) *p
 		beside("the connection to the load broke: ", end.err)
 	}
 	if l.noRights != nil {
-		beside("its users did not get their rights on its tables back: ", l.noRights)
+		beside(noRightsBack+": ", l.noRights)
 	}
 	if why == "" {
 		return nil
 	}
-	return &pgFailure{code: code, why: why, text: "database " + l.t.db + " holds the whole dump, but " + why + l.withoutRows()}
+	text := "database " + l.t.db + " holds the whole dump, but " + why + l.withoutRows()
+	if l.noRights != nil {
+		text += giveAgain
+	}
+	return &pgFailure{code: code, why: why, text: text}
 }
 
 // withoutRows names the views that were not filled, for the text of a failure.
@@ -729,7 +741,7 @@ func (l *pgRestore) endInPlace(ctx context.Context, end pgEnd, dumpErr error) *p
 	} else {
 		left = "it is not known whether the load ended: " + db + " is either as it was before or holds the whole dump"
 		if l.giveBack(ctx); l.noRights != nil {
-			left += ", without the rights that its users had on its tables"
+			left += ", without the rights that its users had on its tables" + giveAgain
 		}
 	}
 	outside := ""

@@ -1545,6 +1545,14 @@ func TestUsersKeepTheirRights(t *testing.T) {
 		t.Errorf("the record holds the rights %q during the load and %q after it, want them only until the users have them", during, after)
 	}
 
+	// One error that passes, such as of an application that holds a table, keeps
+	// nobody's rights.
+	r = newPGRig(t, has, onPG(func(p *pgFake) { p.fails[given] = &failing{20, "ERROR:  tuple concurrently updated"} }))
+	r.restored(overShop)
+	if owed := r.tableRights(); owed != "" {
+		t.Errorf("after 20 tries that failed the record holds the rights %q", owed)
+	}
+
 	broke := errors.New("connection reset by peer")
 	ends := func(state string) func(p *pgFake) {
 		return func(p *pgFake) {
@@ -1570,11 +1578,11 @@ func TestUsersKeepTheirRights(t *testing.T) {
 		{"a load that is committed", []func(*pgFake){ends("committed")}, true, "", errcode.Unavailable, "database shop holds the whole dump, but " + broken + back},
 		{"a load that nobody knows of", []func(*pgFake){ends("unknown")}, true, "", errcode.Unavailable, cut + eitherWay + back},
 		{"a load that nobody knows of, and no rights", []func(*pgFake){ends("unknown"), refuses}, true, someRights, errcode.Unavailable,
-			cut + eitherWay + ", without the rights that its users had on its tables" + back},
+			cut + eitherWay + ", without the rights that its users had on its tables" + giveAgain + back},
 		{"no rights", []func(*pgFake){refuses}, true, someRights, errcode.DatabasesEngineRefused,
-			"database shop holds the whole dump, but its users did not get their rights on its tables back: " + why + back},
+			"database shop holds the whole dump, but " + noRightsBack + ": " + why + giveAgain + back},
 		{"a broken load and no rights", []func(*pgFake){ends("committed"), refuses}, true, someRights, errcode.DatabasesEngineRefused,
-			"database shop holds the whole dump, but its users did not get their rights on its tables back: " + why + "; " + broken + back},
+			"database shop holds the whole dump, but " + noRightsBack + ": " + why + "; " + broken + giveAgain + back},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newPGRig(t, has)
@@ -1606,7 +1614,7 @@ func TestUsersKeepTheirRights(t *testing.T) {
 		}{
 			{"rolled back", stderr("pg_restore: error: boom\n"), true, "", "boom; database shop is as it was before" + outsideIt + back},
 			{"rolled back, and not given back", func(p *pgFake) { stderr("pg_restore: error: boom\n")(p); refuses(p) }, true, someRights,
-				"boom; database shop is as it was before, without the rights that its users had on later tables" + outsideIt + back},
+				"boom; database shop is as it was before, without the rights that its users had on later tables" + giveAgain + outsideIt + back},
 			{"not set aside", func(p *pgFake) { p.fails[aside] = &failing{-1, "ERROR:  boom"} }, false, "",
 				"the rights that the superuser gives on later tables could not be set aside: " + why + "; database shop is as it was before" + back},
 		} {

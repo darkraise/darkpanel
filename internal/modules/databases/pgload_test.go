@@ -324,10 +324,11 @@ func TestTableRights(t *testing.T) {
 			`\set known '617070,4ac3b672672773'`, `\set again '{16390,4294967295}'`, "COMMIT;")
 	}
 	pg := &askedPG{}
-	if err := RepeatRights(t.Context(), pg, dumpPG, "shop", rights); err != nil || !strings.Contains(pg.asked[0].text, "FROM stdin;\nu\t") || !strings.Contains(pg.asked[0].text, row+"\\.\n") {
+	if err := RepeatRights(t.Context(), pg, dumpPG, "shop", testLoader, rights); err != nil || !strings.HasPrefix(pg.asked[0].text, "SET application_name = :'loader';\nSET lock_timeout = '10s';\nBEGIN;") ||
+		!slices.Equal(pg.asked[0].vars, []string{"loader=" + testLoader}) || !strings.Contains(pg.asked[0].text, "FROM stdin;\nu\t") || !strings.Contains(pg.asked[0].text, row+"\\.\n") {
 		t.Errorf("the rights are repeated with %q (%v)", pg.asked, err)
 	}
-	if err := RepeatRights(t.Context(), pg, dumpPG, "shop", ""); err != nil || len(pg.asked) != 1 {
+	if err := RepeatRights(t.Context(), pg, dumpPG, "shop", testLoader, ""); err != nil || len(pg.asked) != 1 {
 		t.Errorf("nothing to repeat answers %v after %d statements", err, len(pg.asked))
 	}
 
@@ -348,7 +349,7 @@ func TestTableRights(t *testing.T) {
 		}
 		pg.asked = nil
 		if name != "a longer one than is read" {
-			if err := RepeatRights(t.Context(), pg, dumpPG, "shop", bad); err == nil || len(pg.asked) != 0 {
+			if err := RepeatRights(t.Context(), pg, dumpPG, "shop", testLoader, bad); err == nil || len(pg.asked) != 0 {
 				t.Errorf("%s: it is repeated with %q", name, pg.asked)
 			}
 			if _, err := TableRights(t.Context(), pg, dumpPG, "shop", bad, c); err == nil || len(pg.asked) != 0 {

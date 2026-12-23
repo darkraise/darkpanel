@@ -370,7 +370,7 @@ func (pg livePG) restore(t *testing.T, dump []byte, r liveRestore) (LoadChoice, 
 	}
 	l := pg.load(t, c, dump, r.db, loader, r.superuser, inPlace, func() {
 		if inPlace && !r.cut {
-			if err := RepeatRights(t.Context(), pg.api, pg.inst, r.db, rights); err != nil {
+			if err := RepeatRights(t.Context(), pg.api, pg.inst, r.db, loader, rights); err != nil {
 				t.Fatal(err)
 			}
 		}

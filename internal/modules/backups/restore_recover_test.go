@@ -83,7 +83,7 @@ func TestRecoverDatabase(t *testing.T) {
 			"the restore was cut off, and it is not known whether the load ended: database shop is either as it was before or holds the whole dump" + back, "shop [] " + preRestoreID + " failed"},
 		{"and the instance is gone", overShop, "load shop as LOADER in place", true, []func(*dbRig){says("aborted")},
 			"the restore was cut off, and it is not known whether the load ended: database shop is either as it was before or holds the whole dump" +
-				"; its users did not get their rights on its tables back: databases: run a statement in darkpanel-db-pg1: connection refused" + stays + back, "shop [] " + preRestoreID + " failed"},
+				"; " + noRightsBack + ": databases: run a statement in darkpanel-db-pg1: connection refused" + giveAgain + stays + back, "shop [] " + preRestoreID + " failed"},
 		{"and PostgreSQL keeps its user", overShop, "load shop as LOADER in place", false, []func(*dbRig){says("aborted"), onPG(func(p *pgFake) {
 			p.fails["remove LOADER"] = &failing{-1, `ERROR:  role "x" cannot be dropped because some objects depend on it`}
 		})}, "the restore was cut off and its load was rolled back: database shop is as it was before; the temporary user LOADER could not be removed; " +
@@ -150,6 +150,9 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 	const asPostgres = "load shop as postgres in place"
 	views := holding("1259 TABLE public orders app", "1259 TABLE public carts web", "1259 MATERIALIZED VIEW public mv app", "0 MATERIALIZED VIEW DATA public mv app")
 	refused := onPG(func(p *pgFake) { p.fails[given] = &failing{-1, "ERROR:  boom"} })
+	// PostgreSQL refuses until the task dies, when heals is set.
+	heals := false
+	const many = -1
 	for _, tt := range []struct {
 		name, at, ends string
 		change         []func(r *dbRig)
@@ -158,17 +161,18 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 		says           string // in the change's text
 	}{
 		{"committed", load, "committed", nil, 1, "", "the restore was cut off after the load had ended: database shop holds the whole dump, but its materialized views may be empty; " + itsWayBack},
-		{"committed, and PostgreSQL refuses", load, "committed", []func(*dbRig){refused}, 1, someRights, "; its users did not get their rights on its tables back; " + itsWayBack},
+		{"committed, and PostgreSQL refuses", load, "committed", []func(*dbRig){refused}, many, someRights, "; " + noRightsBack + giveAgain + "; " + itsWayBack},
 		{"unknown", load, "unknown", nil, 1, "", "holds the whole dump; " + itsWayBack},
 		{"rolled back", load, "aborted", nil, 0, "", "its load was rolled back: database shop is as it was before; " + itsWayBack},
 		{"rolled back, as the superuser", asPostgres, "aborted", nil, 1, "", "its load was rolled back: database shop is as it was before; statements of the dump ran as the superuser"},
-		{"rolled back, as the superuser, and PostgreSQL refuses", asPostgres, "aborted", []func(*dbRig){refused}, 1, someRights, "; its users did not get their rights on its tables back; "},
+		{"rolled back, as the superuser, and PostgreSQL refuses", asPostgres, "aborted", []func(*dbRig){refused}, many, someRights, "; " + noRightsBack + giveAgain + "; "},
 		{"before the load", `user LOADER of ["app","web"]`, "unknown", nil, 0, "", "before its load began: database shop is as it was before; " + itsWayBack},
 		{"when they have them", "views shop", "committed", []func(*dbRig){views}, 1, "", "but its materialized views may be empty; " + itsWayBack},
-		{"when they did not get them", "views shop", "committed", []func(*dbRig){views, onPG(func(p *pgFake) { p.fails[given] = &failing{1, "ERROR:  boom"} })}, 2, "",
+		{"when they did not get them", "views shop", "committed", []func(*dbRig){views, refused, func(r *dbRig) { heals = true }}, many, "",
 			"but its materialized views may be empty; " + itsWayBack},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			heals = false
 			r := newPGRig(t, append(tt.change, onPG(func(p *pgFake) {
 				p.rights, p.ends = someRights, tt.ends
 				p.watch = func() (string, []databases.Blocker) { return "77", nil }
@@ -180,6 +184,9 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 				r.inst.pg.set(func(p *pgFake) {
 					p.onDo = func(what string) {
 						if unnamed(what) == tt.at {
+							if heals {
+								r.inst.pg.set(func(p *pgFake) { delete(p.fails, given) })
+							}
 							die()
 						}
 					}
@@ -189,7 +196,7 @@ func TestRecoverGivesRightsBack(t *testing.T) {
 				t.Errorf("the change says\n%s\nwant\n%s", cv.Error.Message, tt.says)
 			}
 			did := r.inst.pg.done(false)
-			if n := len(slices.DeleteFunc(slices.Clone(did), func(what string) bool { return what != given })); n != tt.given {
+			if n := len(slices.DeleteFunc(slices.Clone(did), func(what string) bool { return what != given })); n != tt.given && (tt.given != many || n < 2) {
 				t.Errorf("the restore did %q and gave the rights back %d times, want %d", did, n, tt.given)
 			}
 			if owed := r.tableRights(); owed != tt.owed {

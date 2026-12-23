@@ -886,9 +886,15 @@ more than on a new one. So a table that its owner had closed to a user stays
 closed. That also holds for a table that was dropped and made again since, as
 by an application that sets up its schema anew: what every new table gives does
 not count there, only what was given on that table beyond it. The plan names
-these tables. Rights on other schemas are those of the dump. When a restore
-could not give the rights back, the next one of that database goes by the
-rights from before it.
+these tables. Rights on other schemas are those of the dump.
+
+When the rights cannot be given back within 3 minutes, for instance because an
+application holds a table, the change fails and says so. The tables then have
+the owners and the rights of the dump: users made since cannot open them, and
+who has lost a right since has it again. Stop the application and restore the
+same snapshot once more. Darkpanel keeps for 30 days what the users had before
+the first restore, and the next one of that database gives it back. What you
+grant by hand on these tables until then does not last.
 
 **What the instance needs.** The dump names the users who own its tables or
 have rights on them. When the instance lacks one, the restore is refused with
