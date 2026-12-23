@@ -132,13 +132,20 @@ func HasMarkLine(rs *netfilter.Ruleset, f fwstate.Family) bool {
 	if rs == nil || rs.Table("filter") == nil {
 		return false
 	}
-	name, key := markLine(f)
+	name, key := MarkLine(f)
 	c := rs.Table("filter").Chain(name)
 	return c != nil && slices.ContainsFunc(c.Rules, func(r netfilter.Rule) bool { return netfilter.Key(r, f == fwstate.V6) == key })
 }
 
-// markLine is the chain of that line and its key.
-func markLine(f fwstate.Family) (chain, key string) {
+// IsMarkBlock reports whether the block of a family is that line, and not the one
+// of a host whose Docker uses iptables.
+func IsMarkBlock(block []byte, f fwstate.Family) bool {
+	rs, err := BlockRules(block)
+	return err == nil && HasMarkLine(rs, f)
+}
+
+// MarkLine is the chain of that line and its key.
+func MarkLine(f fwstate.Family) (chain, key string) {
 	rs, err := BlockRules(MarkBlock(f))
 	if err != nil {
 		panic(fmt.Sprintf("dockerfw: the line for the mark does not parse: %v", err))

@@ -142,7 +142,7 @@ func MarkInUse(l fwstate.Loaded) string {
 		if rs == nil {
 			continue
 		}
-		ownChain, own := markLine(f)
+		ownChain, own := MarkLine(f)
 		for _, from := range [][2]string{{"filter", "FORWARD"}, {"security", "FORWARD"}, {"mangle", "POSTROUTING"}, {"nat", "POSTROUTING"}} {
 			t := rs.Table(from[0])
 			for _, name := range detReached(t, from[1]) {

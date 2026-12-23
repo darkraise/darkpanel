@@ -92,13 +92,13 @@ func DockerUserInput(block []string, l Layout) []byte {
 	return []byte(b.String())
 }
 
-// CleanupInput builds the iptables-restore -n input that leaves DOCKER-USER
-// holding only a RETURN and removes every other chain Darkpanel owns in the
-// filter table of loaded. Every chain is flushed before any is deleted, so no
-// chain goes while another still jumps to it.
+// CleanupInput builds the iptables-restore -n input that takes out of the filter
+// table of loaded what the block put there: DOCKER-USER is left holding only a
+// RETURN and every other chain Darkpanel owns goes, and UFW's chain loses the
+// line for the gate's mark. Where that line is all there is, DOCKER-USER is
+// nobody's of Darkpanel's and stays as it is. Every chain is flushed before any
+// is deleted, so no chain goes while another still jumps to it.
 func CleanupInput(loaded *netfilter.Ruleset) []byte {
-	var b strings.Builder
-	b.WriteString("*filter\n:" + ChainDockerUser + " - [0:0]\n-A " + ChainDockerUser + " -j RETURN\n")
 	var owned []string
 	if loaded != nil {
 		if t := loaded.Table("filter"); t != nil {
@@ -108,6 +108,18 @@ func CleanupInput(loaded *netfilter.Ruleset) []byte {
 				}
 			}
 		}
+	}
+	marked, rules := unmarked(loaded)
+	var b strings.Builder
+	b.WriteString("*filter\n")
+	if marked != "" {
+		b.WriteString(":" + marked + " - [0:0]\n")
+	}
+	if marked == "" || len(owned) > 0 {
+		b.WriteString(":" + ChainDockerUser + " - [0:0]\n-A " + ChainDockerUser + " -j RETURN\n")
+	}
+	for _, r := range rules {
+		b.WriteString(r.Text + "\n")
 	}
 	for _, name := range owned {
 		b.WriteString("-F " + name + "\n")
@@ -119,19 +131,71 @@ func CleanupInput(loaded *netfilter.Ruleset) []byte {
 	return []byte(b.String())
 }
 
+// unmarked finds the chain of UFW's that holds the line for the gate's mark in
+// the filter table of rs and returns its name and its other rules; the name is ""
+// when no chain does.
+func unmarked(rs *netfilter.Ruleset) (chain string, others []netfilter.Rule) {
+	for _, f := range []fwstate.Family{fwstate.V4, fwstate.V6} {
+		if !HasMarkLine(rs, f) {
+			continue
+		}
+		name, key := MarkLine(f)
+		return name, slices.DeleteFunc(slices.Clone(rs.Table("filter").Chain(name).Rules), func(r netfilter.Rule) bool {
+			return netfilter.Key(r, f == fwstate.V6) == key
+		})
+	}
+	return "", nil
+}
+
+// MarkBlockAmong is MarkBlock as ChainsInput needs it for a UFW that runs. UFW's
+// chain is in it as a reload of the files leaves it (reloaded), which shows where
+// the line belongs, and with user, the DOCKER-USER that is loaded, that chain, too:
+// it keeps the rules that are not of an earlier block (known) and loses the others.
+func MarkBlockAmong(reloaded *netfilter.Ruleset, user *netfilter.Chain, known []netfilter.Rule, f fwstate.Family) []byte {
+	var b strings.Builder
+	b.WriteString("*filter\n")
+	if user != nil {
+		known = slices.Clone(known)
+		for _, r := range user.Rules {
+			// The chain that such a rule leads to goes, whoever wrote the rule.
+			if r.Target.Name != ChainDockerUser && Owned(r.Target.Name) || Owned(r.Goto) {
+				known = append(known, r)
+			}
+		}
+		input, _ := strings.CutSuffix(string(DockerUserInput(nil, LayoutOf(user, known, f))), "COMMIT\n")
+		b.Reset()
+		b.WriteString(input)
+	}
+	name, _ := MarkLine(f)
+	if !HasMarkLine(reloaded, f) {
+		line, _ := strings.CutPrefix(string(MarkBlock(f)), "*filter\n")
+		b.WriteString(line)
+		return []byte(b.String())
+	}
+	for _, r := range reloaded.Table("filter").Chain(name).Rules {
+		b.WriteString(r.Text + "\n")
+	}
+	b.WriteString("COMMIT\n")
+	return []byte(b.String())
+}
+
 // ChainsInput builds the iptables-restore -n input that loads block into the
 // filter table and removes any stale Darkpanel-owned chains present in loaded.
 // It never declares ufw-user-forward or ufw6-user-forward, even though the
 // block in after.rules declares them so a fresh UFW start can resolve jumps to
 // them before user.rules is loaded; declaring them in an iptables-restore -n
 // input on a running firewall would flush UFW's loaded route rules.
+//
+// UFW's chain that holds the line for the gate's mark is written whole, with the
+// rules that are loaded: with the line at the place that block shows when block
+// has it, and without it when only loaded has.
 func ChainsInput(block []byte, loaded *netfilter.Ruleset) []byte {
 	var declared []string
 	declaredSet := map[string]bool{}
 	var rules []string
 	for _, raw := range strings.Split(string(block), "\n") {
 		line := strings.TrimRight(raw, " \t\r")
-		if strings.HasPrefix(line, "-A ") {
+		if f := strings.Fields(line); strings.HasPrefix(line, "-A ") && len(f) > 1 && Owned(f[1]) {
 			rules = append(rules, line)
 		}
 		if strings.HasPrefix(line, ":") {
@@ -141,15 +205,24 @@ func ChainsInput(block []byte, loaded *netfilter.Ruleset) []byte {
 			}
 		}
 	}
+	marked, markedRules := markPlaced(block, loaded)
+	// Where Docker uses nftables there may be none, and none is made then.
+	hasUser := loaded == nil || loaded.Table("filter") == nil || loaded.Table("filter").Chain(ChainDockerUser) != nil
 
 	var b strings.Builder
-	b.WriteString("*filter\n:" + ChainDockerUser + " - [0:0]\n")
+	b.WriteString("*filter\n")
+	if declaredSet[ChainDockerUser] || hasUser {
+		b.WriteString(":" + ChainDockerUser + " - [0:0]\n")
+	}
 	for _, name := range declared {
 		if name != ChainDockerUser && Owned(name) {
 			b.WriteString(":" + name + " - [0:0]\n")
 		}
 	}
-	for _, r := range rules {
+	if marked != "" {
+		b.WriteString(":" + marked + " - [0:0]\n")
+	}
+	for _, r := range slices.Concat(rules, markedRules) {
 		b.WriteString(r + "\n")
 	}
 
@@ -170,7 +243,7 @@ func ChainsInput(block []byte, loaded *netfilter.Ruleset) []byte {
 			for _, name := range stale {
 				b.WriteString("-X " + name + "\n")
 			}
-			if !declaredSet[ChainDockerUser] {
+			if !declaredSet[ChainDockerUser] && hasUser {
 				ref := false
 				for _, c := range ft.Chains {
 					if c.Name == ChainDockerUser || deleting[c.Name] {
@@ -195,6 +268,51 @@ func ChainsInput(block []byte, loaded *netfilter.Ruleset) []byte {
 
 	b.WriteString("COMMIT\n")
 	return []byte(b.String())
+}
+
+// markPlaced returns UFW's chain for the gate's mark and the lines it shall hold:
+// its loaded rules and, when block has the line for the mark, that line behind
+// those of them that stand before it in block. The name is "" when neither block
+// nor loaded has the line.
+func markPlaced(block []byte, loaded *netfilter.Ruleset) (chain string, lines []string) {
+	chain, others := unmarked(loaded)
+	want, err := BlockRules(block)
+	if err != nil {
+		want = nil
+	}
+	at, line := -1, ""
+	for _, f := range []fwstate.Family{fwstate.V4, fwstate.V6} {
+		if !HasMarkLine(want, f) {
+			continue
+		}
+		name, key := MarkLine(f)
+		if chain == "" && loaded != nil && loaded.Table("filter") != nil {
+			if c := loaded.Table("filter").Chain(name); c != nil {
+				others = c.Rules
+			}
+		}
+		chain, at = name, 0
+		for _, r := range want.Table("filter").Chain(name).Rules {
+			k := netfilter.Key(r, f == fwstate.V6)
+			if k == key {
+				line = r.Text
+				break
+			}
+			if i := slices.IndexFunc(others[at:], func(o netfilter.Rule) bool { return netfilter.Key(o, f == fwstate.V6) == k }); i >= 0 {
+				at += i + 1
+			}
+		}
+	}
+	for i, r := range others {
+		if i == at {
+			lines = append(lines, line)
+		}
+		lines = append(lines, r.Text)
+	}
+	if at == len(others) {
+		lines = append(lines, line)
+	}
+	return chain, lines
 }
 
 // ApplyChains returns the ruleset that iptables-restore -n of input leaves,
