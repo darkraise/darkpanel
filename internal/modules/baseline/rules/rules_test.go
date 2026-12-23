@@ -148,6 +148,7 @@ func healthy(t testing.TB) *fixture {
 	t.Helper()
 	f := &fixture{now: time.Date(2026, 12, 22, 13, 22, 0, 0, time.UTC)}
 	f.joined = f.now.Add(-90 * day)
+	f.rows.UpdatesAt = f.now.Add(-day)
 	f.Facts = facts.Facts{
 		Failed: []facts.Gap{}, Cut: []string{},
 		OS: &facts.OS{ID: "debian", Version: "13", Codename: "trixie", UptimeSeconds: 10 * 86400},
@@ -245,7 +246,7 @@ const (
 	low      = report.SeverityLow
 )
 
-var allCases = [][]testCase{sshCases, accountCases}
+var allCases = [][]testCase{sshCases, accountCases, updateCases}
 
 func (c testCase) run(t *testing.T) Outcome {
 	t.Helper()

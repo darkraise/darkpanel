@@ -21,6 +21,7 @@ type host struct {
 	ports []port                 // what listens
 	ssh   map[int]bool           // the TCP ports that SSH listens on
 	own   map[socket]bool        // whether Darkpanel alone listens there, for each listener of the facts
+	waits map[string][]wait      // the updates that wait by their vendor, the security fixes under ""; nil when they could not be read
 }
 
 func newHost(a Answers, rows Rows, joined, now time.Time) *host {
@@ -44,6 +45,7 @@ func newHost(a Answers, rows Rows, joined, now time.Time) *host {
 	f.Docker, f.Setuid, f.Kernel = cmp.Or(f.Docker, &facts.Docker{}), cmp.Or(f.Setuid, &facts.Setuid{}), cmp.Or(f.Kernel, &facts.Kernel{})
 	h.readPorts()
 	h.readHolders()
+	h.readWaits()
 	return h
 }
 

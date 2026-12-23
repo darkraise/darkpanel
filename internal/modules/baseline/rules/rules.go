@@ -29,7 +29,7 @@ type Check struct {
 }
 
 // groups are the checks in the order the report shows them.
-var groups = [...][]Check{sshChecks, accountChecks}
+var groups = [...][]Check{sshChecks, accountChecks, updateChecks}
 
 // Checks lists the checks in the order the report shows them.
 func Checks() []Check { return slices.Concat(groups[:]...) }
@@ -107,7 +107,9 @@ func (m missing) holds(object string) bool {
 
 // Rows are what earlier checks of a host left.
 type Rows struct {
-	Findings []Known // without those that are gone
+	Findings  []Known // without those that are gone
+	Updates   []Update
+	UpdatesAt time.Time // when the waiting updates were last read, zero for never
 }
 
 // Known is a finding of an earlier check.
@@ -121,6 +123,11 @@ type Known struct {
 // Judgement is what a check of a host comes to.
 type Judgement struct {
 	Outcomes []Outcome // of every check, in the order of Checks
+	// Updates are the updates that wait now, to be kept in place of
+	// Rows.Updates. UpdatesRead is false when they could not be read, and
+	// what was kept stays then.
+	Updates     []Update
+	UpdatesRead bool
 }
 
 // Outcome is what one check came to.
@@ -168,6 +175,7 @@ func Judge(a Answers, rows Rows, joined, now time.Time) Judgement {
 	for _, c := range Checks() {
 		out.Outcomes = append(out.Outcomes, c.outcome(c.judge(h), rows.Findings))
 	}
+	out.Updates, out.UpdatesRead = h.kept()
 	return out
 }
 
