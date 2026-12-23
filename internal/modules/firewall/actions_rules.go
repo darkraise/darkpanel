@@ -163,6 +163,15 @@ func (f fw) rulesApply() core.ActionDef {
 		})
 }
 
+// sameRule reports whether held, a rule that cfg holds, is r. With IPV6=no UFW
+// keeps only the IPv4 half of a rule for both families.
+func sameRule(cfg fwstate.Config, held, r model.Rule) bool {
+	if !cfg.IPv6 && r.Family == model.FamilyBoth && held.Family == model.FamilyV4 {
+		r.Family = model.FamilyV4
+	}
+	return ruleText(held) == ruleText(r)
+}
+
 // batchChange adds, in order, each rule not present yet, then deletes each
 // rule still present. A rule present under its id with another definition
 // is refused. With keepManual, a rule that manual rules hold in every
@@ -176,7 +185,7 @@ func (f fw) batchChange(cfg fwstate.Config, in RulesApplyInput) (change, error) 
 	for i, r := range rules {
 		path := fmt.Sprintf("/add/%d", i)
 		switch groups := findRules(cfg, r.ID); {
-		case len(groups) == 1 && ruleText(groups[0].Rule) == ruleText(r):
+		case len(groups) == 1 && sameRule(cfg, groups[0].Rule, r):
 			continue
 		case len(groups) > 0:
 			return change{}, &errcode.Error{Code: errcode.InvalidInput, Detail: fmt.Sprintf("rule %s exists with another definition", r.ID),
@@ -215,9 +224,18 @@ func (f fw) batchChange(cfg fwstate.Config, in RulesApplyInput) (change, error) 
 // another comment only, in every family r covers; held is false when one
 // of those families has no such rule.
 func manualHolder(cfg fwstate.Config, r model.Rule) (id string, held bool) {
+	return holder(cfg, r, func(h model.Rule) bool { return h.Origin == model.OriginManual })
+}
+
+// holder is manualHolder for the rules that count instead of the manual ones.
+// With IPV6=no a rule for both families covers IPv4 alone.
+func holder(cfg fwstate.Config, r model.Rule, counts func(model.Rule) bool) (id string, held bool) {
 	fams := []model.Family{r.Family}
 	if r.Family == model.FamilyBoth {
 		fams = []model.Family{model.FamilyV4, model.FamilyV6}
+		if !cfg.IPv6 {
+			fams = fams[:1]
+		}
 	}
 	groups := ruleGroups(cfg)
 	for _, fam := range fams {
@@ -225,7 +243,7 @@ func manualHolder(cfg fwstate.Config, r model.Rule) (id string, held bool) {
 		if fam == model.FamilyV6 {
 			rules = cfg.Rules6
 		}
-		t, ok := predict.ManualHolder(rules, r, fam)
+		t, ok := predict.Holder(rules, r, fam, counts)
 		if !ok {
 			return "", false
 		}

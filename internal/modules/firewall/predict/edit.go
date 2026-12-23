@@ -365,10 +365,10 @@ func matchTuple(x, y model.Tuple) int {
 	return -1
 }
 
-// ManualHolder returns the first manual tuple of rules that holds r's tuple
-// for fam with another comment only, which UFW's set_rule would replace
+// Holder returns the first tuple of rules, of a rule that counts, that holds r's
+// tuple for fam with another comment only, which UFW's set_rule would replace
 // with r.
-func ManualHolder(rules []model.Tuple, r model.Rule, fam model.Family) (model.Tuple, bool) {
+func Holder(rules []model.Tuple, r model.Rule, fam model.Family, counts func(model.Rule) bool) (model.Tuple, bool) {
 	v, err := parseVector(model.AddArgs(r))
 	if err != nil || v.kind != vecRule {
 		return model.Tuple{}, false
@@ -378,7 +378,7 @@ func ManualHolder(rules []model.Tuple, r model.Rule, fam model.Family) (model.Tu
 		return model.Tuple{}, false
 	}
 	for _, t := range rules {
-		if mr, _ := t.Rule(); mr.Origin != model.OriginManual {
+		if held, _ := t.Rule(); !counts(held) {
 			continue
 		}
 		n, err := normalizeTuple(t)
