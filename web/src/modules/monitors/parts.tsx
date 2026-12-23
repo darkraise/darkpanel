@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { LoaderCircle, MoreHorizontal } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
@@ -27,10 +28,18 @@ export interface MonitorMenuProps {
 // check that runs, and has the focus meanwhile.
 export function MonitorMenu({ monitor, items, busy, onCheck, onAsk }: MonitorMenuProps) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onAsk)
-  // A check can take the row out of a filtered list.
+  // A check can take the row out of a filtered list, and an answer can come at once.
+  // So it waits until the menu has given the focus back to its button.
   useHandOver(trigger)
+  const checks = useRef(false)
+  function onClosed(event: Event) {
+    onCloseAutoFocus(event)
+    if (!checks.current) return
+    checks.current = false
+    onCheck(monitor)
+  }
   function choose(item: Item) {
-    if (item === "check") onCheck(monitor)
+    if (item === "check") checks.current = true
     else if (item === "pause" || item === "resume") pick({ kind: item, monitors: [monitor] })
     else pick({ kind: item, monitor })
   }
@@ -41,7 +50,7 @@ export function MonitorMenu({ monitor, items, busy, onCheck, onAsk }: MonitorMen
           {busy ? <LoaderCircle aria-hidden className="animate-spin" /> : <MoreHorizontal aria-hidden />}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+      <DropdownMenuContent align="end" onCloseAutoFocus={onClosed}>
         {items.map((item) => (
           <DropdownMenuItem key={item} disabled={item === "check" && busy} onSelect={() => choose(item)}>
             {ITEMS[item]}

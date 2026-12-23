@@ -5,8 +5,9 @@ import type { Monitor, MonitorList, Range } from "../src/modules/monitors/types"
 import { mockApi } from "./fixtures"
 
 // The monitors by keyboard alone: a first one added after a test, one paused,
-// resumed and deleted from its page, one deleted from the list, and two added from
-// the suggestions. After each dialog the focus is where the next key is expected.
+// resumed and deleted from its page, one deleted from the list, one checked there,
+// and two added from the suggestions. After each of these the focus is where the
+// next key is expected.
 const url = (path: string) => `http://127.0.0.1:${process.env.E2E_PORT}${path}`
 const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) })
 
@@ -209,6 +210,25 @@ test("a form that is left gives the focus back, and a row that goes gives it to 
   await apply(page, "Delete mail")
   await expect(menu).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Add monitor" })).toBeFocused()
+})
+
+test("a check that takes its row out of the list gives the focus to the list", async ({ page }) => {
+  const { monitor } = fx.checks.recovered
+  let list = fx.lists.default
+  await serve(page, {
+    reads: {
+      "monitors.monitor.list": () => list,
+      "monitors.monitor.check": () => {
+        list = { ...list, monitors: list.monitors.map((m) => (m.id === monitor.id ? monitor : m)) }
+        return { results: [fx.checks.recovered] }
+      },
+    },
+  })
+  await page.goto(url("/monitors?state=down"))
+  const menu = page.getByRole("button", { name: `Actions for ${monitor.name}` })
+  await choose(page, menu, "Check now")
+  await expect(menu).toHaveCount(0)
+  await expect(page.getByRole("region", { name: "Monitor list" })).toBeFocused()
 })
 
 test("two suggestions are tested and added", async ({ page }) => {

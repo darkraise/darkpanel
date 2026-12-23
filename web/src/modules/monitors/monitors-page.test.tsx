@@ -136,6 +136,26 @@ describe("Check now", () => {
     await waitFor(async () => expect((await rowOf("wiki")).cells[1]!.textContent).toBe("Up"))
     expect([button.isConnected, button.getAttribute("aria-busy"), document.activeElement === button]).toEqual([true, "false", true])
   })
+
+  // A check that is younger than 5 seconds is answered again at once.
+  test.each([0, 400])("hands the focus to the list when its answer takes the row out of it after %d ms", async (ms) => {
+    let read = 0
+    show({
+      search: "?state=down",
+      routes: {
+        [action("monitors.monitor.list")]: () => (read++ === 0 ? ok(fx.lists.default) : new Promise(() => undefined)),
+        [action("monitors.monitor.check")]: () => new Promise((resolve) => setTimeout(() => resolve(ok({ results: [fx.checks.recovered] })), ms)),
+      },
+    })
+    const user = userEvent.setup()
+    const button = await menuOf("wiki")
+    button.focus()
+    await user.keyboard("{Enter}")
+    await screen.findByRole("menuitem", { name: "Check now" })
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(button.isConnected).toBe(false), { timeout: 3000 })
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Monitor list" })))
+  })
 })
 
 describe("the filters", () => {
