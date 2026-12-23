@@ -1,8 +1,11 @@
 package wg
 
 import (
+	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -91,16 +94,30 @@ func TestKeyPrinted(t *testing.T) {
 		t.Fatal(err)
 	}
 	forms := []string{k.Text(), hex.EncodeToString(k[:]), strings.ToUpper(hex.EncodeToString(k[:])),
-		fmt.Sprintf("%d %d %d", k[1], k[2], k[3]), fmt.Sprintf("%#x, %#x, %#x", k[1], k[2], k[3])}
+		fmt.Sprintf("%d %d %d", k[1], k[2], k[3]), fmt.Sprintf("%d,%d,%d", k[1], k[2], k[3]), fmt.Sprintf("%#x, %#x, %#x", k[1], k[2], k[3])}
+	hidden := func(what string, v any, text string) {
+		for _, form := range forms {
+			if strings.Contains(text, form) {
+				t.Errorf("%s of %T shows the key", what, v)
+			}
+		}
+	}
 	c := Config{Name: "wg-office", PrivateKey: k, Peers: []Peer{{PublicKey: k}}, Changed: map[Key]bool{k: true}}
 	for _, v := range []any{k, &k, c, &c, Device{PublicKey: k, Peers: c.Peers}, fmt.Errorf("set %v: %w", k, ErrNotFound)} {
 		for _, format := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d"} {
-			text := fmt.Sprintf(format, v)
-			for _, form := range forms {
-				if strings.Contains(text, form) {
-					t.Errorf("%s of %T shows the key", format, v)
-				}
-			}
+			hidden(format, v, fmt.Sprintf(format, v))
 		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Error(err)
+		}
+		hidden("the JSON", v, string(b))
+		var log bytes.Buffer
+		slog.New(slog.NewJSONHandler(&log, nil)).Info("set", "value", v)
+		slog.New(slog.NewTextHandler(&log, nil)).Info("set", "value", v)
+		hidden("the log", v, log.String())
+	}
+	if b, err := json.Marshal(c.Peers[0]); err != nil || !strings.Contains(string(b), `"PublicKey":"[key]"`) {
+		t.Errorf("a peer in JSON is %s, %v; want [key] in the place of its key", b, err)
 	}
 }

@@ -29,6 +29,9 @@ var errInterrupted = errors.New("netlink: dump interrupted by a concurrent chang
 // dumpAttempts is how many times an interrupted dump is tried.
 const dumpAttempts = 3
 
+// maxMessage is the longest message that is sent or read.
+const maxMessage = 1 << 16
+
 // Request sends one request of type typ to protocol, such as
 // unix.NETLINK_ROUTE, and returns the payloads of its answer: one message, or
 // every message of a dump, which is made again when it was interrupted. A
@@ -54,6 +57,12 @@ func retry(dump func() ([][]byte, error)) ([][]byte, error) {
 }
 
 func request(protocol int, typ, flags uint16, body []byte) ([][]byte, error) {
+	// The kernel repeats a change that it refuses behind the reason, and both
+	// have to fit. An attribute that is longer than its length can say does
+	// not.
+	if unix.SizeofNlMsghdr+unix.SizeofNlMsgerr+len(body) > maxMessage {
+		return nil, fmt.Errorf("netlink: a request of %d bytes is too long", len(body))
+	}
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, protocol)
 	if err != nil {
 		return nil, fmt.Errorf("netlink: socket: %w", err)
@@ -70,15 +79,14 @@ func request(protocol int, typ, flags uint16, body []byte) ([][]byte, error) {
 	}
 	seq := binary.NativeEndian.Uint32(rnd[:])
 	msg := make([]byte, unix.SizeofNlMsghdr, unix.SizeofNlMsghdr+len(body))
-	binary.NativeEndian.PutUint32(msg[0:], uint32(unix.SizeofNlMsghdr+len(body))) //nolint:gosec // G115: a request is well under 4 GiB
+	binary.NativeEndian.PutUint32(msg[0:], uint32(unix.SizeofNlMsghdr+len(body))) //nolint:gosec // G115: at most maxMessage
 	binary.NativeEndian.PutUint16(msg[4:], typ)
 	binary.NativeEndian.PutUint16(msg[6:], unix.NLM_F_REQUEST|flags)
 	binary.NativeEndian.PutUint32(msg[8:], seq)
-	msg = append(msg, body...)
-	if err := unix.Sendto(fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
-		return nil, fmt.Errorf("netlink: send: %w", err)
-	}
-	r := reader{
+	s := socket{
+		send: func(msg []byte) error {
+			return unix.Sendto(fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK})
+		},
 		recv: func(buf []byte) (int, unix.Sockaddr, error) { return unix.Recvfrom(fd, buf, 0) },
 		setWait: func(d time.Duration) error {
 			// NsecToTimeval rounds up to a microsecond, so a positive wait
@@ -88,19 +96,28 @@ func request(protocol int, typ, flags uint16, body []byte) ([][]byte, error) {
 		},
 		now: time.Now,
 	}
-	// The kernel carries a change out within the send, however long that takes,
-	// such as while it loads a module. The time for the answer starts after it,
-	// or a change that was made would be reported as failed.
-	return r.answer(seq, flags&unix.NLM_F_DUMP != 0, time.Now().Add(timeout))
+	return s.exchange(append(msg, body...), seq, flags&unix.NLM_F_DUMP != 0)
 }
 
-// reader receives the answer to one request: recv reads a datagram, setWait
-// sets how long the next recv may wait, and now is the clock. Tests replace
-// all three.
-type reader struct {
+// socket is an open netlink socket: send sends a datagram, recv reads one,
+// setWait sets how long the next recv may wait, and now is the clock. Tests
+// replace all four.
+type socket struct {
+	send    func(msg []byte) error
 	recv    func(buf []byte) (int, unix.Sockaddr, error)
 	setWait func(time.Duration) error
 	now     func() time.Time
+}
+
+// exchange sends msg, the request seq, and returns its answer. The kernel
+// carries a change out within the send, however long that takes, such as while
+// it loads a module. The time for the answer starts after it, or a change that
+// was made would be reported as failed.
+func (s socket) exchange(msg []byte, seq uint32, dump bool) ([][]byte, error) {
+	if err := s.send(msg); err != nil {
+		return nil, fmt.Errorf("netlink: send: %w", err)
+	}
+	return s.answer(seq, dump, s.now().Add(timeout))
 }
 
 // answer reads the datagrams answering request seq until the answer is
@@ -108,18 +125,18 @@ type reader struct {
 // local process that knows the socket's port id can send datagrams, which
 // are dropped, and a timeout restarted per read would let it keep the
 // request waiting forever.
-func (r reader) answer(seq uint32, dump bool, deadline time.Time) ([][]byte, error) {
+func (s socket) answer(seq uint32, dump bool, deadline time.Time) ([][]byte, error) {
 	var out [][]byte
-	buf := make([]byte, 1<<16)
+	buf := make([]byte, maxMessage)
 	for {
-		wait := deadline.Sub(r.now())
+		wait := deadline.Sub(s.now())
 		if wait <= 0 {
 			return nil, errTimeout
 		}
-		if err := r.setWait(wait); err != nil {
+		if err := s.setWait(wait); err != nil {
 			return nil, fmt.Errorf("netlink: set the timeout: %w", err)
 		}
-		n, from, err := r.recv(buf)
+		n, from, err := s.recv(buf)
 		if errors.Is(err, unix.EAGAIN) {
 			return nil, errTimeout
 		}
@@ -194,11 +211,11 @@ func parse(b []byte, seq uint32) (msgs [][]byte, done bool, err error) {
 }
 
 // Attr encodes one attribute, padded to 4 bytes. Its length is a 16-bit
-// number, so payload is shorter than 64 KiB.
+// number; Request refuses a body with a payload that is longer.
 func Attr(typ uint16, payload []byte) []byte {
 	n := unix.SizeofNlAttr + len(payload)
 	b := make([]byte, align(n))
-	binary.NativeEndian.PutUint16(b[0:], uint16(n)) //nolint:gosec // G115: the callers keep payload short
+	binary.NativeEndian.PutUint16(b[0:], uint16(n)) //nolint:gosec // G115: Request refuses what does not fit
 	binary.NativeEndian.PutUint16(b[2:], typ)
 	copy(b[unix.SizeofNlAttr:], payload)
 	return b

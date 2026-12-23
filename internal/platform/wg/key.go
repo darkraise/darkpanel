@@ -11,8 +11,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Key is a private or a public key. Only Text shows it: every other way of
-// printing one gives "[key]", so a private key reaches a log only on purpose.
+// Key is a private or a public key. Only Text shows it. Printed, logged or
+// encoded in any other way it gives "[key]", so a private key reaches a log only
+// on purpose. The exception is a key in an unexported field: fmt prints that
+// field's bytes without asking the key, so keep one in an exported field.
 type Key [unix.WG_KEY_LEN]byte
 
 // keyText is how many characters a key has as text.
@@ -65,3 +67,6 @@ func (k Key) String() string { return "[key]" }
 // Format keeps the bytes back for every verb, also those that String does not
 // serve.
 func (k Key) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, k.String()) }
+
+// MarshalText keeps the bytes back from JSON, in which slog may write a value.
+func (k Key) MarshalText() ([]byte, error) { return []byte(k.String()), nil }

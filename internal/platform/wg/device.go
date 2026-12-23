@@ -33,6 +33,7 @@ type Peer struct {
 	PublicKey Key
 	Endpoint  netip.AddrPort // where it is reached; not valid while nobody knows
 	Keepalive uint16         // seconds, 0 for none
+	Preshared bool           // it has a preshared key, which no Config wants
 	Allowed   []netip.Prefix // what it may send from and is sent
 	Handshake time.Time      // of its last session, zero before the first
 	RX, TX    uint64
@@ -55,7 +56,11 @@ type Device struct {
 	MTU       int
 	Up        bool
 	Addresses []netip.Prefix
-	Peers     []Peer
+	// Unrouted are the IPv4 addresses whose network the host no longer sends to
+	// over the interface. The kernel makes that route with the address, and
+	// somebody has deleted it since.
+	Unrouted []netip.Prefix
+	Peers    []Peer
 }
 
 // Sources is what can come in on the interface: its own networks when all
@@ -116,12 +121,14 @@ func List() ([]string, error) { return system.list() }
 
 // Read reads the interface name. It answers ErrNotFound without one and
 // ErrForeign for one of another kind, and makes the kernel load no module.
-func Read(name string) (Device, error) {
-	l, err := system.link(name)
+func Read(name string) (Device, error) { return system.read(name) }
+
+func (k kernel) read(name string) (Device, error) {
+	l, err := k.link(name)
 	if err != nil {
 		return Device{}, err
 	}
-	return system.device(l)
+	return k.device(l)
 }
 
 func (k kernel) list() ([]string, error) {
@@ -183,7 +190,7 @@ func (k kernel) link(name string) (link, error) {
 func (k kernel) device(l link) (Device, error) {
 	msgs, err := k.wireguard(unix.WG_CMD_GET_DEVICE, unix.NLM_F_DUMP, netlink.Attr(unix.WGDEVICE_A_IFINDEX, u32(l.index)))
 	if err != nil {
-		return Device{}, fmt.Errorf("wg: read %s: %w", l.name, err)
+		return Device{}, l.notRead(err)
 	}
 	d, err := parseDevice(msgs)
 	if err != nil {
@@ -195,11 +202,51 @@ func (k kernel) device(l link) (Device, error) {
 	}
 	d.Name, d.MTU, d.Up = l.name, l.mtu, l.up
 	for _, a := range addresses {
-		if a.Iface == l.name {
-			d.Addresses = append(d.Addresses, a.Prefix)
+		if a.Iface != l.name {
+			continue
+		}
+		d.Addresses = append(d.Addresses, a.Prefix)
+		// Neither an interface that is down nor an address alone has the route.
+		if !l.up || !a.Prefix.Addr().Is4() || a.Prefix.IsSingleIP() {
+			continue
+		}
+		routed, err := k.routed(l, a.Prefix)
+		if err != nil {
+			return Device{}, l.notRead(err)
+		}
+		if !routed {
+			d.Unrouted = append(d.Unrouted, a.Prefix)
 		}
 	}
 	return d, nil
+}
+
+// notRead is the error of a read of l that failed. An interface that went away
+// after it was found is one that is not there.
+func (l link) notRead(err error) error {
+	if errors.Is(err, unix.ENODEV) {
+		return fmt.Errorf("%w: %s", ErrNotFound, l.name)
+	}
+	return fmt.Errorf("wg: read %s: %w", l.name, err)
+}
+
+// routed reports whether the host can send to the network of its address a over
+// l. The lookup names the interface, so a policy rule that prefers another way
+// does not count.
+func (k kernel) routed(l link, a netip.Prefix) (bool, error) {
+	other := a.Addr().Next()
+	if !a.Contains(other) {
+		other = a.Addr().Prev()
+	}
+	// struct rtmsg: the family, the bits of the destination, and the flags at
+	// the end. Without the flag the kernel makes a route up where it has none.
+	lookup := append([]byte{unix.AF_INET, 32, 0, 0, 0, 0, 0, 0}, u32(unix.RTM_F_FIB_MATCH)...)
+	_, err := k.request(unix.NETLINK_ROUTE, unix.RTM_GETROUTE, 0,
+		slices.Concat(lookup, netlink.Attr(unix.RTA_DST, other.AsSlice()), netlink.Attr(unix.RTA_OIF, u32(l.index))))
+	if errors.Is(err, unix.EHOSTUNREACH) || errors.Is(err, unix.ENETUNREACH) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // genlHeader is the size of struct genlmsghdr: a command, a version and two
@@ -269,8 +316,9 @@ func parseLink(m []byte) (link, error) {
 	return l, nil
 }
 
-// parseDevice decodes the messages about one interface. The private key among
-// them is passed over.
+// parseDevice decodes the messages about one interface. Of the secrets among
+// them, the private key is passed over and of a preshared key only noted that
+// it is there.
 func parseDevice(msgs [][]byte) (Device, error) {
 	var d Device
 	for _, m := range msgs {
@@ -313,6 +361,9 @@ func parsePeer(b []byte) (Peer, error) {
 			p.PublicKey = Key(v)
 		case typ == unix.WGPEER_A_ENDPOINT:
 			p.Endpoint = parseSockaddr(v)
+		case typ == unix.WGPEER_A_PRESHARED_KEY:
+			// The kernel sends zeros for a peer that has none.
+			p.Preshared = slices.ContainsFunc(v, func(b byte) bool { return b != 0 })
 		case typ == unix.WGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL && len(v) == 2:
 			p.Keepalive = binary.NativeEndian.Uint16(v)
 		case typ == unix.WGPEER_A_LAST_HANDSHAKE_TIME && len(v) == 16:

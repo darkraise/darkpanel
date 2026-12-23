@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -38,7 +39,8 @@ type exchange struct {
 }
 
 // messageSteps are the steps: an interface is made, applied again, changed in
-// every way at once, read and removed. The keys are made up.
+// every way at once, put right after somebody changed it by hand, read and
+// removed. The keys are made up.
 func messageSteps() []struct {
 	name string
 	have []netip.Prefix // the addresses before the step
@@ -68,6 +70,21 @@ func messageSteps() []struct {
 	apply := func(c Config) func(kernel) (bool, error) {
 		return func(k kernel) (bool, error) { return k.apply(c) }
 	}
+	byHand := func(k kernel) (bool, error) {
+		l, err := k.link("wg-office")
+		if err != nil {
+			return false, err
+		}
+		peer := key(2)
+		if _, err := k.wireguard(unix.WG_CMD_SET_DEVICE, unix.NLM_F_ACK, netlink.Attr(unix.WGDEVICE_A_IFINDEX, u32(l.index)), netlink.Nest(unix.WGDEVICE_A_PEERS,
+			netlink.Nest(0, netlink.Attr(unix.WGPEER_A_PUBLIC_KEY, peer[:]), netlink.Attr(unix.WGPEER_A_PRESHARED_KEY, peer[:])))); err != nil {
+			return false, err
+		}
+		route := []byte{unix.AF_INET, 24, 0, 0, unix.RT_TABLE_MAIN, 0, unix.RT_SCOPE_LINK, unix.RTN_UNICAST, 0, 0, 0, 0}
+		_, err = k.request(unix.NETLINK_ROUTE, unix.RTM_DELROUTE, unix.NLM_F_ACK,
+			slices.Concat(route, netlink.Attr(unix.RTA_DST, []byte{10, 83, 7, 0}), netlink.Attr(unix.RTA_OIF, u32(l.index))))
+		return false, err
+	}
 	return []struct {
 		name string
 		have []netip.Prefix
@@ -78,6 +95,9 @@ func messageSteps() []struct {
 		{"apply again", prefixes("10.83.7.1/24"), apply(first), false},
 		{"change", prefixes("10.83.7.1/24"), apply(second), true},
 		{"apply the change again", prefixes("10.83.7.9/24"), apply(second), false},
+		{"give a peer a preshared key and delete the route", nil, byHand, false},
+		{"put both right", prefixes("10.83.7.9/24"), apply(second), true},
+		{"apply that again", prefixes("10.83.7.9/24"), apply(second), false},
 		{"list", nil, func(k kernel) (bool, error) {
 			names, err := k.list()
 			if err == nil && !reflect.DeepEqual(names, []string{"wg-office"}) {

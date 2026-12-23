@@ -25,15 +25,18 @@ const (
 var t0 = time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 
 // fakeKernel holds one interface. It answers reads as the kernel does, and
-// takes down each change it is sent as a line, without making it.
+// takes down each change it is sent as a line. Of the changes it makes only
+// those of addresses.
 type fakeKernel struct {
-	t     *testing.T
-	kind  string // of the interface; "" is none
-	d     Device
-	split int              // how many peers one message of a dump holds; 0 is all
-	fail  map[string]error // the errors of changes, by the first word of their line
-	sent  []string
-	asked []uint16 // the generic netlink families it was sent requests for
+	t       *testing.T
+	kind    string // of the interface; "" is none
+	d       Device
+	split   int              // how many peers one message of a dump holds; 0 is all
+	gone    string           // what finds the interface gone: "read", "route" or "delete"
+	fail    map[string]error // the errors of changes, by the first word of their line
+	sent    []string
+	longest int      // the bytes of the longest request
+	asked   []uint16 // the generic netlink families it was sent requests for
 }
 
 func (f *fakeKernel) kernel() kernel {
@@ -48,6 +51,7 @@ func (f *fakeKernel) kernel() kernel {
 
 func (f *fakeKernel) request(protocol int, typ, flags uint16, body []byte) ([][]byte, error) {
 	f.t.Helper()
+	f.longest = max(f.longest, len(body))
 	if protocol == unix.NETLINK_GENERIC {
 		f.asked = append(f.asked, typ)
 		if typ == unix.GENL_ID_CTRL {
@@ -59,6 +63,9 @@ func (f *fakeKernel) request(protocol int, typ, flags uint16, body []byte) ([][]
 		if body[0] == unix.WG_CMD_GET_DEVICE {
 			if flags != unix.NLM_F_DUMP {
 				f.t.Errorf("the interface is read with flags %#x, want a dump", flags)
+			}
+			if f.gone == "read" {
+				return nil, unix.ENODEV
 			}
 			return encode(f.d, f.split), nil
 		}
@@ -92,7 +99,12 @@ func (f *fakeKernel) request(protocol int, typ, flags uint16, body []byte) ([][]
 		}
 		return nil, f.change(flags, fmt.Sprintf("link %d up %t of %#x mtu %d", l.index, l.up, binary.NativeEndian.Uint32(body[12:]), l.mtu))
 	case unix.RTM_DELLINK:
+		if f.gone == "delete" {
+			return nil, unix.ENODEV
+		}
 		return nil, f.change(flags, fmt.Sprintf("delete %d", binary.NativeEndian.Uint32(body[4:])))
+	case unix.RTM_GETROUTE:
+		return f.route(body)
 	case unix.RTM_NEWADDR, unix.RTM_DELADDR:
 		verb := "address"
 		if typ == unix.RTM_DELADDR {
@@ -104,10 +116,60 @@ func (f *fakeKernel) request(protocol int, typ, flags uint16, body []byte) ([][]
 		if err := netlink.Walk(body[unix.SizeofIfAddrmsg:], func(_ uint16, v []byte) error { a, _ = netip.AddrFromSlice(v); return nil }); err != nil {
 			f.t.Fatal(err)
 		}
-		return nil, f.change(flags, fmt.Sprintf("%s %s/%d on %d", verb, a, body[1], binary.NativeEndian.Uint32(body[4:])))
+		p := netip.PrefixFrom(a, int(body[1]))
+		if err := f.change(flags, fmt.Sprintf("%s %s on %d", verb, p, binary.NativeEndian.Uint32(body[4:]))); err != nil {
+			return nil, err
+		}
+		if typ == unix.RTM_DELADDR {
+			return nil, f.drop(p)
+		}
+		f.d.Addresses = append(f.d.Addresses, p)
+		return nil, nil
 	}
 	f.t.Fatalf("request of type %d", typ)
 	return nil, nil
+}
+
+// route answers the lookup of a route over the interface alone.
+func (f *fakeKernel) route(body []byte) ([][]byte, error) {
+	var to netip.Addr
+	var over uint32
+	if err := netlink.Walk(body[unix.SizeofRtMsg:], func(typ uint16, v []byte) error {
+		switch typ {
+		case unix.RTA_DST:
+			to, _ = netip.AddrFromSlice(v)
+		case unix.RTA_OIF:
+			over = binary.NativeEndian.Uint32(v)
+		}
+		return nil
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	if body[0] != unix.AF_INET || body[1] != 32 || binary.NativeEndian.Uint32(body[8:]) != unix.RTM_F_FIB_MATCH || !to.Is4() || over != fakeIndex {
+		f.t.Errorf("lookup %x of a route to %s over %d", body[:unix.SizeofRtMsg], to, over)
+	}
+	switch in := func(p netip.Prefix) bool { return p.Contains(to) && p.Addr() != to }; {
+	case f.gone == "route":
+		return nil, unix.ENODEV
+	case !f.d.Up:
+		return nil, unix.ENETUNREACH
+	case !slices.ContainsFunc(f.d.Addresses, in) || slices.ContainsFunc(f.d.Unrouted, in):
+		return nil, unix.EHOSTUNREACH
+	}
+	return [][]byte{make([]byte, unix.SizeofRtMsg)}, nil
+}
+
+// drop takes an address away, and with the first one of a network the others,
+// as the kernel does unless a sysctl tells it to keep them.
+func (f *fakeKernel) drop(p netip.Prefix) error {
+	i := slices.Index(f.d.Addresses, p)
+	if i < 0 {
+		return unix.EADDRNOTAVAIL
+	}
+	same := func(a netip.Prefix) bool { return a.Masked() == p.Masked() }
+	first := slices.IndexFunc(f.d.Addresses, same) == i
+	f.d.Addresses = slices.DeleteFunc(slices.Clone(f.d.Addresses), func(a netip.Prefix) bool { return a == p || first && same(a) })
+	return nil
 }
 
 // change takes down a line, which may stand for several.
@@ -139,9 +201,16 @@ func (f *fakeKernel) setDevice(m []byte) string {
 					return err
 				}
 				var flags uint32
+				preshared := ""
 				if err := netlink.Walk(v, func(typ uint16, v []byte) error {
-					if typ == unix.WGPEER_A_FLAGS {
+					switch typ {
+					case unix.WGPEER_A_FLAGS:
 						flags = binary.NativeEndian.Uint32(v)
+					case unix.WGPEER_A_PRESHARED_KEY:
+						preshared = fmt.Sprintf(" preshared key %x", v)
+						if len(v) == len(Key{}) && !p.Preshared {
+							preshared = " without a preshared key"
+						}
 					}
 					return nil
 				}); err != nil {
@@ -154,7 +223,7 @@ func (f *fakeKernel) setDevice(m []byte) string {
 				if flags != unix.WGPEER_F_REPLACE_ALLOWEDIPS {
 					f.t.Errorf("a peer is sent with flags %#x", flags)
 				}
-				s := fmt.Sprintf("+ %s %v keepalive %d", name(p.PublicKey), p.Allowed, p.Keepalive)
+				s := fmt.Sprintf("+ %s %v keepalive %d%s", name(p.PublicKey), p.Allowed, p.Keepalive, preshared)
 				if p.Endpoint.IsValid() {
 					s += " at " + p.Endpoint.String()
 				}
@@ -180,7 +249,11 @@ func peerKey(name byte) Key { return Key{name, 1} }
 func encode(d Device, split int) [][]byte {
 	var peers [][]byte
 	for _, p := range d.Peers {
-		attrs := [][]byte{netlink.Attr(unix.WGPEER_A_PUBLIC_KEY, p.PublicKey[:]), netlink.Attr(unix.WGPEER_A_PRESHARED_KEY, make([]byte, 32)),
+		preshared := make([]byte, 32)
+		if p.Preshared {
+			preshared[31] = 1
+		}
+		attrs := [][]byte{netlink.Attr(unix.WGPEER_A_PUBLIC_KEY, p.PublicKey[:]), netlink.Attr(unix.WGPEER_A_PRESHARED_KEY, preshared),
 			netlink.Attr(unix.WGPEER_A_LAST_HANDSHAKE_TIME, make([]byte, 16)), netlink.Attr(unix.WGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL, u16(p.Keepalive)),
 			netlink.Attr(unix.WGPEER_A_TX_BYTES, binary.NativeEndian.AppendUint64(nil, p.TX)), netlink.Attr(unix.WGPEER_A_RX_BYTES, binary.NativeEndian.AppendUint64(nil, p.RX))}
 		if !p.Handshake.IsZero() {
@@ -374,8 +447,14 @@ func TestApplySendsWhatDiffers(t *testing.T) {
 		{"no address", func(d *Device) { d.Addresses = nil }, []string{"address 10.83.7.1/24 on 7"}, "it does not have the address 10.83.7.1/24"},
 		{"another address", func(d *Device) { d.Addresses = prefixes("10.83.7.9/24") }, []string{"drop 10.83.7.9/24 on 7", "address 10.83.7.1/24 on 7"},
 			"it does not have the address 10.83.7.1/24; it also has the address 10.83.7.9/24"},
+		// The second one goes with the first, and the kernel says that it is not
+		// there.
+		{"two other addresses", func(d *Device) { d.Addresses = prefixes("10.83.7.7/24", "10.83.7.8/24") },
+			[]string{"drop 10.83.7.7/24 on 7", "drop 10.83.7.8/24 on 7", "address 10.83.7.1/24 on 7"},
+			"it does not have the address 10.83.7.1/24; it also has the address 10.83.7.7/24; it also has the address 10.83.7.8/24"},
 		{"one address too many", func(d *Device) { d.Addresses = prefixes("10.83.7.9/24", "10.83.7.1/24") }, []string{"drop 10.83.7.9/24 on 7", "address 10.83.7.1/24 on 7"},
 			"it also has the address 10.83.7.9/24"},
+		{"no route", func(d *Device) { d.Unrouted = d.Addresses }, []string{"drop 10.83.7.1/24 on 7", "address 10.83.7.1/24 on 7"}, "it has no route to 10.83.7.0/24"},
 		{"a peer missing", func(d *Device) { d.Peers = d.Peers[1:] }, []string{"set 7", "+ A [10.83.7.2/32] keepalive 25 at 203.0.113.9:51820"},
 			"it does not have the peer 10.83.7.2"},
 		{"a peer too many", func(d *Device) {
@@ -389,6 +468,8 @@ func TestApplySendsWhatDiffers(t *testing.T) {
 		}, []string{"set 7", "- C", "+ A [10.83.7.2/32] keepalive 25"}, "it has other settings for the peer 10.83.7.2; it also has the peer 10.83.7.2"},
 		{"a peer with more addresses", func(d *Device) { d.Peers[1].Allowed = prefixes("10.83.7.3/32", "0.0.0.0/0") }, []string{"set 7", "+ B [10.83.7.3/32] keepalive 25"},
 			"it has other settings for the peer 10.83.7.3"},
+		{"a peer with a preshared key", func(d *Device) { d.Peers[1].Preshared = true }, []string{"set 7", "+ B [10.83.7.3/32] keepalive 25 without a preshared key"},
+			"it has other settings for the peer 10.83.7.3"},
 	} {
 		c := office(t)
 		d := as(t, c)
@@ -397,10 +478,43 @@ func TestApplySendsWhatDiffers(t *testing.T) {
 		if changed, err := f.kernel().apply(c); err != nil || !changed {
 			t.Errorf("%s: apply = %t, %v", tt.name, changed, err)
 		}
+		if !slices.Contains(f.d.Addresses, c.Address) {
+			t.Errorf("%s: the interface is left with the addresses %v", tt.name, f.d.Addresses)
+		}
 		check(t, tt.name, f.sent, tt.sent)
 		if got := Difference(c, d); got != tt.difference {
 			t.Errorf("%s: Difference = %q, want %q", tt.name, got, tt.difference)
 		}
+	}
+}
+
+// TestApplyManyPeers: a list of peers that is too long for one message goes in
+// several, those to take away still first.
+func TestApplyManyPeers(t *testing.T) {
+	const n = 3000
+	numbered := func(name byte, i int) Key { return Key{name, byte(i), byte(i >> 8)} } //nolint:gosec // G115: the two lower bytes
+	c := office(t)
+	c.Peers = nil
+	d := as(t, c)
+	for i := range n {
+		c.Peers = append(c.Peers, Peer{PublicKey: numbered('W', i), Endpoint: addrPort("[2001:db8::3]:51820"), Keepalive: 25, Allowed: prefixes("10.83.7.2/32")})
+		d.Peers = append(d.Peers, Peer{PublicKey: numbered('X', i)})
+	}
+	f := &fakeKernel{t: t, kind: kind, d: d, split: 100}
+	if changed, err := f.kernel().apply(c); err != nil || !changed {
+		t.Fatalf("apply = %t, %v", changed, err)
+	}
+	var signs string
+	for _, line := range f.sent {
+		if line != "set 7" {
+			signs += line[:1]
+		}
+	}
+	if want := strings.Repeat("-", n) + strings.Repeat("+", n); signs != want {
+		t.Errorf("%d peers sent in the order %.20s…, want %d to take away and then as many to add", len(signs), signs, n)
+	}
+	if f.longest > 1<<15 {
+		t.Errorf("a message of %d bytes, which leaves little room below the 64 KiB of an attribute", f.longest)
 	}
 }
 
@@ -493,12 +607,31 @@ func TestForeign(t *testing.T) {
 	if err := k.remove("wg-office"); !errors.Is(err, ErrForeign) || len(f.sent) != 0 {
 		t.Errorf("remove = %v, sent %q; want ErrForeign and nothing", err, f.sent)
 	}
-	none := (&fakeKernel{t: t}).kernel()
-	if _, err := none.link("wg-office"); !errors.Is(err, ErrNotFound) {
+	f = &fakeKernel{t: t}
+	k = f.kernel()
+	if _, err := k.read("wg-office"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no interface: %v, want ErrNotFound", err)
 	}
-	if names, err := none.list(); err != nil || len(names) != 0 {
+	if names, err := k.list(); err != nil || len(names) != 0 {
 		t.Errorf("no interface: list = %q, %v", names, err)
+	}
+	if err := k.remove("wg-office"); err != nil || len(f.sent) != 0 || len(f.asked) != 0 {
+		t.Errorf("no interface: remove = %v, sent %q and asked the families %d, want nothing", err, f.sent, f.asked)
+	}
+}
+
+// TestGoneMeanwhile: an interface that goes away after it was found is one that
+// is not there.
+func TestGoneMeanwhile(t *testing.T) {
+	for _, at := range []string{"read", "route"} {
+		f := &fakeKernel{t: t, kind: kind, d: as(t, office(t)), gone: at}
+		if d, err := f.kernel().read("wg-office"); !errors.Is(err, ErrNotFound) || d.Name != "" {
+			t.Errorf("gone at the %s: %+v, %v; want ErrNotFound", at, d, err)
+		}
+	}
+	f := &fakeKernel{t: t, kind: kind, d: as(t, office(t)), gone: "delete"}
+	if err := f.kernel().remove("wg-office"); err != nil {
+		t.Errorf("gone at the removal: %v, want no error", err)
 	}
 }
 
@@ -508,10 +641,6 @@ func TestRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(t, "remove", f.sent, []string{"delete 7"})
-	f = &fakeKernel{t: t}
-	if err := f.kernel().remove("wg-office"); err != nil || len(f.sent) != 0 {
-		t.Errorf("without an interface: %v, sent %q; want nothing", err, f.sent)
-	}
 }
 
 // TestReadDevice reads an interface that arrives in pieces: one peer to a
@@ -520,27 +649,25 @@ func TestReadDevice(t *testing.T) {
 	c := office(t)
 	want := as(t, c)
 	want.Peers[0].Allowed = prefixes("10.83.7.2/32", "fd12::2/128")
-	want.Peers[1].Handshake = time.Time{}
+	want.Peers[1].Handshake, want.Peers[1].Preshared = time.Time{}, true
+	want.Addresses = prefixes("10.83.7.1/24", "10.84.0.1/16", "10.85.0.1/31", "10.86.0.1/32", "fd12::1/64")
+	want.Unrouted = prefixes("10.84.0.1/16")
 	d := want
 	first, rest := want.Peers[0], want.Peers[0]
 	first.Allowed, rest = first.Allowed[:1], Peer{PublicKey: rest.PublicKey, Allowed: rest.Allowed[1:]}
 	d.Peers = []Peer{first, rest, want.Peers[1]}
 	k := (&fakeKernel{t: t, kind: kind, d: d, split: 1}).kernel()
-	l, err := k.link("wg-office")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := k.device(l)
+	got, err := k.read("wg-office")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprintf("%+v", got) == "" || got.Name != want.Name || got.PublicKey != want.PublicKey || got.Port != want.Port || got.MTU != want.MTU || !got.Up ||
-		!slices.Equal(got.Addresses, want.Addresses) || len(got.Peers) != len(want.Peers) {
+		!slices.Equal(got.Addresses, want.Addresses) || !slices.Equal(got.Unrouted, want.Unrouted) || len(got.Peers) != len(want.Peers) {
 		t.Fatalf("device = %+v, want %+v", got, want)
 	}
 	for i, p := range got.Peers {
 		w := want.Peers[i]
-		if p.PublicKey != w.PublicKey || p.Endpoint != w.Endpoint || p.Keepalive != w.Keepalive || p.RX != w.RX || p.TX != w.TX ||
+		if p.PublicKey != w.PublicKey || p.Endpoint != w.Endpoint || p.Keepalive != w.Keepalive || p.Preshared != w.Preshared || p.RX != w.RX || p.TX != w.TX ||
 			!p.Handshake.Equal(w.Handshake) || !slices.Equal(p.Allowed, w.Allowed) {
 			t.Errorf("peer %d = %+v, want %+v", i, p, w)
 		}

@@ -68,14 +68,17 @@ func (k kernel) apply(c Config) (changed bool, err error) {
 	if d.Port != c.Port {
 		attrs = append(attrs, netlink.Attr(unix.WGDEVICE_A_LISTEN_PORT, u16(c.Port)))
 	}
-	if peers := peerAttrs(c, d, k.now()); len(peers) > 0 {
-		attrs = append(attrs, netlink.Nest(unix.WGDEVICE_A_PEERS, peers...))
-	}
-	if len(attrs) > 1 {
+	peers := peerAttrs(c, d, k.now())
+	for len(attrs) > 1 || len(peers) > 0 {
+		n := min(len(peers), peersAtOnce)
+		if n > 0 {
+			attrs = append(attrs, netlink.Nest(unix.WGDEVICE_A_PEERS, peers[:n]...))
+		}
 		changed = true
 		if _, err := k.wireguard(unix.WG_CMD_SET_DEVICE, unix.NLM_F_ACK, attrs...); err != nil {
 			return changed, fmt.Errorf("wg: set key, port and peers of %s: %w", c.Name, err)
 		}
+		attrs, peers = attrs[:1], peers[n:]
 	}
 
 	send := func(typ, flags uint16, body []byte) error {
@@ -84,13 +87,17 @@ func (k kernel) apply(c Config) (changed bool, err error) {
 		return err
 	}
 	extra := otherAddresses(c, d)
+	if slices.Contains(d.Unrouted, c.Address) {
+		extra = append(extra, c.Address) // the kernel makes the route only with the address
+	}
+	// The kernel may take a network's other addresses along with its first
+	// one. They are gone when their turn comes, and the wanted one is given
+	// again after a removal.
 	for _, a := range extra {
-		if err := send(unix.RTM_DELADDR, 0, ifaddr(l.index, a)); err != nil {
+		if err := send(unix.RTM_DELADDR, 0, ifaddr(l.index, a)); err != nil && !errors.Is(err, unix.EADDRNOTAVAIL) {
 			return changed, fmt.Errorf("wg: take the address %s from %s: %w", a, c.Name, err)
 		}
 	}
-	// The kernel may take a network's other addresses along with its first
-	// one, so the wanted one is given again after a removal.
 	if len(extra) > 0 || !slices.Contains(d.Addresses, c.Address) {
 		if err := send(unix.RTM_NEWADDR, unix.NLM_F_CREATE|unix.NLM_F_REPLACE, ifaddr(l.index, c.Address)); err != nil {
 			return changed, fmt.Errorf("wg: give %s the address %s: %w", c.Name, c.Address, err)
@@ -129,14 +136,20 @@ func (k kernel) remove(name string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := k.request(unix.NETLINK_ROUTE, unix.RTM_DELLINK, unix.NLM_F_ACK, ifinfo(l.index, 0, 0)); err != nil {
+	_, err = k.request(unix.NETLINK_ROUTE, unix.RTM_DELLINK, unix.NLM_F_ACK, ifinfo(l.index, 0, 0))
+	if err != nil && !errors.Is(err, unix.ENODEV) {
 		return fmt.Errorf("wg: remove %s: %w", name, err)
 	}
 	return nil
 }
 
+// peersAtOnce is how many peers one message holds. They are in one attribute,
+// which is shorter than 64 KiB.
+const peersAtOnce = 256
+
 // peerAttrs are the peers of c that d has to be told of. Those to take away
-// come first, so that an address can move to another peer in one message.
+// come first: an address that a peer to take away still has would go with it
+// after another peer got it.
 func peerAttrs(c Config, d Device, now time.Time) [][]byte {
 	var out [][]byte
 	for _, p := range d.Peers {
@@ -146,15 +159,19 @@ func peerAttrs(c Config, d Device, now time.Time) [][]byte {
 	}
 	for _, want := range c.Peers {
 		i := slices.IndexFunc(d.Peers, func(p Peer) bool { return p.PublicKey == want.PublicKey })
-		endpoint := want.Endpoint.IsValid()
+		endpoint, preshared := want.Endpoint.IsValid(), false
 		if i >= 0 {
 			have := d.Peers[i]
 			endpoint = endpoint && have.Endpoint != want.Endpoint && (c.Changed[want.PublicKey] || have.Silent(now))
 			if !endpoint && samePeer(want, have) {
 				continue
 			}
+			preshared = have.Preshared
 		}
 		attrs := [][]byte{netlink.Attr(unix.WGPEER_A_PUBLIC_KEY, want.PublicKey[:]), netlink.Attr(unix.WGPEER_A_FLAGS, u32(unix.WGPEER_F_REPLACE_ALLOWEDIPS))}
+		if preshared {
+			attrs = append(attrs, netlink.Attr(unix.WGPEER_A_PRESHARED_KEY, make([]byte, unix.WG_KEY_LEN))) // zeros are none
+		}
 		if endpoint {
 			attrs = append(attrs, netlink.Attr(unix.WGPEER_A_ENDPOINT, sockaddr(want.Endpoint)))
 		}
@@ -178,7 +195,7 @@ func samePeer(want, have Peer) bool {
 	sorted := func(p []netip.Prefix) []netip.Prefix {
 		return slices.SortedFunc(slices.Values(p), netip.Prefix.Compare)
 	}
-	return want.Keepalive == have.Keepalive && slices.Equal(sorted(want.Allowed), sorted(have.Allowed))
+	return !have.Preshared && want.Keepalive == have.Keepalive && slices.Equal(sorted(want.Allowed), sorted(have.Allowed))
 }
 
 // otherAddresses are the IPv4 addresses of d that are not c's. IPv6 has no
@@ -228,6 +245,9 @@ func Difference(c Config, d Device) string {
 	}
 	for _, a := range otherAddresses(c, d) {
 		say("it also has the address %s", a)
+	}
+	if slices.Contains(d.Unrouted, c.Address) {
+		say("it has no route to %s", c.Address.Masked())
 	}
 	var missing, changed, extra []Peer
 	for _, want := range c.Peers {

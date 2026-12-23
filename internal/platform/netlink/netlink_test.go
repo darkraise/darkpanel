@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,18 +91,26 @@ func TestFromKernel(t *testing.T) {
 
 // fakeSocket answers each receive with the next datagram of answers, or with
 // a datagram from another process once they run out, and advances its clock by
-// step per receive.
+// slow for a send and by step per receive.
 type fakeSocket struct {
 	now     time.Time
+	slow    time.Duration
 	step    time.Duration
 	answers [][]byte
+	sent    []byte
 	waits   []time.Duration
 	recvs   int
+	sendErr error
 	err     error
 }
 
-func (f *fakeSocket) reader() reader {
-	return reader{
+func (f *fakeSocket) socket() socket {
+	return socket{
+		send: func(msg []byte) error {
+			f.sent = msg
+			f.now = f.now.Add(f.slow)
+			return f.sendErr
+		},
 		recv: func(buf []byte) (int, unix.Sockaddr, error) {
 			f.recvs++
 			f.now = f.now.Add(f.step)
@@ -128,7 +138,7 @@ func (f *fakeSocket) reader() reader {
 func TestAnswerDeadline(t *testing.T) {
 	t0 := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 	f := &fakeSocket{now: t0, step: 1500 * time.Millisecond}
-	_, err := f.reader().answer(7, false, t0.Add(timeout))
+	_, err := f.socket().answer(7, false, t0.Add(timeout))
 	if !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("err = %v, want a deadline error", err)
 	}
@@ -142,11 +152,11 @@ func TestAnswerDeadline(t *testing.T) {
 
 	// The socket's own timeout ends the request the same way.
 	f = &fakeSocket{now: t0, err: unix.EAGAIN}
-	if _, err := f.reader().answer(7, false, t0.Add(timeout)); !errors.Is(err, os.ErrDeadlineExceeded) {
+	if _, err := f.socket().answer(7, false, t0.Add(timeout)); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("a receive timeout: err = %v, want a deadline error", err)
 	}
 	f = &fakeSocket{now: t0, err: unix.EBADF}
-	if _, err := f.reader().answer(7, false, t0.Add(timeout)); !errors.Is(err, unix.EBADF) || errors.Is(err, os.ErrDeadlineExceeded) {
+	if _, err := f.socket().answer(7, false, t0.Add(timeout)); !errors.Is(err, unix.EBADF) || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("a failed receive: err = %v, want EBADF", err)
 	}
 }
@@ -155,10 +165,10 @@ func TestAnswer(t *testing.T) {
 	t0 := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 	// One answer; the foreign datagram before it is skipped.
 	f := &fakeSocket{now: t0, step: time.Second, answers: [][]byte{message(unix.RTM_NEWROUTE, 7, []byte{1, 2})}}
-	r := f.reader()
-	recv := r.recv
+	s := f.socket()
+	recv := s.recv
 	foreign := true
-	r.recv = func(buf []byte) (int, unix.Sockaddr, error) {
+	s.recv = func(buf []byte) (int, unix.Sockaddr, error) {
 		if foreign {
 			foreign = false
 			f.now = f.now.Add(f.step)
@@ -166,7 +176,7 @@ func TestAnswer(t *testing.T) {
 		}
 		return recv(buf)
 	}
-	msgs, err := r.answer(7, false, t0.Add(timeout))
+	msgs, err := s.answer(7, false, t0.Add(timeout))
 	if err != nil || len(msgs) != 1 || !slices.Equal(msgs[0], []byte{1, 2}) {
 		t.Fatalf("answer = %v, %v", msgs, err)
 	}
@@ -175,14 +185,43 @@ func TestAnswer(t *testing.T) {
 		message(unix.RTM_NEWROUTE, 7, []byte{1}), message(unix.RTM_NEWROUTE, 7, []byte{2}),
 		message(unix.NLMSG_DONE, 7, []byte{0, 0, 0, 0}),
 	}}
-	msgs, err = f.reader().answer(7, true, t0.Add(timeout))
+	msgs, err = f.socket().answer(7, true, t0.Add(timeout))
 	if err != nil || len(msgs) != 2 {
 		t.Fatalf("dump = %v, %v", msgs, err)
 	}
 	// A change is answered by its acknowledgement alone.
 	f = &fakeSocket{now: t0, step: time.Second, answers: [][]byte{message(unix.NLMSG_ERROR, 7, failure(0))}}
-	if msgs, err = f.reader().answer(7, false, t0.Add(timeout)); err != nil || len(msgs) != 0 || f.recvs != 1 {
+	if msgs, err = f.socket().answer(7, false, t0.Add(timeout)); err != nil || len(msgs) != 0 || f.recvs != 1 {
 		t.Fatalf("a change = %v, %v after %d receives, want nothing after one", msgs, err, f.recvs)
+	}
+}
+
+// TestExchange: the kernel makes a change within the send, so a send that takes
+// longer than the whole wait for an answer still gets one.
+func TestExchange(t *testing.T) {
+	msg := message(unix.RTM_NEWLINK, 7, []byte{1})
+	f := &fakeSocket{slow: 2 * timeout, step: time.Second, answers: [][]byte{message(unix.NLMSG_ERROR, 7, failure(0))}}
+	if _, err := f.socket().exchange(msg, 7, false); err != nil || !slices.Equal(f.waits, []time.Duration{timeout}) || !bytes.Equal(f.sent, msg) {
+		t.Errorf("a slow send: %v after waits of %v, want no error and the whole %s for the answer", err, f.waits, timeout)
+	}
+	f = &fakeSocket{sendErr: unix.ENOBUFS, err: unix.EBADF}
+	if _, err := f.socket().exchange(msg, 7, false); !errors.Is(err, unix.ENOBUFS) || f.recvs != 0 {
+		t.Errorf("a failed send: %v after %d receives, want ENOBUFS after none", err, f.recvs)
+	}
+}
+
+// TestRequestTooLong: an attribute whose length does not fit into 16 bits
+// would reach the kernel as a shorter one. No protocol has the number -1, so
+// nothing is asked of the kernel here.
+func TestRequestTooLong(t *testing.T) {
+	const most = 1<<16 - unix.SizeofNlMsghdr - unix.SizeofNlMsgerr
+	if _, err := Request(-1, unix.RTM_NEWLINK, 0, make([]byte, most)); !errors.Is(err, unix.EPROTONOSUPPORT) {
+		t.Errorf("a request of %d bytes: %v, want it to be sent", most, err)
+	}
+	for _, body := range [][]byte{make([]byte, most+1), Attr(1, make([]byte, 1<<16))} {
+		if _, err := Request(-1, unix.RTM_NEWLINK, 0, body); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d bytes is too long", len(body))) {
+			t.Errorf("a request of %d bytes: %v, want it refused for its length", len(body), err)
+		}
 	}
 }
 
