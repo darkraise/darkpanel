@@ -506,7 +506,7 @@ func (h create) Apply(ctx context.Context, env core.Env, in CreateInput) (Create
 	inst := instanceOf(r.Name, r.Engine, r.Major, "", "")
 	inst.SuperPassword = super
 	if err := h.m.start(ctx, env, r, inst, in, ownerPassword); err != nil {
-		return CreateOutput{}, h.m.abandon(ctx, env, r.Name, err)
+		return CreateOutput{}, h.m.abandon(ctx, env, r, err)
 	}
 	if err := env.Effects.Made(ctx, seq, resource(r.Name), after); err != nil {
 		return CreateOutput{}, err
@@ -578,6 +578,9 @@ func (m module) ensureNetwork(ctx context.Context) error {
 	return nil
 }
 
+// seeWhy comes before the command that shows why another one failed.
+const seeWhy = "; to see why, run this on the host: docker "
+
 // compose runs a Compose verb on instance name's project, once
 // engine.CheckComposeRun passed. A failure names the command and leaves out
 // what Compose printed.
@@ -592,7 +595,7 @@ func (m module) compose(ctx context.Context, env core.Env, name string, verb ...
 	}
 	if res.ExitCode != 0 {
 		return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf(
-			"the docker compose %s command of instance %s failed with exit status %d; to see why, run this on the host: docker %s",
+			"the docker compose %s command of instance %s failed with exit status %d"+seeWhy+"%s",
 			verb[0], name, res.ExitCode, strings.Join(args, " ")))
 	}
 	return nil
@@ -657,17 +660,28 @@ ALTER DATABASE :"db" OWNER TO :"owner";
 // volume exists the instance stays as it is: the volume's superuser
 // password is only in the record, and the operator undoes the change or
 // removes the instance.
-func (m module) abandon(ctx context.Context, env core.Env, name string, cause error) error {
+func (m module) abandon(ctx context.Context, env core.Env, r record, cause error) error {
 	if ctx.Err() != nil {
 		return cause
 	}
-	if _, err := m.d.docker.InspectVolume(ctx, volumeName(name)); !dockerapi.IsNotFound(err) {
-		return fmt.Errorf("%w; instance %s is kept with its data volume: undo this change or remove the instance", cause, name)
+	if _, err := m.d.docker.InspectVolume(ctx, volumeName(r.Name)); !dockerapi.IsNotFound(err) {
+		return fmt.Errorf("%w; instance %s is kept with its data volume: undo this change or remove the instance", cause, r.Name)
 	}
-	if err := m.remove(ctx, env, name); err != nil {
-		return fmt.Errorf("%w; and what it left of instance %s could not be removed: %w", cause, name, err)
+	if err := m.remove(ctx, env, r.Name); err != nil {
+		return fmt.Errorf("%w; and what it left of instance %s could not be removed: %w", cause, r.Name, err)
 	}
-	return cause
+	// The Compose command of cause reads files that are gone now. Compose pulls
+	// the image before it makes the volume, which is what fails most often.
+	e := errcode.From(cause)
+	what, _, ok := strings.Cut(e.Detail, seeWhy)
+	if !ok {
+		return cause
+	}
+	major, _ := majorOf(r.Engine, r.Major)
+	if _, err := m.d.docker.InspectImage(ctx, major.Image()); dockerapi.IsNotFound(err) {
+		what += " and its image was not pulled" + seeWhy + "pull " + major.Image()
+	}
+	return errcode.New(e.Code, what)
 }
 
 // remove takes instance name off the host except for its data volume:

@@ -356,6 +356,8 @@ same change ran.
 | `invalid_input` | A field is out of range, the name or port is taken, or a container with the instance's name exists. |
 
 When a create fails before its data volume exists, Darkpanel removes what it
-made and the name is free again. Once the volume exists, the instance is
+made and the name is free again. When that is because the image could not be
+pulled, the change's error names the `docker pull` that shows why. Once the
+volume exists, the instance is
 kept with its files and record, because the volume's superuser password is
 held only there; undo the change to remove it.

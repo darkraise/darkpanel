@@ -127,6 +127,9 @@ func (d *fakeDocker) InspectImage(_ context.Context, ref string) (dockerapi.Imag
 	}
 	d.images.mu.Lock()
 	defer d.images.mu.Unlock()
+	if id, ok := d.images.tags[ref]; ok {
+		ref = id
+	}
 	if !d.images.known[ref] {
 		return dockerapi.ImageInspect{}, errNoSuch
 	}

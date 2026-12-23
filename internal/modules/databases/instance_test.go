@@ -198,13 +198,14 @@ func (d *fakeDocker) has(kind, name string) bool {
 }
 
 // fakeRunner records every command and plays docker compose up and down on
-// the fake daemon; fail gives a verb's exit status, and onPull, when set,
-// plays a pull that succeeds.
+// the fake daemon; fail gives a verb's exit status, onFail, when set, plays what
+// one that fails did before, and onPull a pull that succeeds.
 type fakeRunner struct {
 	mu     sync.Mutex
 	calls  []core.Cmd
 	docker *fakeDocker
 	fail   map[string]int
+	onFail func()
 	onPull func(cmd core.Cmd)
 }
 
@@ -219,6 +220,9 @@ func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error
 		}
 	}
 	if code := f.fail[verb]; code != 0 {
+		if f.onFail != nil {
+			f.onFail()
+		}
 		return core.CmdResult{ExitCode: code, Stderr: []byte("compose says no")}, nil
 	}
 	switch verb {
@@ -739,11 +743,20 @@ func TestCreateFlowMySQL(t *testing.T) {
 func TestCreateFailures(t *testing.T) {
 	t.Run("compose up fails before the volume exists", func(t *testing.T) {
 		r := newRig(t)
+		im := r.keepImages()
 		r.run.fail["up"] = 1
 		v := r.create(pg1)
 		if v.State != core.StateFailed || v.Error == nil || !strings.Contains(v.Error.Message, "docker compose") ||
 			strings.Contains(v.Error.Message, "compose says no") {
 			t.Fatalf("change = %s, %+v; want failed with the compose command and without its stderr", v.State, v.Error)
+		}
+		// The files a Compose command would read are removed.
+		if msg := v.Error.Message; strings.Contains(msg, r.treeDir) || !strings.HasSuffix(msg, "to see why, run this on the host: docker pull "+pgRef) {
+			t.Errorf("error %q; want the command that shows why the image is missing, and none that reads the removed files", msg)
+		}
+		im.tags[pgRef], im.known[pgFirst] = pgFirst, true
+		if v := r.create(pg1); v.Error == nil || !strings.HasSuffix(v.Error.Message, "failed with exit status 1") {
+			t.Errorf("with its image on the host the error is %+v; want no command", v.Error)
 		}
 		if text, _ := r.treeFile("pg1/compose.yaml"); text != "" || len(r.instances()) != 0 {
 			t.Errorf("the failed create left files (%q) or a record (%v)", text, r.instances())
@@ -751,6 +764,19 @@ func TestCreateFailures(t *testing.T) {
 		r.run.fail["up"] = 0
 		if v := r.create(pg1); v.State != core.StateCompleted {
 			t.Errorf("a second create ended %s: %+v", v.State, v.Error)
+		}
+	})
+
+	t.Run("compose up fails once the volume exists", func(t *testing.T) {
+		r := newRig(t)
+		r.run.fail["up"] = 1
+		r.run.onFail = func() { r.docker.volumes["darkpanel-db-pg1-data"] = true }
+		v := r.create(pg1)
+		if v.Error == nil || !strings.Contains(v.Error.Message, "run this on the host: docker compose --project-directory "+r.treeDir+"/pg1 ") {
+			t.Fatalf("change = %s, %+v; want failed with the command that shows why", v.State, v.Error)
+		}
+		if text, _ := r.treeFile("pg1/compose.yaml"); text == "" {
+			t.Error("the command reads files that are gone")
 		}
 	})
 
