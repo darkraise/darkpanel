@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -463,6 +464,113 @@ func TestVolumeOfAProject(t *testing.T) {
 			r.restored(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
 		})
 	}
+}
+
+// binding is container id with the host directory source mounted.
+func binding(id, source string, writable bool) dockerapi.ContainerJSON {
+	c := dockerContainer(id, "")
+	c.Mounts = []dockerapi.MountPoint{{Type: "bind", Source: source, RW: writable}}
+	return c
+}
+
+// A restore of files stops no container, and one of a volume only those that
+// mount it: the plan names the others that can write to what is overwritten.
+func TestRestoreNamesTheContainersThatGoOn(t *testing.T) {
+	const goOn = " can write there and go on during the restore: "
+	files := func(paths ...string) RestoreInplaceInput {
+		return RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "files", Paths: paths}
+	}
+	rig := func(t *testing.T, containers ...dockerapi.ContainerJSON) *inplaceRig {
+		r := newInplaceRig(t)
+		r.fake.snap["paths"] = []string{"/srv/a"}
+		r.docker.has(containers...)
+		r.links["/link"] = "/srv/a"
+		return r
+	}
+	plan := func(t *testing.T, r *inplaceRig, in RestoreInplaceInput) string {
+		t.Helper()
+		pv, err := r.planRestore("inplace", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return planText(pv)
+	}
+	for name, tt := range map[string]struct {
+		in         RestoreInplaceInput
+		containers []dockerapi.ContainerJSON
+		names      string
+	}{
+		"at, below and above the path": {files(), []dockerapi.ContainerJSON{
+			binding("db", "/srv/a", true), binding("web", "/srv/a/web/html", true), binding("agent", "/", true), binding("all", "/srv", true),
+		}, "db, web, agent, all"},
+		"at a chosen path": {files("/srv/a/one"), []dockerapi.ContainerJSON{binding("db", "/srv/a/one", true), binding("web", "/srv/a/two", true)}, "db"},
+		"beside the path":  {files(), []dockerapi.ContainerJSON{binding("web", "/srv/ab", true), binding("etc", "/etc", true)}, ""},
+		"that only read":   {files(), []dockerapi.ContainerJSON{binding("web", "/srv/a", false)}, ""},
+		"that do not run":  {files(), []dockerapi.ContainerJSON{binding("c3", "/srv/a", true)}, ""},
+		"through a link":   {files(), []dockerapi.ContainerJSON{binding("db", "/link/data", true)}, "db"},
+		"with a volume that binds the path": {files(), []dockerapi.ContainerJSON{
+			dockerContainer("db", "", "bound"), dockerContainer("other", "", "cache")}, "db"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := rig(t, tt.containers...)
+			r.docker.volumes["bound"] = `{"Name":"bound","Driver":"local","Mountpoint":"/var/lib/docker/volumes/bound/_data","Options":{"type":"none","o":"bind","device":"/srv/a/bound"}}`
+			text := plan(t, r, tt.in)
+			if tt.names == "" {
+				if strings.Contains(text, goOn) {
+					t.Errorf("the plan names containers:%s", text)
+				}
+			} else if !strings.Contains(text, goOn+tt.names+";") {
+				t.Errorf("the plan does not name %q:%s", tt.names, text)
+			}
+		})
+	}
+
+	t.Run("a paused one", func(t *testing.T) {
+		r := rig(t, binding("db", "/srv/a", true))
+		r.docker.paused["db"] = true
+		if text := plan(t, r, files()); !strings.Contains(text, goOn+"db;") {
+			t.Errorf("the plan does not name it:%s", text)
+		}
+	})
+	t.Run("one that started since the plan", func(t *testing.T) {
+		r := rig(t)
+		pv, err := r.planRestore("inplace", files())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.docker.has(binding("db", "/srv/a", true))
+		if _, err := r.eng.Apply(t.Context(), agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation}); errcode.From(err).Code != errcode.PlanStateChanged {
+			t.Errorf("the apply: %v, want %s", err, errcode.PlanStateChanged)
+		}
+	})
+	t.Run("Docker does not answer", func(t *testing.T) {
+		r := rig(t, binding("db", "/srv/a", true))
+		r.docker.silent = true
+		if text := plan(t, r, files()); !strings.Contains(text, "Docker did not say which running containers can write there") {
+			t.Errorf("the plan does not say so:%s", text)
+		}
+		r.restored(files())
+	})
+	t.Run("a host without Docker", func(t *testing.T) {
+		r := rig(t)
+		newDocker = func() *dockerapi.Client { return dockerapi.New(filepath.Join(t.TempDir(), "docker.sock")) }
+		if text := plan(t, r, files()); strings.Contains(text, "Docker") {
+			t.Errorf("the plan speaks of Docker:%s", text)
+		}
+		r.restored(files())
+	})
+	t.Run("a volume", func(t *testing.T) {
+		r := rig(t, dockerContainer("c1", "shop", "pgdata"), binding("agent", "/var/lib/docker/volumes", true), binding("reader", "/var/lib/docker", false))
+		r.volumeSnapshot(pgdataPath)
+		in := RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"}
+		if text := plan(t, r, in); !strings.Contains(text, goOn+"agent;") {
+			t.Errorf("the plan does not name the one that is not stopped:%s", text)
+		}
+		r.restored(in)
+		if got := r.docker.take(); !slices.Equal(got, []string{"stop c1 t=60", "restic backup", "restic restore", "start c1"}) {
+			t.Errorf("events %q, want only c1 stopped", got)
+		}
+	})
 }
 
 // plansOnDocker is a plan rig whose host has the containers of a stopDocker.

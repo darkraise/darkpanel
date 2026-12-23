@@ -387,12 +387,15 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		if snap.Incomplete {
 			diff = append(diff, incompleteLine(" ", snap.ID, snap.Unread, "those stay as they are on this host"))
 		}
+		lines, running := goingOn(ctx, docker, t.paths, nil)
+		diff, state = append(diff, lines...), strings.Join(running, "\n")
 	case restoreKindVolume:
 		use, err := stoppable(ctx, docker, t.volume)
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}
-		keys, state = use.keys, strings.Join(ids(use.stop), "\n")
+		lines, running := goingOn(ctx, docker, []string{t.mount}, use.stop)
+		keys, state = use.keys, strings.Join(slices.Concat(ids(use.stop), []string{""}, running), "\n")
 		diff = append(diff, core.DiffLine{Op: "~", Text: fmt.Sprintf(
 			"volume %s (%s) becomes what %s holds, the owner and mode of its directory included; files that the snapshot does not hold are deleted",
 			t.volume, t.mount, from)})
@@ -402,6 +405,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		if len(use.stop) > 0 {
 			diff = append(diff, core.DiffLine{Op: "~", Text: "the running containers that use the volume are stopped meanwhile and started again: " + named(use.stop)})
 		}
+		diff = append(diff, lines...)
 	}
 	if !ofInstance(in.Kind) {
 		diff = append(diff, core.DiffLine{Op: "~", Text: "a symbolic link on this host where the snapshot has a directory is replaced by that directory; " +

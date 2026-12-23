@@ -104,7 +104,11 @@ function Overwritten({ snapshot, kind, paths, folder }: { snapshot: Snapshot; ki
   const slash = name.indexOf("/")
   const listed = kind !== "files" ? [] : paths.length === 0 ? [name] : paths.slice(0, LISTED)
   const [title, ...notes] = {
-    files: ["These files are overwritten", "Darkpanel first takes a pre-restore snapshot that holds the files replaced."],
+    files: [
+      "These files are overwritten",
+      "Containers that use them keep running; the review names those that can write there.",
+      "Darkpanel first takes a pre-restore snapshot that holds the files replaced.",
+    ],
     volume: [
       `Volume ${name} is replaced`,
       ...(folder === undefined ? [] : [`The whole volume, not only ${folder}: a folder is restored alone only as a copy.`]),

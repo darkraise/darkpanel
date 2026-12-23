@@ -1295,6 +1295,7 @@ function RestoreBoard() {
             <AlertTitle>These files are overwritten</AlertTitle>
             <AlertDescription>
               <span className="block font-mono text-xs">/srv/www/shop/config</span>
+              <span className="block">Containers that use them keep running; the review names those that can write there.</span>
               <span className="block">Darkpanel first takes a pre-restore snapshot that holds the files replaced.</span>
               <span className="block">It cannot be undone: that snapshot is the way back.</span>
             </AlertDescription>

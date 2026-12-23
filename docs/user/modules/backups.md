@@ -756,7 +756,10 @@ link, the restore and its pre-restore snapshot go to where that leads.
   host, which restic would replace by a directory. A path above one of
   those directories, such as `/etc`, is restored only when the snapshot
   holds nothing in them, which is so for every snapshot a backup plan took
-  while they were where they are now.
+  while they were where they are now. No container is stopped: the plan names
+  the running ones that can write to the paths, as those of a volume that was
+  read without the stop. Stop one that keeps files open there, as a database
+  does, before you apply, and start it again afterwards.
 - **Volume:** the snapshot of a volume read with "Stop containers while
   reading" replaces the volume's contents: files that the snapshot does not
   hold are deleted. The volume's own directory gets the owner, mode and time
@@ -765,7 +768,9 @@ link, the restore and its pre-restore snapshot go to where that leads.
   is not restored. The running containers that use the volume, and those that
   use the network, processes or IPC of one of them, are stopped for the restore
   and started again afterwards, also when the restore
-  fails. When one does not stop, nothing is restored. One that goes down late
+  fails. One that reaches the volume's directory through a path of the host is
+  not stopped; the plan names it. When one does not stop, nothing is restored.
+  One that goes down late
   or will not start is started by the agent later, as after a run, or by
   `darkpanel uninstall` before it removes the agent's files. The
   restore holds the lock of the volume's own Compose project and of each that

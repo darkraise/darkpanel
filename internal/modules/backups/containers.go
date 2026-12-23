@@ -3,7 +3,9 @@ package backups
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -212,6 +214,64 @@ func (u volumeUse) down() []container {
 	out := slices.Clone(u.stop)
 	slices.SortStableFunc(out, func(a, b container) int { return cmp.Compare(b.level, a.level) })
 	return out
+}
+
+// writers are the running containers but those of stop that can write to
+// something at, below or above one of paths.
+func writers(ctx context.Context, docker *dockerapi.Client, paths []string, stop []container) ([]container, error) {
+	running, err := containersOf(ctx, docker, dockerapi.ListContainersOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(running, func(c container) bool {
+		if slices.Contains(ids(stop), c.ID) {
+			return true
+		}
+		return !slices.ContainsFunc(c.Mounts, func(m dockerapi.MountPoint) bool {
+			at := ""
+			if m.RW {
+				at = hostPath(ctx, docker, m)
+			}
+			return at != "" && slices.ContainsFunc(paths, func(p string) bool { return nested(at, p) || nested(p, at) })
+		})
+	}), nil
+}
+
+// hostPath is the directory or file of the host that m mounts, "" for none.
+func hostPath(ctx context.Context, docker *dockerapi.Client, m dockerapi.MountPoint) string {
+	if m.Type == "volume" {
+		if v, err := docker.InspectVolume(ctx, m.Name); err == nil {
+			if at, err := dataOf(m.Name, v); err == nil {
+				return at.real
+			}
+		}
+	}
+	if at, err := evalSymlinks(m.Source); err == nil {
+		return at
+	}
+	return m.Source
+}
+
+// nested reports whether p is dir or lies below it.
+func nested(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
+}
+
+// goingOn are the lines of a restore's plan that name the containers which can
+// write to paths and are not among stop, and their ids.
+func goingOn(ctx context.Context, docker *dockerapi.Client, paths []string, stop []container) ([]core.DiffLine, []string) {
+	switch list, err := writers(ctx, docker, paths, stop); {
+	case errors.Is(err, fs.ErrNotExist):
+		// A host without Docker has no socket.
+		return nil, nil
+	case err != nil:
+		return []core.DiffLine{{Op: " ", Text: "Docker did not say which running containers can write there: " + err.Error()}}, nil
+	case len(list) == 0:
+		return nil, nil
+	default:
+		return []core.DiffLine{{Op: " ", Text: "running containers can write there and go on during the restore: " + named(list) +
+			"; before you apply, stop any that keeps files open there, as a database does"}}, ids(list)
+	}
 }
 
 // neverStarted is when Docker says a container was started that never was.

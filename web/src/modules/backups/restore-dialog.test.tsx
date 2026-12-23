@@ -188,6 +188,7 @@ describe("in place", () => {
     await user.click(mode("Restore in place"))
     const warning = within(form).getByText("These files are overwritten").parentElement!
     expect(warning.textContent).toContain("/etc, /srv/www")
+    expect(warning.textContent).toContain("Containers that use them keep running; the review names those that can write there.")
     expect(warning.textContent).toContain("It cannot be undone: that snapshot is the way back.")
     await user.type(screen.getByLabelText("Paths to restore"), "/srv/www/shop")
     expect(warning.textContent).not.toContain("/etc")
