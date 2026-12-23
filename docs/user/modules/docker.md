@@ -97,6 +97,9 @@ The uninstall is refused with:
   so nothing can be counted, or when a data directory is a symbolic link or a
   mount point.
 
+The undo of an installation removes Docker too, so all of these but the last
+refuse it as well, and the installation stays as it is.
+
 ### Replace distro Docker
 
 Darkpanel installs only Docker's own packages. When the distribution's Docker

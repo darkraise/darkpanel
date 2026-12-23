@@ -64,22 +64,7 @@ type dockerInventory struct {
 // purge the daemon cannot inventory or a data path the purge would refuse.
 func (h dockerUninstallHandler) inventory(ctx context.Context, env core.Env, in DockerUninstallInput) (dockerInventory, error) {
 	var inv dockerInventory
-	on, err := h.m.d.firewallIntegration(ctx, env)
-	if err != nil {
-		return inv, err
-	}
-	if on {
-		detail := "the firewall's Docker integration is on; turn it off first with firewall.docker.disable"
-		enabled, err := moduleEnabled(ctx, env, "firewall")
-		if err != nil {
-			return inv, err
-		}
-		if !enabled {
-			detail += ", which needs you to enable the firewall module"
-		}
-		return inv, errcode.New(errcode.SystemFirewallIntegrationOn, detail)
-	}
-	if err := unfinished(ctx, env); err != nil {
+	if err := h.m.dockerHeld(ctx, env); err != nil {
 		return inv, err
 	}
 	versions, err := installedVersions(ctx, env)
@@ -93,17 +78,8 @@ func (h dockerUninstallHandler) inventory(ctx context.Context, env core.Env, in 
 		inv.unchecked = "the Docker daemon does not answer (" + err.Error() + ")"
 	} else {
 		inv.containers, inv.images = info.Containers, info.Images
-		labelled, err := h.m.labelledContainers(ctx)
-		switch {
-		case err != nil:
-			inv.unchecked = "the Docker daemon could not list its containers (" + err.Error() + ")"
-		case len(labelled) > 0:
-			names := make([]string, len(labelled))
-			for i, l := range labelled {
-				names[i] = l.String()
-			}
-			return inv, errcode.New(errcode.SystemDockerLabelled,
-				"remove these containers through their Darkpanel pages first: "+strings.Join(names, ", "))
+		if inv.unchecked, err = h.m.refuseLabelled(ctx); err != nil {
+			return inv, err
 		}
 		if vols, err := h.m.d.docker.ListVolumes(ctx, nil); err != nil {
 			inv.unchecked = "the Docker daemon could not list its volumes (" + err.Error() + ")"
@@ -268,6 +244,45 @@ func (m module) dockerDataRoot() (string, error) {
 		return root, nil
 	}
 	return "", nil
+}
+
+// dockerHeld refuses to take Docker away while the firewall's Docker integration is on, and while something on
+// the host has not ended.
+func (m module) dockerHeld(ctx context.Context, env core.Env) error {
+	on, err := m.d.firewallIntegration(ctx, env)
+	if err != nil {
+		return err
+	}
+	if !on {
+		return unfinished(ctx, env)
+	}
+	detail := "the firewall's Docker integration is on; turn it off first with firewall.docker.disable"
+	enabled, err := moduleEnabled(ctx, env, "firewall")
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		detail += ", which needs you to enable the firewall module"
+	}
+	return errcode.New(errcode.SystemFirewallIntegrationOn, detail)
+}
+
+// refuseLabelled refuses to take Docker away while a container belongs to a Darkpanel module. unchecked says why
+// the daemon does not tell, "" when it does.
+func (m module) refuseLabelled(ctx context.Context) (unchecked string, err error) {
+	labelled, err := m.labelledContainers(ctx)
+	if err != nil {
+		return "the Docker daemon could not list its containers (" + err.Error() + ")", nil
+	}
+	if len(labelled) == 0 {
+		return "", nil
+	}
+	names := make([]string, len(labelled))
+	for i, l := range labelled {
+		names[i] = l.String()
+	}
+	return "", errcode.New(errcode.SystemDockerLabelled,
+		"remove these containers through their Darkpanel pages first: "+strings.Join(names, ", "))
 }
 
 // unfinished refuses while something on the host has not ended, since what uses Docker then fails and can be
