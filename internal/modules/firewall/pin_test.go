@@ -1,0 +1,442 @@
+package firewall
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+const (
+	pkFile   = dockerfw.DaemonFile
+	pkUnit   = "/usr/lib/systemd/system/docker.service"
+	pkBefore = "{\n\t\"debug\": true\n}"
+	pkAfter  = "{\n\t\"firewall-backend\": \"iptables\",\n\t\"debug\": true\n}"
+	pkAlone  = "{\n  \"firewall-backend\": \"iptables\"\n}\n"
+)
+
+// pkHost is the end-to-end host with a dockerd that checks its file.
+type pkHost struct {
+	*deeHost
+	refuses string // what Docker does not take in the file
+	checked int    // how often dockerd ran
+	fail    int    // so many writes of the file fail
+}
+
+func pkNewHost(t *testing.T, file string) *pkHost {
+	t.Helper()
+	h := &pkHost{deeHost: deeNewHost(t)}
+	h.write("/usr/bin/dockerd", nil)
+	if file != "" {
+		h.write(pkFile, []byte(file))
+	}
+	return h
+}
+
+func (h *pkHost) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	if cmd.Path != "/usr/bin/dockerd" {
+		return h.deeHost.Run(ctx, cmd)
+	}
+	h.checked++
+	if !slices.Equal(cmd.Args, []string{"--validate", "--config-file=/etc/docker/daemon.json"}) {
+		return core.CmdResult{}, errors.New("pk: dockerd is only modelled as a check of its file")
+	}
+	data, err := os.ReadFile(filepath.Join(h.root, pkFile))
+	if err != nil || len(bytes.TrimSpace(data)) > 0 && !json.Valid(data) || h.refuses != "" && strings.Contains(string(data), h.refuses) {
+		return core.CmdResult{ExitCode: 1, Stderr: []byte("unable to configure the Docker daemon: s3cret\n")}, nil
+	}
+	return core.CmdResult{}, nil
+}
+
+func (h *pkHost) Restore(ctx context.Context, module string, e core.RestoreEntry) error {
+	if e.Path == pkFile && h.fail > 0 {
+		h.fail--
+		return errors.New("pk: the agent was killed")
+	}
+	return h.deeHost.Restore(ctx, module, e)
+}
+
+// MakeDir makes a directory below the root, as platform.Files does.
+func (h *e2eHost) MakeDir(_ context.Context, _, dir string) error {
+	return os.MkdirAll(filepath.Join(h.root, dir), 0o750)
+}
+
+func (h *pkHost) env() core.Env {
+	env := h.deeHost.env()
+	env.Exec, env.Files = h, h
+	return env
+}
+
+// file is the content of daemon.json, "" without one.
+func (h *pkHost) file(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(h.root, pkFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// is checks the file and whose the line in it is.
+func (h *pkHost) is(t *testing.T, when, file string, own bool) {
+	t.Helper()
+	row, err := readDockerHost(t.Context(), h.db)
+	if got := h.file(t); err != nil || got != file || row.Pinned != own || !own && row != (dockerHost{}) {
+		t.Errorf("%s: the file holds %q and the row is %+v (%v), want %q, Darkpanel's: %t", when, got, row, err, file, own)
+	}
+}
+
+func (h *pkHost) engine(t *testing.T) *lifecycle.Engine { return deeEngineWith(t, h.deeHost, h) }
+
+// expire applies an action and lets the time to confirm it run out; meanwhile
+// runs in between.
+func (h *pkHost) expire(t *testing.T, name, input string, meanwhile func()) core.PlanView {
+	t.Helper()
+	ctx, eng := t.Context(), h.engine(t)
+	pv, err := eng.Plan(ctx, eeUser, core.ActionRef{Name: name, Version: 1}, json.RawMessage(input), core.PlanOptions{})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	cv, err := eng.Apply(ctx, eeUser, pv.PlanID, core.ApplyOptions{ConfirmTimeout: 10 * time.Second})
+	if err != nil || cv.State != core.StatePending {
+		t.Fatalf("%s = %+v, %v; want pending", name, cv, err)
+	}
+	meanwhile()
+	h.clock.Advance(11 * time.Second)
+	if cv, err = eng.Change(ctx, cv.ID); err != nil || cv.State != core.StateReverted {
+		t.Fatalf("%s after the time to confirm = %+v, %v; want reverted", name, cv, err)
+	}
+	return pv
+}
+
+const (
+	pkEnable = `{"pinBackend":true}`
+	pkOn     = "firewall.docker.enable"
+	pkRepair = "firewall.docker.repair"
+)
+
+// TestPinUndo: what a change did to the setting in Docker's file goes back with
+// the change, and what others wrote there stays.
+func TestPinUndo(t *testing.T) {
+	edited := func(s string) string { return strings.Replace(s, `"debug": true`, `"debug": false`, 1) }
+	for _, action := range []string{pkOn, pkRepair} {
+		for name, tt := range map[string]struct {
+			before, pinned string
+			edit           bool
+		}{
+			"a file":               {pkBefore, pkAfter, false},
+			"no file":              {"", pkAlone, false},
+			"an edit in between":   {pkBefore, pkAfter, true},
+			"an empty file":        {"\n", pkAlone + "\n", false},
+			"a file of one object": {"{}", `{"firewall-backend": "iptables"}`, false},
+		} {
+			h := pkNewHost(t, tt.before)
+			if action == pkRepair {
+				deeConfirm(t, h.engine(t), pkOn, `{}`)
+			}
+			after := tt.before
+			pv := h.expire(t, action, pkEnable, func() {
+				h.is(t, action+", "+name+", applied", tt.pinned, true)
+				if tt.edit {
+					h.write(pkFile, []byte(edited(h.file(t))))
+					after = edited(tt.before)
+				}
+			})
+			if !slices.Contains(pv.Diff, core.DiffLine{Op: "+", Text: "/etc/docker/daemon.json: firewall-backend = iptables"}) {
+				t.Errorf("%s, %s: plan %+v", action, name, pv.Diff)
+			}
+			h.is(t, action+", "+name+", undone", after, false)
+			if _, err := os.Stat(filepath.Join(h.root, pkFile)); tt.before == "" && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s: Darkpanel's own file is still there: %v", action, err)
+			}
+		}
+	}
+
+	// Somebody else's value stays, whether the change is undone or the
+	// integration is turned off.
+	other := strings.Replace(pkAfter, "iptables", "nftables", 1)
+	h := pkNewHost(t, pkBefore)
+	h.expire(t, pkOn, pkEnable, func() { h.write(pkFile, []byte(other)) })
+	h.is(t, "undone after another value was set", other, false)
+	h = pkNewHost(t, pkBefore)
+	deeConfirm(t, h.engine(t), pkOn, pkEnable)
+	h.write(pkFile, []byte(other))
+	deeConfirm(t, h.engine(t), "firewall.docker.disable", `{}`)
+	h.is(t, "disabled after another value was set", other, false)
+
+	h = pkNewHost(t, pkBefore)
+	deeConfirm(t, h.engine(t), pkOn, pkEnable)
+	h.clock.Advance(time.Minute) // the snapshots are listed by their time
+	pv := h.expire(t, "firewall.docker.disable", `{}`, func() { h.is(t, "disabled", pkBefore, false) })
+	if !slices.Contains(pv.Diff, core.DiffLine{Op: "-", Text: "/etc/docker/daemon.json: firewall-backend removed"}) {
+		t.Errorf("disable: plan %+v", pv.Diff)
+	}
+	h.is(t, "the end of disable", pkAfter, true)
+
+	// The newest first: that of the disable, with the integration, then that of
+	// the enable, without it.
+	list := deeRead[SnapshotList](t, h.deeHost, "firewall.snapshots").Snapshots
+	if len(list) != 2 {
+		t.Fatalf("snapshots %+v", list)
+	}
+	deeConfirm(t, h.engine(t), "firewall.snapshot.restore", `{"id":"`+list[0].ID+`","manual":true}`)
+	h.is(t, "a snapshot with the integration restored", pkAfter, true)
+	deeConfirm(t, h.engine(t), "firewall.snapshot.restore", `{"id":"`+list[1].ID+`","manual":true}`)
+	h.is(t, "a snapshot without the integration restored", pkBefore, false)
+
+	for _, rules := range []string{rulesRemove, rulesKeep, rulesBaseline} {
+		for before, pinned := range map[string]string{pkBefore: pkAfter, "": pkAlone} {
+			h := pkNewHost(t, before)
+			deeConfirm(t, h.engine(t), pkOn, pkEnable)
+			h.is(t, "before the uninstall", pinned, true)
+			h.write(ufwPath, nil)
+			h.write("/usr/sbin/iptables", nil)
+			env := h.env()
+			for range 2 {
+				if err := (module{f: h.fw()}).Uninstall(t.Context(), env, false, map[string]string{"rules": rules}); err != nil {
+					t.Fatalf("uninstall with rules=%s: %v", rules, err)
+				}
+				h.is(t, "uninstalled with rules="+rules, before, false)
+			}
+		}
+	}
+}
+
+// TestPinUndoCutOff: an undo that was cut off at Docker's file, or right behind
+// it, comes to its end when it runs again.
+func TestPinUndoCutOff(t *testing.T) {
+	for _, action := range []string{pkOn, pkRepair} {
+		for _, behind := range []bool{false, true} {
+			h := pkNewHost(t, pkBefore)
+			if action == pkRepair {
+				deeConfirm(t, h.engine(t), pkOn, `{}`)
+			}
+			ctx, env := t.Context(), h.env()
+			env.ChangeID, env.Effects = "c1", &fhJournal{}
+			i := slices.IndexFunc(h.fw().actions(), func(d core.ActionDef) bool { return d.Spec.Name == action })
+			handler := h.fw().actions()[i].Handler
+			snap, err := handler.Snapshot(ctx, env, json.RawMessage(pkEnable))
+			if err == nil {
+				_, err = handler.Apply(ctx, env, json.RawMessage(pkEnable))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.is(t, action+" applied", pkAfter, true)
+			if behind {
+				h.write(pkFile, []byte(pkBefore))
+			} else {
+				h.fail = 1
+				if _, err := handler.Revert(ctx, env, snap); err == nil {
+					t.Errorf("%s: the undo that was cut off is no error", action)
+				}
+			}
+			out, err := handler.Revert(ctx, env, snap)
+			if err != nil || out.Override || slices.ContainsFunc(out.Effects, func(e core.EffectOutcome) bool { return e.State != core.EffectUndone }) {
+				t.Errorf("%s, behind the file %t: %+v, %v; want every effect undone", action, behind, out, err)
+			}
+			h.is(t, action+" undone at the second attempt", pkBefore, false)
+		}
+	}
+}
+
+// TestPinBlocked: the setting is not written where Docker would not start with
+// it, or where Darkpanel cannot be sure of the file. Enabling goes on without it
+// and says why; the repair that asks for nothing else is refused.
+func TestPinBlocked(t *testing.T) {
+	const check = `"sudo dockerd --validate --config-file=/etc/docker/daemon.json"`
+	unit := func(option string) string { return "[Service]\nExecStart=/usr/bin/dockerd " + option + "\n" }
+	for name, tt := range map[string]struct {
+		file   string
+		cause  func(t *testing.T, h *pkHost)
+		reason string
+		later  bool // only Docker can tell
+	}{
+		"an older Docker":      {pkBefore, func(_ *testing.T, h *pkHost) { h.docker.info.ServerVersion = "28.5.2" }, "Docker knows this setting from 29.0 on, and this host has 28.5.2", false},
+		"a byte order mark":    {"\ufeff{}", nil, "it starts with a byte order mark", false},
+		"a repeated key":       {"{\"debug\": true,\n\"debug\": false}", nil, "line 2 repeats a key", false},
+		"no JSON":              {"{s3cret}", nil, "line 1 is not valid JSON", false},
+		"the option of Docker": {pkBefore, func(_ *testing.T, h *pkHost) { h.write(pkUnit, []byte(unit("--firewall-backend=iptables"))) }, `"firewall-backend" is set to "iptables" already in ` + pkUnit, false},
+		"another file": {"", func(_ *testing.T, h *pkHost) {
+			h.write(pkUnit, []byte(unit("--config-file=/srv/d.json")))
+			h.write("/srv/d.json", []byte("{}"))
+		}, "Docker reads /srv/d.json instead", false},
+		"the key is there":       {`{"firewall-backend": "iptables"}`, nil, `"firewall-backend" is set to "iptables" already in /etc/docker/daemon.json`, false},
+		"an empty value":         {`{"firewall-backend": ""}`, nil, `"firewall-backend" has an empty value in /etc/docker/daemon.json`, false},
+		"a file Docker refuses":  {`{"s3cret": 1}`, func(_ *testing.T, h *pkHost) { h.refuses = "s3cret" }, "Docker refuses the file; " + check + " says why", true},
+		"a link":                 {"", func(t *testing.T, h *pkHost) { h.write("/srv/d.json", []byte("{}")); pkLink(t, h) }, "it is not a regular file", false},
+		"no dockerd to check it": {pkBefore, func(t *testing.T, h *pkHost) { pkRemove(t, h, "/usr/bin/dockerd") }, "dockerd is neither in /usr/bin nor in /usr/sbin, so nothing can check the file with " + check, false},
+	} {
+		h := pkNewHost(t, tt.file)
+		if tt.cause != nil {
+			tt.cause(t, h)
+		}
+		before, line := h.file(t), "Docker's backend cannot be kept in /etc/docker/daemon.json: "+tt.reason
+
+		b := deeRead[DockerStatus](t, h.deeHost, "firewall.docker").Backend
+		switch {
+		case h.checked > 0:
+			t.Errorf("%s: the status ran dockerd", name)
+		case tt.later && b.Pin != pinUnset, !tt.later && b.Pin == pinUnset, b.Pin == pinBlocked && b.PinBlocked != tt.reason:
+			t.Errorf("%s: the status says %q, %q", name, b.Pin, b.PinBlocked)
+		}
+		eng := h.engine(t)
+		pv, cv, err := deePlanApply(t, eng, pkOn, pkEnable)
+		if err != nil || !slices.Contains(pv.Diff, core.DiffLine{Op: " ", Text: line}) {
+			t.Fatalf("%s: enable: %+v, %v; want it to go on and say %q", name, pv.Diff, err, line)
+		}
+		if _, err := eng.Confirm(t.Context(), eeUser, cv.ID); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c, err := readDockerConfig(t.Context(), h.db); err != nil || !c.Enabled {
+			t.Errorf("%s: the integration is on: %t, %v", name, c.Enabled, err)
+		}
+		h.is(t, name+", enabled", before, false)
+
+		_, err = pkPlan(t, h, pkRepair, pkEnable)
+		if e := errcode.From(err); e.Code != errcode.FirewallUnsupportedIntegration || e.Detail != line {
+			t.Errorf("%s: repair: %v, want it refused with %q", name, err, line)
+		}
+	}
+}
+
+func pkLink(t *testing.T, h *pkHost) {
+	t.Helper()
+	h.write("/etc/docker/key.json", nil)
+	if err := os.Symlink("/srv/d.json", filepath.Join(h.root, pkFile)); err != nil {
+		t.Fatal(err)
+	}
+	h.write("/srv/d.json", []byte("{}"))
+}
+
+func pkRemove(t *testing.T, h *pkHost, path string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(h.root, path)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pkPlan(t *testing.T, h *pkHost, name, input string) (core.PlanOutcome, error) {
+	t.Helper()
+	i := slices.IndexFunc(h.fw().actions(), func(d core.ActionDef) bool { return d.Spec.Name == name })
+	return h.fw().actions()[i].Handler.Plan(t.Context(), h.env(), json.RawMessage(input))
+}
+
+// TestPinRefused: when Docker does not take the file with the setting in it, the
+// old bytes are back and the whole change has failed.
+func TestPinRefused(t *testing.T) {
+	for _, before := range []string{pkBefore, ""} {
+		h := pkNewHost(t, before)
+		h.refuses = "firewall-backend"
+		_, cv, err := deePlanApply(t, h.engine(t), pkOn, pkEnable)
+		if err != nil || cv.State != core.StateReverted || cv.Error == nil {
+			t.Fatalf("with %q: %+v, %v; want the change undone", before, cv, err)
+		}
+		if text := fmt.Sprintf("%+v", *cv.Error); !strings.Contains(text, "Docker does not accept the file") || strings.Contains(text, "s3cret") {
+			t.Errorf("the error is %s; want ours, and nothing that Docker says", text)
+		}
+		h.is(t, "refused", before, false)
+		if c, err := readDockerConfig(t.Context(), h.db); err != nil || c.Enabled {
+			t.Errorf("the integration is on: %t, %v; want everything as before", c.Enabled, err)
+		}
+	}
+}
+
+// TestEnableWithoutPin: without the new input nothing concerns Docker's file.
+func TestEnableWithoutPin(t *testing.T) {
+	for _, before := range []string{pkBefore, ""} {
+		h := pkNewHost(t, before)
+		pv, _, err := deePlanApply(t, h.engine(t), pkOn, `{}`)
+		if err != nil || h.checked > 0 || slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "daemon.json") }) {
+			t.Errorf("enable: plan %+v, %v; want nothing about Docker's file", pv.Diff, err)
+		}
+		h.is(t, "enabled", before, false)
+	}
+}
+
+// TestPinOnly: the repair that keeps Docker on iptables runs on a host that every
+// other change refuses, and neither it nor its undo touches anything of UFW.
+func TestPinOnly(t *testing.T) {
+	h := pkNewHost(t, pkBefore)
+	if _, err := pkPlan(t, h, pkRepair, pkEnable); errcode.From(err).Code != errcode.InvalidInput {
+		t.Errorf("with the integration off: %v, want it refused", err)
+	}
+	deeConfirm(t, h.engine(t), pkOn, `{}`)
+	h.addForeign(t, strings.TrimSpace(dstForeign4))
+	if res := h.restore("v4", []byte("*filter\n-A ufw-user-input -s 203.0.113.9/32 -j DROP\nCOMMIT\n")); res.ExitCode != 0 {
+		t.Fatal(string(res.Stderr))
+	}
+	h.loaded.Unsupported = []string{"nft table inet mine: base chain \"in\" on hook \"input\" has 1 rule(s) and policy accept"}
+	if _, err := pkPlan(t, h, "firewall.logging.set", `{"level":"high"}`); errcode.From(err).Code != errcode.FirewallUnsupportedConfiguration {
+		t.Fatalf("another change: %v, want it refused", err)
+	}
+
+	files, kernel, ran := h.config().Files, h.loaded, len(h.ran)
+	same := func(when string) {
+		t.Helper()
+		if !reflect.DeepEqual(h.config().Files, files) || !reflect.DeepEqual(h.loaded, kernel) || len(h.ran) != ran {
+			t.Errorf("%s: UFW's files or rules have changed, or ufw ran: %q", when, h.ran[ran:])
+		}
+	}
+	out, err := pkPlan(t, h, pkRepair, pkEnable)
+	if err != nil || len(out.Guards) != 1 || !out.Guards[0].OK || out.Guards[0].Overridden ||
+		!slices.Equal(out.Diff, []core.DiffLine{{Op: "+", Text: "/etc/docker/daemon.json: firewall-backend = iptables"}}) {
+		t.Errorf("plan %+v, %v; want one line and the guard passed", out, err)
+	}
+	h.expire(t, pkRepair, pkEnable, func() {
+		h.is(t, "applied", pkAfter, true)
+		same("applied")
+	})
+	h.is(t, "undone", pkBefore, false)
+	same("undone")
+
+	if _, err := pkPlan(t, h, pkRepair, `{"pinBackend":true,"discardForeign":true,"manual":true}`); errcode.From(err).Code != errcode.InvalidInput {
+		t.Errorf("with discardForeign: %v, want it refused", err)
+	}
+	// The integration is on, so asking to enable it with the setting adds that alone.
+	if out, err := pkPlan(t, h, pkOn, pkEnable); err != nil || len(out.Diff) != 1 || out.Diff[0].Op != "+" {
+		t.Errorf("enable while it is on: %+v, %v; want the one line", out.Diff, err)
+	}
+}
+
+// TestBackendUnpinned: an update of Docker can change its backend only where the
+// integration is on and nothing names one, and an admin can prevent it only on
+// iptables from Docker 29.0 on.
+func TestBackendUnpinned(t *testing.T) {
+	for name, tt := range map[string]struct {
+		off   bool
+		cause func(h *pkHost)
+		want  bool
+	}{
+		"nothing names a backend": {false, func(*pkHost) {}, true},
+		"Docker does not answer":  {false, func(h *pkHost) { h.docker.err = dockerapi.ErrUnavailable }, true},
+		"the integration is off":  {true, func(*pkHost) {}, false},
+		"daemon.json names one":   {false, func(h *pkHost) { h.write(pkFile, []byte(pkAfter)) }, false},
+		"an option names one": {false, func(h *pkHost) {
+			h.write(pkUnit, []byte("[Service]\nExecStart=/usr/bin/dockerd --firewall-backend iptables\n"))
+		}, false},
+		"Docker uses nftables":     {false, func(h *pkHost) { h.docker.info.FirewallBackend.Driver = "nftables" }, false},
+		"the setting is not known": {false, func(h *pkHost) { h.docker.info.ServerVersion = "28.5.2" }, false},
+	} {
+		h := pkNewHost(t, "")
+		(&nbHost{deeHost: h.deeHost}).store(t, dockerConfig{Enabled: !tt.off, Settings: dockerfw.DefaultSettings()})
+		tt.cause(h)
+		if got, err := h.fw().backendUnpinned(t.Context(), h.env()); err != nil || got != tt.want {
+			t.Errorf("%s: %t, %v; want %t", name, got, err, tt.want)
+		}
+	}
+}

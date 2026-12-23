@@ -19155,6 +19155,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "pinBackend": {
+            "description": "Keeps Docker on its iptables backend with one line in /etc/docker/daemon.json, where that can be done; Docker is not restarted.",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -19746,6 +19750,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "pinBackend": {
+            "description": "Repairs nothing, but keeps Docker on its iptables backend with one line in /etc/docker/daemon.json; Docker is not restarted. Not with discardForeign.",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -35758,6 +35766,10 @@
           "hostId": {
             "minLength": 1,
             "type": "string"
+          },
+          "pinBackend": {
+            "description": "Keep Docker on its iptables backend with one line in /etc/docker/daemon.json; needs firewallIntegration.",
+            "type": "boolean"
           }
         },
         "required": [

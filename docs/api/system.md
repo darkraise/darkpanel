@@ -155,6 +155,7 @@ Sent in the `input` field of the request body.
 |---|---|---|---|
 | `firewallIntegration` | boolean | yes | Turn on the firewall's Docker integration after the install. |
 | `hostId` | string | yes |  |
+| `pinBackend` | boolean | no | Keep Docker on its iptables backend with one line in /etc/docker/daemon.json; needs firewallIntegration. |
 
 ### Output
 

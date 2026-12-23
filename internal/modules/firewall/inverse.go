@@ -36,6 +36,18 @@ func inverse(ctx context.Context, env core.Env, d deps, snap snapshot, e core.Ef
 	if err != nil {
 		return err
 	}
+	if e.Resource == deResourcePin {
+		// It may stay out for a reason that settlePin logs, so what it leaves
+		// is not compared.
+		var before pinState
+		if err = beforeValue(e, &before); err == nil {
+			err = fw{d: d}.settlePin(ctx, env, before.Darkpanel)
+		}
+		if err != nil {
+			return fmt.Errorf("firewall: undo effect %d (%s): %w", e.Seq, e.Resource, err)
+		}
+		return nil
+	}
 	switch noun {
 	case nounRule:
 		if e.Kind == core.EffectCreate {

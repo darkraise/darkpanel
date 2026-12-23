@@ -114,6 +114,12 @@ func dockerDoc(ctx context.Context, env core.Env, d deps, resource string) (json
 		return nil, err
 	}
 	switch {
+	case resource == deResourcePin:
+		s, err := fw{d: d}.pinNow(ctx, env)
+		if err != nil {
+			return nil, fmt.Errorf("firewall: %s: %w", resource, err)
+		}
+		return mustJSON(s), nil
 	case resource == deResourceFlag || resource == deResourceSources:
 		c, err := readDockerConfig(ctx, env.DB)
 		if err != nil {

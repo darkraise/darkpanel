@@ -18,6 +18,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "pinBackend": {
+            "type": "boolean",
+            "description": "Keeps Docker on its iptables backend with one line in /etc/docker/daemon.json, where that can be done; Docker is not restarted."
           }
         },
         "additionalProperties": false,

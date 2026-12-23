@@ -258,6 +258,9 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 	if err := verifyRestore(d, verified, tr, kp.without(before), kp.without(after), plan); err != nil {
 		return rep, err
 	}
+	if err := f.restorePin(ctx, env, snap); err != nil {
+		return rep, err
+	}
 	if err := endRestore(ctx, env.DB, snap.ID); err != nil {
 		return rep, err
 	}
@@ -269,6 +272,23 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 			"snapshot", snap.ID, "chains", joinRefs(rep.Excluded))
 	}
 	return rep, nil
+}
+
+// restorePin undoes what the change did to the setting that keeps Docker on
+// iptables. A restore that undoes no change, or one that left the setting alone,
+// leaves it alone too.
+func (f fw) restorePin(ctx context.Context, env core.Env, snap snapshot) error {
+	if env.Effects == nil {
+		return nil
+	}
+	effects, err := env.Effects.List(ctx)
+	if err != nil {
+		return fmt.Errorf("firewall: restore: read the change's effects: %w", err)
+	}
+	if pin, _ := pinEffects(effects); len(pin) == 0 {
+		return nil
+	}
+	return f.settlePin(ctx, env, snap.State.Pinned)
 }
 
 // foreignDriftOnly reports whether every excluded chain is a built-in chain

@@ -79,6 +79,11 @@ type snapshotState struct {
 	// ContainerRules is the rows of firewall_container_rules at capture, in
 	// id order. A row keeps its binding, never a container address.
 	ContainerRules []dockerfw.ContainerRule `json:"containerRules,omitempty"`
+
+	// Pinned says that the setting which keeps Docker on iptables was
+	// Darkpanel's. Only what undoes or repairs the snapshot's own change reads
+	// it: a snapshot of last month does not write into Docker's file.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // snapshotFilter narrows listSnapshots.

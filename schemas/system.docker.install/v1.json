@@ -17,6 +17,10 @@
           "firewallIntegration": {
             "type": "boolean",
             "description": "Turn on the firewall's Docker integration after the install."
+          },
+          "pinBackend": {
+            "type": "boolean",
+            "description": "Keep Docker on its iptables backend with one line in /etc/docker/daemon.json; needs firewallIntegration."
           }
         },
         "additionalProperties": false,

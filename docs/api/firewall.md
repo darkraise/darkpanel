@@ -401,6 +401,7 @@ Sent in the `input` field of the request body.
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
 | `overrides` | array of string | no |  |
+| `pinBackend` | boolean | no | Keeps Docker on its iptables backend with one line in /etc/docker/daemon.json, where that can be done; Docker is not restarted. |
 
 ### Output
 
@@ -446,6 +447,7 @@ Sent in the `input` field of the request body.
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
 | `manual` | boolean | no | Confirms discardForeign. |
 | `overrides` | array of string | no |  |
+| `pinBackend` | boolean | no | Repairs nothing, but keeps Docker on its iptables backend with one line in /etc/docker/daemon.json; Docker is not restarted. Not with discardForeign. |
 
 ### Output
 

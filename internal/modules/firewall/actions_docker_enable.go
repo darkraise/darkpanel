@@ -16,7 +16,10 @@ import (
 )
 
 // DockerEnableInput is the input of firewall.docker.enable (v1).
-type DockerEnableInput struct{ core.Guarded }
+type DockerEnableInput struct {
+	core.Guarded
+	PinBackend bool `json:"pinBackend,omitempty" jsonschema_description:"Keeps Docker on its iptables backend with one line in /etc/docker/daemon.json, where that can be done; Docker is not restarted."`
+}
 
 // DockerDisableInput is the input of firewall.docker.disable (v1).
 type DockerDisableInput struct{ core.Guarded }
@@ -28,13 +31,19 @@ func (f fw) dockerEnable() core.ActionDef {
 	return defineMutation(core.ActionSpec{Name: "firewall.docker.enable", Summary: "Enable the Docker integration."}, mutation[DockerEnableInput]{
 		f:       f,
 		guarded: func(in DockerEnableInput) core.Guarded { return in.Guarded },
-		build: func(ctx context.Context, env core.Env, _ DockerEnableInput) buildFunc {
+		build: func(ctx context.Context, env core.Env, in DockerEnableInput) buildFunc {
 			return func(cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 				st, err := f.dockerState(ctx, env, cur)
 				if err != nil {
 					return change{}, err
 				}
-				return dockerEnableChange(env, cfg, cur, st)
+				c, err := dockerEnableChange(env, cfg, cur, st)
+				if err != nil || !in.PinBackend {
+					return c, err
+				}
+				c = withPin(c, f.pinReason(ctx, env, st))
+				c.pinOnly = st.cfg.Enabled && c.pin != nil
+				return c, nil
 			}
 		},
 		check: func(ctx context.Context, env core.Env, _ DockerEnableInput, cfg fwstate.Config) error {
@@ -58,7 +67,11 @@ func (f fw) dockerDisable() core.ActionDef {
 				if err != nil {
 					return change{}, err
 				}
-				return dockerDisableChange(env, cfg, dockerState{cfg: dc})
+				c, err := dockerDisableChange(env, cfg, dockerState{cfg: dc})
+				if err != nil || c.flag == nil {
+					return c, err
+				}
+				return f.withoutPin(ctx, env, c)
 			}
 		},
 		check: func(ctx context.Context, env core.Env, _ DockerDisableInput, cfg fwstate.Config) error {

@@ -43,6 +43,16 @@ func TestDockerInstallSteps(t *testing.T) {
 	if err := json.Unmarshal(steps[0].Input, &checkIn); err != nil || checkIn.HostID != "${input.hostId}" || !checkIn.FirewallIntegration {
 		t.Fatalf("check input = %s", steps[0].Input)
 	}
+	if in := string(steps[2].Input); in != `{}` {
+		t.Errorf("without pinBackend the integration is turned on with %s, want {}", in)
+	}
+	steps, err = c.Steps(context.Background(), core.Env{}, dockerInstallIn{HostID: "h1", FirewallIntegration: true, PinBackend: true})
+	if err != nil || string(steps[2].Input) != `{"pinBackend":true}` {
+		t.Errorf("with pinBackend: %+v, %v", steps, err)
+	}
+	if _, err := c.Steps(context.Background(), core.Env{}, dockerInstallIn{HostID: "h1", PinBackend: true}); errcode.From(err).Code != errcode.InvalidInput {
+		t.Errorf("pinBackend without the integration: %v, want it refused", err)
+	}
 	steps, _ = c.Steps(context.Background(), core.Env{}, dockerInstallIn{HostID: "h1", FirewallIntegration: false})
 	if len(steps) != 2 {
 		t.Fatalf("without the flag: %d steps", len(steps))

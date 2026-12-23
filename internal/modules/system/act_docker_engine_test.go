@@ -75,6 +75,23 @@ func TestEngineUpdate(t *testing.T) {
 	}
 }
 
+// TestEngineUpdateBackend: the plan of an update says that Docker may change its
+// firewall backend, as long as nothing prevents it.
+func TestEngineUpdateBackend(t *testing.T) {
+	for _, unpinned := range []bool{false, true} {
+		h := newSysHost(t)
+		h.installed(dockerPackages...)
+		h.dockerDaemon(true)
+		h.dockerCounts(0, 0, 0, nil)
+		h.unpinned = unpinned
+		h.run(planVec("install-only-upgrade", dockerPackages), "Inst docker-ce [5:29.10.0] (5:29.10.2 Docker:noble [amd64])\n1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n", 0)
+		text := h.plan(t, "system.docker.engine-update", `{}`).Text()
+		if strings.Contains(text, `Docker may change its firewall backend with this update. To stay on iptables, choose "Keep iptables" on the Firewall page first`) != unpinned {
+			t.Errorf("unpinned %t: plan:\n%s", unpinned, text)
+		}
+	}
+}
+
 func TestEngineInstallUndoRemovesWhatItAdded(t *testing.T) {
 	h := newSysHost(t)
 	h.osRelease("ubuntu", "noble", "amd64")

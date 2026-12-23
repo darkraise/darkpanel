@@ -83,7 +83,9 @@ func withDockerRestore(c change, now, want dockerRestoreSide) change {
 // dockerRestoreChange returns c with the changes that bring the stored
 // Docker state to snapshot s's. It refuses a restore after which the
 // integration, which is then the snapshot's flag, is on with an incoming
-// policy of ACCEPT.
+// policy of ACCEPT. The setting that keeps Docker on iptables goes when the
+// integration ends off. Otherwise only the repair of a change, which c.repair
+// says, brings it back to what s notes.
 func (f fw) dockerRestoreChange(ctx context.Context, env core.Env, c change, s snapshot) (change, error) {
 	want := snapshotDockerSide(s)
 	final, err := f.snapshotConfig(s)
@@ -97,5 +99,16 @@ func (f fw) dockerRestoreChange(ctx context.Context, env core.Env, c change, s s
 	if err != nil {
 		return change{}, err
 	}
-	return withDockerRestore(c, now, want), nil
+	c = withDockerRestore(c, now, want)
+	if !want.cfg.Enabled || c.repair && !s.State.Pinned {
+		return f.withoutPin(ctx, env, c)
+	}
+	if !c.repair {
+		return c, nil
+	}
+	pin, err := f.pinNow(ctx, env)
+	if err != nil || pin.Darkpanel {
+		return c, err
+	}
+	return withPin(c, f.repinReason(ctx, env)), nil
 }

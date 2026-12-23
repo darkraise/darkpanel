@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -64,6 +65,9 @@ type deps struct {
 	// firewallIntegration reports whether the firewall's Docker integration
 	// is on.
 	firewallIntegration func(ctx context.Context, env core.Env) (bool, error)
+	// backendUnpinned reports whether an update of Docker may change the
+	// firewall backend of a host with that integration.
+	backendUnpinned func(ctx context.Context, env core.Env) (bool, error)
 }
 
 type module struct{ d deps }
@@ -94,6 +98,7 @@ func productionDeps() deps {
 		purge:         platform.NewPurge(),
 
 		firewallIntegration: firewallDockerFlag,
+		backendUnpinned:     firewall.BackendUnpinned,
 	}
 }
 

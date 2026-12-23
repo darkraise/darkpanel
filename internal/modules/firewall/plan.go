@@ -44,7 +44,9 @@ type prepared struct {
 // be supported too. Between the build and the prediction it refuses the
 // change (firewall.docker_user_in_use) while the Docker integration is on
 // before or after it and DOCKER-USER holds a foreign rule, unless the change
-// discards those rules on purpose. Plan and Apply both start here.
+// discards those rules on purpose. A change of Docker's own setting alone is
+// refused for none of this, since it touches no rule. Plan and Apply both start
+// here.
 func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepared, error) {
 	cfg0, err := f.d.readConfig(f.d.root)
 	if err != nil {
@@ -54,13 +56,16 @@ func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepare
 	if err != nil {
 		return prepared{}, fmt.Errorf("firewall: read the loaded state: %w", err)
 	}
-	if reasons := hostUnsupported(cfg0, cur); len(reasons) > 0 {
+	c, err := build(cfg0, cur)
+	if reasons := hostUnsupported(cfg0, cur); len(reasons) > 0 && !c.pinOnly {
 		return prepared{}, errcode.New(errcode.FirewallUnsupportedConfiguration,
 			"the host is an unsupported configuration: "+strings.Join(reasons, "; "))
 	}
-	c, err := build(cfg0, cur)
 	if err != nil {
 		return prepared{}, err
+	}
+	if c.pinOnly {
+		return prepared{cfg0: cfg0, cur: cur, c: c, tg: target{cfgN: cfg0, final: cfg0, tr: fwstate.TransNone, pred: cur}}, nil
 	}
 	// The stored flag is read only when DOCKER-USER holds something to
 	// refuse, so a change on a host without the integration's state never
@@ -103,9 +108,11 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	diffs, err := f.syncDiffs(p.cfg0, p.cur)
-	if err != nil {
-		return core.PlanOutcome{}, err
+	var diffs []fwstate.ChainDiff
+	if !p.c.pinOnly {
+		if diffs, err = f.syncDiffs(p.cfg0, p.cur); err != nil {
+			return core.PlanOutcome{}, err
+		}
 	}
 	from, to := logical{cfg: p.cfg0, sysctl: p.cur.Sysctl}, logical{cfg: p.tg.final, sysctl: p.tg.pred.Sysctl}
 	if ids := manualChanges(from, to); len(ids) > 0 && !req.manual {
@@ -126,7 +133,13 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 		return core.PlanOutcome{}, err
 	}
 	out.Guards = []core.Guard{g}
-	if out.StateHash, err = stateHash(req.input, p.cfg0, p.cur, env.Call.RepairOf); err != nil {
+	pin := ""
+	if p.c.pin != nil {
+		if pin, err = f.pinHash(); err != nil {
+			return core.PlanOutcome{}, err
+		}
+	}
+	if out.StateHash, err = stateHash(req.input, p.cfg0, p.cur, pin, env.Call.RepairOf); err != nil {
 		return core.PlanOutcome{}, err
 	}
 	return out, nil
@@ -134,6 +147,9 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 
 // planGuard is the lockout guard of a plan.
 func (f fw) planGuard(ctx context.Context, env core.Env, gd core.Guarded, p prepared, diffs []fwstate.ChainDiff) (core.Guard, error) {
+	if p.c.pinOnly {
+		return core.Guard{ID: guard.GuardID, OK: true, Message: "no firewall rule changes"}, nil
+	}
 	if len(diffs) > 0 {
 		repairable := false
 		if p.c.repair {
@@ -187,17 +203,19 @@ func outOfSyncMessage(diffs []fwstate.ChainDiff, repair bool) string {
 
 // stateHash hashes what a plan depends on: the input, every file of the
 // configured state, every loaded chain with its policy and rule keys, the
-// sysctl values and the change a repair repairs. Apply re-plans and refuses
-// when it differs (plan.state_changed).
-func stateHash(input any, cfg fwstate.Config, cur fwstate.Loaded, repairOf string) (string, error) {
+// sysctl values, pin, which stands for Docker's settings when the change writes
+// one, and the change a repair repairs. Apply re-plans and refuses when it
+// differs (plan.state_changed).
+func stateHash(input any, cfg fwstate.Config, cur fwstate.Loaded, pin, repairOf string) (string, error) {
 	doc := struct {
 		Input    any               `json:"input"`
 		Files    map[string]string `json:"files"`
 		Variant  string            `json:"variant"`
 		Loaded   []string          `json:"loaded"`
 		Sysctl   map[string]string `json:"sysctl"`
+		Pin      string            `json:"pin,omitempty"`
 		RepairOf string            `json:"repairOf,omitempty"`
-	}{input, fileHashes(cfg.Files), cur.Variant, loadedKeys(cur), cur.Sysctl, repairOf}
+	}{input, fileHashes(cfg.Files), cur.Variant, loadedKeys(cur), cur.Sysctl, pin, repairOf}
 	b, err := json.Marshal(doc)
 	if err != nil {
 		return "", fmt.Errorf("firewall: state hash: %w", err)

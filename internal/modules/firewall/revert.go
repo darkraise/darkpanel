@@ -90,6 +90,10 @@ type effectOverwrite struct {
 //
 // A restore of this snapshot that a crash cut off is finished first,
 // whatever the checks would say: the files are partly the snapshot's.
+//
+// A change of nothing but Docker's own setting is undone by its inverse alone,
+// without a whole restore, the guard or the connectivity exception: it changed no
+// rule, and the rules of its host may not be Darkpanel's to settle.
 func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.RevertOutcome, error) {
 	snap, err := getSnapshot(ctx, env.DB, string(snapBytes))
 	if err != nil {
@@ -125,10 +129,13 @@ func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.R
 		return finishRestore(ctx, env, d, snap, rec, blocked, made)
 	}
 
+	apart := pinAlone(effects)
 	conflicts := map[int]core.EffectOutcome{}
 	for _, e := range made {
 		obs, err := observe(ctx, env, d, e)
 		switch {
+		case err == nil && e.Resource == deResourcePin:
+			// settlePin serves every state, also that of an undo cut off in it.
 		case err != nil:
 			env.Log.Warn("firewall: revert cannot observe an effect", "change", env.ChangeID, "effect", e.Seq, "error", err)
 			conflicts[e.Seq] = core.EffectOutcome{Seq: e.Seq, State: core.EffectUnresolved, Reason: core.ReasonUncertain}
@@ -139,7 +146,11 @@ func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.R
 	}
 
 	var writeErr error
-	if len(blocked) == 0 {
+	switch {
+	case len(blocked) > 0:
+	case apart:
+		writeErr = undoNewestFirst(ctx, env, d, snap, made, conflicts)
+	default:
 		if len(conflicts) == 0 && hashesAsApplied(d, snap, made) {
 			rep, err := restore(ctx, env, d, snap)
 			if err == nil {
@@ -159,18 +170,20 @@ func revert(ctx context.Context, env core.Env, d deps, snapBytes []byte) (core.R
 	}
 
 	pin(ctx, env, snap.ID)
-	st, err := d.readLoaded(ctx, env)
-	var (
-		ok  bool
-		why string
-	)
-	if err != nil {
-		why = "the loaded state cannot be read: " + err.Error()
-	} else if ok, why, err = d.lockout(ctx, env, st, snap.State.Guard); err != nil {
-		ok, why = false, "the lockout guard cannot be evaluated: "+err.Error()
-	}
-	if !ok {
-		return emergencyRestore(ctx, env, d, snap, why, blocked, made, conflicts, writeErr)
+	if !apart {
+		st, err := d.readLoaded(ctx, env)
+		var (
+			ok  bool
+			why string
+		)
+		if err != nil {
+			why = "the loaded state cannot be read: " + err.Error()
+		} else if ok, why, err = d.lockout(ctx, env, st, snap.State.Guard); err != nil {
+			ok, why = false, "the lockout guard cannot be evaluated: "+err.Error()
+		}
+		if !ok {
+			return emergencyRestore(ctx, env, d, snap, why, blocked, made, conflicts, writeErr)
+		}
 	}
 	if len(blocked) > 0 {
 		return core.RevertOutcome{}, errors.Join(fmt.Errorf("firewall: the revert left the host as it is: effects %s are unresolved; resolve them, then repair the change",

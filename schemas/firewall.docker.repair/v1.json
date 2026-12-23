@@ -26,6 +26,10 @@
           "manual": {
             "type": "boolean",
             "description": "Confirms discardForeign."
+          },
+          "pinBackend": {
+            "type": "boolean",
+            "description": "Repairs nothing, but keeps Docker on its iptables backend with one line in /etc/docker/daemon.json; Docker is not restarted. Not with discardForeign."
           }
         },
         "additionalProperties": false,

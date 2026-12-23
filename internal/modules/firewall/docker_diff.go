@@ -18,6 +18,9 @@ import (
 // against the stored integration configuration and container rules. A change
 // that holds no Docker state reads no store and gives no line.
 func dockerLines(ctx context.Context, env core.Env, cfg0 fwstate.Config, c change) ([]core.DiffLine, error) {
+	if c.pinOnly {
+		return c.notes, nil
+	}
 	if c.flag == nil && c.sources == nil && len(c.rowsAdd) == 0 && len(c.rowsDel) == 0 &&
 		len(c.files) == 0 && len(c.notes) == 0 && !c.cleanup {
 		return nil, nil

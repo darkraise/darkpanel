@@ -19,6 +19,7 @@ type DockerRepairInput struct {
 	core.Guarded
 	DiscardForeign bool `json:"discardForeign,omitempty" jsonschema_description:"Discards the foreign rules DOCKER-USER holds; the plan lists each. Needs manual: true."`
 	Manual         bool `json:"manual,omitempty" jsonschema_description:"Confirms discardForeign."`
+	PinBackend     bool `json:"pinBackend,omitempty" jsonschema_description:"Repairs nothing, but keeps Docker on its iptables backend with one line in /etc/docker/daemon.json; Docker is not restarted. Not with discardForeign."`
 }
 
 // dockerRepair is firewall.docker.repair: rewrite the Docker block into both
@@ -36,6 +37,9 @@ func (f fw) dockerRepair() core.ActionDef {
 				st, err := f.dockerState(ctx, env, cur)
 				if err != nil {
 					return change{}, err
+				}
+				if in.PinBackend {
+					return f.repairPin(ctx, env, in, st)
 				}
 				c, err := dockerRepairChange(cfg, in, st, newULID(env))
 				if err != nil {
@@ -93,6 +97,18 @@ func (f fw) dockerRepair() core.ActionDef {
 		return out, nil
 	}
 	return def
+}
+
+// repairPin is the change of a repair that only keeps Docker on iptables.
+func (f fw) repairPin(ctx context.Context, env core.Env, in DockerRepairInput, st dockerState) (change, error) {
+	switch {
+	case in.DiscardForeign:
+		const msg = "pinBackend and discardForeign are two different repairs; ask for one of them"
+		return change{pinOnly: true}, &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: "/pinBackend", Message: msg}}}
+	case !st.cfg.Enabled:
+		return change{pinOnly: true}, errcode.New(errcode.InvalidInput, "the Docker integration is off, so Darkpanel does not keep Docker on iptables")
+	}
+	return f.pinChange(ctx, env, st)
 }
 
 // dockerRepairChange is the change that repairs the Docker integration: the

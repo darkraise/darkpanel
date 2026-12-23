@@ -262,6 +262,14 @@ func (h engineUpdateHandler) Plan(ctx context.Context, env core.Env, _ EngineUpd
 	if out.Confirmation, err = h.m.hostname(); err != nil {
 		return core.PlanOutcome{}, err
 	}
+	unpinned, err := h.m.d.backendUnpinned(ctx, env)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if unpinned {
+		out.Diff = append(out.Diff, core.DiffLine{Op: " ",
+			Text: `Docker may change its firewall backend with this update. To stay on iptables, choose "Keep iptables" on the Firewall page first`})
+	}
 	return out, nil
 }
 

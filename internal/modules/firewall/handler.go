@@ -119,7 +119,7 @@ func (m mutation[In]) imageFor(ctx context.Context, env core.Env, in In) imageKi
 func liveTarget(p prepared) bool {
 	return p.tg.tr == fwstate.TransLive ||
 		(hasDefaultOp(p.c) && p.tg.tr == fwstate.TransReload && len(p.tg.cmds) == 0) ||
-		(p.tg.tr == fwstate.TransNone && p.tg.final.Enabled && ufwRunning(p.cur))
+		(p.tg.tr == fwstate.TransNone && p.tg.final.Enabled && ufwRunning(p.cur) && !p.c.pinOnly)
 }
 
 // Apply attaches the snapshot, makes the change as journaled effects
@@ -160,9 +160,17 @@ func (m mutation[In]) Apply(ctx context.Context, env core.Env, in In) (ChangeOut
 // (fw.verifySysctl): a difference means UFW or the kernel did not do what
 // the prediction said (firewall.prediction_mismatch, which reverts). It
 // reads only the host, the change's journal and snapshot, so it also serves
-// startup recovery.
+// startup recovery. A change that wrote nothing but Docker's setting is checked
+// for that alone.
 func (m mutation[In]) Verify(ctx context.Context, env core.Env, in In, _ ChangeOutput) error {
 	defer m.f.lockRead()()
+	effects, err := env.Effects.List(ctx)
+	if err != nil {
+		return fmt.Errorf("firewall: verify: read the change's effects: %w", err)
+	}
+	if err := m.f.verifyPin(ctx, env, effects); err != nil || pinAlone(effects) {
+		return err
+	}
 	cfg, err := m.f.d.readConfig(m.f.d.root)
 	if err != nil {
 		return fmt.Errorf("firewall: verify: %w", err)
@@ -244,7 +252,7 @@ func (m mutation[In]) Observe(ctx context.Context, env core.Env, e core.Effect) 
 // restore's files; the Docker flag, settings and container rows; the after
 // files the change writes whole; the change's ufw commands; the load of the
 // Docker block's chains on a UFW that applies the change live; the
-// transition commands; and a restore's sysctl values.
+// transition commands; a restore's sysctl values; and Docker's setting.
 func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 	if err := checkBlockFiles(p.c.files); err != nil {
 		return err
@@ -286,7 +294,12 @@ func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 		}
 	}
 	if p.c.restore != nil {
-		return f.restoreSysctl(ctx, env, p.c.restore.State.Sysctl)
+		if err := f.restoreSysctl(ctx, env, p.c.restore.State.Sysctl); err != nil {
+			return err
+		}
+	}
+	if p.c.pin != nil {
+		return runDockerEffect(ctx, env, f.d, f.pinOp(*p.c.pin))
 	}
 	return nil
 }
