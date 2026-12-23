@@ -72,7 +72,7 @@ type HealthNFTInput struct {
 	Forwarding                Forwarding
 	// NoIPForward is true when Docker is told not to look at forwarding.
 	NoIPForward bool
-	// NFTables is true while nftables.service runs.
+	// NFTables is true while nftables.service runs and starts at boot.
 	NFTables bool
 }
 

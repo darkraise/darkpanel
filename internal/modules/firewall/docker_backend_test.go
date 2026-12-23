@@ -328,8 +328,12 @@ func TestHealthNFT(t *testing.T) {
 			"Darkpanel wrote the first. It goes when you turn the integration off, or delete it by hand.", false, "")}},
 		"Docker is told to write no rules": {func(_ *testing.T, h *nbHost) { h.write(daemon, []byte(`{"iptables": false}`)) }, []dockerfw.Issue{
 			degraded("Docker writes no firewall rules after its next start.", `"iptables" is false in /etc/docker/daemon.json. Containers then lose their connections, and the integration is not supported.`, false, "")}},
-		"nftables.service runs": {func(_ *testing.T, h *nbHost) { h.active = true }, []dockerfw.Issue{
+		"nftables.service runs": {func(_ *testing.T, h *nbHost) {
+			h.active = true
+			h.write("/etc/systemd/system/sysinit.target.wants/nftables.service", nil)
+		}, []dockerfw.Issue{
 			degraded("nftables.service is running.", "Stopping or restarting it clears every firewall rule of this host.", false, "sudo systemctl disable nftables")}},
+		"nftables.service runs until the next start": {func(_ *testing.T, h *nbHost) { h.active = true }, nil},
 		"a rule in DOCKER-USER": {func(t *testing.T, h *nbHost) {
 			h.edit(t, "v4", "filter", "COMMIT", ":DOCKER-USER - [0:0]\n"+dstForeign4+"COMMIT")
 		}, []dockerfw.Issue{degraded("DOCKER-USER holds rules that stop working at the next start.", "v4 -A DOCKER-USER -s 203.0.113.9/32 -j DROP", false, "")}},

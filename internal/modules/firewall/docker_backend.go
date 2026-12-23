@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -63,7 +64,9 @@ type dockerSeen struct {
 	pinBlocked string // why Darkpanel cannot keep Docker on iptables
 	forwarding dockerfw.Forwarding
 	gateUnit   bool // gateUnit is as Darkpanel writes it and turned on
-	nftables   bool // nftablesUnit runs
+	// nftables is true while nftablesUnit runs and starts at boot. One that has been
+	// turned off since does no harm but for the rest of this boot.
+	nftables bool
 	// open are the published ports that UFW's own rules let somebody in to on a host
 	// whose Docker uses nftables, as long as they decide, and openOff those that they
 	// open once the integration is off. The plan of turning it on reads open as well.
@@ -83,7 +86,8 @@ func (f fw) dockerSeen(ctx context.Context, env core.Env, cfg fwstate.Config, cu
 		if u, err := env.Units.State(ctx, nftablesUnit); err != nil {
 			env.Log.Warn("firewall: cannot read the state of a unit", "unit", nftablesUnit, "error", err)
 		} else {
-			s.nftables = u.ActiveState == "active"
+			links, _ := filepath.Glob(f.hostPath(core.UnitSetDir + "/*.wants/" + nftablesUnit))
+			s.nftables = u.ActiveState == "active" && len(links) > 0
 		}
 	}
 	if !st.onNFT() || len(st.facts.Containers) == 0 {
