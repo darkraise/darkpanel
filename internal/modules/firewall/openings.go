@@ -88,18 +88,44 @@ func manualRoutes(cfg fwstate.Config) []model.Rule {
 func letsIn(r model.Rule) bool { return r.Action == model.ActionAllow || r.Action == model.ActionLimit }
 
 // routesToContainers sorts the manual route rules that concern containers by what they
-// do about published ports. On a host whose Docker uses nftables (nft) denials close
-// one, because UFW's routed rules come before its line for what Darkpanel's table
-// allows, and allowances open one of open. The rest, idle, names an address in a
-// Docker network and does nothing.
+// do about published ports. Denials close one: always on a host whose Docker uses
+// nftables (nft), because UFW's routed rules come before its line for what Darkpanel's
+// table allows, and with iptables where they stand before Darkpanel's own rule for the
+// port. Allowances open one of open. The rest, idle, names an address in a Docker
+// network and does nothing until such a rule of Darkpanel's is there.
 func routesToContainers(cfg fwstate.Config, facts dockerfw.Facts, nft bool, open []opening) (idle, denials, allowances []model.Rule) {
-	for _, r := range manualRoutes(cfg) {
+	// The order of the rules is that of a family's own file.
+	files := [2][]model.Rule{model.Merge(cfg.Rules4, nil), model.Merge(nil, cfg.Rules6)}
+	for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
+		if r.Origin != model.OriginManual || r.Direction != model.DirRoute || r.Raw != "" {
+			continue
+		}
+		closes, bound := false, false
+		for _, c := range facts.Containers {
+			for _, p := range c.Ports {
+				if !xvFits(r, c, p) {
+					continue
+				}
+				closes = closes || nft
+				before := false
+				for _, other := range files[familyIndex(p.HostAddr.Unmap().Is4())] {
+					same := other
+					same.ID, same.Family = r.ID, r.Family
+					switch {
+					case other.Origin == model.OriginDarkpanel && other.Direction == model.DirRoute && letsIn(other) && xvFits(other, c, p):
+						closes, bound = closes || before, true
+					case same == r:
+						before = true
+					}
+				}
+			}
+		}
 		switch {
-		case nft && !letsIn(r) && slices.ContainsFunc(facts.Containers, func(c dockerfw.Container) bool { return xvReaches(r, c) }):
+		case !letsIn(r) && closes:
 			denials = append(denials, r)
 		case letsIn(r) && slices.ContainsFunc(open, func(o opening) bool { return xvFits(r, o.container, o.port) }):
 			allowances = append(allowances, r)
-		case xvInNetwork(r, facts):
+		case !bound && xvInNetwork(r, facts):
 			idle = append(idle, r)
 		}
 	}

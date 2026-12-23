@@ -372,32 +372,6 @@ func TestDenEnableAlreadyOn(t *testing.T) {
 	}
 }
 
-// TestDenEnableManualRoutes: enabling lists each manual route rule to a
-// container network as a plan note (spec 2.6 "Manual route rules"); a manual
-// route rule to another address is not listed.
-func TestDenEnableManualRoutes(t *testing.T) {
-	env := newFakeHost(t).env()
-	toWeb := "### tuple ### route:allow tcp 80 172.17.0.5 any 0.0.0.0/0 out_docker0"
-	elsewhere := "### tuple ### route:allow tcp 80 192.0.2.9 any 0.0.0.0/0 out_eth1"
-	cfg := denFileConfig(t, false, false, toWeb, elsewhere)
-	c, err := dockerEnableChange(env, cfg, denLoaded(t, "", ""), denState(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want []core.DiffLine
-	for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
-		if r.To == "172.17.0.5" {
-			want = append(want, core.DiffLine{Op: " ", Text: "manual route rule " + ruleText(r) + ": no effect without a Darkpanel binding"})
-		}
-	}
-	if len(want) != 1 {
-		t.Fatalf("fixture: %d manual route rules to 172.17.0.5, want 1", len(want))
-	}
-	if !reflect.DeepEqual(c.notes, want) {
-		t.Errorf("notes = %+v, want %+v", c.notes, want)
-	}
-}
-
 // TestDenDisableChange: disabling stores the flag off, writes both after
 // files without the block, deletes every tagged container rule, keeps the
 // stored rows and the settings, and asks for the owned-chain cleanup; it

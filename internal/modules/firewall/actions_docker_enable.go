@@ -50,6 +50,13 @@ func (f fw) dockerEnable() core.ActionDef {
 					return change{}, err
 				}
 				if c.flag != nil {
+					next, err := f.edit(cfg, vectors(c.ops)...)
+					if err != nil {
+						return change{}, err
+					}
+					for _, text := range exposureManualNotes(next, cur, st) {
+						c.notes = append(c.notes, core.DiffLine{Op: " ", Text: "manual route rule " + text})
+					}
 					// A note from before belongs to a default that is gone.
 					c = c.noted(st.host, "")
 					if st.onNFT() {
@@ -167,12 +174,8 @@ func dockerEnableChange(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, st
 	if err != nil {
 		return change{}, err
 	}
-	var notes []core.DiffLine
-	for _, text := range exposureManualNotes(cfg, cur, st) {
-		notes = append(notes, core.DiffLine{Op: " ", Text: "manual route rule " + text})
-	}
 	on := true
-	return change{flag: &on, files: files, reload: true, ops: ops, notes: notes}, nil
+	return change{flag: &on, files: files, reload: true, ops: ops}, nil
 }
 
 // denUncoveredForwards describes each foreign nat PREROUTING DNAT rule of

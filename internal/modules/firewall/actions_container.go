@@ -104,6 +104,13 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 				if err != nil || !st.cfg.Enabled {
 					return c, err
 				}
+				if len(c.rowsAdd) > 0 {
+					next, err := f.edit(cfg, vectors(c.ops)...)
+					if err != nil {
+						return change{}, err
+					}
+					c.notes = deniedNotes(next, st, c.rowsAdd)
+				}
 				return f.withGate(c, cfg, cur, st)
 			}
 		},
@@ -205,9 +212,6 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 		}
 		c.reload = len(c.files) > 0 || st.stray()
 		desired = realizedRules(st)
-		if st.onNFT() {
-			c.notes = deniedNotes(cfg, st.facts, add)
-		}
 	}
 	ruleOps, err := containerRuleOps(cfg, desired, newID)
 	if err != nil {
@@ -218,14 +222,15 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 }
 
 // deniedNotes says which manual route rules close a port of a container that the
-// new rules allow, as they do where Docker uses nftables.
-func deniedNotes(cfg fwstate.Config, facts dockerfw.Facts, add []dockerfw.ContainerRule) []core.DiffLine {
+// new rules allow, once UFW has the rules of cfg.
+func deniedNotes(cfg fwstate.Config, st dockerState, add []dockerfw.ContainerRule) []core.DiffLine {
+	facts := st.facts
 	facts.Containers = slices.DeleteFunc(slices.Clone(facts.Containers), func(c dockerfw.Container) bool {
 		return !slices.ContainsFunc(add, func(r dockerfw.ContainerRule) bool {
 			return r.Kind == dockerfw.Allow && r.Binding.Selects(c.Name, c.Project, c.Service)
 		})
 	})
-	_, denials, _ := routesToContainers(cfg, facts, true, nil)
+	_, denials, _ := routesToContainers(cfg, facts, st.onNFT(), nil)
 	var out []core.DiffLine
 	for _, r := range denials {
 		out = append(out, core.DiffLine{Op: " ", Text: "manual route rule " + closesText(r)})

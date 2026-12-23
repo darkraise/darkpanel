@@ -819,7 +819,8 @@ func TestForeignRuleNFT(t *testing.T) {
 
 // TestManualRouteDenial: where Docker uses nftables, a manual rule that denies
 // routed traffic to a container's port closes it: the view, the card and the plans
-// of enabling and of allowing the port say so. On iptables it has no effect.
+// of enabling and of allowing the port say so. On iptables they say it only of one
+// that stands before Darkpanel's own rule for the port.
 func TestManualRouteDenial(t *testing.T) {
 	says := func(pv core.PlanOutcome, end string) bool {
 		return slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
@@ -868,6 +869,37 @@ func TestManualRouteDenial(t *testing.T) {
 	}
 	if got := gnDecidedBy(t, old, 8080); !strings.HasPrefix(got, "filtered ") || strings.Contains(got, "ufw-user-forward") {
 		t.Errorf("port 8080 from the internet on iptables: %q, want it closed for want of a rule and not by the denial", got)
+	}
+	notes := func(h *gnHost) string {
+		t.Helper()
+		view, err := h.fw().exposureView(t.Context(), h.env())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(view.Notes, "\n")
+	}
+	const allow = `{"binding":{"selector":"web","hostPort":8080,"proto":"tcp"}}`
+	if pv, err := old.plan(t, "firewall.container.allow", allow); err != nil || !says(pv, closes) {
+		t.Errorf("allow on iptables: %+v, %v; want the plan to name the denial", pv.Diff, err)
+	}
+	old.clock.Advance(time.Minute)
+	deeConfirm(t, deeEngine(t, old.deeHost), "firewall.container.allow", allow)
+	if got := gnDecidedBy(t, old, 8080); !strings.HasPrefix(got, "filtered ") || !strings.Contains(got, "ufw-user-forward") {
+		t.Errorf("the allowed port 8080 on iptables: %q, want it closed by the denial", got)
+	}
+	if ds := old.status(t); len(ds.ManualDenials) != 1 || len(ds.ManualRoutes) != 0 || !strings.Contains(notes(old), closes) || strings.Contains(notes(old), nothing) {
+		t.Errorf("a denial before Darkpanel's rule: denials %q, without effect %q, notes %q", ds.ManualDenials, ds.ManualRoutes, notes(old))
+	}
+
+	after := gnOnIPTables(t)
+	deeConfirm(t, after.engine(t), "firewall.container.allow", allow)
+	deny(after)
+	after.reload(t)
+	if got := gnDecidedBy(t, after, 8080); strings.HasPrefix(got, "filtered ") {
+		t.Errorf("port 8080 with a denial behind Darkpanel's rule: %q, want it open", got)
+	}
+	if ds := after.status(t); len(ds.ManualDenials)+len(ds.ManualRoutes) != 0 || strings.Contains(notes(after), "manual-") {
+		t.Errorf("a denial behind Darkpanel's rule: denials %q, without effect %q, notes %q", ds.ManualDenials, ds.ManualRoutes, notes(after))
 	}
 }
 
