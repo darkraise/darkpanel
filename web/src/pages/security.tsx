@@ -27,12 +27,15 @@ function Fleet() {
     enabled: !none && (hosts.data !== undefined || failure !== null),
     refetchInterval: REFRESH_MS,
   })
-  if (none) return <NoHosts admin={isAdmin(session)} />
+  const noHosts = <NoHosts admin={isAdmin(session)} />
+  if (none) return noHosts
   const offline = hosts.data?.hosts.filter((h) => h.state === "enrolled" && !h.online).map((h) => h.id) ?? []
+  const rows = reports.data?.hosts
   return (
     <>
       <ReadState what="the security checks" read={reports} loading={<FleetLoading />} />
-      {reports.data !== undefined && <FleetView rows={reports.data.hosts} offline={offline} now={reports.dataUpdatedAt} filter={filter} onFilter={setFilter} />}
+      {/* The list of hosts can be older than the reports, or not be there. */}
+      {rows !== undefined && (rows.length === 0 ? noHosts : <FleetView rows={rows} offline={offline} now={reports.dataUpdatedAt} filter={filter} onFilter={setFilter} />)}
     </>
   )
 }

@@ -587,4 +587,10 @@ test("fleet: who has no host is told what to do, and no reports are asked for", 
   await expect(page.getByRole("heading", { name: "No hosts yet" })).toBeVisible()
   await expect(page.getByRole("link", { name: "Add host" })).toHaveAttribute("href", "/")
   expect(admin.sent).toEqual([])
+
+  // The last host went after the list of hosts was read.
+  await page.unrouteAll()
+  await open(page, { path: "/security", hosts: [] })
+  await expect(page.getByRole("heading", { name: "No hosts yet" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Clear filter" })).toHaveCount(0)
 })
