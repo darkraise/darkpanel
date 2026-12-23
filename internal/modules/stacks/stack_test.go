@@ -27,6 +27,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/docker"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -62,6 +63,7 @@ type fakeDocker struct {
 	// w, when set, is the deploy tests' world, whose containers the
 	// daemon lists and inspects.
 	w *world
+	registryauthtest.Registries
 }
 
 func (d *fakeDocker) Version(context.Context) (dockerapi.VersionInfo, error) {
@@ -243,6 +245,7 @@ type rig struct {
 	git    bool
 	// noCompose takes the Compose plugin off the rig's host.
 	noCompose bool
+	signIns   registryauthtest.Dir
 	m         module
 	treeDir   string
 	journal   *coretest.MemJournal
@@ -263,7 +266,7 @@ func newRig(t *testing.T) *rig {
 	}
 	t.Cleanup(func() { _ = r.db.Close() })
 	r.m = module{d: deps{docker: r.docker, treeDir: r.treeDir, runtime: t.TempDir(), gitInstalled: func() (bool, error) { return r.git, nil }, keyPair: keyPair,
-		lstat: func(path string) (fs.FileInfo, error) {
+		lstat: r.signIns.Lstat(func(path string) (fs.FileInfo, error) {
 			switch {
 			case r.noCompose:
 				return nil, fs.ErrNotExist
@@ -271,7 +274,7 @@ func newRig(t *testing.T) *rig {
 				return enginetest.File{Perm: 0o755}, nil
 			}
 			return enginetest.Lstat(path)
-		}, readFile: enginetest.ReadFile}}
+		}), readFile: r.signIns.ReadFile(enginetest.ReadFile)}}
 	set, err := store.CoreMigrations(store.SideAgent)
 	if err != nil {
 		t.Fatal(err)
@@ -291,7 +294,7 @@ func newRig(t *testing.T) *rig {
 	writer := platform.NewFiles(platform.FilesConfig{
 		Owned: map[string][]core.OwnedPath{ID: {{Path: r.treeDir, Kind: core.OwnedTree, Keep: true}}}, TestMode: true,
 	})
-	r.env = core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: writer, Sealer: coretest.Sealer{}, Principal: rigAdmin,
+	r.env = core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: r.signIns.Files(writer), Sealer: coretest.Sealer{}, Principal: rigAdmin,
 		Clock: coretest.NewFakeClock(rigT0), Log: slog.New(slog.DiscardHandler)}
 	if r.reg, err = core.NewRegistry(r.m); err != nil {
 		t.Fatal(err)

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
-	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -157,9 +157,6 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		return ComposeResult{}, err
 	}
 	name := r.Project.Name
-	if err := env.Files.WriteManaged(ctx, "docker", dockerConfigDir, "config.json", []byte("{}\n"), 0o600, 0, 0); err != nil {
-		return ComposeResult{}, fmt.Errorf("docker: write %s/config.json: %w", dockerConfigDir, err)
-	}
 
 	type intended struct {
 		seq int
@@ -187,16 +184,11 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		}
 	}
 
-	args := composeArgs(r.Project, r.Profiles, v.args...)
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: composeDockerPath, Args: args})
-	if err != nil {
-		return ComposeResult{}, fmt.Errorf("docker: compose %s: %w", v.word, err)
-	}
-	if res.ExitCode != 0 {
-		// Not Definite: Compose may have created, stopped or removed
-		// containers before it failed, and restart's intended effects stay
-		// for the engine to settle as uncertain.
-		return ComposeResult{}, composeFailure(v.word, args, res)
+	// A run that failed is not Definite: Compose may have created, stopped or
+	// removed containers before it failed, and restart's intended effects stay
+	// for the engine to settle as uncertain.
+	if err := update.Compose(ctx, v.k.updateDeps(env), updateProject(r), v.args...); err != nil {
+		return ComposeResult{}, err
 	}
 
 	for _, e := range effects {
@@ -327,10 +319,4 @@ func composeStateHash(r composeRun, cs []dockerapi.ContainerJSON, services ...co
 	}
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
 	return hex.EncodeToString(sum[:])
-}
-
-// composeFailure is the error of a Compose run that exited non-zero: the
-// verb, the exit status and the command that was run, never stderr.
-func composeFailure(word string, args []string, res core.CmdResult) error {
-	return errcode.New(errcode.DockerComposeUnavailable, composeFailureDetail(word, args, res.ExitCode))
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -841,19 +842,19 @@ func TestUpdateUndoOfAPrunedImage(t *testing.T) {
 func TestUpdateVectorsPassTheExecRule(t *testing.T) {
 	p := module{d: deps{treeDir: TreeDir}}.project("pg1")
 	for _, verb := range [][]string{{"pull"}, {"up", "-d", "--no-build"}} {
-		args := composeArgs(TreeDir, "pg1", verb...)
+		args := p.Args(verb...)
 		if p.Dir != TreeDir+"/pg1" || !slices.Equal(p.Files, []string{TreeDir + "/pg1/" + composeFileName}) || p.Name != "darkpanel-db-pg1" ||
 			p.RemoveOrphans || len(p.EnvFiles) != 0 || len(p.Profiles) != 0 {
 			t.Fatalf("project = %+v, want the instance's generated project", p)
 		}
 		matched := false
 		for _, rule := range platform.ProductionRules() {
-			if rule.Path == dockerPath && rule.Match(args) == nil {
+			if rule.Path == update.DockerPath && rule.Match(args) == nil {
 				matched = true
 			}
 		}
 		if !matched {
-			t.Errorf("no production exec rule allows %s %v", dockerPath, args)
+			t.Errorf("no production exec rule allows %s %v", update.DockerPath, args)
 		}
 	}
 }

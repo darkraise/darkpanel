@@ -22,6 +22,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -80,10 +81,12 @@ type world struct {
 	failListAt, listsSinceUp int
 	archiveErr               error
 	// onConfig and onArchive, when set, answer a config and a git archive.
-	// onCompose sees each Compose call before it runs.
+	// onCompose sees each Compose call before it runs, and refused is what one
+	// writes to stderr whose image a registry refuses, nil for another.
 	onConfig  func(ctx context.Context) (core.CmdResult, error)
 	onArchive func(ctx context.Context) error
 	onCompose func(c composeCall)
+	refused   func(c composeCall) []byte
 }
 
 // envHanded is an env file as a Compose call finds it.
@@ -251,6 +254,11 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 	c := readCompose(cmd.Args)
 	if w.onCompose != nil {
 		w.onCompose(c)
+	}
+	if w.refused != nil {
+		if stderr := w.refused(c); stderr != nil {
+			return core.CmdResult{ExitCode: 18, Stderr: stderr}, nil
+		}
 	}
 	for _, f := range c.envFiles {
 		info, err := os.Stat(f)
@@ -1209,7 +1217,7 @@ func TestConfigFailureSaysWhereToLook(t *testing.T) {
 			command, _, _ = strings.Cut(command, "; nothing was")
 			out, err := exec.Command("/bin/sh", "-c", "printf '%s\\n' "+command).Output() //nolint:gosec // G204: the shell reads it as the operator's would
 			words := strings.Split(strings.TrimSpace(string(out)), "\n")
-			if want := append([]string{"docker"}, r.m.project(*r.row("shop")).Args("config", "--format", "json")...); err != nil || !slices.Equal(words, want) {
+			if want := append([]string{"HOME=", "DOCKER_CONFIG=" + engine.DockerConfigDir, "docker"}, r.m.project(*r.row("shop")).Args("config", "--format", "json")...); err != nil || !slices.Equal(words, want) {
 				t.Fatalf("error %q: a shell reads the command as %q (%v), want %q", detail, words, err, want)
 			}
 			for _, w := range words {
@@ -1230,7 +1238,7 @@ func TestConfigFailureSaysWhereToLook(t *testing.T) {
 // commit back by then: a pull shows the failure in a clone too, and nothing
 // shows that of the up.
 func TestPullFailureSaysWhereToLook(t *testing.T) {
-	const failed, onHost = " command of project shop failed with exit status 1; ", "to see why, run this on the host: docker compose --project-directory "
+	const failed, onHost = " command of project shop failed with exit status 1; ", "to see why, run this on the host: HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config docker compose --project-directory "
 	for name, c := range map[string]struct {
 		verb, runs, deploys, want string
 	}{

@@ -1,0 +1,394 @@
+package update
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
+	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+const (
+	shopRegistry = "registry.example:5000" // of service db
+	shopImages   = `{"name":"shop","services":{"web":{"image":"nginx:1.27"},"db":{"image":"registry.example:5000/team/postgres:17","environment":{"POSTGRES_PASSWORD":"hunter2"}}}}`
+	shopDB       = shopRegistry + "/team/postgres:17"
+	sharedTab    = " under Registries on the host's Docker tab"
+)
+
+// signInRig is shop on a host whose sign-ins are in an agent's database.
+type signInRig struct {
+	t          *testing.T
+	api        *fakeAPI
+	run        *fakeRunner
+	env        core.Env
+	clock      *coretest.FakeClock
+	log        strings.Builder
+	dir        registryauthtest.Dir
+	registries registryauthtest.Registries
+}
+
+func newSignInRig(t *testing.T) (*signInRig, func() Deps) {
+	t.Helper()
+	r := &signInRig{t: t, clock: coretest.NewFakeClock(time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC))}
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "agent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	set, err := store.CoreMigrations(store.SideAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := store.Migrate(t.Context(), db, store.MigrateOptions{Side: store.SideAgent, BinaryVersion: "test",
+		BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: r.clock.Now()}, set, []store.MigrationSet{{Module: "docker", FS: os.DirFS("../migrations/agent")}})
+	if err != nil || len(res.Failed) > 0 {
+		t.Fatalf("migrate: %+v, %v", res, err)
+	}
+	r.env = core.Env{DB: db, Files: r.dir.Files(platform.NewFiles(platform.FilesConfig{TestMode: true})), Sealer: coretest.Sealer{}, Clock: r.clock,
+		Log: slog.New(slog.NewTextHandler(&r.log, nil))}
+	var d Deps
+	r.api, r.run, d = shopRig()
+	d.Lstat, d.ReadFile = r.dir.Lstat(d.Lstat), r.dir.ReadFile(d.ReadFile)
+	// Each call of an action has its own.
+	return r, func() Deps {
+		d := d
+		d.Registries = registryauth.New(r.env, &r.registries, d.Lstat, d.ReadFile)
+		return d
+	}
+}
+
+func (r *signInRig) exec(query string, args ...any) {
+	r.t.Helper()
+	if err := r.env.DB.Write(r.t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(query, args...)
+		return err
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// takes has shopRegistry take password alone, and give its image to nobody
+// without a sign-in when it is private. A request with another password fails
+// with wrong.
+func (r *signInRig) takes(password string, private bool, wrong []byte) {
+	r.registries.Answer = func(auth dockerapi.RegistryAuth) error {
+		if auth.Password == password {
+			return nil
+		}
+		return registryauthtest.Refusal(auth)
+	}
+	r.run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
+		sent := r.dir.Entries()[shopRegistry]
+		switch {
+		case verb == "config":
+			return &core.CmdResult{Stdout: []byte(shopImages)}
+		case verb == "down", sent == password, sent == "" && !private:
+			return nil
+		case sent == "":
+			return &core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied(shopDB)}
+		}
+		return &core.CmdResult{ExitCode: 18, Stderr: wrong}
+	}
+}
+
+// verbs are the Compose commands that ran so far, without their arguments.
+func (r *signInRig) verbs() string {
+	var out []string
+	for _, cmd := range r.run.vectors() {
+		verb, _, _ := strings.Cut(strings.TrimPrefix(cmd, shopPrefix), " ")
+		out = append(out, verb)
+	}
+	return strings.Join(out, " ")
+}
+
+// Every run that may pull finds the sign-ins in its configuration, whatever an
+// agent left there that stopped, and with the docker module off too.
+func TestRegistryCompose(t *testing.T) {
+	r, deps := newSignInRig(t)
+	ctx := t.Context()
+	r.exec("INSERT INTO core_meta (key, value) VALUES ('module_enabled.docker', '0')")
+	registryauthtest.SignIn(t, r.env, shopRegistry, "right")
+	var found []string
+	on := r.run.on
+	r.run.on = func(verb string) {
+		found = append(found, verb+" "+r.dir.Entries()[shopRegistry])
+		on(verb)
+	}
+	if _, err := Run(ctx, deps(), shop, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	registryauthtest.SignIn(t, r.env, shopRegistry, "newer")
+	if err := Rollback(ctx, deps(), shop, shopRecord); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"pull right", "up right", "up newer"}; !slices.Equal(found, want) {
+		t.Errorf("Compose found %q, want %q", found, want)
+	}
+	if n := r.registries.Asked(); n != 0 {
+		t.Errorf("%d questions about a sign-in that nothing refused", n)
+	}
+
+	// Without its file a run is not made, but for one that asks no registry.
+	registryauthtest.SignIn(t, r.env, shopRegistry, "newest")
+	found = nil
+	d := deps()
+	d.Registries = registryauth.New(r.env, nil, d.Lstat, func(path string) ([]byte, error) {
+		if strings.HasSuffix(path, "/config.json") {
+			return nil, fs.ErrPermission
+		}
+		return d.ReadFile(path)
+	})
+	before := len(r.api.logged())
+	for name, err := range map[string]error{"PullUp": PullUp(ctx, d, shop, time.Second), "Rollback": Rollback(ctx, d, shop, shopRecord)} {
+		if errcode.From(err).Code != errcode.DockerComposeUnavailable || !core.IsDefinite(err) {
+			t.Errorf("%s with a file that cannot be read = %v, want a Definite %s", name, err, errcode.DockerComposeUnavailable)
+		}
+	}
+	if got := r.api.logged()[before:]; len(got) != 0 {
+		t.Errorf("calls %q, want no tag moved and no command", got)
+	}
+	if err := Compose(ctx, d, shop, "restart"); err != nil {
+		t.Errorf("restart: %v", err)
+	}
+	if err := Down(ctx, d, shop); err != nil {
+		t.Errorf("Down: %v", err)
+	}
+
+	d.Registries = nil
+	before = len(r.api.logged())
+	for name, err := range map[string]error{
+		"PullUp": PullUp(ctx, d, shop, time.Second), "Down": Down(ctx, d, shop), "Rollback": Rollback(ctx, d, shop, shopRecord), "restart": Compose(ctx, d, shop, "restart"),
+	} {
+		if err == nil {
+			t.Errorf("%s without the sign-ins passed", name)
+		}
+	}
+	if got := r.api.logged()[before:]; len(got) != 0 {
+		t.Errorf("without the sign-ins: calls %q, want none", got)
+	}
+}
+
+// A sign-in that its registry takes no more keeps no public image away, and one
+// that it takes again gets a private one. Neither makes more than one more run.
+func TestRegistryComposeOnceMore(t *testing.T) {
+	const lockout = "toomanyrequests: too many failed login attempts for username or IP address"
+	wrong := registryauthtest.WrongPassword(shopDB)
+	for name, c := range map[string]struct {
+		stored  string // the password; "old" is one that the registry no longer takes
+		state   string
+		private bool
+		stderr  []byte
+		auth    error // what the registry says of the sign-in, nil by its password
+		runs    string
+		now     string
+		refused string
+	}{
+		"expired, public":           {"old", registryauth.Accepted, false, wrong, nil, "pull config pull up", registryauth.Refused, ""},
+		"locked out, public":        {"old", registryauth.Accepted, false, []byte("Error response from daemon: " + lockout + "\n"), &dockerapi.APIError{StatusCode: 429, Message: lockout}, "pull config pull up", registryauth.Refused, ""},
+		"expired, private":          {"old", registryauth.Accepted, true, wrong, nil, "pull config pull config", registryauth.Refused, "it no longer accepts the sign-in stored on this host; an admin can replace it" + sharedTab + ", and Check now there asks " + shopRegistry + " again"},
+		"accepted again, private":   {"right", registryauth.Refused, true, wrong, nil, "pull config pull up", registryauth.Accepted, ""},
+		"set aside, public":         {"old", registryauth.Refused, false, wrong, nil, "pull up", registryauth.Refused, ""},
+		"set aside still, private":  {"old", registryauth.Refused, true, wrong, nil, "pull config", registryauth.Refused, "it no longer accepts the sign-in stored on this host; an admin can replace it" + sharedTab + ", and Check now there asks " + shopRegistry + " again"},
+		"accepted, public, no wait": {"right", registryauth.Accepted, false, wrong, nil, "pull up", registryauth.Accepted, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, deps := newSignInRig(t)
+			registryauthtest.SignIn(t, r.env, shopRegistry, c.stored)
+			r.exec("UPDATE docker_registry_logins SET state = ?", c.state)
+			r.clock.Advance(time.Hour)
+			r.takes("right", c.private, c.stderr)
+			if c.auth != nil {
+				r.registries.Answer = func(dockerapi.RegistryAuth) error { return c.auth }
+			}
+			_, err := Run(t.Context(), deps(), shop, time.Second)
+			if e := errcode.From(err); c.refused == "" && err != nil || c.refused != "" &&
+				(e.Code != errcode.DockerRegistryRefused || e.Detail != shopRegistry+" refused the image of service db in project shop: "+c.refused) {
+				t.Errorf("Run = %v, want the refusal %q", err, c.refused)
+			}
+			if got := r.verbs(); got != c.runs {
+				t.Errorf("commands %q, want %q", got, c.runs)
+			}
+			if got := registryauthtest.State(t, r.env, shopRegistry); got != c.now {
+				t.Errorf("the sign-in is %s, want %s", got, c.now)
+			}
+			want := map[string]string{}
+			if c.now == registryauth.Accepted {
+				want[shopRegistry] = c.stored
+			}
+			if got := r.dir.Entries(); !maps.Equal(got, want) {
+				t.Errorf("the file holds %q, want %q", got, want)
+			}
+			if err != nil && strings.Contains(err.Error(), "old") || strings.Contains(r.log.String(), "password old") {
+				t.Errorf("the password is in %v or in the log %s", err, r.log.String())
+			}
+		})
+	}
+
+	// One more run is the most, whatever the sign-ins say.
+	_, run, always := shopRig()
+	run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
+		if verb == "config" {
+			return &core.CmdResult{Stdout: []byte(shopImages)}
+		}
+		return &core.CmdResult{ExitCode: 18, Stderr: wrong}
+	}
+	always.Registries = alwaysAgain{}
+	if err := PullUp(t.Context(), always, shop, time.Second); err == nil || len(run.vectors()) != 4 {
+		t.Errorf("err = %v after the commands %q, want the pull twice, with a look at the images after each", err, run.vectors())
+	}
+
+	// The configuration can no longer be written: what the first run showed is
+	// the better answer.
+	r, deps := newSignInRig(t)
+	registryauthtest.SignIn(t, r.env, shopRegistry, "old")
+	r.takes("right", false, wrong)
+	d := deps()
+	d.Registries = brokenAfterwards{d.Registries, new(int)}
+	if err := PullUp(t.Context(), d, shop, time.Second); errcode.From(err).Code != errcode.DockerRegistryRefused || r.verbs() != "pull config" {
+		t.Errorf("err = %v after %q, want %s after the one run", err, r.verbs(), errcode.DockerRegistryRefused)
+	}
+}
+
+// alwaysAgain sees a better chance in every other run.
+type alwaysAgain struct{ noSignIns }
+
+func (alwaysAgain) Explain(context.Context, string, map[string]string, []byte) (bool, error) {
+	return true, errors.New("refused")
+}
+
+// brokenAfterwards can write its file once.
+type brokenAfterwards struct {
+	Registries
+	syncs *int
+}
+
+func (b brokenAfterwards) Sync(ctx context.Context) error {
+	if *b.syncs++; *b.syncs > 1 {
+		return errors.New("no space left on device")
+	}
+	return b.Registries.Sync(ctx)
+}
+
+// What a person reads of a failed run. Compose's stderr may hold values of the
+// project's environment, and only a registry's refusal is one.
+func TestRegistryComposeText(t *testing.T) {
+	const denied = `failed to resolve reference "` + shopDB + `": pull access denied, repository does not exist or may require authorization: authorization failed: no basic auth credentials`
+	const secret = `time="2026-12-23T11:02:27Z" level=warning msg="The \"hunter2\" variable is not set. Defaulting to a blank string."` + "\n"
+	const command = "HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config " +
+		"docker compose --project-directory /srv/shop -p shop -f /srv/shop/compose.yaml -f /srv/shop/extra.yaml --env-file /srv/shop/.env --profile web "
+	stack := shop
+	stack.Commit, stack.MaxMemory = "0123abc", 512<<20
+	instance := shop
+	instance.Label = "instance pg1"
+
+	refusal := func(p Project, off bool) string {
+		step := "an admin can sign in" + sharedTab
+		if off {
+			step = "turn the docker module on to change its sign-ins"
+		}
+		return shopRegistry + " refused the image of service db in " + p.label() + ": it asks for a sign-in, or has no such image; " + step
+	}
+	for name, stderr := range map[string]string{
+		"5.6": secret + " Image nginx:1.27 Pulling \n Image " + shopDB + " Pulling \n Image " + shopDB + " Error " + denied +
+			"\n Image nginx:1.27 Interrupted \nError response from daemon: " + denied + "\nError response from daemon: " + denied + "\n",
+		"2.35": secret + " web Pulling \n db Pulling \n db Error " + denied + "\n web Error " + denied + "\nError response from daemon: " + denied + "\n",
+		"2.24": secret + " web Pulling \n db Pulling \n web Error \n db Error \nError response from daemon: " + denied + "\n",
+	} {
+		for _, p := range []Project{shop, stack, instance} {
+			for _, off := range []bool{false, true} {
+				r, deps := newSignInRig(t)
+				if off {
+					r.exec("INSERT INTO core_meta (key, value) VALUES ('module_enabled.docker', '0')")
+				}
+				r.run.answer = func(ctx context.Context, cmd core.Cmd, verb string) *core.CmdResult {
+					if verb != "config" {
+						return &core.CmdResult{ExitCode: 18, Stderr: []byte(stderr)}
+					}
+					if until, ok := ctx.Deadline(); !ok || time.Until(until) > time.Minute || cmd.MaxMemory != p.MaxMemory {
+						t.Errorf("the look at the images may last until %v and take %s, want a minute and %s", until, cmd.MaxMemory, p.MaxMemory)
+					}
+					return &core.CmdResult{Stdout: []byte(shopImages)}
+				}
+				err := PullUp(t.Context(), deps(), p, time.Second)
+				if e := errcode.From(err); e.Code != errcode.DockerRegistryRefused || e.Detail != refusal(p, off) {
+					t.Errorf("%s, %s, off %t: %s %q\nwant %q", name, p.label(), off, e.Code, e.Detail, refusal(p, off))
+				}
+				if got := r.verbs(); got != "pull config" {
+					t.Errorf("%s: commands %q, want no other run", name, got)
+				}
+				if strings.Contains(r.log.String(), "hunter2") {
+					t.Errorf("%s: the log holds what Compose printed: %s", name, r.log.String())
+				}
+			}
+		}
+	}
+
+	general := func(command string) string {
+		return "the docker compose pull command of project shop failed with exit status 18" + command
+	}
+	onHost := general("; to see why, run this on the host: " + command + "pull")
+	for name, stderr := range map[string]string{
+		"a permission of the host": "Error response from daemon: error while creating mount source path '/srv/hunter2': mkdir /srv/hunter2: permission denied\n",
+		"a port in use":            "Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint shop-web-1: failed to bind host port 0.0.0.0:80/tcp: address already in use\n",
+		"a proxy":                  ` web Error Get "https://registry-1.docker.io/v2/": Forbidden` + "\n" + `Error response from daemon: Get "https://registry-1.docker.io/v2/": Forbidden` + "\n",
+		"an invalid file":          "yaml: line 3: mapping values are not allowed in this context: hunter2\n",
+		"no such image":            ` Image nginx:1.27 Error failed to resolve reference "nginx:1.27": nginx:1.27: not found` + "\n",
+		"nothing":                  "",
+	} {
+		for want, p := range map[string]Project{onHost: shop, general("; to see why, run docker compose pull in a clone of the repository at commit 0123abc"): stack} {
+			r, deps := newSignInRig(t)
+			registryauthtest.SignIn(t, r.env, shopRegistry, "right")
+			r.run.answer = func(context.Context, core.Cmd, string) *core.CmdResult {
+				return &core.CmdResult{ExitCode: 18, Stderr: []byte(stderr)}
+			}
+			err := PullUp(t.Context(), deps(), p, time.Second)
+			if e := errcode.From(err); e.Code != errcode.DockerComposeUnavailable || e.Detail != want {
+				t.Errorf("%s: %s %q\nwant %q", name, e.Code, e.Detail, want)
+			}
+			if got := r.verbs(); got != "pull" || r.registries.Asked() != 0 {
+				t.Errorf("%s: commands %q and %d questions, want the one run and none", name, got, r.registries.Asked())
+			}
+		}
+	}
+
+	// Without the images there is nothing to say about a registry.
+	for name, config := range map[string]*core.CmdResult{
+		"config fails": {ExitCode: 1, Stdout: []byte(shopImages)}, "config prints something else": {Stdout: []byte("hunter2")},
+		"no service has an image": {Stdout: []byte(`{"name":"shop","services":{"web":{"build":{"context":"/srv/shop"}}}}`)},
+	} {
+		r, deps := newSignInRig(t)
+		r.run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
+			if verb == "config" {
+				return config
+			}
+			return &core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied(shopDB)}
+		}
+		if err := PullUp(t.Context(), deps(), shop, time.Second); errcode.From(err).Detail != onHost {
+			t.Errorf("%s: %v, want %q", name, err, onHost)
+		}
+	}
+	// A down asks no registry, whatever it prints.
+	r, deps := newSignInRig(t)
+	r.run.answer = func(context.Context, core.Cmd, string) *core.CmdResult {
+		return &core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied(shopDB)}
+	}
+	if err := Down(t.Context(), deps(), shop); errcode.From(err).Code != errcode.DockerComposeUnavailable || r.verbs() != "down" {
+		t.Errorf("Down = %v after %q, want %s after the one run", err, r.verbs(), errcode.DockerComposeUnavailable)
+	}
+}

@@ -73,7 +73,7 @@ func updateProject(r composeRun) update.Project {
 }
 
 func (k dk) updateDeps(env core.Env) update.Deps {
-	return update.Deps{Exec: env.Exec, Docker: k.d.docker, Lstat: k.d.lstat, ReadFile: k.d.readFile}
+	return update.Deps{Exec: env.Exec, Docker: k.d.docker, Registries: k.signIns(env), Lstat: k.d.lstat, ReadFile: k.d.readFile}
 }
 
 // prepareUpdate runs every check of a Compose run on project, with its
@@ -348,9 +348,6 @@ func (h composeUpdateHandler) task(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return ComposeUpdated{}, core.Definite(err)
 	}
-	if err := env.Files.WriteManaged(ctx, "docker", dockerConfigDir, "config.json", []byte("{}\n"), 0o600, 0, 0); err != nil {
-		return ComposeUpdated{}, core.Definite(fmt.Errorf("docker: write %s/config.json: %w", dockerConfigDir, err))
-	}
 	d, p := h.k.updateDeps(env), updateProject(r)
 	rec, err := update.Capture(ctx, d, p)
 	if err != nil {
@@ -508,9 +505,6 @@ func (h composeUpdateHandler) Inverse(ctx context.Context, env core.Env, e core.
 	r, rec, err := h.undoRefusal(ctx, env, e)
 	if err != nil {
 		return core.InverseResult{}, err
-	}
-	if err := env.Files.WriteManaged(ctx, "docker", dockerConfigDir, "config.json", []byte("{}\n"), 0o600, 0, 0); err != nil {
-		return core.InverseResult{}, core.Definite(fmt.Errorf("docker: write %s/config.json: %w", dockerConfigDir, err))
 	}
 	return core.InverseResult{}, h.putBack(ctx, env, updateProject(r), rec)
 }

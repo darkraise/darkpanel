@@ -151,13 +151,3 @@ func renderEnv(engine, superPassword string) []byte {
 	e, _ := engineOf(engine)
 	return []byte(e.passwordEnv + "=" + superPassword + "\n")
 }
-
-// dockerPath is the one program the module runs.
-const dockerPath = "/usr/bin/docker"
-
-// composeArgs is the allowlisted argument vector of a Compose verb on the
-// instance name below tree.
-func composeArgs(tree, name string, verb ...string) []string {
-	dir := tree + "/" + name
-	return append([]string{"compose", "--project-directory", dir, "-p", projectName(name), "-f", dir + "/" + composeFileName}, verb...)
-}

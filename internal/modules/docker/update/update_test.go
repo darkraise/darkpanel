@@ -133,19 +133,21 @@ func (a *fakeAPI) logged() []string {
 }
 
 // fakeRunner records each Compose command in the daemon's log by its verb
-// and plays it through on.
+// and plays it through on. answer, when set, answers those that it gives a
+// result for.
 type fakeRunner struct {
-	api  *fakeAPI
-	mu   sync.Mutex
-	cmds []core.Cmd
-	exit map[string]int
-	err  map[string]error
-	on   func(verb string)
+	api    *fakeAPI
+	mu     sync.Mutex
+	cmds   []core.Cmd
+	exit   map[string]int
+	err    map[string]error
+	on     func(verb string)
+	answer func(ctx context.Context, cmd core.Cmd, verb string) *core.CmdResult
 }
 
-func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+func (f *fakeRunner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	verb := ""
-	for _, v := range []string{"pull", "up", "down"} {
+	for _, v := range []string{"pull", "up", "down", "config"} {
 		if slices.Contains(cmd.Args, v) {
 			verb = v
 		}
@@ -158,6 +160,11 @@ func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error
 	f.api.mu.Unlock()
 	if err := f.err[verb]; err != nil {
 		return core.CmdResult{}, err
+	}
+	if f.answer != nil {
+		if res := f.answer(ctx, cmd, verb); res != nil {
+			return *res, nil
+		}
 	}
 	if code := f.exit[verb]; code != 0 {
 		return core.CmdResult{ExitCode: code, Stderr: []byte("POSTGRES_PASSWORD=hunter2 is not valid")}, nil
@@ -215,7 +222,16 @@ func shopRig() (*fakeAPI, *fakeRunner, Deps) {
 		api.add("shop", "web", "c-web2", "sha256:web2", "nginx:1.27", running, "unless-stopped")
 		api.add("shop", "db", "c-db2", "sha256:db2", "registry.example:5000/team/postgres:17", healthy, "unless-stopped")
 	}
-	return api, run, Deps{Exec: run, Docker: api, Poll: time.Millisecond, Lstat: enginetest.Lstat, ReadFile: enginetest.ReadFile}
+	return api, run, Deps{Exec: run, Docker: api, Registries: noSignIns{}, Poll: time.Millisecond, Lstat: enginetest.Lstat, ReadFile: enginetest.ReadFile}
+}
+
+// noSignIns is a host whose registries refuse nothing.
+type noSignIns struct{}
+
+func (noSignIns) Sync(context.Context) error { return nil }
+
+func (noSignIns) Explain(context.Context, string, map[string]string, []byte) (bool, error) {
+	return false, errors.New("noSignIns: a registry refused an image")
 }
 
 var shopRecord = Record{Services: map[string]Image{
@@ -718,7 +734,8 @@ func TestDown(t *testing.T) {
 		t.Errorf("Down = %v, want %s without what Compose printed", err, errcode.DockerComposeUnavailable)
 	}
 	odd := Project{Name: "shop", Dir: "/srv/my app", Files: []string{"/srv/my app/$(id).yaml"}}
-	const want = "run this on the host: docker compose --project-directory '/srv/my app' -p shop -f '/srv/my app/$(id).yaml' down"
+	const want = "run this on the host: HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config " +
+		"docker compose --project-directory '/srv/my app' -p shop -f '/srv/my app/$(id).yaml' down"
 	if err := Down(ctx, d, odd); !strings.HasSuffix(errcode.From(err).Detail, want) {
 		t.Errorf("Down = %v, want it to end in a command a shell takes: %s", err, want)
 	}
@@ -754,7 +771,7 @@ func TestVectorsPassTheExecRule(t *testing.T) {
 		Files: []string{"/var/lib/darkpanel-data/stacks/shop/repo/compose.yaml"}, EnvFiles: []string{"/var/lib/darkpanel-data/stacks/shop/.env"},
 		RemoveOrphans: true}
 	for _, args := range [][]string{shop.Args("pull"), shop.Args(shop.up()...), shop.Args("down"), stack.Args("pull"), stack.Args(stack.up()...),
-		stack.Args("down")} {
+		stack.Args("down"), stack.Args("config", "--format", "json")} {
 		matched := false
 		for _, rule := range platform.ProductionRules() {
 			if rule.Path == DockerPath && rule.Match(args) == nil {

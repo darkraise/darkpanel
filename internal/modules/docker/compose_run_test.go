@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -299,26 +301,14 @@ func TestCUStateHashFollowsWhatTheRunActsOn(t *testing.T) {
 	}
 }
 
-func TestCUUpWritesTheDockerConfigThenRuns(t *testing.T) {
+func TestCUUpChecksTheConfigThenRuns(t *testing.T) {
 	h := newDKHost(t)
 	p := cuProject(t, h)
 	cuContainers(h)
 	upKey := cuKey(composeArgs(p, p.Profiles, "up", "-d", "--no-build"))
-	var ran bool
-	var config string
-	env := h.env("chg1")
-	env.Exec = cuExec{Runner: h, before: func(c core.Cmd) {
-		if cuKey(c.Args) == upKey {
-			ran = true
-			config = string(h.managed[dockerConfigDir+"/config.json"])
-		}
-	}}
-	raw, err := h.dk().composeUp().Handler.Apply(context.Background(), env, json.RawMessage(cuInput))
+	raw, err := cuApply(t, h, h.dk().composeUp(), cuInput)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
-	}
-	if !ran || config != "{}\n" {
-		t.Errorf("up ran %v with docker-config/config.json %q, want it written as \"{}\\n\" before the run", ran, config)
 	}
 	last := cuLastCmd(t, h)
 	if last.Path != "/usr/bin/docker" || cuKey(last.Args) != upKey {
@@ -372,9 +362,6 @@ func TestCUOtherVerbsRunTheirVectorAndRecordTheRun(t *testing.T) {
 			last := cuLastCmd(t, h)
 			if last.Path != "/usr/bin/docker" || cuKey(last.Args) != cuKey(composeArgs(p, p.Profiles, tc.verb...)) {
 				t.Errorf("last command %s %q, want the %s vector", last.Path, cuKey(last.Args), tc.verb[0])
-			}
-			if got := h.managed[dockerConfigDir+"/config.json"]; string(got) != "{}\n" {
-				t.Errorf("docker-config/config.json = %q, want \"{}\\n\"", got)
 			}
 			if row := cuRow(t, h); row.RunHash != h.dk().configHash(p) {
 				t.Errorf("run hash %q, want %q", row.RunHash, h.dk().configHash(p))
@@ -646,4 +633,67 @@ func TestComposeLockKeys(t *testing.T) {
 	if _, err := core.NewRegistry(cuModule{k: k}); err != nil {
 		t.Fatalf("the registry refused the Compose actions: %v", err)
 	}
+}
+
+// Every run that may pull finds the sign-ins in its configuration, whatever an
+// agent that stopped left of it, and with the docker module off too. No run takes
+// away what root made by hand.
+func TestRegistryCompose(t *testing.T) {
+	w := newUpWorld(t)
+	k := w.h.dk()
+	if _, err := w.h.db.Writer().Exec("INSERT INTO core_meta (key, value) VALUES ('module_enabled.docker', '0')"); err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	env := func(changeID string) core.Env {
+		env := w.env(changeID, "")
+		env.Exec = cuExec{Runner: w.h, before: func(cmd core.Cmd) {
+			for _, verb := range []string{"up", "pull", "down", "restart"} {
+				if slices.Contains(cmd.Args, verb) {
+					found = append(found, verb+" "+strings.TrimSpace(string(w.h.files[registryFile].Data)))
+				}
+			}
+			w.before(cmd)
+		}}
+		return env
+	}
+	ran := func(what string, err error, want ...string) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if !slices.Equal(found, want) {
+			t.Errorf("%s: Compose found %q, want %q", what, found, want)
+		}
+		found = nil
+	}
+	ctx := context.Background()
+	verb := func(def core.ActionDef) error {
+		t.Helper()
+		_, err := def.Handler.Apply(ctx, env("chg1"), json.RawMessage(cuInput))
+		return err
+	}
+
+	const byHand = `{"auths":{"harbor.example.com":{"auth":"eA=="}}}`
+	w.h.files[registryFile] = dkFile{Mode: 0o600, Data: []byte(byHand)}
+	ran("up without a sign-in", verb(k.composeUp()), "up "+byHand)
+	ran("pull without a sign-in", verb(k.composePull()), "pull "+byHand)
+
+	signIn := func(password string) string {
+		registryauthtest.SignIn(t, w.h.env(""), "ghcr.io", password)
+		return `{"auths":{"ghcr.io":{"auth":"` + base64.StdEncoding.EncodeToString([]byte("acme:"+password)) + `"}}}`
+	}
+	entry := signIn("one")
+	ran("up", verb(k.composeUp()), "up "+entry)
+	entry = signIn("two")
+	ran("pull", verb(k.composePull()), "pull "+entry)
+	signIn("three")
+	ran("down and restart ask no registry", errors.Join(verb(k.composeRestart()), verb(k.composeDown())), "restart "+entry, "down "+entry)
+	entry = signIn("four")
+	_, err := w.task(t, env("chg2"), cuInput)
+	ran("an update", err, "pull "+entry, "up "+entry)
+	entry = signIn("five")
+	effects := w.h.journal.effects()
+	_, err = k.composeUpdate().Handler.Inverse(ctx, env("chg3"), effects[len(effects)-1])
+	ran("the undo of an update", err, "up "+entry)
 }

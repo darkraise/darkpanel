@@ -26,6 +26,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -118,7 +119,8 @@ func (s deployState) doc() core.StateDoc {
 }
 
 func (m module) updateDeps(env core.Env) update.Deps {
-	return update.Deps{Exec: env.Exec, Docker: m.d.docker, Poll: m.d.healthPoll, Lstat: m.d.lstat, ReadFile: m.d.readFile}
+	return update.Deps{Exec: env.Exec, Docker: m.d.docker, Registries: registryauth.New(env, m.d.docker, m.d.lstat, m.d.readFile),
+		Poll: m.d.healthPoll, Lstat: m.d.lstat, ReadFile: m.d.readFile}
 }
 
 // healthWait is how long a deploy of stack r waits for its containers.

@@ -12,13 +12,16 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // TestM12NoSecretsAnywhere seeds two instances' superuser and owner
 // passwords and a user's created and reset passwords, then runs every read
-// for each role and every plan, and checks that no password comes back in
-// an answer, a plan, a change, an error, the journal or the log (M12 A3,
-// A7).
+// for each role, every plan and creates that a registry refuses, and checks
+// that no password comes back in an answer, a plan, a change, an error, the
+// journal or the log (M12 A3, A7), nor does the one that the registry repeats.
 func TestM12NoSecretsAnywhere(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)
@@ -112,6 +115,35 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 	}
 	if planned < len(plans)/2 {
 		t.Errorf("%d of %d plans succeeded; the sweep reads too few", planned, len(plans))
+	}
+
+	// The registry repeats the password of the host's sign-in to Compose and to the
+	// Engine, and refuses it or says nothing that the Engine knows.
+	const password = "m12-registry-password" //nolint:gosec // G101: a test value, not a credential
+	secrets = append(secrets, registryauthtest.Forms(password)...)
+	repeated := strings.Join(registryauthtest.Forms(password), " ")
+	r.run.answer = func(verb string) *core.CmdResult {
+		switch verb {
+		case "config":
+			return &core.CmdResult{Stdout: []byte(`{"services":{"db":{"image":"postgres:16"}}}`)}
+		case "up":
+			return &core.CmdResult{ExitCode: 18, Stderr: []byte(" db Error unauthorized: " + repeated + "\nError response from daemon: unauthorized: " + repeated + "\n")}
+		}
+		return nil
+	}
+	for words, code := range map[string]errcode.Code{"unauthorized: ": errcode.DockerRegistryRefused, "strange: ": errcode.DockerRegistryUnreachable} {
+		registryauthtest.SignIn(t, r.cfg.Base, registryauth.Hub, password)
+		r.docker.Answer = func(dockerapi.RegistryAuth) error {
+			return &dockerapi.APIError{StatusCode: 500, Message: words + repeated}
+		}
+		v := r.create(CreateInput{Name: "pg3", Engine: EnginePostgres, Major: "16", Database: "app", Owner: "app_owner"})
+		if v.State != core.StateFailed || v.Error == nil || v.Error.Code != string(code) {
+			t.Errorf("a create that the registry answers with %q ended %s: %+v, want %s", words, v.State, v.Error, code)
+		}
+		keep(v, nil)
+	}
+	if !strings.Contains(log.String(), "strange: [redacted]") {
+		t.Error("the log has nothing of an answer that the Engine does not know")
 	}
 
 	seen = append(seen, log.String())

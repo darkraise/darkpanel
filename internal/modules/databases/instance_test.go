@@ -29,6 +29,8 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -90,6 +92,7 @@ type fakeDocker struct {
 	onUp func(project string, c *dockerapi.ContainerJSON)
 	// images is nil until a test keeps images (rig.keepImages).
 	images *fakeImages
+	registryauthtest.Registries
 }
 
 func newFakeDocker() *fakeDocker {
@@ -202,7 +205,8 @@ func (d *fakeDocker) has(kind, name string) bool {
 
 // fakeRunner records every command and plays docker compose up and down on
 // the fake daemon; fail gives a verb's exit status, onFail, when set, plays what
-// one that fails did before, and onPull a pull that succeeds.
+// one that fails did before, and onPull a pull that succeeds. answer, when set,
+// answers the commands that it gives a result for.
 type fakeRunner struct {
 	mu     sync.Mutex
 	calls  []core.Cmd
@@ -210,6 +214,7 @@ type fakeRunner struct {
 	fail   map[string]int
 	onFail func()
 	onPull func(cmd core.Cmd)
+	answer func(verb string) *core.CmdResult
 }
 
 func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
@@ -217,9 +222,14 @@ func (f *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error
 	f.calls = append(f.calls, cmd)
 	f.mu.Unlock()
 	verb := ""
-	for _, v := range []string{"up", "down", "pull"} {
+	for _, v := range []string{"up", "down", "pull", "config"} {
 		if slices.Contains(cmd.Args, v) {
 			verb = v
+		}
+	}
+	if f.answer != nil {
+		if res := f.answer(verb); res != nil {
+			return *res, nil
 		}
 	}
 	if code := f.fail[verb]; code != 0 {
@@ -266,6 +276,7 @@ type rig struct {
 	t *testing.T
 	// noCompose takes the Compose plugin off the rig's host.
 	noCompose bool
+	signIns   registryauthtest.Dir
 	dbDir     string
 	db        *store.DB
 	docker    *fakeDocker
@@ -293,13 +304,13 @@ func newRig(t *testing.T) *rig {
 	issued := 0
 	r.m = module{d: deps{
 		docker: r.docker, treeDir: r.treeDir, portFree: portFree, healthWait: 5 * time.Second, healthPoll: time.Millisecond,
-		lstat: func(path string) (fs.FileInfo, error) {
+		lstat: r.signIns.Lstat(func(path string) (fs.FileInfo, error) {
 			if r.noCompose {
 				return nil, fs.ErrNotExist
 			}
 			return enginetest.Lstat(path)
-		},
-		readFile: enginetest.ReadFile,
+		}),
+		readFile: r.signIns.ReadFile(enginetest.ReadFile),
 		password: func() (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -316,9 +327,10 @@ func newRig(t *testing.T) *rig {
 	}, set, []store.MigrationSet{{Module: ID, FS: r.m.Manifest().Migrations[core.SideAgent]}}); err != nil {
 		t.Fatal(err)
 	}
-	// The docker module's auto-update tables, which an update and a removal
-	// write; this package cannot import the docker module, which imports it.
-	for _, name := range []string{"0002_image_checks.sql", "0003_image_updates.sql"} {
+	// The docker module's tables of automatic updates, which an update and a
+	// removal write, and of registry sign-ins; this package cannot import the
+	// docker module, which imports it.
+	for _, name := range []string{"0002_image_checks.sql", "0003_image_updates.sql", "0004_registry_logins.sql"} {
 		autoSQL, err := os.ReadFile("../docker/migrations/agent/" + name) //nolint:gosec // G304: a migration of this repository
 		if err != nil {
 			t.Fatal(err)
@@ -335,7 +347,7 @@ func newRig(t *testing.T) *rig {
 	})
 	r.cfg = lifecycle.Config{
 		Side: core.SideAgent, Validator: schema.NewValidator(), Journal: r.journal, Redact: schema.Redact,
-		Base: core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: writer, Sealer: coretest.Sealer{}, Principal: rigAdmin,
+		Base: core.Env{HostID: "h1", DB: r.db, Exec: r.run, Files: r.signIns.Files(writer), Sealer: coretest.Sealer{}, Principal: rigAdmin,
 			Clock: coretest.NewFakeClock(rigT0), Log: slog.New(slog.DiscardHandler)},
 	}
 	r.open()
@@ -754,7 +766,7 @@ func TestCreateFailures(t *testing.T) {
 			t.Fatalf("change = %s, %+v; want failed with the compose command and without its stderr", v.State, v.Error)
 		}
 		// The files a Compose command would read are removed.
-		if msg := v.Error.Message; strings.Contains(msg, r.treeDir) || !strings.HasSuffix(msg, "to see why, run this on the host: docker pull "+pgRef) {
+		if msg := v.Error.Message; strings.Contains(msg, r.treeDir) || !strings.HasSuffix(msg, "to see why, run this on the host: HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config docker pull '"+pgRef+"'") {
 			t.Errorf("error %q; want the command that shows why the image is missing, and none that reads the removed files", msg)
 		}
 		im.tags[pgRef], im.known[pgFirst] = pgFirst, true
@@ -775,7 +787,7 @@ func TestCreateFailures(t *testing.T) {
 		r.run.fail["up"] = 1
 		r.run.onFail = func() { r.docker.volumes["darkpanel-db-pg1-data"] = true }
 		v := r.create(pg1)
-		if v.Error == nil || !strings.Contains(v.Error.Message, "run this on the host: docker compose --project-directory "+r.treeDir+"/pg1 ") {
+		if v.Error == nil || !strings.Contains(v.Error.Message, "run this on the host: HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config docker compose --project-directory "+r.treeDir+"/pg1 ") {
 			t.Fatalf("change = %s, %+v; want failed with the command that shows why", v.State, v.Error)
 		}
 		if text, _ := r.treeFile("pg1/compose.yaml"); text == "" {
@@ -1017,16 +1029,17 @@ func TestLockKeys(t *testing.T) {
 // TestComposeVectorsPassTheExecRule runs the module's two Compose vectors
 // through the agent's production exec allowlist.
 func TestComposeVectorsPassTheExecRule(t *testing.T) {
+	p := module{d: deps{treeDir: TreeDir}}.project("pg1")
 	for _, verb := range [][]string{{"up", "-d", "--no-build"}, {"down"}} {
-		args := composeArgs(TreeDir, "pg1", verb...)
+		args := p.Args(verb...)
 		matched := false
 		for _, rule := range platform.ProductionRules() {
-			if rule.Path == dockerPath && rule.Match(args) == nil {
+			if rule.Path == update.DockerPath && rule.Match(args) == nil {
 				matched = true
 			}
 		}
 		if !matched {
-			t.Errorf("no production exec rule allows %s %v", dockerPath, args)
+			t.Errorf("no production exec rule allows %s %v", update.DockerPath, args)
 		}
 	}
 }

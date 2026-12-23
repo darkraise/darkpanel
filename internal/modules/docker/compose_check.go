@@ -502,8 +502,7 @@ func (k dk) composeObjectLabels(ctx context.Context, kind, name string) (map[str
 // diagnostics can quote values it resolved from env files, so none of its
 // output is ever reported.
 func composeFailureDetail(verb string, args []string, exit int) string {
-	return "the docker compose " + verb + " command failed with exit status " + strconv.Itoa(exit) +
-		"; to see why, run this on the host: " + update.HostCommand(args)
+	return "the docker compose " + verb + " command failed with exit status " + strconv.Itoa(exit) + update.SeeWhy + update.HostCommand(args)
 }
 
 // planCompose renders the diff every Compose action shows: "runs the

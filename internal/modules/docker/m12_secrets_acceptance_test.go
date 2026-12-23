@@ -28,8 +28,8 @@ import (
 // plans, results and errors of the update and the update window, and checks
 // that no value comes back in an answer, a plan, an error, an effect, the
 // journal or the log (M12 A3, A7). The same goes for the passwords of registry
-// sign-ins, which the registry repeats in what it answers to a sign-in, a check
-// and a pull, and no table holds them unsealed.
+// sign-ins, which the registry repeats in what it answers to a sign-in, a check, a
+// pull and Compose, and no table holds them unsealed.
 func TestM12NoSecretsAnywhere(t *testing.T) {
 	ctx := context.Background()
 	secrets := []string{"m12-env-value-one", "m12-env-value-two", "m12-registry-first", "m12-registry-second"}
@@ -222,6 +222,8 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 	}
 	// Once it is stored, the registry repeats it to whatever uses it, and takes it no
 	// more or says nothing that the Engine knows.
+	private := ccProject(t, h, "private")
+	ccConfig(h, private, private.Profiles, `{"name":"private","services":{"web":{"image":"r.example/app:1"}}}`)
 	icImage(h, "r.example/app:1", icDigest('3'), icDigest('3'))
 	icContainer(h, "private-1", "r.example/app:1", nil)
 	h.docker.pulls["r.example/app:1"] = []dockerapi.PullMessage{{Status: "Pull complete"}}
@@ -232,8 +234,13 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 		}
 		return dkAPIError(500, "%s", said("denied:"))
 	}
+	stderr := []byte(" Image r.example/app:1 Error " + said("denied:") + "\n")
+	for _, args := range [][]string{{"pull"}, {"up", "-d", "--no-build"}} {
+		h.results[cuKey(composeArgs(private, private.Profiles, args...))] = core.CmdResult{ExitCode: 18, Stderr: stderr}
+	}
 	for words, code := range map[string]errcode.Code{"unauthorized:": errcode.DockerRegistryRefused, "strange:": errcode.DockerRegistryUnreachable} {
-		for action, in := range map[string]string{"images.check": `{"force":true}`, "image.pull": `{"image":"r.example/app:1"}`} {
+		for action, in := range map[string]string{"images.check": `{"force":true}`, "image.pull": `{"image":"r.example/app:1"}`,
+			"compose.pull": `{"project":"private"}`, "compose.up": `{"project":"private"}`} {
 			if v := signIn(secrets[2], nil); v.State != core.StateCompleted {
 				t.Fatalf("the sign-in ended %s: %+v", v.State, v.Error)
 			}

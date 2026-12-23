@@ -25,7 +25,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
-	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -595,27 +595,9 @@ func (m module) ensureNetwork(ctx context.Context) error {
 	return nil
 }
 
-// seeWhy comes before the command that shows why another one failed.
-const seeWhy = "; to see why, run this on the host: docker "
-
-// compose runs a Compose verb on instance name's project, once
-// engine.CheckComposeRun passed. A failure names the command and leaves out
-// what Compose printed.
+// compose runs a Compose verb on instance name's project.
 func (m module) compose(ctx context.Context, env core.Env, name string, verb ...string) error {
-	if err := engine.CheckComposeRun(m.d.lstat, m.d.readFile); err != nil {
-		return err
-	}
-	args := composeArgs(m.d.treeDir, name, verb...)
-	res, err := env.Exec.Run(ctx, core.Cmd{Path: dockerPath, Args: args})
-	if err != nil {
-		return fmt.Errorf("databases: docker compose %s for %s: %w", verb[0], name, err)
-	}
-	if res.ExitCode != 0 {
-		return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf(
-			"the docker compose %s command of instance %s failed with exit status %d"+seeWhy+"%s",
-			verb[0], name, res.ExitCode, strings.Join(args, " ")))
-	}
-	return nil
+	return update.Compose(ctx, m.updateDeps(env), m.project(name), verb...)
 }
 
 // waitHealthy waits until the container's healthcheck passes.
@@ -690,13 +672,13 @@ func (m module) abandon(ctx context.Context, env core.Env, r record, cause error
 	// The Compose command of cause reads files that are gone now. Compose pulls
 	// the image before it makes the volume, which is what fails most often.
 	e := errcode.From(cause)
-	what, _, ok := strings.Cut(e.Detail, seeWhy)
+	what, _, ok := strings.Cut(e.Detail, update.SeeWhy)
 	if !ok {
 		return cause
 	}
 	major, _ := majorOf(r.Engine, r.Major)
 	if _, err := m.d.docker.InspectImage(ctx, major.Image()); dockerapi.IsNotFound(err) {
-		what += " and its image was not pulled" + seeWhy + "pull " + major.Image()
+		what += " and its image was not pulled" + update.SeeWhy + update.HostCommand([]string{"pull", major.Image()})
 	}
 	return errcode.New(e.Code, what)
 }

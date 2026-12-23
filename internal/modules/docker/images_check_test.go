@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -1011,16 +1013,23 @@ func TestRegistryAsksRarely(t *testing.T) {
 			t.Fatalf("hour %d: %d questions, want %d", hour, r.questions(), want)
 		}
 	}
-	// Then somebody presses Check now and pulls every minute.
+	// Then somebody presses Check now, pulls and runs Compose every minute.
+	p := ccProject(t, r.h, "shop")
+	r.h.files[pluginDir], r.h.files[pluginDir+"/docker-compose"] = dkFile{Mode: fs.ModeDir | 0o755}, dkFile{Mode: 0o755}
+	ccConfig(r.h, p, p.Profiles, `{"name":"shop","services":{"web":{"image":"`+app+`"}}}`)
+	r.h.results[cuKey(composeArgs(p, p.Profiles, "pull"))] = core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied(app)}
 	before := r.questions()
 	for minute := 1; minute <= 45; minute++ {
 		r.h.clock.Advance(time.Minute)
 		if got := r.check(true); got[app] != "registry sign-in refused" {
 			t.Fatalf("minute %d: the check says %v", minute, got)
 		}
-		_, err := r.k.imagePull(newPullHub(r.h.clock)).Handler.Apply(context.Background(), r.h.env("chg1"), plInput(app))
-		if e := errcode.From(err); e.Code != errcode.DockerRegistryRefused || !strings.Contains(e.Detail, "it no longer accepts the sign-in") {
-			t.Fatalf("minute %d: the pull: %v", minute, err)
+		_, pull := r.k.imagePull(newPullHub(r.h.clock)).Handler.Apply(context.Background(), r.h.env("chg1"), plInput(app))
+		_, compose := cuApply(t, r.h, r.k.composePull(), cuInput)
+		for name, err := range map[string]error{"the pull": pull, "Compose": compose} {
+			if e := errcode.From(err); e.Code != errcode.DockerRegistryRefused || !strings.Contains(e.Detail, "it no longer accepts the sign-in") {
+				t.Fatalf("minute %d: %s: %v", minute, name, err)
+			}
 		}
 		if want := minute / 15; r.questions()-before != want {
 			t.Fatalf("minute %d: %d questions, want %d", minute, r.questions()-before, want)

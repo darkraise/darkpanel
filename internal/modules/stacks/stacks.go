@@ -55,6 +55,7 @@ type dockerAPI interface {
 	InspectContainer(ctx context.Context, id string) (dockerapi.ContainerJSON, error)
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	TagImage(ctx context.Context, id, repo, tag string) error
+	CheckAuth(ctx context.Context, auth dockerapi.RegistryAuth) error
 }
 
 // deps is what the module reaches outside core.Env; tests replace it.

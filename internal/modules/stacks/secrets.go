@@ -655,7 +655,8 @@ func (m module) project(r row) update.Project {
 	if r.Subdirectory != "" {
 		work += "/" + r.Subdirectory
 	}
-	p := update.Project{Name: r.Name, Dir: work, EnvFiles: []string{dir + "/" + envFileName}, Profiles: r.Profiles, RemoveOrphans: true}
+	p := update.Project{Name: r.Name, Dir: work, EnvFiles: []string{dir + "/" + envFileName}, Profiles: r.Profiles, RemoveOrphans: true,
+		MaxMemory: maxRunMemory}
 	for _, f := range r.ComposeFiles {
 		p.Files = append(p.Files, work+"/"+f)
 	}

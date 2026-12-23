@@ -1,6 +1,9 @@
 package registryauth
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // FuzzReference feeds an arbitrary string to Normalize and Of: neither
 // panics, Normalize gives either a registry or a problem, a normalised registry
@@ -23,6 +26,26 @@ func FuzzReference(f *testing.F) {
 		}
 		if got := Of(registry + "/a:1"); got != registry {
 			t.Fatalf("an image of %q is of %q", registry, got)
+		}
+	})
+}
+
+// FuzzRefusedServices feeds arbitrary output of Compose to refusedServices,
+// which neither panics nor names anything but services of the project, sorted.
+func FuzzRefusedServices(f *testing.F) {
+	for _, s := range []string{compose5Denied, compose5Up, compose5Wrong, compose235Denied, compose235Wrong, compose224Denied, compose224Wrong,
+		compose5Classic, compose235Classic, compose235ClassicWrong, compose224Classic, compose224ClassicWrong} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, stderr string) {
+		services, sure := refusedServices(composeImages, []byte(stderr))
+		if len(services) == 0 || !slices.IsSorted(services) {
+			t.Fatalf("services %q (%t), want some, sorted", services, sure)
+		}
+		for _, s := range services {
+			if composeImages[s] == "" {
+				t.Fatalf("service %q is none of the project's", s)
+			}
 		}
 	})
 }

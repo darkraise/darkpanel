@@ -13,6 +13,9 @@ import (
 
 const v1r05Secret = "placeholder-secret"
 
+// hostCommand is the start of a command for the operator, up to docker.
+const hostCommand = "to see why, run this on the host: HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config docker "
+
 // v1r05Stderr is a Compose diagnostic whose last line quotes a value that came from an env file.
 func v1r05Stderr() []byte {
 	return []byte("warning: the TAG variable is not set\nservice \"web\" has an invalid image \"nginx:" + v1r05Secret + "\"\n\n")
@@ -46,8 +49,8 @@ func TestV1r05FailedConfigReportsOnlyTheExitStatus(t *testing.T) {
 			h.results[strings.Join(composeArgs(p, nil, "config", "--format", "json"), " ")] = core.CmdResult{ExitCode: tc.code, Stderr: tc.stderr}
 			_, err := ccPrepare(h, "shop", nil)
 			ccRefused(t, err, errcode.DockerComposeUnavailable)
-			want := fmt.Sprintf(`the docker compose config command failed with exit status %d; to see why, run this on the host: docker %s`,
-				tc.code, strings.Join(composeArgs(p, nil, "config"), " "))
+			want := fmt.Sprintf(`the docker compose config command failed with exit status %d; %s%s`,
+				tc.code, hostCommand, strings.Join(composeArgs(p, nil, "config"), " "))
 			if got := errcode.From(err).Detail; got != want {
 				t.Errorf("detail %q, want %q", got, want)
 			}
@@ -108,8 +111,8 @@ func TestV1r05FailedRunReportsOnlyTheVerbAndStatus(t *testing.T) {
 			before := cuRow(t, h)
 			h.results[cuKey(composeArgs(p, p.Profiles, tc.args...))] = core.CmdResult{ExitCode: tc.code, Stderr: tc.stderr}
 			_, err := cuApply(t, h, tc.def(h.dk()), cuInput)
-			want := fmt.Sprintf(`the docker compose %s command failed with exit status %d; to see why, run this on the host: docker %s`,
-				tc.verb, tc.code, strings.Join(composeArgs(p, p.Profiles, tc.args...), " "))
+			want := fmt.Sprintf(`the docker compose %s command of project shop failed with exit status %d; %s%s`,
+				tc.verb, tc.code, hostCommand, strings.Join(composeArgs(p, p.Profiles, tc.args...), " "))
 			var coded *errcode.Error
 			if !errors.As(err, &coded) || coded.Code != errcode.DockerComposeUnavailable || coded.Detail != want {
 				t.Fatalf("Apply = %v, want docker.compose_unavailable %q", err, want)
@@ -133,9 +136,9 @@ func TestV1r05FailureDetailNamesTheAgentsCommand(t *testing.T) {
 		want string
 	}{
 		{"up", strings.Fields("compose --project-directory /srv/shop -p shop -f /srv/shop/compose.yaml -f /srv/shop/override.yaml --env-file /srv/shop/.env --profile debug up -d --no-build"), 3,
-			`the docker compose up command failed with exit status 3; to see why, run this on the host: docker compose --project-directory /srv/shop -p shop -f /srv/shop/compose.yaml -f /srv/shop/override.yaml --env-file /srv/shop/.env --profile debug up -d --no-build`},
+			`the docker compose up command failed with exit status 3; ` + hostCommand + `compose --project-directory /srv/shop -p shop -f /srv/shop/compose.yaml -f /srv/shop/override.yaml --env-file /srv/shop/.env --profile debug up -d --no-build`},
 		{"config", []string{"compose", "--project-directory", "/srv/my app", "-p", "shop", "-f", "/srv/my app/$(id)/it's.yaml", "config"}, 1,
-			`the docker compose config command failed with exit status 1; to see why, run this on the host: docker compose --project-directory '/srv/my app' -p shop -f '/srv/my app/$(id)/it'\''s.yaml' config`},
+			`the docker compose config command failed with exit status 1; ` + hostCommand + `compose --project-directory '/srv/my app' -p shop -f '/srv/my app/$(id)/it'\''s.yaml' config`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.verb, func(t *testing.T) {

@@ -184,14 +184,13 @@ This page is the written threat model of Darkpanel. It states what the product p
 - Both remote loaders are switched off with `COMPOSE_EXPERIMENTAL_GIT_REMOTE=false` and the OCI equivalent, `up` always runs with `--no-build`, and nothing is inherited from the agent's environment: it holds the runner's fixed base, the Darkpanel-owned `DOCKER_CONFIG` and the two remote-loader switches. There is no `HOME`, so Compose reads a path that starts with `~` below the project's directory, and it leads neither to root's files nor to those of `DOCKER_CONFIG` (`internal/platform/exec_rules.go`, `internal/modules/docker/compose_run.go`, `internal/modules/docker/compose`).
 - A project named `darkpanel*`, or one that touches an object labelled `darkpanel.module`, is refused with `docker.owned` (`internal/modules/docker/compose_check.go`).
 - The resolved configuration is read as strict JSON and fuzzed (`internal/modules/docker/compose`).
-- A failed `docker compose config` or run reports its exit status and the command to run on the host to see why, and no byte of Compose's stderr reaches an error, a change record or a log line, because Compose can quote values it resolved from env files (`internal/modules/docker`). A refusal of the resolved configuration names services, object keys and members, never a resolved value (`internal/modules/docker/compose`). A missing `env_file` is named by its path as the project's files write it, and not at all when that path holds a variable.
+- A failed `docker compose config` or run reports its exit status and the command to run on the host to see why, and no byte of Compose's stderr reaches an error, a change record or a log line, because Compose can quote values it resolved from env files (`internal/modules/docker`). The stderr of a failed `up` or `pull` is searched for a registry's refusal alone, which is then reported in Darkpanel's words, with the registry and the names that the project gives its services (`internal/modules/docker/update`, `internal/modules/docker/registryauth`). A refusal of the resolved configuration names services, object keys and members, never a resolved value (`internal/modules/docker/compose`). A missing `env_file` is named by its path as the project's files write it, and not at all when that path holds a variable.
 - `docker.compose.update` compares hashes that cover the values of env files. It hands the resolved configuration back to Compose on its stdin, so no value is written to disk, and shows no hash (`internal/modules/docker/compose_update.go`).
 
 #### Residual risk
 
 - A Compose file can still mount host paths and start privileged containers, which is root-equivalent by design.
 - The key allowlist follows the Compose version installed on the host.
-- Private registry pulls through Compose are unsupported.
 
 ### Secret handling and delivery
 

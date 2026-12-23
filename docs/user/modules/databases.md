@@ -373,7 +373,7 @@ same change ran.
 
 When a create fails before its data volume exists, Darkpanel removes what it
 made and the name is free again. When that is because the image could not be
-pulled, the change's error names the `docker pull` that shows why. Once the
-volume exists, the instance is
+pulled, the change's error says that Docker Hub refused it and what to do, or
+names the `docker pull` that shows why. Once the volume exists, the instance is
 kept with its files and record, because the volume's superuser password is
 held only there; undo the change to remove it.

@@ -158,6 +158,9 @@ func (r refusal) reason() imagecheck.Reason {
 	return imagecheck.ReasonNoAccess
 }
 
+// enableModule is the next step while nobody can list or change the sign-ins.
+const enableModule = "turn the docker module on to change its sign-ins"
+
 // words are what a person reads of r. who says which registry refused what.
 func (h *Host) words(ctx context.Context, who, registry string, r refusal) string {
 	const tab = " under Registries on the host's Docker tab"
@@ -178,7 +181,7 @@ func (h *Host) words(ctx context.Context, who, registry string, r refusal) strin
 			"an admin can replace the sign-in"+tab
 	}
 	if h.moduleOff(ctx) {
-		step = "turn the docker module on to change its sign-ins"
+		step = enableModule
 	}
 	return who + ": " + why + "; " + step
 }

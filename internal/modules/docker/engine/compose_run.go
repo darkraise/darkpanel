@@ -54,8 +54,9 @@ func FileOwner(path string, info fs.FileInfo) (uint32, error) {
 }
 
 // checkDockerConfig checks the DOCKER_CONFIG of the runs. It may be absent,
-// because the first run creates it; a credential helper, a plugin directory
-// or a cli-plugins entry there would make the root CLI run another program.
+// because the first registry sign-in creates it; a credential helper, a plugin
+// directory or a cli-plugins entry there would make the root CLI run another
+// program.
 func checkDockerConfig(lstat func(string) (fs.FileInfo, error), readFile func(string) ([]byte, error)) error {
 	info, err := lstat(DockerConfigDir)
 	if errors.Is(err, fs.ErrNotExist) {

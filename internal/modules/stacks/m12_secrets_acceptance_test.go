@@ -12,6 +12,9 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // m12Principals are a viewer, an operator and an admin of the rig's host.
@@ -41,8 +44,9 @@ func captureLog(r *rig) *bytes.Buffer {
 
 // TestM12NoSecretsAnywhere seeds a stack's HTTPS token, env values and a
 // second stack's deploy key, then runs every read for each role, every
-// plan and a refused deploy plan, and checks that no value comes back in
-// an answer, a plan, an error, the journal or the log (M12 A3, A7).
+// plan, a refused deploy plan and deploys that a registry refuses, and checks
+// that no value comes back in an answer, a plan, an error, the journal or the
+// log (M12 A3, A7), nor does the password that the registry repeats.
 func TestM12NoSecretsAnywhere(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)
@@ -120,6 +124,35 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 	_, err = dr.planDeploy("shop", c2)
 	wantCode(t, err, errcode.StacksRestricted)
 	keep(nil, err)
+
+	// The registry repeats the password of the host's sign-in to Compose and to the
+	// Engine, and refuses it or says nothing that the Engine knows.
+	const password = "m12-registry-password" //nolint:gosec // G101: a test value, not a credential
+	secrets = append(secrets, registryauthtest.Forms(password)...)
+	repeated := strings.Join(registryauthtest.Forms(password), " ")
+	w.refused = func(c composeCall) []byte {
+		if c.verb != "pull" {
+			return nil
+		}
+		return []byte(" Image nginx:1 Error unauthorized: " + repeated + "\nError response from daemon: unauthorized: " + repeated + "\n")
+	}
+	for words, code := range map[string]errcode.Code{"unauthorized: ": errcode.DockerRegistryRefused, "strange: ": errcode.DockerRegistryUnreachable} {
+		registryauthtest.SignIn(t, r.env, registryauth.Hub, password)
+		r.docker.Answer = func(dockerapi.RegistryAuth) error {
+			return &dockerapi.APIError{StatusCode: 500, Message: words + repeated}
+		}
+		out, e, err := dr.deploy("shop", c1)
+		wantCode(t, err, code)
+		keep(out, err)
+		seen = append(seen, e)
+		for _, p := range m12Principals {
+			raw, err := r.engine.Read(ctx, p, refGet, json.RawMessage(`{"name":"shop"}`))
+			keep(string(raw), err)
+		}
+	}
+	if !strings.Contains(log.String(), "strange: [redacted]") {
+		t.Error("the log has nothing of an answer that the Engine does not know")
+	}
 
 	seen = append(seen, log.String())
 	r.leaks(secrets, seen...)

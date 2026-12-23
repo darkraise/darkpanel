@@ -325,8 +325,11 @@ directory in its place. So run `docker.compose.down` first, move the files, writ
 their new place into the Compose file as a whole path, and then run
 `docker.compose.up`.
 
-Pulling from a private registry through Compose is not supported, because the
-Compose run has no stored credentials.
+`docker.compose.up`, `docker.compose.pull` and `docker.compose.update` use the
+host's sign-ins to container registries. When a registry refuses an image, the
+run fails with `docker.registry_refused`, and the message names the registry, the
+services and what to do. A sign-in that its registry no longer takes keeps no
+public image away: Darkpanel puts it aside and runs Compose once more without it.
 
 ### Image updates
 

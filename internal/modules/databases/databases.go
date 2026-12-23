@@ -67,6 +67,7 @@ type dockerAPI interface {
 	RemoveContainer(ctx context.Context, id string, opts dockerapi.RemoveContainerOptions) error
 	ListVolumes(ctx context.Context, f dockerapi.Filters) ([]dockerapi.Volume, error)
 	RemoveVolume(ctx context.Context, name string, force bool) error
+	CheckAuth(ctx context.Context, auth dockerapi.RegistryAuth) error
 }
 
 // deps is what the module reaches outside core.Env; tests replace it.

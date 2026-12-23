@@ -5,7 +5,9 @@
 package update
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -34,6 +36,10 @@ const (
 // no other interval.
 const defaultPoll = 2 * time.Second
 
+// imagesTimeout bounds the look at the images of a project whose run a registry
+// refused.
+const imagesTimeout = time.Minute
+
 // settle is how long a container without a healthcheck has to have run
 // before a wait counts it as running: one that crashes right after its start
 // is seen running too. Docker, too, takes a start as successful after 10
@@ -49,28 +55,46 @@ type API interface {
 	TagImage(ctx context.Context, id, repo, tag string) error
 }
 
+// Registries are the host's sign-ins to its container registries, as a Compose
+// run uses them; *registryauth.Host has them.
+type Registries interface {
+	// Sync brings the configuration that Compose reads in line with the sign-ins.
+	Sync(ctx context.Context) error
+	// Explain says why a registry refused an image of what, whose services have
+	// these images, from what Compose wrote to stderr. again says that a second run
+	// may go better.
+	Explain(ctx context.Context, what string, images map[string]string, stderr []byte) (again bool, err error)
+}
+
 // Deps is what the routine reaches the host through. Poll is how often a
 // wait inspects the containers; zero is every two seconds. Lstat and
 // ReadFile are what engine.CheckComposeRun looks at the host with before
-// each Compose run; a run without them fails.
+// each Compose run; a run without them, or without Registries, fails.
 type Deps struct {
-	Exec     core.Runner
-	Docker   API
-	Poll     time.Duration
-	Lstat    func(string) (fs.FileInfo, error)
-	ReadFile func(string) ([]byte, error)
+	Exec       core.Runner
+	Docker     API
+	Registries Registries
+	Poll       time.Duration
+	Lstat      func(string) (fs.FileInfo, error)
+	ReadFile   func(string) ([]byte, error)
 }
 
 // Project is a Compose project as the exec allowlist takes it: every path
 // absolute and clean. RemoveOrphans adds --remove-orphans to every up. Commit,
 // when set, is the one the files are of, in whose place the caller puts another
-// after a failure.
+// after a failure. Label is what a message calls the project, "project <Name>"
+// when empty. MaxMemory bounds a look at its resolved configuration, which other
+// people's files can make very large.
 type Project struct {
 	Name, Dir                 string
 	Files, EnvFiles, Profiles []string
 	RemoveOrphans             bool
 	Commit                    string
+	Label                     string
+	MaxMemory                 core.Memory
 }
+
+func (p Project) label() string { return cmp.Or(p.Label, "project "+p.Name) }
 
 // Image is the image one service ran: its ID, and the reference the
 // service's container was made from.
@@ -108,16 +132,20 @@ func (p Project) up() []string {
 	return verb
 }
 
+// SeeWhy comes before the HostCommand that shows why a run failed.
+const SeeWhy = "; to see why, run this on the host: "
+
 // HostCommand is the docker command of args for the operator to run on the
-// host. It is quoted for a shell, because its paths may hold what one expands,
-// and comes last in a message with no surrounding ", so neither pasting it nor
-// pasting the whole message expands them.
+// host, with the environment the agent gives it: root's own home and sign-ins
+// would show something else. It is quoted for a shell, because its paths may hold
+// what one expands, and comes last in a message with no surrounding ", so neither
+// pasting it nor pasting the whole message expands them.
 func HostCommand(args []string) string {
 	words := make([]string, len(args))
 	for i, a := range args {
 		words[i] = shellWord(a)
 	}
-	return "docker " + strings.Join(words, " ")
+	return "HOME= DOCKER_CONFIG=" + engine.DockerConfigDir + " docker " + strings.Join(words, " ")
 }
 
 // shellWord is s as one POSIX shell word: unchanged when it is non-empty and
@@ -135,34 +163,100 @@ func shellWord(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// compose runs one Compose verb on p, once engine.CheckComposeRun passed. A
-// failure names a command that shows it, if there is one, and leaves out what
+// Compose runs one Compose verb on p, once engine.CheckComposeRun passed. An up
+// and a pull get the host's registry sign-ins, and one that a registry refused is
+// run once more when that changed them. A failure names the registry and the
+// services, or else a command that shows it, if there is one, and leaves out what
 // Compose printed, which may hold values of the project's environment.
-func compose(ctx context.Context, d Deps, p Project, verb ...string) error {
-	if d.Lstat == nil || d.ReadFile == nil {
-		return errors.New("update: the Compose run check has no file access")
-	}
-	if err := engine.CheckComposeRun(d.Lstat, d.ReadFile); err != nil {
+func Compose(ctx context.Context, d Deps, p Project, verb ...string) error {
+	pulls := verb[0] == "up" || verb[0] == "pull"
+	if err := d.ready(ctx, pulls); err != nil {
 		return err
 	}
 	args := p.Args(verb...)
-	res, err := d.Exec.Run(ctx, core.Cmd{Path: DockerPath, Args: args})
-	if err != nil {
-		return fmt.Errorf("update: docker compose %s for project %s: %w", verb[0], p.Name, err)
-	}
-	if res.ExitCode != 0 {
-		look := "; to see why, run this on the host: " + HostCommand(args)
-		switch {
-		case p.Commit == "":
-		case verb[0] == "pull":
-			look = "; to see why, run docker compose pull in a clone of the repository at commit " + p.Commit
-		default:
-			look = ""
+	for repeated := false; ; repeated = true {
+		res, err := d.Exec.Run(ctx, core.Cmd{Path: DockerPath, Args: args})
+		if err != nil {
+			return fmt.Errorf("update: docker compose %s for %s: %w", verb[0], p.label(), err)
 		}
-		return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf(
-			"the docker compose %s command of project %s failed with exit status %d%s", verb[0], p.Name, res.ExitCode, look))
+		if res.ExitCode == 0 {
+			return nil
+		}
+		if !pulls || !refused(res.Stderr) {
+			return failure(p, args, verb[0], res.ExitCode)
+		}
+		images := p.images(ctx, d.Exec)
+		if len(images) == 0 {
+			return failure(p, args, verb[0], res.ExitCode)
+		}
+		again, why := d.Registries.Explain(ctx, p.label(), images, res.Stderr)
+		if !again || repeated || d.ready(ctx, pulls) != nil {
+			return why
+		}
 	}
-	return nil
+}
+
+// ready is what comes before a run of Compose. One that pulls nothing asks no
+// registry, so nothing about the sign-ins can stop it.
+func (d Deps) ready(ctx context.Context, pulls bool) error {
+	if d.Lstat == nil || d.ReadFile == nil {
+		return errors.New("update: the Compose run check has no file access")
+	}
+	if d.Registries == nil {
+		return errors.New("update: a Compose run has no registry sign-ins")
+	}
+	if err := engine.CheckComposeRun(d.Lstat, d.ReadFile); err != nil || !pulls {
+		return err
+	}
+	return d.Registries.Sync(ctx)
+}
+
+// refused reports whether a line that Compose wrote says that a registry refused
+// an image.
+func refused(stderr []byte) bool {
+	for line := range strings.Lines(string(stderr)) {
+		if dockerapi.RegistryDenied(strings.TrimRight(line, "\r\n")) {
+			return true
+		}
+	}
+	return false
+}
+
+// images are the references that the services of p name, none when Compose does
+// not tell.
+func (p Project) images(ctx context.Context, x core.Runner) map[string]string {
+	ctx, cancel := context.WithTimeout(ctx, imagesTimeout)
+	defer cancel()
+	res, err := x.Run(ctx, core.Cmd{Path: DockerPath, Args: p.Args("config", "--format", "json"), MaxMemory: p.MaxMemory})
+	var cfg struct {
+		Services map[string]struct {
+			Image string `json:"image"`
+		} `json:"services"`
+	}
+	if err != nil || res.ExitCode != 0 || json.Unmarshal(res.Stdout, &cfg) != nil {
+		return nil
+	}
+	images := map[string]string{}
+	for name, s := range cfg.Services {
+		if s.Image != "" {
+			images[name] = s.Image
+		}
+	}
+	return images
+}
+
+// failure is the error of a run of verb on p that ended with exit.
+func failure(p Project, args []string, verb string, exit int) error {
+	look := SeeWhy + HostCommand(args)
+	switch {
+	case p.Commit == "":
+	case verb == "pull":
+		look = "; to see why, run docker compose pull in a clone of the repository at commit " + p.Commit
+	default:
+		look = ""
+	}
+	return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf("the docker compose %s command of %s failed with exit status %d%s",
+		verb, p.label(), exit, look))
 }
 
 // containers returns the service containers of project, sorted by name:
@@ -219,10 +313,10 @@ func Capture(ctx context.Context, d Deps, p Project) (Record, error) {
 // PullUp pulls p's images, runs up and waits up to wait for the project's
 // containers (WaitHealthy).
 func PullUp(ctx context.Context, d Deps, p Project, wait time.Duration) error {
-	if err := compose(ctx, d, p, "pull"); err != nil {
+	if err := Compose(ctx, d, p, "pull"); err != nil {
 		return err
 	}
-	if err := compose(ctx, d, p, p.up()...); err != nil {
+	if err := Compose(ctx, d, p, p.up()...); err != nil {
 		return err
 	}
 	return waitHealthy(ctx, d.Docker, p.Name, wait, d.poll())
@@ -231,7 +325,7 @@ func PullUp(ctx context.Context, d Deps, p Project, wait time.Duration) error {
 // Down stops and removes p's containers and networks. Volumes stay: the
 // exec allowlist has no down -v.
 func Down(ctx context.Context, d Deps, p Project) error {
-	return compose(ctx, d, p, "down")
+	return Compose(ctx, d, p, "down")
 }
 
 // Run is Capture, then PullUp. When PullUp fails the record is returned
@@ -288,6 +382,11 @@ func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 	if err := CheckRollback(ctx, d, p, r); err != nil {
 		return err
 	}
+	// Ahead of the first tag, so that its refusal is right to say that nothing
+	// changed.
+	if err := d.ready(ctx, true); err != nil {
+		return err
+	}
 	services := slices.Sorted(maps.Keys(r.Services))
 	for _, s := range services {
 		img := r.Services[s]
@@ -300,7 +399,7 @@ func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 				img.ID, img.Ref, s, p.Name, err))
 		}
 	}
-	return compose(ctx, d, p, p.up()...)
+	return Compose(ctx, d, p, p.up()...)
 }
 
 func (d Deps) poll() time.Duration {
