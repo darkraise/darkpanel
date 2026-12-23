@@ -4,8 +4,8 @@ This page is the written threat model of Darkpanel. It states what the product p
 
 ## Scope
 
-- Covered: the controller, the agents it manages, the modules shipped in v1 (firewall, Docker, Tailscale, tailnet, DERP, Nginx Proxy Manager, Cloudflare, panel exposure, system, notifications, metrics and monitors), the WireGuard networks, the host administration modules (services, users, fail2ban, console, jobs and tuning), the security check, the sign-in methods (password and TOTP, OIDC, Tailscale identity), the CLI, the web UI, backup and restore, and the update path.
-- Not covered: a compromised root account on a host (the agent runs as root, so a root attacker already holds the host), physical access, and the security of Tailscale, Cloudflare, Let's Encrypt and Docker themselves.
+- Covered: the controller, the agents it manages, the modules shipped in v1 (firewall, Docker, Tailscale, tailnet, DERP, Nginx Proxy Manager, Cloudflare, panel exposure, system, notifications, metrics and monitors), the WireGuard networks, the Headscale servers, the host administration modules (services, users, fail2ban, console, jobs and tuning), the security check, the sign-in methods (password and TOTP, OIDC, Tailscale identity), the CLI, the web UI, backup and restore, and the update path.
+- Not covered: a compromised root account on a host (the agent runs as root, so a root attacker already holds the host), physical access, and the security of Tailscale, Headscale, Cloudflare, Let's Encrypt and Docker themselves.
 - Not covered: a malicious administrator. An admin can do everything an admin may do; the model limits what a lower scope, a stolen credential or a mistake can do.
 
 ## Assets
@@ -23,6 +23,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - The trusted release keys in the binary and the signed release and derper artifacts. Tampering would run attacker code as root on every host that updates.
 - The DERP node key. Theft lets an attacker impersonate the relay.
 - The private keys of the WireGuard networks on each host, and the controller's list of who is in a network. Whoever has the key of a host can pose as it in the network until the host is revoked; a stranger on the list reaches what the hosts open to the network.
+- The Headscale servers: the key to a server's API, its private key and its database, which lie in its volume, in backups and in the copy that an update keeps. Whoever has them admits devices, changes the access rules or poses as the server to every host that joined.
 - Notification channel credentials: ntfy topics and tokens, Telegram bot tokens, Discord and webhook URLs, webhook signing keys and SMTP passwords, and the OIDC client secret. Theft lets an attacker post to those destinations or act as Darkpanel at the provider.
 - The packages of every managed host and Docker's data on it. A wrong package change removes what keeps the host reachable or bootable; a purge deletes every container, image and volume.
 - Root on every host where the console or jobs module is on, and the login accounts and SSH configuration of every host. A misuse of the console or a job is a root action; a wrong SSH change locks every account out.
@@ -65,12 +66,15 @@ This page is the written threat model of Darkpanel. It states what the product p
 - The agent is root. It runs allowlisted commands with fixed environments, opens files with `openat2` under root-owned directories, and talks to systemd over D-Bus, to the Docker Engine API and to the Tailscale local API.
 - The agent socket is root-only and is checked with `SO_PEERCRED`.
 - Between the hosts of a WireGuard network each trusts the others as far as its own firewall lets them in. Who they are it takes from the controller.
+- A host trusts the control server that it is signed in to with its network, its DNS names, its access rules and, while Tailscale SSH is on, its shells. That server is Tailscale for a tailnet, and a Headscale server for the hosts that joined one.
+- A Headscale server runs in a container of its host. The agent asks it over plain HTTP on the bridge between the two, with a key that never leaves the host.
 
 ### Controller and cloud APIs
 
 - Outbound HTTPS to the Tailscale and Cloudflare APIs with sealed credentials and 15-second timeouts. Only reads and deletes are retried, and a write whose outcome is uncertain has an explicit procedure.
 - Let's Encrypt is reached only through Nginx Proxy Manager on the agent's host.
 - Outbound notification requests to ntfy, Telegram, Discord, SMTP servers and webhooks, and OIDC discovery and token requests to the configured provider: 15-second timeouts, no redirects followed, and a provider's response body never reaches an error, a log or the UI.
+- The public name of a Headscale server is asked by the controller, and by the agent of a host that is to join. The answers are untrusted.
 - The targets of monitors are asked by the agent of the host that checks them, never by the controller: with TCP connections, TLS, HTTP/1.1 and echo requests, at the addresses an admin named and those a redirect leads to. Their answers are untrusted. Besides them only the name servers of that host are asked.
 
 ## Areas
@@ -87,6 +91,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A member reaching, or learning the names of, hosts outside its grants, through a per-host route, a controller-side read, a list or the event stream.
 - An OIDC account whose email the provider reassigns, or a colliding subject at another issuer, taking over a Darkpanel user.
 - A server on the tailnet signing in as the person who owns its node.
+- Whoever runs a control server of their own, such as Headscale, giving a device the login of a Darkpanel user.
 - A stolen or replayed enrollment link.
 
 #### Mitigations
@@ -100,6 +105,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - Every controller-side read declares the host data it returns (`none`, `fleet`, `input` or `filtered`), and a read without a class is served only to fleet principals, so a new read fails closed. A registry test fails for an unclassified read and a leak test reads every class as a member of one host, checking that no other host's id, name or address comes back (`internal/registry/hostdata_test.go`, `internal/controller/api/leak_test.go`).
 - OIDC uses the authorization code flow with PKCE, state and nonce in a short-lived signed cookie, and verifies the ID token's signature, issuer, audience, expiry and nonce. A first sign-in links only a verified email an admin set on an existing user, and pins the provider's issuer and subject; later sign-ins match the pin, and changing the email ends it. No user is ever created by a sign-in (`internal/controller/auth/oidc.go`).
 - Tailscale identity sign-in runs only on the Tailscale listener over TLS, never for a proxied request, and reads the peer through the whois of the controller host's agent. It refuses tagged and shared-in nodes, the controller itself, and any address of a Darkpanel host, which the controller records from the tailnet source address of each agent session it accepts, never from what the agent reports. A node signs in without a code only once its user typed their TOTP code after Continue as from it, which remembers that node (`core_user_tailnet_devices`); the code step must come from the ticket's own node, re-checks the user's tailnet link and the host table, and refuses a pending user, so Tailscale sign-in never activates an invite. A ticket planted in another browser cannot remember the planting node. It pins the tailnet user id at the first right code, throttles lookups per source and requires a same-origin JSON request to sign in (`internal/controller/auth/tailscale.go`, `internal/controller/auth/devices.go`, `internal/controller/api/tailscale_signin.go`, ADR 0019).
+- Tailscale identity takes a person's login only from Tailscale's own control server. The agent names the server that answered, and one of somebody else, or an answer without a name, refuses the sign-in. When the server changes, every linked tailnet id and every remembered device is deleted, with an entry in the audit log, because an id of one server can belong to somebody else at another (`internal/controller/auth/tailscale.go`, `internal/modules/tailscale/whois.go`).
 - An enrollment link holds 32 random bytes, is stored hashed, is single-use, expires after 72 hours and is ended by a new link, a cancel, a disable or a role change; enrollment runs under the per-source budget (`internal/controller/coreactions/enroll.go`). A disabled user is refused by every sign-in method, its sessions and its tokens.
 - Every sign-in, refused or not, is audited with its method, and OIDC and the code step count failures on the login limiter (`internal/controller/auth`).
 - Every action leaves an audit entry (`internal/controller/audit`), including the rows the system services (the Cloudflare hostname driver and the tailnet key sweep) write, which the audit table accepts because its phase check lists the phases those services use (`internal/core/store/migrations/controller`).
@@ -672,6 +678,54 @@ The `wireguard` module keeps encrypted networks between hosts, phones and laptop
 - Darkpanel cannot see a provider's firewall. It cannot know either which range a provider starts to use later, or from where an agent comes that was offline when the network was made.
 - There are no preshared keys. Somebody who records the packets today could read them with a quantum computer later.
 - A fault in the kernel's WireGuard could be reached from the internet at a host with an open port. Updates of the kernel close it.
+
+### Headscale
+
+The `headscale` module runs a control server for Tailscale's clients in a container on a host. Such a server is a root of trust: it decides for every host and device that has signed in who is in the network, what each reaches, how names resolve and, where Tailscale SSH is on, who gets a shell. ADR 0024 records its decisions.
+
+#### Threats
+
+- A viewer, an operator or a token below `admin` that reads the list of devices, makes a key, or signs a host in to a server of their own.
+- An operator of the server's host, or whoever has the password of Nginx Proxy Manager's own pages, who leads the server's name to another server, stops or replaces its container, or puts one of their own on its network.
+- A local user of the server's host who reads the key to the server's API on its way, or listens in the server's place.
+- Somebody on the internet who calls the server's API, or fills it with sign-ins that nobody asked for.
+- Somebody who sends an admin the code of their own device, or who finds a key that signs devices in.
+- A host that joined and was then broken into.
+- A break into the Headscale process, or into the Nginx Proxy Manager in front of it.
+- An agent that lies about the server on its host, so that hosts join another one or the controller asks inner services.
+- A control server that an admin named, and that attacks the agent which asks it.
+- A changed container image, or a changed list of public relays.
+- An old copy of the server's data, which brings back devices, keys and rules.
+
+#### Mitigations
+
+- Every read and every change needs `admin`, also with an API token, the reads of the controller serve fleet principals only, and what a change records is for admins alone. `tailscale.node.login` needs `admin` once its input names a control server. A test goes over every action of the module (`internal/modules/m14_headscale_acceptance_test.go`, `internal/modules/tailscale/node_login.go`).
+- The proxy host, the certificate and the claim on the server's network belong to the publication. An operator can change none of them, an admin can only turn WebSockets on, and `headscale.server.unpublish` alone takes them away (`internal/modules/npm/proxyhost_edit.go`, `internal/modules/npm/network_claims.go`).
+- The server's container and network carry Darkpanel's label. The Docker module changes neither of them nor what is on that network, and a restricted stack can use neither the network nor the volume (`internal/modules/docker/owned.go`, `internal/modules/stacks/policy.go`).
+- The server uses no port of the host. The agent reaches it at its fixed address on the bridge between host and container, where only root can listen in, and before each connection Docker says that Darkpanel's own container runs and holds that address, so the key goes to no other program (`internal/modules/headscale/container.go`).
+- `/api/v1` answers nobody without a key, whose secret part has 64 random characters. Metrics are off, the socket and the remote control port stay inside the container, and its log is bounded (`internal/modules/headscale/layout.go`, `internal/modules/headscale/container.go`).
+- The image is pinned by digest. The server runs as an ordinary user without capabilities, with a read-only file system and `no-new-privileges`, and can write its data but not its configuration (`internal/modules/headscale/image.go`, `internal/modules/headscale/container.go`).
+- A public name counts only when it shows the server's own public key. The controller asks it every 10 minutes, and each host asks it before a key is made (`internal/modules/tailscale/control/control.go`, `internal/modules/headscale/controller/service.go`).
+- The probe of a name uses verified HTTPS on port 443, asks three fixed questions without a secret, follows no redirect and refuses link-local and metadata addresses. Of the answers only a state and a public key are kept (`internal/modules/tailscale/control/control.go`, `internal/netguard/netguard.go`).
+- The controller adds hosts only to a server that it deployed or published itself, never to one that only an agent reports (`internal/modules/headscale/controller/join.go`).
+- The key of a join works once, for one hour and for the chosen tags. It is sealed until the sign-in has used it, is shown to nobody, and is deleted when the sign-in fails (`internal/modules/headscale/controller/join.go`, `internal/modules/headscale/keys.go`). A key that an admin makes is shown once, and the server keeps a hash.
+- The first access policy lets servers reach servers and not people's devices, and no device can give itself a tag or approve its own routes (`internal/modules/headscale/policy.go`).
+- The form for a code says to add only a device in front of you. The change names the device, and its undo takes it out again (`internal/modules/headscale/register.go`).
+- The key to the API rests sealed in the agent's database and is never sent to the controller. It lives 90 days and is renewed. When the server refuses it, as an old copy of the data does, every other API key is deleted with the renewal (`internal/modules/headscale/apikey.go`).
+- The agent reads Tailscale's list of public relays, checks every value and writes it to a file; the server itself downloads nothing (`internal/modules/headscale/relays.go`). Relays pass on only what the devices have encrypted for each other.
+- The answers of the server, its log, its policy, the marker on its volume and the codes that an admin pastes go through fuzzed parsers (`docs/security/parsers.md`).
+
+#### Residual risk
+
+- Root on the server's host reads the key to the API, admits devices and changes what every joined host lets in. The form for a new server proposes the controller's own host, and the one for a join says what a host gives away.
+- Whoever controls the DNS record of the server's name can lead devices to another server. A host that joins through Darkpanel notices it by the public key. A laptop or a phone does not, and a device that is signed in takes the other server for its own once it restarts.
+- Somebody on the internet can keep all 1,024 places for waiting sign-ins taken, 15 minutes each. Meanwhile nobody can be added by a code. Hosts join with keys, which need no place, and a person's device can be given one.
+- Nginx Proxy Manager shares a network with the server. Whoever breaks into it could take the server's address there and read the key to the API, or pose as the server to new devices. It holds the certificates of the host as well.
+- An operator of the server's host can close port 443 and cut the server off, but cannot take its place.
+- No change asks for an authenticator code. A stolen admin session, or an API token with the scope `admin`, can let a device of the attacker in. The change stands in the audit log, and the device in the list.
+- A host that was broken into reaches what the access policy and the firewalls of the others let it reach.
+- A restored copy of the data brings back devices, join keys and rules that were deleted since. The plan says so before.
+- A device that restarts while the server is down goes by the access rules that it stored last, which can be an hour old.
 
 ## Known residual risks
 

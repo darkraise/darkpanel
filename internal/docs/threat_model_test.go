@@ -39,6 +39,7 @@ var w10tmOutline = []string{
 	"### Monitoring",
 	"### Security check",
 	"### WireGuard networks",
+	"### Headscale",
 	"## Known residual risks",
 }
 
@@ -71,6 +72,7 @@ var w10tmFacts = map[string][]string{
 	"Monitoring":         {"not_found", "metadata", "redirect", "expected text", "without a trace", "60 messages an hour", "recover", "in clear text"},
 	"Security check":     {"not_found", "fingerprint", "single quotes", "1 MiB", "the host's own word", "API token", "clear text"},
 	"WireGuard networks": {"public keys only", "revoked", "[redacted]", "163 peers", "wireguard.lockout", "without an override", "restored controller", "authenticator code", "preshared"},
+	"Headscale":          {"root of trust", "Tailscale SSH", "headscale.server.unpublish", "no port of the host", "pinned by digest", "public key", "deployed or published itself", "1,024 places", "shares a network", "old copy", "authenticator code"},
 }
 
 // w10tmMitigationPaths are the repository paths an area's mitigations name.
@@ -92,6 +94,7 @@ var w10tmMitigationPaths = map[string][]string{
 	"Monitoring":         {"internal/netguard", "internal/modules/monitors/check", "internal/modules/monitors/controller", "internal/controller/api/leak_test.go"},
 	"Security check":     {"internal/modules/baseline/facts", "internal/modules/baseline/rules", "internal/modules/baseline/controller", "internal/controller/api/leak_test.go", "internal/modules/notify"},
 	"WireGuard networks": {"internal/platform/wg", "internal/modules/wireguard/way.go", "internal/modules/wireguard/controller/keys.go", "internal/modules/wireguard/controller/push.go"},
+	"Headscale":          {"internal/modules/headscale/container.go", "internal/modules/headscale/controller/join.go", "internal/modules/tailscale/control/control.go", "internal/modules/npm/proxyhost_edit.go"},
 }
 
 // w10tmOpen are the terms the open security questions use; each appears in
