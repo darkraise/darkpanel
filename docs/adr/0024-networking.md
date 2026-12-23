@@ -144,13 +144,25 @@ For the WireGuard networks:
   lost.
 - **Only a host that answers can be added.** The plan asks it whether its
   kernel, the range and the port fit, and remembers a good answer for ten
-  minutes, for the plan that the engine makes again at the apply. The agent
-  checks everything once more before it changes anything.
+  minutes, for the plan that the engine makes again at the apply. The engine
+  tells a handler that it plans again, so that a plan which a person makes asks
+  anew. The agent checks everything once more before it changes anything.
 - **Who has to go goes first.** A pass first takes peers away, then sets up the
-  hosts whose keys the others wait for, then does the rest. Taking peers away
-  never waits, and a host that refuses its settings as a whole gets that part
-  alone. After any other refusal a host is asked again after an hour, doubling
-  to a day.
+  hosts whose keys the others wait for, then does the rest. An action ends the
+  pass that runs, and the next one begins at once. Taking away a peer that was
+  removed never waits, and a host that refuses its settings as a whole gets that
+  part alone. After any other refusal a host is asked again after an hour,
+  doubling to a day. The interface and the firewall rules wait apart.
+- **No host holds up the others.** A pass waits three seconds for an answer and
+  ten for a change. A host that is slower goes on by itself, is left alone
+  meanwhile, and has the service come back at its end. A change that takes more
+  than a minute counts as refused.
+- **A host that lies or breaks what it is given is put right less and less
+  often,** after an hour, doubling to a day: when it needs a new key again and
+  again, when it has a peer again that it had let go of, and when it says again
+  that it holds a network that it dropped. The wait for a key holds for whatever
+  else is wanted. Otherwise two such hosts would end each other's wait, and
+  change all others in every pass.
 - **Firewall rules without a person to confirm them.** A network has up to three
   rules on a host, with ids made from the network and the kind. The service
   applies them with `firewall.rules.apply` and confirms at once, as the
@@ -165,6 +177,7 @@ For the WireGuard networks:
   controller is refused without an override, by the controller and once more by
   the host, which looks at its live connection. One that ends the admin's own
   way to the panel fails the guard `wireguard.lockout`, which can be overridden.
+  An undo asks for no override, so it is refused then and points to the change.
 - **Admins only, and no code.** Every read and change needs `admin`: a peer
   names another host and its address, which a member with a grant on one host
   must not see. No change asks for an authenticator code, because no secret is
@@ -340,9 +353,9 @@ For Headscale:
 - A host that is offline, or has the module off, goes on letting in a host or
   device that was removed. The pages name it until it has answered without the
   key.
-- A controller restored from a backup lets in again who was removed since, and
-  does not know the networks that were made since. The user guide says what to
-  look at.
+- A controller restored from a backup lets in again who was removed since, cuts
+  off who was added since, and does not know the networks that were made since.
+  The release of the quarantine and the user guide say what to look at.
 - The name and the range of a WireGuard network never change.
 - Root on the host of a Headscale server, and whoever controls the Nginx Proxy
   Manager in front of it, has a say over every host that joined. The form for a

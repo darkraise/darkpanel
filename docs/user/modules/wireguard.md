@@ -159,7 +159,8 @@ of a host has:
   address too, and the review names them.
 - **Try again**, which tells the host its part again now. It ends the wait after
   a refusal, puts back the firewall rules that somebody deleted, and accepts the
-  key that the host uses.
+  key that the host uses. The entry is there only when one of these is to be
+  done.
 - **Remove**, which takes the host out of the network. Devices that have no
   other host go with it.
 
@@ -183,6 +184,9 @@ other end is, and why one does not stand.
      `sudo wg-quick up office`.
 4. Turn the tunnel on and open something on one of the hosts. The page says
    "Connected" about a minute later.
+
+When the page says that the configuration did not arrive, the connection to the
+controller broke after the device was added. Remove the device and add it again.
 
 The device reaches its hosts at their addresses in the network. Nothing else
 goes through the tunnel. A phone keeps one VPN on at a time, so attach it to all
@@ -315,7 +319,8 @@ the same is left alone, and stays when the network goes.
 
 An interface that somebody changes or deletes by hand is put right within a
 minute. When that keeps happening it is put right once an hour, and then less
-and less often, down to once a day.
+and less often, down to once a day. The page then says that something on the host
+undoes what Darkpanel sets up there, and when the next try is.
 
 Only Docker and the agent wait for the interface at boot. So a container can
 publish a port on the host's address in the network alone, such as
@@ -333,7 +338,7 @@ becomes of its networks and keys:
 |---|---|
 | It is offline | The others go on. When it is back it is brought up to date within a minute. Until then it lets in the hosts and devices that were removed meanwhile. |
 | It is revoked | The others drop it within a minute. It keeps its place, its address and its devices in the network. On the host itself the interface stays until Darkpanel is uninstalled there. |
-| It is enrolled again, because it was revoked or rebuilt | It gets a new key and its old address in the network, and the others learn the key. The old key is never accepted again. Its devices need the new one, which **What to change** gives. |
+| It is enrolled again, because it was revoked or rebuilt | It gets a new key and its old address in the network, and the others learn the key. The old key is never accepted again, nor is any other that it used before. Its devices need the new one, which **What to change** gives. |
 | Its record is deleted | It leaves its networks, and the devices with it that have no other host. |
 | Its disk is put back to an older image | It is brought up to date. If its key was replaced since, it makes a new one. |
 | Its disk is copied to another machine | Enroll the copy as a host of its own. It then loses the networks of the original, and does not bring them up at a restart. Until you do, the copy runs as the original, and the two take each other's packets. |
@@ -376,16 +381,17 @@ a minute.
 
 | State | What it means | What to do |
 |---|---|---|
-| Setting up | It has not taken the last change yet. | Wait some seconds. |
-| Offline | Its agent is not connected, or does not answer. Its connections may still work. | Start the host or its agent. Changes reach it when it is back. |
-| Update its agent | The agent does not know WireGuard networks. | [Update](../administration.md#updates-and-rollouts) the host. |
+| Setting up | It has not taken the last change yet. | Wait some seconds. When the page says that something on the host undoes what Darkpanel sets up, find out what: a script, another tool that keeps the interfaces, or somebody. |
+| Offline | Its agent is not connected. Its connections may still work. | Start the host or its agent. Changes reach it when it is back. |
+| No answer | Its agent is connected, but for three minutes it has not said what it holds. The page gives the reason. Its connections may still work. | Look into the log of the agent on the host with `journalctl -u darkpanel-agent`. Restart the agent when it hangs. |
+| Update its agent | The agent does not know WireGuard networks, or the controller does not support its version any more. | [Update](../administration.md#updates-and-rollouts) the host. |
 | Turned off on this host | The module is off there. | Turn it on in the host's **WireGuard** tab. |
 | Revoked | The others have dropped it. | [Enroll it again](../install.md#add-a-host), or remove it. |
-| Refused | It did not take the change. The page shows its reason and the next try, which is after an hour, then after two, and so on up to a day. | Remove the cause, then choose **Try again**. |
+| Refused | It did not take the change, or did not answer it within a minute. The page shows the reason and the next try, which is after an hour, then after two, and so on up to a day. | Remove the cause, then choose **Try again**. |
 | Firewall refused | Its firewall did not take a rule, or did not give one up. Mostly the lockout guard found that a session would be cut off. | Read the reason, and change the rules on its Firewall page. Then choose **Try again**. |
 | Uses another key | It uses a key that nobody asked for. After a day it is accepted, or it must not be used at all, and the page says which. | Choose **Try again** when you know why, as after a restore of the controller. Otherwise look at the host: somebody may have changed it. |
 
-A host also refuses the network `office` while it has an interface `wg-office`
+A host cannot join the network `office` while it has an interface `wg-office`
 that is not part of it: one that somebody made by hand, or that of another
 controller, which the host's **WireGuard** tab lists. Remove that one first.
 
@@ -403,8 +409,10 @@ The connections of a host give the reason:
 | "Neither host has an address the other can reach" | Give one of them an address, or use Tailscale, which can relay. |
 
 Where the reason is that a host is offline or has not taken a change, see above.
-When two hosts are connected but large transfers stall, a network between them
-takes smaller packets than their interfaces say. Lower the MTU in **Settings**.
+A network of which no two hosts can reach each other reads "No connection
+possible". When two hosts are connected but large transfers stall, a network
+between them takes smaller packets than their interfaces say. Lower the MTU in
+**Settings**.
 
 ### A device does not connect
 
@@ -422,8 +430,9 @@ Remove the device. Nothing has to be done on the phone: its key opens nothing
 any more. The device stays in the table as "Removed" while a host still lets it
 in, because that host cannot be told. The line below it names the host:
 
-- **It is offline.** When you still reach it in another way, such as SSH or the
-  console of its provider, take the interface down there:
+- **It is offline, or its agent does not answer or is too old.** When you still
+  reach it in another way, such as SSH or the console of its provider, take the
+  interface down there:
 
   ```sh
   sudo systemctl disable --now darkpanel-wg-office
