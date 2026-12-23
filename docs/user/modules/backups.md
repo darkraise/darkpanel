@@ -10,13 +10,11 @@ default and does nothing until an admin adds a destination.
 
 ## Before you start
 
-Destinations are fleet-wide: creating, changing, testing, listing and
-deleting one needs `admin` on every host. A host admin who is not a fleet
-admin picks a destination by name through `backups.destination.names`.
-Repositories, plans and restores need `admin` on the host; running a plan
-now needs `operate`; every host read needs `read`. `backups.repo.reveal`,
-`backups.repo.adopt` and `backups.restore.inplace` need a step-up: a fresh
-authenticator code in the last 15 minutes.
+Destinations are fleet-wide, and only an admin creates, changes, tests, lists
+or deletes one. Repositories, plans and restores need an admin too; running a
+plan now needs `operate` on the host, and every read of a host needs `read`.
+`backups.repo.reveal`, `backups.repo.adopt` and `backups.restore.inplace` need a
+step-up: a fresh authenticator code in the last 15 minutes.
 
 Where the backups go is for admins only. Below `admin`, `backups.repo.list`
 names a repository's destination and its kind but not the location, and the
@@ -141,10 +139,10 @@ location. Its credentials stay editable.
 
 Whoever holds a destination's credentials can delete the repositories of every
 host there. The controller therefore sends them only to a host whose repository
-a fleet admin set up, or whose password a fleet admin gave the controller, and
+an admin set up, or whose password an admin gave the controller, and
 only until that repository is given up: the host was asked to forget it, its
 setup was undone, or an update of the destination named the host in `withhold`.
-From then on the host is sent nothing, whatever it says of itself, until a fleet
+From then on the host is sent nothing, whatever it says of itself, until an
 admin sets it up again or gives the controller the password anew. So when you no
 longer trust a host, forget its repository or revoke the host first, and change
 the credentials after that.
@@ -189,13 +187,13 @@ The controller finds such a repository within a minute while the host is
 online. The host then uses the destination like any other, except that no
 update and no undo waits for it, and `backups.destination.list` names it under
 `credentialsWithheld`. When the controller does not hold the repository's
-password, it names the host under `withoutPassword` as well, and a fleet admin
+password, it names the host under `withoutPassword` as well, and an admin
 reads "Password not held by Darkpanel" on the repository's card, on the host's
 **Backups** tab: should that host be lost, only the recovery kit opens its
 backups. Reveal the kit there and keep it outside Darkpanel.
 
 To have a host you know to back up there sent the credentials again, set its
-repository up again. The host's **Backups** tab shows a fleet admin "No new
+repository up again. The host's **Backups** tab shows an admin "No new
 credentials" at the repository. Press **Set up again** on its card and paste the
 password from the recovery kit; while the host is online, **Reveal recovery
 kit** in the card's menu shows it. Enter the location too when the kit names
@@ -268,9 +266,8 @@ deleted password back.
 **Set up a repository** on the Backups tab asks for a destination and shows
 where a new repository goes. When the controller holds the password of a
 repository the host had there, the dialog says that its place and password are
-used. Only a fleet admin has the button; an admin of the host alone reads "Ask a
-fleet admin to set up a repository". The button stays while there is a
-destination at which the host has no repository.
+used. Only an admin has the button. It stays while there is a destination at
+which the host has no repository.
 
 It runs `backups.repo.init`, which makes the host's repository at
 `<destination location>/<host name>`; renaming the host later does not move
@@ -308,8 +305,9 @@ and goes on once the host is enrolled again. The setup of a host that was delete
 ends by itself.
 
 An undo of a setup makes the host forget the repository. It is refused, and
-changes nothing, once anything else changed the host's repositories, such as new
-credentials that were sent to it: forget the repository instead.
+changes nothing, after a later change of the host's backups, such as new
+credentials that were sent to it, a new backup plan or **Run now**: forget the
+repository instead.
 
 When a repository is already there, the dialog offers "Use the existing
 repository". The controller re-sends the password it still holds, and the kit
@@ -343,14 +341,14 @@ on it. An answer that holds anything else than a kit is refused with
 destination's settings as the host has them, not those of now.
 
 `backups.repo.forget` removes Darkpanel's record and secrets of a repository
-on the host; its confirmation phrase is the host's name. The data at the
-destination is never deleted, and the controller keeps its sealed password
-until the destination is deleted, so attaching the repository again needs no
-paste. When the controller does not hold the password (see
-[Destinations](#destinations)), only the recovery kit opens the repository
-afterwards. The host is sent none of the destination's later credentials until a
-fleet admin sets the repository up again (see [Destinations](#destinations) for
-a host that does not forget it). It is refused with
+on the host. Its confirmation phrase is the repository's name at the destination,
+which is the name the host had when it was set up. The data there is never
+deleted, and the controller keeps its sealed password until the destination is
+deleted, so attaching the repository again needs no paste. When the controller
+does not hold the password (see [Destinations](#destinations)), only the recovery
+kit opens the repository afterwards. The host is sent none of the destination's later credentials until an
+admin sets the repository up again (see [Destinations](#destinations) for a host
+that does not forget it). It is refused with
 `backups.repo_in_use` while a plan uses the repository.
 `backups.repo.secret`, `backups.repo.attach` and `backups.repo.store` are the
 steps of `backups.repo.init`; none runs on its own.
@@ -522,8 +520,8 @@ host that went offline keeps being checked from its last answer. The next
 notification for that plan comes only after a new gap, which a success opens
 or the plan being turned on again. A disabled plan, or a plan on a host with
 the module off, is never overdue. When a host comes back online, the
-controller also sends it destination credentials that changed while it was
-away.
+controller also sends it the destination credentials that changed while it was
+away, unless it is sent none any more (see [Destinations](#destinations)).
 
 ### Snapshots
 
@@ -726,11 +724,11 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.destination.update` | Compensable | `admin` on every host | Changes a destination. `withhold` names hosts that are sent no credentials from then on, whatever they say, until an admin sets their repository up again. The undo restores the previous settings and secrets as a new credentials version. |
 | `backups.destination.delete` | Irreversible | `admin` on every host | Deletes a destination no host repository uses, with the repository passwords the controller still holds for it. `giveUp` names hosts that cannot forget their repository and will not need its password, and hosts whose word alone says that they have one. The confirmation phrase is its name. |
 | `backups.destination.list` | Read | `admin` on every host | Lists the destinations with their locations and the hosts using them. It marks the hosts with older credentials, those with newer ones than a restored controller, those that are sent none because no admin set their repository up, those that say theirs lies elsewhere, those that cannot forget it, and those whose repository password the controller does not hold. |
-| `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, so a host admin can pick one. |
+| `backups.destination.names` | Read | `admin` on any host | Lists each destination's id, name, kind and credentials version, without its settings. |
 | `backups.destination.test` | Read | `admin` on every host | Gives a host the destination's credentials and checks that restic reaches it from there. |
 | `backups.repo.init` | Composite | `admin` on every host | Makes the host's repository at a destination and shows its recovery kit once. Its steps are `backups.repo.secret` (the controller's password), `backups.repo.store` (its sealed copy, before the host is told it), `backups.repo.attach` (the host's `restic init`) and `backups.repo.store` again (that the host has it). The undo removes Darkpanel's record and secrets; the data stays. |
 | `backups.repo.adopt` | Compensable, never undone | `admin` on every host, with a step-up | Gives the controller the recovery kit's password of an existing repository, after `restic cat config` accepts it on the host, and with `location` where the kit says that the repository is. The host is sent the destination's credentials from then on. Another password the controller held is kept beside it. Refused while the host has the repository as an admin set it up. |
-| `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the host's name. |
+| `backups.repo.forget` | Irreversible | `admin` on the host | Removes Darkpanel's record and secrets of a repository on the host; the data at the destination stays. The confirmation phrase is the repository's name at the destination. |
 | `backups.repo.reveal` | Read | `admin` on the host, with a step-up | Shows a repository's recovery kit again. |
 | `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. It also says which repositories the host forgot, for the controller. |
 | `backups.repo.credentials` | Compensable, never undone | `admin` on the host | Replaces the credentials a host's repository uses with a newer version; the controller applies it. |

@@ -495,7 +495,7 @@ darkpanel host token --host-id <id>
 sudo sh install.sh --role agent --token-file <token-file>
 ```
 
-4. As a fleet admin, attach the repository. On the host's **Backups** tab,
+4. As an admin, attach the repository. On the host's **Backups** tab,
    press **Set up a repository** and pick the destination. Darkpanel changes
    nothing and answers that a repository exists there: press **Use the
    existing repository**. The controller sends the password it holds, so
