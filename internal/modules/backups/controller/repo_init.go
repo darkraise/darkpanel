@@ -234,6 +234,19 @@ func loadHostRepo(ctx context.Context, q querier, hostID, destID string) (hostRe
 	return hr, nil
 }
 
+// repoAt is the repository of host hostID that a change was planned for at
+// location, unless its destination has been moved from there or deleted since.
+func repoAt(ctx context.Context, tx *sql.Tx, hostID, destID, location string) (hostRepo, error) {
+	hr, err := loadHostRepo(ctx, tx, hostID, destID)
+	if err == nil && !hr.dest.target().holds(location) {
+		err = errcode.New(errcode.PlanStateChanged, "destination "+hr.dest.Name+" moved since the repository was planned")
+	}
+	if err != nil {
+		return hostRepo{}, core.Definite(err)
+	}
+	return hr, nil
+}
+
 // goesOn refuses the next step of change, a setup of hr on host hostID, when the
 // repository was given up after it began. The setup would not stand, and until
 // it ends each step may hand the host a secret.
@@ -473,7 +486,9 @@ func (initComposer) Output(ctx context.Context, env core.Env, _ InitInput, steps
 	if !stored.New {
 		pw = ""
 	}
-	return KitOf(d.target(), stored.Location, pw, platform.ToolPins["restic"].Version), nil
+	// The destination may have another user than when the step ran.
+	target := d.target()
+	return KitOf(target, target.Location(path.Base(stored.Location)), pw, platform.ToolPins["restic"].Version), nil
 }
 
 func repoSecret(ctx context.Context, env core.Env, in SecretInput) (core.Revealed[RepoSecrets], error) {
@@ -616,12 +631,9 @@ func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored
 	}
 	var fresh bool
 	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-		hr, err := loadHostRepo(ctx, tx, in.HostID, in.Destination)
+		hr, err := repoAt(ctx, tx, in.HostID, in.Destination, in.Location)
 		if err != nil {
-			return core.Definite(err)
-		}
-		if !strings.HasPrefix(in.Location, hr.dest.location()+"/") {
-			return core.Definite(errcode.New(errcode.PlanStateChanged, "destination "+hr.dest.Name+" moved since the repository was planned"))
+			return err
 		}
 		if in.Keep {
 			// The next step hands the host the secret.
@@ -826,6 +838,9 @@ func (h repoAdopt) Apply(ctx context.Context, env core.Env, in AdoptInput) (Repo
 		return RepoRef{}, core.Definite(err)
 	}
 	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := repoAt(ctx, tx, in.HostID, a.dest.ID, a.location); err != nil {
+			return err
+		}
 		if _, err := holdPassword(ctx, tx, env.Sealer, in.HostID, a.dest.ID, in.Password, 0, a.replaces); err != nil {
 			return err
 		}

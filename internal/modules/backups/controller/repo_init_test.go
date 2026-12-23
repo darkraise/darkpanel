@@ -1282,6 +1282,63 @@ func TestSetupBesideAnAdoption(t *testing.T) {
 	}
 }
 
+// The destination can be moved or deleted while a host checks an adopted
+// password. That is then the one of a repository somewhere else.
+func TestDestinationGoneDuringAnAdoption(t *testing.T) {
+	moved := rotated("AKIA1", secret)
+	moved.S3.Bucket = "elsewhere"
+	for name, c := range map[string]struct {
+		meanwhile func(r *repoRig)
+		code      errcode.Code
+	}{
+		"moved": {func(r *repoRig) { r.updateMeanwhile(updateOf(r.destination, moved)) }, errcode.PlanStateChanged},
+		"deleted": {func(r *repoRig) {
+			pv, err := r.planDelete()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cv, err := r.env.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+			if err != nil || r.await(cv.ID).State != core.StateCompleted {
+				t.Fatalf("delete: %v, %+v", err, cv)
+			}
+		}, errcode.NotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.run.set(map[string]core.CmdResult{"cat config": opened})
+			controller.UseDispatcher(checkHook{r.disp, func(string) { c.meanwhile(r) }})
+			defer controller.UseDispatcher(r.disp)
+			_, cv, err := r.adopt(repoHost, "kit-password")
+			if err != nil || cv.State != core.StateFailed || cv.Error == nil || cv.Error.Code != string(c.code) {
+				t.Errorf("adopt: %v, state %s, error %+v; want it failed with %s", err, cv.State, cv.Error, c.code)
+			}
+			if pw, held := r.held(); held {
+				t.Errorf("the controller holds %q for a destination without that repository", pw)
+			}
+		})
+	}
+}
+
+// Another SFTP user moves no repository.
+func TestUserChangedDuringASetup(t *testing.T) {
+	r := newRepoRig(t)
+	box := sftpInput(t, "box")
+	d, _ := r.env.run("create", box)
+	r.destination = d.ID
+	box.SFTP.User = "newuser"
+	r.ctrl.SetChildren(childHook{kids: kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}, step: "store", before: func() {
+		r.updateMeanwhile(updateOf(d.ID, box))
+	}})
+	r.run.set(map[string]core.CmdResult{"cat config": noRepo})
+	_, cv := r.init(false)
+	if cv.State != core.StateCompleted {
+		t.Fatalf("the setup ends %s, error %+v", cv.State, cv.Error)
+	}
+	if k := r.output(cv.ID); !strings.HasPrefix(k.Location, "sftp:newuser@") || strings.Contains(k.RestoreCommand+k.AlsoNeeded, "backup@") {
+		t.Errorf("the kit names %s, %s and %s; want the destination's user", k.Location, k.RestoreCommand, k.AlsoNeeded)
+	}
+}
+
 // Only the host says whether a password opens its repository, so one that an
 // adoption replaces on its word is kept, and tried again when the repository is
 // attached the next time.
