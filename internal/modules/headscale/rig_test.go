@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -584,6 +585,8 @@ type rig struct {
 	leads  func() ([]netip.Addr, bool, error)
 	// viaTailnet is set when the agent reaches its controller through a tailnet.
 	viaTailnet bool
+	// held is set while a backup works on the server's volume.
+	held atomic.Bool
 }
 
 type syncBuffer struct {
@@ -624,7 +627,13 @@ func newRig(t *testing.T) *rig {
 		},
 		sources:        func() []netip.Addr { return []netip.Addr{host.Addr()} },
 		linkViaTailnet: func() (bool, error) { return r.viaTailnet, nil },
-		healthWait:     100 * time.Millisecond, healthPoll: time.Millisecond, answerWait: 5 * time.Second, lastLook: 10 * time.Millisecond,
+		held: func(_ context.Context, _ string, volumes ...string) error {
+			if r.held.Load() && slices.Contains(volumes, volumeName) {
+				return errcode.New(errcode.BackupsBusy, "the restore of change r1 keeps the containers of volume "+volumeName+" stopped until it ends")
+			}
+			return nil
+		},
+		healthWait: 100 * time.Millisecond, healthPoll: time.Millisecond, answerWait: 5 * time.Second, lastLook: 10 * time.Millisecond,
 	}}
 	ctx := context.Background()
 	var err error

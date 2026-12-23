@@ -43,6 +43,9 @@ func (h restartHandler) prepare(ctx context.Context, env core.Env) (start, error
 	if s.found.volume == nil {
 		return start{}, noVolume()
 	}
+	if err := h.m.refuseHeld(ctx); err != nil {
+		return start{}, err
+	}
 	if n := s.found.network; n != nil {
 		if subnet, ok := subnetOf(n); !ok || subnet != r.Subnet {
 			return start{}, refuse(errcode.DockerInUse, "the Docker network %s no longer has the range %s; remove it, then press Start", networkName, r.Subnet)

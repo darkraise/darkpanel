@@ -52,6 +52,9 @@ func (h removeHandler) prepare(ctx context.Context, env core.Env) (*row, objects
 	if err == nil {
 		err = h.m.alone(ctx, r)
 	}
+	if err == nil {
+		err = h.m.refuseHeld(ctx)
+	}
 	return r, o, err
 }
 
@@ -206,7 +209,7 @@ func (h dataHandler) prepare(ctx context.Context, env core.Env) (*dockerapi.Volu
 	if len(users) > 0 {
 		return nil, refuse(errcode.HeadscaleInUse, "the volume %s is still used by the container %s; remove that first", volumeName, strings.Join(names(users), ", "))
 	}
-	return &v, nil
+	return &v, h.m.refuseHeld(ctx)
 }
 
 func (h dataHandler) Plan(ctx context.Context, env core.Env, _ wire.DataDeleteInput) (core.PlanOutcome, error) {

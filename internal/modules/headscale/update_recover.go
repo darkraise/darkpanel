@@ -172,6 +172,9 @@ func (h updateHandler) UndoCheck(ctx context.Context, env core.Env, effects []co
 	if r.Phase != wire.PhaseReady {
 		return refuse(errcode.HeadscaleNotReady, "%s", h.m.trouble(ctx, env, r))
 	}
+	if err := h.m.refuseHeld(ctx); err != nil {
+		return err
+	}
 	for _, e := range effects {
 		if e.State != core.EffectMade {
 			continue
@@ -197,6 +200,9 @@ func (h updateHandler) Inverse(ctx context.Context, env core.Env, e core.Effect)
 		return core.InverseResult{}, core.Definite(err)
 	}
 	r, err := h.m.deployed(ctx, env)
+	if err == nil {
+		err = h.m.refuseHeld(ctx)
+	}
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}

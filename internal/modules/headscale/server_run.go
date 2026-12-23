@@ -80,6 +80,9 @@ func (h runHandler) prepare(ctx context.Context, env core.Env, in wire.RunInput)
 	if d.found, err = h.m.objects(ctx); err != nil {
 		return d, err
 	}
+	if err := h.m.refuseHeld(ctx); err != nil {
+		return d, err
+	}
 	if d.found.network != nil {
 		var ok bool
 		if d.subnet, ok = subnetOf(d.found.network); !ok {
@@ -259,6 +262,9 @@ func (h runHandler) deploy(ctx context.Context, env core.Env, r *row, d deployme
 		return err
 	} else if now.ids() != d.found.ids() {
 		return refuse(errcode.DockerInUse, "the container, the network or the volume named %s changed while the image was pulled; plan the deployment again", containerName)
+	}
+	if err := h.m.refuseHeld(ctx); err != nil {
+		return err
 	}
 	r.MadeNetwork, r.MadeVolume = d.found.network == nil, d.found.volume == nil
 	if err := saveRow(ctx, env.DB, env.Clock.Now(), r); err != nil {

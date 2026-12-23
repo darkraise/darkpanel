@@ -228,6 +228,37 @@ func TestStatusBusy(t *testing.T) {
 	}
 }
 
+// TestHeldWithoutContainer: a backup run or a restore on the data of a server whose container is gone holds no key of it.
+// Nothing makes the container anew meanwhile, deploys a server on the data or deletes the data.
+func TestHeldWithoutContainer(t *testing.T) {
+	r := newRig(t)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	r.runs(older)
+	update := r.done("server.update", wire.UpdateInput{})
+	r.docker.change(func() { clear(r.docker.containers) })
+	refused := func(what string, err error) {
+		t.Helper()
+		refuses(t, what, err, errcode.BackupsBusy, "the restore of change r1 keeps the containers of volume "+volumeName+" stopped")
+	}
+	planned := func(name string, in any) error {
+		_, err := r.plan(name, in)
+		return err
+	}
+	r.held.Store(true)
+	_, err := r.undo(update.ID)
+	refused("the undo of an update", err)
+	refused("a restart", planned("server.restart", wire.RestartInput{}))
+	refused("a removal", planned("server.remove", wire.RemoveInput{DeleteData: true}))
+	r.held.Store(false)
+	r.done("server.remove", wire.RemoveInput{})
+	again := wire.RunInput{Domain: rigDomain, UseExisting: true}
+	r.held.Store(true)
+	refused("a deployment on the data", planned("server.run", again))
+	refused("a deletion of the data", planned("data.delete", wire.DataDeleteInput{}))
+	r.held.Store(false)
+	r.deploy(again)
+}
+
 // TestRelayListOffline: a server is started again, its container made anew at its address, and it is updated, given
 // another key and relays of the fleet, on a host that cannot read Tailscale's relay list now: the list from before stays.
 func TestRelayListOffline(t *testing.T) {

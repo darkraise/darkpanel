@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
@@ -70,6 +71,8 @@ type deps struct {
 	sources func() []netip.Addr
 	// linkViaTailnet reports whether the agent reaches its controller at an address of a tailnet.
 	linkViaTailnet func() (bool, error)
+	// held refuses while a backup run or a restore keeps container stopped or works on one of volumes.
+	held func(ctx context.Context, container string, volumes ...string) error
 	// healthWait is how long a server may take to answer after its container started, asked every healthPoll.
 	healthWait, healthPoll time.Duration
 	// answerWait is how long a change waits for a silent server to say what became of it, and lastLook how much later it
@@ -87,6 +90,7 @@ func production() deps {
 		dial:      (&net.Dialer{}).DialContext,
 		relayList: fetchRelays, look: control.Look, routes: netstat.Routes, interfaces: netstat.Interfaces, sources: internetSources,
 		linkViaTailnet: func() (bool, error) { return link.ControllerAtTailnet(paths.Production().AgentTLSDir) },
+		held:           backups.Held,
 		healthWait:     time.Minute, healthPoll: 250 * time.Millisecond, answerWait: 20 * time.Second, lastLook: 2 * time.Second,
 	}
 }

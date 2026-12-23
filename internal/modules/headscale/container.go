@@ -213,6 +213,10 @@ func noVolume() error {
 		"then press Start, or remove the server and deploy it again", volumeName)
 }
 
+// refuseHeld refuses while a backup run or a restore works on the server's volume. The key of the container, which these
+// hold too, keeps nobody off while there is no container.
+func (m module) refuseHeld(ctx context.Context) error { return m.d.held(ctx, "", volumeName) }
+
 func (m module) volume(ctx context.Context) (*dockerapi.Volume, error) {
 	v, err := m.d.docker.InspectVolume(ctx, volumeName)
 	switch {
