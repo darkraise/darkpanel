@@ -29,46 +29,12 @@ import { StatusDot } from "@/components/visual/status-dot"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 import { statusText, type Status } from "@/components/visual/status"
+import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { ChangeActions } from "./change-actions"
-
-// stateStatus covers the change, step and effect states.
-function stateStatus(state: string): Status {
-  switch (state) {
-    case "completed":
-    case "confirmed":
-    case "repaired":
-    case "kept":
-    case "applied":
-    case "read":
-    case "made":
-    case "undone":
-    case "accepted":
-      return "ok"
-    case "failed":
-    case "needs_repair":
-    case "interrupted":
-    case "quarantined":
-    case "unresolved":
-      return "error"
-    case "reverted":
-    case "abandoned":
-    case "pending":
-    case "skipped":
-    case "released":
-      return "off"
-    default:
-      return "info"
-  }
-}
-
-function stateLabel(state: string): string {
-  const words = state.replace(/_/g, " ")
-  return words.charAt(0).toUpperCase() + words.slice(1)
-}
 
 function StateText({ state, text = stateLabel(state) }: { state: string; text?: string }) {
   return (
