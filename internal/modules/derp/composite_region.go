@@ -159,7 +159,15 @@ func (certRotateComposer) Steps(ctx context.Context, env core.Env, in CertRotate
 	if err := compositeRegionKnown(rec); err != nil {
 		return nil, err
 	}
-	cert := core.Step{ID: "cert", Host: in.HostID, Action: core.ActionRef{Name: ID + ".cert.renew", Version: 1}, Input: json.RawMessage(`{}`)}
+	names, err := usedBy(ctx, env, in.HostID)
+	if err != nil {
+		return nil, err
+	}
+	renew, err := json.Marshal(CertRenewInput{UsedBy: names})
+	if err != nil {
+		return nil, fmt.Errorf("derp: %w", err)
+	}
+	cert := core.Step{ID: "cert", Host: in.HostID, Action: core.ActionRef{Name: ID + ".cert.renew", Version: 1}, Input: renew}
 	if rec.RegionID == 0 {
 		return []core.Step{cert}, nil
 	}

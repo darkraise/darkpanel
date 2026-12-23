@@ -140,7 +140,7 @@ func certRenewRename(ctx context.Context, env core.Env, from, to string) error {
 	return nil
 }
 
-func (h certRenewHandler) Plan(ctx context.Context, env core.Env, _ CertRenewInput) (core.PlanOutcome, error) {
+func (h certRenewHandler) Plan(ctx context.Context, env core.Env, in CertRenewInput) (core.PlanOutcome, error) {
 	_, cur, err := certRenewCheck(ctx, env, h.d)
 	if err != nil {
 		return core.PlanOutcome{}, err
@@ -151,6 +151,9 @@ func (h certRenewHandler) Plan(ctx context.Context, env core.Env, _ CertRenewInp
 		{Op: "+", Text: "a new self-signed certificate that derper generates when it restarts"},
 		{Op: " ", Text: "derper restarts; connections through it drop"},
 		{Op: " ", Text: "clients that hold the old pin cannot use the region until the DERP map carries the new one"},
+	}
+	for _, name := range in.UsedBy {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "devices of " + name + " refuse this relay until its relay list is updated"})
 	}
 	sum := sha256.Sum256([]byte(cur.pin + "|" + until))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil

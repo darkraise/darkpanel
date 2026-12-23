@@ -40,7 +40,9 @@ type BinaryUpdated struct {
 }
 
 // CertRenewInput is the input of derp.cert.renew.
-type CertRenewInput struct{}
+type CertRenewInput struct {
+	UsedBy []string `json:"usedBy,omitempty" jsonschema:"maxItems=100" jsonschema_description:"The names of the Headscale servers that list this server as a relay. The plan names them, since their devices hold the old pin."`
+}
 
 // CertRenewed is the output of derp.cert.renew.
 type CertRenewed struct {

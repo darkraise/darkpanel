@@ -30,6 +30,9 @@ type serverRemoveComposer struct{ d dp }
 
 // Steps returns the removal's steps for the server on in.HostID.
 func (c serverRemoveComposer) Steps(ctx context.Context, env core.Env, in ServerRemoveInput) ([]core.Step, error) {
+	if err := unusedByHeadscale(ctx, env, in.HostID); err != nil {
+		return nil, err
+	}
 	rec, known, err := loadServerRecord(ctx, env.DB.Read(), in.HostID)
 	if err != nil {
 		return nil, err

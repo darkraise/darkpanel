@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -157,9 +158,14 @@ func thOpenDB(t *testing.T, dir, side string, fsys fs.FS) *store.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sets := []store.MigrationSet{{Module: ID, FS: fsys}}
+	if side == store.SideController {
+		// The headscale module imports this one, so its tables come from its directory.
+		sets = append(sets, store.MigrationSet{Module: "headscale", FS: os.DirFS("../headscale/migrations/controller")})
+	}
 	res, err := store.Migrate(ctx, db, store.MigrateOptions{
 		Side: side, BinaryVersion: "test", BackupRoot: filepath.Join(dir, side+"-backups"), Keep: 5, Now: thStart,
-	}, coreSet, []store.MigrationSet{{Module: ID, FS: fsys}})
+	}, coreSet, sets)
 	if err != nil {
 		t.Fatal(err)
 	}
