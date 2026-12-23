@@ -522,8 +522,8 @@ func repoSecret(ctx context.Context, env core.Env, in SecretInput) (core.Reveale
 
 // setupPassword is the password for a setup of hr: the first the controller
 // keeps, or a new one. When it keeps several, an existing repository may open
-// with any of them, so the host is asked. That it opens none is for the attach
-// step to say.
+// with any of them, so the host is asked. That none opens it, or that there is
+// none, is for the attach step to say.
 func setupPassword(ctx context.Context, env core.Env, in SecretInput, hr hostRepo, secret string) (string, error) {
 	all, err := keptPasswords(ctx, env.DB.Read(), env.Sealer, in.HostID, hr.dest.ID)
 	switch {
@@ -536,10 +536,10 @@ func setupPassword(ctx context.Context, env core.Env, in SecretInput, hr hostRep
 	}
 	for _, k := range all {
 		err := opens(ctx, env, in.HostID, hr.dest, hr.location, k.password, secret)
-		switch {
-		case err == nil:
+		if err == nil {
 			return k.password, nil
-		case errcode.From(err).Code == errcode.HostOffline:
+		}
+		if code := errcode.From(err).Code; code != errcode.BackupsWrongPassword && code != errcode.NotFound {
 			return "", err
 		}
 	}

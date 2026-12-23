@@ -1395,6 +1395,37 @@ func TestReplacedPasswordIsKept(t *testing.T) {
 	r.leaks(pw, "the-password-of-another-kit", "and-of-one-more")
 }
 
+// waitingForItsHost begins a setup with the existing repository that has to ask
+// its host which of two passwords opens it, and cannot reach the host.
+func (r *repoRig) waitingForItsHost() core.ChangeView {
+	r.t.Helper()
+	r.setUp(repoHost, false)
+	r.forget(repoHost)
+	r.run.set(map[string]core.CmdResult{"cat config": opened})
+	if _, cv, err := r.adopt(repoHost, "of-another-kit"); err != nil || cv.State != core.StateCompleted {
+		r.t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+	}
+	r.disp.setOffline(repoHost, true)
+	_, cv, err := r.apply(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination, Existing: true})
+	if err != nil || cv.State != core.StateRecovering {
+		r.t.Fatalf("a setup without its host: %v, state %s, error %+v; want it waiting", err, cv.State, cv.Error)
+	}
+	return cv
+}
+
+// A host that cannot look says nothing of a password. The setup ends with the
+// reason, not with a password it was told nothing about.
+func TestOutageWhileTheHostIsAskedForThePassword(t *testing.T) {
+	r := newRepoRig(t)
+	cv := r.waitingForItsHost()
+	r.run.set(map[string]core.CmdResult{"cat config": {ExitCode: 1, Stderr: []byte("Fatal: unable to open config file: connection reset by peer")}})
+	r.disp.setOffline(repoHost, false)
+	cv = r.awaitWhile(cv.ID, core.StateRecovering, core.StateApplying)
+	if cv.State != core.StateFailed || cv.Error == nil || !strings.Contains(cv.Error.Message, "connection reset by peer") || len(r.run.envs) != 1 {
+		t.Errorf("the setup ends %s, error %+v, after the host was asked %d times; want the reason after one", cv.State, cv.Error, len(r.run.envs))
+	}
+}
+
 // Where a repository lies the admin says, from its kit. What was recorded wrong
 // is put right by another adoption.
 func TestAdoptionPutsThePlaceRight(t *testing.T) {
