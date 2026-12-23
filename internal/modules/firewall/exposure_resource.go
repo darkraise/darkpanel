@@ -166,8 +166,12 @@ func (f fw) exposureOf(ctx context.Context, env core.Env, in exposureInput, ufw 
 		view.DockerUnavailable = in.st.reason
 		view.Notes = append(view.Notes, "Docker is unavailable ("+in.st.reason+"): published ports are not listed")
 	}
-	if unread := in.cur.NFT.Unread(); len(unread) > 0 {
-		view.Notes = append(view.Notes, "Darkpanel does not know parts of Docker's nftables tables, so what they may decide is unknown: "+strings.Join(unread, ", "))
+	unknown, unlisted := in.cur.NFT.Unread()
+	if len(unknown) > 0 {
+		view.Notes = append(view.Notes, "Darkpanel does not know parts of Docker's nftables tables, so what they may decide is unknown: "+strings.Join(unknown, ", "))
+	}
+	if len(unlisted) > 0 {
+		view.Notes = append(view.Notes, "Docker's nftables tables could not be read, so what they may decide is unknown: "+strings.Join(unlisted, ", "))
 	}
 	view.Notes = append(view.Notes, exposureManualNotes(in.cfg, in.cur, in.st.facts)...)
 

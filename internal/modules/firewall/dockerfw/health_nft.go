@@ -67,10 +67,10 @@ type HealthNFTInput struct {
 	NoMarkLine, NoReplies []fwstate.Family
 	// ForeignRules are the rules of others in DOCKER-USER.
 	ForeignRules []string
-	// Missing is what Docker's tables lack, and Unread what Darkpanel does not
-	// know of them.
-	Missing, Unread []string
-	Forwarding      Forwarding
+	// Missing is what Docker's tables lack, Unread what Darkpanel does not know of
+	// them, and Unlisted those that nft did not list.
+	Missing, Unread, Unlisted []string
+	Forwarding                Forwarding
 	// NoIPForward is true when Docker is told not to look at forwarding.
 	NoIPForward bool
 	// SetIn and AlsoIn are the files that both name Docker's backend.
@@ -128,6 +128,10 @@ func HealthNFT(in HealthNFTInput) []Issue {
 	if len(in.Unread) > 0 {
 		add(Degraded, "Docker's tables have parts that Darkpanel does not know.",
 			strings.Join(in.Unread, ", ")+". Who reaches published ports cannot be told until Darkpanel is updated.", false)
+	}
+	if len(in.Unlisted) > 0 {
+		add(Degraded, "Docker's tables could not be read.",
+			strings.Join(in.Unlisted, ", ")+". Who reaches published ports cannot be told until nft lists them.", false)
 	}
 	out = append(out, hlUnprotected(in.HealthInput)...)
 	if !in.IPv6 {

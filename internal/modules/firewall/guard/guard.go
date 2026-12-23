@@ -57,6 +57,7 @@ func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in 
 	if err != nil {
 		return core.Guard{}, nil, err
 	}
+	unknown, unlisted := st.NFT.Unread()
 	flows := buildFlows(in, f)
 	for i := range flows {
 		flows[i].compared = flows[i].compared || in.Compare != ""
@@ -78,8 +79,11 @@ func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in 
 		skipped += n
 	}
 	g := verdict(results, skipped)
-	if unread := st.NFT.Unread(); len(unread) > 0 {
-		g.Message += "; rules of Docker's that Darkpanel does not know were left out: " + strings.Join(unread, ", ")
+	if len(unknown) > 0 {
+		g.Message += "; rules of Docker's that Darkpanel does not know were left out: " + strings.Join(unknown, ", ")
+	}
+	if len(unlisted) > 0 {
+		g.Message += "; Docker's tables could not be read and were left out: " + strings.Join(unlisted, ", ")
 	}
 	return g, results, nil
 }

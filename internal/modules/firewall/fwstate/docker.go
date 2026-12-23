@@ -25,7 +25,8 @@ type DockerNFT struct {
 	Docker4, Docker6 *netfilter.Table  // ip and ip6 docker-bridges, nil when absent
 	Gate4, Gate6     *netfilter.Table  // inet darkpanel_docker, the rules of each family; nil when absent
 	GateHook         netfilter.NFTHook // where the gate's base chain stands
-	Unknown          []string          // Docker's base chains Darkpanel does not know, or why a table was not read
+	Unknown          []string          // Docker's base chains Darkpanel does not know, or why the listing of a table cannot be followed
+	Unlisted         []string          // the tables of Docker's that nft did not list, each with the reason
 	Missing          []string          // known base chains and chains of a bridge that are not there
 }
 
@@ -72,11 +73,12 @@ func walked(t *netfilter.Table) []netfilter.Chain {
 	})
 }
 
-// Unread names what Darkpanel cannot read of Docker's tables and what may decide
-// about a packet, each kind once however many bridges have it.
-func (d *DockerNFT) Unread() []string {
+// Unread names what may decide about a packet and could not be read of Docker's
+// tables: unknown is what Darkpanel does not know, each kind once however many
+// bridges have it, and unlisted the tables that nft did not list.
+func (d *DockerNFT) Unread() (unknown, unlisted []string) {
 	if d == nil {
-		return nil
+		return nil, nil
 	}
 	out := slices.Clone(d.Unknown)
 	for _, t := range []struct {
@@ -99,5 +101,5 @@ func (d *DockerNFT) Unread() []string {
 			}
 		}
 	}
-	return out
+	return out, d.Unlisted
 }

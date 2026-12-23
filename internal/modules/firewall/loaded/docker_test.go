@@ -57,7 +57,7 @@ func dkPublished(st fwstate.Loaded) fwstate.Result {
 func TestNFTListLimit(t *testing.T) {
 	x := dkRunner(t)
 	st := dkRead(t, x)
-	if len(st.Unsupported) > 0 || st.NFT == nil || len(st.NFT.Unknown)+len(st.NFT.Missing) > 0 {
+	if len(st.Unsupported) > 0 || st.NFT == nil || len(st.NFT.Unknown)+len(st.NFT.Unlisted)+len(st.NFT.Missing) > 0 {
 		t.Fatalf("Docker's tables make the host unsupported (%q) or are not known: %+v", st.Unsupported, st.NFT)
 	}
 	if st.NFT.GateHook != gateHook || st.NFT.Gate6 == nil {
@@ -78,23 +78,26 @@ func TestNFTListLimit(t *testing.T) {
 	for name, tt := range map[string]struct {
 		answer ldResult
 		read   bool
+		why    string // of a table that nft did not list; else its listing cannot be followed
 	}{
-		"5 MiB":            {ldResult{out: five}, true},
-		"9 MiB":            {ldResult{out: nine}, false},
-		"an error of nft":  {ldResult{code: 1, stderr: "Error: No such file or directory\n"}, false},
-		"a half table":     {ldResult{out: five[:len(five)/2]}, false},
-		"text of no table": {ldResult{out: "garbage\n"}, false},
+		"5 MiB":            {ldResult{out: five}, true, ""},
+		"9 MiB":            {ldResult{out: nine}, false, "ip docker-bridges: exec.output_too_large: /usr/sbin/nft wrote more than 8 MiB"},
+		"an error of nft":  {ldResult{code: 1, stderr: "Error: No such file or directory\n"}, false, "ip docker-bridges: exited with status 1: Error: No such file or directory"},
+		"a half table":     {ldResult{out: five[:len(five)/2]}, false, ""},
+		"text of no table": {ldResult{out: "garbage\n"}, false, ""},
 	} {
 		x.answers[list] = tt.answer
 		st := dkRead(t, x)
 		if len(st.Unsupported) > 0 || !strings.Contains(fmt.Sprint(st.V4.Table("filter").Chain("ufw-user-input").Rules), "--dport 22") {
 			t.Errorf("%s: UFW's rules are not readable beside it: %q", name, st.Unsupported)
 		}
+		unknown, unlisted := st.NFT.Unread()
 		switch got := dkPublished(st); {
-		case tt.read && (got.Verdict != fwstate.Drop || len(st.NFT.Unknown) > 0):
-			t.Errorf("%s: %s (%s), %q; want it read", name, got.Verdict, got.Reason, st.NFT.Unknown)
-		case !tt.read && (got.Verdict != fwstate.Unknown || len(st.NFT.Unknown) != 1 || !strings.HasPrefix(st.NFT.Unknown[0], "ip docker-bridges: ")):
-			t.Errorf("%s: %s (%s), %q; want a published port unknown and the table named", name, got.Verdict, got.Reason, st.NFT.Unknown)
+		case tt.read && (got.Verdict != fwstate.Drop || len(unknown)+len(unlisted) > 0):
+			t.Errorf("%s: %s (%s), %q, %q; want it read", name, got.Verdict, got.Reason, unknown, unlisted)
+		case !tt.read && (got.Verdict != fwstate.Unknown || strings.Join(unlisted, "; ") != tt.why ||
+			tt.why == "" && (len(unknown) != 1 || !strings.HasPrefix(unknown[0], "ip docker-bridges: ")) || tt.why != "" && len(unknown) > 0):
+			t.Errorf("%s: %s (%s), unknown %q, not listed %q; want a published port unknown and the table named", name, got.Verdict, got.Reason, unknown, unlisted)
 		}
 	}
 }
@@ -117,8 +120,9 @@ func TestDockerNFTParts(t *testing.T) {
 		}
 		d := &fwstate.DockerNFT{}
 		SetDocker(d, fwstate.V6, []byte(strings.Replace(text, tt.was, tt.is, 1)), nil)
-		if got := strings.Join(d.Unknown, ", "); got != tt.unknown || !slices.Equal(d.Unread(), d.Unknown) {
-			t.Errorf("%s: unknown is %q, unread %q; want %q", name, got, d.Unread(), tt.unknown)
+		unread, unlisted := d.Unread()
+		if got := strings.Join(d.Unknown, ", "); got != tt.unknown || !slices.Equal(unread, d.Unknown) || len(unlisted) > 0 {
+			t.Errorf("%s: unknown is %q, unread %q, not listed %q; want %q", name, got, unread, unlisted, tt.unknown)
 		}
 		if got := strings.Join(d.Missing, ", "); got != tt.missing {
 			t.Errorf("%s: missing is %q, want %q", name, got, tt.missing)

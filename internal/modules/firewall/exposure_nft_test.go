@@ -132,8 +132,17 @@ func TestExposureOnNFTables(t *testing.T) {
 
 // TestExposureKnowsDocker: everything that Docker loads on a recorded host is known,
 // the rule of a network with trusted host interfaces too, so no note says otherwise.
+// One for a table that nft did not list does not blame what Darkpanel knows.
 func TestExposureKnowsDocker(t *testing.T) {
-	if v := deeRead[ExposureView](t, nbNewHost(t).deeHost, "firewall.exposure"); slices.ContainsFunc(v.Notes, func(n string) bool { return strings.Contains(n, "Docker") }) {
-		t.Errorf("notes %q, want none about Docker's tables", v.Notes)
+	h := nbNewHost(t)
+	notes := func() []string {
+		return slices.DeleteFunc(deeRead[ExposureView](t, h.deeHost, "firewall.exposure").Notes, func(n string) bool { return !strings.Contains(n, "Docker") })
+	}
+	if got := notes(); len(got) > 0 {
+		t.Errorf("notes %q, want none about Docker's tables", got)
+	}
+	h.unlisted()
+	if got, want := notes(), "Docker's nftables tables could not be read, so what they may decide is unknown: ip docker-bridges: exec: timed out"; len(got) != 1 || got[0] != want {
+		t.Errorf("notes %q, want %q", got, want)
 	}
 }

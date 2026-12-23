@@ -244,10 +244,11 @@ func dockerBackendOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) *Do
 func statusNFTInput(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) dockerfw.HealthNFTInput {
 	in := dockerfw.HealthNFTInput{
 		HealthInput: statusHealthInput(cfg, cur, st), Unit: st.seen.gateUnit, Routed: routedPasses(cur),
-		ForeignRules: statusForeignRules(cfg, cur), Missing: st.nftMissing, Unread: cur.NFT.Unread(),
+		ForeignRules: statusForeignRules(cfg, cur), Missing: st.nftMissing,
 		Forwarding: st.seen.forwarding, NoIPForward: st.start.NoIPForward, SetIn: st.start.SetIn, AlsoIn: st.start.AlsoIn, NFTables: st.seen.nftables,
 	}
 	in.Table, in.Chain = gateState(cfg, cur, st)
+	in.Unread, in.Unlisted = cur.NFT.Unread()
 	for _, e := range statusLoadedFamilies(cur) {
 		probe, ok := replyProbe(e.family, st)
 		if !ok || in.Routed || e.family == fwstate.V6 && !cfg.IPv6 {

@@ -56,12 +56,19 @@ func SetDocker(d *fwstate.DockerNFT, f fwstate.Family, listed []byte, err error)
 	full := name.Family + " " + name.Name
 	var t *netfilter.Table
 	var hooks map[string]netfilter.NFTHook
+	why := &d.Unlisted
 	if err == nil {
+		why = &d.Unknown
 		t, hooks, err = netfilter.ParseNFT(bytes.NewReader(listed), f == fwstate.V6)
 	}
 	if err != nil {
-		d.Unknown = append(d.Unknown, full+": "+err.Error())
-		*into = &netfilter.Table{Name: name.Name, Incompatible: "not read: " + err.Error()}
+		text := err.Error()
+		// The command behind the error names the table again.
+		if _, rest, ok := strings.Cut(text, full); ok {
+			text = strings.TrimLeft(rest, ": ")
+		}
+		*why = append(*why, full+": "+text)
+		*into = &netfilter.Table{Name: name.Name, Incompatible: "not read: " + text}
 		return
 	}
 	*into = t

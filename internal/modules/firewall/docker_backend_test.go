@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -118,6 +119,14 @@ func (h *nbHost) load(t *testing.T, ip, ip6, gate string) {
 	if gate != "" {
 		loaded.SetGate(h.loaded.NFT, []byte(gate), nil)
 	}
+}
+
+// unlisted makes nft fail to list Docker's table for IPv4.
+func (h *nbHost) unlisted() {
+	n := *h.loaded.NFT
+	n.Docker4, n.Missing = nil, nil
+	loaded.SetDocker(&n, fwstate.V4, nil, errors.New("loaded: /usr/sbin/nft list table ip docker-bridges: exec: timed out"))
+	h.loaded.NFT = &n
 }
 
 // gate is the text of the table that the host should have.
@@ -311,6 +320,8 @@ func TestHealthNFT(t *testing.T) {
 			h.load(t, strings.Replace(h.ip, "tcp dport 9090 ", "tcp dport 9090 ip dscp cs1 ", 1), h.ip6, h.gate(t))
 		}, []dockerfw.Issue{degraded("Docker's tables have parts that Darkpanel does not know.",
 			`ip docker-bridges nat-prerouting-and-output: nft statement "ip dscp". Who reaches published ports cannot be told until Darkpanel is updated.`, false, "")}},
+		"nft does not list a table": {func(_ *testing.T, h *nbHost) { h.unlisted() }, []dockerfw.Issue{degraded("Docker's tables could not be read.",
+			"ip docker-bridges: exec: timed out. Who reaches published ports cannot be told until nft lists them.", false, "")}},
 		"UFW is off": {func(t *testing.T, h *nbHost) { h.off(t) }, []dockerfw.Issue{
 			degraded("UFW is off.", "Darkpanel's table still filters published ports.", false, "")}},
 		"UFW leaves IPv6 out": {func(_ *testing.T, h *nbHost) {
