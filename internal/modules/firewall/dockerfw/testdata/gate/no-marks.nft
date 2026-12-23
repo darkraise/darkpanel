@@ -1,0 +1,99 @@
+# Written by Darkpanel (firewall.docker); Darkpanel rewrites this file.
+table inet darkpanel_docker {
+}
+delete table inet darkpanel_docker
+table inet darkpanel_docker {
+	chain gate {
+		type filter hook forward priority filter - 10; policy accept;
+		ct state established,related accept
+		iifname "docker0" accept
+		iifname "br-*" jump from-bridge
+		iifname "dp_net.2-a" accept
+		iifname "dpcustom" accept
+		ip saddr 10.0.0.0/8 jump private
+		ip saddr 172.16.0.0/12 jump private
+		ip saddr 192.168.0.0/16 jump private
+		ip saddr 100.64.0.0/10 jump private
+		ip6 saddr fc00::/7 jump private
+		ip6 saddr fe80::/10 jump private
+		ip saddr 203.0.113.77 jump private
+		ip6 saddr 2001:db8:4000::/35 jump private
+		ip6 saddr 2001:db8:5::7 jump private
+		iifname "eth*" ip daddr 10.8.0.2 tcp dport 22 ct status dnat ct original ip daddr 203.0.113.1 ct original proto-dst 2222 accept
+		ip daddr 10.8.0.3 meta l4proto 17 ct status dnat ct original ip daddr 203.0.113.1 accept
+		iifname "eth0" ip6 daddr fd00:8::2 udp dport 51820 ct status dnat ct original ip6 daddr 2001:db8:1::1 accept
+		ip6 daddr fd00:8::3 meta l4proto 6 ct status dnat ct original ip6 daddr 2001:db8:1::1 ct original proto-dst 2200 accept
+		ct status dnat jump bindings
+		oifname "docker0" jump deny
+		oifname "br-lan" accept
+		oifname "br-vm0" accept
+		oifname "br-*" jump deny
+		oifname "dp_net.2-a" jump deny
+		oifname "dpcustom" jump deny
+		ip daddr 10.0.0.0/8 jump deny
+		ip daddr 172.16.0.0/12 jump deny
+		ip daddr 192.168.0.0/16 jump deny
+		ip6 daddr fc00::/7 jump deny
+	}
+
+	chain from-bridge {
+		iifname "br-lan" return
+		iifname "br-vm0" return
+		accept
+	}
+
+	chain private {
+		oifname "docker0" accept
+		oifname "br-lan" accept
+		oifname "br-vm0" accept
+		oifname "br-*" accept
+		oifname "dp_net.2-a" accept
+		oifname "dpcustom" accept
+		accept
+	}
+
+	chain bindings {
+		ip daddr 172.17.0.2 tcp dport 80 ct original proto-dst 8080 jump dp-b-76d26265fc2a
+		ip daddr 172.17.0.2 tcp dport 80 ct original ip daddr 203.0.113.1 ct original proto-dst 8082 jump dp-b-75b4277f959c
+		ip daddr 172.18.0.2 tcp dport 80 ct original proto-dst 8443 jump dp-b-bd871df30246
+		ip6 daddr fd00:dead::2 tcp dport 80 ct original proto-dst 8443 jump dp-b-bd871df30246
+		ip6 daddr fd00:dead::2 udp dport 53 ct original ip6 daddr 2001:db8:1::1 ct original proto-dst 5354 jump dp-b-9f304061b082
+		ip daddr 172.30.0.3 tcp dport 80 ct original proto-dst 9090 jump dp-b-1c3dc4e45609
+		ip daddr 172.30.0.9 tcp dport 80 ct original proto-dst 9090 jump dp-b-1c3dc4e45609
+		ip daddr 172.31.0.3 tcp dport 80 ct original proto-dst 9090 jump dp-b-1c3dc4e45609
+		jump deny
+	}
+
+	chain dp-b-76d26265fc2a {
+		ip saddr 203.0.113.0/24 jump deny
+		ip saddr 198.51.100.9 jump deny
+		ip6 saddr 2001:db8:bad::/48 jump deny
+		accept
+	}
+
+	chain dp-b-75b4277f959c {
+		ip saddr 198.51.100.0/24 accept
+		jump deny
+	}
+
+	chain dp-b-bd871df30246 {
+		ip6 saddr 2001:db8:bad::1 jump deny
+		ip saddr 0.0.0.0/0 accept
+		ip6 saddr ::/0 accept
+		jump deny
+	}
+
+	chain dp-b-9f304061b082 {
+		accept
+	}
+
+	chain dp-b-1c3dc4e45609 {
+		ip saddr 198.51.100.7 accept
+		jump deny
+	}
+
+	chain deny {
+		limit rate 3/minute burst 10 packets log prefix "[DARKPANEL DOCKER DENY] "
+		drop
+	}
+}

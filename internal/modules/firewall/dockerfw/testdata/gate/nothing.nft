@@ -1,0 +1,39 @@
+# Written by Darkpanel (firewall.docker); Darkpanel rewrites this file.
+table inet darkpanel_docker {
+}
+delete table inet darkpanel_docker
+table inet darkpanel_docker {
+	chain gate {
+		type filter hook forward priority filter - 10; policy accept;
+		meta mark set meta mark & 0xfeffffff
+		ct state established,related accept
+		iifname "docker0" meta mark set meta mark | 0x01000000 accept
+		iifname "br-*" jump from-bridge
+		ct status dnat jump bindings
+		oifname "docker0" jump deny
+		oifname "br-*" jump deny
+		ip daddr 10.0.0.0/8 jump deny
+		ip daddr 172.16.0.0/12 jump deny
+		ip daddr 192.168.0.0/16 jump deny
+		ip6 daddr fc00::/7 jump deny
+	}
+
+	chain from-bridge {
+		meta mark set meta mark | 0x01000000 accept
+	}
+
+	chain private {
+		oifname "docker0" meta mark set meta mark | 0x01000000 accept
+		oifname "br-*" meta mark set meta mark | 0x01000000 accept
+		accept
+	}
+
+	chain bindings {
+		jump deny
+	}
+
+	chain deny {
+		limit rate 3/minute burst 10 packets log prefix "[DARKPANEL DOCKER DENY] "
+		drop
+	}
+}
