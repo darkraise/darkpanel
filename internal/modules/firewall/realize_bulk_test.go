@@ -119,7 +119,7 @@ func TestManyRules(t *testing.T) {
 // ufwLocked reports whether ufw would wait now: it takes a record lock of its process.
 func ufwLocked(t *testing.T, root string) bool {
 	t.Helper()
-	f, err := os.OpenFile(filepath.Join(root, "/run/ufw.lock"), os.O_WRONLY, 0)
+	f, err := os.OpenFile(filepath.Join(root, "/run/ufw.lock"), os.O_WRONLY, 0) //nolint:gosec // G304: ufw's lock on the test's host
 	if err != nil {
 		t.Fatal(err)
 	}
