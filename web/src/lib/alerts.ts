@@ -1,6 +1,10 @@
-import type { AlertMetric, AlertRule, FiredAlert } from "@/api/types"
+import { MONITORS_QUERY_KEY } from "@/api/client"
+import type { AlertMetric, AlertRule, AlertSeverity, FiredAlert } from "@/api/types"
+import { monitorPath, placePath } from "@/modules/monitors/links"
+import type { MonitorAlert } from "@/modules/monitors/types"
 
 export const ALERTS_QUERY_KEY = ["alerts"] as const
+export const MONITOR_ALERTS_QUERY_KEY = [...MONITORS_QUERY_KEY, "alerts"] as const
 export const ALERT_RULES_QUERY_KEY = ["alert-rules"] as const
 
 export const METRICS: AlertMetric[] = ["cpu", "memory", "swap", "disk", "load", "offline"]
@@ -54,3 +58,39 @@ export function valueText(alert: Pick<FiredAlert, "metric" | "value">): string {
 export function alertTitle(alert: Pick<FiredAlert, "ruleName" | "subject">): string {
   return alert.subject === "" ? alert.ruleName : `${alert.ruleName} on ${alert.subject}`
 }
+
+// AlertRow is an alert as the Alerts page lists it.
+export interface AlertRow {
+  key: string
+  state: "firing" | "resolved"
+  severity: AlertSeverity
+  // Empty for no host.
+  hostId: string
+  hostName: string
+  title: string
+  // Where the title leads, if anywhere.
+  to?: string
+  // How many monitors the caller sees behind an alert about the host that checks
+  // them, if any.
+  monitors?: number
+  value: string
+  // Whether value is a reason in words and not a figure.
+  words: boolean
+  since: string
+}
+
+export const hostPath = (id: string) => `/hosts/${encodeURIComponent(id)}`
+
+export function ruleRow(alert: FiredAlert): AlertRow {
+  const { ruleId, hostId, hostName, subject, state, severity, since } = alert
+  return { key: `rule/${ruleId}/${hostId}/${subject}`, state, severity, hostId, hostName, title: alertTitle(alert), value: valueText(alert), words: false, since }
+}
+
+export function monitorRow({ kind, monitorId, hostId, hostName, title, detail, severity, state, since, monitors }: MonitorAlert): AlertRow {
+  const row = { key: `${kind}/${monitorId || hostId}`, state, severity, hostId, hostName, title, value: detail, words: true, since }
+  if (monitorId !== "") return { ...row, to: monitorPath(monitorId) }
+  if (monitors > 0) return { ...row, monitors, to: placePath(hostId) }
+  return { ...row, to: hostId === "" ? undefined : hostPath(hostId) }
+}
+
+export const newestFirst = (rows: AlertRow[]) => [...rows].sort((a, b) => Date.parse(b.since) - Date.parse(a.since))

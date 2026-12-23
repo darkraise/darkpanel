@@ -20,18 +20,19 @@ import { formatAgo } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { useSeenHosts } from "@/lib/seen-hosts"
-import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
+import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, WRAPPED } from "@/lib/table"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { useAsk, type Ask } from "./ask"
 import { useCheckNow } from "./check-now"
 import { MonitorDialogs } from "./dialogs"
+import { DELETED_HOST } from "./links"
 import {
-  dayText, DELETED_HOST, DUE, endText, filterOf, isDue, isOpen, isYounger, KINDS, LEVELS, LIST_KEY, matching, measuredText, NO_HOST, percentText, placeText,
+  dayText, DUE, endText, filterOf, isDue, isOpen, isYounger, KINDS, LEVELS, LIST_KEY, matching, measuredText, NO_HOST, percentText, placeText,
   STATES, stateWords, type Filter,
 } from "./monitors"
 import { Notices } from "./notices"
-import { MonitorMenu, StatePill, WRAPPED, type Item } from "./parts"
+import { MonitorMenu, StatePill, type Item } from "./parts"
 import type { Monitor, MonitorList, State } from "./types"
 
 const REFRESH_MS = 30_000

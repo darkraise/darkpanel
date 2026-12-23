@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
 import { AlertTriangle, BellRing, MoreHorizontal, OctagonAlert } from "lucide-react"
 import { PageHeader } from "darkraise-ui/layout"
 import { Badge } from "darkraise-ui/components/badge"
@@ -11,27 +11,37 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
-import type { AlertList, AlertRule, AlertRuleList, AlertSeverity, FiredAlert } from "@/api/types"
+import type { AlertList, AlertRule, AlertRuleList, AlertSeverity } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { NoHosts } from "@/components/no-hosts"
 import { ReadState } from "@/components/section"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
-import { ALERTS_QUERY_KEY, ALERT_RULES_QUERY_KEY, SEVERITY_LABELS, alertTitle, conditionText, minutesText, targetText, valueText } from "@/lib/alerts"
+import {
+  ALERTS_QUERY_KEY, ALERT_RULES_QUERY_KEY, MONITOR_ALERTS_QUERY_KEY, SEVERITY_LABELS, conditionText, hostPath, minutesText, monitorRow, newestFirst, ruleRow, targetText, type AlertRow,
+} from "@/lib/alerts"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
-import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
+import { useSeenHosts } from "@/lib/seen-hosts"
+import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, WRAPPED } from "@/lib/table"
 import { applied } from "@/lib/users"
+import type { MonitorAlertList } from "@/modules/monitors/types"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { RuleForm } from "./rule-dialog"
 
-// Alerts change when the evaluator runs after each minute's poll, which the
-// events stream does not announce, so the list refetches every minute.
+// Alerts change when the evaluator runs after each minute's poll, and those of
+// monitors with their checks, which the events stream does not announce. So both
+// lists refetch every minute.
 const ALERTS_REFRESH_MS = 60_000
 
 type Dialogue = { kind: "form"; rule: AlertRule | null } | { kind: "change"; title: string; name: string; input: Record<string, unknown> }
 
 function listAlerts(): Promise<AlertList> {
   return readAction<AlertList>("metrics.alert.list", 1)
+}
+
+function listMonitorAlerts(): Promise<MonitorAlertList> {
+  return readAction<MonitorAlertList>("monitors.alert.list", 1)
 }
 
 function listRules(): Promise<AlertRuleList> {
@@ -58,7 +68,9 @@ function Loading({ label }: { label: string }) {
   )
 }
 
-function AlertsTable({ label, alerts, when }: { label: string; alerts: FiredAlert[]; when: string }) {
+const LINK = "underline-offset-4 hover:underline"
+
+function AlertsTable({ label, alerts, when }: { label: string; alerts: AlertRow[]; when: string }) {
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label={label} className={STACKED_TABLE}>
@@ -73,17 +85,36 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: FiredAler
         </TableHeader>
         <TableBody className={STACKED_BODY}>
           {alerts.map((a) => (
-            <TableRow className={STACKED_ROW} key={`${a.ruleId}/${a.hostId}/${a.subject}`}>
+            <TableRow className={STACKED_ROW} key={a.key}>
               <TableCell data-label="Severity" className={STACKED_CELL}>
                 <SeverityBadge level={a.severity} />
               </TableCell>
-              <TableCell data-label="Host" className={`font-medium wrap-anywhere ${STACKED_CELL}`}>
-                <Link to={`/hosts/${encodeURIComponent(a.hostId)}`} className="underline-offset-4 hover:underline">
-                  {a.hostName}
-                </Link>
+              <TableCell data-label="Host" className={`font-medium ${STACKED_CELL}`}>
+                <div className={`max-w-[18cqi] ${WRAPPED}`}>
+                  {a.hostId === "" ? (
+                    "—"
+                  ) : (
+                    <Link to={hostPath(a.hostId)} className={LINK}>
+                      {a.hostName}
+                    </Link>
+                  )}
+                </div>
               </TableCell>
-              <TableCell data-label="Alert" className={`max-w-96 whitespace-normal wrap-anywhere ${STACKED_CELL}`}>{alertTitle(a)}</TableCell>
-              <TableCell data-label="Value" className={`text-right tabular-nums ${STACKED_CELL}`}>{valueText(a)}</TableCell>
+              <TableCell data-label="Alert" className={STACKED_CELL}>
+                <div className={`max-w-[32cqi] ${WRAPPED}`}>
+                  {a.to === undefined ? (
+                    a.title
+                  ) : (
+                    <Link to={a.to} className={LINK}>
+                      {a.title}
+                    </Link>
+                  )}
+                  {a.monitors !== undefined && <div className="text-xs text-muted-foreground">{`${a.monitors} ${a.monitors === 1 ? "monitor" : "monitors"}`}</div>}
+                </div>
+              </TableCell>
+              <TableCell data-label="Value" className={`${a.words ? "" : "text-right tabular-nums"} ${STACKED_CELL}`}>
+                {a.words ? <div className={`max-w-[26cqi] ${WRAPPED}`}>{a.value}</div> : a.value}
+              </TableCell>
               <TableCell data-label={when} className={`tabular-nums ${STACKED_CELL}`}>{formatTime(a.since)}</TableCell>
             </TableRow>
           ))}
@@ -93,21 +124,30 @@ function AlertsTable({ label, alerts, when }: { label: string; alerts: FiredAler
   )
 }
 
-function AlertsSection() {
-  const alerts = useQuery({ queryKey: ALERTS_QUERY_KEY, queryFn: listAlerts, refetchInterval: ALERTS_REFRESH_MS })
-  const state = <ReadState what="alerts" read={alerts} loading={<Loading label="Loading the alerts" />} />
-  if (alerts.data === undefined) return state
-  const firing = alerts.data.alerts.filter((a) => a.state === "firing")
-  const resolved = alerts.data.alerts.filter((a) => a.state === "resolved")
+interface Reads {
+  ofRules: UseQueryResult<AlertList>
+  ofMonitors: UseQueryResult<MonitorAlertList>
+}
+
+// AlertsSection lists the alerts of both reads together. When one fails, the
+// alerts of the other stay under its error.
+function AlertsSection({ ofRules, ofMonitors }: Reads) {
+  if (!ofRules.isFetched || !ofMonitors.isFetched) return <Loading label="Loading the alerts" />
+  const rows = newestFirst([...(ofRules.data?.alerts ?? []).map(ruleRow), ...(ofMonitors.data?.alerts ?? []).map(monitorRow)])
+  const firing = rows.filter((a) => a.state === "firing")
+  const resolved = rows.filter((a) => a.state === "resolved")
   return (
     <>
-      {state}
-      <section aria-labelledby="alerts-firing" className="flex flex-col gap-3">
-        <h2 id="alerts-firing" className="text-base font-semibold">
-          Firing
-        </h2>
-        {firing.length === 0 ? <p className="text-sm text-muted-foreground">No alerts are firing.</p> : <AlertsTable label="Firing alerts" alerts={firing} when="Since" />}
-      </section>
+      <ReadState what="alerts" read={ofRules} loading={null} />
+      <ReadState what="the alerts of monitors" read={ofMonitors} loading={null} />
+      {(firing.length > 0 || (ofRules.isSuccess && ofMonitors.isSuccess)) && (
+        <section aria-labelledby="alerts-firing" className="flex flex-col gap-3">
+          <h2 id="alerts-firing" className="text-base font-semibold">
+            Firing
+          </h2>
+          {firing.length === 0 ? <p className="text-sm text-muted-foreground">No alerts are firing.</p> : <AlertsTable label="Firing alerts" alerts={firing} when="Since" />}
+        </section>
+      )}
       {resolved.length > 0 && (
         <section aria-labelledby="alerts-resolved" className="flex flex-col gap-3">
           <h2 id="alerts-resolved" className="text-base font-semibold">
@@ -151,8 +191,8 @@ function ruleInput(rule: AlertRule, enabled: boolean): Record<string, unknown> {
 }
 
 // hold keeps the section out of the page, its read already running, until the
-// firing list above it was read or refused, so that list growing never pushes a
-// drawn skeleton down (a layout shift).
+// firing lists above it were read or refused, so that a list growing never pushes
+// a drawn skeleton down (a layout shift).
 function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: boolean }) {
   const rules = useQuery({ queryKey: ALERT_RULES_QUERY_KEY, queryFn: listRules })
   if (hold) return null
@@ -217,9 +257,9 @@ function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: b
   )
 }
 
-// AlertsPage lists firing alerts first, then those resolved in the last day;
-// an admin also gets the rules. Members cannot read the rules (fleet data),
-// so they see only the alerts of the hosts they can see.
+// AlertsPage lists firing alerts first, those of rules and of monitors, then those
+// resolved in the last day; an admin also gets the rules. Members cannot read the
+// rules (fleet data), so they see only the alerts of the hosts they can see.
 export function AlertsPage() {
   usePageTitle("Alerts")
   const client = useQueryClient()
@@ -228,7 +268,9 @@ export function AlertsPage() {
   const [dialogue, setDialogue] = useState<Dialogue | null>(null)
   useFocusFallback(dialogue !== null)
   const close = () => setDialogue(null)
-  const alerts = useQuery({ queryKey: ALERTS_QUERY_KEY, queryFn: listAlerts, refetchInterval: ALERTS_REFRESH_MS })
+  const { none, ready } = useSeenHosts()
+  const ofRules = useQuery({ queryKey: ALERTS_QUERY_KEY, queryFn: listAlerts, refetchInterval: ALERTS_REFRESH_MS, enabled: ready })
+  const ofMonitors = useQuery({ queryKey: MONITOR_ALERTS_QUERY_KEY, queryFn: listMonitorAlerts, refetchInterval: ALERTS_REFRESH_MS, enabled: ready })
 
   return (
     <div className="flex flex-col gap-6">
@@ -237,8 +279,8 @@ export function AlertsPage() {
         description={admin ? "Firing alerts, and the rules that raise them." : "Firing alerts on the hosts you can see."}
         actions={admin ? <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setDialogue({ kind: "form", rule: null })}>New rule</Button> : undefined}
       />
-      <AlertsSection />
-      {admin && <RulesSection onPick={setDialogue} hold={!alerts.isFetched} />}
+      {none ? <NoHosts /> : <AlertsSection ofRules={ofRules} ofMonitors={ofMonitors} />}
+      {admin && <RulesSection onPick={setDialogue} hold={!ofRules.isFetched || !ofMonitors.isFetched} />}
       {dialogue?.kind === "form" && (
         <RuleForm
           rule={dialogue.rule}

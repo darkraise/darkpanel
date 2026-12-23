@@ -64,11 +64,11 @@ const cases: PageCase[] = [
   {
     name: "alert rules", page: <AlertsPage />, loading: "Loading the alert rules", error: "Couldn't load alert rules: boom",
     empty: { text: "Add one to hear about busy or full hosts.", create: "New rule" },
-    routes: (s) => ({ [read("metrics.alert.list-rules")]: s === "pending" ? never : s === "error" ? fail : out({ rules: [] }), [read("metrics.alert.list")]: out({ alerts: [] }) }),
+    routes: (s) => ({ [read("metrics.alert.list-rules")]: s === "pending" ? never : s === "error" ? fail : out({ rules: [] }), [read("metrics.alert.list")]: out({ alerts: [] }), [read("monitors.alert.list")]: out({ alerts: [] }) }),
   },
   {
     name: "firing alerts", page: <AlertsPage />, loading: "Loading the alerts", error: "Couldn't load alerts: boom", empty: null,
-    routes: (s) => ({ [read("metrics.alert.list")]: s === "pending" ? never : fail, [read("metrics.alert.list-rules")]: out({ rules: [rule] }) }),
+    routes: (s) => ({ [read("metrics.alert.list")]: s === "pending" ? never : fail, [read("monitors.alert.list")]: out({ alerts: [] }), [read("metrics.alert.list-rules")]: out({ rules: [rule] }) }),
   },
   {
     name: "sign-in settings", page: <SignInSettingsPage />, loading: "Loading the sign-in settings", error: "Couldn't load the sign-in settings: boom", empty: null,
@@ -131,7 +131,7 @@ describe("UX-6 worst case", () => {
   })
 
   test("20 firing alerts all list, and a rule naming the long group wraps", async () => {
-    stubFetch({ [read("metrics.alert.list")]: out({ alerts: firing }), [read("metrics.alert.list-rules")]: out({ rules: [rule] }) })
+    stubFetch({ [read("metrics.alert.list")]: out({ alerts: firing }), [read("monitors.alert.list")]: out({ alerts: [] }), [read("metrics.alert.list-rules")]: out({ rules: [rule] }) })
     renderWithProviders(<AlertsPage />)
     const table = await screen.findByRole("table", { name: "Firing alerts" })
     expect(within(table).getAllByRole("row")).toHaveLength(21)

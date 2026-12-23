@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, test } from "vitest"
 import type { AlertRule, FiredAlert, HostGroup, MetricsPoint, NotifyChannel } from "@/api/types"
+import * as fx from "@/modules/monitors/fixtures"
 import { expectNoAxeViolations, focusedName } from "@/test/a11y"
 import { makeHost, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { AlertsPage } from "./alerts"
@@ -39,6 +40,7 @@ const routes: Record<string, StubHandler> = {
   [read("core.host.list")]: out({ hosts: [makeHost({ id: "h1" })] }),
   [read("notify.channel.list")]: out({ channels: [channel] }),
   [read("metrics.alert.list")]: out({ alerts: [alert] }),
+  [read("monitors.alert.list")]: out({ alerts: [] }),
   [read("metrics.alert.list-rules")]: out({ rules: [rule] }),
   [read("auth.settings.get")]: out({ oidc: null, tailscale: { enabled: false, requireTotp: false } }),
   [read("metrics.history.get")]: out({ hostId: "h1", range: "1h", resolution: "1m", points: [point(0), point(1)], status: null }),
@@ -75,6 +77,28 @@ describe("A44 axe", () => {
     expect((await screen.findAllByText(ready)).length).toBeGreaterThan(0)
     await expectNoAxeViolations(container)
   })
+})
+
+describe("the alerts of rules and of monitors", () => {
+  const busy: StubHandler = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the controller is busy", code: "unavailable" } }
+  const hang: StubHandler = () => new Promise(() => undefined)
+  const [ofRules, ofMonitors] = [read("metrics.alert.list"), read("monitors.alert.list")] as const
+  const fifty = Array.from({ length: 50 }, (_, i) => ({ ...alert, hostId: `h${i}`, hostName: `web-${i}`, subject: `/srv/data-${i}` }))
+  const states: [string, Record<string, StubHandler>, string][] = [
+    ["loading", { [ofRules]: hang, [ofMonitors]: hang }, "Alerts"],
+    ["both kinds", { [ofMonitors]: out(fx.alerts.default) }, "wiki is down"],
+    ["the rules' failed", { [ofRules]: busy, [ofMonitors]: out(fx.alerts.default) }, "Couldn't load alerts: the controller is busy"],
+    ["the monitors' failed", { [ofMonitors]: busy }, "Couldn't load the alerts of monitors: the controller is busy"],
+    ["none", { [ofRules]: out({ alerts: [] }) }, "No alerts are firing."],
+    ["200 monitors and 50 rules", { [ofRules]: out({ alerts: fifty }), [ofMonitors]: out(fx.alerts.worst) }, "Disk almost full on /srv/data-49"],
+  ]
+  test.each(states.flatMap(([state, answers, text]) => THEMES.map((theme) => ({ state, answers, text, theme }))))("pass axe: $state in $theme", async ({ answers, text, theme }) => {
+    document.documentElement.classList.toggle("dark", theme === "dark")
+    stubFetch({ ...routes, ...answers })
+    const { container } = renderWithProviders(<AlertsPage />)
+    await screen.findAllByText(text)
+    await expectNoAxeViolations(container)
+  }, 20_000)
 })
 
 describe("A42 dialogs", () => {

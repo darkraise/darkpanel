@@ -7,10 +7,6 @@ import type { Ask } from "./ask"
 import { momentText, STATES } from "./monitors"
 import type { Monitor } from "./types"
 
-// WRAPPED is text of a table's cell that wraps. With a share of the frame as its
-// greatest width it neither squeezes another column nor is squeezed.
-export const WRAPPED = "w-max whitespace-normal wrap-anywhere @max-3xl:w-auto @max-3xl:max-w-none"
-
 export function StatePill({ monitor: { state, pausedUntil }, live }: { monitor: Monitor; live?: boolean }) {
   const { status, label } = STATES[state]
   return <StatusPill live={live} status={status} label={state === "paused" && pausedUntil !== null ? `Paused until ${momentText(pausedUntil)}` : label} />

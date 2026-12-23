@@ -29,6 +29,11 @@ export const STACKED_CELL =
 export const STACKED_WIDE_CELL =
   "@max-3xl:flex @max-3xl:max-w-none @max-3xl:flex-col @max-3xl:items-start @max-3xl:gap-1 @max-3xl:whitespace-normal @max-3xl:wrap-anywhere @max-3xl:h-auto @max-3xl:overflow-visible @max-3xl:p-0 @max-3xl:before:text-xs @max-3xl:before:text-muted-foreground @max-3xl:before:content-[attr(data-label)]"
 
+// WRAPPED is an element of a cell whose text wraps. It needs a share of the frame
+// beside it as its greatest width, such as max-w-[20cqi], and then neither squeezes
+// another column nor is squeezed.
+export const WRAPPED = "w-max whitespace-normal wrap-anywhere @max-3xl:w-auto @max-3xl:max-w-none"
+
 // The same for a table in a sheet, which is never as wide as 48rem: it stacks
 // below 28rem.
 export const SHEET_TABLE = "@max-md:block"

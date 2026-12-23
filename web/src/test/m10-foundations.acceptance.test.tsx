@@ -60,6 +60,7 @@ const baseRoutes: Record<string, StubHandler> = {
   [read("core.host.list")]: out({ hosts: [makeHost({ id: "h1" })] }),
   [read("notify.channel.list")]: out({ channels: [channel] }),
   [read("metrics.alert.list")]: out({ alerts: [alert] }),
+  [read("monitors.alert.list")]: out({ alerts: [] }),
   [read("metrics.alert.list-rules")]: out({ rules: [rule] }),
   [read("auth.settings.get")]: out({ oidc: null, tailscale: { enabled: false, requireTotp: false } }),
   [read("metrics.history.get")]: out({ hostId: "h1", range: "1h", resolution: "1m", points: [point(0), point(1), point(2)], status: null }),
@@ -204,7 +205,7 @@ const pageCases: PageCase[] = [
   },
   {
     name: "alert rules", page: <AlertsPage />, empty: "New rule",
-    routes: (s) => ({ [read("metrics.alert.list-rules")]: s === "pending" ? never : s === "error" ? fail : out({ rules: [] }), [read("metrics.alert.list")]: out({ alerts: [] }) }),
+    routes: (s) => ({ [read("metrics.alert.list-rules")]: s === "pending" ? never : s === "error" ? fail : out({ rules: [] }), [read("metrics.alert.list")]: out({ alerts: [] }), [read("monitors.alert.list")]: out({ alerts: [] }) }),
   },
   { name: "users", page: <UsersPage />, empty: null, routes: (s) => ({ [read("core.user.directory")]: s === "pending" ? never : fail, [read("core.group.list")]: out({ groups: [] }) }) },
   { name: "sign-in settings", page: <SignInSettingsPage />, empty: null, routes: (s) => ({ [read("auth.settings.get")]: s === "pending" ? never : fail }) },
@@ -255,7 +256,7 @@ describe("A39 UX-6 state matrix", () => {
     expect(screen.getAllByRole("row")).toHaveLength(51)
     u.unmount()
     const firing: FiredAlert[] = Array.from({ length: 20 }, (_, i) => ({ ...alert, hostId: `h${i}`, hostName: `web-${String(i).padStart(3, "0")}`, subject: `/srv/${i}` }))
-    stubFetch({ [read("metrics.alert.list")]: out({ alerts: firing }), [read("metrics.alert.list-rules")]: out({ rules: [rule] }) })
+    stubFetch({ [read("metrics.alert.list")]: out({ alerts: firing }), [read("monitors.alert.list")]: out({ alerts: [] }), [read("metrics.alert.list-rules")]: out({ rules: [rule] }) })
     renderWithProviders(<AlertsPage />)
     expect(await screen.findByText("web-019")).toBeTruthy()
     expect(screen.getAllByText(/^web-0\d\d$/)).toHaveLength(20)

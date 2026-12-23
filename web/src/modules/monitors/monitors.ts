@@ -1,6 +1,7 @@
 import { MONITORS_QUERY_KEY } from "@/api/client"
 import type { Status } from "@/components/visual/status"
 import { formatClock, formatDay, formatTime } from "@/lib/format"
+import { DELETED_HOST } from "./links"
 import type { Certificate, Checked, Kind, Monitor, Range, Run, State } from "./types"
 
 export const LIST_KEY = [...MONITORS_QUERY_KEY, "list"] as const
@@ -45,7 +46,6 @@ export interface Filter {
 }
 export const DUE = "certificate"
 export const NO_HOST = "none"
-export const DELETED_HOST = "deleted"
 
 export function filterOf(params: URLSearchParams): Filter {
   const of = (name: string) => params.get(name) ?? ""

@@ -2,8 +2,9 @@ import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
 import type { AlertRule, FiredAlert, HostGroup } from "@/api/types"
-import { ALERT_RULES_QUERY_KEY } from "@/lib/alerts"
+import { ALERT_RULES_QUERY_KEY, ALERTS_QUERY_KEY, MONITOR_ALERTS_QUERY_KEY } from "@/lib/alerts"
 import { formatTime } from "@/lib/format"
+import * as fx from "@/modules/monitors/fixtures"
 import { makeChange, makePlan, memberSession, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { AlertsPage } from "./alerts"
 
@@ -38,6 +39,7 @@ const rules = [
 function stub(extra: Parameters<typeof stubFetch>[0] = {}) {
   return stubFetch({
     [route("metrics.alert.list", "read")]: { body: { output: { alerts } } },
+    [route("monitors.alert.list", "read")]: { body: { output: { alerts: [] } } },
     [route("metrics.alert.list-rules", "read")]: { body: { output: { rules } } },
     [route("core.group.list", "read")]: { body: { output: { groups } } },
     ...extra,
@@ -83,6 +85,7 @@ test("UI-5 firing alerts come first with severity as text and icon, host, alert,
 test("no firing alert says so, and no rule shows the empty state", async () => {
   stubFetch({
     [route("metrics.alert.list", "read")]: { body: { output: { alerts: [] } } },
+    [route("monitors.alert.list", "read")]: { body: { output: { alerts: [] } } },
     [route("metrics.alert.list-rules", "read")]: { body: { output: { rules: [] } } },
   })
   renderWithProviders(<AlertsPage />)
@@ -253,6 +256,7 @@ test("a failed load says so and retries", async () => {
   stubFetch({
     [route("metrics.alert.list", "read")]: () =>
       fail ? { status: 500, body: { type: "about:blank", title: "x", status: 500, detail: "boom", code: "internal" } } : { body: { output: { alerts } } },
+    [route("monitors.alert.list", "read")]: { body: { output: { alerts: [] } } },
     [route("metrics.alert.list-rules", "read")]: { body: { output: { rules } } },
   })
   renderWithProviders(<AlertsPage />)
@@ -260,4 +264,59 @@ test("a failed load says so and retries", async () => {
   fail = false
   await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }))
   expect(await screen.findByRole("table", { name: "Firing alerts" })).toBeTruthy()
+})
+
+const busy: StubResponse = { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the controller is busy", code: "unavailable" } }
+
+test("the alerts of rules and of monitors stand in one table, the newest first, and lead to what they are about", async () => {
+  const rule = alert({ hostId: "h-db-1", hostName: "db-1", since: "2026-12-22T14:10:00Z" })
+  stub({ [route("metrics.alert.list", "read")]: { body: { output: { alerts: [rule] } } }, [route("monitors.alert.list", "read")]: { body: { output: fx.alerts.default } } })
+  renderWithProviders(<AlertsPage />)
+  const cells = (row: HTMLElement) => within(row).getAllByRole("cell").slice(0, 4).map((c) => c.textContent)
+  const link = (row: HTMLElement) => within(within(row).getAllByRole("cell")[2]!).queryByRole("link")?.getAttribute("href")
+  const firing = rows(await screen.findByRole("table", { name: "Firing alerts" }))
+  expect(firing.map((r) => [...cells(r), link(r)])).toEqual([
+    ["Critical", "edge-1", "edge-1 reaches no address on the internet3 monitors", "Its internet connection is the likely cause", "/monitors?place=h-edge-1"],
+    ["Warning", "db-1", "Disk almost full on /", "93.4 %", undefined],
+    ["Critical", "web-1", "wiki is down", "The server answered 503", "/monitors/m-wiki"],
+    ["Warning", "web-2", "Monitors checked from web-2 get no result", "The monitors module is off on web-2", "/hosts/h-web-2"],
+    ["Critical", "—", "portal has no valid certificate", "The certificate has expired", "/monitors/m-portal"],
+    ["Warning", "—", "The certificate of mail ends in 13 days", "Valid until 2027-01-04 14:33 UTC", "/monitors/m-mail"],
+    ["Critical", "—", "Monitors have no host that checks them1 monitor", "The host they were checked from was deleted", "/monitors?place=deleted"],
+  ])
+  expect(rows(screen.getByRole("table", { name: "Resolved alerts" })).map((r) => cells(r)[2])).toEqual(["shop is up again", "The certificate of docs was renewed"])
+})
+
+test.each([
+  ["metrics.alert.list", ALERTS_QUERY_KEY, "Couldn't load alerts: the controller is busy", "wiki is down"],
+  ["monitors.alert.list", MONITOR_ALERTS_QUERY_KEY, "Couldn't load the alerts of monitors: the controller is busy", "No connection for 12 minutes"],
+])("when %s fails, the alerts of the other read stay below its error", async (failing, key, text, other) => {
+  let down = true
+  const outputs: Record<string, unknown> = { "metrics.alert.list": { alerts }, "monitors.alert.list": fx.alerts.default }
+  const answer = (name: string) => () => (down && name === failing ? busy : { body: { output: outputs[name] } })
+  stub(Object.fromEntries(Object.keys(outputs).map((name) => [route(name, "read"), answer(name)])))
+  const { client } = renderWithProviders(<AlertsPage />)
+  const row = await screen.findByText(other)
+  expect(screen.getByRole("alert").compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByText(text)).toBeTruthy()
+  // One read alone does not tell that nothing fires.
+  outputs["metrics.alert.list"] = { alerts: [] }
+  outputs["monitors.alert.list"] = fx.alerts.none
+  await act(() => client.invalidateQueries())
+  await waitFor(() => expect(screen.queryByRole("table", { name: "Firing alerts" })).toBeNull())
+  expect(screen.queryByText("No alerts are firing.")).toBeNull()
+  down = false
+  await act(() => client.invalidateQueries({ queryKey: key }))
+  expect(await screen.findByText("No alerts are firing.")).toBeTruthy()
+})
+
+test.each<[string, StubResponse]>([
+  ["is empty", { body: { output: { hosts: [] } } }],
+  ["is refused", { status: 403, body: { type: "about:blank", title: "Refused", status: 403, detail: "this needs a grant", code: "auth.forbidden" } }],
+])("a member whose host list %s reads why, and no alert is asked for", async (_, answer) => {
+  const calls = stub({ [route("core.host.list", "read")]: answer })
+  renderWithProviders(<AlertsPage />, { session: memberSession(), hostScope: "" })
+  expect(await screen.findByText("No hosts yet")).toBeTruthy()
+  expect(screen.getByText("An admin can give you access to hosts.")).toBeTruthy()
+  expect(calls.filter((c) => c.path.includes("alert"))).toEqual([])
 })

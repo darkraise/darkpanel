@@ -3,6 +3,7 @@ import { Link } from "react-router"
 import { TriangleAlert } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import type { Ask } from "./ask"
+import { placePath } from "./links"
 import { momentText, sentence } from "./monitors"
 import type { MonitorList, Place } from "./types"
 
@@ -29,7 +30,7 @@ function Notice({ action, children }: { action?: ReactNode; children: ReactNode 
 function PlaceText({ place: { id, name, detail, since, monitors: all, unmeasured } }: { place: Place }) {
   const problem = sentence(detail, name)
   const link = (n: number) => (
-    <Link to={{ search: `?place=${encodeURIComponent(id)}` }} className={LINK}>
+    <Link to={placePath(id)} className={LINK}>
       {monitors(n)}
     </Link>
   )
