@@ -109,18 +109,7 @@ func (r *m10Run) metrics(t *testing.T) {
 // channel's key. The alert list then shows the alert firing.
 func (r *m10Run) alertWebhook(t *testing.T) {
 	hook := m10StartHook(t, rand.Text())
-	probe := "curl -fsS --max-time 10 -o /dev/null -X POST --data '{}' " + hook.url()
-	if err := eventually(r.ctx, time.Minute, func(ctx context.Context) error {
-		_, err := r.f.controller.Run(ctx, probe)
-		return err
-	}); err != nil {
-		t.Fatalf("the controller cannot reach the runner's webhook at %s: %v", hook.url(), err)
-	}
-	ch := notify.ChannelInput{Kind: "webhook", Name: m10Channel, MinSeverity: "info",
-		Webhook: &notify.WebhookInput{URL: hook.url(), Secret: hook.secret}}
-	if _, err := r.f.api.Apply(r.ctx, "", "notify.channel.create/v1", ch, nil); err != nil {
-		t.Fatal(err)
-	}
+	m10Connect(r.ctx, t, r.f, hook, m10Channel)
 	var rule metricsctl.Rule
 	in := metricsctl.RuleInput{Name: m10RuleName, Metric: "disk", Comparator: ">", Threshold: 1, DurationMin: 1,
 		Severity: "warning", Target: "*"}
@@ -141,27 +130,10 @@ func (r *m10Run) alertWebhook(t *testing.T) {
 	}
 }
 
-// memberAccess puts the agent's host in a group, invites a member with a viewer grant on it, enrolls the member
-// through its link, and checks that the member lists only the agent's host, at read, and that its firewall change
-// is not found on the controller's own host and forbidden on the agent's.
+// memberAccess checks that a member with a viewer grant on the agent's host lists only that host, at read, and that
+// its firewall change is not found on the controller's own host and forbidden on the agent's.
 func (r *m10Run) memberAccess(t *testing.T) {
-	var g coreactions.Group
-	if _, err := r.f.api.Apply(r.ctx, "", "core.group.create/v1", coreactions.GroupCreateInput{Name: m10Group}, &g); err != nil {
-		t.Fatal(err)
-	}
-	members := coreactions.GroupMembersInput{ID: g.ID, HostIDs: []string{r.f.agentID}}
-	if _, err := r.f.api.Apply(r.ctx, "", "core.group.set-members/v1", members, nil); err != nil {
-		t.Fatal(err)
-	}
-	var inv coreactions.Invitation
-	invite := coreactions.InviteInput{Username: m10Member, Role: auth.RoleMember, Grants: []auth.Grant{{Target: g.ID, Role: "viewer"}}}
-	if _, err := r.f.api.Apply(r.ctx, "", "core.user.invite/v1", invite, &inv); err != nil {
-		t.Fatal(err)
-	}
-	member := NewAPI(apiURL, r.f.controller.DialContext)
-	if err := m10Enroll(r.ctx, member, inv.Token, rand.Text()); err != nil {
-		t.Fatal(err)
-	}
+	member := m10Viewer(r.ctx, t, r.f, m10Group, m10Member)
 	hosts, err := member.Hosts(r.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -177,6 +149,47 @@ func (r *m10Run) memberAccess(t *testing.T) {
 	if err := m10xRefused(err, http.StatusForbidden, "auth.forbidden"); err != nil {
 		t.Errorf("a firewall change on the agent's host, inside the group: %v", err)
 	}
+}
+
+// m10Connect adds the channel name, which posts every event to hook, once the controller reaches hook.
+func m10Connect(ctx context.Context, t *testing.T, f *fleet, hook *m10Hook, name string) {
+	t.Helper()
+	probe := "curl -fsS --max-time 10 -o /dev/null -X POST --data '{}' " + hook.url()
+	if err := eventually(ctx, time.Minute, func(ctx context.Context) error {
+		_, err := f.controller.Run(ctx, probe)
+		return err
+	}); err != nil {
+		t.Fatalf("the controller cannot reach the runner's webhook at %s: %v", hook.url(), err)
+	}
+	ch := notify.ChannelInput{Kind: "webhook", Name: name, MinSeverity: "info",
+		Webhook: &notify.WebhookInput{URL: hook.url(), Secret: hook.secret}}
+	if _, err := f.api.Apply(ctx, "", "notify.channel.create/v1", ch, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// m10Viewer invites the member name with a viewer grant on the new group group, which holds the agent's host alone,
+// and returns the API the member signed in to through its enrollment link.
+func m10Viewer(ctx context.Context, t *testing.T, f *fleet, group, name string) *API {
+	t.Helper()
+	var g coreactions.Group
+	if _, err := f.api.Apply(ctx, "", "core.group.create/v1", coreactions.GroupCreateInput{Name: group}, &g); err != nil {
+		t.Fatal(err)
+	}
+	members := coreactions.GroupMembersInput{ID: g.ID, HostIDs: []string{f.agentID}}
+	if _, err := f.api.Apply(ctx, "", "core.group.set-members/v1", members, nil); err != nil {
+		t.Fatal(err)
+	}
+	var inv coreactions.Invitation
+	invite := coreactions.InviteInput{Username: name, Role: auth.RoleMember, Grants: []auth.Grant{{Target: g.ID, Role: "viewer"}}}
+	if _, err := f.api.Apply(ctx, "", "core.user.invite/v1", invite, &inv); err != nil {
+		t.Fatal(err)
+	}
+	member := NewAPI(apiURL, f.controller.DialContext)
+	if err := m10Enroll(ctx, member, inv.Token, rand.Text()); err != nil {
+		t.Fatal(err)
+	}
+	return member
 }
 
 // m10Enroll uses the enrollment link's token as the enrollment page does: begin returns the TOTP secret, and
@@ -204,10 +217,11 @@ func m10Enroll(ctx context.Context, a *API, token, password string) error {
 	return nil
 }
 
-// m10Delivery is one body the receiver got, and whether its signature matched the channel's key.
+// m10Delivery is one body the receiver got, and whether its signature matched the channel's key. An event can be
+// delivered more than once, with the same ID.
 type m10Delivery struct {
-	Kind, Severity, HostID, Title string
-	Signed                        bool
+	ID, Kind, Severity, HostID, Title, Body, CreatedAt string
+	Signed                                             bool
 }
 
 // m10Hook is the webhook receiver on the runner's loopback.
@@ -259,10 +273,13 @@ func (h *m10Hook) deliveries() []m10Delivery {
 // m10xDelivery decodes a webhook body; a body with no kind, such as the reachability probe's, is not a delivery.
 func m10xDelivery(body []byte, signature, secret string) (m10Delivery, bool) {
 	var b struct {
-		Kind     string `json:"kind"`
-		Severity string `json:"severity"`
-		HostID   string `json:"hostId"`
-		Title    string `json:"title"`
+		ID        string `json:"id"`
+		Kind      string `json:"kind"`
+		Severity  string `json:"severity"`
+		HostID    string `json:"hostId"`
+		Title     string `json:"title"`
+		Body      string `json:"body"`
+		CreatedAt string `json:"createdAt"`
 	}
 	if json.Unmarshal(body, &b) != nil || b.Kind == "" {
 		return m10Delivery{}, false
@@ -270,8 +287,8 @@ func m10xDelivery(body []byte, signature, secret string) (m10Delivery, bool) {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
-	return m10Delivery{Kind: b.Kind, Severity: b.Severity, HostID: b.HostID, Title: b.Title,
-		Signed: hmac.Equal([]byte(signature), []byte(want))}, true
+	return m10Delivery{ID: b.ID, Kind: b.Kind, Severity: b.Severity, HostID: b.HostID, Title: b.Title, Body: b.Body,
+		CreatedAt: b.CreatedAt, Signed: hmac.Equal([]byte(signature), []byte(want))}, true
 }
 
 // m10xFirstPoint accepts a history with a point that reads like a real host's: memory and a root filesystem.
