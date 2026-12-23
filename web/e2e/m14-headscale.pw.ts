@@ -5,9 +5,10 @@ import { HOST_ID, mockApi } from "./fixtures"
 import type { HeadscaleState } from "./headscale-fixtures"
 import { axeScan, clipped, cutOff, escaping, overprinted, settle, squeezed } from "./page-checks"
 
-// The Headscale pages in a browser: a server is deployed, repaired and removed and hosts are
-// signed in to it at every viewport and theme of the UI profile, once by keyboard alone, and
-// each screen is audited in each of its states for sideways scroll, cut text and WCAG 2.1 AA.
+// The Headscale pages in a browser: a server is deployed, repaired, updated and removed, hosts
+// and other devices are signed in to it, and its users, keys, policy and relays are changed at
+// every viewport and theme of the UI profile, once by keyboard alone. Each screen is audited in
+// each of its states for sideways scroll, cut text and WCAG 2.1 AA.
 // A state is saved as m14-headscale-<state>-<width>-<theme>.png to SHOTS_DIR, or to the
 // Playwright results.
 const VIEWPORTS = [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }] as const
@@ -72,11 +73,18 @@ const field = (form: Locator, name: string) => form.getByRole("combobox", { name
 const closeOf = (review: Locator) => review.locator(".dr-overlay-footer").getByRole("button", { name: "Close" })
 const note = (page: Page) => page.getByRole("note")
 
+const row = (page: Page, name: string) => page.getByRole("row").filter({ has: page.getByRole("button", { name: `Actions for ${name}`, exact: true }) })
+
+const DEVICE = "Add a laptop or phone"
+const LET_IN = `Let a device in to ${NAME}`
+const KEY = `Create a key of ${NAME}`
+const POLICY = `Change the policy of ${NAME}`
+const RELAYS = `Change the relays of ${NAME}`
 const DEPLOY = "Deploy a Headscale server"
 const ADD = `Add a host to ${NAME}`
 
-async function choose(page: Page, item: string) {
-  await button(page, `Actions for ${NAME}`).click()
+async function choose(page: Page, item: string, of = NAME) {
+  await button(page, `Actions for ${of}`).click()
   await page.getByRole("menuitem", { name: item, exact: true }).click()
 }
 
@@ -90,9 +98,14 @@ async function noDialog(page: Page) {
   await expect(page.locator("[role=dialog], [role=alertdialog]")).toHaveCount(0)
 }
 
-// apply applies the change that title names and closes it once it is done.
-async function apply(page: Page, title: string, done: string) {
+// apply applies the change that title names and closes it once it is done. phrase is what
+// it asks for first.
+async function apply(page: Page, title: string, done: string, phrase?: string) {
   const review = dialog(page, title)
+  if (phrase !== undefined) {
+    await expect(button(review, "Apply")).toBeDisabled()
+    await review.getByLabel(`Type ${phrase} to confirm`).fill(phrase)
+  }
   await button(review, "Apply").click()
   await expect(toast(page, done)).toBeVisible()
   await closeOf(review).click()
@@ -178,6 +191,237 @@ const REPAIRS: [state: keyof typeof fx.servers, offer: string, title: string, do
   ["lineMissing", "Add the line", `Add the line to the policy of ${NAME}`, "The line is in the policy"],
   ["keyRefused", "Renew key", `Renew the API key of ${NAME}`, `Darkpanel has a new API key of ${NAME}`],
 ]
+
+inEveryView("a laptop is let in, and devices are managed", async (page, here) => {
+  await begin(page, here)
+  const unhandled = await open(page, SERVER, { users: "empty" }, button(page, "Add device"))
+  await button(page, "Add device").click()
+  const add = dialog(page, DEVICE)
+  await expect(add.getByLabel("Paste the link or the code it shows")).toBeFocused()
+  await expect(add.getByText("tailscale login --login-server https://hs.example.com")).toBeVisible()
+  await expect(add.getByText("Your other network stays. Go back with tailscale switch.")).toBeVisible()
+  await expect(add.getByText("Only add a device you have in front of you.")).toBeVisible()
+  await expect(field(add, "Whose device is it?")).toHaveText("New user")
+  await button(add, "Review change").click()
+  await expect(add.getByText("Enter the link or the code that the device shows.")).toBeVisible()
+  const link_ = "https://hs.example.com/register/hskey-authreq-abcdefghijklmnopqrstuvwx"
+  await add.getByLabel("Paste the link or the code it shows").fill(link_)
+  await add.getByLabel("Name of the new user").fill("dora")
+  await button(add, "Review change").click()
+  await button(dialog(page, LET_IN), "Apply").click()
+  await expect(toast(page, "tablet is in the network")).toBeVisible()
+  await noDialog(page)
+  // The server knows it now.
+  await button(page, "Add device").click()
+  await add.getByLabel("Paste the link or the code it shows").fill(link_)
+  await expect(field(add, "Whose device is it?")).toHaveText("dora")
+  await button(add, "Review change").click()
+  await button(dialog(page, LET_IN), "Apply").click()
+  await expect(toast(page, "tablet is in the network again")).toBeVisible()
+  await noDialog(page)
+
+  await link(page, "Devices").click()
+  await expect(heading(page, "Devices")).toBeVisible()
+  await expect(row(page, "tablet")).toContainText("dora")
+  await expect(row(page, "web-3")).toContainText("1 of 3 approved")
+  await expect(link(row(page, "web-3"), "web-3")).toHaveAttribute("href", /^\/hosts\//)
+  await expect(row(page, "db-1")).toContainText("Offline, seen 3 h ago")
+  await expect(row(page, "old-laptop")).toContainText("Signed out")
+
+  await choose(page, "Rename", "laptop")
+  const rename = dialog(page, "Rename laptop")
+  await expect(rename.getByLabel("Name")).toBeFocused()
+  await rename.getByLabel("Name").fill("Mac Book")
+  await button(rename, "Review change").click()
+  await expect(rename.getByText("Use up to 63 lower-case letters, digits and hyphens, with no hyphen at either end.")).toBeVisible()
+  await rename.getByLabel("Name").fill("macbook")
+  await button(rename, "Review change").click()
+  await apply(page, "Rename laptop to macbook", "laptop is called macbook now")
+
+  await choose(page, "Tags", "macbook")
+  const tags = dialog(page, "Tags of macbook")
+  await expect(tags.getByText("With a tag it no longer belongs to alice.")).toBeVisible()
+  await expect(tags.getByText("That cannot be undone.")).toBeVisible()
+  await button(tags, "Review change").click()
+  await expect(tags.getByText("Choose at least one tag.")).toBeVisible()
+  await box(tags, "tag:web").click()
+  await button(tags, "Review change").click()
+  await apply(page, "Change the tags of macbook", "The tags of macbook are changed")
+  await expect(row(page, "macbook")).toContainText("tag:web")
+
+  await choose(page, "Routes", "web-3")
+  const routes = dialog(page, "Routes of web-3")
+  await expect(box(routes, "10.0.0.0/24")).toBeChecked()
+  await box(routes, "Exit node, all internet traffic").click()
+  await button(routes, "Review change").click()
+  await apply(page, "Change the routes of web-3", "The routes of web-3 are changed")
+  await expect(row(page, "web-3")).toContainText("2 of 3 approved")
+
+  await choose(page, "Expiry", "phone")
+  const expiry = dialog(page, "Expiry of phone")
+  await expect(field(expiry, "It has to sign in again")).toHaveText("Never")
+  await pick(page, expiry, "It has to sign in again", "On a day")
+  await expiry.getByLabel("Last day").fill("2026-12-01")
+  await button(expiry, "Review change").click()
+  await expect(expiry.getByText("This day has passed.")).toBeVisible()
+  await pick(page, expiry, "It has to sign in again", "Never")
+  await button(expiry, "Review change").click()
+  await apply(page, "Change the expiry of phone", "phone never expires")
+
+  await choose(page, "Sign out", "db-1")
+  const out = dialog(page, "Sign out db-1")
+  await expect(out.getByText("Darkpanel last reached db-1 through this network.")).toBeVisible()
+  await expect(out.getByText("If it still does, db-1 goes offline here until it is signed in again on the host itself.")).toBeVisible()
+  await button(out, "Review change").click()
+  await apply(page, "Sign out db-1", "db-1 is signed out", "db-1")
+  await expect(button(page, "Actions for db-1")).toBeFocused()
+  await button(page, "Actions for db-1").click()
+  await expect(page.getByRole("menuitem", { name: "Sign out" }), "it is signed out already").toHaveCount(0)
+  await page.getByRole("menuitem", { name: "Delete" }).click()
+  await button(dialog(page, "Delete db-1"), "Review change").click()
+  await apply(page, "Delete db-1", "db-1 is deleted", "db-1")
+  await expect(row(page, "db-1")).toHaveCount(0)
+
+  await page.getByLabel("Find a device").fill("bob")
+  await expect(page.getByRole("row")).toHaveCount(2)
+  await page.getByLabel("Find a device").fill("nobody")
+  await expect(page.getByText("No device matches")).toBeVisible()
+  await button(page, "Clear").click()
+  await expect(page.getByLabel("Find a device")).toBeFocused()
+  expect(unhandled).toEqual([])
+})
+
+inEveryView("users and keys are made and taken back, and a key is shown once", async (page, here) => {
+  await begin(page, here)
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+  const unhandled = await open(page, `${SERVER}/users`, {}, page.getByRole("table", { name: "Users" }))
+  await expect(page.getByText("alice@")).toBeVisible()
+  await expect(button(page, "Delete alice")).toBeDisabled()
+  await expect(button(page, "Delete alice")).toHaveAccessibleDescription("Has 2 devices")
+  await button(page, "New user").click()
+  const user = dialog(page, "New user")
+  await user.getByLabel("Name").fill("9lives")
+  await button(user, "Review change").click()
+  await expect(user.getByText("Start with a lower-case letter, then up to 30 letters, digits and hyphens.")).toBeVisible()
+  await user.getByLabel("Name").fill("erin")
+  await button(user, "Review change").click()
+  await apply(page, "Add the user erin", "erin is a user now")
+  await button(page, "Delete carol").click()
+  await apply(page, "Delete the user carol", "The user carol is deleted", "carol")
+  await expect(page.getByText("carol@")).toHaveCount(0)
+  await expect(button(page, "New user"), "the button of a row that is gone hands the focus on").toBeFocused()
+
+  await link(page, "Keys").click()
+  const list = page.getByRole("table", { name: "Keys" })
+  await expect(list.getByRole("row")).toHaveCount(4)
+  await box(page.getByRole("region", { name: "Keys", exact: true }), "Show used and expired keys").click()
+  await expect(list.getByRole("row")).toHaveCount(6)
+  await expect(list.getByText("Expired")).toBeVisible()
+  await button(page, "Create key").click()
+  const form = dialog(page, "Create a key")
+  await expect(field(form, "For")).toHaveText("Servers, by tag")
+  await expect(box(form, "tag:server")).toBeChecked()
+  await expect(field(form, "Works for")).toHaveText("1 hour")
+  await pick(page, form, "For", "A person's device")
+  await button(form, "Review change").click()
+  await expect(form.getByText("Choose a user.")).toBeVisible()
+  await pick(page, form, "User", "alice")
+  await pick(page, form, "Use", "Several times")
+  await pick(page, form, "Works for", "90 days")
+  await box(form, "Remove the device when it goes offline").click()
+  await button(form, "Review change").click()
+  await button(dialog(page, KEY), "Apply").click()
+  const made = dialog(page, "Key created")
+  await expect(made.getByText("Copy it now. It is not shown again.")).toBeVisible()
+  await expect(made.getByLabel("Key", { exact: true })).toHaveValue(fx.newKey.key)
+  await button(made, "Copy: Sign a device in with it").click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`tailscale login --login-server https://${NAME} --auth-key ${fx.newKey.key}`)
+  await button(made, "Done").click()
+  await noDialog(page)
+  await expect(page.getByText(fx.newKey.key)).toHaveCount(0)
+  await expect(list.getByRole("row")).toHaveCount(7)
+  await button(page, `Revoke ${fx.newKey.prefix}…`).click()
+  await apply(page, `Revoke the key ${fx.newKey.prefix}…`, "The key is revoked")
+  await expect(list.getByRole("row")).toHaveCount(6)
+  expect(unhandled).toEqual([])
+})
+
+inEveryView("the policy is edited, and what somebody else saved is not lost", async (page, here) => {
+  await begin(page, here)
+  const unhandled = await open(page, `${SERVER}/policy`, { hosts: "linked" }, page.getByLabel("Access policy (HuJSON)"))
+  const text = page.getByLabel("Access policy (HuJSON)")
+  await expect(page.getByText("Saved Dec 20, 2026, 13:02")).toBeVisible()
+  await expect(button(page, "Review changes")).toBeDisabled()
+  const mine = `// Mine.\n${await text.inputValue()}`
+  await text.fill(mine)
+  await button(page, "Review changes").click()
+  const review = dialog(page, POLICY)
+  await expect(review.getByText("Darkpanel last reached web-2 and web-3 through this network. A policy that blocks them can only be undone on those hosts.")).toBeVisible()
+  await apply(page, POLICY, "The policy is saved")
+  await expect(text).toHaveValue(mine)
+  await expect(button(page, "Discard edits")).toBeDisabled()
+
+  // Somebody else saves while this page is open.
+  await open(page, `${SERVER}/policy`, {}, text)
+  await text.fill("{}")
+  await mockApi(page, { signedIn: true, headscale: { policy: "changed" } })
+  await button(page, "Review changes").click()
+  await expect(page.getByText("The policy changed since you opened it.")).toBeVisible()
+  await expect(text, "what was typed stays until then").toHaveValue("{}")
+  await expect(button(page, "Review changes")).toBeDisabled()
+  await button(page, "Load it").click()
+  await expect(text).toHaveValue(fx.policies.changed.text)
+
+  await open(page, `${SERVER}/policy`, { fail: true }, text)
+  await text.fill("{")
+  await button(page, "Review changes").click()
+  await expect(page.getByText(fx.policyRefused)).toBeVisible()
+  await expect(text).toBeFocused()
+
+  await open(page, `${SERVER}/policy`, { server: "lineMissing", policy: "lineMissing" }, note(page))
+  await expect(page.getByText("Devices that restart while this server is down lose their addresses.")).toBeVisible()
+  await button(page, "Add the line").click()
+  await apply(page, `Add the line to the policy of ${NAME}`, "The line is in the policy")
+  await expect(note(page)).toHaveCount(0)
+  expect(unhandled).toEqual([])
+})
+
+inEveryView("a server is updated, and its relays and its key are changed", async (page, here) => {
+  await begin(page, here)
+  await open(page, SERVER, { server: "updateAvailable" }, page.getByLabel("Version: 0.29.8, 0.29.9 available"))
+  await choose(page, "Update to 0.29.9")
+  const update = `Update ${NAME} to 0.29.9`
+  await expect(dialog(page, update).getByText("The data is copied first.")).toBeVisible()
+  await apply(page, update, `${NAME} runs Headscale 0.29.9`)
+  await expect(page.getByLabel("Version: 0.29.9", { exact: true })).toBeVisible()
+  await choose(page, "Renew key")
+  await apply(page, `Renew the API key of ${NAME}`, `Darkpanel has a new API key of ${NAME}`)
+
+  const relays = dialog(page, "Relays")
+  await choose(page, "Relays")
+  await expect(box(relays, "Tailscale's public relays")).toBeChecked()
+  await expect(relays.getByText("They see addresses and amounts of traffic, never contents.")).toBeVisible()
+  await expect(relays.getByText("db-1 is offline")).toBeVisible()
+  await expect(relays.getByText("edge-2 is not in this network. Add it first.")).toBeVisible()
+  for (const host of ["db-1", "edge-2"]) await expect(box(relays, host)).toBeDisabled()
+  await box(relays, "Tailscale's public relays").click()
+  await button(relays, "Review change").click()
+  await expect(relays.getByText("Choose at least one relay.")).toBeVisible()
+  await box(relays, "edge-1").click()
+  await button(relays, "Review change").click()
+  await expect(dialog(page, RELAYS).getByText("The server restarts. That takes about two seconds.")).toBeVisible()
+  await apply(page, RELAYS, `The relays of ${NAME} are changed`)
+  await expect(page.getByLabel("Relays: edge-1", { exact: true })).toBeVisible()
+
+  // From an alert it opens with the present relays.
+  await open(page, SERVER, { server: "relayChanged" }, note(page))
+  await expect(page.getByText("Relay edge-1 changed. Devices refuse it until the list is updated.")).toBeVisible()
+  await button(page, "Update the relay list").click()
+  await expect(box(relays, "edge-1")).toBeChecked()
+  await button(relays, "Update the relay list").click()
+  await apply(page, RELAYS, `The relays of ${NAME} are changed`)
+  await expect(note(page)).toHaveCount(0)
+})
 
 inEveryView("what is wrong has its button", async (page, here) => {
   await begin(page, here)
@@ -352,7 +596,7 @@ test("a server is deployed, a host added and the server removed by keyboard", as
   const menu = button(page, `Actions for ${NAME}`)
   await press(page, menu)
   await expect(page.getByRole("menuitem", { name: "Restart" })).toBeFocused()
-  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("End")
   await expect(page.getByRole("menuitem", { name: "Remove" })).toBeFocused()
   await page.keyboard.press("Enter")
   await press(page, button(dialog(page, `Stop publishing ${NAME}`), "Apply"))
@@ -361,6 +605,51 @@ test("a server is deployed, a host added and the server removed by keyboard", as
   await page.keyboard.press("Escape")
   await noDialog(page)
   await expect(menu, "the focus goes back to the menu").toBeFocused()
+})
+
+test("a key is created and a device deleted by keyboard", async ({ page }) => {
+  await begin(page, { viewport: WIDE, theme: "dark" })
+  await open(page, `${SERVER}/keys`, {}, page.getByRole("table", { name: "Keys" }))
+  const create = button(page, "Create key")
+  await press(page, create)
+  const form = dialog(page, "Create a key")
+  await expect(field(form, "For")).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(create, "Escape leads back to the button that opened the form").toBeFocused()
+  await page.keyboard.press("Enter")
+  await press(page, button(form, "Review change"))
+  await press(page, button(dialog(page, KEY), "Apply"))
+  const made = dialog(page, "Key created")
+  await expect(made.getByLabel("Key", { exact: true })).toHaveValue(fx.newKey.key)
+  await press(page, button(made, "Done"))
+  await noDialog(page)
+  await expect(create, "the focus is back where the key was asked for").toBeFocused()
+
+  await press(page, link(page, "Devices"))
+  const menu = button(page, "Actions for old-laptop")
+  await press(page, menu)
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused()
+  await page.keyboard.press("End")
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused()
+  await page.keyboard.press("Enter")
+  const leave = dialog(page, "Delete old-laptop")
+  await expect(leave).toBeVisible()
+  await page.keyboard.press("Escape")
+  await noDialog(page)
+  await expect(menu, "the focus goes back to the menu").toBeFocused()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("End")
+  await page.keyboard.press("Enter")
+  await press(page, button(leave, "Review change"))
+  const review = dialog(page, "Delete old-laptop")
+  await tabTo(page, review.getByLabel("Type old-laptop to confirm"))
+  await page.keyboard.type("old-laptop")
+  await press(page, button(review, "Apply"))
+  await expect(toast(page, "old-laptop is deleted")).toBeVisible()
+  await expect(closeOf(review)).toBeFocused()
+  await page.keyboard.press("Enter")
+  await noDialog(page)
+  await expect(button(page, "Add host"), "the menu is gone, so another button takes the focus").toBeFocused()
 })
 
 // ---- Every state
@@ -561,4 +850,158 @@ inEveryView("the control server on the pages of others", async (page, here) => {
   await shot("join-several-dialog")
   await open(page, SIGN_IN, { node: "headscale" }, page.getByText(`This host is in the network of ${NAME}.`))
   await shot("sign-in")
+})
+
+// What each list reads, and what of it is there once it is.
+const LISTS = [
+  ["devices", "headscale.node.list", (page: Page) => page.getByRole("table", { name: "Devices" })],
+  ["users", "headscale.user.list", (page: Page) => page.getByRole("table", { name: "Users" })],
+  ["keys", "headscale.key.list", (page: Page) => page.getByRole("table", { name: "Keys" })],
+  ["policy", "headscale.policy.get", (page: Page) => page.getByLabel("Access policy (HuJSON)")],
+] as const
+
+inEveryView("every state of the lists of a server", async (page, here) => {
+  await begin(page, here)
+  const worst: HeadscaleState = { devices: "worst", users: "worst", keys: "worst", policy: "long" }
+  for (const [list, action, there] of LISTS) {
+    const at = `${SERVER}/${list}`
+    const shot = (state: string) => shoot(page, here, `${list}-${state}`)
+    for (const [state, reply, shown] of [["loading", HANG, page.getByRole("status", { name: `Loading the ${list}` })], ["error", busy, button(page, "Retry")]] as const) {
+      await mockApi(page, { signedIn: true, headscale: {} })
+      await read(page, action, reply)
+      await load(page, at, shown)
+      await shot(state)
+    }
+    await open(page, at, {}, there(page))
+    await shot("default")
+    await open(page, at, worst, there(page))
+    await shot("worst")
+    for (const server of ["stopped", "offline", "off"] as const) {
+      await open(page, at, { server }, note(page))
+      await shot(server)
+    }
+  }
+  for (const [list, title] of [["devices", "No devices"], ["users", "No users"], ["keys", "No unused keys"]] as const) {
+    await open(page, `${SERVER}/${list}`, { [list]: "empty" }, page.getByText(title))
+    await shoot(page, here, `${list}-empty`)
+  }
+  await open(page, `${SERVER}/keys`, { keys: "spent" }, page.getByText("No unused keys"))
+  await shoot(page, here, "keys-spent")
+})
+
+inEveryView("every dialog of the devices and users", async (page, here) => {
+  const shot = (state: string) => shoot(page, here, `devices-${state}`)
+  await begin(page, here)
+  await open(page, SERVER, {}, button(page, "Add device"))
+  await button(page, "Add device").click()
+  await expect(field(dialog(page, DEVICE), "Whose device is it?")).toBeVisible()
+  await shot("add")
+  await pick(page, dialog(page, DEVICE), "Whose device is it?", "New user")
+  await button(dialog(page, DEVICE), "Review change").click()
+  await expect(page.getByText("Enter the link or the code that the device shows.")).toBeVisible()
+  await shot("add-errors")
+  await open(page, SERVER, { fail: true, users: "empty" }, button(page, "Add device"))
+  await button(page, "Add device").click()
+  await dialog(page, DEVICE).getByLabel("Paste the link or the code it shows").fill("hskey-authreq-abcdefghijklmnopqrstuvwx")
+  await dialog(page, DEVICE).getByLabel("Name of the new user").fill("dora")
+  await button(dialog(page, DEVICE), "Review change").click()
+  await button(dialog(page, LET_IN), "Apply").click()
+  await expect(dialog(page, LET_IN).getByText("No device was added.")).toBeVisible()
+  await shot("add-failed")
+
+  for (const [state, of, item, title] of [
+    ["rename", "laptop", "Rename", "Rename laptop"], ["tags", "laptop", "Tags", "Tags of laptop"], ["tags-lost", "camera-hub", "Tags", "Tags of camera-hub"], ["routes", "web-3", "Routes", "Routes of web-3"],
+    ["expiry", "phone", "Expiry", "Expiry of phone"], ["expiry-signed-out", "old-laptop", "Expiry", "Expiry of old-laptop"], ["delete", "laptop", "Delete", "Delete laptop"],
+  ] as const) {
+    await open(page, `${SERVER}/devices`, {}, button(page, `Actions for ${of}`))
+    await choose(page, item, of)
+    await expect(dialog(page, title)).toBeVisible()
+    await expect(page.getByText("Asking the hosts, up to 10 s")).toHaveCount(0)
+    await shot(state)
+  }
+  await open(page, `${SERVER}/devices`, {}, button(page, "Actions for laptop"))
+  await button(page, "Actions for laptop").click()
+  await shot("menu")
+  await open(page, `${SERVER}/devices`, { devices: "worst" }, button(page, "Show more"))
+  await page.getByRole("button", { name: /^Actions for device-01-/ }).click()
+  await page.getByRole("menuitem", { name: "Routes" }).click()
+  await expect(page.getByRole("dialog").getByRole("checkbox")).toHaveCount(20)
+  await shot("routes-worst")
+
+  // Its two warnings, and that the hosts have not answered yet.
+  const out = dialog(page, "Sign out db-1")
+  await open(page, `${SERVER}/devices`, {}, button(page, "Actions for db-1"))
+  await choose(page, "Sign out", "db-1")
+  await expect(out.getByText("Darkpanel last reached db-1 through this network.")).toBeVisible()
+  await shot("sign-out-linked")
+  for (const [state, reply, said] of [["sign-out-unknown", busy, "Could not tell whether Darkpanel reaches this host through this network."], ["sign-out-asking", HANG, "Asking the hosts, up to 10 s"]] as const) {
+    await mockApi(page, { signedIn: true, headscale: {} })
+    await read(page, "headscale.host.list", reply)
+    await load(page, `${SERVER}/devices`, button(page, "Actions for db-1"))
+    await choose(page, "Sign out", "db-1")
+    // The page tries a read again before it gives up.
+    await expect(out.getByText(said)).toBeVisible({ timeout: 30_000 })
+    await expect(button(out, "Review change")).toHaveAttribute("aria-disabled", String(reply === HANG))
+    await shot(state)
+  }
+  await open(page, `${SERVER}/users`, {}, button(page, "New user"))
+  await button(page, "New user").click()
+  await expect(dialog(page, "New user")).toBeVisible()
+  await shoot(page, here, "users-form")
+})
+
+inEveryView("every dialog of the keys, the policy and the relays", async (page, here) => {
+  await begin(page, here)
+  await open(page, `${SERVER}/keys`, {}, button(page, "Create key"))
+  await button(page, "Create key").click()
+  const form = dialog(page, "Create a key")
+  await expect(box(form, "tag:server")).toBeVisible()
+  await shoot(page, here, "keys-form")
+  await pick(page, form, "For", "A person's device")
+  await shoot(page, here, "keys-form-person")
+  await pick(page, form, "User", "bob")
+  await button(form, "Review change").click()
+  await button(dialog(page, KEY), "Apply").click()
+  await expect(dialog(page, "Key created").getByLabel("Key", { exact: true })).toHaveValue(fx.newKey.key)
+  await shoot(page, here, "keys-created")
+
+  const at = `${SERVER}/policy`
+  const text = page.getByLabel("Access policy (HuJSON)")
+  await open(page, at, { server: "lineMissing", policy: "lineMissing" }, note(page))
+  await expect(text).toBeVisible()
+  await shoot(page, here, "policy-line-missing")
+  await open(page, at, { hosts: "linked" }, text)
+  await text.fill("{}")
+  await button(page, "Review changes").click()
+  await expect(button(dialog(page, POLICY), "Apply")).toBeEnabled()
+  await shoot(page, here, "policy-review")
+  await open(page, at, {}, text)
+  await text.fill("{}")
+  await mockApi(page, { signedIn: true, headscale: { policy: "changed" } })
+  await button(page, "Review changes").click()
+  await expect(button(page, "Load it")).toBeVisible()
+  await shoot(page, here, "policy-changed")
+  await open(page, at, { fail: true }, text)
+  await text.fill("{")
+  await button(page, "Review changes").click()
+  await expect(page.getByText(fx.policyRefused)).toBeVisible()
+  await shoot(page, here, "policy-refused")
+
+  const relays = dialog(page, "Relays")
+  for (const [state, server, shown] of [["relays-changed", "relayChanged", box(relays, "edge-1")], ["relays-gone", "relayGone", relays.getByText("Relay edge-1 no longer exists and leaves the list.")]] as const) {
+    await open(page, SERVER, { server }, button(page, "Update the relay list"))
+    await button(page, "Update the relay list").click()
+    await expect(shown).toBeVisible()
+    await shoot(page, here, state)
+  }
+  await mockApi(page, { signedIn: true, headscale: {} })
+  await read(page, "derp.server.list", HANG)
+  await load(page, SERVER, button(page, "Add host"))
+  await choose(page, "Relays")
+  await expect(relays.getByText("Asking the hosts, up to 10 s")).toBeVisible()
+  await shoot(page, here, "relays-asking")
+  await open(page, SERVER, { server: "updateAvailable" }, page.getByLabel("Version: 0.29.8, 0.29.9 available"))
+  await choose(page, "Update to 0.29.9")
+  await expect(button(dialog(page, `Update ${NAME} to 0.29.9`), "Apply")).toBeEnabled()
+  await shoot(page, here, "update")
 })
