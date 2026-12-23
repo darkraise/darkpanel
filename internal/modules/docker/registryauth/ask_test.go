@@ -96,7 +96,7 @@ func TestRegistryAsk(t *testing.T) {
 	}
 }
 
-// What a registry that takes anything says of a sign-in is not worth storing.
+// A yes of a registry that may take anything is not worth asking for.
 func TestRegistryAskUnchecked(t *testing.T) {
 	p := newRig(t).process()
 	l := login("ghcr.io", Unchecked)

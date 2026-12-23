@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +33,8 @@ var m12Read = []string{
 	"docker.images.updates",
 }
 
-var m12Docker = []string{"docker.compose.update", "docker.images.check", "docker.images.updates", "docker.project.autoupdate"}
+var m12Docker = []string{"docker.compose.update", "docker.images.check", "docker.images.updates", "docker.project.autoupdate",
+	"docker.registry.login", "docker.registry.logout", "docker.registry.list"}
 
 // m12Harness serves the M12 modules over a dispatcher that plans, reads,
 // reveals and applies everything it is handed, counting each call.
@@ -183,7 +185,7 @@ var m12StepUp = []string{
 	"backups.repo.reveal", "backups.restore.inplace",
 	"databases.user.create", "databases.user.reset-password", "databases.superuser.reveal",
 	"stacks.stack.set-secrets", "stacks.stack.rotate-key", "stacks.stack.trust",
-	"backups.repo.adopt",
+	"backups.repo.adopt", "docker.registry.login",
 }
 
 // m12UndoStepUp are the actions whose undo needs step-up.
@@ -244,12 +246,12 @@ func TestM12StepUp(t *testing.T) {
 	t.Run("undo", m12UndoNeedsStepUp)
 }
 
-// m12UndoNeedsStepUp: the undo of each m12UndoStepUp action is refused
-// outside the window and to a token, while the undo of a plain action is
-// not.
+// m12UndoNeedsStepUp: the undo of each m12UndoStepUp action, and of one that
+// needs step-up itself, is refused outside the window and to a token, while the
+// undo of a plain action is not.
 func m12UndoNeedsStepUp(t *testing.T) {
 	h, _ := m12Harness(t)
-	changes := map[string]string{"cinst": m12UndoStepUp[0], "cuntrust": m12UndoStepUp[1], "cstart": "databases.instance.start"}
+	changes := map[string]string{"cinst": m12UndoStepUp[0], "cuntrust": m12UndoStepUp[1], "clogin": "docker.registry.login", "cstart": "databases.instance.start"}
 	h.disp.ChangeFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
 		name, ok := changes[id]
 		if !ok {
@@ -273,7 +275,7 @@ func m12UndoNeedsStepUp(t *testing.T) {
 	if rec := h.serve(withSession(undo("cstart"), session, csrf)); rec.Code != http.StatusOK && rec.Code != http.StatusAccepted {
 		t.Errorf("undo of an instance start before step-up: %d %s", rec.Code, rec.Body)
 	}
-	for _, id := range []string{"cinst", "cuntrust"} {
+	for _, id := range []string{"cinst", "cuntrust", "clogin"} {
 		wantProblem(t, "undo of "+changes[id]+" before step-up", h.serve(withSession(undo(id), session, csrf)),
 			http.StatusForbidden, errcode.StepUpRequired)
 		wantProblem(t, "undo of "+changes[id]+" with a token", h.serve(withToken(undo(id), tok)),
@@ -283,12 +285,46 @@ func m12UndoNeedsStepUp(t *testing.T) {
 		t.Fatalf("the dispatcher's Undo ran %d times, want 1 (the start's)", undos)
 	}
 	h.stepUp(session, csrf)
-	for _, id := range []string{"cinst", "cuntrust"} {
+	for _, id := range []string{"cinst", "cuntrust", "clogin"} {
 		if rec := h.serve(withSession(undo(id), session, csrf)); rec.Code != http.StatusOK && rec.Code != http.StatusAccepted {
 			t.Errorf("undo of %s inside the window: %d %s", changes[id], rec.Code, rec.Body)
 		}
 	}
-	if undos != 3 {
-		t.Errorf("the dispatcher's Undo ran %d times, want 3", undos)
+	if undos != 4 {
+		t.Errorf("the dispatcher's Undo ran %d times, want 4", undos)
+	}
+}
+
+// TestRegistryRecords: whose sign-in a registry has is for admins. Below admin
+// neither a change that signs in or out nor its effects say it.
+func TestRegistryRecords(t *testing.T) {
+	h, _ := m12Harness(t)
+	const user = "acme-bot"
+	h.disp.ChangeFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
+		def, ok := h.cfg.Registry.Action(core.ActionRef{Name: id, Version: 1})
+		if !ok {
+			return core.ChangeView{}, errcode.New(errcode.NotFound, "no change "+id)
+		}
+		return core.ChangeView{ID: id, HostID: testHostID, Action: id, Version: 1, Class: def.Spec.Class, State: core.StateCompleted, Actor: "user:u1",
+			CreatedAt: changeTime, UpdatedAt: changeTime, Output: json.RawMessage(`{"registry":"ghcr.io","user":"` + user + `"}`)}, nil
+	}
+	doc := core.StateDoc{State: json.RawMessage(`{"registry":"ghcr.io","user":"` + user + `","tag":"t"}`)}
+	h.disp.EffectsFunc = func(_ context.Context, _ core.Principal, id string) ([]core.EffectView, error) {
+		return []core.EffectView{{ChangeID: id, Seq: 1, Kind: core.EffectModify, Resource: "docker.registry:ghcr.io", State: core.EffectMade, Before: doc, After: &doc, Post: &doc}}, nil
+	}
+	for _, scope := range []core.Scope{core.ScopeRead, core.ScopeOperate, core.ScopeAdmin} {
+		tok := h.token(scope)
+		for _, action := range []string{"docker.registry.login", "docker.registry.logout"} {
+			for _, path := range []string{"/api/v1/changes/" + action, "/api/v1/changes/" + action + "/effects"} {
+				rec := h.serve(withToken(request("GET", path, ""), tok))
+				body := rec.Body.String()
+				if rec.Code != http.StatusOK {
+					t.Errorf("%s with %s: %d %s", path, scope, rec.Code, body)
+				}
+				if shown := strings.Contains(body, user); shown != (scope == core.ScopeAdmin) || strings.Contains(body, `"[redacted]"`) == shown {
+					t.Errorf("%s with %s answers %s", path, scope, body)
+				}
+			}
+		}
 	}
 }

@@ -326,6 +326,9 @@ type fakeDocker struct {
 	called     []string
 	counter    int
 
+	// onAuth, when set, answers CheckAuth in place of authErr.
+	onAuth func(context.Context, dockerapi.RegistryAuth) error
+
 	pulls map[string][]dockerapi.PullMessage
 	logs  map[string][]dockerapi.LogFrame
 	stats map[string][]dockerapi.Stats
@@ -738,14 +741,18 @@ func (f *fakeDocker) TagImage(_ context.Context, id, repo, tag string) error {
 }
 
 // CheckAuth answers the failure scripted for auth's registry.
-func (f *fakeDocker) CheckAuth(_ context.Context, auth dockerapi.RegistryAuth) error {
+func (f *fakeDocker) CheckAuth(ctx context.Context, auth dockerapi.RegistryAuth) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.asked = append(f.asked, auth)
-	if err := f.enter("CheckAuth"); err != nil {
-		return err
+	err, answer := f.enter("CheckAuth"), f.onAuth
+	if err == nil && answer == nil {
+		err = f.authErr[auth.ServerAddress]
 	}
-	return f.authErr[auth.ServerAddress]
+	f.mu.Unlock()
+	if err == nil && answer != nil {
+		return answer(ctx, auth)
+	}
+	return err
 }
 
 // DistributionInspect answers the failure or digest scripted for ref, and

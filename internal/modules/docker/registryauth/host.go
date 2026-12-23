@@ -23,7 +23,7 @@ const timeFormat = "2006-01-02T15:04:05.000000000Z"
 // The states of a sign-in. No row holds Unreadable.
 const (
 	Accepted   = "accepted"   // the registry takes it
-	Unchecked  = "unchecked"  // the registry takes any password, so a wrong one shows only at a pull
+	Unchecked  = "unchecked"  // the registry takes any password or did not say whether it looks at them, so a wrong one shows only at a pull
 	Refused    = "refused"    // the registry no longer takes it, so nothing uses it
 	Unreadable = "unreadable" // the agent's key does not open its password, so nothing can use it
 )
@@ -35,7 +35,8 @@ type Engine interface {
 }
 
 // Login is a host's sign-in to one registry. Every new password has a tag of
-// its own.
+// its own. The undo of a sign-in reads one from the JSON that an earlier agent
+// may have written, so its fields keep their names.
 type Login struct {
 	Registry, Username, Password, Tag, State string
 

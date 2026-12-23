@@ -15,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 )
 
@@ -24,6 +25,11 @@ const (
 	fileName = "config.json"
 	file     = engine.DockerConfigDir + "/" + fileName
 )
+
+// LockPrefix starts the lock key of the changes of a registry's sign-in, and
+// the resource of their effect. It is not the lock of the docker module, which a
+// pull holds for half an hour: a sign-in changes no container.
+const LockPrefix = owner + ".registry:"
 
 // noEntry is the file without a sign-in, which Docker reads like a missing one.
 const noEntry = "{}\n"
@@ -163,42 +169,54 @@ func (h *Host) directory(ctx context.Context) (exists bool, err error) {
 	return true, err
 }
 
-// ByHand returns the registries that the file has an entry for and no row
-// names, sorted: what root signed in to, which the first sign-in replaces.
-func (h *Host) ByHand(ctx context.Context) ([]string, error) {
+// ByHand returns what root wrote into the file: the registries that it has an
+// entry for and no row names, and the names of its other settings, each sorted.
+// The first sign-in replaces them all.
+func (h *Host) ByHand(ctx context.Context) (registries, settings []string, err error) {
 	data, err := h.readFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, unavailable(err, "%s cannot be read", file)
+		return nil, nil, unavailable(err, "%s cannot be read", file)
 	}
 	logins, err := h.load(ctx, h.env.DB.Read())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	registries, _ := entries(data)
-	return slices.DeleteFunc(registries, func(r string) bool { return has(logins, r) }), nil
+	registries, settings, _ = entries(data)
+	return slices.DeleteFunc(registries, func(r string) bool { return has(logins, r) }), settings, nil
 }
 
 func has(logins []Login, registry string) bool {
 	return slices.ContainsFunc(logins, func(l Login) bool { return l.Registry == registry })
 }
 
-// entries are the registries that a file of Docker's has an entry for, sorted.
-// valid is false for what is no such file, of which Docker reads nothing.
-func entries(data []byte) (registries []string, valid bool) {
-	var config struct {
-		Auths map[string]json.RawMessage `json:"auths"`
-	}
-	if json.Unmarshal(data, &config) != nil {
-		return nil, false
+// entries are the registries that a file of Docker's has an entry for and the
+// names of its other settings, each sorted. valid is false for what is no such
+// file, of which Docker reads nothing.
+func entries(data []byte) (registries, settings []string, valid bool) {
+	var (
+		config struct {
+			Auths map[string]json.RawMessage `json:"auths"`
+		}
+		all map[string]json.RawMessage
+	)
+	if json.Unmarshal(data, &config) != nil || json.Unmarshal(data, &all) != nil {
+		return nil, nil, false
 	}
 	for key := range config.Auths {
 		registries = append(registries, entryRegistry(key))
 	}
+	for name := range all {
+		// Docker reads the names regardless of case, as Unmarshal does.
+		if !strings.EqualFold(name, "auths") {
+			settings = append(settings, name)
+		}
+	}
 	slices.Sort(registries)
-	return slices.Compact(registries), true
+	slices.Sort(settings)
+	return slices.Compact(registries), settings, true
 }
 
 // entryRegistry is the registry of an entry's key, which may be an address:
@@ -215,7 +233,8 @@ func entryRegistry(key string) string {
 
 // Remove deletes the sign-in to registry, if there is one, from the file and
 // from the rows. When the file can be neither written nor deleted, nothing has
-// changed: no entry stays in it that no list shows.
+// changed: no entry stays in it that no list shows. What a sign-in replaced is
+// kept for its undo alone, which is over then.
 func (h *Host) Remove(ctx context.Context, registry string) error {
 	return h.remove(ctx, func(l Login) bool { return l.Registry == registry }, nil)
 }
@@ -273,7 +292,7 @@ func (h *Host) remove(ctx context.Context, gone func(Login) bool, failed *Login)
 			if _, err := tx.ExecContext(ctx, "DELETE FROM docker_registry_logins WHERE registry = ?", l.Registry); err != nil {
 				return fmt.Errorf("registryauth: remove %s: %w", l, err)
 			}
-			if err := h.markDue(ctx, tx, l.Registry); err != nil {
+			if err := errors.Join(lifecycle.CloseUndoWindow(ctx, tx, LockPrefix+l.Registry), h.markDue(ctx, tx, l.Registry)); err != nil {
 				return fmt.Errorf("registryauth: remove %s: %w", l, err)
 			}
 		}
@@ -311,7 +330,7 @@ func (h *Host) shrink(ctx context.Context, removed, rest []Login, failed *Login)
 	if failed != nil && len(rest) == 0 && !bytes.Equal(have, h.render([]Login{*failed})) {
 		return nil
 	}
-	registries, valid := entries(have)
+	registries, _, valid := entries(have)
 	held := !valid || slices.ContainsFunc(registries, func(r string) bool { return has(removed, r) })
 	if !held && string(have) != noEntry {
 		return nil

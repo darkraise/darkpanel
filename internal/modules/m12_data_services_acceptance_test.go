@@ -15,7 +15,7 @@ type m12Row struct {
 	undoStepUp bool
 	internal   bool
 	// adminRecord says that the action records where a destination or a
-	// repository is, or its key id, which section 0 shows to admins only.
+	// repository is, its key id, or a registry's user, which only admins see.
 	adminRecord bool
 	// anyHost says that the scope is needed on one host, not on every host: a
 	// host admin who is a member may call the action.
@@ -28,6 +28,7 @@ type m12Row struct {
 // are M7's and not swept here.
 var m12NewDocker = map[string]bool{
 	"docker.compose.update": true, "docker.images.check": true, "docker.images.updates": true, "docker.project.autoupdate": true,
+	"docker.registry.login": true, "docker.registry.logout": true, "docker.registry.list": true,
 }
 
 // m12Table is spec section 0's scope and step-up table. The spec's
@@ -105,6 +106,9 @@ func m12Table() map[string]m12Row {
 		"docker.images.check":       {scope: operate},
 		"docker.images.updates":     {scope: read},
 		"docker.project.autoupdate": {scope: admin},
+		"docker.registry.login":     {scope: admin, stepUp: true, adminRecord: true},
+		"docker.registry.logout":    {scope: admin, adminRecord: true},
+		"docker.registry.list":      {scope: admin},
 	}
 }
 

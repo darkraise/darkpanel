@@ -905,6 +905,95 @@ Returned in the `output` field of the response.
 | `projects[].profiles` | array of string | yes |  |
 | `projects[].running` | integer | yes |  |
 
+## docker.registry.list v1
+
+List the host's sign-ins to container registries, without their passwords. No registry is asked.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/docker.registry.list/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `registries` | array of object | yes | The host's sign-ins, ordered by registry; at most 20. |
+| `registries[].registry` | string | yes | The registry as its images name it; docker.io for Docker Hub. |
+| `registries[].setAt` | string | yes | When the host was signed in. |
+| `registries[].state` | string | yes | accepted: the registry takes the sign-in. unchecked: the registry takes any password or did not say whether it looks at them, so a wrong one shows only at a pull. refused: the registry no longer takes it, and nothing uses it until it does again. unreadable: the agent cannot open the stored password, so nothing uses it. Values: accepted, unchecked, refused, unreadable. |
+| `registries[].stateAt` | string | yes | When the registry last said so, or the sign-in was last used with success. |
+| `registries[].user` | string | yes |  |
+
+## docker.registry.login v1
+
+Sign the host in to a container registry, or replace its sign-in there. The registry is asked first; then every image pull and update check on the host uses the sign-in.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/docker.registry.login/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/docker.registry.login/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `password` | string | yes | The user's password or token. It is stored sealed, and no read returns it. Secret. |
+| `registry` | string | yes | The registry: what stands before the first slash of its images, such as ghcr.io or registry.example.com:5000, and docker.io for Docker Hub. |
+| `user` | string | yes | The registry's user. A name holds no colon. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `registry` | string | yes |  |
+| `replaced` | boolean | yes | The host had a sign-in to the registry before. |
+| `state` | string | yes | accepted: the registry takes the sign-in. unchecked: it takes any password or did not say whether it looks at them, so a wrong one shows only at a pull. Values: accepted, unchecked. |
+| `user` | string | yes |  |
+
+## docker.registry.logout v1
+
+Sign the host out of a container registry for good: the stored user and password are deleted. Containers and images stay.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/docker.registry.logout/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/docker.registry.logout/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `registry` | string | yes | The registry of a stored sign-in, as docker.registry.list names it. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `registry` | string | yes |  |
+| `user` | string | yes | Whose sign-in was deleted. |
+
 ## docker.volume.create v1
 
 Create a volume.

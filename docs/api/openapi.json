@@ -17340,6 +17340,170 @@
         ],
         "type": "object"
       },
+      "docker.registry.list.v1.input": {
+        "$ref": "#/components/schemas/docker.registry.list.v1.input.NoInput"
+      },
+      "docker.registry.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "docker.registry.list.v1.output": {
+        "$ref": "#/components/schemas/docker.registry.list.v1.output.RegistryList"
+      },
+      "docker.registry.list.v1.output.RegistryList": {
+        "properties": {
+          "registries": {
+            "description": "The host's sign-ins, ordered by registry; at most 20.",
+            "items": {
+              "$ref": "#/components/schemas/docker.registry.list.v1.output.RegistrySignIn"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "registries"
+        ],
+        "type": "object"
+      },
+      "docker.registry.list.v1.output.RegistrySignIn": {
+        "properties": {
+          "registry": {
+            "description": "The registry as its images name it; docker.io for Docker Hub.",
+            "type": "string"
+          },
+          "setAt": {
+            "description": "When the host was signed in.",
+            "type": "string"
+          },
+          "state": {
+            "description": "accepted: the registry takes the sign-in. unchecked: the registry takes any password or did not say whether it looks at them, so a wrong one shows only at a pull. refused: the registry no longer takes it, and nothing uses it until it does again. unreadable: the agent cannot open the stored password, so nothing uses it.",
+            "enum": [
+              "accepted",
+              "unchecked",
+              "refused",
+              "unreadable"
+            ],
+            "type": "string"
+          },
+          "stateAt": {
+            "description": "When the registry last said so, or the sign-in was last used with success.",
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "user",
+          "setAt",
+          "state",
+          "stateAt"
+        ],
+        "type": "object"
+      },
+      "docker.registry.login.v1.input": {
+        "$ref": "#/components/schemas/docker.registry.login.v1.input.RegistryLoginInput"
+      },
+      "docker.registry.login.v1.input.RegistryLoginInput": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "description": "The user's password or token. It is stored sealed, and no read returns it.",
+            "maxLength": 8192,
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "registry": {
+            "description": "The registry: what stands before the first slash of its images, such as ghcr.io or registry.example.com:5000, and docker.io for Docker Hub.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "user": {
+            "description": "The registry's user. A name holds no colon.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "user",
+          "password"
+        ],
+        "type": "object"
+      },
+      "docker.registry.login.v1.output": {
+        "$ref": "#/components/schemas/docker.registry.login.v1.output.RegistryLogin"
+      },
+      "docker.registry.login.v1.output.RegistryLogin": {
+        "properties": {
+          "registry": {
+            "type": "string"
+          },
+          "replaced": {
+            "description": "The host had a sign-in to the registry before.",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "accepted: the registry takes the sign-in. unchecked: it takes any password or did not say whether it looks at them, so a wrong one shows only at a pull.",
+            "enum": [
+              "accepted",
+              "unchecked"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "user",
+          "state",
+          "replaced"
+        ],
+        "type": "object"
+      },
+      "docker.registry.logout.v1.input": {
+        "$ref": "#/components/schemas/docker.registry.logout.v1.input.RegistryLogoutInput"
+      },
+      "docker.registry.logout.v1.input.RegistryLogoutInput": {
+        "additionalProperties": false,
+        "properties": {
+          "registry": {
+            "description": "The registry of a stored sign-in, as docker.registry.list names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry"
+        ],
+        "type": "object"
+      },
+      "docker.registry.logout.v1.output": {
+        "$ref": "#/components/schemas/docker.registry.logout.v1.output.RegistryLogout"
+      },
+      "docker.registry.logout.v1.output.RegistryLogout": {
+        "properties": {
+          "registry": {
+            "type": "string"
+          },
+          "user": {
+            "description": "Whose sign-in was deleted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "user"
+        ],
+        "type": "object"
+      },
       "docker.volume.create.v1.input": {
         "$ref": "#/components/schemas/docker.volume.create.v1.input.VolumeCreateInput"
       },
@@ -53737,6 +53901,286 @@
           }
         ],
         "summary": "Set or turn off the daily window in which a Compose project's images are updated automatically when an update is available."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.registry.list/v1/read": {
+      "post": {
+        "operationId": "docker.registry.list.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/docker.registry.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/docker.registry.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the host's sign-ins to container registries, without their passwords. No registry is asked."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.registry.login/v1/apply": {
+      "post": {
+        "operationId": "docker.registry.login.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Sign the host in to a container registry, or replace its sign-in there. The registry is asked first; then every image pull and update check on the host uses the sign-in."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.registry.login/v1/plan": {
+      "post": {
+        "operationId": "docker.registry.login.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/docker.registry.login.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Sign the host in to a container registry, or replace its sign-in there. The registry is asked first; then every image pull and update check on the host uses the sign-in."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.registry.logout/v1/apply": {
+      "post": {
+        "operationId": "docker.registry.logout.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Sign the host out of a container registry for good: the stored user and password are deleted. Containers and images stay."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/docker.registry.logout/v1/plan": {
+      "post": {
+        "operationId": "docker.registry.logout.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/docker.registry.logout.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Sign the host out of a container registry for good: the stored user and password are deleted. Containers and images stay."
       }
     },
     "/api/v1/hosts/{host}/actions/docker.volume.create/v1/apply": {

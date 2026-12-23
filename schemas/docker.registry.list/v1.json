@@ -1,0 +1,76 @@
+{
+  "name": "docker.registry.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RegistryList",
+    "$defs": {
+      "RegistryList": {
+        "properties": {
+          "registries": {
+            "items": {
+              "$ref": "#/$defs/RegistrySignIn"
+            },
+            "type": "array",
+            "description": "The host's sign-ins, ordered by registry; at most 20."
+          }
+        },
+        "type": "object",
+        "required": [
+          "registries"
+        ]
+      },
+      "RegistrySignIn": {
+        "properties": {
+          "registry": {
+            "type": "string",
+            "description": "The registry as its images name it; docker.io for Docker Hub."
+          },
+          "user": {
+            "type": "string"
+          },
+          "setAt": {
+            "type": "string",
+            "description": "When the host was signed in."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "unchecked",
+              "refused",
+              "unreadable"
+            ],
+            "description": "accepted: the registry takes the sign-in. unchecked: the registry takes any password or did not say whether it looks at them, so a wrong one shows only at a pull. refused: the registry no longer takes it, and nothing uses it until it does again. unreadable: the agent cannot open the stored password, so nothing uses it."
+          },
+          "stateAt": {
+            "type": "string",
+            "description": "When the registry last said so, or the sign-in was last used with success."
+          }
+        },
+        "type": "object",
+        "required": [
+          "registry",
+          "user",
+          "setAt",
+          "state",
+          "stateAt"
+        ]
+      }
+    }
+  }
+}

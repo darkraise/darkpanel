@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,6 +49,9 @@ var regActions = []regAction{
 	{"docker.images.check", core.ClassRead, core.ScopeOperate, false, 5 * time.Minute, false},
 	{"docker.images.updates", core.ClassRead, "", false, 0, false},
 	{"docker.project.autoupdate", core.ClassCompensable, core.ScopeAdmin, false, 0, true},
+	{"docker.registry.login", core.ClassCompensable, core.ScopeAdmin, false, 0, true},
+	{"docker.registry.logout", core.ClassIrreversible, core.ScopeAdmin, false, 0, false},
+	{"docker.registry.list", core.ClassRead, core.ScopeAdmin, false, 0, false},
 }
 
 func regModule(t *testing.T) module {
@@ -84,8 +88,13 @@ func TestRegManifestDeclaresTheActions(t *testing.T) {
 			wantTimeout = 30 * time.Second
 		}
 		wantLocks := []string{"docker"}
-		if want.class == core.ClassRead {
+		// A sign-in has a key of its own, so that no pull holds it up.
+		signIn := strings.HasPrefix(want.name, "docker.registry.")
+		if want.class == core.ClassRead || signIn {
 			wantLocks = nil
+		}
+		if signIn && want.class != core.ClassRead && !slices.Equal(s.LockKeyPrefixes, []string{"docker.registry:"}) {
+			t.Errorf("%s: lock key prefixes %q, want docker.registry:", want.name, s.LockKeyPrefixes)
 		}
 		if s.Version != 1 || s.Class != want.class || s.Side != core.SideAgent || !slices.Equal(s.LockKeys, wantLocks) ||
 			s.MinScope != want.scope || s.LongRunning != want.long || timeout != wantTimeout || s.Internal ||
@@ -96,8 +105,8 @@ func TestRegManifestDeclaresTheActions(t *testing.T) {
 		if (a.Handler.Inverse != nil) != want.undoer {
 			t.Errorf("%s: undo handler %v, want %v", want.name, a.Handler.Inverse != nil, want.undoer)
 		}
-		// These four journal no effect (Tasks 29 and 41), and spec 1.2 requires an Observer only of an action that journals.
-		journals := !slices.Contains([]string{"docker.image.remove", "docker.image.prune", "docker.compose.up", "docker.compose.down"}, want.name)
+		// These five journal no effect (Tasks 29 and 41), and spec 1.2 requires an Observer only of an action that journals.
+		journals := !slices.Contains([]string{"docker.image.remove", "docker.image.prune", "docker.compose.up", "docker.compose.down", "docker.registry.logout"}, want.name)
 		if want.class != core.ClassRead && (a.Handler.Observe != nil) != journals {
 			t.Errorf("%s: Observe handler %v, want %v", want.name, a.Handler.Observe != nil, journals)
 		}
@@ -130,7 +139,7 @@ func TestRegManifestDeclaresTheRest(t *testing.T) {
 	if !ok || len(man.Migrations) != 2 {
 		t.Fatalf("migrations %v, want the agent and controller sides", man.Migrations)
 	}
-	for _, name := range []string{"0001_docker.sql", "0002_image_checks.sql"} {
+	for _, name := range []string{"0001_docker.sql", "0002_image_checks.sql", "0004_registry_logins.sql"} {
 		if _, err := fs.Stat(migrations, name); err != nil {
 			t.Errorf("agent migrations: %v", err)
 		}

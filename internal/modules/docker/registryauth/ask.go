@@ -34,8 +34,8 @@ var (
 //
 // A refused l stays refused until wait has passed since the last question of any
 // process about it. The question is claimed first, so one without an answer
-// counts too. An unchecked l is never asked about, since its registry takes
-// anything.
+// counts too. An unchecked l is never asked about: its registry may take
+// anything, so a yes would say nothing.
 func (h *Host) askAbout(ctx context.Context, l Login, wait time.Duration) error {
 	now := h.env.Clock.Now()
 	switch {

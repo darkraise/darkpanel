@@ -55,6 +55,7 @@ func (m module) actions() []core.ActionDef {
 		k.volumeCreate(), k.volumeRemove(),
 		k.composeUp(), k.composeDown(), k.composePull(), k.composeRestart(), k.composeUpdate(),
 		k.imagesCheck(), k.imagesUpdates(), k.projectAutoUpdate(),
+		k.registryLogin(), k.registryLogout(), k.registryList(),
 	}
 }
 

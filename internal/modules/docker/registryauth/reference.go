@@ -5,6 +5,7 @@
 package registryauth
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,13 @@ const maxRegistry = 253
 
 var hostPattern = lazyregexp.New(`^` + imagecheck.Host + `$`)
 
+// strict are the registries that are known to look at every password, and to
+// count wrong ones. Docker Hub is there with the names of its servers as well.
+var strict = []string{Hub, "registry-1.docker.io", "registry.hub.docker.com", "ghcr.io", "quay.io", "registry.gitlab.com"}
+
+// Strict reports whether registry is known to look at every password.
+func Strict(registry string) bool { return slices.Contains(strict, registry) }
+
 // webAddresses are what people type for a registry that has another name.
 var webAddresses = map[string]string{
 	"github.com": "GitHub's registry is ghcr.io",
@@ -33,18 +41,21 @@ var webAddresses = map[string]string{
 func Normalize(typed string) (registry, problem string) {
 	name := strings.ToLower(strings.TrimSpace(typed))
 	name = strings.TrimPrefix(strings.TrimPrefix(name, "https://"), "http://")
-	name = strings.TrimRight(name, "/")
-	switch name {
-	case "index.docker.io", "index.docker.io/v1", "hub.docker.com":
+	name, path, _ := strings.Cut(strings.TrimRight(name, "/"), "/")
+	// Images name these without the port that an address may have.
+	known := strings.TrimSuffix(name, ":443")
+	switch {
+	case known == "hub.docker.com" && path == "", known == "index.docker.io" && (path == "" || path == "v1"):
 		return Hub, ""
+	case Strict(known):
+		name = known
 	}
-	name, _, path := strings.Cut(name, "/")
-	if problem := webAddresses[strings.TrimPrefix(name, "www.")]; problem != "" {
+	if problem := webAddresses[strings.TrimPrefix(known, "www.")]; problem != "" {
 		return "", problem
 	}
 	host, port, hasPort := strings.Cut(name, ":")
 	switch n, _ := strconv.Atoi(port); {
-	case path:
+	case path != "":
 		return "", "name the registry without a path, such as ghcr.io"
 	case host != "localhost" && !hasPort && !strings.Contains(host, "."):
 		return "", "a registry's name has a dot or a port, such as registry.example.com"

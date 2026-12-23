@@ -581,10 +581,13 @@ func TestRegistryRemove(t *testing.T) {
 func TestRegistryByHand(t *testing.T) {
 	r := newRig(t)
 	p := r.process()
-	byHand := func() []string {
+	byHand := func(settings ...string) []string {
 		t.Helper()
-		got, err := p.ByHand(t.Context())
+		got, others, err := p.ByHand(t.Context())
 		ok(t, err)
+		if !slices.Equal(others, settings) {
+			t.Errorf("other settings %q, want %q", others, settings)
+		}
 		return got
 	}
 	if got := byHand(); got != nil {
@@ -593,6 +596,10 @@ func TestRegistryByHand(t *testing.T) {
 	r.write("{")
 	if got := byHand(); got != nil {
 		t.Errorf("of a file that is no JSON: %q", got)
+	}
+	r.write(`{"psFormat":"x","Auths":{"quay.io":{}},"proxies":{"default":{"httpProxy":"http://proxy.lan:3128"}}}`)
+	if got, want := byHand("proxies", "psFormat"), []string{"quay.io"}; !slices.Equal(got, want) {
+		t.Errorf("entries of %q beside other settings, want %q", got, want)
 	}
 	r.write(`{"auths":{"https://index.docker.io/v1/":{},"https://index.docker.io/v1/access-token":{"auth":"eA=="},"quay.io":{"auth":"eA=="},` +
 		`"https://ghcr.io/v2/":{"auth":"eA=="},"https://me:s3cret@registry.example.com:5000/":{"auth":"eA=="},"intranet":{"auth":"eA=="}}}`)

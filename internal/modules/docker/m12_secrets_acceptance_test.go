@@ -3,17 +3,21 @@ package docker
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
+	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -23,10 +27,15 @@ import (
 // failing Compose prints. It then runs every read for each role, and the
 // plans, results and errors of the update and the update window, and checks
 // that no value comes back in an answer, a plan, an error, an effect, the
-// journal or the log (M12 A3, A7).
+// journal or the log (M12 A3, A7). The same goes for the passwords of registry
+// sign-ins, which the registry repeats in what it answers, and no table holds
+// them unsealed.
 func TestM12NoSecretsAnywhere(t *testing.T) {
 	ctx := context.Background()
-	secrets := []string{"m12-env-value-one", "m12-env-value-two"}
+	secrets := []string{"m12-env-value-one", "m12-env-value-two", "m12-registry-first", "m12-registry-second"}
+	for _, password := range secrets[2:] {
+		secrets = append(secrets, base64.StdEncoding.EncodeToString([]byte("acme:"+password)))
+	}
 	w := newUpWorld(t)
 	h := w.h
 	h.docker.store = icContainerd
@@ -69,6 +78,8 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 
 	var log bytes.Buffer
 	base := w.env("", "")
+	var disk registryRig
+	base.Files = registryFiles{h, &disk}
 	base.Log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	mod := newModule(h.dk(), h.clock)
 	reg, err := core.NewRegistry(mod)
@@ -179,6 +190,63 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 		}
 	}
 
+	signIn := func(password string, answer error) core.ChangeView {
+		t.Helper()
+		h.docker.onAuth = func(_ context.Context, auth dockerapi.RegistryAuth) error {
+			if auth.Username == "acme" {
+				return answer
+			}
+			return dkAPIError(401, "unauthorized")
+		}
+		in := `{"registry":"r.example","user":"acme","password":"` + password + `"}`
+		pv, err := eng.Plan(ctx, admin, ref("registry.login"), json.RawMessage(in), core.PlanOptions{})
+		keep(pv, err)
+		if err != nil {
+			return core.ChangeView{}
+		}
+		v, err := eng.Apply(ctx, admin, pv.PlanID, core.ApplyOptions{})
+		keep(v, err)
+		effects, err := eng.Effects(ctx, v.ID)
+		keep(effects, err)
+		raw, err := eng.Read(ctx, admin, ref("registry.list"), json.RawMessage(`{}`))
+		keep(string(raw), err)
+		return v
+	}
+	for _, words := range []string{"denied: no %s, %s", "odd: %s, %s", "login attempt to https://r.example/v2/ failed with status: 418 %s, %s"} {
+		if v := signIn(secrets[2], dkAPIError(500, words, secrets[2], secrets[4])); v.ID != "" {
+			t.Errorf("a sign-in that the registry answers with %q went through", words)
+		}
+	}
+	if !strings.Contains(log.String(), "odd: [redacted]") {
+		t.Error("the log has nothing of an answer that the refusal sends the reader there for")
+	}
+	first, second := signIn(secrets[2], nil), signIn(secrets[3], nil)
+	if first.State != core.StateCompleted || second.State != core.StateCompleted {
+		t.Fatalf("the sign-ins ended %s and %s", first.State, second.State)
+	}
+	disk.onWrite = func() error { return errDKBoom }
+	if v := signIn(secrets[2], nil); v.State != core.StateFailed {
+		t.Errorf("a sign-in whose file cannot be written ended %s", v.State)
+	}
+	if _, err := eng.Undo(ctx, admin, second.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	for v := second; v.State != core.StateReverted; time.Sleep(time.Millisecond) {
+		if v, err = eng.Change(ctx, second.ID); err != nil || v.State == core.StateNeedsRepair {
+			t.Fatalf("the undo ended %s, %v", v.State, err)
+		}
+		keep(v, err)
+	}
+	disk.onWrite = nil
+	pv, err = eng.Plan(ctx, admin, ref("registry.logout"), json.RawMessage(`{"registry":"r.example"}`), core.PlanOptions{})
+	keep(pv, err)
+	v, err = eng.Apply(ctx, admin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
+	keep(v, err)
+	if v.State != core.StateCompleted {
+		t.Errorf("the sign-out ended %s: %+v", v.State, v.Error)
+	}
+	seen = append(seen, tables(t, h.db))
+
 	seen = append(seen, h.journal.effects(), journal.Entries(), log.String())
 	b, err := json.Marshal(seen)
 	if err != nil {
@@ -189,4 +257,41 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 			t.Errorf("an answer, plan, error, effect, the journal or the log holds the value %s: ...%s", s, b[max(0, i-200):min(len(b), i+80)])
 		}
 	}
+}
+
+// tables is what every table of db holds, a blob as the text it may be.
+func tables(t *testing.T, db *store.DB) []string {
+	t.Helper()
+	read := func(query string) (out []string) {
+		rows, err := db.Read().Query(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		columns, err := rows.Columns()
+		if err != nil {
+			t.Fatal(err)
+		}
+		values, into := make([]sql.RawBytes, len(columns)), make([]any, len(columns))
+		for i := range values {
+			into[i] = &values[i]
+		}
+		for rows.Next() {
+			if err := rows.Scan(into...); err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range values {
+				out = append(out, string(v))
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	var out []string
+	for _, table := range read("SELECT name FROM sqlite_master WHERE type = 'table'") {
+		out = append(out, read(`SELECT * FROM "`+table+`"`)...)
+	}
+	return out
 }

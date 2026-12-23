@@ -124,6 +124,7 @@ func TestA61_ListingAndStatNeedNoStepUp(t *testing.T) {
 		"backups.repo.reveal": true, "backups.repo.adopt": true, "backups.restore.inplace": true,
 		"databases.user.create": true, "databases.user.reset-password": true, "databases.superuser.reveal": true,
 		"stacks.stack.set-secrets": true, "stacks.stack.rotate-key": true, "stacks.stack.trust": true,
+		"docker.registry.login": true,
 	}
 	for _, m := range modules.All() {
 		for _, a := range m.Manifest().Actions {
