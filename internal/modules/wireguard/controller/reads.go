@@ -123,7 +123,7 @@ func (n *network) showMember(i int, views []mesh.Host, now time.Time) mesh.Membe
 // addresses it has itself.
 func (m *member) endpointKind() string {
 	kind := mesh.EndpointKind(m.endpoint.Addr(), m.observed.Addresses)
-	if kind == mesh.EndpointSeen && m.observedAt.IsZero() {
+	if kind == mesh.EndpointSeen && len(m.observed.Addresses) == 0 {
 		return ""
 	}
 	return kind

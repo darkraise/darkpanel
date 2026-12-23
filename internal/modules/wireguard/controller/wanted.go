@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/wireguard/mesh"
 )
 
@@ -35,31 +36,106 @@ func (n *network) wanted(m *member) (mesh.InterfaceApplyInput, []string) {
 	return in, rules
 }
 
-// unmanaged reports whether Darkpanel cannot change the firewall of m.
-func (m *member) unmanaged() bool {
-	return m.noFirewall || m.rulesError.Code == errcode.FirewallUnsupportedConfiguration || m.rulesError.Code == errcode.ModuleUnavailable
+// task is what the host of a member has to be told, by its last answer.
+type task struct {
+	want   mesh.InterfaceApplyInput  // its whole part in the network
+	kinds  []string                  // of the firewall rules that go with it
+	iface  bool                      // its interface is not as wanted
+	newKey bool                      // it has no key that it may use, so its change makes one
+	rules  *firewall.RulesApplyInput // nil when it has the rules as wanted, or no firewall
 }
+
+func (n *network) task(m *member) task {
+	var t task
+	t.want, t.kinds = n.wanted(m)
+	s := m.observed.status()
+	t.newKey = s.Foreign || s.PublicKey == "" || s.PublicKey == m.renewFrom
+	t.iface = t.newKey || s.Revision != t.want.Revision || s.State != mesh.InterfaceUp || !s.BootUnit
+	t.rules = n.ruleChange(m, t.kinds)
+	return t
+}
+
+// due reports whether m is behind. Rules that its firewall cannot take do not
+// count.
+func (t task) due(m *member) bool { return t.iface || t.rules != nil && !m.unmanaged() }
+
+// tooMany reports whether m has a peer that it must not have.
+func (t task) tooMany(m *member) bool {
+	return slices.ContainsFunc(m.observed.Peers, func(p observedPeer) bool { return !t.keeps(p.PublicKey) })
+}
+
+func (t task) keeps(key string) bool {
+	return slices.ContainsFunc(t.want.Peers, func(p mesh.InterfacePeer) bool { return p.PublicKey == key })
+}
+
+// held is how m holds the rules of n. A host without a record of n has what it
+// once got for n among the rules that belong to no network.
+func (n *network) held(m *member) mesh.RuleStates {
+	if m.observed.Status != nil {
+		return m.observed.Status.Rules
+	}
+	of := func(kind string) string {
+		if slices.Contains(m.observed.Strays, mesh.RuleID(n.id, kind)) {
+			return mesh.RuleHeld
+		}
+		return mesh.RuleMissing
+	}
+	return mesh.RuleStates{Port: of(mesh.KindPort), Hosts: of(mesh.KindHosts), Devices: of(mesh.KindDevices)}
+}
+
+// ruleChange is what has to change of the firewall rules of m, whose kinds are
+// to be kinds; nil for nothing.
+func (n *network) ruleChange(m *member, kinds []string) *firewall.RulesApplyInput {
+	if m.noFirewall || !m.observed.Firewall.Installed {
+		return nil
+	}
+	in, held := firewall.RulesApplyInput{Label: mesh.RuleLabel(n.name), KeepManual: true}, n.held(m)
+	for _, kind := range (mesh.Host{Rules: kinds, Placed: m.rulesPlaced, Held: held, Firewall: m.observed.Firewall}).RulesToAdd() {
+		in.Add = append(in.Add, mesh.Rule(kind, n.id, n.name, n.addresses, m.port))
+	}
+	due, strays := len(in.Add) > 0, slices.Clone(m.observed.Strays)
+	for _, kind := range mesh.Kinds {
+		id, is := mesh.RuleID(n.id, kind), held.Of(kind) == mesh.RuleHeld
+		// The firewall takes no other rule under an id that it has, so the rule
+		// for another port follows once the old one is gone.
+		moved := kind == mesh.KindPort && is && m.observed.Status != nil && m.observed.Status.Port != m.port
+		if !slices.Contains(kinds, kind) || moved {
+			in.Delete, due = append(in.Delete, id), due || is
+		}
+		strays = slices.DeleteFunc(strays, func(s string) bool { return s == id })
+	}
+	if len(strays) > 0 {
+		in.Delete, due = append(in.Delete, strays...), true
+	}
+	if !due {
+		return nil
+	}
+	return &in
+}
+
+// noFirewall reports whether f says that there is no firewall Darkpanel can
+// change, which is no failure of the network.
+func (f failure) noFirewall() bool {
+	return f.Code == errcode.FirewallUnsupportedConfiguration || f.Code == errcode.ModuleUnavailable
+}
+
+// unmanaged reports whether Darkpanel cannot change the firewall of m.
+func (m *member) unmanaged() bool { return m.noFirewall || m.rulesError.noFirewall() }
 
 // view is m as the states of its network are told from.
 func (n *network) view(m *member) mesh.Host {
-	in, rules := n.wanted(m)
-	status := m.observed.status()
+	t, status := n.task(m), m.observed.status()
 	h := mesh.Host{Name: m.name, Port: m.port, Endpoint: m.endpoint, EndpointSince: m.endpointSince, PublicKey: m.publicKey, KeySince: m.keySince,
-		RetireKey: m.renewFrom, Rules: rules, Placed: m.rulesPlaced, Joined: m.createdAt, PushedAt: m.pushedAt, PushError: m.pushError.Detail,
+		RetireKey: m.renewFrom, Rules: t.kinds, Placed: m.rulesPlaced, Joined: m.createdAt, PushedAt: m.pushedAt, PushError: m.pushError.Detail,
 		RetryAt: m.retryAt, Revoked: m.revoked(), Online: m.online, LastSeen: m.lastSeen, Agent: m.agent, Module: m.module, NoFirewall: m.unmanaged(),
 		ReadAt: m.observedAt, Key: status.PublicKey, Addresses: m.observed.Addresses, Families: m.observed.Families, Firewall: m.observed.Firewall,
-		PortOpen: status.PortOpen, Held: status.Rules, Peers: map[string]mesh.Peer{}}
+		PortOpen: status.PortOpen, Held: n.held(m), Peers: map[string]mesh.Peer{}, Behind: t.due(m)}
 	if !h.NoFirewall {
 		h.RulesError = m.rulesError.Detail
 	}
 	for _, p := range m.observed.Peers {
 		h.Peers[p.PublicKey] = mesh.Peer{Handshake: fromUnix(p.Handshake), Heard: fromUnix(p.Heard)}
 	}
-	unwanted := slices.ContainsFunc(mesh.Kinds[:], func(kind string) bool {
-		return !slices.Contains(rules, kind) && status.Rules.Of(kind) == mesh.RuleHeld
-	})
-	h.Behind = status.Foreign || status.Revision != in.Revision || status.State != mesh.InterfaceUp || !status.BootUnit ||
-		!h.NoFirewall && (unwanted || len(m.observed.Strays) > 0 || len(h.RulesToAdd()) > 0)
 	return h
 }
 

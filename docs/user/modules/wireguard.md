@@ -17,9 +17,17 @@ while it is away.
 The agent sets the interfaces up itself, so the host needs no package. It leaves
 a WireGuard interface that you made yourself alone.
 
-This version has only the host's part of it, and nothing in Darkpanel makes a
-network yet. The module is on for every host, and it changes nothing there until
-the host is in one.
+There is no page for networks yet. An admin makes and changes them on the command
+line, where the hosts are given by the ids that `darkpanel host list` shows:
+
+```sh
+echo '{"name": "office", "hosts": [{"hostId": "ID"}, {"hostId": "ID"}]}' |
+  darkpanel wireguard network create --input -
+darkpanel wireguard network get --network office
+```
+
+The module is on for every host, and it changes nothing there until the host is
+in a network.
 
 ## What it changes on the host
 
@@ -31,6 +39,7 @@ A host in the network `office` has:
 | `/var/lib/darkpanel/agent/wireguard/office.json` | The host's record of the network, from which the interface is made. The private key in it is sealed with the agent's key and never leaves the host. |
 | `/var/lib/darkpanel/agent/wireguard/office.seen.json` | Where the others were when the interface was last taken down, so that they are found again at once. It is there only until the interface is back. |
 | `/etc/systemd/system/darkpanel-wg-office.service` | Brings the interface up at boot, before Docker and the agent, and takes it down at a stop. |
+| Firewall rules named `WireGuard office` | Let the others in to the host's UDP port, and hosts or devices in to every port where the network says so. One that you delete on the Firewall page stays deleted. |
 
 A host that is in no network has none of these.
 

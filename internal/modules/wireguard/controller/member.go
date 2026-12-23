@@ -368,10 +368,14 @@ func (m *member) takeKey(key string, now time.Time) {
 
 // write stores what is known of m but not chosen by a person.
 func (m *member) write(ctx context.Context, tx *sql.Tx, networkID string) error {
+	observed, err := json.Marshal(m.observed)
+	if err != nil {
+		return fmt.Errorf("wireguard: store what %s said: %w", m.name, err)
+	}
 	return exec(ctx, tx, "store the state of "+m.name, `UPDATE wireguard_members SET public_key = nullif(?, ''), key_since = ?, renew_from = nullif(?, ''), retired = ?,
-		confirmed = ?, tried = ?, rules_placed = ?, push_error = ?, rules_error = ?, retry_at = ?, failures = ?, pushed_at = ?
+		confirmed = ?, tried = ?, rules_placed = ?, push_error = ?, rules_error = ?, retry_at = ?, failures = ?, pushed_at = ?, observed = ?, observed_at = ?
 		WHERE network_id = ? AND host_id = ?`, m.publicKey, unix(m.keySince), m.renewFrom, list(m.retired), m.confirmed, m.tried, list(m.rulesPlaced),
-		m.pushError.text(), m.rulesError.text(), unix(m.retryAt), m.failures, unix(m.pushedAt), networkID, m.id)
+		m.pushError.text(), m.rulesError.text(), unix(m.retryAt), m.failures, unix(m.pushedAt), string(observed), unix(m.observedAt), networkID, m.id)
 }
 
 func list(texts []string) string {

@@ -104,9 +104,10 @@ func spec(name, prefix, summary string, more func(*core.ActionSpec)) core.Action
 // Services hands the module what the controller gives it, and answers its
 // services.
 func Services(deps ext.Deps) []ext.Service {
-	current.Store(&given{Deps: deps})
+	g := &given{Deps: deps}
+	current.Store(g)
 	coreactions.RegisterHostReferrer(moduleID, leaving)
-	return nil
+	return []ext.Service{{Name: serviceName, Run: keeper{g}.run}}
 }
 
 // changed tells the service that the networks are to be different.

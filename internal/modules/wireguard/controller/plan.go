@@ -102,7 +102,7 @@ func (n *network) cautions(m *member) []core.DiffLine {
 // passedOn says that the address of m is that of a router or provider in front
 // of it, where that is so.
 func passedOn(m *member) []core.DiffLine {
-	if m.observedAt.IsZero() || mesh.EndpointKind(m.endpoint.Addr(), m.observed.Addresses) != mesh.EndpointSeen {
+	if m.endpointKind() != mesh.EndpointSeen {
 		return nil
 	}
 	return []core.DiffLine{line(" ", "%s is reached at %s, which is on none of its interfaces: this works only if its router or provider passes %d/udp on",

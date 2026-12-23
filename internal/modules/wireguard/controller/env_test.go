@@ -48,14 +48,17 @@ type env struct {
 	sessions map[string]netip.Addr // of the hosts that are online
 	hosts    map[string]*machine
 	asked    []string // the hosts that were asked, in order
+	plans    []order
+	changes  []string // what the service changed on hosts, in order
 }
 
 // machine is what a host says.
 type machine struct {
 	check  mesh.HostCheck
-	status mesh.HostStatus
-	fails  error // instead of an answer
-	mute   bool  // it never answers
+	status mesh.HostStatus // instead of what it holds, when it has networks
+	fails  error           // instead of an answer
+	mute   bool            // it never answers
+	kept
 }
 
 // newEnv has the controller's own host ctl, and web-1, web-2 and web-3 with a
@@ -91,7 +94,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(e.engine.Close)
-	controller.Services(ext.Deps{DB: db, Clock: e.clock, Log: log, Dispatch: &coretest.FakeDispatcher{ReadFunc: e.answer},
+	controller.Services(ext.Deps{DB: db, Clock: e.clock, Log: log, Audit: e.audit,
+		Dispatch:  &coretest.FakeDispatcher{ReadFunc: e.answer, PlanFunc: e.hostPlan, ApplyFunc: e.hostApply},
 		AgentAddr: func(host string) (netip.Addr, bool) { a, ok := e.sessions[host]; return a, ok }})
 	e.host("ctl", "203.0.113.100/24", "127.0.0.1")
 	e.sql(`UPDATE core_hosts SET is_local = 1 WHERE id = 'ctl'`)
@@ -131,15 +135,17 @@ func (e *env) answer(ctx context.Context, p core.Principal, host string, a core.
 	m := e.hosts[host]
 	e.mu.Unlock()
 	switch {
-	case p.Actor != admin.Actor:
+	case p.Actor != admin.Actor && (p.Actor != service || a.Name != "wireguard.host.status"):
 		return nil, fmt.Errorf("%s asks %s", p.Actor, host)
 	case m.mute:
 		<-ctx.Done()
 		return nil, ctx.Err()
 	case m.fails != nil:
 		return nil, m.fails
-	case a.Name == "wireguard.host.status":
+	case a.Name == "wireguard.host.status" && m.status.Networks != nil:
 		return json.Marshal(m.status)
+	case a.Name == "wireguard.host.status":
+		return json.Marshal(e.holds(host))
 	case a.Name != "wireguard.host.check":
 		return nil, errors.New("no such read")
 	}

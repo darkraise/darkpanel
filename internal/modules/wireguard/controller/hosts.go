@@ -108,21 +108,27 @@ func ask(ctx context.Context, env core.Env, hosts []host, anew bool, input func(
 	ctx, cancel := context.WithTimeout(ctx, askTime)
 	defer cancel()
 	replies := make([]reply, len(hosts))
-	places := make(chan struct{}, askedAtOnce)
-	var wg sync.WaitGroup
-	for i, h := range hosts {
-		wg.Go(func() {
-			places <- struct{}{}
-			defer func() { <-places }()
-			replies[i] = askOne(ctx, env, h, anew, input(h))
-		})
-	}
-	wg.Wait()
+	sideBySide(askedAtOnce, hosts, func(i int, h host) { replies[i] = askOne(ctx, env, h, anew, input(h)) })
 	out := make(map[string]reply, len(hosts))
 	for i, h := range hosts {
 		out[h.id] = replies[i]
 	}
 	return out
+}
+
+// sideBySide calls do for each of all, for most of them at once, and waits for
+// the end.
+func sideBySide[T any](most int, all []T, do func(i int, of T)) {
+	places := make(chan struct{}, most)
+	var wg sync.WaitGroup
+	for i, of := range all {
+		wg.Go(func() {
+			places <- struct{}{}
+			defer func() { <-places }()
+			do(i, of)
+		})
+	}
+	wg.Wait()
 }
 
 func askOne(ctx context.Context, env core.Env, h host, anew bool, in mesh.HostCheckInput) reply {
@@ -298,7 +304,7 @@ func (hostGet) Read(ctx context.Context, env core.Env, in mesh.HostGetInput) (me
 			out.Removals = append(out.Removals, r.show())
 		}
 	}
-	status, err := statusOf(ctx, env, h)
+	status, err := statusOf(ctx, env.Principal, h, askTime)
 	if err != nil {
 		out.Offline = true
 		return out, ctx.Err()
@@ -316,16 +322,16 @@ func (hostGet) Read(ctx context.Context, env core.Env, in mesh.HostGetInput) (me
 // host.
 const maxUnmanaged = 100
 
-// statusOf asks h what it holds.
-func statusOf(ctx context.Context, env core.Env, h host) (mesh.HostStatus, error) {
+// statusOf asks h what it holds, and waits for the answer no longer than limit.
+func statusOf(ctx context.Context, p core.Principal, h host, limit time.Duration) (mesh.HostStatus, error) {
 	var out mesh.HostStatus
 	g := current.Load()
 	if g == nil || !h.online {
 		return out, errcode.New(errcode.HostOffline, h.name+" is offline")
 	}
-	ctx, cancel := context.WithTimeout(ctx, askTime)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	raw, err := g.Dispatch.Read(ctx, env.Principal, h.id, refStatus, json.RawMessage(`{}`))
+	raw, err := g.Dispatch.Read(ctx, p, h.id, refStatus, json.RawMessage(`{}`))
 	if err == nil {
 		err = json.Unmarshal(raw, &out)
 	}

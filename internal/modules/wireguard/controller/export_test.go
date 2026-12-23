@@ -71,6 +71,9 @@ func Settle(ctx context.Context, db *store.DB, name string, now time.Time, says 
 	})
 }
 
+// Pass is one pass of the service, and reports whether it changed a host.
+func Pass(ctx context.Context) (bool, error) { return keeper{current.Load()}.pass(ctx) }
+
 // Wanted is what the host shall hold of the network, and the kinds of its
 // firewall rules.
 func Wanted(ctx context.Context, db *store.DB, name, hostID string) (mesh.InterfaceApplyInput, []string, error) {

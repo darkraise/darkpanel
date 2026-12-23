@@ -243,12 +243,16 @@ func TestNameAfterDelete(t *testing.T) {
 
 func TestDeviceRemoval(t *testing.T) {
 	e := newEnv(t)
-	e.create("web-1", "web-2", "web-3")
-	e.settle(nil)
-	e.run("device.add", phone("web-1", "web-2", "web-3"))
-	e.settle(nil)
+	e.up("web-1", "web-2", "web-3")
+	add := phone("web-1", "web-2", "web-3")
+	e.run("device.add", add)
+	e.pass()
+	web1 := e.sessions["web-1"]
+	module := func(on int) {
+		e.sql(`UPDATE core_module_state SET enabled = ? WHERE host_id = 'web-2' AND module_id = 'wireguard'`, on)
+	}
 	delete(e.sessions, "web-1")
-	e.sql(`UPDATE core_module_state SET enabled = 0 WHERE host_id = 'web-2' AND module_id = 'wireguard'`)
+	module(0)
 	remove := mesh.DeviceRemoveInput{Network: "office", Name: "phone"}
 	const byHand = " To cut it there by hand: systemctl disable --now darkpanel-wg-office"
 	p := e.planned("device.remove", remove)
@@ -263,17 +267,36 @@ func TestDeviceRemoval(t *testing.T) {
 	if n := e.office().Network.Devices; n != 0 {
 		t.Errorf("the network counts %d devices", n)
 	}
-	// web-3 answers without its key; web-2, of which an old answer has none either, was not asked since.
-	e.clock.Advance(time.Minute)
-	e.settle(nil)
-	e.sql(`UPDATE wireguard_members SET observed_at = ? WHERE host_id <> 'web-3'`, t0.Unix())
-	if got := e.device("phone"); got.Detail != "Removed; web-1 and web-2 still let it in" {
-		t.Errorf("once web-3 has dropped it the device reads %q", got.Detail)
+	want := func(what, detail string) {
+		t.Helper()
+		e.pass()
+		e.pass()
+		if got := e.device("phone"); got.Detail != detail {
+			t.Errorf("%s the device reads %q, want %q", what, got.Detail, detail)
+		}
 	}
+	want("once web-3 has dropped it", "Removed; web-1 and web-2 still let it in")
+	module(1)
+	want("once web-2 has too", "Removed; web-1 still lets it in")
+	gone := func(what string) {
+		t.Helper()
+		e.pass()
+		e.pass()
+		if left := e.column(`SELECT name FROM wireguard_devices`); left != "" {
+			t.Errorf("%s: %s is still there", what, left)
+		}
+	}
+	e.sessions["web-1"] = web1
+	gone("every host has dropped it")
+
+	// A host that is revoked is not waited for.
+	e.run("device.add", add)
+	e.pass()
+	delete(e.sessions, "web-1")
+	e.run("device.remove", remove)
+	want("with web-1 offline again", "Removed; web-1 still lets it in")
 	e.sql(`UPDATE core_hosts SET state = 'revoked' WHERE id = 'web-1'`)
-	if got := e.device("phone"); got.Detail != "Removed; web-2 still lets it in" {
-		t.Errorf("with web-1 revoked the device reads %q", got.Detail)
-	}
+	gone("the last one that lets it in is revoked")
 }
 
 func TestDeviceState(t *testing.T) {
@@ -306,9 +329,6 @@ func TestDeviceState(t *testing.T) {
 	e.clock.Advance(3 * time.Hour)
 	silent(3 * time.Hour)
 	want("asleep", "seen", "Last seen 3 h ago")
-	e.sql(`UPDATE wireguard_device_hosts SET seen_at = ?`, e.clock.Now().Add(-3*time.Hour).Unix()) // as the service keeps it
-	silent(0)
-	want("after a restart of its host", "seen", "Last seen 3 h ago")
 
 	move := mesh.HostUpdateInput{Network: "office", HostID: "web-1", Endpoint: "198.51.100.9:443"}
 	e.says(e.planned("host.update", move), "- web-1 in office: reached at 203.0.113.1:51820", "+ web-1 in office: reached at 198.51.100.9:443",
@@ -324,6 +344,19 @@ func TestDeviceState(t *testing.T) {
 	want("after its host has a new key", "old-key", "Needs the new key of web-1")
 	e.settle(nil)
 	want("with the new key", "connected", "Connected")
+
+	e = newEnv(t)
+	e.up("web-1", "web-2")
+	e.clock.Advance(time.Hour)
+	e.run("device.add", phone("web-1"))
+	e.pass()
+	e.held("web-1").since = map[string]time.Time{e.device("phone").PublicKey: e.clock.Now()}
+	e.pass()
+	want("in use between two passes", "connected", "Connected")
+	e.held("web-1").since = nil
+	e.clock.Advance(3 * time.Hour)
+	e.pass()
+	want("after a restart of its host", "seen", "Last seen 3 h ago")
 }
 
 func TestUndo(t *testing.T) {
@@ -467,12 +500,13 @@ func TestTwice(t *testing.T) {
 
 func TestHostDeleted(t *testing.T) {
 	e := newEnv(t)
-	e.create("web-1", "web-2")
-	e.settle(nil)
+	e.up("web-1", "web-2")
 	e.run("device.add", phone("web-1"))
 	laptop := phone("web-1", "web-2")
 	laptop.Name = "laptop"
 	e.run("device.add", laptop)
+	e.pass()
+	e.knows("web-2", "web-1", "laptop")
 	e.sql(`INSERT INTO wireguard_removals (host_id, network_id, name, created_at) VALUES ('web-1', 'x', 'lab', 0)`)
 	in := core.HostIDInput{HostID: "web-1"}
 	p := e.planned("core.host.revoke", in)
@@ -490,6 +524,8 @@ func TestHostDeleted(t *testing.T) {
 	if left := e.column(`SELECT host_id FROM wireguard_removals`); left != "" {
 		t.Errorf("%s still has to drop a network", left)
 	}
+	e.changed("without web-1", e.pass(), "web-2 apply")
+	e.knows("web-2", "laptop")
 }
 
 func TestHostGet(t *testing.T) {
