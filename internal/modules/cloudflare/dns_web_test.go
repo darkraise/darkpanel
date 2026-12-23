@@ -197,6 +197,7 @@ func TestWebAnswers(t *testing.T) {
 		{"plans", [][2]any{
 			{"create", r.webPlan("create", `"name":"status.example.com","type":"A","content":"203.0.113.7","comment":"Status page"`)},
 			{"change", r.webPlan("update", r.on("A", "ssh.example.com")+`,"content":"203.0.113.12","ttl":300`)},
+			{"same", r.webPlan("update", r.on("MX", "lists.example.com")+`,"content":"Mail.example.com."`)},
 			{"guard", r.webPlan("update", r.on("A", "blog.example.com")+`,"proxied":false`)},
 			{"overridden", r.webPlan("update", r.on("A", "blog.example.com")+`,"proxied":false,"overrides":["cloudflare.origin"]`)},
 			{"delete", r.webPlan("delete", r.on("A", "blog.example.com"))},

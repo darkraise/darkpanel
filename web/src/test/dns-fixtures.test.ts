@@ -144,6 +144,12 @@ describe("the DNS mock API", () => {
     expect(changes().slice(0, 2).map((c) => [c.name, c.state])).toEqual([["mail.example.com", "reverted"], ["status.example.com", "completed"]])
   })
 
+  test("plans nothing for an edit that changes nothing", () => {
+    const { planned } = mock()
+    const mail = fx.domains.default.list.records.find((r) => r.type === "A" && r.name === "mail.example.com")!
+    expect(planned("cloudflare.record.update", { record: mail.id, name: mail.name, ttl: mail.ttl })).toMatchObject({ diff: [], guards: [] })
+  })
+
   test("asks for the override before a server's address becomes public", () => {
     const { planned, apply } = mock()
     const blog = fx.domains.default.list.records.find((r) => r.name === "blog.example.com")!

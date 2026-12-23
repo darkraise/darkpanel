@@ -95,6 +95,18 @@ describe("a record that is changed", () => {
     expect(onReview.mock.calls[0]![0]).toMatchObject({ title: "Change mail.example.com", done: "Record changed", record: mail })
   })
 
+  test("into what is only written otherwise says so as well, and is not reviewed", async () => {
+    const lists = recordOf("MX", "lists.example.com")
+    // The answer of the controller to this very input.
+    const { user, calls, onReview } = show(lists, { [actionPath(UPDATE, "plan")]: { body: fx.plans.same } })
+    await fill(user, "Mail server", "Mail.example.com.")
+    await send(user)
+    expect((await screen.findByRole("alert")).textContent).toBe("Nothing to change.")
+    expect(inputsOf(calls, UPDATE)).toEqual([{ zone: zone.id, record: lists.id, name: lists.name, content: "Mail.example.com." }])
+    expect(onReview).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("false")
+  })
+
   test("and that is in use holds its TTL and its comment only", async () => {
     const agents = recordOf("A", "agents.example.com")
     const renamed = "the record is named api.example.com now"

@@ -47,7 +47,11 @@ export function RecordForm({ zone, record, hidden, onCancel, onReview }: RecordF
     action: `cloudflare.record.${kind}`,
     fields: shownFields(draft, zone, record),
     explain: inWords,
-    onPlanned: (made, input) => onReview(reviewOf(kind, type, record?.name ?? String(input.name), { input, plan: made, record })),
+    onPlanned: (made, input) => {
+      // The controller also finds that nothing changes when it is only written in another way.
+      if (kind === "update" && made.diff.length === 0) setFound({ errors: {}, same: true })
+      else onReview(reviewOf(kind, type, record?.name ?? String(input.name), { input, plan: made, record }))
+    },
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const asker = useRef<HTMLButtonElement>(null)

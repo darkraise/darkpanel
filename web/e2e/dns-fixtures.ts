@@ -57,7 +57,7 @@ function diffOf({ before, after }: Step): DiffLine[] {
     const next = to[field as keyof typeof to]
     return from === next ? [] : [{ op: "-", text: `${field} ${from}` }, { op: "+", text: `${field} ${next}` }].filter(({ text }) => text !== `${field} `)
   })
-  return [{ op: " ", text: line(before) }, ...changed]
+  return changed.length === 0 ? [] : [{ op: " ", text: line(before) }, ...changed]
 }
 
 // dnsMock answers for example.com as the controller does. Its records follow the changes
@@ -119,7 +119,9 @@ export function dnsMock(state: DnsState) {
     }
     const planId = `plan-dns-${plans.size + 1}`
     plans.set(planId, step)
-    const diff = [...diffOf(step), { op: " ", text: "a change made at Cloudflare between this check and the write is not detected" }]
+    const diff = diffOf(step)
+    // A change that changes nothing has no notes either.
+    if (diff.length > 0) diff.push({ op: " ", text: "a change made at Cloudflare between this check and the write is not detected" })
     return { planId, hostId: null, action, version: 1, inputHash: "sha256:fixture", diff, guards, expiresAt: "2099-01-01T00:00:00Z", confirmation: null }
   }
 
