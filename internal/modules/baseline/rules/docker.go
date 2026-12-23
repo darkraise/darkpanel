@@ -117,17 +117,18 @@ func (h *host) dockerAPI() verdict {
 		if p.socket {
 			d.Title, d.Cause = title("Docker's API answers on %s", sorted(p.addresses)[0]), "socket"
 		}
-		severity := report.SeverityHigh
+		f := Finding{Object: port{proto: "tcp", number: p.number}.object("dockerd"), Severity: report.SeverityHigh}
 		reach, _ := h.reach("tcp", p.number)
 		reached := strconv.Itoa(p.number) + "/tcp " + reach
 		switch reach {
 		case reachOpen:
-			severity = report.SeverityCritical
+			f.Severity = report.SeverityCritical
 		case reachUnknown:
-			severity, reached = report.SeverityCritical, "whether the port is open could not be read"
+			f.Severity, f.Sure, reached = report.SeverityCritical, report.SeverityHigh, "whether the port is open could not be read"
 		}
 		d.Read = read("address "+d.Value, reached)
-		v.found = append(v.found, Finding{Object: port{proto: "tcp", number: p.number}.object("dockerd"), Severity: severity, Data: d})
+		f.Data = d
+		v.found = append(v.found, f)
 	}
 	if g := h.gap(facts.PartDocker); g.all {
 		v.missing.add(g.why, "port:")

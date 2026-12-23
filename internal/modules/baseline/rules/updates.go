@@ -430,19 +430,20 @@ func (h *host) automaticUpdates() verdict {
 	if cause == "" {
 		return passed(looked...)
 	}
-	severity := report.SeverityMedium
+	f := Finding{Severity: report.SeverityMedium}
 	if _, ok := h.updates(); !ok {
-		severity = report.SeverityHigh
+		f.Severity, f.Sure = report.SeverityHigh, report.SeverityMedium
 		looked = append(looked, "whether security updates wait could not be read")
 	} else if waiting := h.securityUpdates().found; waiting != nil && waiting[0].Severity == report.SeverityHigh {
-		severity = report.SeverityHigh
+		f.Severity = report.SeverityHigh
 		since := "security updates wait for 7 days or more"
 		if oldestOf(h.waits[""]).Assumed {
 			since = "security updates waited before Darkpanel first looked"
 		}
 		looked = append(looked, since)
 	}
-	return found(Finding{Severity: severity, Data: Data{Title: "Automatic security updates do not run", Value: value, Read: read(looked...), Cause: cause}})
+	f.Data = Data{Title: "Automatic security updates do not run", Value: value, Read: read(looked...), Cause: cause}
+	return found(f)
 }
 
 func onOff(on bool) string {

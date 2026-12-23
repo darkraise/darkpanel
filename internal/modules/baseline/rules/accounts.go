@@ -126,17 +126,19 @@ func (h *host) names(fits func(facts.Account) bool) string {
 }
 
 func (h *host) emptyPassword() verdict {
-	severity, sshd := report.SeverityHigh, ""
+	severity, sure, sshd := report.SeverityHigh, "", ""
 	switch {
 	case h.setting("permitemptypasswords") == "yes":
 		severity, sshd = report.SeverityCritical, h.shown("permitemptypasswords")
 	case h.sshDoubt() != "":
-		severity, sshd = report.SeverityCritical, "whether SSH takes empty passwords could not be read"
+		severity, sure, sshd = report.SeverityCritical, report.SeverityHigh, "whether SSH takes empty passwords could not be read"
 	}
 	v := h.eachAccount(func(v *verdict, a facts.Account) {
 		if a.Password == "none" && a.Login && !a.Expired {
-			v.found = append(v.found, about(a, severity, Data{Title: title("%s has no password", a.Name), Value: "no password",
-				Read: read("password none", fmt.Sprintf("user id %d", a.UID), sshd)}))
+			f := about(a, severity, Data{Title: title("%s has no password", a.Name), Value: "no password",
+				Read: read("password none", fmt.Sprintf("user id %d", a.UID), sshd)})
+			f.Sure = sure
+			v.found = append(v.found, f)
 		}
 	})
 	v.read = read("accounts with a login shell: " + h.names(func(a facts.Account) bool { return a.Login }))

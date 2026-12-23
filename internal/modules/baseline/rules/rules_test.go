@@ -338,7 +338,7 @@ func TestEveryCheckHasItsCases(t *testing.T) {
 		got := c.run(t)
 		tags := []string{c.check + " " + got.Outcome}
 		for _, f := range got.Findings {
-			tags = append(tags, c.check+" severity "+f.Severity, c.check+" cause "+f.Data.Cause)
+			tags = append(tags, c.check+" severity "+f.Severity, c.check+" severity "+f.Sure, c.check+" cause "+f.Data.Cause)
 		}
 		for _, tag := range tags {
 			if !allowed[tag] {

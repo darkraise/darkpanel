@@ -194,20 +194,21 @@ func (h *host) rootPassword() verdict {
 		}
 		return h.sshPassed(h.shown("permitrootlogin"), "root password "+cmp.Or(root.Password, "unknown"))
 	}
-	severity, reached := report.SeverityHigh, h.sshReached()
+	f, reached := Finding{Severity: report.SeverityHigh}, h.sshReached()
 	switch reach, _ := h.sshReach(); reach {
 	case reachOpen:
-		severity = report.SeverityCritical
+		f.Severity = report.SeverityCritical
 	case reachUnknown:
-		severity, reached = report.SeverityCritical, "whether SSH is open could not be read"
+		f.Severity, f.Sure, reached = report.SeverityCritical, report.SeverityHigh, "whether SSH is open could not be read"
 	}
 	root := h.Facts.SSH.Passwords[i]
 	ways, cause := list(root.Ways), "settings"
 	if root.Match {
 		cause = "match"
 	}
-	return found(Finding{Severity: severity, Data: Data{Title: "Root can sign in over SSH with a password", Value: ways, Cause: cause,
-		Read: read(h.shown("permitrootlogin"), "root "+ways, reached)}})
+	f.Data = Data{Title: "Root can sign in over SSH with a password", Value: ways, Cause: cause,
+		Read: read(h.shown("permitrootlogin"), "root "+ways, reached)}
+	return found(f)
 }
 
 func (h *host) passwords() verdict {

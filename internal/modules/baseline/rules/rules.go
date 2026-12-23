@@ -133,6 +133,7 @@ type Judgement struct {
 // Outcome is what one check came to.
 type Outcome struct {
 	ID      string             `json:"id"`
+	Since   int                `json:"-"` // as in Check
 	Outcome string             `json:"outcome"`
 	Reason  string             `json:"reason,omitempty"`
 	Private string             `json:"private,omitempty"` // for admins, in place of Reason
@@ -149,6 +150,10 @@ type Outcome struct {
 // Finding is an object that fails a check.
 type Finding struct {
 	Object, Severity, Fingerprint string
+
+	// Sure is the severity without what is only feared, because the read that
+	// would have told failed. It alone is news and ends an acceptance.
+	Sure string
 
 	Data Data
 
@@ -190,7 +195,7 @@ func (c Check) outcome(v verdict, earlier []Known) Outcome {
 			known[k.Object] = k
 		}
 	}
-	out := Outcome{ID: c.ID, Outcome: report.OutcomePassed, Reason: v.missing.why, Private: v.private, Read: v.read}
+	out := Outcome{ID: c.ID, Since: c.Since, Outcome: report.OutcomePassed, Reason: v.missing.why, Private: v.private, Read: v.read}
 	slices.SortStableFunc(v.found, func(a, b Finding) int {
 		return cmp.Or(report.Rank(b.Severity)-report.Rank(a.Severity), strings.Compare(a.Object, b.Object))
 	})
@@ -199,6 +204,7 @@ func (c Check) outcome(v verdict, earlier []Known) Outcome {
 		if seen[f.Object] {
 			continue
 		}
+		f.Sure = cmp.Or(f.Sure, f.Severity)
 		f.Fingerprint = fingerprint(c.ID, f.Data.Value, f.Data.Private)
 		f.Data.Value = shorten(f.Data.Value, maxRead)
 		if k, ok := known[f.Object]; ok && v.missing.objects[f.Object] && f.Data.Value != k.Value && !f.worse(k) {

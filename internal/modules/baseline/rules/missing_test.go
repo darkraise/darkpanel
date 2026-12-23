@@ -86,24 +86,26 @@ func TestAMissingRead(t *testing.T) {
 	}
 
 	// A read that only sets the severity leaves the finding, with the higher
-	// one, and says so.
+	// one, and says so. Sure is the lower one.
 	for _, c := range []struct {
-		check, severity, read string
-		change                func(*fixture)
+		check, severity, sure, read string
+		change                      func(*fixture)
 	}{
-		{"ssh.root-password", critical, "whether SSH is open could not be read", both(signIn(byPassword("root")), unsupported("refused"))},
-		{"ssh.root-password", critical, "whether SSH is open could not be read", both(signIn(byPassword("root")), noExposure)},
-		{"accounts.empty-password", critical, "whether SSH takes empty passwords could not be read", both(account(guest), sshLate)},
-		{"updates.automatic", high, "whether security updates wait could not be read", both(auto(func(_ *fixture, a *AutoUpdates) { a.Enabled = false }), noUpdates)},
-		{"updates.automatic", high, "whether security updates wait could not be read", both(auto(func(_ *fixture, a *AutoUpdates) { a.Enabled = false }), dpkgInterrupted)},
-		{"firewall.off", high, "whether more ports are open could not be read", both(withoutFirewall("off", "open"), dockerSilent)},
-		{"docker.api-tcp", critical, "whether the port is open could not be read", both(warned("0.0.0.0:2375"), noExposure)},
+		{"ssh.root-password", critical, high, "whether SSH is open could not be read", both(signIn(byPassword("root")), unsupported("refused"))},
+		{"ssh.root-password", critical, high, "whether SSH is open could not be read", both(signIn(byPassword("root")), noExposure)},
+		{"accounts.empty-password", critical, high, "whether SSH takes empty passwords could not be read", both(account(guest), sshLate)},
+		{"updates.automatic", high, medium, "whether security updates wait could not be read", both(auto(func(_ *fixture, a *AutoUpdates) { a.Enabled = false }), noUpdates)},
+		{"updates.automatic", high, medium, "whether security updates wait could not be read", both(auto(func(_ *fixture, a *AutoUpdates) { a.Enabled = false }), dpkgInterrupted)},
+		{"firewall.off", high, medium, "whether more ports are open could not be read", both(withoutFirewall("off", "open"), dockerSilent)},
+		{"firewall.off", high, high, "whether more ports are open could not be read",
+			both(withoutFirewall("off", "open"), dockerSilent, listens(row("tcp", "0.0.0.0", 9000, "python3", "open", "policy")))},
+		{"docker.api-tcp", critical, high, "whether the port is open could not be read", both(warned("0.0.0.0:2375"), noExposure)},
 	} {
 		f := healthy(t)
 		c.change(f)
 		got := f.outcome(t, c.check)
-		if len(got.Findings) != 1 || got.Findings[0].Severity != c.severity || !strings.HasSuffix(got.Findings[0].Data.Read, c.read) {
-			t.Errorf("%s: %+v, want a %s finding whose text ends with %q", c.check, got, c.severity, c.read)
+		if len(got.Findings) != 1 || got.Findings[0].Severity != c.severity || got.Findings[0].Sure != c.sure || !strings.HasSuffix(got.Findings[0].Data.Read, c.read) {
+			t.Errorf("%s: %+v, want a %s finding, surely %s, whose text ends with %q", c.check, got, c.severity, c.sure, c.read)
 		}
 	}
 }
@@ -170,8 +172,8 @@ func losses(t *testing.T, change func(*fixture)) map[string]func(*fixture) {
 }
 
 // Where nothing changed but that something could not be read, there is no news:
-// no finding is new, has another value or is less severe, and none is
-// forgotten.
+// no finding is new, has another value, is less severe or surely more severe,
+// and none is forgotten.
 func TestAFailedReadIsNoNews(t *testing.T) {
 	hosts := map[string]func(*fixture){"everything wrong": everythingWrong}
 	for _, c := range slices.Concat(allCases...) {
@@ -197,8 +199,9 @@ func TestAFailedReadIsNoNews(t *testing.T) {
 				for _, g := range o.Findings {
 					stands = append(stands, g.Object)
 					as := func(k Known) bool { return k.Check == o.ID && k.Object == g.Object && k.Value == g.Data.Value }
-					if i := slices.IndexFunc(f.rows.Findings, as); i < 0 || report.Rank(g.Severity) < report.Rank(f.rows.Findings[i].Severity) {
-						t.Errorf("%s, without %s: %s has news about %q: %s, %q, %q", host, what, o.ID, g.Object, g.Severity, g.Data.Title, g.Data.Value)
+					if i := slices.IndexFunc(f.rows.Findings, as); i < 0 || report.Rank(g.Severity) < report.Rank(f.rows.Findings[i].Severity) ||
+						report.Rank(g.Sure) > report.Rank(f.rows.Findings[i].Severity) {
+						t.Errorf("%s, without %s: %s has news about %q: %s, surely %s, %q, %q", host, what, o.ID, g.Object, g.Severity, g.Sure, g.Data.Title, g.Data.Value)
 					}
 				}
 				for _, k := range f.rows.Findings {

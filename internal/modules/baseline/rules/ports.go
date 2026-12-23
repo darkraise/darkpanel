@@ -165,19 +165,22 @@ func (h *host) firewallOff() verdict {
 			open = true
 		}
 	}
-	severity := report.SeverityMedium
-	if open || doubts != nil {
-		severity = report.SeverityHigh
+	f := Finding{Severity: report.SeverityMedium}
+	switch {
+	case open:
+		f.Severity = report.SeverityHigh
+	case doubts != nil:
+		f.Severity, f.Sure = report.SeverityHigh, report.SeverityMedium
 	}
-	d := Data{Title: "No firewall closes this host's ports", Value: "off", Cause: h.firewallCause(),
+	f.Data = Data{Title: "No firewall closes this host's ports", Value: "off", Cause: h.firewallCause(),
 		Read: readLists(looked, []long{{"open ports ", within[reachOpen]}, {"ports within reach ", within[reachInside]}}, sorted(doubts)...)}
-	switch d.Cause {
+	switch f.Data.Cause {
 	case ufwNotLoaded.cause:
-		d.Title, d.Value = "UFW is turned on, but its rules are not loaded", "not loaded"
+		f.Data.Title, f.Data.Value = "UFW is turned on, but its rules are not loaded", "not loaded"
 	case ufwOpen.cause:
-		d.Title, d.Value = "The firewall lets in what no rule names", "open by default"
+		f.Data.Title, f.Data.Value = "The firewall lets in what no rule names", "open by default"
 	}
-	return found(Finding{Severity: severity, Data: d})
+	return found(f)
 }
 
 // service is a service that is not made for the internet, by its port.
