@@ -440,7 +440,7 @@ func ChooseLoad(list, rights []byte, f LoadFacts, inPlace, superuser bool) (Load
 		}
 		loads := slices.Contains(c.Users, u.Name)
 		switch {
-		case serverRole(u.Name), !u.Plain && u.Opens, !could && !(opened.all && slices.Contains(c.Known, u.Name)):
+		case serverRole(u.Name), !u.Plain && u.Opens, !could && (!opened.all || !slices.Contains(c.Known, u.Name)):
 			continue
 		case creates && !loads:
 			c.Makers = append(c.Makers, u.Name)
