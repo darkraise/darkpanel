@@ -85,8 +85,9 @@ type HealthNFTInput struct {
 	// Unit is true when the unit that loads the table at boot is there and on.
 	Unit bool
 	// Routed is true while UFW lets routed traffic pass by default, and Opens while
-	// rules of its own open published ports without Darkpanel's table.
-	Routed, Opens bool
+	// rules of its own open published ports without Darkpanel's table. Unsure is true
+	// when nobody can tell whether they do.
+	Routed, Opens, Unsure bool
 	// NoMarkLine are the families in which UFW lacks the line for the gate's
 	// mark, and NoReplies those in which it does not let a packet of an open
 	// connection through to a container.
@@ -119,6 +120,8 @@ func HealthNFT(in HealthNFTInput) []Issue {
 		switch {
 		case in.Routed || in.UFWOff:
 			detail = "UFW lets routed traffic pass, so published ports are open."
+		case in.Unsure:
+			detail = "Published ports may be open: who reaches them cannot be told. Containers have no connections."
 		case in.Opens:
 			detail = "Published ports are closed but for those that rules of UFW open, and containers have no connections."
 		}
@@ -152,6 +155,8 @@ func HealthNFT(in HealthNFTInput) []Issue {
 		switch {
 		case in.Routed || in.UFWOff:
 			detail = "After the next start published ports are open until the agent runs."
+		case in.Unsure:
+			detail = "After the next start published ports may be open until the agent runs."
 		case in.Opens:
 			detail = "After the next start published ports that rules of UFW open are open until the agent runs."
 		}

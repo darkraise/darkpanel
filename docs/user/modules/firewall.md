@@ -412,7 +412,8 @@ plan says which it is:
   integration on had changed it.
 
 Where they close, a `ufw route allow` of yours that fits a container's port opens
-it from then on. The plan names these ports.
+it from then on, and so does a `ufw allow` for a port that `docker-proxy` serves.
+The plan names these ports, and those of which it cannot tell.
 
 The integration stays switched on when you turn UFW off with
 `firewall.state.disable`. Turning UFW on again writes the rules before UFW
@@ -461,7 +462,8 @@ no port, and, for Deny, when it has no allowed binding yet.
 A binding served by `docker-proxy` for an address family where the container
 has no address, such as IPv6 on an IPv4-only network, never crosses `FORWARD`.
 UFW's incoming rules govern it like a service on the host, and the allowance
-is a tagged `ufw allow in` rule.
+is a tagged `ufw allow in` rule. While UFW is off, such a port is open to
+everyone, with or without a rule and with both of Docker's backends.
 
 A change that adds or removes more than 20 rules for containers, such as after a
 restart of many projects, does not call `ufw` for each. It writes them into
@@ -480,6 +482,19 @@ The Docker card on the firewall page says which one is in use. In the output of
 `darkpanel firewall docker get` the object `backend` has it as `strategy`, the
 one that Docker's next start will use as `next`, and the file that names it as
 `setIn`.
+
+With nftables the card also says who gets in to published ports, which `backend`
+has as `published`. Darkpanel follows a packet to each of them through the loaded
+rules:
+
+| `published` | Who gets in |
+|---|---|
+| `darkpanel` | Those whom your container rules allow. |
+| `past` | Others as well at the ports in `openPorts`, for example while UFW is off, or because a `ufw allow` of yours opens a port that `docker-proxy` serves. |
+| `closed` | Nobody: UFW closes them all. |
+| `some` | Nobody but at the ports in `openPorts`, which rules of UFW open. |
+| `open` | Everyone. |
+| `unknown` | It cannot be told of the ports in `unsurePorts`, because a rule there cannot be evaluated. Without a list Docker did not answer. |
 
 #### How it works with nftables
 
@@ -500,7 +515,9 @@ rewrites all of these, so change nothing in them.
 
 If the table or the line is missing, published ports are closed and containers
 have no connections, but for what a `ufw route allow` of yours lets through. A
-reload of UFW, a restart of Docker or a reboot opens nothing else.
+restart of Docker or a reboot opens nothing else. A reload of UFW opens the
+host's own ports for a moment, as it does without Docker, and with them those
+that `docker-proxy` serves. What is forwarded to containers stays filtered.
 
 Four things differ from iptables:
 
@@ -509,7 +526,9 @@ Four things differ from iptables:
   off](#turning-it-on-and-off) says.
 - A manual `ufw route deny` or `ufw route reject` that fits a container's port
   closes it for those whom the rule names, whatever Darkpanel allows. With
-  iptables it does nothing for containers. A manual `ufw route allow` that fits
+  iptables it does so only if it stands before Darkpanel's own rule for the
+  port, as one does that you made before you allowed the port, and never for
+  `privateSources`. A manual `ufw route allow` that fits
   one opens it as long as Darkpanel's table is not loaded: before you turn the
   integration on, and after you turn it off. With the table, and with iptables,
   it opens none. The card and the exposure page name both kinds of rules.
@@ -530,15 +549,18 @@ containers, with both backends.
 
 Two commands need care:
 
-- `ufw disable`, typed on the host, leaves Darkpanel's table loaded. Published
-  ports stay filtered, and all other ports of the host are open. That is so with
-  iptables, too, until the next start of the host. When you turn UFW off through
-  Darkpanel its rules go, and Docker alone decides.
+- `ufw disable`, typed on the host, leaves Darkpanel's table loaded. What is
+  forwarded to containers stays filtered. All other ports of the host are open,
+  and so are published ports that `docker-proxy` serves: over IPv6 those of every
+  container on a network without IPv6, which is Docker's default, also without a
+  rule. That is so with iptables, too, until the next start of the host. When you
+  turn UFW off through Darkpanel its rules go, and Docker alone decides.
 - `nft flush ruleset`, and a stop or restart of `nftables.service`, take away
   the rules of UFW, Docker and Darkpanel at once. Every port of the host is then
-  open. Run `firewall.state.repair`, and restart Docker, which does not complete
-  its own rules otherwise. The reconcile task puts Darkpanel's table back within
-  5 minutes.
+  open, and `docker-proxy` serves every published one. Run
+  `firewall.state.repair`, and restart Docker, which does not complete its own
+  rules otherwise. The reconcile task puts Darkpanel's table back within 5
+  minutes, but that closes nothing before UFW's rules are back.
 
 #### Keep Docker on iptables
 
@@ -927,8 +949,8 @@ Where Docker uses nftables, a rule in `DOCKER-USER` stops nothing. Darkpanel's
 table goes with its file and its unit, UFW's default for routed traffic goes
 back to `ACCEPT` if the integration had changed it, and the line that keeps
 Docker on iptables goes with either backend. Published ports are then open or
-closed as UFW's default says, and the uninstall prints which. If it closes them,
-containers have no connections until you run `sudo ufw default allow routed`,
+closed as UFW's default says, and the uninstall prints which, with the ports that
+a rule of UFW keeps open. If it closes them, containers have no connections until you run `sudo ufw default allow routed`,
 which opens published ports to everyone.
 
 Where Docker uses iptables, its published ports are open to everyone after the
@@ -960,7 +982,8 @@ Then:
    `sudo ufw status numbered` lists them.
 4. If Docker uses nftables, choose UFW's default for routed traffic: with
    `sudo ufw default allow routed` published ports are open to everyone, and
-   with `deny` they are closed and containers have no connections.
+   with `deny` they are closed, unless a rule of UFW opens one, and containers
+   have no connections.
 
 ## Troubleshooting
 
@@ -1022,4 +1045,4 @@ of `darkpanel firewall docker get`.
 | `Docker's tables have parts that Darkpanel does not know.` | Docker is newer than what this Darkpanel can read. Your container rules still decide, but who reaches a published port is shown as `unknown`. | Update Darkpanel |
 | `Docker's tables could not be read.` | `nft` failed, took too long or listed more than 8 MiB. The rest is as in the row above. | `sudo nft list table ip docker-bridges` shows what is wrong. The issue goes once the agent can read the tables |
 | `IPV6=no in /etc/default/ufw: UFW drops the IPv6 traffic of Docker network <name>` | UFW does not handle IPv6 and drops it. | Set `IPV6=yes` there and run `sudo ufw reload`, or make the network without IPv6 |
-| `UFW is off.` | With nftables Darkpanel's table still filters published ports if it is loaded. With iptables, or without the table, they are open to everyone. | Turn UFW on |
+| `UFW is off.` | Darkpanel's rules still filter what is forwarded to containers: with nftables as long as its table is loaded, with iptables until the next start of the host. Published ports that `docker-proxy` serves are open to everyone, and without those rules all of them are. | Turn UFW on |

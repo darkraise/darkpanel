@@ -318,6 +318,13 @@ func (r *dnftRun) reloadUnderScan(t *testing.T) {
 	w.ufw(t, "ufw disable", dnftUFWLoads)
 	r.root(t, "ufw disable")
 	w.ufw(t, "UFW is off", dnftUFWIsOff)
+	// docker-proxy serves a port without a rule by now, and the page says so.
+	r.until(t, time.Minute, func(st dnftStatus) error {
+		if st.Backend.Published != "past" || len(st.Backend.OpenPorts) == 0 {
+			return fmt.Errorf("harness: published ports are said to be %q, open %q; want some open past Darkpanel's rules", st.Backend.Published, st.Backend.OpenPorts)
+		}
+		return dnftUnguarded(st)
+	})
 	r.pause(t, 5*time.Second)
 	w.ufw(t, "ufw enable", dnftUFWLoads)
 	r.root(t, "ufw --force enable")

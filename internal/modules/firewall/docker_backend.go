@@ -30,8 +30,10 @@ type DockerBackend struct {
 	Against    []string            `json:"against,omitempty" jsonschema_description:"What speaks against moving this host to nftables."`
 	Table      string              `json:"table,omitempty" jsonschema:"enum=loaded,enum=missing,enum=different" jsonschema_description:"Darkpanel's nftables table, where there is or should be one."`
 	AtBoot     bool                `json:"tableAtBoot,omitempty" jsonschema_description:"The next start of the host loads the table that it should have, before Docker starts."`
-	Published  string              `json:"published,omitempty" jsonschema:"enum=darkpanel,enum=closed,enum=some,enum=open" jsonschema_description:"Who decides on published ports while Docker uses nftables: darkpanel, or UFW, which has them all closed, closed but for some that rules of its own open, or all open."`
-	WhenOff    string              `json:"whenOff" jsonschema:"enum=open,enum=some,enum=closed" jsonschema_description:"What published ports are once the integration is off, in the words of published."`
+	Published  string              `json:"published,omitempty" jsonschema:"enum=darkpanel,enum=past,enum=closed,enum=some,enum=open,enum=unknown" jsonschema_description:"Who gets in to published ports while Docker uses nftables: whom Darkpanel's rules allow (darkpanel), others as well at some ports (past), nobody because UFW closes them (closed), nobody but at some ports that rules of UFW open (some), everybody (open), or it cannot be told (unknown)."`
+	OpenPorts  []string            `json:"openPorts,omitempty" jsonschema_description:"With past, some and unknown, the published ports that are open: while Darkpanel's table is loaded, to somebody whom no container rule allows."`
+	Unsure     []string            `json:"unsurePorts,omitempty" jsonschema_description:"With unknown, the published ports of which that cannot be told."`
+	WhenOff    string              `json:"whenOff" jsonschema:"enum=open,enum=some,enum=closed,enum=unknown" jsonschema_description:"What published ports are once the integration is off, in the words of published."`
 	Forwarding dockerfw.Forwarding `json:"forwarding"`
 }
 
@@ -47,10 +49,14 @@ const (
 // The values of DockerBackend.Published and WhenOff.
 const (
 	portsDarkpanel = "darkpanel"
+	portsPast      = "past" // darkpanel, but some are open to others as well
 	portsClosed    = "closed"
 	portsSome      = "some" // closed but for those that UFW's own rules open
 	portsOpen      = "open"
+	portsUnknown   = "unknown"
 )
+
+const portsUntold = "who reaches its published ports cannot be told"
 
 const (
 	// gateUnit loads gatePath at boot, once it is linked into gateWants.
@@ -70,10 +76,15 @@ type dockerSeen struct {
 	// nftables is true while nftablesUnit runs and starts at boot. One that has been
 	// turned off since does no harm but for the rest of this boot.
 	nftables bool
-	// open are the published ports that UFW's own rules let somebody in to on a host
-	// whose Docker uses nftables, as long as they decide, and openOff those that they
-	// open once the integration is off. The plan of turning it on reads open as well.
+	// open are the published ports that are open on a host whose Docker uses nftables:
+	// past Darkpanel's rules while its table decides, else to anybody. openOff are those
+	// that UFW's own rules open once the integration is off. The plan of turning it on
+	// reads open as well. unjudged and unjudgedOff say that nobody could look.
 	open, openOff []opening
+	// bare are those that are open past Darkpanel's rules without its table, where that
+	// is missing now or after the next start.
+	bare                  []opening
+	unjudged, unjudgedOff bool
 }
 
 // dockerSeen reads those parts for the state st. A part that cannot be read
@@ -93,26 +104,56 @@ func (f fw) dockerSeen(ctx context.Context, env core.Env, cfg fwstate.Config, cu
 			s.nftables = u.ActiveState == "active" && len(links) > 0
 		}
 	}
-	if !st.onNFT() || len(st.facts.Containers) == 0 {
+	if !st.onNFT() || st.available && len(st.facts.Containers) == 0 {
+		return s
+	}
+	if s.unjudged, s.unjudgedOff = !st.available, !st.available; !st.available {
 		return s
 	}
 	in := exposureInput{cfg: cfg, cur: cur, st: st}
 	if _, err := f.exposureNet(&in); err != nil {
-		env.Log.Warn("firewall: cannot tell which published ports UFW's own rules open", "error", err)
+		env.Log.Warn("firewall: cannot tell which published ports are open", "error", err)
+		s.unjudged, s.unjudgedOff = true, true
 		return s
 	}
-	if !gateDecides(cur, st) && (st.gateLoaded || !routedPasses(cur)) {
+	switch {
+	case gateDecides(cur, st):
+		s.open = openingsPast(in)
+	case st.gateLoaded || !routedPasses(cur):
 		s.open = openings(in)
+	}
+	if !st.gateLoaded || !s.gateUnit || st.gateFile == nil {
+		bare := in
+		bare.cur.NFT = withGateText(cur.NFT, nil)
+		s.bare = openingsPast(bare)
 	}
 	switch {
 	case opensWhenOff(cfg, cur, st):
-	case !st.gateLoaded:
-		s.openOff = routedOnly(s.open)
+	case !st.gateLoaded && !st.cfg.Enabled:
+		s.openOff = s.open
 	default:
-		in.cur.NFT = withGateText(cur.NFT, nil)
-		s.openOff = routedOnly(openings(in))
+		after, err := f.turnedOff(env, cfg, cur, st)
+		if err != nil {
+			env.Log.Warn("firewall: cannot tell which published ports UFW's own rules open once the Docker integration is off", "error", err)
+			s.unjudgedOff = true
+			return s
+		}
+		in.cur = after
+		s.openOff = openings(in)
 	}
 	return s
+}
+
+// turnedOff predicts the loaded state without the integration: the rules of UFW's that
+// open what docker-proxy serves go with it.
+func (f fw) turnedOff(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, st dockerState) (fwstate.Loaded, error) {
+	c, err := dockerDisableChange(env, cfg, st)
+	if err != nil {
+		return fwstate.Loaded{}, err
+	}
+	c.gate = &gateChange{}
+	tg, err := f.predictTarget(cfg, cur, c)
+	return tg.pred, err
 }
 
 // forwarding says whether the kernel forwards packets now and after a boot, and
@@ -274,15 +315,26 @@ func dockerBackendOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) *Do
 		}
 		return b
 	}
-	b.Published = portsOpen
+	unlisted := false
+	if cur.NFT != nil {
+		_, names := cur.NFT.Unread()
+		unlisted = len(names) > 0
+	}
 	switch {
+	case st.gateLoaded && !ufwRunning(cur) && !dockerOnNFT(cur) && !unlisted, !st.gateLoaded && routedPasses(cur):
+		// Without its translation docker-proxy answers at every port, which nothing
+		// then keeps closed.
+		b.Published = portsOpen
 	case gateDecides(cur, st):
-		b.Published = portsDarkpanel
-	case st.gateLoaded || !routedPasses(cur):
-		b.Published = closedBut(st.seen.open)
+		b.Published = portsWord(st.seen.open, st.seen.unjudged, portsDarkpanel, portsPast)
+	default:
+		b.Published = portsWord(st.seen.open, st.seen.unjudged, portsClosed, portsSome)
+	}
+	if b.Published != portsOpen {
+		b.OpenPorts, b.Unsure = openingTexts(st.seen.open)
 	}
 	if !opensWhenOff(cfg, cur, st) {
-		b.WhenOff = closedBut(st.seen.openOff)
+		b.WhenOff = portsWord(st.seen.openOff, st.seen.unjudgedOff, portsClosed, portsSome)
 	}
 	return b
 }
@@ -293,17 +345,35 @@ func gateDecides(cur fwstate.Loaded, st dockerState) bool {
 	return st.gateLoaded && (st.markLine || routedPasses(cur))
 }
 
-func closedBut(open []opening) string {
-	if len(open) > 0 {
-		return portsSome
+// portsWord is none when none of the ports is open, and some when some are.
+func portsWord(open []opening, unjudged bool, none, some string) string {
+	switch {
+	case unjudged || slices.ContainsFunc(open, func(o opening) bool { return o.to == nil }):
+		return portsUnknown
+	case len(open) > 0:
+		return some
 	}
-	return portsClosed
+	return none
+}
+
+func openingTexts(open []opening) (sure, unsure []string) {
+	for _, o := range open {
+		into := &unsure
+		if o.to != nil {
+			into = &sure
+		}
+		if text := o.String(); !slices.Contains(*into, text) {
+			*into = append(*into, text)
+		}
+	}
+	return sure, unsure
 }
 
 // statusNFTInput is the input of the health checks for Docker's nftables backend.
 func statusNFTInput(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) dockerfw.HealthNFTInput {
 	in := dockerfw.HealthNFTInput{
-		HealthInput: statusHealthInput(cfg, cur, st), Unit: st.seen.gateUnit && st.gateFile != nil, Routed: routedPasses(cur), Opens: len(st.seen.openOff) > 0,
+		HealthInput: statusHealthInput(cfg, cur, st), Unit: st.seen.gateUnit && st.gateFile != nil, Routed: routedPasses(cur),
+		Opens: len(st.seen.bare) > 0, Unsure: portsWord(st.seen.bare, st.seen.unjudged, "", "") == portsUnknown,
 		ForeignRules: statusForeignRules(cfg, cur), Missing: st.nftMissing,
 		Forwarding: st.seen.forwarding, NoIPForward: st.start.NoIPForward, NFTables: st.seen.nftables,
 	}

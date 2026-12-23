@@ -35,11 +35,11 @@ const (
 
 // What the uninstall says about them instead, after which there is no integration to
 // turn on. portsClosedYet is for a host without ufw's program, whose last rules stay
-// loaded.
+// loaded. The gap in both is for the ports that rules of UFW's open.
 const (
 	portsDockerOpens = "Docker alone decides about its published ports while it uses iptables, and they are open to everyone"
-	portsUFWCloses   = "UFW does not let routed traffic pass: Docker's published ports are closed, and containers have no connections. The command sudo ufw default allow routed gives them connections again, and opens every published port"
-	portsClosedYet   = "the rules that UFW has left loaded do not let routed traffic pass: until the next start of the host Docker's published ports are closed, and containers have no connections. Then these ports are open to everyone"
+	portsUFWCloses   = "UFW does not let routed traffic pass: Docker's published ports are closed%s, and containers have no connections. The command sudo ufw default allow routed gives them connections again, and opens every published port"
+	portsClosedYet   = "the rules that UFW has left loaded do not let routed traffic pass: until the next start of the host Docker's published ports are closed%s, and containers have no connections. Then these ports are open to everyone"
 )
 
 // routedOp stores the note.

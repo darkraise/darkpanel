@@ -78,6 +78,7 @@ type dnftStatus struct {
 		Table      string   `json:"table,omitempty"`
 		AtBoot     bool     `json:"tableAtBoot,omitempty"`
 		Published  string   `json:"published,omitempty"`
+		OpenPorts  []string `json:"openPorts,omitempty"`
 		WhenOff    string   `json:"whenOff"`
 		Forwarding struct {
 			IPv4     dnftForwards `json:"ipv4"`

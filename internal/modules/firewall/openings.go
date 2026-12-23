@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
@@ -12,37 +13,52 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
-// opening is a published port that somebody on another host gets in to.
+// opening is a published port that somebody on another host gets in to, or may get
+// in to.
 type opening struct {
 	container dockerfw.Container
 	port      dockerfw.Published
-	to        []netip.Addr // an address of each group that gets in
+	to        []netip.Addr // an address of each group that gets in, nil when nobody is known to
+	unsure    []netip.Addr // of each group of which that cannot be told
 	// routed is false for what docker-proxy serves for a container without an address
 	// of the family: UFW decides about that as about a port of the host, whatever
 	// becomes of Darkpanel's table.
 	routed bool
 }
 
-func routedOnly(open []opening) []opening {
-	return slices.DeleteFunc(slices.Clone(open), func(o opening) bool { return !o.routed })
-}
-
 func (o opening) String() string {
 	port := strconv.Itoa(int(o.port.HostPort))
-	if a := o.port.HostAddr.Unmap(); !a.IsUnspecified() {
-		port = netip.AddrPortFrom(a, o.port.HostPort).String()
+	addr := o.port.HostAddr.Unmap()
+	if !addr.IsUnspecified() {
+		port = netip.AddrPortFrom(addr, o.port.HostPort).String()
 	}
-	return "port " + port + "/" + o.port.Proto + " of " + o.container.Name
+	text := "port " + port + "/" + o.port.Proto + " of " + o.container.Name
+	switch {
+	case o.routed || !addr.IsUnspecified():
+	case addr.Is4():
+		text += " over IPv4"
+	default:
+		text += " over IPv6"
+	}
+	return text
+}
+
+// reachingOf is exposure.Reaching for the loaded rules of in, for IPv4 and IPv6.
+func reachingOf(in exposureInput) (out [2]func(exposure.Target, []netip.Addr) (to, unsure []netip.Addr)) {
+	inputs, _ := exposureInputs(in)
+	for i := range inputs {
+		out[i] = exposure.Reaching(inputs[i])
+	}
+	return out
 }
 
 // openings lists the published ports of the containers of in that the loaded rules of
-// in let somebody in to. Beside a rule that nobody can evaluate, a port counts that a
-// manual route rule is there for.
+// in let somebody in to, and those of which that cannot be told.
 func openings(in exposureInput) []opening {
-	inputs, _ := exposureInputs(in)
-	allows := slices.DeleteFunc(manualRoutes(in.cfg), func(r model.Rule) bool { return !letsIn(r) })
+	reaching := reachingOf(in)
 	var out []opening
 	for _, c := range in.st.facts.Containers {
 		for _, p := range c.Ports {
@@ -50,16 +66,69 @@ func openings(in exposureInput) []opening {
 			if !p.HostAddr.IsValid() || p.HostAddr.IsLoopback() {
 				continue
 			}
-			to, unsure := exposure.Reaching(inputs[familyIndex(v4)], targetOf(p), nil)
-			if to == nil && slices.ContainsFunc(allows, func(r model.Rule) bool { return xvFits(r, c, p) }) {
-				to = unsure
+			to, unsure := reaching[familyIndex(v4)](targetOf(p), nil)
+			if len(to)+len(unsure) == 0 {
+				continue
 			}
-			if to != nil {
-				out = append(out, opening{c, p, to, xvHasAddress(c, v4)})
+			o := opening{container: c, port: p, routed: xvHasAddress(c, v4)}
+			// Those whom Darkpanel's rules for the port name are asked for as well: no
+			// loaded rule needs to name them.
+			named := []netip.Addr{}
+			for _, r := range in.st.rows {
+				if r.From.IsValid() && binds(r, o) && !slices.Contains(named, r.From.Addr()) {
+					named = append(named, r.From.Addr())
+				}
 			}
+			more, unknown := reaching[familyIndex(v4)](targetOf(p), named)
+			o.to, o.unsure = append(to, more...), append(unsure, unknown...)
+			out = append(out, o)
 		}
 	}
 	return out
+}
+
+// openingsPast are the openings of in to somebody whom Darkpanel's container rules do
+// not let in.
+func openingsPast(in exposureInput) []opening {
+	var out []opening
+	for _, o := range openings(in) {
+		allowed := func(a netip.Addr) bool { return in.st.allows(o, a) }
+		o.to, o.unsure = slices.DeleteFunc(o.to, allowed), slices.DeleteFunc(o.unsure, allowed)
+		if len(o.to) == 0 {
+			o.to = nil
+		}
+		if len(o.to)+len(o.unsure) > 0 {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// allows reports whether Darkpanel's rules let the address a in to the port of o.
+func (st dockerState) allows(o opening, a netip.Addr) bool {
+	if holds(st.cfg.Settings.PrivateSources, a) {
+		return true
+	}
+	allowed := false
+	for _, r := range st.rows {
+		if !binds(r, o) || r.From.IsValid() && !r.From.Contains(a) {
+			continue
+		}
+		if r.Kind == dockerfw.Deny {
+			return false
+		}
+		allowed = true
+	}
+	return allowed
+}
+
+// binds reports whether r is a rule for the port of o.
+func binds(r dockerfw.ContainerRule, o opening) bool {
+	return r.Binding.Selects(o.container.Name, o.container.Project, o.container.Service) && r.Binding.Publishes(o.port)
+}
+
+func holds(nets []netip.Prefix, a netip.Addr) bool {
+	return slices.ContainsFunc(nets, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 func targetOf(p dockerfw.Published) exposure.Target {
@@ -77,13 +146,6 @@ func familyIndex(v4 bool) int {
 // whose Docker uses nftables: Darkpanel's table is not there, and UFW does not let
 // routed traffic pass by default.
 func ufwAlone(cur fwstate.Loaded) bool { return !gateIsLoaded(cur.NFT) && !routedPasses(cur) }
-
-// manualRoutes are the route rules of UFW's that somebody made by hand.
-func manualRoutes(cfg fwstate.Config) []model.Rule {
-	return slices.DeleteFunc(model.Merge(cfg.Rules4, cfg.Rules6), func(r model.Rule) bool {
-		return r.Origin != model.OriginManual || r.Direction != model.DirRoute || r.Raw != ""
-	})
-}
 
 func letsIn(r model.Rule) bool { return r.Action == model.ActionAllow || r.Action == model.ActionLimit }
 
@@ -156,64 +218,106 @@ func whom(r model.Rule) string {
 	return " for " + who + in
 }
 
+const mayBeOpen = " may be open: a rule there cannot be evaluated"
+
 // closedPorts says which of the open ports are no longer open to all who get in now,
-// once Darkpanel's table is loaded with text. The private ranges get in with it, too.
+// once Darkpanel's table is loaded with text, and of which that cannot be told. The
+// private ranges get in with it, too.
 func closedPorts(in exposureInput, open []opening, text []byte) []core.DiffLine {
-	was, _ := exposureInputs(in)
 	in.cur.NFT = withGateText(in.cur.NFT, text)
-	now, _ := exposureInputs(in)
-	var named []netip.Addr
-	for _, r := range in.st.rows {
-		if r.From.IsValid() {
-			named = append(named, r.From.Addr())
-		}
-	}
+	now := reachingOf(in)
 	var out []core.DiffLine
 	for _, o := range open {
-		i, t := familyIndex(o.port.HostAddr.Unmap().Is4()), targetOf(o.port)
-		more, _ := exposure.Reaching(was[i], t, named)
-		who := slices.DeleteFunc(slices.Concat(o.to, more), func(a netip.Addr) bool {
-			return slices.ContainsFunc(in.st.cfg.Settings.PrivateSources, func(p netip.Prefix) bool { return p.Contains(a) })
-		})
-		to, unsure := exposure.Reaching(now[i], t, who)
-		left := len(to) + len(unsure)
-		line := core.DiffLine{Op: " ", Text: o.String() + " closes: a rule of UFW opens it now, and no container rule allows it"}
-		if left > 0 {
-			line.Text = o.String() + " stays open only to those whom container rules allow: a rule of UFW opens it to more now"
+		who := slices.DeleteFunc(slices.Concat(o.to, o.unsure), func(a netip.Addr) bool { return holds(in.st.cfg.Settings.PrivateSources, a) })
+		if len(who) == 0 {
+			continue
 		}
-		if left < len(who) && !slices.Contains(out, line) {
+		to, unsure := now[familyIndex(o.port.HostAddr.Unmap().Is4())](targetOf(o.port), who)
+		text := o.String()
+		switch {
+		case len(unsure) > 0:
+			text += mayBeOpen
+		case len(to) == len(who):
+			continue
+		case o.to == nil:
+			text += " closes, if it is open now: a rule there cannot be evaluated"
+		case len(to) > 0:
+			text += " stays open only to those whom container rules allow: a rule of UFW opens it to more now"
+		default:
+			text += " closes: a rule of UFW opens it now, and no container rule allows it"
+		}
+		if line := (core.DiffLine{Op: " ", Text: text}); !slices.Contains(out, line) {
 			out = append(out, line)
 		}
 	}
 	return out
 }
 
-// openAfterwards says which published ports UFW's own rules open once Darkpanel's
-// table is gone. It takes them from Docker's loaded tables, because turning the
-// integration off does not wait for the daemon.
-func (f fw) openAfterwards(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) ([]core.DiffLine, error) {
-	in := exposureInput{cfg: cfg, cur: cur, st: st}
-	in.st.facts = loadedFacts(cur.NFT)
-	in.cur.NFT = withGateText(cur.NFT, nil)
-	if _, err := f.exposureNet(&in); err != nil {
-		return nil, fmt.Errorf("firewall: %w", err)
+// openAfterwards are the published ports that UFW's own rules open, or may open, once
+// Darkpanel's table is gone from the loaded state after. It takes them from Docker's
+// loaded tables and from the sockets of docker-proxy, because neither turning the
+// integration off nor an uninstall waits for the daemon. partly is true when not all of
+// these could be read.
+func (f fw) openAfterwards(cfg fwstate.Config, after fwstate.Loaded, st dockerState) (open []opening, partly bool, err error) {
+	sockets, err := f.d.sockets()
+	if err != nil {
+		return nil, false, fmt.Errorf("firewall: read the sockets: %w", err)
 	}
+	in := exposureInput{cfg: cfg, cur: after, st: st}
+	in.st.facts = loadedFacts(after.NFT, sockets)
+	in.cur.NFT = withGateText(after.NFT, nil)
+	if _, err := f.exposureNet(&in); err != nil {
+		return nil, false, fmt.Errorf("firewall: %w", err)
+	}
+	unknown, unlisted := after.NFT.Unread()
+	return openings(in), len(unknown)+len(unlisted) > 0, nil
+}
+
+// openThen is what the plan of turning the integration off says about them.
+func openThen(open []opening, partly bool) []core.DiffLine {
 	var out []core.DiffLine
-	for _, o := range routedOnly(openings(in)) {
-		line := core.DiffLine{Op: " ", Text: "but " + o.String() + " is open then: a rule of UFW lets it in"}
-		if !slices.Contains(out, line) {
+	add := func(text string) {
+		if line := (core.DiffLine{Op: " ", Text: text}); !slices.Contains(out, line) {
 			out = append(out, line)
 		}
 	}
-	return out, nil
+	for _, o := range open {
+		if o.to != nil {
+			add("but " + o.String() + " is open then: a rule of UFW lets it in")
+		} else {
+			add("but " + o.String() + mayBeOpen)
+		}
+	}
+	if partly {
+		add("but further ports may be open then: not all of Docker's rules could be read")
+	}
+	return out
+}
+
+// butFor is the exception that they make from a sentence that says ports are closed.
+func butFor(open []opening, partly bool) string {
+	sure, maybe := openingTexts(open)
+	if partly {
+		maybe = append(maybe, "others (not all of Docker's rules could be read)")
+	}
+	switch text := " but for " + strings.Join(sure, ", "); {
+	case len(sure)+len(maybe) == 0:
+		return ""
+	case len(maybe) == 0:
+		return text
+	case len(sure) > 0:
+		return text + ", and perhaps " + strings.Join(maybe, " or ")
+	}
+	return ", but perhaps not " + strings.Join(maybe, " or ")
 }
 
 // loadedFacts are the containers with a published port as Docker's nftables tables
-// show them, each port on its own and with the container's address for a name.
-func loadedFacts(nft *fwstate.DockerNFT) dockerfw.Facts {
+// show them, each port on its own and with the container's address for a name, and the
+// ports that docker-proxy alone serves.
+func loadedFacts(nft *fwstate.DockerNFT, sockets []netstat.Socket) dockerfw.Facts {
 	var facts dockerfw.Facts
 	if nft == nil {
-		return facts
+		nft = &fwstate.DockerNFT{}
 	}
 	for _, t := range []*netfilter.Table{nft.Docker4, nft.Docker6} {
 		if t == nil {
@@ -247,6 +351,18 @@ func loadedFacts(nft *fwstate.DockerNFT) dockerfw.Facts {
 					facts.Networks = append(facts.Networks, dockerfw.Network{Driver: "bridge", Bridge: r.In.Name})
 				}
 			}
+		}
+	}
+	for _, s := range sockets {
+		if !s.Listening() || !slices.ContainsFunc(s.Processes, func(p netstat.Process) bool { return p.Comm == xvDockerProxy }) {
+			continue
+		}
+		p := dockerfw.Published{HostAddr: s.Local.Addr().Unmap(), HostPort: s.Local.Port(), Proto: string(s.Proto)}
+		if !slices.ContainsFunc(facts.Containers, func(c dockerfw.Container) bool {
+			q := c.Ports[0]
+			return q.HostAddr == p.HostAddr && q.HostPort == p.HostPort && q.Proto == p.Proto
+		}) {
+			facts.Containers = append(facts.Containers, dockerfw.Container{Name: xvDockerProxy, Ports: []dockerfw.Published{p}})
 		}
 	}
 	return facts

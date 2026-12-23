@@ -293,7 +293,7 @@ Returned in the `output` field of the response.
 | `issues[].reason` | string | yes |  |
 | `issues[].repairable` | boolean | no | firewall.docker.repair settles it. |
 | `manualAllowances` | array of string | no | Manual route rules that open a container's port to those whom they name, because Docker uses nftables and Darkpanel's table is not loaded. |
-| `manualDenials` | array of string | no | Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows; only while Docker uses nftables. |
+| `manualDenials` | array of string | no | Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows. While Docker uses iptables, only those that stand before Darkpanel's own rule for the port. |
 | `manualRoutes` | array of string | no | Manual route rules to a container that do nothing for its published ports until a container rule binds one. |
 | `networks` | array of object | yes |  |
 | `networks[].bridge` | string | yes |  |

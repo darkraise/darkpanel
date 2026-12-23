@@ -118,11 +118,15 @@ func (f fw) dockerDisable() core.ActionDef {
 					return change{}, err
 				}
 				if st.onNFT() && !opensWhenOff(cfg, cur, st) {
-					open, err := f.openAfterwards(cfg, cur, st)
+					after, err := f.turnedOff(env, cfg, cur, st)
 					if err != nil {
 						return change{}, err
 					}
-					c.notes = append(c.notes, open...)
+					open, partly, err := f.openAfterwards(cfg, after, st)
+					if err != nil {
+						return change{}, err
+					}
+					c.notes = append(c.notes, openThen(open, partly)...)
 				}
 				if c, err = f.withGate(c, cfg, cur, st); err != nil {
 					return change{}, err

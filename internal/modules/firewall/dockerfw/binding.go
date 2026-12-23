@@ -74,6 +74,13 @@ func (b Binding) Validate() error {
 	return err
 }
 
+// Publishes reports whether p is the port that the binding names, or one that holds
+// it because it is published at every address of the family.
+func (b Binding) Publishes(p Published) bool {
+	return p.Proto == b.Proto && p.HostPort == b.HostPort &&
+		(!b.HostAddr.IsValid() || p.HostAddr == b.HostAddr || p.HostAddr.IsUnspecified() && p.HostAddr.Is4() == b.HostAddr.Is4())
+}
+
 // Selects reports whether a container with the given name and Compose labels
 // is one the binding's selector picks. Docker's leading slash on name is
 // ignored; the comparison is exact and case sensitive.

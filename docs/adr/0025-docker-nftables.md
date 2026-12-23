@@ -126,8 +126,12 @@ only list.
 - A new network whose bridge has a name of its own has no connections until the
   next pass, which Docker's event starts. Machines behind a bridge `br-*` that
   is not Docker's follow UFW's routed rules.
-- Rules in `DOCKER-USER` do nothing on nftables, and a routed denial made by
-  hand, which does nothing for containers on iptables, closes their ports.
+- Rules in `DOCKER-USER` do nothing on nftables. A routed denial made by hand
+  always closes a container's port there; on iptables it does so only where it
+  stands before Darkpanel's rule for the port.
+- The table sees forwarded packets alone. What `docker-proxy` serves follows
+  UFW's incoming rules, so Darkpanel says that its rules decide only after it has
+  followed a packet to each published port.
 - A table of another program still makes the host an unsupported configuration,
   also the one that Docker's documentation recommends in place of `DOCKER-USER`.
 - After a new release of Docker the exposure of published ports can be unknown

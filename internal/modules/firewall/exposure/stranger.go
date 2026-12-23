@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/eval"
@@ -140,53 +141,112 @@ func Stranger(in Input, t Target) (word, note string) {
 	return v.Stranger, v.Note
 }
 
-// Reaching returns those of srcs that the rules let in to t from another host, and
-// those of which that cannot be told. For nil srcs it asks for strangers and for an
-// address of every network that a WireGuard interface or a rule which accepts names.
-func Reaching(in Input, t Target, srcs []netip.Addr) (to, unsure []netip.Addr) {
-	if in.Rules == nil {
-		return nil, nil
+// Reaching returns a function for the targets of one host, whose rules are gone
+// through once. It returns those of srcs that the rules let in to t from another host,
+// and those of which that cannot be told. For nil srcs it asks for strangers and for
+// the groups of addresses that the rules tell apart; what there is no room to ask for
+// cannot be told.
+func Reaching(in Input) func(t Target, srcs []netip.Addr) (to, unsure []netip.Addr) {
+	host := newRun(in, Target{})
+	groups := sync.OnceValue(host.groups)
+	return func(t Target, srcs []netip.Addr) (to, unsure []netip.Addr) {
+		r := host
+		r.t = t
+		points := r.points(Class{Name: "internet"})
+		for _, p := range r.points(Class{Name: "tailnet"}) {
+			p.sources = []netip.Prefix{evTailscale(evIs4(in.Family))}
+			points = append(points, p)
+		}
+		if len(points) == 0 {
+			return nil, nil
+		}
+		if srcs == nil {
+			srcs = groups()
+		}
+		srcs = slices.DeleteFunc(slices.Clone(srcs), func(a netip.Addr) bool { return a.Is4() != evIs4(in.Family) })
+		if in.Rules == nil {
+			return nil, srcs
+		}
+		if room := max(1, r.maxProbes/(len(points)*len(r.ports))); room < len(srcs) {
+			srcs, unsure = srcs[:room], slices.Clone(srcs[room:])
+		}
+		for _, a := range srcs {
+			switch r.first(a, points).Verdict {
+			case fwstate.Accept:
+				to = append(to, a)
+			case fwstate.Unknown:
+				unsure = append(unsure, a)
+			}
+		}
+		return to, unsure
 	}
-	r := newRun(in, t)
-	points := append(r.points(Class{Name: "internet"}), r.points(Class{Name: "tailnet"})...)
-	if srcs == nil {
-		srcs = r.unnamed(r.srcs)
-		named := slices.Clone(srcs)
-		add := func(p netip.Prefix) {
-			if a := p.Addr(); p.IsValid() && a.Is4() == evIs4(in.Family) && !slices.Contains(named, a) {
-				named = append(named, a)
-			}
+}
+
+// groups returns strangers and an address of each part of the networks that the rules
+// or the interfaces name and that may get further than a stranger. A rule that only
+// takes away, such as a ban, tells no more than one address that it does not name, so
+// it splits a part only where such rules leave none.
+func (r *evRun) groups() []netip.Addr {
+	var named, bans []netip.Prefix
+	for _, i := range r.in.Ifaces {
+		if named = append(named, i.Sources...); i.Tailnet {
+			named = append(named, evTailscale(evIs4(r.in.Family)))
 		}
-		for _, i := range in.Ifaces {
-			for _, p := range i.Sources {
-				add(p)
-			}
-		}
-		for _, table := range in.Rules.Tables {
+	}
+	if r.in.Rules != nil {
+		for _, table := range r.in.Rules.Tables {
 			for _, c := range table.Chains {
 				for _, ru := range c.Rules {
-					if ru.Target.Name == "ACCEPT" && !ru.Source.Neg {
-						add(ru.Source.Prefix)
+					if ru.Source.Prefix.Bits() <= 0 {
+						continue
+					}
+					ban := ru.Source.Neg
+					switch ru.Target.Name {
+					case "LOG", "SNAT", "MASQUERADE":
+						continue
+					case "DROP", "REJECT":
+						ban = !ban
+					case "ACCEPT":
+					default:
+						ban = false
+					}
+					if ban {
+						bans = append(bans, ru.Source.Prefix)
+					} else {
+						named = append(named, ru.Source.Prefix)
 					}
 				}
 			}
 		}
-		if len(named)*len(points)*len(r.ports) <= r.maxProbes {
-			srcs = named
+	}
+	named = slices.DeleteFunc(named, func(p netip.Prefix) bool { return p.Addr().Is4() != evIs4(r.in.Family) })
+	out := r.unnamed(r.srcs)
+	seen := map[netip.Addr]bool{}
+	for _, a := range out {
+		seen[a] = true
+	}
+	add := func(a netip.Addr) {
+		if !seen[a] {
+			seen[a] = true
+			out = append(out, a)
 		}
 	}
-	for _, a := range srcs {
-		if a.Is4() != evIs4(in.Family) {
+	never := evNever(evIs4(r.in.Family))
+	free := Atoms(named, slices.Concat(never, bans), named)
+	i := 0
+	for _, part := range Atoms(named, never, named) {
+		for i < len(free) && free[i].From.Less(part.From) {
+			i++
+		}
+		if i < len(free) && free[i].From.Compare(part.To) <= 0 {
+			add(free[i].From)
 			continue
 		}
-		switch r.first(a, points).Verdict {
-		case fwstate.Accept:
-			to = append(to, a)
-		case fwstate.Unknown:
-			unsure = append(unsure, a)
+		for _, a := range Atoms(part.Prefixes(), nil, bans) {
+			add(a.From)
 		}
 	}
-	return to, unsure
+	return out
 }
 
 // admit is what the rules do with a stranger's first connection at points.

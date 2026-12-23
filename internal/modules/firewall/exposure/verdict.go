@@ -331,6 +331,14 @@ func evTailscale(is4 bool) netip.Prefix {
 	return netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 }
 
+// evNever are the addresses that no packet of another host comes from.
+func evNever(is4 bool) []netip.Prefix {
+	if is4 {
+		return []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("224.0.0.0/4"), netip.MustParsePrefix("0.0.0.0/32")}
+	}
+	return []netip.Prefix{netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("ff00::/8"), netip.MustParsePrefix("::/128")}
+}
+
 // localAddr is the address a connection from the host to itself uses.
 func (r *evRun) localAddr() netip.Addr {
 	switch {
@@ -346,16 +354,11 @@ func (r *evRun) atoms(c Class) []Range {
 	is4 := evIs4(r.in.Family)
 	switch c.Name {
 	case "internet":
-		whole, others := netip.MustParsePrefix("::/0"), []string{"::1/128", "ff00::/8", "::/128"}
+		whole := netip.MustParsePrefix("::/0")
 		if is4 {
 			whole = netip.MustParsePrefix("0.0.0.0/0")
-			others = []string{"127.0.0.0/8", "224.0.0.0/4", "0.0.0.0/32"}
 		}
-		exclude := slices.DeleteFunc(slices.Clone(r.in.Private), func(p netip.Prefix) bool { return p.Addr().Is4() != is4 })
-		for _, s := range others {
-			exclude = append(exclude, netip.MustParsePrefix(s))
-		}
-		return Atoms([]netip.Prefix{whole}, exclude, r.cuts)
+		return Atoms([]netip.Prefix{whole}, slices.Concat(r.in.Private, evNever(is4)), r.cuts)
 	case "private":
 		return Atoms([]netip.Prefix{c.Range}, nil, r.cuts)
 	case "tailnet":

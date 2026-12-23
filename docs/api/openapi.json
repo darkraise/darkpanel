@@ -19354,6 +19354,13 @@
             ],
             "type": "string"
           },
+          "openPorts": {
+            "description": "With past, some and unknown, the published ports that are open: while Darkpanel's table is loaded, to somebody whom no container rule allows.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "pin": {
             "description": "Who keeps Docker on iptables: darkpanel or other where that backend is named, unset where none is, blocked where Darkpanel cannot name it, none where Docker uses nftables now or next or is older than 29.0.",
             "enum": [
@@ -19370,12 +19377,14 @@
             "type": "string"
           },
           "published": {
-            "description": "Who decides on published ports while Docker uses nftables: darkpanel, or UFW, which has them all closed, closed but for some that rules of its own open, or all open.",
+            "description": "Who gets in to published ports while Docker uses nftables: whom Darkpanel's rules allow (darkpanel), others as well at some ports (past), nobody because UFW closes them (closed), nobody but at some ports that rules of UFW open (some), everybody (open), or it cannot be told (unknown).",
             "enum": [
               "darkpanel",
+              "past",
               "closed",
               "some",
-              "open"
+              "open",
+              "unknown"
             ],
             "type": "string"
           },
@@ -19404,12 +19413,20 @@
             "description": "The next start of the host loads the table that it should have, before Docker starts.",
             "type": "boolean"
           },
+          "unsurePorts": {
+            "description": "With unknown, the published ports of which that cannot be told.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "whenOff": {
             "description": "What published ports are once the integration is off, in the words of published.",
             "enum": [
               "open",
               "some",
-              "closed"
+              "closed",
+              "unknown"
             ],
             "type": "string"
           }
@@ -19568,7 +19585,7 @@
             "type": "array"
           },
           "manualDenials": {
-            "description": "Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows; only while Docker uses nftables.",
+            "description": "Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows. While Docker uses iptables, only those that stand before Darkpanel's own rule for the port.",
             "items": {
               "type": "string"
             },

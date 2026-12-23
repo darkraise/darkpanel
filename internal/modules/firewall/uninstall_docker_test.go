@@ -222,7 +222,12 @@ func TestUninstallGate(t *testing.T) {
 				if err := (module{f: h.fw()}).Uninstall(t.Context(), env, false, map[string]string{"rules": rules}); err != nil {
 					t.Fatalf("%s, run %d: %v", when, run+1, err)
 				}
-				if got := strings.Contains(log.String(), "firewall: "+tt.says); got != (run == 0) || strings.Contains(log.String(), "published ports") != got {
+				says := tt.says
+				if rules == rulesKeep && says == unClosed {
+					// The rule that lets everybody in to what docker-proxy serves stays.
+					says = strings.Replace(says, "are closed,", "are closed but for port 8080/tcp of docker-proxy over IPv6,", 1)
+				}
+				if got := strings.Contains(log.String(), "firewall: "+says); got != (run == 0) || strings.Contains(log.String(), "published ports") != got {
 					t.Errorf("%s, run %d: the report is\n%s", when, run+1, log.String())
 				}
 				// The installer removes the units of all modules itself.
@@ -245,6 +250,46 @@ func TestUninstallGate(t *testing.T) {
 					t.Errorf("%s: the default for routed traffic is %s and the note %+v (%v), want %s and none", when, h.config().DefaultForward, row, err, tt.policy)
 				}
 			}
+		}
+	}
+}
+
+// TestUninstallOpenPorts: a rule of the admin's keeps ports open that UFW closes
+// otherwise, and the report names them, as well as those of which it cannot be told.
+func TestUninstallOpenPorts(t *testing.T) {
+	const route, in6 = "route allow proto tcp from any to 172.30.0.2 port 80", "allow proto tcp from 2001:db8:5::/48 to any port 7004"
+	for name, tt := range map[string]struct {
+		byHand []string
+		noUFW  bool
+		unread bool
+		says   string
+	}{
+		"a routed rule":                {[]string{route}, false, false, "are closed but for port 9090/tcp of 172.30.0.2, and containers"},
+		"a rule for docker-proxy":      {[]string{in6}, false, false, "are closed but for port 7004/tcp of docker-proxy over IPv6, and containers"},
+		"both, and UFW has gone":       {[]string{route, in6}, true, false, "are closed but for port 9090/tcp of 172.30.0.2, port 7004/tcp of docker-proxy over IPv6"},
+		"a part of Docker's is unread": {nil, false, true, "are closed, but perhaps not port 9090/tcp of docker-proxy over IPv4 or others (not all of Docker's rules could be read), and containers"},
+	} {
+		h := gnNewHost(t)
+		for _, args := range tt.byHand {
+			h.byHand(t, args)
+		}
+		h.reload(t)
+		deeConfirm(t, h.engine(t), pkOn, `{}`)
+		if tt.unread {
+			h.load(t, strings.Replace(h.ip, "tcp dport 9090 ", "tcp dport 9090 ip dscp cs1 ", 1), h.ip6, h.gate(t))
+		}
+		h.write("/usr/sbin/iptables", nil)
+		if !tt.noUFW {
+			h.write(ufwPath, nil)
+		}
+		var log bytes.Buffer
+		env := h.env()
+		env.Units, env.Log = nil, slog.New(slog.NewTextHandler(&log, nil))
+		if err := (module{f: h.fw()}).Uninstall(t.Context(), env, false, map[string]string{"rules": rulesRemove}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !strings.Contains(log.String(), tt.says) {
+			t.Errorf("%s: the report is\n%s\nwant %q", name, log.String(), tt.says)
 		}
 	}
 }

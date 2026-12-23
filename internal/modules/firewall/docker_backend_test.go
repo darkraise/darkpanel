@@ -19,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/eval"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/exposure"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/loaded"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -202,6 +203,21 @@ func (h *nbHost) routed(t *testing.T) {
 	h.edit(t, "v6", "filter", ":FORWARD DROP", ":FORWARD ACCEPT", "-A ufw6-skip-to-policy-forward -j DROP", "-A ufw6-skip-to-policy-forward -j ACCEPT")
 }
 
+// nbUnread is a rule of UFW's for routed traffic that nobody can evaluate.
+const nbUnread = "-A ufw-user-forward -m set --match-set office src -j ACCEPT\nCOMMIT"
+
+// own6 makes the rule that opens port 8080 over IPv6 Darkpanel's, in UFW's files and
+// in the kernel.
+func (h *nbHost) own6(t *testing.T) {
+	t.Helper()
+	const rule = "allow|proto|tcp|from|::/0|to|::/0|port|8080"
+	for _, vector := range []string{"delete|" + rule, rule + "|comment|darkpanel:01J0000000000000000000000B ctr 01J00000000000000000000001"} {
+		if res := h.ufw(strings.Split(vector, "|")); res.ExitCode != 0 {
+			t.Fatalf("ufw %s: %s", vector, res.Stderr)
+		}
+	}
+}
+
 const nbNoUFW = "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n"
 
 // off turns UFW off by hand.
@@ -245,7 +261,13 @@ func TestHealthNFT(t *testing.T) {
 	const opensPort = "-A ufw-user-forward -d 172.30.0.2/32 -p tcp -m tcp --dport 80 -j ACCEPT\nCOMMIT"
 	routedRow := degraded("UFW lets routed traffic pass by default.", "If Darkpanel's table fails to load, published ports are open.", true, "")
 
-	healthy := nbNewHost(t).status(t)
+	// The rule that opens port 8080 by hand over IPv6 goes: UFW then closes every port.
+	newHost := func(t *testing.T) *nbHost {
+		h := nbNewHost(t)
+		h.own6(t)
+		return h
+	}
+	healthy := newHost(t).status(t)
 	if !healthy.Supported || !healthy.RawProtection || healthy.DockerVariant != "" || healthy.Backend.Table != dockerfw.TableLoaded || !healthy.Backend.AtBoot {
 		t.Fatalf("the recorded host: %+v, %+v; want it supported with Darkpanel's table loaded", healthy, healthy.Backend)
 	}
@@ -265,6 +287,12 @@ func TestHealthNFT(t *testing.T) {
 			h.load(t, h.ip, h.ip6, "")
 			h.edit(t, "v4", "filter", "COMMIT", opensPort)
 		}, []dockerfw.Issue{broken("Darkpanel's table for Docker is not loaded.", "Published ports are closed but for those that rules of UFW open, and containers have no connections.", true, "")}},
+		"no table, and a rule there cannot be evaluated": {func(t *testing.T, h *nbHost) {
+			h.load(t, h.ip, h.ip6, "")
+			h.edit(t, "v4", "filter", "COMMIT", nbUnread)
+		}, []dockerfw.Issue{broken("Darkpanel's table for Docker is not loaded.", "Published ports may be open: who reaches them cannot be told. Containers have no connections.", true, "")}},
+		"no unit, and a rule there cannot be evaluated": {func(t *testing.T, h *nbHost) { remove(t, h, gateUnit); h.edit(t, "v4", "filter", "COMMIT", nbUnread) },
+			[]dockerfw.Issue{noUnit("published ports may be open until the agent runs.")}},
 		"no table, and routed traffic passes": {func(t *testing.T, h *nbHost) { h.load(t, h.ip, h.ip6, ""); h.routed(t) }, []dockerfw.Issue{
 			broken("Darkpanel's table for Docker is not loaded.", "UFW lets routed traffic pass, so published ports are open.", true, ""), routedRow}},
 		"another table": {func(t *testing.T, h *nbHost) {
@@ -392,7 +420,7 @@ func TestHealthNFT(t *testing.T) {
 		}, nil},
 		"Docker does not look at forwarding": {func(_ *testing.T, h *nbHost) { h.write(daemon, []byte(`{"ip-forward": false}`)) }, nil},
 	} {
-		h := nbNewHost(t)
+		h := newHost(t)
 		tt.cause(t, h)
 		ds := h.status(t)
 		got := slices.DeleteFunc(slices.Clone(ds.Issues), func(is dockerfw.Issue) bool { return slices.Contains(healthy.Issues, is) })
@@ -538,10 +566,11 @@ func TestPublished(t *testing.T) {
 			SrcPort: 40000, DstPort: port, Proto: "tcp", CtState: "NEW"}
 		return eval.Evaluate(h.loaded.Evaluated(fwstate.V4, true), p, route).Verdict == fwstate.Accept
 	}
-	// docker-proxy serves port 8080 for IPv6, for which UFW has a rule.
-	served := func(h *nbHost) bool {
+	// docker-proxy serves both ports for IPv6. Darkpanel's rule for it opens 8080 in
+	// UFW, as long as the integration is on.
+	served := func(h *nbHost, port uint16) bool {
 		p := fwstate.Packet{Family: fwstate.V6, Path: "input", InIface: "ext0", Src: netip.MustParseAddr("2001:db8:9::7"), Dst: netip.MustParseAddr("2001:db8:1::1"),
-			SrcPort: 40000, DstPort: 8080, Proto: "tcp", CtState: "NEW"}
+			SrcPort: 40000, DstPort: port, Proto: "tcp", CtState: "NEW"}
 		return eval.Evaluate(h.loaded.Evaluated(fwstate.V6, true), p, route).Verdict == fwstate.Accept
 	}
 	seen := map[string]bool{}
@@ -553,6 +582,11 @@ func TestPublished(t *testing.T) {
 		if changed {
 			if err := writeDockerHost(t.Context(), h.db, dockerHost{RoutedBefore: "allow"}); err != nil {
 				t.Fatal(err)
+			}
+		}
+		if h.own6(t); manual != "" {
+			if res := h.ufw(strings.Fields("route allow proto tcp from any to " + manual + " port 80")); res.ExitCode != 0 {
+				t.Fatal(string(res.Stderr))
 			}
 		}
 		set := func(line, routed bool) {
@@ -591,9 +625,11 @@ func TestPublished(t *testing.T) {
 		switch web, app := open(h, 8080), open(h, 9090); {
 		case web && app:
 			want = portsOpen
+		case gate && (line || routed || !on) && served(h, 9090):
+			want = portsPast
 		case gate && (line || routed || !on):
 			want = portsDarkpanel
-		case web || app || served(h):
+		case web || app || served(h, 8080):
 			want = portsSome
 		default:
 			want = portsClosed
@@ -618,8 +654,88 @@ func TestPublished(t *testing.T) {
 		}
 		seen[b.Published], seen["off "+b.WhenOff] = true, true
 	}
-	if len(seen) != 6 {
+	if len(seen) != 7 {
 		t.Errorf("the states give %v", seen)
+	}
+}
+
+// TestPastDarkpanel: Darkpanel's table sees what is forwarded alone. What reaches
+// docker-proxy goes past it: with UFW off that is a port of a container without IPv6,
+// and after the kernel's rules were flushed every port, although the table is back.
+// The card and the networks say so, and they agree with the exposure page.
+func TestPastDarkpanel(t *testing.T) {
+	ports := []string{"port 7004/tcp of apart over IPv6", "port 5055/udp of app over IPv6", "port 9090/tcp of app over IPv6"}
+	reasons := func(ds DockerStatus) map[string]string {
+		out := map[string]string{}
+		for _, n := range ds.Networks {
+			if n.Protected != (n.Reason == "") {
+				t.Errorf("network %s: protected %t, %q", n.Name, n.Protected, n.Reason)
+			}
+			out[n.Name] = n.Reason
+		}
+		return out
+	}
+	flushed := func(t *testing.T, h *nbHost) {
+		h.loaded.V4, h.loaded.V6 = fhParse(t, nbNoUFW), fhParse(t, nbNoUFW)
+	}
+	const bridge, custom, six = "bridge", "custom", "v6net"
+	for name, tt := range map[string]struct {
+		host             func(t *testing.T, h *nbHost)
+		published        string
+		open, unsure     []string // the first that are named
+		web, app, sealed string   // why the networks of web, app and six are not protected
+	}{
+		"UFW and the table": {func(*testing.T, *nbHost) {}, portsDarkpanel, nil, nil, "", "", ""},
+		"UFW is off":        {func(t *testing.T, h *nbHost) { h.off(t) }, portsPast, ports, nil, "UFW is off", "UFW is off", "UFW is off"},
+		"a rule of the admin's for docker-proxy": {func(t *testing.T, h *nbHost) {
+			h.edit(t, "v6", "filter", "COMMIT", "-A ufw6-user-input -s 2001:db8:5::/48 -p tcp -m tcp --dport 9090 -j ACCEPT\nCOMMIT")
+		}, portsPast, ports[2:], nil, "", ports[2] + " is open past Darkpanel's rules", ""},
+		"flushed, and the table is back": {func(t *testing.T, h *nbHost) { flushed(t, h); h.load(t, "", "", h.gate(t)) }, portsOpen, nil, nil,
+			"UFW's rules are not loaded", "UFW's rules are not loaded", "UFW's rules are not loaded"},
+		"flushed": {func(t *testing.T, h *nbHost) { flushed(t, h); h.load(t, "", "", "") }, portsOpen, nil, nil,
+			"Darkpanel's table for Docker is not loaded", "Darkpanel's table for Docker is not loaded", "Darkpanel's table for Docker is not loaded"},
+		"flushed without a published port, and the table is back": {func(t *testing.T, h *nbHost) {
+			flushed(t, h)
+			h.load(t, "", "", h.gate(t))
+			h.docker.containers = nil
+		}, portsOpen, nil, nil, "UFW's rules are not loaded", "UFW's rules are not loaded", "UFW's rules are not loaded"},
+		"flushed, and UFW is back as well": {func(t *testing.T, h *nbHost) { h.load(t, "", "", h.gate(t)) }, portsDarkpanel, nil, nil, "", "", ""},
+		"a rule for docker-proxy that nobody can evaluate": {func(t *testing.T, h *nbHost) {
+			h.edit(t, "v6", "filter", "COMMIT", "-A ufw6-user-input -p tcp -m tcp --dport 9090 -m set --match-set office src -j ACCEPT\nCOMMIT")
+		}, portsUnknown, nil, ports[2:], "", "whether " + ports[2] + " is closed cannot be told", ""},
+		"a table of Docker's that nft does not list": {func(_ *testing.T, h *nbHost) { h.unlisted() }, portsUnknown, nil, []string{"port 7004/tcp of apart"},
+			"whether port 5053/udp of web is closed cannot be told", "whether port 5055/udp of app is closed cannot be told", "whether port 5054/udp of six is closed cannot be told"},
+	} {
+		h := nbNewHost(t)
+		h.write(ufwPath, nil)
+		tt.host(t, h)
+		ds := h.status(t)
+		if b := ds.Backend; b.Published != tt.published || !slices.Equal(b.OpenPorts[:min(len(b.OpenPorts), len(tt.open))], tt.open) || !slices.Equal(b.Unsure[:min(len(b.Unsure), len(tt.unsure))], tt.unsure) ||
+			len(b.OpenPorts) > 0 != (len(tt.open) > 0) || len(b.Unsure) > 0 != (len(tt.unsure) > 0) {
+			t.Errorf("%s: published %q, open %q, unsure %q; want %q, %q, %q", name, b.Published, b.OpenPorts, b.Unsure, tt.published, tt.open, tt.unsure)
+		}
+		if got := reasons(ds); got[bridge] != tt.web || got[custom] != tt.app || got[six] != tt.sealed {
+			t.Errorf("%s: the networks of web, app and six: %q, %q, %q; want %q, %q, %q", name, got[bridge], got[custom], got[six], tt.web, tt.app, tt.sealed)
+		}
+		view, err := h.fw().exposureView(t.Context(), h.env())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range view.Rows {
+			if row.Port != 9090 || row.Proto != "tcp" {
+				continue
+			}
+			i := slices.IndexFunc(row.Classes, func(c exposure.Verdict) bool { return c.Class == "internet" })
+			if verdict := row.Classes[i].Verdict; tt.published == portsDarkpanel && verdict != "filtered" || tt.published == portsOpen && verdict != "open" {
+				t.Errorf("%s: published %q, and the exposure page has port 9090 on %s as %s", name, ds.Backend.Published, row.Addr, verdict)
+			}
+		}
+	}
+
+	h := nbNewHost(t)
+	h.docker.err = dockerapi.ErrUnavailable
+	if b := h.status(t).Backend; b.Published != portsUnknown || b.WhenOff != portsUnknown {
+		t.Errorf("without Docker's answer: published %q, %q once the integration is off", b.Published, b.WhenOff)
 	}
 }
 

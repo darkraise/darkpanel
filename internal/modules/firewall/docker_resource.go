@@ -35,7 +35,7 @@ type DockerStatus struct {
 	ForeignForwards  []dockerfw.Exemption     `json:"foreignForwards,omitempty"` // proposed exemptions for uncovered foreign DNAT rules
 	ManualRoutes     []string                 `json:"manualRoutes,omitempty" jsonschema_description:"Manual route rules to a container that do nothing for its published ports until a container rule binds one."`
 	ManualAllowances []string                 `json:"manualAllowances,omitempty" jsonschema_description:"Manual route rules that open a container's port to those whom they name, because Docker uses nftables and Darkpanel's table is not loaded."`
-	ManualDenials    []string                 `json:"manualDenials,omitempty" jsonschema_description:"Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows; only while Docker uses nftables."`
+	ManualDenials    []string                 `json:"manualDenials,omitempty" jsonschema_description:"Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows. While Docker uses iptables, only those that stand before Darkpanel's own rule for the port."`
 	Networks         []DockerNetwork          `json:"networks"`
 	Settings         dockerfw.Settings        `json:"settings"`
 	Rules            []dockerfw.ContainerRule `json:"rules"`
@@ -301,10 +301,7 @@ func statusUnguarded(cfg fwstate.Config, cur fwstate.Loaded, st dockerState, n d
 	case !cfg.Enabled:
 		return "UFW is off"
 	case st.onNFT():
-		if !st.gateLoaded {
-			return "Darkpanel's table for Docker is not loaded"
-		}
-		return ""
+		return statusUnfiltered(cur, st, n)
 	}
 	for _, s := range n.Subnets {
 		family := fwstate.V4
@@ -313,6 +310,32 @@ func statusUnguarded(cfg fwstate.Config, cur fwstate.Loaded, st dockerState, n d
 		}
 		if (family == fwstate.V4 || cfg.IPv6) && chainOf(familyRules(cur, family), "filter", dockerfw.ChainBindings) == nil {
 			return "the Docker block is not loaded"
+		}
+	}
+	return ""
+}
+
+// statusUnfiltered says why Darkpanel's nftables table does not protect the network n.
+// What docker-proxy serves goes past it, which is every port once Docker's own rules
+// are gone.
+func statusUnfiltered(cur fwstate.Loaded, st dockerState, n dockerfw.Network) string {
+	switch {
+	case !st.gateLoaded:
+		return "Darkpanel's table for Docker is not loaded"
+	case !ufwRunning(cur):
+		return "UFW's rules are not loaded"
+	case !gateDecides(cur, st):
+		return ""
+	case st.seen.unjudged:
+		return portsUntold
+	}
+	for _, o := range st.seen.open {
+		switch {
+		case !slices.ContainsFunc(o.container.Endpoints, func(e dockerfw.Endpoint) bool { return e.Bridge == n.Bridge }):
+		case o.to != nil:
+			return o.String() + " is open past Darkpanel's rules"
+		default:
+			return "whether " + o.String() + " is closed cannot be told"
 		}
 	}
 	return ""
@@ -362,10 +385,7 @@ func statusContainers(b *DockerBinding, facts dockerfw.Facts) {
 			continue
 		}
 		for _, p := range c.Ports {
-			if p.Proto != b.Binding.Proto || p.HostPort != b.Binding.HostPort {
-				continue
-			}
-			if b.Binding.HostAddr.IsValid() && p.HostAddr != b.Binding.HostAddr && !p.HostAddr.IsUnspecified() {
+			if !b.Binding.Publishes(p) {
 				continue
 			}
 			b.Containers = append(b.Containers, c.Name)

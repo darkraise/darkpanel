@@ -157,3 +157,53 @@ func TestManualRouteDenialOfSome(t *testing.T) {
 		}
 	}
 }
+
+// TestOpeningsUndecided: beside a rule that nobody can evaluate a port is neither open
+// nor closed. The card and the plans of turning the integration on and off say so.
+func TestOpeningsUndecided(t *testing.T) {
+	h := gnNewHost(t)
+	before := string(h.config().Files["/etc/ufw/before.rules"].Data)
+	h.write("/etc/ufw/before.rules", []byte(strings.Replace(before, "\nCOMMIT", "\n-A ufw-before-forward -d 172.30.0.2/32 -p tcp -m tcp --dport 80 -m set --match-set office src -j ACCEPT\nCOMMIT", 1)))
+	h.reload(t)
+	const port = "port 9090/tcp of app"
+	says := func(name, want string) {
+		t.Helper()
+		pv, err := h.plan(t, name, `{}`)
+		if err != nil || !slices.Contains(pv.Diff, core.DiffLine{Op: " ", Text: want}) {
+			t.Errorf("the plan of %s: %+v, %v; want %q", name, pv.Diff, err, want)
+		}
+	}
+	if b := h.status(t).Backend; b.Published != portsUnknown || b.WhenOff != portsUnknown || !slices.Equal(b.Unsure, []string{port}) || b.OpenPorts != nil {
+		t.Errorf("published %q, %q once the integration is off, open %q, unsure %q", b.Published, b.WhenOff, b.OpenPorts, b.Unsure)
+	}
+	says(pkOn, port+" closes, if it is open now: a rule there cannot be evaluated")
+	deeConfirm(t, h.engine(t), pkOn, `{}`)
+	if b := h.status(t).Backend; b.Published != portsDarkpanel || b.WhenOff != portsUnknown {
+		t.Errorf("with the integration on: published %q, %q once it is off", b.Published, b.WhenOff)
+	}
+	says("firewall.docker.disable", "but port 9090/tcp of 172.30.0.2 may be open: a rule there cannot be evaluated")
+}
+
+// TestProxiedAfterwards: what docker-proxy serves follows UFW's incoming rules. A rule
+// of the admin's keeps such a port open without the integration, and Darkpanel's own
+// goes with it.
+func TestProxiedAfterwards(t *testing.T) {
+	h := gnNewHost(t)
+	h.byHand(t, "allow proto tcp from ::/0 to any port 9090")
+	h.reload(t)
+	deeConfirm(t, h.engine(t), pkOn, `{}`)
+	ds := h.status(t)
+	if b := ds.Backend; b.Published != portsPast || b.WhenOff != portsSome || !slices.Equal(b.OpenPorts, []string{"port 9090/tcp of app over IPv6"}) {
+		t.Errorf("published %q, %q once the integration is off, open %q", b.Published, b.WhenOff, b.OpenPorts)
+	}
+	pv, err := h.plan(t, "firewall.docker.disable", `{}`)
+	var got []string
+	for _, l := range pv.Diff {
+		if strings.HasPrefix(l.Text, "but ") {
+			got = append(got, l.Text)
+		}
+	}
+	if want := []string{"but port 9090/tcp of docker-proxy over IPv6 is open then: a rule of UFW lets it in"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("the plan of turning it off says of ports %q, %v; want %q", got, err, want)
+	}
+}

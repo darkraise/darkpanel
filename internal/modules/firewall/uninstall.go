@@ -158,16 +158,24 @@ func (f fw) uninstallGate(ctx context.Context, env core.Env, onNFT, hasUFW bool)
 	if err != nil {
 		return fmt.Errorf("firewall: uninstall: remove %s: %w", gateName, err)
 	}
-	text := portsUFWCloses
 	switch {
 	case !onNFT:
-		text = portsDockerOpens
+		env.Log.Info("firewall: " + portsDockerOpens)
+		return nil
 	case routedPasses(cur):
-		text = portsOpenAgain
-	case !hasUFW:
+		env.Log.Info("firewall: " + portsOpenAgain)
+		return nil
+	}
+	text := portsUFWCloses
+	if !hasUFW {
 		text = portsClosedYet
 	}
-	env.Log.Info("firewall: " + text)
+	open, partly, err := f.openAfterwards(fwstate.Config{}, cur, dockerState{})
+	if err != nil {
+		env.Log.Warn("firewall: cannot tell which published ports UFW's own rules open", "error", err)
+		partly = true
+	}
+	env.Log.Info("firewall: " + fmt.Sprintf(text, butFor(open, partly)))
 	return nil
 }
 
