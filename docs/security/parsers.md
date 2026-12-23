@@ -150,6 +150,9 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `databases.parseDumpList` | the list of a PostgreSQL dump, as `pg_restore -l` prints it | `./internal/modules/databases` | `FuzzDumpList` | - |
 | `databases.ChooseLoad` | the list of a PostgreSQL dump, as `pg_restore -l` prints it | `./internal/modules/databases` | `FuzzDumpList` | - |
 | `databases.scanNames` | the rights, policies, user mappings and views of a PostgreSQL dump, as `pg_restore` prints them | `./internal/modules/databases` | `FuzzDumpNames` | - |
+| `rules.DecodeFacts` | the facts an agent sends for the security check | `./internal/modules/baseline/rules` | `FuzzJudge` | - |
+| `rules.Clean` | every answer of an agent that the security check judges | `./internal/modules/baseline/rules` | `FuzzJudge` | - |
+| `rules.Judge` | every answer of an agent that the security check judges | `./internal/modules/baseline/rules` | `FuzzJudge` | - |
 
 ## Not fuzzed
 
