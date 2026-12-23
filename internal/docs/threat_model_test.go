@@ -72,7 +72,7 @@ var w10tmFacts = map[string][]string{
 	"Monitoring":         {"not_found", "metadata", "redirect", "expected text", "without a trace", "60 messages an hour", "recover", "in clear text"},
 	"Security check":     {"not_found", "fingerprint", "single quotes", "1 MiB", "the host's own word", "API token", "clear text"},
 	"WireGuard networks": {"public keys only", "revoked", "[redacted]", "163 peers", "wireguard.lockout", "without an override", "restored controller", "authenticator code", "preshared"},
-	"Headscale":          {"root of trust", "Tailscale SSH", "headscale.server.unpublish", "no port of the host", "pinned by digest", "public key", "deployed or published itself", "1,024 places", "shares a network", "old copy", "authenticator code"},
+	"Headscale":          {"read-only file system", "follows no redirect", "headscale.server.unpublish", "no port of the host", "pinned by digest", "public key", "deployed or published itself", "1,024 places", "shares a network", "old copy", "authenticator code"},
 }
 
 // w10tmMitigationPaths are the repository paths an area's mitigations name.

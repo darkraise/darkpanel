@@ -182,9 +182,10 @@ The controller adds hosts only to a server that it deployed or published itself,
 because a host that was broken into could name a server of somebody else. The
 list marks any other one with **Not deployed by this controller**: one that
 `headscale server run` made, or one from before the controller was replaced or
-restored from an older backup. Remove such a server without its data, then
-[deploy it again with them](#go-on-with-the-data-of-an-earlier-server). Its
-devices come back by themselves.
+restored from an older backup. Publish such a server through Nginx Proxy Manager
+if it is not yet, or remove it without its data and [deploy it again with
+them](#go-on-with-the-data-of-an-earlier-server). Its devices come back by
+themselves.
 
 Think twice about three hosts:
 
@@ -608,9 +609,10 @@ The way back is the same with the networks exchanged.
 
 ## What it changes on the host
 
-- The container `darkpanel-headscale`. The server runs in it without root, with
-  a read-only file system and without any capability. Its log is bounded to
-  three files of 10 MB.
+- The container `darkpanel-headscale`, from one release of the image
+  `ghcr.io/juanfont/headscale`, pinned by its digest. The server runs in it
+  without root, with a read-only file system and without any capability. Its log
+  is bounded to three files of 10 MB.
 - The Docker network `darkpanel-headscale`, a free range of 16 addresses in
   `172.31.254.0/24`, or in `192.168.254.0/24` when that is taken. No port of the
   host is used and no firewall rule is made.
@@ -683,7 +685,7 @@ is down lose their addresses": press **Add the line**. "Relay ... changed" or
 | `headscale.relays_unreachable` | The host cannot read Tailscale's list of relays, and has none from before. | Let the host reach `controlplane.tailscale.com` once, then deploy again. |
 | `headscale.name_proxied` | The server's name answers through Cloudflare's proxy. | Set its DNS record to DNS only, then deploy again. |
 | `headscale.name_taken` | Another host serves this name, Nginx Proxy Manager has a proxy host for it already, or another user or device has the name. | Remove what the message names, or choose another name. A lost host has to be deleted from the fleet first. |
-| `headscale.in_use` | Something still needs it: a user has devices, another container is on the server's network, the server is published, devices were added since a deployment that you undo, or a DERP server stands in a server's list of relays. | Do first what the message says. |
+| `headscale.in_use` | Something still needs it: a user has devices, another container uses the server's network or its volume, the server is published or runs on the data that you delete, devices were added since a deployment that you undo, or a server lists the DERP server as a relay. | Do first what the message says. |
 | `headscale.code_unknown` | The code was used, is older than 15 minutes or was never shown. | Start the sign-in on the device again and take the new code. |
 | `headscale.policy_changed` | Somebody changed the policy since you opened it. | Read it again and repeat your change. |
 | `headscale.policy_invalid` | The server refuses the policy. The message holds its reason. | Correct the text. |
@@ -695,6 +697,7 @@ is down lose their addresses": press **Add the line**. "Relay ... changed" or
 | `npm.not_public` | Nginx Proxy Manager is not deployed on the host, or nobody confirmed that it can be reached from the internet. | [Deploy and confirm it](npm.md#before-you-start), or use a proxy of your own. |
 | `npm.certificate_failed` | Let's Encrypt did not issue the certificate. Nothing is left of the deployment. | Point the DNS record at this host and make port 80 reachable from the internet, then try again. |
 | `docker.in_use` | A container or a network has the server's name, but Darkpanel did not make it, or this host has no free range of addresses. | Remove or rename what the message names. |
+| `docker.registry_refused`, `docker.registry_unreachable` | GitHub's registry `ghcr.io` refused the image, or gave no answer about it. | The message says what to do; see [Registry sign-ins](docker.md#registry-sign-ins). |
 | `docker.image_gone` | An update cannot be undone, because the host no longer has the old image. | Pull the image that the message names, then undo the update. |
 | `module.unavailable` | The host has no Docker, the module is off there, or its agent is too old. | Install Docker, turn the module on, or update the agent. |
 | `core.undo_conflict` | What the change left is gone or was changed since, or the device belongs to somebody else now. | Make the change you need instead of the undo. |
