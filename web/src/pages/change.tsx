@@ -23,6 +23,7 @@ import {
   stepsQueryKey,
 } from "@/api/client"
 import type { Change, Effect, EffectKind, StateDoc } from "@/api/types"
+import { RegistryHelp } from "@/components/registry-help"
 import { Fact } from "@/components/visual/fact"
 import { StatusDot } from "@/components/visual/status-dot"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -164,6 +165,7 @@ function Summary({ change }: { change: Change }) {
           </AlertDescription>
         </Alert>
       )}
+      {change.error !== null && <RegistryHelp error={change.error} hostId={change.hostId} />}
     </div>
   )
 }

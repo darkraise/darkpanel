@@ -24,6 +24,7 @@ import {
 } from "@/api/client"
 import type { Change, DiffLine, Guard, Plan, Step } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
+import { RegistryHelp } from "@/components/registry-help"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 import { isBlank } from "@/lib/blank"
@@ -207,12 +208,13 @@ type Outcome = "running" | "done" | "failed"
 const DONE_STATES = new Set(["completed", "confirmed", "kept", "repaired"])
 const FAILED_STATES = new Set(["failed", "reverted", "needs_repair", "interrupted", "abandoned"])
 
-function Applied({ applied, confirmLabel, doing, refusal, closeButton, onError, onProgress, onOutcome }: {
+function Applied({ applied, confirmLabel, doing, refusal, closeButton, close, onError, onProgress, onOutcome }: {
   applied: Change
   confirmLabel: string
   doing?: string
   refusal: ChangeDialogProps["refusal"]
   closeButton: RefObject<HTMLButtonElement | null>
+  close: () => void
   onError: (error: Failure | null) => void
   onProgress: (text: string) => void
   onOutcome: (outcome: Outcome) => void
@@ -303,7 +305,12 @@ function Applied({ applied, confirmLabel, doing, refusal, closeButton, onError, 
           <StatusPill status="info" label={doing} icon={RotateCw} />
         </div>
       )}
-      {failure !== null && failure !== undefined && <FailureAlert failure={failure} refusal={refusal} />}
+      {failure !== null && failure !== undefined && (
+        <>
+          <FailureAlert failure={failure} refusal={refusal} />
+          <RegistryHelp error={failure} hostId={failure.hostId} onFollow={close} />
+        </>
+      )}
       {waits && (
         <div className="flex flex-col gap-2">
           {left !== null && <Countdown left={left} />}
@@ -480,7 +487,7 @@ export function ChangeDialogBody({ target, input, plan: given, doing, refusal, o
         </Alert>
       )}
       {applied !== null ? (
-        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
+        <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} close={close} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
       ) : plan === null ? (
         shownError === null && <Spinner aria-label="Planning the change" />
       ) : (

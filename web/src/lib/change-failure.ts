@@ -9,23 +9,29 @@ export interface Failure {
   // The code that led to a change that needs repair; code says only that it does.
   cause?: string
   fields: FieldError[]
+  // Where it happened, for a change: a composite's own may name no host.
+  hostId?: string | null
 }
 
 export function failureOf(err: unknown): Failure {
   return err instanceof ApiError ? { code: err.code, message: err.message, fields: err.fields } : { code: "", message: errorMessage(err), fields: [] }
 }
 
-// endError is the error a change ended with. A composite's own says which step
-// failed, in the engine's words; the reason is in that step's own change, when it
-// came to one. An internal error gives none: its words are in the log only.
-export async function endError(change: Change): Promise<ChangeError | null> {
-  if (change.class !== "composite") return change.error
+// endOf is the change that says why change ended with an error. A composite's own
+// error says which step failed, in the engine's words; the reason is in that step's
+// own change, when it came to one. An internal error gives none: its words are in
+// the log only.
+async function endOf(change: Change): Promise<Change> {
+  if (change.class !== "composite") return change
   // An undo on the way back that got stuck gives an earlier step an error too, and
   // that is where the composite ended.
   const step = (await listSteps(change.id)).find((s) => s.error !== null)
-  const own = step === undefined || step.childChangeId === "" ? null : (await getChange(step.childChangeId)).error
-  return own === null || (own.cause ?? own.code) === "internal" ? change.error : own
+  if (step === undefined || step.childChangeId === "") return change
+  const own = await getChange(step.childChangeId)
+  return own.error === null || (own.error.cause ?? own.error.code) === "internal" ? change : own
 }
+
+export const endError = async (change: Change): Promise<ChangeError | null> => (await endOf(change)).error
 
 // useChangeFailure is what a change failed with, null when it did not, and
 // undefined while a composite's reason is read.
@@ -34,11 +40,12 @@ export function useChangeFailure(change: Change): Failure | null | undefined {
   const composite = message !== null && change.class === "composite"
   const end = useQuery({
     queryKey: ["composite-failure", change.id, change.error?.message],
-    queryFn: () => endError(change),
+    queryFn: () => endOf(change),
     enabled: composite,
     retry: false,
   })
   if (message === null) return null
   if (composite && end.isPending) return undefined
-  return { code: "", message, ...(end.data ?? change.error), fields: [] }
+  const { error, hostId } = end.data ?? change
+  return { code: "", message, ...error, fields: [], hostId }
 }
