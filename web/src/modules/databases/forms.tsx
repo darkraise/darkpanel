@@ -143,7 +143,7 @@ export function AddDatabaseForm({ hostId, instance, detail, hidden, onCancel, on
 
 const ACCESS: Record<Access, { label: string; note: string }> = {
   "read-only": { label: "Read-only", note: "Reads every table, later ones too." },
-  owner: { label: "Owner", note: "Reads, writes and creates tables." },
+  owner: { label: "Owner", note: "Reads and writes every table, later ones too, and creates tables." },
 }
 
 const ADD_USER = "databases.user.create"

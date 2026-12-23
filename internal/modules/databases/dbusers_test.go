@@ -120,8 +120,9 @@ func TestUserDropRules(t *testing.T) {
 	wantDrop := []string{
 		"app: " + pgRevokeIn, "reports: " + pgRevokeIn, "postgres: " + `DROP ROLE :"user";` + "\n",
 	}
-	wantInOrder(t, pgRevokeIn, `REVOKE SELECT ON ALL TABLES IN SCHEMA public FROM :"user";`, `REVOKE ALL ON SCHEMA public FROM :"user";`,
-		"ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE SELECT ON TABLES FROM %I", `REVOKE ALL ON DATABASE :"db" FROM :"user";`)
+	wantInOrder(t, pgRevokeIn, `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"user";`, `REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"user";`,
+		`REVOKE ALL ON SCHEMA public FROM :"user";`, "ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON %s FROM %I",
+		`REVOKE ALL ON DATABASE :"db" FROM :"user";`)
 	noOwned := func(scripts []string) {
 		t.Helper()
 		for _, s := range scripts {

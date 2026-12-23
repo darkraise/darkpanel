@@ -249,9 +249,12 @@ These actions need a running instance and `admin` on the host.
   `databases.system_database`.
 - `databases.user.create` adds a user with a generated password and one
   grant: `owner` of a database (read, write and create) or `read-only` on
-  it. A read-only user also reads the tables its database's owners make
-  later. The password leaves Darkpanel as the owner's does at create: once,
-  through `POST /api/v1/changes/{id}/output`, or printed by the CLI.
+  it. Both also reach the tables that the database's owners make later. On
+  PostgreSQL the grant is for the tables of the schema `public`: every owner
+  reads and writes those of the others, but only the user who made a table
+  can alter or drop it. The password leaves Darkpanel as the owner's does at
+  create: once, through `POST /api/v1/changes/{id}/output`, or printed by the
+  CLI.
 - `databases.user.reset-password` replaces a user's password with a
   generated one, shown once the same way. The old password stops working.
 - `databases.user.drop` takes back the user's grants and drops it. It cannot
@@ -262,10 +265,11 @@ These actions need a running instance and `admin` on the host.
   with the same code while a view, trigger, routine or event runs with its
   rights, as one it made does unless it says `SQL SECURITY INVOKER`: without
   the user it would fail for everybody. The refusal names them. On PostgreSQL
-  the drop takes back only the grants Darkpanel gives: a user with other
-  rights, such as `INSERT` on a table or `USAGE` on another schema, is refused
-  with `databases.user_has_rights`, which names the databases, until you take
-  them back. A user whose drop is refused keeps all its access.
+  the drop takes back the user's rights on databases, on their schema `public`
+  and on the tables there: a user with other rights, such as `USAGE` on another
+  schema, is refused with `databases.user_has_rights`, which names the
+  databases, until you take them back. A user whose drop is refused keeps all
+  its access.
 
 `databases.user.create` and `databases.user.reset-password` need a step-up
 code, so run them from the web UI. Names of databases and users are 1 to 63

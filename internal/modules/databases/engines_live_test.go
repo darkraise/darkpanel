@@ -124,6 +124,13 @@ func (s liveServer) must(t *testing.T, user, db, sql string) string {
 	return out
 }
 
+func (s liveServer) denied(t *testing.T, user, db, sql string) {
+	t.Helper()
+	if out, err := s.as(t, user, db, sql); err == nil {
+		t.Errorf("%s may run %q in %s, which answers %q", user, sql, db, out)
+	}
+}
+
 func (s liveServer) dump(t *testing.T, db string) []byte {
 	t.Helper()
 	var out bytes.Buffer
@@ -170,6 +177,74 @@ func TestMySQLDumpsLoadLive(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Every owner of a database reads and writes its tables, whoever of them made
+// one and when, a read-only user reads them, and a drop takes all of it back.
+func TestPostgresAccessLive(t *testing.T) {
+	liveMajors(t, EnginePostgres, func(t *testing.T, s liveServer) {
+		if err := createFirst(t.Context(), s.api, s.inst, "app", "app", "pwapp"); err != nil {
+			t.Fatal(err)
+		}
+		s.must(t, "app", "app", "CREATE TABLE orders (id serial PRIMARY KEY, note text); INSERT INTO orders (note) VALUES ('first')")
+		s.user(t, "ro", "app", AccessReadOnly)
+		s.user(t, "app2", "app", AccessOwner)
+		s.user(t, "app3", "app", AccessOwner)
+		s.must(t, "app", "app", "CREATE TABLE later (id serial PRIMARY KEY)")
+		s.must(t, "app2", "app", "CREATE TABLE second (id serial PRIMARY KEY)")
+		s.must(t, "app3", "app", "CREATE TABLE third (id serial PRIMARY KEY)")
+		for _, table := range []string{"orders", "later", "second", "third"} {
+			for _, owner := range []string{"app", "app2", "app3"} {
+				s.must(t, owner, "app", "INSERT INTO "+table+" DEFAULT VALUES; UPDATE "+table+" SET id = id; DELETE FROM "+table+" WHERE id < 0; SELECT count(*) FROM "+table)
+			}
+			s.must(t, "ro", "app", "SELECT count(*) FROM "+table)
+			s.denied(t, "ro", "app", "INSERT INTO "+table+" DEFAULT VALUES")
+		}
+
+		// A database that the module creates belongs to the superuser.
+		s.script(t, createDatabaseScript(EnginePostgres, "web"))
+		s.user(t, "web", "web", AccessOwner)
+		s.user(t, "web2", "web", AccessOwner)
+		s.must(t, "web", "web", "CREATE TABLE pages (id serial PRIMARY KEY)")
+		s.must(t, "web2", "web", "INSERT INTO pages DEFAULT VALUES")
+		for user, db := range map[string]string{"app2": "web", "ro": "web", "web2": "app"} {
+			s.denied(t, user, db, "SELECT 1")
+		}
+
+		drop := func(user, db string) facts {
+			t.Helper()
+			ask := factsScript(EnginePostgres, user, "")
+			ask.db = db
+			out, err := run(t.Context(), s.api, s.inst, ask)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := parseFacts(EnginePostgres, out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return f
+		}
+		if f := drop("app2", "app"); f.Owned == 0 {
+			t.Errorf("a user that made a table is said to own nothing: %+v", f)
+		}
+		s.super(t, "app", "DROP TABLE public.second; GRANT USAGE ON SCHEMA pg_catalog TO ro; CREATE SCHEMA extra; GRANT USAGE ON SCHEMA extra TO app2;\n")
+		for user, left := range map[string]string{"app2": "app", "ro": "app"} {
+			if f := drop(user, "app"); !slices.Contains(f.Left, left) {
+				t.Errorf("a right on another schema of %s is not named: %+v", user, f)
+			}
+		}
+		s.super(t, "app", "REVOKE USAGE ON SCHEMA pg_catalog FROM ro; DROP SCHEMA extra;\n")
+		for _, user := range []string{"app2", "ro"} {
+			if f := drop(user, "app"); f.Owned != 0 || len(f.Left) != 0 || !slices.Equal(f.Grants, []string{"app"}) {
+				t.Errorf("the drop of %s is refused for nothing: %+v", user, f)
+			}
+			for _, sc := range dropUserScripts(EnginePostgres, user, []string{"app"}) {
+				s.script(t, sc)
+			}
+		}
+		s.must(t, "app", "app", "CREATE TABLE last (id int); INSERT INTO orders DEFAULT VALUES")
+	})
 }
 
 // A MySQL user who defined something that runs with its rights is told from

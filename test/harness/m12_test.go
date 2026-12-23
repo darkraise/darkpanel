@@ -1100,7 +1100,7 @@ func (r *m12Run) dbUserRights(t *testing.T) {
 	l := r.user(t, m12PG, user, m12AppDB, databases.AccessReadOnly)
 	drop := databases.UserInput{Name: m12PG.name, User: user}
 	for _, c := range []struct{ give, take string }{
-		{"GRANT INSERT ON items TO " + user + ";", "REVOKE INSERT ON items FROM " + user + ";"},
+		{"CREATE FUNCTION one() RETURNS int LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION one() TO " + user + ";", "DROP FUNCTION one();"},
 		{"CREATE SCHEMA extra; GRANT USAGE ON SCHEMA extra TO " + user + ";", "DROP SCHEMA extra;"},
 	} {
 		r.super(t, m12PG, m12AppDB, c.give)
@@ -1111,6 +1111,7 @@ func (r *m12Run) dbUserRights(t *testing.T) {
 		r.must(t, m12PG, l, m12Items)
 		r.super(t, m12PG, m12AppDB, c.take)
 	}
+	r.super(t, m12PG, m12AppDB, "GRANT INSERT ON items TO "+user+";")
 	r.apply(t, "databases.user.drop", drop, nil)
 	r.denied(t, m12PG, l, "SELECT 1;", m12BadPassword)
 }

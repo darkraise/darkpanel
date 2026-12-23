@@ -394,19 +394,23 @@ func (h userCreate) Plan(ctx context.Context, env core.Env, in UserCreateInput) 
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	access := "owner of database " + in.Database + ": it may read, write and create there"
-	if in.Access == AccessReadOnly {
-		access = "read-only on database " + in.Database
+	diff := []core.DiffLine{{Op: "+", Text: "user " + in.User + " in instance " + in.Name + "; its generated password is shown once, when the change completes"}}
+	switch {
+	case in.Access == AccessReadOnly:
+		diff = append(diff, core.DiffLine{Op: "+", Text: "read-only on database " + in.Database})
+	case inst.Engine == EnginePostgres:
+		diff = append(diff,
+			core.DiffLine{Op: "+", Text: "owner of database " + in.Database + ": in its schema public it may read and write every table, and create others"},
+			core.DiffLine{Op: " ", Text: "the database's other users get the rights they have there now on what it creates; only the user who made a table can alter or drop it"})
+	default:
+		diff = append(diff, core.DiffLine{Op: "+", Text: "owner of database " + in.Database + ": it may read, write and create there"})
 	}
 	undo := "an undo drops the user; it is refused once the user owns anything or has other rights"
 	if inst.Engine == EngineMySQL {
 		undo = "an undo drops the user; it is refused once a view, trigger, routine or event runs with its rights"
 	}
-	return core.PlanOutcome{StateHash: stateHash(in.Name, in.User, in.Database, in.Access), Diff: []core.DiffLine{
-		{Op: "+", Text: "user " + in.User + " in instance " + in.Name + "; its generated password is shown once, when the change completes"},
-		{Op: "+", Text: access},
-		{Op: " ", Text: undo},
-	}}, nil
+	diff = append(diff, core.DiffLine{Op: " ", Text: undo})
+	return core.PlanOutcome{StateHash: stateHash(in.Name, in.User, in.Database, in.Access), Diff: diff}, nil
 }
 
 func (h userCreate) Apply(ctx context.Context, env core.Env, in UserCreateInput) (UserSecret, error) {
