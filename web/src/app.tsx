@@ -36,6 +36,7 @@ const TailnetDevicesBoards = import.meta.env.DEV
 const BaselineBoards = import.meta.env.DEV ? lazy(() => import("@/boards/baseline-boards").then((m) => ({ default: m.BaselineBoards }))) : null
 const RegistryBoards = import.meta.env.DEV ? lazy(() => import("@/boards/registry-boards").then((m) => ({ default: m.RegistryBoards }))) : null
 const M14DnsBoards = import.meta.env.DEV ? lazy(() => import("@/boards/m14-dns-boards").then((m) => ({ default: m.M14DnsBoards }))) : null
+const M14DockerBoards = import.meta.env.DEV ? lazy(() => import("@/boards/m14-docker-nftables-boards").then((m) => ({ default: m.M14DockerBoards }))) : null
 
 const SECURITY: GlobalPage = { path: "security", label: "Security", routes: lazy(() => import("@/pages/security").then((m) => ({ default: m.SecurityPage }))) }
 
@@ -124,6 +125,16 @@ export function App() {
             element={
               <Suspense fallback={<Spinner aria-label="Loading boards" />}>
                 <M14DnsBoards />
+              </Suspense>
+            }
+          />
+        )}
+        {M14DockerBoards && import.meta.env.DEV && (
+          <Route
+            path="/__boards/m14-docker"
+            element={
+              <Suspense fallback={<Spinner aria-label="Loading boards" />}>
+                <M14DockerBoards />
               </Suspense>
             }
           />
