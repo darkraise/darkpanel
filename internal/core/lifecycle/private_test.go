@@ -176,6 +176,32 @@ func TestPurgeEndsTheUndoWhoseSecretItClears(t *testing.T) {
 	}
 }
 
+// The composite of a step can still undo it after the later steps, whose key was
+// the same, so the purge leaves it its secret for as long as a composite may take.
+func TestPurgeKeepsTheSecretOfAStep(t *testing.T) {
+	u := newUfx(t)
+	ctx := context.Background()
+	pl, err := u.eng.Plan(ctx, alice, refUfx, json.RawMessage(`{"ops":[{"id":"a","value":"1"}]}`), core.PlanOptions{Call: privateStepCall})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := u.apply(alice, pl.PlanID, core.ApplyOptions{Call: privateStepCall})
+	u.sqlExec("UPDATE core_effects SET secret_ct = X'01' WHERE change_id = ?", step.ID)
+	u.change(ufxOp{ID: "a", Value: "2"})
+	for _, tt := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 1}, {PrivateOutputTTL - time.Minute, 1}, {time.Minute, 0}} {
+		u.clock.Advance(tt.after)
+		if err := u.eng.Purge(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if n := u.count("SELECT count(*) FROM core_effects WHERE change_id = ? AND secret_ct IS NOT NULL", step.ID); n != tt.want {
+			t.Errorf("%s later the step has %d secrets, want %d", tt.after, n, tt.want)
+		}
+	}
+}
+
 // A step whose key a later step of its composite holds can still be undone: the
 // composite unwinds when that later step fails, also after a purge in between.
 func TestPurgeLeavesTheUndoOfAStep(t *testing.T) {

@@ -558,7 +558,7 @@ func (e *Engine) purge(ctx context.Context) error {
 				return err
 			}
 		}
-		return purgeEffectSecrets(ctx, tx)
+		return purgeEffectSecrets(ctx, tx, now)
 	})
 	if err != nil {
 		return fmt.Errorf("lifecycle: purge plans: %w", err)
@@ -766,11 +766,14 @@ func purgeStepValues(ctx context.Context, tx *sql.Tx) error {
 // lock keys (spec 1.2). A secret exists only for an inverse, so it has no
 // use once the undo window has closed. The window then stays closed: the undo
 // of the later change would open it again, for an inverse without its secret.
-// But a composite undoes a step only after the later steps that took its key,
-// so the window of a step may open again.
-func purgeEffectSecrets(ctx context.Context, tx *sql.Tx) error {
+// But a composite undoes a step only after the later steps that took its key, so
+// the window of a step may open again. A step keeps its secret for as long as a
+// private output is kept, unless its composite says before that it has ended.
+func purgeEffectSecrets(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	rows, err := tx.QueryContext(ctx,
-		"SELECT DISTINCT change_id FROM core_effects WHERE state = ? AND secret_ct IS NOT NULL", string(core.EffectMade))
+		`SELECT DISTINCT e.change_id FROM core_effects e JOIN core_changes c ON c.id = e.change_id
+		 WHERE e.state = ? AND e.secret_ct IS NOT NULL AND (coalesce(c.parent_change_id, '') = '' OR c.updated_at <= ?)`,
+		string(core.EffectMade), formatTime(now.Add(-PrivateOutputTTL)))
 	if err != nil {
 		return err
 	}
