@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -449,6 +450,20 @@ func TestRelaysSet(t *testing.T) {
 		t.Errorf("the undo ended %s: %+v", c.State, c.Error)
 	}
 	f.goesBy(true)
+
+	// The DERP module also runs relays at an IPv6 address, which has no name.
+	six := own
+	six.HostName, six.IPv4, six.IPv6 = "2001:db8::9", "", "2001:db8::9"
+	f.says["h2 derp.server.status"] = derp.ServerStatus{Installed: true, Mode: "ip", HostName: six.HostName, CertName: home.CertName}
+	c = f.compose("relays.set", wire.RelaysSetInput{HostID: "h1", Relays: []wire.RelayChoice{{HostID: "h2", RegionID: 900, Code: "home", Name: "Home"}}})
+	if c.State != core.StateCompleted {
+		t.Fatalf("a relay at an IPv6 address ended the change %s: %+v", c.State, c.Error)
+	}
+	f.goesBy(false, six)
+	file, err := os.ReadFile(filepath.Join(f.docker.volumes[volumeName].Mountpoint, ownRelaysFile))
+	if want := `"nodes":[{"name":"900a","regionid":900,"hostname":"2001:db8::9","certname":"` + home.CertName + `","ipv6":"2001:db8::9","stunport":3478,"derpport":443}]`; err != nil || !strings.Contains(string(file), want) {
+		t.Errorf("the server reads %s, %v; want %s", file, err, want)
+	}
 }
 
 // A server counts as published for as long as something in Nginx Proxy Manager is reserved for it, and as long it is not

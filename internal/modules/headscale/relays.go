@@ -65,7 +65,9 @@ func (n node) good(regionID int) bool {
 		a, err := netip.ParseAddr(s)
 		return s == "" || s == "none" || err == nil && a.Is4() == is4 && a.Zone() == ""
 	}
-	return n.RegionID == regionID && relayNode.MatchString(n.Name) && relayHost.MatchString(n.HostName) &&
+	// A relay that has no name is called by its address, which may be one of IPv6.
+	named := relayHost.MatchString(n.HostName) || n.HostName != "" && n.HostName != "none" && address(n.HostName, false)
+	return n.RegionID == regionID && relayNode.MatchString(n.Name) && named &&
 		(n.CertName == "" || relayPin.MatchString(n.CertName) || relayHost.MatchString(n.CertName)) &&
 		address(n.IPv4, true) && address(n.IPv6, false) && n.STUNPort >= -1 && n.STUNPort <= 65535 && n.DERPPort >= 0 && n.DERPPort <= 65535
 }
