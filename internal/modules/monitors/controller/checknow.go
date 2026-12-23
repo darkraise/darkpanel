@@ -152,7 +152,7 @@ func (monitorCheck) Read(ctx context.Context, env core.Env, in CheckInput) (Chec
 		}
 	}
 	r = readerOf(env)
-	var out CheckOutput
+	var list []known
 	var gone error
 	for _, id := range in.IDs {
 		k, err := r.find(ctx, q, id)
@@ -163,10 +163,18 @@ func (monitorCheck) Read(ctx context.Context, env core.Env, in CheckInput) (Chec
 		case err != nil:
 			return CheckOutput{}, err
 		}
-		out.Results = append(out.Results, Checked{ID: id, Problem: whyNot(reasons[id], r.placeName(k)), Monitor: r.view(k)})
+		list = append(list, k)
 	}
-	if len(out.Results) == 0 {
+	if len(list) == 0 {
 		return CheckOutput{}, gone
+	}
+	views, err := r.views(ctx, q, list)
+	if err != nil {
+		return CheckOutput{}, err
+	}
+	out := CheckOutput{Results: make([]Checked, len(list))}
+	for i, k := range list {
+		out.Results[i] = Checked{ID: k.id, Problem: whyNot(reasons[k.id], r.placeName(k)), Monitor: views[i]}
 	}
 	return out, nil
 }

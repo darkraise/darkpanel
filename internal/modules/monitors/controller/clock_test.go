@@ -237,7 +237,7 @@ func TestClockJump(t *testing.T) {
 				t.Errorf("%d %s lie ahead", n, what)
 			}
 		}
-		if n := f.number(`SELECT (SELECT count(*) FROM monitors_hours WHERE hour = ?1 / 3600) + (SELECT count(*) FROM monitors_days WHERE day = ?1 / 86400) +
+		if n := f.number(`SELECT (SELECT count(*) FROM monitors_hours WHERE hour = ?1 / 3600 AND monitor = 1) + (SELECT count(*) FROM monitors_days WHERE day = ?1 / 86400) +
 			(SELECT count(*) FROM monitors_alerts WHERE since = ?1) + (SELECT count(*) FROM monitors_places WHERE problem_since = ?1) + (SELECT count(*) FROM monitors_alerts)`, before); n != 6 {
 			t.Errorf("of what does not lie ahead, and of the two alerts, %d are left, want 6", n)
 		}
@@ -476,7 +476,7 @@ func TestSmallSteps(t *testing.T) {
 	})
 }
 
-func TestPurge(t *testing.T) {
+func TestRetention(t *testing.T) {
 	inFleet(t, func(f *fleet) {
 		f.stop()
 		f.pass(10 * time.Minute)
@@ -528,7 +528,8 @@ func TestPurge(t *testing.T) {
 		if got := left("hours", "hour", h); len(got) != 2 || got[1] > 89*24+1 {
 			t.Errorf("hours are left from %v hours ago", got)
 		}
-		if got := left("days", "day", d); len(got) != 2 || got[1] > 400*24 {
+		// Those before today and yesterday are booked again by the changes.
+		if got := left("days", "day", d); len(got) != 3 || got[2] > 400*24 {
 			t.Errorf("days are left from %v hours ago", got)
 		}
 		// The newest change that is too old says how the kept time begins.

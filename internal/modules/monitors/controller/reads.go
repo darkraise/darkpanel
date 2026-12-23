@@ -387,8 +387,8 @@ func (d Definition) cutTarget() string {
 	return scheme + "://" + rest
 }
 
+// view shows k, which has been brought to the time of r, without its uptime.
 func (r reader) view(k known) Monitor {
-	r.catchUp(&k)
 	place := r.placeName(k)
 	out := Monitor{ID: k.id, Name: k.Name, Kind: k.Kind, Address: k.cutTarget(), HostID: k.HostID, HostName: k.host,
 		PlaceName: place, PlaceGone: k.PlaceID == "", Severity: k.Severity, IntervalSeconds: k.IntervalSeconds, CreatedAt: r.at(k.createdAt),
@@ -522,11 +522,13 @@ func (monitorList) Read(ctx context.Context, env core.Env, _ NoInput) (MonitorLi
 		return MonitorList{}, err
 	}
 	list = slices.DeleteFunc(list, func(k known) bool { return !r.Sees(k.HostID) })
-	out := MonitorList{Monitors: make([]Monitor, len(list)), Running: running.Load()}
+	out := MonitorList{Running: running.Load()}
+	if out.Monitors, err = r.views(ctx, q, list); err != nil {
+		return MonitorList{}, err
+	}
 	places := map[string]*Place{}
 	for i, k := range list {
-		m := r.view(k)
-		out.Monitors[i] = m
+		m := out.Monitors[i]
 		if m.PlaceID == "" {
 			continue
 		}
@@ -589,20 +591,23 @@ func untold(ctx context.Context, q querier, list []known) (int, error) {
 type monitorGet struct{}
 
 func (monitorGet) Read(ctx context.Context, env core.Env, in IDInput) (MonitorDetails, error) {
-	r := readerOf(env)
-	k, err := r.find(ctx, env.DB.Read(), in.ID)
+	q, r := env.DB.Read(), readerOf(env)
+	k, err := r.find(ctx, q, in.ID)
 	if err != nil {
 		return MonitorDetails{}, err
 	}
-	out := MonitorDetails{Monitor: r.view(k), Definition: k.Definition, Uptime: []Uptime{}, Days: []Day{}}
+	list := []known{k}
+	views, err := r.views(ctx, q, list)
+	if err != nil {
+		return MonitorDetails{}, err
+	}
+	out := MonitorDetails{Monitor: views[0], Definition: k.Definition}
 	out.Definition.Target, out.Definition.PlaceID = out.Monitor.Address, out.Monitor.PlaceID
 	if !r.admin() {
 		out.Definition.ExpectText = ""
 	}
-	for _, name := range []string{"24h", "7d", "30d", "90d"} {
-		out.Uptime = append(out.Uptime, Uptime{Range: name})
-	}
-	return out, nil
+	out.Uptime, out.Days, err = r.days(ctx, q, list[0])
+	return out, err
 }
 
 type monitorHistory struct{}
@@ -613,7 +618,7 @@ func (monitorHistory) Read(ctx context.Context, env core.Env, in HistoryInput) (
 	if err != nil {
 		return History{}, err
 	}
-	// Results are kept for a day, and the averages of each hour for longer.
+	// Results are kept for a day, and what each hour came to for longer.
 	span, step, unit := int64(day), int64(120), int64(1)
 	switch in.Range {
 	case "7d":
@@ -630,13 +635,19 @@ func (monitorHistory) Read(ctx context.Context, env core.Env, in HistoryInput) (
 	for i := range out.Points {
 		out.Points[i].At = time.Unix((first+int64(i))*step, 0).UTC()
 	}
-	query := `SELECT at / ?, count(*), sum(code <> 0), avg(ms) FILTER (WHERE code = 0), max(ms) FILTER (WHERE code = 0)
-		FROM monitors_results WHERE at >= ? AND at <= ? AND monitor = ? GROUP BY 1`
+	query, args := `SELECT at / ?1, count(*), sum(code <> 0), avg(ms) FILTER (WHERE code = 0), max(ms) FILTER (WHERE code = 0)
+		FROM monitors_results WHERE at >= ?2 AND at <= ?3 AND monitor = ?4 GROUP BY 1`, []any{step, first * step, r.now, k.n}
 	if unit == hour {
-		query = `SELECT hour * 3600 / ?, sum(checks), sum(failed), sum(ms_avg * (checks - failed)) * 1.0 / nullif(sum(checks - failed), 0),
-			max(ms_max) FROM monitors_hours WHERE hour >= ? AND hour <= ? AND monitor = ? GROUP BY 1`
+		open, err := unbooked(ctx, q, "hour", r.now/hour, openHours)
+		if err != nil {
+			return History{}, err
+		}
+		query, args = `SELECT hour * 3600 / ?1, sum(checks), sum(failed), sum(ms_avg * (checks - failed)) * 1.0 / nullif(sum(checks - failed), 0),
+			max(ms_max) FROM (SELECT hour, checks, failed, ms_avg, ms_max FROM monitors_hours WHERE monitor = ?4 AND hour >= ?2 / 3600 AND hour < ?5
+			UNION ALL SELECT at / 3600, count(*), sum(code <> 0), avg(ms) FILTER (WHERE code = 0), max(ms) FILTER (WHERE code = 0)
+			FROM monitors_results WHERE at >= max(?2, ?5 * 3600) AND at <= ?3 AND monitor = ?4 GROUP BY 1) GROUP BY 1`, append(args, open)
 	}
-	rows, err := q.QueryContext(ctx, query, step, first*step/unit, r.now/unit, k.n)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return History{}, fmt.Errorf("monitors: read the history of monitor %s: %w", k.id, err)
 	}

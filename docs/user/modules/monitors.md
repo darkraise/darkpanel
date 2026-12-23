@@ -83,6 +83,22 @@ When more than ten monitors change within a minute, one message names them:
 that goes up and down all day stays quiet. All monitors of a place send at most
 60, and after that one every 10 minutes. What waits is told as it is then.
 
+### Uptime and history
+
+The uptime of a monitor is the time it was `up` as a share of the time it was
+measured, `up` or `down`. It is rounded down to two decimals, so 100 % means that
+it was never down. Pauses and the time without a result count in neither, and the
+measured share says how much of the time without pauses the uptime stands for.
+The last 24 hours end now. The figures for 7, 30 and 90 days take whole days in
+UTC with today as the last one, and none begins before the monitor was added.
+
+| What is kept | For how long |
+|---|---|
+| The result of each check | 24 hours |
+| Of each hour: how many checks there were, how many failed, and how long the passed ones took | 90 days |
+| How long the monitor was in each state on each day | 400 days |
+| The changes of its state | 400 days; of those before the last 3 days the newest 1,000 |
+
 ## Before you start
 
 - **Roles.** Only an admin adds, changes, pauses and deletes monitors. A

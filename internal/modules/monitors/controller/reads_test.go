@@ -480,26 +480,33 @@ func TestHistory(t *testing.T) {
 		e.sql(`INSERT INTO monitors_hours (monitor, hour, checks, failed, ms_avg, ms_min, ms_max) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			append([]any{n(id), now/3600 - ago, checks, failed}, ms...)...)
 	}
-	hour(shop, 0, 60, 0, 100, 50, 300)
-	hour(shop, 1, 60, 45, 200, 90, 900) // 15 passed
-	hour(shop, 2, 10, 10, nil, nil, nil)
+	// The last 3 finished hours and this one come from the results.
+	hour(shop, 1, 60, 0, 9, 9, 9)
+	hour(shop, 4, 60, 0, 100, 50, 300)
+	hour(shop, 5, 60, 45, 200, 90, 900) // 15 passed
+	hour(shop, 6, 10, 10, nil, nil, nil)
 	hour(shop, 90*24, 1, 0, 1, 1, 1) // before the first step
+	result(shop, 7200, 0, 101)
 	for span, steps := range map[string]int{"7d": 168, "30d": 720} {
 		h := read(shop, span)
 		if h.StepSeconds != 3600 || len(h.Points) != steps {
 			t.Fatalf("%s has %d steps of %d s", span, len(h.Points), h.StepSeconds)
 		}
-		want := `[{"at":"2026-12-22T12:00:00Z","avgMs":null,"maxMs":null,"checks":10,"failed":10},` +
-			`{"at":"2026-12-22T13:00:00Z","avgMs":200,"maxMs":900,"checks":60,"failed":45},` +
-			`{"at":"2026-12-22T14:00:00Z","avgMs":100,"maxMs":300,"checks":60,"failed":0}]`
-		if got := short(h.Points[steps-3:]); got != want {
+		want := `[{"at":"2026-12-22T08:00:00Z","avgMs":null,"maxMs":null,"checks":10,"failed":10},` +
+			`{"at":"2026-12-22T09:00:00Z","avgMs":200,"maxMs":900,"checks":60,"failed":45},` +
+			`{"at":"2026-12-22T10:00:00Z","avgMs":100,"maxMs":300,"checks":60,"failed":0},` +
+			`{"at":"2026-12-22T11:00:00Z","avgMs":null,"maxMs":null,"checks":0,"failed":0},` +
+			`{"at":"2026-12-22T12:00:00Z","avgMs":101,"maxMs":101,"checks":1,"failed":0},` +
+			`{"at":"2026-12-22T13:00:00Z","avgMs":null,"maxMs":null,"checks":1,"failed":1},` +
+			`{"at":"2026-12-22T14:00:00Z","avgMs":100,"maxMs":100,"checks":1,"failed":0}]`
+		if got := short(h.Points[steps-7:]); got != want {
 			t.Errorf("the last steps of %s are\n%s\nwant\n%s", span, got, want)
 		}
 	}
-	// The hours from 12:00 to 15:00: 60 answers of 100 ms and 15 of 200 ms.
+	// The hours from 9:00 to 12:00: 60 answers of 100 ms and 15 of 200 ms.
 	h = read(shop, "90d")
-	if got := short(h.Points[719]); h.StepSeconds != 10800 || len(h.Points) != 720 || got != `{"at":"2026-12-22T12:00:00Z","avgMs":120,"maxMs":900,"checks":130,"failed":55}` {
-		t.Errorf("90d has %d steps of %d s, the last %s", len(h.Points), h.StepSeconds, got)
+	if got := short(h.Points[718]); h.StepSeconds != 10800 || len(h.Points) != 720 || got != `{"at":"2026-12-22T09:00:00Z","avgMs":120,"maxMs":900,"checks":120,"failed":45}` {
+		t.Errorf("90d has %d steps of %d s, the last but one %s", len(h.Points), h.StepSeconds, got)
 	}
 	if h.Points[0].Checks != 0 {
 		t.Errorf("the first step of 90d is %s", short(h.Points[0]))

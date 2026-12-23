@@ -410,6 +410,9 @@ func (m monitor) startsOver(d Definition) bool {
 
 // wait makes monitor n, which has that interval, one that was never checked.
 func wait(ctx context.Context, tx *sql.Tx, n int64, interval int, now int64) error {
+	if err := noteLapse(ctx, tx, n, now); err != nil {
+		return err
+	}
 	at, err := note(ctx, tx, n, now, change{at: now, state: stateWaiting})
 	if err != nil {
 		return err
@@ -419,6 +422,25 @@ func wait(ctx context.Context, tx *sql.Tx, n int64, interval int, now int64) err
 		return fmt.Errorf("monitors: store the state of a monitor: %w", err)
 	}
 	return nil
+}
+
+// noteLapse writes into the history of monitor n that it was not measured any more once its last result was too old. While
+// the service runs it does so itself; before its first pass a change by a person would hide the gap.
+func noteLapse(ctx context.Context, tx *sql.Tx, n, now int64) error {
+	if running.Load() {
+		return nil
+	}
+	c := change{state: stateUnmeasured, reason: check.Number(check.Stopped)}
+	err := tx.QueryRowContext(ctx, `SELECT counts_until FROM monitors_state WHERE monitor = ? AND counts_until < ? AND state NOT IN (?, ?)`,
+		n, now, statePaused, stateUnmeasured).Scan(&c.at)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("monitors: read until when the last result counts: %w", err)
+	}
+	_, err = note(ctx, tx, n, now, c)
+	return err
 }
 
 // note writes a change of monitor n into the history and answers the time it wrote. That is not later than now, whatever

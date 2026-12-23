@@ -723,6 +723,9 @@ func (monitorPause) Apply(ctx context.Context, env core.Env, in PauseInput) (Nam
 
 // pause moves m into the state of a paused monitor. What its last check found stays, for whoever looks at it.
 func pause(ctx context.Context, tx *sql.Tx, m monitor, now int64) error {
+	if err := noteLapse(ctx, tx, m.n, now); err != nil {
+		return err
+	}
 	at, err := note(ctx, tx, m.n, now, change{at: now, state: statePaused})
 	if err != nil {
 		return err

@@ -81,10 +81,10 @@ type service struct {
 // nothing from before can be compared with now.
 type start struct {
 	began     int64
-	trusted   bool // the clock, so checks are taken
-	plausible bool // the clock was near the newest stored check when the service began to trust it
-	straight  bool // nothing that is stored lies ahead of the clock
-	purged    int64
+	trusted   bool             // the clock, so checks are taken
+	plausible bool             // the clock was near the newest stored check when the service began to trust it
+	straight  bool             // nothing that is stored lies ahead of the clock
+	booked    int64            // the hour in which the history was booked for the last time
 	open      map[*batch]bool  // the batches in flight
 	flights   map[int64]*batch // the newest one with each monitor
 	traces    map[int64]*trace // of each monitor
@@ -130,7 +130,7 @@ func (s *service) begin(now int64) {
 	for b := range s.open {
 		b.cancel()
 	}
-	s.start = start{began: now, purged: now / hour, open: map[*batch]bool{}, flights: map[int64]*batch{}, traces: map[int64]*trace{},
+	s.start = start{began: now, open: map[*batch]bool{}, flights: map[int64]*batch{}, traces: map[int64]*trace{},
 		held: map[string]hold{}, past: map[string]past{}, sent: sent{}}
 }
 
@@ -251,7 +251,7 @@ func (s *service) pass(ctx context.Context, came *answer, send bool) error {
 		if err := s.alarm(ctx, tx, list, groups, at); err != nil {
 			return err
 		}
-		return s.hourly(ctx, tx, now)
+		return s.hourly(ctx, tx, list, now)
 	}); err != nil {
 		return err
 	}
@@ -266,12 +266,19 @@ func (s *service) pass(ctx context.Context, came *answer, send bool) error {
 	return nil
 }
 
-// hourly does the work of the first pass in each hour.
-func (s *service) hourly(ctx context.Context, tx *sql.Tx, now int64) error {
-	if now/hour == s.purged || now-s.began < hour {
+// hourly does the work of the first pass in each hour: it books what the hours and days before came to, which the first
+// pass after a start does as well, and deletes what is too old, for which it waits an hour after a start.
+func (s *service) hourly(ctx context.Context, tx *sql.Tx, list []known, now int64) error {
+	if now/hour == s.booked {
 		return nil
 	}
-	s.purged = now / hour
+	s.booked = now / hour
+	if err := book(ctx, tx, list, now); err != nil {
+		return err
+	}
+	if now-s.began < hour {
+		return nil
+	}
 	return s.purge(ctx, tx, now)
 }
 
