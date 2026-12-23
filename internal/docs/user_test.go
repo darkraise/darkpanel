@@ -103,6 +103,36 @@ func TestBackupsScopesSayWhere(t *testing.T) {
 	}
 }
 
+// TestTheRolesPageSaysWhatAnOperatorMayDo: an admin reads the page before
+// handing out the role. For what keeps data or runs what an admin set up, it
+// names each action that needs `operate`, and none that needs `admin`.
+func TestTheRolesPageSaysWhatAnOperatorMayDo(t *testing.T) {
+	const page = "docs/user/users-and-roles.md"
+	r, err := registry.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for module, prefix := range map[string]string{
+		"backups": "backups.", "databases": "databases.", "stacks": "stacks.", "docker": "docker.compose.",
+	} {
+		m := regexp.MustCompile(`(?m)^  - ([^.;]*)\]\(modules/` + module + `\.md\)`).FindStringSubmatch(dcRead(t, page))
+		if m == nil {
+			t.Errorf("%s has no line on what an operator may do in %s", page, module)
+			continue
+		}
+		for _, a := range r.Actions() {
+			scope := core.RequiredScope(a.Spec)
+			if !strings.HasPrefix(a.Spec.Name, prefix) || scope == core.ScopeRead {
+				continue
+			}
+			verb := a.Spec.Name[strings.LastIndexByte(a.Spec.Name, '.')+1:]
+			if named := regexp.MustCompile(`\b` + verb + `\b`).MatchString(m[1]); named != (scope == core.ScopeOperate) {
+				t.Errorf("%s names %s for an operator: %t; it needs %s", page, a.Spec.Name, named, scope)
+			}
+		}
+	}
+}
+
 func TestDuIndexLinksEveryPage(t *testing.T) {
 	var links []string
 	for _, target := range duIndexed {

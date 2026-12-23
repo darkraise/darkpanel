@@ -13,9 +13,20 @@ A member's grants each give one of two roles on a target:
   entries, rollouts, alerts and metrics. What a change to a backup repository
   or destination recorded is shown to admins only, because it names where the
   backups go.
-- `operator` adds every change a host's modules offer, such as firewall rules,
-  packages or containers. A few actions stay admin-only on every host, such as
-  revealing a stored secret.
+- `operator` adds the everyday changes on the hosts, such as firewall rules,
+  packages, services and containers. It can also:
+  - run a [backup plan](modules/backups.md);
+  - start, stop, restart and update a [database instance](modules/databases.md);
+  - fetch, deploy and update a [stack](modules/stacks.md);
+  - check for image updates;
+  - update a [Compose project](modules/docker.md).
+
+Every other change to backups, databases, stacks and Compose projects needs an
+admin: to create, change or delete them, to restore a backup, and to turn on
+automatic updates. The same holds for a host's own [users](modules/users.md)
+and [jobs](modules/jobs.md), and for stored secrets. The
+[API reference](../api/README.md) names the scope of every action: `read` is
+what a viewer has, and `operate` what an operator has.
 
 The target is a host group, or `*` for every host, including hosts enrolled
 later. When several grants cover a host, the highest role applies. On the
