@@ -451,7 +451,7 @@ func (r *dnsRig) repair(changeID string) string {
 	if _, err := r.eng.Repair(context.Background(), acAdmin, changeID, core.RepairRequest{}); err != nil {
 		r.Fatal(err)
 	}
-	return r.settled(changeID, core.StateUndoing).State
+	return r.settled(changeID, core.StateUndoing, core.StateRecovering).State
 }
 
 // until waits for what comes about beside the test.

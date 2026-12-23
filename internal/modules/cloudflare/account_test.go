@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/cloud"
+	"github.com/darkraise/darkpanel/internal/controller/cloud/cloudfake"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -479,6 +480,148 @@ func TestAcRecordChangesInProgress(t *testing.T) {
 	})
 	if !slices.Equal(got, want) {
 		t.Errorf("pending %q, want %q", got, want)
+	}
+}
+
+// TestAcWriteCapabilities: what the token may write shows with the first write
+// of each kind. After a refusal in one domain only a write there proves the
+// contrary.
+func TestAcWriteCapabilities(t *testing.T) {
+	r := newDNSRig(t)
+	org := r.srv.AddZone("example.org")
+	run := func(action, input, want string) core.ChangeView {
+		t.Helper()
+		_, cv, err := acRun(t, r.eng, "cloudflare."+action, input)
+		if err != nil || cv.State != want {
+			t.Fatalf("%s %s: %s, want %s", action, input, dnsOutcome(cv, err), want)
+		}
+		return cv
+	}
+	shows := func(when, tunnels, dns string) {
+		t.Helper()
+		var s AccountStatus
+		r.mustRead("cloudflare.account.get", `{}`, &s)
+		var got []string
+		for _, c := range s.Account.Capabilities {
+			got = append(got, strings.TrimSpace(c.Name+" "+c.State+" "+c.Detail))
+		}
+		if want := []string{"tunnels.read ok", "zones.read ok", "tunnels.write " + tunnels, "dns.write " + dns}; !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", when, got, want)
+		}
+	}
+	n := 0
+	create := func(zone, want string) core.ChangeView {
+		t.Helper()
+		n++
+		return run("record.create", fmt.Sprintf(`{"zone":%q,"name":"h%d.%s","type":"A","content":"203.0.113.10"}`, zone, n, zone), want)
+	}
+	notHere := dnFailure(http.StatusForbidden, 10000, "Authentication error")
+	reconnect := func() {
+		t.Helper()
+		run("account.disconnect", `{}`, core.StateCompleted)
+		run("account.connect", acConnectInput(fake.Token), core.StateCompleted)
+		shows("after connecting", "unverified", "unverified")
+	}
+
+	reconnect()
+	tunnel := dnsDecode[TunnelRef](t, run("tunnel.create", `{}`, core.StateCompleted).Output)
+	shows("after a new tunnel", "ok", "unverified")
+	r.srv.Cloud().Fail(http.MethodPost, r.path("/dns_records"), dnFailure(http.StatusForbidden, 1046, "read only"))
+	create("example.com", core.StateFailed)
+	shows("after a record that Cloudflare manages", "ok", "unverified")
+	create("example.com", core.StateCompleted)
+	shows("after a new record", "ok", "ok")
+
+	reconnect()
+	run("hostname.add", haInputWith(tunnel.Name, "first.example.com", haService), core.StateCompleted)
+	shows("after a new host name", "ok", "ok")
+
+	// What is found after a lost answer was carried out, unless the last word is a refusal.
+	reconnect()
+	r.srv.Cloud().Fail(http.MethodPost, r.path("/dns_records"), cloudfake.Fault{LoseResponse: true})
+	found := r.recordID(create("example.com", core.StateCompleted).ID)
+	shows("after a new record without an answer", "unverified", "ok")
+	r.srv.Cloud().Fail(http.MethodDelete, r.path("/dns_records/"+found), cloudfake.Fault{LoseResponse: true})
+	r.srv.Cloud().Fail(http.MethodDelete, r.path("/dns_records/"+found), notHere)
+	run("record.delete", fmt.Sprintf(`{"zone":"example.com","record":%q,"name":%q}`, found, r.record(found).Name), core.StateCompleted)
+	shows("after a deletion without an answer, and a refusal", "unverified", "missing not for example.com")
+
+	r.srv.SetZonePermissions(org, fake.PermZoneRead, fake.PermDNSRead)
+	create("example.org", core.StateFailed)
+	shows("after a refusal in one domain", "unverified", "missing not for example.org")
+	made := create("example.com", core.StateCompleted)
+	shows("after a new record in the other one", "unverified", "missing not for example.org")
+	r.srv.SetZonePermissions(org, fake.PermZoneRead, fake.PermDNSWrite)
+	create("example.org", core.StateCompleted)
+	shows("after a new record in that one", "unverified", "ok")
+
+	// The tunnel host names write both. Their removal knows the domain by its id alone.
+	configuration := "/accounts/" + fake.AccountID + "/cfd_tunnel/" + tunnel.ID + "/configurations"
+	app := haInputWith(tunnel.Name, "app.example.org", haService)
+	r.srv.Cloud().Fail(http.MethodPut, configuration, notHere)
+	run("hostname.add", app, core.StateFailed)
+	shows("after a refused rule", "missing cloud.permission_missing", "ok")
+	run("hostname.add", app, core.StateCompleted)
+	shows("after a rule", "ok", "ok")
+	r.srv.SetZonePermissions(org, fake.PermZoneRead, fake.PermDNSRead)
+	removed := run("hostname.remove", `{"hostname":"app.example.org"}`, core.StateNeedsRepair)
+	shows("after a refused removal of its record", "ok", "missing not for example.org")
+	r.srv.SetZonePermissions(org, fake.PermZoneRead, fake.PermDNSWrite)
+	if got := r.repair(removed.ID); got != core.StateCompleted {
+		t.Fatalf("the repair of the removal ends %s", got)
+	}
+	shows("after its removal", "ok", "ok")
+
+	// Undos write as well.
+	r.srv.Cloud().Fail(http.MethodDelete, r.path("/dns_records/"+r.recordID(made.ID)), notHere)
+	if _, err := r.eng.Undo(t.Context(), acAdmin, made.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.settled(made.ID, core.StateUndoing)
+	shows("after a refused undo", "ok", "missing not for example.com")
+	r.repair(made.ID)
+	shows("after the undo", "ok", "ok")
+	added := run("hostname.add", app, core.StateCompleted)
+	r.srv.SetZonePermissions(org, fake.PermZoneRead, fake.PermDNSRead)
+	create("example.org", core.StateFailed)
+	shows("after another refusal", "ok", "missing not for example.org")
+	r.srv.SetZonePermissions(org, fake.PermZoneRead, fake.PermDNSWrite)
+	r.undo(added.ID)
+	shows("after the undo of a host name", "ok", "ok")
+
+	second := dnsDecode[TunnelRef](t, run("tunnel.create", `{}`, core.StateCompleted).Output)
+	r.srv.Cloud().Fail(http.MethodPut, configuration, notHere)
+	run("hostname.add", app, core.StateFailed)
+	shows("after another refused rule", "missing cloud.permission_missing", "ok")
+	run("tunnel.delete", fmt.Sprintf(`{"tunnel":%q}`, second.ID), core.StateCompleted)
+	shows("after a deleted tunnel", "ok", "ok")
+}
+
+// TestAcNoteIsBrief: what a write shows of the token is only noted. When
+// Cloudflare does not answer what that takes, the removal of a host name goes
+// on after three seconds.
+func TestAcNoteIsBrief(t *testing.T) {
+	r := newDNSRig(t)
+	tunnel := trTunnel(t, r.h, r.srv, "darkpanel-a")
+	if _, cv, err := acRun(t, r.eng, "cloudflare.hostname.add", haInputWith(tunnel.Name, "app.example.com", haService)); err != nil || cv.State != core.StateCompleted {
+		t.Fatalf("the host name: %s", dnsOutcome(cv, err))
+	}
+	pv, err := r.eng.Plan(t.Context(), acAdmin, core.ActionRef{Name: "cloudflare.hostname.remove", Version: 1}, json.RawMessage(`{"hostname":"app.example.com"}`), core.PlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrived, _ := r.srv.Cloud().Hold(http.MethodGet, r.path(""))
+	a := r.start(pv)
+	dnsWait(t, "the question for the name of the domain", arrived)
+	r.h.clock.Advance(3*time.Second - time.Nanosecond)
+	select {
+	case <-a.done:
+		t.Fatalf("it did not wait for the answer: %s", a.end(t))
+	case <-time.After(20 * time.Millisecond):
+	}
+	r.h.clock.Advance(time.Nanosecond)
+	if got := a.end(t); got != core.StateCompleted {
+		t.Errorf("the removal: %s", got)
 	}
 }
 

@@ -381,7 +381,9 @@ func (h hostnameHandler) removeRecord(ctx context.Context, env core.Env, a *api,
 	case rec.Type != "CNAME" || !strings.HasSuffix(rec.Content, ".cfargotunnel.com") || rec.Comment != hostnameMarker(e.ChangeID):
 		return hostnameConflict("DNS record %s (%s) is no longer the CNAME change %s created; it was left in place", rec.Name, id, e.ChangeID)
 	default:
-		if err := a.DeleteDNSRecord(ctx, zoneID, id); err != nil && !hostnameAbsent(err) {
+		err := a.DeleteDNSRecord(ctx, zoneID, id)
+		defer func() { a.noteCapability(ctx, env, capDNSWrite, Zone{ID: zoneID}, err) }()
+		if err != nil && !hostnameAbsent(err) {
 			if tunnelRefused(err) {
 				return core.Definite(err)
 			}
@@ -449,7 +451,10 @@ func (h hostnameHandler) removeRule(ctx context.Context, env core.Env, a *api, e
 				hostname, tunnel.Name, e.ChangeID)
 		}
 		out, _ := ingress.Remove(cfg, hostname)
-		if readBack, err = h.c.putConfiguration(ctx, a, tunnel, out); err != nil {
+		if err := writeConfiguration(ctx, env, a, tunnel, out); err != nil {
+			return err
+		}
+		if readBack, err = h.c.readBack(ctx, a, tunnel, out); err != nil {
 			return err
 		}
 	}
@@ -464,14 +469,15 @@ func (h hostnameHandler) removeRule(ctx context.Context, env core.Env, a *api, e
 	})
 }
 
-// putConfiguration writes cfg as the tunnel's configuration and answers the
-// configuration read back, which must hash as cfg does. Only a Definite
-// error guarantees that nothing was written.
-func (c cf) putConfiguration(ctx context.Context, a *api, t tunnelRow, cfg ingress.Config) (ingress.Config, error) {
-	if err := a.PutConfiguration(ctx, t.ID, cfg); err != nil {
-		return ingress.Config{}, fmt.Errorf("cloudflare: write the configuration of tunnel %s: %w", t.Name, err)
+// writeConfiguration writes cfg as the tunnel's configuration. Only a
+// Definite error guarantees that nothing was written.
+func writeConfiguration(ctx context.Context, env core.Env, a *api, t tunnelRow, cfg ingress.Config) error {
+	err := a.PutConfiguration(ctx, t.ID, cfg)
+	a.noteCapability(ctx, env, capTunnelsWrite, Zone{}, err)
+	if err != nil {
+		return fmt.Errorf("cloudflare: write the configuration of tunnel %s: %w", t.Name, err)
 	}
-	return c.readBack(ctx, a, t, cfg)
+	return nil
 }
 
 // readBack reads the tunnel's configuration after a write of sent and

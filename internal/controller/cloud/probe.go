@@ -17,7 +17,7 @@ const (
 type Capability struct {
 	Name   string `json:"name"`
 	State  string `json:"state"`            // "ok" | "missing" | "unverified"
-	Detail string `json:"detail,omitempty"` // a missing capability: the error code
+	Detail string `json:"detail,omitempty"` // a missing capability: the error code, or where it is missing
 }
 
 // Probe is one harmless read that proves a read capability. A nil Read

@@ -216,7 +216,9 @@ func (h hostnameRemoveHandler) removeRecord(ctx context.Context, env core.Env, r
 	if err != nil {
 		return err
 	}
-	if err := r.a.DeleteDNSRecord(ctx, r.row.ZoneID, r.record.ID); err != nil && !hostnameAbsent(err) {
+	deleted := r.a.DeleteDNSRecord(ctx, r.row.ZoneID, r.record.ID)
+	defer func() { r.a.noteCapability(ctx, env, capDNSWrite, Zone{ID: r.row.ZoneID}, deleted) }()
+	if err := deleted; err != nil && !hostnameAbsent(err) {
 		err = fmt.Errorf("cloudflare: delete DNS record %s of %s: %w", r.record.ID, r.row.Hostname, err)
 		if tunnelRefused(err) {
 			err = core.Definite(err)
@@ -256,9 +258,8 @@ func (h hostnameRemoveHandler) removeRule(ctx context.Context, env core.Env, r h
 		return ingress.Config{}, false, err
 	}
 	next, _ := ingress.Remove(cfg, hostname)
-	if err := r.a.PutConfiguration(ctx, r.tunnel.ID, next); err != nil {
-		return ingress.Config{}, false, hostnameWriteFailed(ctx, env, seq, eff.Resource,
-			fmt.Errorf("cloudflare: write the configuration of tunnel %s: %w", r.tunnel.Name, err))
+	if err := writeConfiguration(ctx, env, r.a, r.tunnel, next); err != nil {
+		return ingress.Config{}, false, hostnameWriteFailed(ctx, env, seq, eff.Resource, err)
 	}
 	readBack, err := r.a.Configuration(ctx, r.tunnel.ID)
 	if err != nil {

@@ -30,8 +30,10 @@ no API call and no page shows it again.
 Connecting probes what the token can read, which are the tunnels of the account
 and its zones, and reports each of those capabilities as `ok` or `missing`. It
 reports the two write capabilities, `tunnels.write` and `dns.write`, as
-`unverified`, because a probe would have to write. They become known only when a
-write succeeds.
+`unverified`, because a probe would have to write. Each becomes `ok` with the
+first write of its kind, and `missing` when Cloudflare refuses a write because
+the token lacks the permission. `dns.write` then names the domain, as in
+`not for example.org`, and only a write in that domain makes it `ok` again.
 
 Cloudflare offers no protection against two clients that change one tunnel at
 once, so you must not edit a tunnel that Darkpanel created in the Cloudflare

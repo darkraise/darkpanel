@@ -2,9 +2,13 @@ package cloudflare
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/cloud"
 	"github.com/darkraise/darkpanel/internal/core"
@@ -103,6 +107,55 @@ func probeCapabilities(ctx context.Context, a *api) []cloud.Capability {
 		{Name: capTunnelsRead, Read: func(ctx context.Context) error { _, err := a.Tunnels(ctx, ""); return err }},
 		{Name: capZonesRead, Read: func(ctx context.Context) error { _, err := a.Zones(ctx); return err }},
 	}, []string{capTunnelsWrite, capDNSWrite})
+}
+
+// noteTime bounds what noteCapability asks Cloudflare: the change that it is
+// called from waits for it, and other changes wait for that one.
+const noteTime = 3 * time.Second
+
+// noteCapability stores what a write shows of the token: that it may do what
+// name says, or that it may not, in zone or for the tunnels in the account.
+// After a refusal in one zone only a write in that one proves the contrary.
+// The write itself does not depend on it.
+func (a *api) noteCapability(ctx context.Context, env core.Env, name string, zone Zone, err error) {
+	code := cloud.ErrorCode(err)
+	refused := cloud.Status(err) == http.StatusForbidden && (code == "10000" || code == "9109")
+	if err != nil && !refused {
+		return
+	}
+	detail := string(errcode.CloudPermissionMissing)
+	if zone.ID != "" {
+		if zone.Name == "" {
+			// Who removes a record knows its zone by the id.
+			brief, cancel := within(ctx, env.Clock, noteTime)
+			zone, err = a.Zone(brief, zone.ID)
+			cancel()
+			if err != nil {
+				return
+			}
+		}
+		detail = "not for " + zone.Name
+	}
+	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
+		acct, _, err := loadAccount(ctx, tx)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(acct.Capabilities, func(c cloud.Capability) bool { return c.Name == name })
+		if i < 0 {
+			return nil
+		}
+		switch c := &acct.Capabilities[i]; {
+		case refused:
+			c.State, c.Detail = cloud.CapabilityMissing, detail
+		case c.State != cloud.CapabilityMissing || c.Detail == detail:
+			c.State, c.Detail = cloud.CapabilityOK, ""
+		}
+		return setCapabilities(ctx, tx, acct)
+	})
+	if err != nil {
+		env.Log.Warn("cloudflare: store what the token may do", "capability", name, "error", err)
+	}
 }
 
 // cleanupDetail names every pending cleanup item.

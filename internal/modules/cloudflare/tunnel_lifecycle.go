@@ -89,8 +89,9 @@ func tunnelNameOf(e core.Effect) string {
 // tunnelDeleteAtProvider deletes the tunnel at Cloudflare. A tunnel already
 // gone counts as deleted: the cloud client resends a DELETE whose response
 // was lost, and the resend finds the tunnel gone.
-func tunnelDeleteAtProvider(ctx context.Context, a *api, id string) error {
+func tunnelDeleteAtProvider(ctx context.Context, env core.Env, a *api, id string) error {
 	err := a.DeleteTunnel(ctx, id)
+	a.noteCapability(ctx, env, capTunnelsWrite, Zone{}, err)
 	switch {
 	case err == nil || cloud.Status(err) == http.StatusNotFound:
 		return nil
@@ -278,6 +279,7 @@ func (h tunnelCreator) Apply(ctx context.Context, env core.Env, _ TunnelCreateIn
 		return TunnelRef{}, err
 	}
 	t, err := a.CreateTunnel(ctx, name)
+	a.noteCapability(ctx, env, capTunnelsWrite, Zone{}, err)
 	if err != nil {
 		// Any error but a refusal stays intended for the engine to settle.
 		if !tunnelRefused(err) {
@@ -350,7 +352,7 @@ func (h tunnelCreator) Inverse(ctx context.Context, env core.Env, e core.Effect)
 	if err := h.busy(ctx, env, a, tunnelRow{ID: id, Name: tunnelNameOf(e)}, true); err != nil {
 		return core.InverseResult{}, err
 	}
-	if err := tunnelDeleteAtProvider(ctx, a, id); err != nil {
+	if err := tunnelDeleteAtProvider(ctx, env, a, id); err != nil {
 		return core.InverseResult{}, err
 	}
 	return core.InverseResult{}, nil
@@ -447,7 +449,7 @@ func (h tunnelDeleter) Apply(ctx context.Context, env core.Env, in TunnelInput) 
 		if err != nil {
 			return TunnelRef{}, err
 		}
-		if err := tunnelDeleteAtProvider(ctx, d.a, id); err != nil {
+		if err := tunnelDeleteAtProvider(ctx, env, d.a, id); err != nil {
 			// Any error but a refusal stays intended for the engine to settle.
 			if !core.IsDefinite(err) {
 				return TunnelRef{}, err

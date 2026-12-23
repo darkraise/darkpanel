@@ -114,19 +114,26 @@ func loadAccount(ctx context.Context, q queryer) (account, bool, error) {
 
 // insertAccount inserts a. It fails when an account row exists already.
 func insertAccount(ctx context.Context, tx *sql.Tx, a account) error {
-	caps := a.Capabilities
-	if caps == nil {
-		caps = []cloud.Capability{}
-	}
-	capsJSON, err := json.Marshal(caps)
-	if err != nil {
-		return fmt.Errorf("cloudflare: encode account capabilities: %w", err)
-	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO cloudflare_accounts (id, account_id, token_ct, capabilities_json, connected_at)
-		VALUES (?, ?, ?, ?, ?)`, a.ID, a.AccountID, a.TokenCT, string(capsJSON), storeFormatTime(a.ConnectedAt)); err != nil {
+		VALUES (?, ?, ?, ?, ?)`, a.ID, a.AccountID, a.TokenCT, capabilitiesJSON(a), storeFormatTime(a.ConnectedAt)); err != nil {
 		return fmt.Errorf("cloudflare: insert account: %w", err)
 	}
 	return nil
+}
+
+// setCapabilities stores the capabilities of a.
+func setCapabilities(ctx context.Context, tx *sql.Tx, a account) error {
+	return storeUpdate(ctx, tx, "set account capabilities", `UPDATE cloudflare_accounts SET capabilities_json = ? WHERE id = ?`,
+		capabilitiesJSON(a), a.ID)
+}
+
+func capabilitiesJSON(a account) string {
+	if len(a.Capabilities) == 0 {
+		return "[]"
+	}
+	// Marshalling a list of structs of strings cannot fail.
+	b, _ := json.Marshal(a.Capabilities)
+	return string(b)
 }
 
 // deleteAccount deletes the account with that id. No such row is not an

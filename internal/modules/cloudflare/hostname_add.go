@@ -250,10 +250,8 @@ func (h hostnameAddHandler) Apply(ctx context.Context, env core.Env, in Hostname
 	if err != nil {
 		return HostnameView{}, err
 	}
-	err = ad.a.PutConfiguration(ctx, ad.tunnel.ID, ad.next)
-	if err != nil {
-		return HostnameView{}, hostnameWriteFailed(ctx, env, seq, ruleEff.Resource,
-			fmt.Errorf("cloudflare: write the configuration of tunnel %s: %w", ad.tunnel.Name, err))
+	if err := writeConfiguration(ctx, env, ad.a, ad.tunnel, ad.next); err != nil {
+		return HostnameView{}, hostnameWriteFailed(ctx, env, seq, ruleEff.Resource, err)
 	}
 	readBack, err := h.c.readBack(ctx, ad.a, ad.tunnel, ad.next)
 	if err != nil {
@@ -286,6 +284,7 @@ func (h hostnameAddHandler) Apply(ctx context.Context, env core.Env, in Hostname
 		return HostnameView{}, err
 	}
 	rec, err := ad.a.CreateDNSRecord(ctx, ad.zone.ID, want)
+	ad.a.noteCapability(ctx, env, capDNSWrite, ad.zone, err)
 	if err != nil {
 		return HostnameView{}, hostnameWriteFailed(ctx, env, seq, recEff.Resource,
 			fmt.Errorf("cloudflare: create the DNS record of %s: %w", in.Hostname, err))

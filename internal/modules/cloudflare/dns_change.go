@@ -384,9 +384,13 @@ func plannedState(ctx context.Context, env core.Env) (hash string, err error) {
 // error is definite when it was not, and otherwise nobody knows.
 func (h recordHandler) write(ctx context.Context, env core.Env, a *api, z Zone, c records.Change, e core.Effect, want json.RawMessage) (*records.Record, error) {
 	stored, err := send(ctx, env, a, z, c)
+	a.noteCapability(ctx, env, capDNSWrite, z, err)
 	if err == nil || core.IsDefinite(err) {
 		return stored, err
 	}
+	// The client sends a deletion again by itself: the last attempt can be
+	// refused while an earlier one got no answer.
+	refused := attemptRefused(recordsPath(z.ID), err)
 	for i := range lookBacks {
 		if i > 0 && h.c.pause(ctx, env.Clock, lookBackWait) != nil {
 			break
@@ -395,10 +399,11 @@ func (h recordHandler) write(ctx context.Context, env core.Env, a *api, z Zone, 
 		switch {
 		case lost != nil:
 		case tunnelSameJSON(obs.Current.State, want):
+			if !refused {
+				a.noteCapability(ctx, env, capDNSWrite, z, nil)
+			}
 			return answered(obs.Current)
-		case c.After == nil && attemptRefused(recordsPath(z.ID), err):
-			// An earlier attempt got no answer, but the record is there and the
-			// last one was refused.
+		case refused:
 			return nil, core.Definite(err)
 		}
 	}
