@@ -36,9 +36,9 @@ func unitName(name string) string { return unitPrefix + name + ".service" }
 // While the interface is there, the host passes nothing on that comes out of the
 // tunnel. UFW by itself lets pings through, and Docker before version 28 lets
 // everybody reach a published port at the container's own address, one that is
-// published on 127.0.0.1 too. The raw table is the place, because after it a
-// published port of the host cannot be told from the container's own, and neither
-// UFW nor Docker empties it. A host without iptables goes without the rule.
+// published on 127.0.0.1 too. The rule stands in the raw table, which a packet to
+// a published port of the host passes before Docker sends it on to the container,
+// and which neither UFW nor Docker empties. A host without iptables goes without.
 func unitText(name string) string {
 	command := paths.Production().Binary() + " agent wireguard "
 	rule := func(verb string) string {
