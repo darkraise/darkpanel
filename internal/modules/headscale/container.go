@@ -66,6 +66,22 @@ type objects struct {
 	volume    *dockerapi.Volume
 }
 
+// identities tell objects apart from later ones of the same names, "" for one that is not there.
+type identities struct{ container, network, volume string }
+
+func (o objects) ids() (i identities) {
+	if o.container != nil {
+		i.container = o.container.ID
+	}
+	if o.network != nil {
+		i.network = o.network.ID
+	}
+	if o.volume != nil {
+		i.volume = "made " + o.volume.CreatedAt
+	}
+	return i
+}
+
 // objects refuses a container or a network that somebody else made. The volume needs no label, since one that was
 // restored from a backup has none.
 func (m module) objects(ctx context.Context) (objects, error) {

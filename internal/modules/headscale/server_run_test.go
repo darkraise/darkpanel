@@ -213,6 +213,20 @@ func TestRunCutOff(t *testing.T) {
 			clean(t, r, c, "the agent stopped while the server was being deployed")
 		})
 	}
+	t.Run("somebody else makes the volume meanwhile", func(t *testing.T) {
+		r := newRig(t)
+		r.setStep(func(s string) error {
+			if s != "pull image" {
+				return nil
+			}
+			_, err := r.docker.CreateVolume(t.Context(), dockerapi.VolumeCreate{Name: volumeName})
+			return err
+		})
+		c := r.apply("server.run", in)
+		if left := r.docker.left(); c.State != core.StateFailed || c.Error.Code != string(errcode.DockerInUse) || !slices.Equal(left, []string{"volume"}) {
+			t.Errorf("the change ended %s and left %q: %+v, want the volume left alone", c.State, left, c.Error)
+		}
+	})
 	t.Run("stopped", func(t *testing.T) {
 		r := newRig(t)
 		r.m.d.healthWait = time.Minute

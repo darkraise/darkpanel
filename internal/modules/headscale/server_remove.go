@@ -61,12 +61,11 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in wire.RemoveInp
 		return core.PlanOutcome{}, err
 	}
 	diff := []core.DiffLine{line("-", "Headscale server %s", r.Domain)}
-	var ids []string
 	if o.container != nil {
-		diff, ids = append(diff, line("-", "container %s", containerName)), append(ids, o.container.ID)
+		diff = append(diff, line("-", "container %s", containerName))
 	}
 	if o.network != nil {
-		diff, ids = append(diff, line("-", "network %s", networkName)), append(ids, o.network.ID)
+		diff = append(diff, line("-", "network %s", networkName))
 	}
 	diff = append(diff, h.lost(ctx, env, r)...)
 	switch {
@@ -82,7 +81,7 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in wire.RemoveInp
 		diff = append(diff, line(" ", "the volume %s with the data stays, and the server can be deployed on it again", volumeName))
 	}
 	return core.PlanOutcome{Diff: diff, Confirmation: r.Domain,
-		StateHash: stateHash(r.Domain, r.ContainerID, strings.Join(ids, ","), o.volume != nil, in.DeleteData)}, nil
+		StateHash: stateHash(r.Domain, o.ids(), in.DeleteData)}, nil
 }
 
 // lost names the devices that lose their network.

@@ -210,14 +210,7 @@ func (h runHandler) Plan(ctx context.Context, env core.Env, in wire.RunInput) (c
 
 // hash covers what is made and what it is made from. The relay list and where the name leads change by themselves.
 func (d deployment) hash() string {
-	var container, network string
-	if d.found.container != nil {
-		container = d.found.container.ID
-	}
-	if d.found.network != nil {
-		network = d.found.network.ID
-	}
-	return stateHash(Image, d.domain, d.baseDomain, d.subnet, container, network, d.found.volume != nil, d.marker)
+	return stateHash(Image, d.domain, d.baseDomain, d.subnet, d.found.ids(), d.marker)
 }
 
 func (h runHandler) Apply(ctx context.Context, env core.Env, in wire.RunInput) (wire.Run, error) {
@@ -233,11 +226,8 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in wire.RunInput) (
 		return wire.Run{}, err
 	}
 	now := env.Clock.Now()
-	r := &row{Domain: d.domain, BaseDomain: d.baseDomain, Subnet: d.subnet, Address: addressIn(d.subnet), Image: Image, Phase: wire.PhaseCreating,
-		MadeNetwork: d.found.network == nil, MadeVolume: d.found.volume == nil, ChangeID: env.ChangeID, CreatedAt: now}
-	if d.found.container != nil {
-		r.ContainerID = d.found.container.ID
-	}
+	r := &row{Domain: d.domain, BaseDomain: d.baseDomain, Subnet: d.subnet, Address: addressIn(d.subnet), Image: Image, ContainerID: d.found.ids().container,
+		Phase: wire.PhaseCreating, ChangeID: env.ChangeID, CreatedAt: now}
 	if err := saveRow(ctx, env.DB, now, r); err != nil {
 		return wire.Run{}, err
 	}
@@ -262,6 +252,16 @@ func (h runHandler) deploy(ctx context.Context, env core.Env, r *row, d deployme
 	}
 	r.RelaysFrom = from
 	if err := h.m.ensureImage(ctx, env, r.Image); err != nil {
+		return err
+	}
+	// The pull can take minutes. What somebody else gave these names meanwhile must not be taken away with the server.
+	if now, err := h.m.objects(ctx); err != nil {
+		return err
+	} else if now.ids() != d.found.ids() {
+		return refuse(errcode.DockerInUse, "the container, the network or the volume named %s changed while the image was pulled; plan the deployment again", containerName)
+	}
+	r.MadeNetwork, r.MadeVolume = d.found.network == nil, d.found.volume == nil
+	if err := saveRow(ctx, env.DB, env.Clock.Now(), r); err != nil {
 		return err
 	}
 	if d.found.container != nil {
@@ -467,7 +467,7 @@ func (m module) takeBack(ctx context.Context, env core.Env, r *row) error {
 		err = nil
 	case err != nil:
 		return dockerError("look for the container "+containerName, err)
-	case c.ID != r.ContainerID:
+	case c.ID != r.ContainerID && c.Config.Labels[core.LabelModule] == ID:
 		err = m.dropContainer(ctx)
 	}
 	if err == nil && r.MadeNetwork {

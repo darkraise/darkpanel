@@ -80,11 +80,7 @@ func (h restartHandler) Plan(ctx context.Context, env core.Env, _ wire.RestartIn
 	default:
 		diff = append(diff, line("+", "start of the container %s", containerName))
 	}
-	id := ""
-	if s.found.container != nil {
-		id = s.found.container.ID
-	}
-	return core.PlanOutcome{Diff: diff, StateHash: stateHash(s.r.Domain, s.r.Image, s.r.Phase, s.anew, id, running)}, nil
+	return core.PlanOutcome{Diff: diff, StateHash: stateHash(s.r.Domain, s.r.Image, s.r.Phase, s.anew, s.found.ids(), running)}, nil
 }
 
 func (h restartHandler) Apply(ctx context.Context, env core.Env, _ wire.RestartInput) (wire.Status, error) {
