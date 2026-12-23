@@ -27,7 +27,7 @@ const (
 	// them because somebody asked: the daily checks go on whatever people do.
 	places   = 4
 	maxAsked = 3
-	// fresh is how long a check that has ended answers whoever asks for one.
+	// fresh is how long a good check answers whoever asks for one.
 	fresh = 10 * time.Second
 	// retryAfter is how long a host is left alone after a check that failed
 	// as a whole while the host was connected.
@@ -60,7 +60,7 @@ type service struct {
 	asked   []string             // the hosts that wait for a check that somebody asked for
 	running map[string]*flight   // by host
 	tried   map[string]bool      // the hosts of the checks that ended since the last tick
-	ended   map[string]time.Time // when the last check of a host ended, for a while
+	ended   map[string]time.Time // when the last good check of a host ended, for a while
 }
 
 // flight is a check that runs.
@@ -152,14 +152,14 @@ func (s *service) start(ctx context.Context, host string, asked bool) {
 	s.checks.Go(func() {
 		why, err := s.check(ctx, host)
 		s.mu.Lock()
-		// That a daily check finds the host offline is nothing to keep.
-		if f.wanted || errcode.From(err).Code != errcode.HostOffline {
-			if err != nil {
-				s.mu.Unlock()
-				s.fail(ctx, host, why, err)
-				s.mu.Lock()
-			}
+		switch {
+		case err == nil:
 			s.ended[host] = s.clock.Now()
+		// That a daily check finds the host offline is nothing to keep.
+		case f.wanted || errcode.From(err).Code != errcode.HostOffline:
+			s.mu.Unlock()
+			s.fail(ctx, host, why, err)
+			s.mu.Lock()
 		}
 		delete(s.running, host)
 		s.tried[host] = true
@@ -168,15 +168,15 @@ func (s *service) start(ctx context.Context, host string, asked bool) {
 	})
 }
 
-// recent reports whether a check of a host has just ended. The caller holds
-// s.mu.
+// recent reports whether a good check of a host has just ended. One that failed
+// has looked at nothing. The caller holds s.mu.
 func (s *service) recent(host string) bool {
 	at, ok := s.ended[host]
 	ago := s.clock.Now().Sub(at)
 	return ok && ago >= 0 && ago < fresh
 }
 
-// ask puts a host in line for a check, unless one runs or has just ended.
+// ask puts a host in line for a check, unless one runs or has just ended well.
 func (s *service) ask(host string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

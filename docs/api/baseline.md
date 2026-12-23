@@ -196,7 +196,7 @@ Returned in the `output` field of the response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `state` | string | yes | started: the host is checked as soon as there is room; running: a check of it runs already; recent: one has just ended. Values: started, running, recent. |
+| `state` | string | yes | started: the host is checked as soon as there is room; running: a check of it runs already; recent: one has just ended well. Values: started, running, recent. |
 
 ## baseline.report.get v1
 

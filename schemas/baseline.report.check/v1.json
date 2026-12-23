@@ -37,7 +37,7 @@
               "running",
               "recent"
             ],
-            "description": "started: the host is checked as soon as there is room; running: a check of it runs already; recent: one has just ended."
+            "description": "started: the host is checked as soon as there is room; running: a check of it runs already; recent: one has just ended well."
           }
         },
         "type": "object",

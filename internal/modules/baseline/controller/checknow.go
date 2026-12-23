@@ -17,7 +17,7 @@ const (
 
 // CheckResult is the output of baseline.report.check.
 type CheckResult struct {
-	State string `json:"state" jsonschema:"enum=started,enum=running,enum=recent" jsonschema_description:"started: the host is checked as soon as there is room; running: a check of it runs already; recent: one has just ended."`
+	State string `json:"state" jsonschema:"enum=started,enum=running,enum=recent" jsonschema_description:"started: the host is checked as soon as there is room; running: a check of it runs already; recent: one has just ended well."`
 }
 
 // notChecked says why a host in a state is not checked.

@@ -579,6 +579,43 @@ func TestCheckNowOnAnOfflineHost(t *testing.T) {
 	})
 }
 
+// A check that failed has looked at nothing, so it answers nobody who asks
+// again, however soon. Whoever starts the agent and presses once more gets a
+// check.
+func TestCheckNowAfterAFailure(t *testing.T) {
+	inFleet(t, func(f *fleet) {
+		broken := map[string]func(*world){"offline": func(w *world) { w.offline = true }, "fails": fails("baseline.host.facts", errcode.New(errcode.Internal, "disk full"))}
+		for h := range broken {
+			f.world(h)
+		}
+		f.begin()
+		f.pass(time.Minute)
+		for h, breaks := range broken {
+			f.change(h, breaks)
+			f.ask(h)
+		}
+		f.pass(2 * time.Second)
+		for h := range broken {
+			if r := f.report(admin, h); r.Failed == nil || r.CheckedAt != stamped(t0) {
+				t.Errorf("%s: after a check that failed the report is of %s, %+v", h, r.CheckedAt, r.Failed)
+			}
+			f.change(h, func(w *world) { w.offline = false }, fails("baseline.host.facts", nil))
+			if got := f.ask(h); got != "started" {
+				t.Errorf("%s: 2 seconds after a check that failed a press says %s", h, got)
+			}
+		}
+		f.pass(time.Second)
+		for h := range broken {
+			if r := f.report(admin, h); r.Failed != nil || r.CheckedAt != stamped(t0.Add(time.Minute+2*time.Second)) {
+				t.Errorf("%s: the second press left the report of %s, %+v", h, r.CheckedAt, r.Failed)
+			}
+			if got := f.ask(h); got != "recent" {
+				t.Errorf("%s: a second after a good check a press says %s", h, got)
+			}
+		}
+	})
+}
+
 // A check that is cut off by the end of the controller leaves nothing, and the
 // host is still due.
 func TestTheControllerStopsInTheMiddle(t *testing.T) {
