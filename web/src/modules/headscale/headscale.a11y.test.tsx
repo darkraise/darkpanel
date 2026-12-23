@@ -4,13 +4,13 @@ import { Route, Routes } from "react-router"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { ChangeError } from "@/api/types"
 import { expectNoAxeViolations, focusedName } from "@/test/a11y"
-import { makeChange, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { makeChange, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import {
   behindOwn, certificateRefused, deployPlan, deviceLists, empties, headscaleNow, hostIdOf, hostLists, hosts, instances, joined, joinPlan, keyLists, loginRefused, policies, serverLists, servers, userLists, type Found,
 } from "./fixtures"
 import HeadscaleGlobal from "./global"
 import { headscaleKey } from "./headscale"
-import type { HostOptions } from "./types"
+import type { HostOptions, Policy } from "./types"
 
 const ID = hostIdOf("web-1")
 const onController = (action: string, op = "read") => `POST /api/v1/actions/${action}/v1/${op}`
@@ -364,5 +364,21 @@ describe("the lists of a server", () => {
         await expectNoAxeViolations(container)
       },
     )
+  })
+
+  test("a policy that is loaded anew reviews nothing of the text before it", async () => {
+    let stored: Policy = policies.first
+    let answer: (r: StubResponse) => void = () => {}
+    const { client } = at(LISTS.find((l) => l.page === "policy")!, servers.fine, () => ok(stored), {
+      [`POST /api/v1/hosts/${ID}/actions/headscale.policy.set/v1/plan`]: () => new Promise<StubResponse>((resolve) => (answer = resolve)),
+    })
+    await type("Access policy (HuJSON)", " ")
+    await press("Review changes")
+    stored = policies.changed
+    await act(() => client.invalidateQueries({ queryKey: headscaleKey("policy") }))
+    await press("Load it")
+    await act(async () => answer({ body: makePlan("headscale.policy.set", { hostId: ID }) }))
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Access policy (HuJSON)").value).toBe(policies.changed.text)
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 })

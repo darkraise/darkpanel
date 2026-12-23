@@ -70,7 +70,10 @@ export function PolicyPage({ server, live }: OfServer) {
             disabled={!live || changed}
             refused={changed ? undefined : (plan.refused.text ?? plan.refused[""])}
             changedElsewhere={changed ? "The policy changed since you opened it." : undefined}
-            onLoad={() => setDraft(null)}
+            onLoad={() => {
+              setDraft(null)
+              plan.forget()
+            }}
             onReview={(text) => plan.submit(editor.current!.querySelector("form")!, { base: draft?.base ?? stored.hash, text })}
           />
         </div>
