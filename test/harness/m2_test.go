@@ -483,7 +483,13 @@ func scenarioRevoke(ctx context.Context, t *testing.T, f *fleet) {
 	if h, _ := findHost(hosts, f.agentID); h.Online {
 		t.Errorf("the revoked host %s came back online", f.agentID)
 	}
+	enrollAgain(ctx, t, f)
+}
 
+// enrollAgain enrolls the revoked agent as the host it was, and waits until it
+// is online.
+func enrollAgain(ctx context.Context, t *testing.T, f *fleet) {
+	t.Helper()
 	var grant core.EnrollmentGrant
 	if _, err := f.api.Apply(ctx, "", "core.host.token/v1", core.HostTokenInput{HostID: f.agentID, ControllerAddress: agentAddress}, &grant); err != nil {
 		t.Fatal(err)
