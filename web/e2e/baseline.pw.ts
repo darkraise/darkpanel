@@ -445,14 +445,18 @@ test("states: a module that is off offers Enable to admins, an older agent has n
   await expect(page.getByRole("heading", { name: "Off on this host" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Enable", exact: true })).toHaveCount(0)
 
-  await page.unrouteAll()
-  await open(page, { editHost: asModule({ enabled: false, checkedAt: null }) })
-  await expect(page.getByRole("heading", { name: "This host's agent is too old for the security check" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Enable", exact: true })).toHaveCount(0)
-  await expect(tabs.getByRole("link", { name: "Overview", exact: true })).toBeVisible()
-  await expect(tabs.getByRole("link", { name: "Security", exact: true })).toHaveCount(0)
-  await page.getByRole("link", { name: "Open the overview" }).click()
-  await expect(page).toHaveURL(new RegExp(`/hosts/${HOST_ID}$`))
+  // An agent that was always older, one that was put back, and an older one on
+  // whose host an admin turned the module off.
+  for (const state of [{ enabled: false, checkedAt: null }, { enabled: true }, { enabled: false }]) {
+    await page.unrouteAll()
+    await open(page, { editHost: asModule({ available: false, reason: "not reported by the host yet", ...state }) })
+    await expect(page.getByRole("heading", { name: "This host's agent is too old for the security check" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Enable", exact: true })).toHaveCount(0)
+    await expect(tabs.getByRole("link", { name: "Overview", exact: true })).toBeVisible()
+    await expect(tabs.getByRole("link", { name: "Security", exact: true })).toHaveCount(0)
+    await page.getByRole("link", { name: "Open the overview" }).click()
+    await expect(page).toHaveURL(new RegExp(`/hosts/${HOST_ID}$`))
+  }
 })
 
 test("states: the page Security says why a host has no report", async ({ page }) => {

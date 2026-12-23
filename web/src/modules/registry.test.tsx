@@ -1,8 +1,12 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
 import { Fragment, Suspense, type ComponentType } from "react"
 import { screen, waitFor, within } from "@testing-library/react"
 import { Route, Routes } from "react-router"
 import { describe, expect, test } from "vitest"
-import type { Host, Scope, Session } from "@/api/types"
+import type { Host, ModuleState, Scope, Session } from "@/api/types"
 import { HostPage } from "@/pages/host"
 import { adminSession, makeHost, memberSession, renderWithProviders, stubFetch } from "@/test/utils"
 import { hostTabs, moduleRegistry, moduleView } from "./registry"
@@ -82,12 +86,20 @@ describe("M11 tabs by role", () => {
     expect(moduleView(moduleRegistry, host, "jobs").kind).toBe("off")
   })
 
-  // The controller lists the modules that an older agent does not know as not enabled.
-  test("a module the agent never told of has no tab and no Enable", async () => {
-    const host = makeHost({ modules: ["baseline", "console", "jobs"].map((id) => ({ id, version: 1, enabled: false, available: false, reason: "not reported by the host yet", checkedAt: null })) })
+  // The controller lists the modules that a host's agent does not have as well, with
+  // this reason, and what else it says of them depends on how that came about.
+  const hosts = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../internal/controller/coreactions/hosts.go")
+  const reason = /const ReasonNotReported = "(.+)"/.exec(readFileSync(hosts, "utf8"))![1]!
+  const at = "2026-12-22T08:00:00Z"
+  test.each<[string, Pick<ModuleState, "enabled" | "checkedAt">, other: string]>([
+    ["that the agent never told of", { enabled: false, checkedAt: null }, "not-enabled"],
+    ["that the agent had until it was put back to an older version", { enabled: true, checkedAt: at }, "unavailable"],
+    ["that was turned off where the agent does not have it", { enabled: false, checkedAt: at }, "not-enabled"],
+  ])("a module %s has no tab and no Enable", async (_, state, other) => {
+    const host = makeHost({ modules: ["baseline", "system", "console", "jobs"].map((id) => ({ id, version: 1, available: false, reason, ...state })) })
     expect(hostTabs(moduleRegistry, host, adminSession)).toEqual([])
-    expect(["baseline", "system", "console", "jobs"].map((id) => moduleView(moduleRegistry, host, id).kind)).toEqual(["unreported", "unreported", "not-enabled", "not-enabled"])
-    expect(moduleView(moduleRegistry, { ...host, state: "pending", agentVersion: null }, "baseline").kind).toBe("not-enabled")
+    expect(["baseline", "system", "console", "jobs"].map((id) => moduleView(moduleRegistry, host, id).kind)).toEqual(["unreported", "unreported", other, other])
+    expect(moduleView(moduleRegistry, { ...host, state: "pending", agentVersion: null }, "baseline").kind).toBe(other)
     stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [host] } } } })
     renderWithProviders(
       <Routes>

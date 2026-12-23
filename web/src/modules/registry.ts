@@ -155,10 +155,15 @@ export type ModuleView =
   | { kind: "off"; entry: HostModuleEntry & { off: NonNullable<ModuleEntry["off"]> } }
   | { kind: "not-enabled" }
 
-// isReported says that the host's agent has told of a module. The controller lists
-// those that it never heard of as well: the agent is older than they are.
+// The controller's reason for a module that a host's agent does not have. The agent
+// is older than the module, or was put back to a version that is.
+const NOT_REPORTED = "not reported by the host yet"
+
+// isReported says that the host's agent has a module. The controller lists the others
+// as well, and may call them enabled or checked: it keeps what an earlier agent told
+// and what an admin turned off.
 export function isReported(state: ModuleState | undefined): state is ModuleState {
-  return state !== undefined && (state.enabled || state.checkedAt !== null)
+  return state !== undefined && state.reason !== NOT_REPORTED
 }
 
 function enabledOn(host: Host, moduleId: string): boolean {
@@ -172,33 +177,33 @@ export function enabledModules(entries: ModuleEntry[], host: Host): HostModuleEn
 }
 
 // hostTabs lists, in registry order, the module tabs of host a session may
-// see: the enabled modules with host pages, and the modules turned off that
-// say what turning them on allows (UX-12), each within the host's scope.
+// see: of the modules that its agent has, the enabled ones with host pages, and
+// those turned off that say what turning them on allows (UX-12), each within the
+// host's scope.
 export function hostTabs(entries: ModuleEntry[], host: Host, session?: Session | null): HostModuleEntry[] {
   return entries.filter(
     (entry): entry is HostModuleEntry =>
       entry.routes !== undefined &&
-      host.modules.some((state) => state.id === entry.id && (state.enabled || (isReported(state) && entry.off !== undefined))) &&
+      host.modules.some((state) => state.id === entry.id && isReported(state) && (state.enabled || entry.off !== undefined)) &&
       canOnHost(host, entry.scope ?? "read", session),
   )
 }
 
 // moduleView decides what a module's tab shows: its pages, or the reason an
 // enabled module is unavailable (R9), that it is turned off (UX-12), or
-// that it is not enabled. A module the agent does not report at all shows
-// its unreported view, if it has one; a host that never had an agent does not.
+// that it is not enabled. A module that the agent does not have shows its
+// unreported view, if it has one; on a host that never had an agent it does not.
 export function moduleView(entries: ModuleEntry[], host: Host, moduleId: string): ModuleView {
   const entry = enabledModules(entries, host).find((e) => e.id === moduleId)
   const state = host.modules.find((s) => s.id === moduleId)
   const known = entries.find((e) => e.id === moduleId)
-  if (!isReported(state)) {
-    if (host.agentVersion === null || known?.routes === undefined || known.unreported === undefined) return { kind: "not-enabled" }
+  if (!isReported(state) && host.agentVersion !== null && known?.routes !== undefined && known.unreported !== undefined) {
     return { kind: "unreported", entry: { ...known, routes: known.routes, unreported: known.unreported } }
   }
-  if (!state.enabled && known?.routes !== undefined && known.off !== undefined) {
+  if (isReported(state) && !state.enabled && known?.routes !== undefined && known.off !== undefined) {
     return { kind: "off", entry: { ...known, routes: known.routes, off: known.off } }
   }
-  if (entry === undefined) return { kind: "not-enabled" }
+  if (state === undefined || entry === undefined) return { kind: "not-enabled" }
   if (!state.available) return { kind: "unavailable", entry, reason: state.reason ?? "The module is unavailable on this host." }
   return { kind: "pages", entry }
 }
