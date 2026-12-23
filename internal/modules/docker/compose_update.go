@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -369,7 +368,10 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	diff := planCompose(r.composeRun, "pull, then up -d --no-build of "+strings.Join(r.Services, ", "))
+	diff := planFiles(r.composeRun, "pull, then up -d --no-build of "+strings.Join(r.Services, ", "))
+	if r.Project.RunHash != "" && r.Project.RunHash != r.Hash {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "the project's files changed since Darkpanel last ran them: docker.compose.up applies them, not an update"})
+	}
 	for _, s := range r.Services {
 		// The containers run the configuration the files declare, or
 		// prepareUpdate had refused, so their reference is the one pulled.
@@ -472,11 +474,6 @@ func (h composeUpdateHandler) task(ctx context.Context, env core.Env, in Compose
 	}
 	if err := env.Effects.Made(ctx, seq, resource, updateState{Record: now}.doc()); err != nil {
 		return ComposeUpdated{}, err
-	}
-	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
-		return setProjectRun(ctx, tx, p.Name, r.Profiles, r.Hash, env.Clock.Now())
-	}); err != nil {
-		return ComposeUpdated{}, fmt.Errorf("docker: record the update of %s: %w", p.Name, err)
 	}
 	changed := []string{}
 	for _, s := range slices.Sorted(maps.Keys(now.Services)) {

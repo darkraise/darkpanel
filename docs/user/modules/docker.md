@@ -400,9 +400,10 @@ service's container, such as one behind a VPN container, is recreated with it.
 An update changes images alone. A service that does not run or is paused, one
 with `scale: 0`, and a container of a service that the files no longer declare
 stay as they are, and the plan names them. A service that was scaled by hand, or
-whose number of replicas was edited since, keeps the containers it has. While
-no service of the project runs, the update is refused with
-`docker.compose_unavailable`: start the project first.
+whose number of replicas was edited since, keeps the containers it has. An
+update does not count as a run of the project's files: those that changed since
+the last run stay marked as changed. While no service of the project runs, the
+update is refused with `docker.compose_unavailable`: start the project first.
 
 The update applies no configuration you have not reviewed. It refuses with
 `docker.compose_config_changed`, and names the first reason, when:

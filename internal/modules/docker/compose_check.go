@@ -506,10 +506,21 @@ func composeFailureDetail(verb string, args []string, exit int) string {
 		"; to see why, run this on the host: " + update.HostCommand(args)
 }
 
-// planCompose renders the diff every Compose action shows: "runs the
-// project's Compose file as root", the verb, the files, the profiles, and the
-// hash change when HashChanged.
+// planCompose is planFiles with the hash change of the files, when they changed
+// since the last run, which the action records anew.
 func planCompose(r composeRun, verb string) []core.DiffLine {
+	lines := planFiles(r, verb)
+	if p := r.Project; p.RunHash != "" && p.RunHash != r.Hash {
+		lines = append(lines,
+			core.DiffLine{Op: "-", Text: "config hash " + composeShortHash(p.RunHash)},
+			core.DiffLine{Op: "+", Text: "config hash " + composeShortHash(r.Hash)})
+	}
+	return lines
+}
+
+// planFiles renders the diff every Compose action shows: "runs the project's
+// Compose file as root", the verb, the files and the profiles.
+func planFiles(r composeRun, verb string) []core.DiffLine {
 	p := r.Project
 	lines := []core.DiffLine{
 		{Op: " ", Text: "runs the project's Compose file as root"},
@@ -524,11 +535,6 @@ func planCompose(r composeRun, verb string) []core.DiffLine {
 	}
 	for _, name := range r.Profiles {
 		lines = append(lines, core.DiffLine{Op: " ", Text: "profile " + name})
-	}
-	if p.RunHash != "" && p.RunHash != r.Hash {
-		lines = append(lines,
-			core.DiffLine{Op: "-", Text: "config hash " + composeShortHash(p.RunHash)},
-			core.DiffLine{Op: "+", Text: "config hash " + composeShortHash(r.Hash)})
 	}
 	return lines
 }

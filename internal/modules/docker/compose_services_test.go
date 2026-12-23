@@ -255,6 +255,48 @@ func TestComposeUpdateHoldsValuesAgainstTheLastRun(t *testing.T) {
 	up()
 }
 
+// An update applies nothing of the project's files, so files that changed since
+// Darkpanel ran them last stay changed, and the plan says who applies them.
+func TestComposeUpdateLeavesTheRecordOfRuns(t *testing.T) {
+	w := newUpWorld(t)
+	const line = "the project's files changed since Darkpanel last ran them: docker.compose.up applies them, not an update"
+	planned := func() string {
+		t.Helper()
+		out, err := w.plan(w.h.dk().composeUpdate())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "config hash") }) {
+			t.Errorf("the plan %+v changes the hash of the last run", out.Diff)
+		}
+		if cuHasLine(out.Diff, " ", line) {
+			return line
+		}
+		return ""
+	}
+	if got := planned(); got != "" {
+		t.Errorf("the plan of a project that was never run says %q", got)
+	}
+	if _, err := w.h.dk().composeUp().Handler.Apply(context.Background(), w.env("chg1", ""), json.RawMessage(cuInput)); err != nil {
+		t.Fatal(err)
+	}
+	if got := planned(); got != "" {
+		t.Errorf("right after a run the plan says %q", got)
+	}
+	w.h.files["/srv/shop/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("services: {web: {image: nginx:1.27}, new: {image: redis:7}}\n")}
+	if planned() == "" {
+		t.Errorf("after an edit the plan lacks %q", line)
+	}
+	before := cuRow(t, w.h)
+	w.h.clock.Advance(time.Hour)
+	if _, err := w.task(t, w.env("chg2", ""), cuInput); err != nil {
+		t.Fatal(err)
+	}
+	if after := cuRow(t, w.h); after.RunHash != before.RunHash || !after.LastRun.Equal(before.LastRun) || before.RunHash == w.h.dk().configHash(w.p) {
+		t.Errorf("the update recorded a run: %+v, before it %+v", after, before)
+	}
+}
+
 // The undo of an update that was cut off finds containers of both sides, and
 // one made with the ID of a container that is gone. Files that declare what
 // they did when the update began hold nothing new, so none of that counts.
