@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
 import type { Review } from "@/lib/reviews"
@@ -131,6 +131,24 @@ describe("the form of a sign-in", () => {
     expect(onReview.mock.calls[0]![0]).toMatchObject({ title: "Sign in to harbor.example.com", input: { registry: "harbor.example.com", user: "acme-bot" }, plan: registryPlans.unchecked })
     expect(JSON.stringify(onReview.mock.calls)).not.toContain("ghp_secret")
     expect(asking()).toBeUndefined()
+  })
+
+  test("a password that is changed while the registry is asked gets a plan of its own, and that alone a review", async () => {
+    const answers: ((r: StubResponse) => void)[] = []
+    const { fill, review, onReview, planned } = setup({}, { [PLAN]: () => new Promise<StubResponse>((r) => answers.push(r)) })
+    const answer = (planId: string) => act(async () => answers.at(-1)!({ body: { ...registryPlans.first, planId } }))
+    await fill({ ...FIELDS, "Password or token": "ghp_writes" })
+    await review()
+    await waitFor(() => expect(asking()).toBe("Asking ghcr.io, up to 15 s"))
+    await fill({ "Password or token": "ghp_reads" })
+    expect(asking()).toBeUndefined()
+    await answer("of-ghp_writes")
+    expect(onReview).not.toHaveBeenCalled()
+    await review()
+    await waitFor(() => expect(answers).toHaveLength(2))
+    await answer("of-ghp_reads")
+    await waitFor(() => expect(onReview.mock.calls.map(([{ plan }]) => plan?.planId)).toEqual(["of-ghp_reads"]))
+    expect(planned().map((body) => (body as { input: { password: string } }).input.password)).toEqual(["ghp_writes", "ghp_reads"])
   })
 
   test("a pasted password of several lines is left out, and the form is not sent", async () => {
