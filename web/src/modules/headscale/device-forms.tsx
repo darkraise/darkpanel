@@ -8,9 +8,10 @@ import { refusedWhole, useStanding, type ServerReview } from "./headscale"
 import { deleteOf, deviceNameProblem, deviceReach, expiryOf, renameOf, routesOf, signedOut, signOutOf, tagsOf, waysOf } from "./manage"
 import { Warning } from "./parts"
 import { Reach } from "./reach"
-import { TagsField, useTags } from "./tags-field"
+import { TagsField } from "./tags-field"
 import type { Device, Server } from "./types"
 import { useFirstField } from "./use-first-field"
+import { useTags } from "./use-tags"
 
 export interface DeviceFormProps {
   server: Server

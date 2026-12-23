@@ -11,9 +11,10 @@ import { useFormPlan } from "@/lib/form-plan"
 import { DEFAULT_TAG, refusedWhole, type ServerReview } from "./headscale"
 import { CREATE_KEY, isKey, loginCommand } from "./manage"
 import { NoCommand } from "./no-command"
-import { TagsField, useTags } from "./tags-field"
+import { TagsField } from "./tags-field"
 import type { NewJoinKey, Server } from "./types"
 import { useOwner } from "./use-owner"
+import { useTags } from "./use-tags"
 
 type For = "tags" | "user"
 
