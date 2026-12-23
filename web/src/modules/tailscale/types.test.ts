@@ -26,7 +26,7 @@ test("the module id and the action version are the tailscale module's", () => {
 test("isTailscaleStatus accepts the agent's JSON for a running and a logged-out node", () => {
   expect(isTailscaleStatus(JSON.parse(JSON.stringify(statusRunning)))).toBe(true)
   expect(isTailscaleStatus(JSON.parse(JSON.stringify(statusLoggedOut)))).toBe(true)
-  expect(isTailscaleStatus({ ...typesClone(statusRunning), prefs: undefined })).toBe(true)
+  expect(isTailscaleStatus({ ...typesClone(statusRunning), prefs: undefined, controlServer: undefined, connected: undefined, expired: undefined })).toBe(true)
 })
 
 test("isTailscaleStatus refuses what is not a complete status", () => {
@@ -38,6 +38,8 @@ test("isTailscaleStatus refuses what is not a complete status", () => {
     ["an empty object", {}],
     ["a missing version", { ...typesClone(statusRunning), version: undefined }],
     ["a backend state that is not a string", { ...typesClone(statusRunning), backendState: 3 }],
+    ["a connection that is not a boolean", { ...typesClone(statusRunning), connected: "yes" }],
+    ["an end of the sign-in that is not a boolean", { ...typesClone(statusRunning), expired: 1 }],
     ["a self that is not a node", { ...typesClone(statusRunning), self: "web-1" }],
     ["a self without addresses", { ...typesClone(statusRunning), self: { ...typesClone(statusRunning.self), addresses: undefined } }],
     ["a missing runSSH", { ...typesClone(statusRunning), runSSH: undefined }],

@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import type { SignInSettings } from "@/api/types"
+import { hosts } from "@/modules/headscale/fixtures"
+import { statusRunning } from "@/modules/tailscale/fixtures"
 import { makeChange, makePlan, renderWithProviders, stubFetch } from "@/test/utils"
 import { SignInSettingsPage } from "./sign-in-settings"
 
@@ -119,6 +121,22 @@ test("UI-3 UI-5 the Tailscale card shows two switches and the tailnet-address no
   const change = await screen.findByRole("dialog", { name: "Save the Tailscale sign-in settings" })
   await user.click(await within(change).findByRole("button", { name: "Apply" }))
   expect(calls.find((c) => c.path.endsWith("auth.tailscale.set/v1/plan"))?.body).toEqual({ input: { enabled: true, requireTotp: false } })
+})
+
+test.each([
+  ["in another network", { controlServer: "https://hs.example.com" }, ["This host is in the network of hs.example.com.", "Its admin can name users freely, so sign-in by identity is refused."]],
+  ["on its way to Tailscale's", { connected: false }, ["This host is not connected to Tailscale's server now.", "Sign-in by identity is refused until it is."]],
+  ["of an older agent", { connected: undefined }, []],
+  ["in Tailscale's network", {}, []],
+])("the Tailscale card of a controller %s says whether anybody can sign in", async (_, over, said) => {
+  const local = { ...hosts.find((h) => h.isLocal)!, online: true }
+  const status = vi.fn(() => ({ body: { ...statusRunning, ...over } }))
+  stub(off, { [route("core.host.list", "read")]: { body: { output: { hosts: [local] } } }, [`GET /api/v1/hosts/${local.id}/resources/tailscale/status`]: status })
+  renderWithProviders(<SignInSettingsPage />)
+  const ts = await card("Tailscale identity")
+  await waitFor(() => expect(status).toHaveBeenCalled())
+  for (const line of said) await within(ts).findByText(line)
+  await waitFor(() => expect(within(ts).queryAllByText(/^This host is|sign-in by identity is refused|^Sign-in by identity/).map((e) => e.textContent)).toEqual(said))
 })
 
 test("a failed load says so and retries", async () => {

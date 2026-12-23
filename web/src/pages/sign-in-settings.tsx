@@ -184,9 +184,9 @@ function OIDCCard({ oidc, onPlan }: { oidc: OIDCSettings | null; onPlan: (p: Pen
   )
 }
 
-// useOtherControl is the name of the control server that the controller's host is signed in to,
-// when that is not Tailscale's.
-function useOtherControl(): string | undefined {
+// useIdentityRefused is why nobody can sign in by Tailscale identity while the controller's
+// host is where it is, or undefined.
+function useIdentityRefused(): string[] | undefined {
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const own = hosts.data?.hosts.find((h) => h.isLocal && h.online)?.id
   const status = useQuery({
@@ -194,14 +194,16 @@ function useOtherControl(): string | undefined {
     queryFn: () => readResource<TailscaleStatus>(own ?? "", TAILSCALE_MODULE, "status"),
     enabled: own !== undefined,
   })
-  return status.data?.self === null ? undefined : otherControl(status.data?.controlServer)
+  const other = status.data?.self === null ? undefined : otherControl(status.data?.controlServer)
+  if (other !== undefined) return [`This host is in the network of ${other}.`, "Its admin can name users freely, so sign-in by identity is refused."]
+  return status.data?.connected === false ? ["This host is not connected to Tailscale's server now.", "Sign-in by identity is refused until it is."] : undefined
 }
 
 function TailscaleCard({ tailscale, onPlan }: { tailscale: TailscaleSettings; onPlan: (p: Pending) => void }) {
   const [enabled, setEnabled] = useState(tailscale.enabled)
   const [requireTotp, setRequireTotp] = useState(tailscale.requireTotp)
   const listeners = useQuery({ queryKey: ["listeners"], queryFn: getListenerState, refetchOnWindowFocus: true })
-  const other = useOtherControl()
+  const refused = useIdentityRefused()
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -221,11 +223,12 @@ function TailscaleCard({ tailscale, onPlan }: { tailscale: TailscaleSettings; on
           <SwitchRow id="tailscale-on" label="Sign in with Tailscale identity" checked={enabled} onChange={setEnabled} />
           <SwitchRow id="tailscale-totp" label="Require the code every time" hint="When off, each device asks for the code once and is then remembered." checked={requireTotp} onChange={setRequireTotp} />
           <p className="text-sm text-muted-foreground">Works only when Darkpanel is opened at its tailnet address.</p>
-          {other !== undefined && (
+          {refused !== undefined && (
             <Alert variant="warning">
               <AlertDescription className="flex flex-col gap-1 wrap-anywhere">
-                <span>{`This host is in the network of ${other}.`}</span>
-                <span>Its admin can name users freely, so sign-in by identity is refused.</span>
+                {refused.map((line) => (
+                  <span key={line}>{line}</span>
+                ))}
               </AlertDescription>
             </Alert>
           )}
