@@ -182,7 +182,7 @@ func execMatchGit(args []string) error {
 		if len(rest) != 6 || !gitCommit.MatchString(rest[5]) {
 			return errExecVector
 		}
-		return execOneOf(rest, []string{"diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", rest[5]})
+		return execOneOf(rest, []string{"diff-index", "--cached", "--no-renames", "--diff-filter=ADMT", "-z", rest[5]})
 	}
 	return errExecVector
 }

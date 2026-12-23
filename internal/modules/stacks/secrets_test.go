@@ -586,7 +586,7 @@ func TestDelete(t *testing.T) {
 			t.Errorf("compose ran %q, want %q", got, wantDown)
 		}
 		// The vector is the one the agent's exec allowlist takes.
-		last := r.run.calls[len(r.run.calls)-1]
+		last := r.run.calls[slices.Index(r.run.vectors(), wantDown)]
 		if !slices.ContainsFunc(platform.ProductionRules(), func(rule platform.ExecRule) bool {
 			return rule.Path == last.Path && rule.Match(last.Args) == nil
 		}) {

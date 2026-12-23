@@ -269,11 +269,22 @@ loses none of it:
 
 - What the commit has no file for stays where it is.
 - What the commit would replace, such as a file of the repository that a
-  container changed, is moved first, and the plan names it. It goes to
-  `replaced/<change id>` in the stack's directory, and the change's result
-  names that directory.
+  container changed, or one that somebody staged or committed there, is moved
+  first, and the plan names it. It goes to `replaced/<change id>` in the stack's
+  directory, and the change's result names that directory.
 - A deploy that fails, and an undo, move it back. What was changed in the
   checkout since the deploy goes to `replaced/<change id>-undone`.
+
+A deploy that a reboot or a kill cuts off after that ends in `needs_repair` and
+holds the stack: the containers that ran would go on with the files of the new
+commit, and what was moved is not where they look for it. Run
+`darkpanel change resolve <id> reconcile --effect 1`, then
+`darkpanel change undo <id>`, which puts the files, the commit and the images
+back. A first deploy that is cut off only fails, since nothing ran before.
+
+While `repo/.git/index.lock` is there, a deploy is refused with
+`core.change_busy`: another git runs in the checkout, or one was killed there.
+Remove the file when none runs.
 
 A container that the deploy does not make anew goes on with the file or
 directory it had, wherever it was moved to. Darkpanel removes nothing from
@@ -294,7 +305,8 @@ newest commit the last fetch found, whoever ran that fetch.
 - **One try for each commit:** a commit whose automatic deploy failed, was cut
   off, or whose plan was refused is not tried again. The stack shows
   "Auto-deploy stopped at `<short hash>`" with the error code, and
-  `stack.deploy_failed` is sent once. Only a deploy that could not start, because
+  `stack.deploy_failed` is sent once. After one that was cut off, later commits
+  wait too, until somebody has [undone it](#what-containers-write-in-the-checkout). Only a deploy that could not start, because
   another change or a fetch of the stack was running or the host went offline,
   is tried again.
 - **A plan that was cut short:** a plan that ran out of time, or whose git or
@@ -436,8 +448,8 @@ have left parts out are named.
 Without the data chosen, all of that stays in
 `/var/lib/darkpanel-data/stacks/<name>`: the data directory unless it is empty,
 `replaced`, anything else that Darkpanel did not put there, and the whole
-checkout when it holds something that git has not, which the plan names, or
-when git cannot tell. The change's result lists what stayed. The name stays
+checkout when it holds something that the repository has not, which the plan
+names, or when git cannot tell. The change's result lists what stayed. The name stays
 taken until you move or remove the directory, as it does while volumes or
 containers of the project are left.
 

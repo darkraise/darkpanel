@@ -220,6 +220,21 @@ func TestDeployKeepsWhatContainersWrote(t *testing.T) {
 	}
 }
 
+// Somebody may have cleared out what a deploy moved. Its undo leaves the commit
+// before with its own files then, not with those of the one that is undone.
+func TestUndoWithoutWhatWasMoved(t *testing.T) {
+	r := newGitRig(t)
+	ids, before := r.used()
+	e := r.mustDeploy("shop", ids[1])
+	if err := os.Remove(filepath.Join(r.treeDir, "shop", replacedDir, e.ChangeID, "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.undo(e, rigAdmin); err != nil {
+		t.Fatal(err)
+	}
+	r.wantHeld("after the undo the checkout", repoDir, with(before, map[string]string{"state.json": firstTree["state.json"]}))
+}
+
 // A commit that nothing is in the way of moves nothing.
 func TestDeployMovesNothingNeedlessly(t *testing.T) {
 	r := newGitRig(t)
@@ -292,6 +307,211 @@ func TestFailedDeployPutsBackWhatItMoved(t *testing.T) {
 	r.wantHeld("after the rollback the checkout", repoDir, before)
 	r.wantHeld("what the rollback moved", left, broken)
 	r.wantHeld("what the deploy moved", replacedDir+"/"+e.ChangeID, nil)
+}
+
+// What somebody put into git's index or committed in the checkout is git's own to
+// see, but nothing else has it: a deploy moves it as it does a changed file, and
+// an undo moves it back.
+func TestDeployKeepsWhatSomebodyStagedOrCommitted(t *testing.T) {
+	for _, how := range []string{"staged", "committed"} {
+		t.Run(how, func(t *testing.T) {
+			r := newGitRig(t)
+			second := with(secondTree, map[string]string{"both.txt": "the same"})
+			ids := r.commits(firstTree, second)
+			r.mustDeploy("shop", ids[0])
+			keep := func(files map[string]string) {
+				t.Helper()
+				write(t, r.repo("shop"), files)
+				machineGit(t, r.repo("shop"), committer, "add", "--all")
+				if how == "committed" {
+					machineGit(t, r.repo("shop"), committer, "commit", "--quiet", "--message", "edited on the host")
+				}
+			}
+			theirs := map[string]string{"state.json": "42 users", "pages/home.md": "written by hand", "dropped.txt": "mine"}
+			keep(with(theirs, map[string]string{"both.txt": "the same", "compose.yaml": checkedHeader + webCompose}))
+			if how == "committed" {
+				if _, err := (stackUpdate{m: r.m}).Plan(context.Background(), r.planEnv(), UpdateInput{Name: "shop"}); err == nil || !strings.Contains(err.Error(), "deploy a commit") {
+					t.Errorf("the update answers %v, want a refusal that says to deploy", err)
+				}
+			}
+			plan, err := r.planDeploy("shop", ids[1])
+			if err != nil || !says(plan.Diff, "dropped.txt, pages/home.md, state.json; it is moved to") {
+				t.Errorf("the plan %+v (%v) does not name what makes way", plan.Diff, err)
+			}
+			e := r.mustDeploy("shop", ids[1])
+			r.wantHeld("after the deploy the checkout", repoDir, second)
+			r.wantHeld("what made way", replacedDir+"/"+e.ChangeID, theirs)
+
+			since := map[string]string{"state.json": "43 users", "new.md": "since"}
+			keep(since)
+			if err := r.undo(e, rigAdmin); err != nil {
+				t.Fatal(err)
+			}
+			r.wantHeld("after the undo the checkout", repoDir, with(firstTree, theirs))
+			r.wantHeld("what the undo moved", replacedDir+"/"+e.ChangeID+undoneSuffix, since)
+		})
+	}
+
+	// Nobody wrote what an admin pulled on the host or a first deploy that failed
+	// left there.
+	t.Run("another commit of the branch", func(t *testing.T) {
+		r := newGitRig(t)
+		ids := r.commits(firstTree, secondTree)
+		r.w.unhealthy["sha256:nginx-1-1"] = true
+		if _, _, err := r.deploy("shop", ids[0]); err == nil {
+			t.Fatal("the first deploy passed")
+		}
+		if got := r.held(replacedDir); got != nil {
+			t.Errorf("the first deploy left %q", got)
+		}
+		r.w.unhealthy["sha256:nginx-1-1"] = false
+		if out, _, err := r.deploy("shop", ids[1]); err != nil || out.Replaced != "" {
+			t.Errorf("the deploy ended %+v, %v; want nothing moved", out, err)
+		}
+	})
+}
+
+// cutOff runs a deploy of commit that ends in at, as when the host loses its
+// power, and answers its effect.
+func (r gitRig) cutOff(commit string, at *func()) core.Effect {
+	r.t.Helper()
+	*at = func() { panic("the power is gone") }
+	defer func() { *at = nil }()
+	env, j := r.changeEnv(rigAdmin)
+	func() {
+		defer func() { _ = recover() }()
+		_, err := r.handler().Task(context.Background(), env, DeployInput{Name: "shop", Commit: commit})
+		r.t.Errorf("the deploy ended: %v", err)
+	}()
+	list, err := j.List(context.Background())
+	if err != nil || len(list) != 1 {
+		r.t.Fatalf("effects %+v, %v; want one", list, err)
+	}
+	return list[0]
+}
+
+// observed is what the engine sees of e.
+func (r gitRig) observed(e core.Effect) core.StateDoc {
+	r.t.Helper()
+	obs, err := r.handler().Observe(context.Background(), r.planEnv(), e)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return obs.Current
+}
+
+// A deploy that was cut off once it touched the checkout is no deploy that did
+// nothing: the old containers start on the files of the new commit. Its undo puts
+// all of it back.
+func TestDeployCutOffNeedsItsUndo(t *testing.T) {
+	for name, move := range map[string]bool{"with files moved": true, "with nothing moved": false} {
+		t.Run(name, func(t *testing.T) {
+			r := newGitRig(t)
+			var ids []string
+			before := firstTree
+			if move {
+				ids, before = r.used()
+			} else {
+				ids = r.commits(firstTree, secondTree)
+				r.mustDeploy("shop", ids[0])
+			}
+			e := r.cutOff(ids[1], &r.w.onPull)
+			found := r.observed(e)
+			if bytes.Equal(found.State, e.Before.State) || e.State != core.EffectIntended {
+				t.Fatalf("effect %s; the engine finds %s, as before the deploy", e.State, found.State)
+			}
+			plan, err := r.planDeploy("shop", ids[0])
+			if err != nil || says(plan.Diff, "did not bring back") != move || move && !says(plan.Diff, "pgdata/, state.json, up/index in "+r.treeDir+"/shop/"+replacedDir+"/"+e.ChangeID) {
+				t.Errorf("the next plan %+v (%v), want what was left named: %t", plan.Diff, err, move)
+			}
+
+			// The containers write before somebody undoes it.
+			since := map[string]string{"state.json": "0 users"}
+			write(t, r.repo("shop"), since)
+			e.State, e.Post = core.EffectMade, &found
+			if now := r.observed(e); !bytes.Equal(now.State, found.State) {
+				t.Errorf("the undo finds %s and stops, want %s", now.State, found.State)
+			}
+			if err := r.undo(e, rigAdmin); err != nil {
+				t.Fatal(err)
+			}
+			r.wantHeld("after the undo the checkout", repoDir, before)
+			r.wantHeld("what the undo moved", replacedDir+"/"+e.ChangeID+undoneSuffix, since)
+			r.wantHeld("what the deploy moved", replacedDir+"/"+e.ChangeID, nil)
+			e.State, e.UndoTo = core.EffectUndoing, &e.Before
+			if now := r.observed(e); !bytes.Equal(now.State, e.Before.State) {
+				t.Errorf("the undo left %s, want %s", now.State, e.Before.State)
+			}
+			if r.deployedNow("shop") != ids[0] {
+				t.Errorf("the stack is said to run %s", r.deployedNow("shop"))
+			}
+		})
+	}
+}
+
+// git that was killed leaves its lock, with which it checks nothing out, and not
+// the commit before either.
+func TestDeployRefusedWhileGitIsLocked(t *testing.T) {
+	r := newGitRig(t)
+	ids, before := r.used()
+	lock := filepath.Join(r.repo("shop"), ".git", "index.lock")
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, perr := r.planDeploy("shop", ids[1])
+	_, e, derr := r.deploy("shop", ids[1])
+	for _, err := range []error{perr, derr} {
+		wantCode(t, err, errcode.ChangeBusy)
+		if !core.IsDefinite(err) || !strings.Contains(err.Error(), lock) {
+			t.Errorf("error %v, want a definite one that names %s", err, lock)
+		}
+	}
+	r.wantHeld("the checkout", repoDir, before)
+	if got := r.held(replacedDir); got != nil || e.State != "" {
+		t.Errorf("%q was moved, effect %q", got, e.State)
+	}
+}
+
+// When neither commit can be checked out, what the deploy moved is back all the
+// same, and the undo does the rest once git can write again.
+func TestCheckoutThatCannotGoBack(t *testing.T) {
+	r := newGitRig(t)
+	ids, before := r.used()
+	var gone [][2]string
+	for _, file := range []string{ids[1] + ":up/index", ids[0] + ":conf/app.ini"} {
+		blob := machineGit(t, r.repo("shop"), committer, "rev-parse", file)
+		from := filepath.Join(r.repo("shop"), ".git", "objects", blob[:2], blob[2:])
+		gone = append(gone, [2]string{from, filepath.Join(t.TempDir(), "blob")})
+		if err := os.Rename(from, gone[len(gone)-1][1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, e, err := r.deploy("shop", ids[1])
+	if err == nil || !strings.Contains(err.Error(), "could not be checked out again") || strings.Contains(err.Error(), replacedDir) {
+		t.Fatalf("error %v, want one that says so and names no directory", err)
+	}
+	for _, name := range []string{"state.json", "pgdata/base/1", "dropped.txt", "notes.txt"} {
+		if got := r.repoFile("shop", name); got != before[name] {
+			t.Errorf("%s reads %q, want %q", name, got, before[name])
+		}
+	}
+	found := r.observed(e)
+	if e.State != core.EffectIntended || bytes.Equal(found.State, e.Before.State) {
+		t.Fatalf("effect %s; the engine finds %s, want the change to need its undo", e.State, found.State)
+	}
+	for _, g := range gone {
+		if err := os.Rename(g[1], g[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.State, e.Post = core.EffectMade, &found
+	if err := r.undo(e, rigAdmin); err != nil {
+		t.Fatal(err)
+	}
+	r.wantHeld("after the undo the checkout", repoDir, before)
+	if got := r.held(replacedDir); got != nil {
+		t.Errorf("%q is left", got)
+	}
 }
 
 // A checkout that fails half way leaves the files of two commits.
@@ -401,7 +621,7 @@ func TestSetAsideIsAllOrNothing(t *testing.T) {
 	st := r.checkoutCtx()
 	left := 4
 	st.tree = failingRename{st.tree, &left}
-	err := st.setAside(context.Background(), ids[1], "c-1")
+	err := st.setAside(context.Background(), ids[1], ids[0], "c-1")
 	if !core.IsDefinite(err) || !strings.Contains(err.Error(), "device or resource busy") || !strings.Contains(err.Error(), "notes.txt") {
 		t.Errorf("error %v, want a definite one that names the file and says why", err)
 	}
@@ -428,7 +648,7 @@ func TestBringBackOverwritesNothing(t *testing.T) {
 	ids, before := r.used()
 	st, ctx := r.checkoutCtx(), context.Background()
 	for _, step := range []func() error{
-		func() error { return st.setAside(ctx, ids[1], "c-1") },
+		func() error { return st.setAside(ctx, ids[1], ids[0], "c-1") },
 		func() error { return checkout(ctx, st, ids[1]) },
 		func() error { return checkout(ctx, st, ids[0]) },
 	} {
@@ -438,7 +658,7 @@ func TestBringBackOverwritesNothing(t *testing.T) {
 	}
 	fresh := map[string]string{"pgdata/base/1": "no rows", "notes.txt": "a new one", "state.json": "0 users"}
 	write(t, r.repo("shop"), fresh)
-	if err := st.bringBack(ctx, "c-1", "c-1"+undoneSuffix, false); err != nil {
+	if err := st.goBack(ctx, ids[0], ids[1], "c-1", "c-1"+undoneSuffix, false); err != nil {
 		t.Fatal(err)
 	}
 	r.wantHeld("the checkout", repoDir, before)
@@ -497,6 +717,25 @@ func TestDeleteKeepsWhatContainersWrote(t *testing.T) {
 		}
 		r.wantHeld("the checkout", repoDir, with(firstTree, map[string]string{"pgdata/base/1": "rows", "state.json": "42 users"}))
 	})
+
+	for _, how := range []string{"staged", "committed"} {
+		t.Run("what somebody "+how, func(t *testing.T) {
+			r := deleteGitRig(t)
+			repo := r.treeDir + "/shop/" + repoDir
+			head := machineGit(t, repo, committer, "rev-parse", "HEAD")
+			r.exec("DELETE FROM stacks_deploys")
+			r.exec(`INSERT INTO stacks_deploys (stack, change_id, actor, to_commit, result, at) VALUES ('shop', 'c-1', 'user:a', '` + head + `', 'succeeded', '')`)
+			write(t, repo, map[string]string{"state.json": "42 users", "pages/home.md": "written by hand"})
+			machineGit(t, repo, committer, "add", "--all")
+			if how == "committed" {
+				machineGit(t, repo, committer, "commit", "--quiet", "--message", "edited on the host")
+			}
+			pv, out := r.deleted(in)
+			if !says(pv.Diff, repo+" is kept") || !says(pv.Diff, "pages/home.md, state.json") || !slices.Contains(out.KeptPaths, repo) {
+				t.Errorf("the plan %+v and the output %+v, want the checkout kept for what is in it", pv.Diff, out)
+			}
+		})
+	}
 
 	t.Run("with the data", func(t *testing.T) {
 		r, repo := used(t)

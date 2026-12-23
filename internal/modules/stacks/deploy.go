@@ -111,6 +111,9 @@ type deploy struct{ m module }
 type deployState struct {
 	Commit string        `json:"commit"`
 	Images update.Record `json:"images"`
+	// CheckoutChanged says that a deploy that did not get to its end left the
+	// checkout otherwise than it found it.
+	CheckoutChanged bool `json:"checkoutChanged,omitempty"`
 }
 
 func (s deployState) doc() core.StateDoc {
@@ -284,11 +287,24 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 		return core.PlanOutcome{}, core.Definite(err)
 	}
 	diff = append(diff, commits...)
-	preview, err := h.preview(ctx, st, r, from, in.Commit)
+	if err := st.gitFree(); err != nil {
+		return core.PlanOutcome{}, err
+	}
+	last, left, err := st.lastCheckout(ctx, env.DB.Read())
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	preview, err := h.preview(ctx, st, r, from, in.Commit, last)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
 	diff = append(diff, preview...)
+	for _, l := range left {
+		if len(l.paths) > 0 {
+			diff = append(diff, core.DiffLine{Op: " ", Text: "deploy " + l.id + " did not bring back what it had moved out of the checkout: " +
+				firstNames(plainNames(l.paths)) + " in " + st.replacedPath(l.id)})
+		}
+	}
 	fields, _ := json.Marshal(r.fields)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%t\x00%s\x00%s", r.Name, from, in.Commit, r.Trusted, fields, r.SecretsTag))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
@@ -432,7 +448,7 @@ func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) 
 // preview answers the plan's lines for a deploy of commit: the Compose files
 // its archive lacks, the policy preview of an untrusted stack, the data
 // directories and the service diff.
-func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit string) ([]core.DiffLine, error) {
+func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit, last string) ([]core.DiffLine, error) {
 	cfg, missing, err := h.resolve(ctx, st, r, commit)
 	if err != nil {
 		return nil, err
@@ -442,7 +458,7 @@ func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit st
 		diff = append(diff, core.DiffLine{Op: " ", Text: "Compose file " + f + " is not in the archive of commit " + short(commit) +
 			", so this preview leaves it out; the deploy checks the checkout, which may hold it"})
 	}
-	lost, err := st.inTheWay(ctx, commit)
+	lost, err := st.inTheWay(ctx, commit, last)
 	if err != nil {
 		return nil, core.Definite(err)
 	}
@@ -940,10 +956,10 @@ func (m module) ready(ctx context.Context, env core.Env, st stackCtx) error {
 }
 
 // restore puts stack r back to s, from before the deploy that is env's
-// change: its commit, then its images, and waits for the containers. A state
-// without a commit is a stack never deployed, whose containers are taken
-// down; volumes and data stay.
-func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s deployState) error {
+// change and checked to out: its commit, then its images, and waits for the
+// containers. A state without a commit is a stack never deployed, whose
+// containers are taken down; volumes and data stay.
+func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s deployState, to string) error {
 	if s.Commit == "" {
 		if _, err := m.takeDown(ctx, env, st); err != nil {
 			return err
@@ -955,7 +971,7 @@ func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s
 		}
 		return nil
 	}
-	if err := st.goBack(ctx, s.Commit, env.ChangeID, env.ChangeID+undoneSuffix, false); err != nil {
+	if err := st.goBack(ctx, s.Commit, to, env.ChangeID, env.ChangeID+undoneSuffix, false); err != nil {
 		return err
 	}
 	if err := m.ready(ctx, env, st); err != nil {
@@ -1094,6 +1110,13 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	if err != nil {
 		return Deployed{}, core.Definite(err)
 	}
+	if err := st.gitFree(); err != nil {
+		return Deployed{}, err
+	}
+	last, _, err := st.lastCheckout(ctx, env.DB.Read())
+	if err != nil {
+		return Deployed{}, core.Definite(err)
+	}
 	d := h.m.updateDeps(env)
 	rec, err := update.Capture(ctx, d, st.project)
 	if err != nil {
@@ -1110,7 +1133,7 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	next := st
 	next.commit = in.Commit
 	broken := false
-	if err = next.setAside(ctx, in.Commit, env.ChangeID); err == nil {
+	if err = next.setAside(ctx, in.Commit, last, env.ChangeID); err == nil {
 		err = checkout(ctx, next, in.Commit)
 		broken = err != nil
 	}
@@ -1132,6 +1155,9 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, from, in.Commit, deploySucceeded); err != nil {
 		return Deployed{}, err
 	}
+	if err := st.ended(env.ChangeID); err != nil {
+		return Deployed{}, err
+	}
 	now, err := update.Capture(ctx, d, st.project)
 	if err != nil {
 		return Deployed{}, err
@@ -1151,12 +1177,15 @@ func (h deploy) refused(ctx context.Context, env core.Env, st stackCtx, r row, s
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackBudget)
 	defer cancel()
 	if from != "" {
-		if err := st.goBack(rctx, from, env.ChangeID, env.ChangeID+undoneSuffix, broken); err != nil {
+		if err := st.goBack(rctx, from, to, env.ChangeID, env.ChangeID+undoneSuffix, broken); err != nil {
 			env.Log.Error("stacks: a deploy was refused and the previous checkout was not restored", "stack", r.Name, "error", err)
 			_ = recordDeploy(ctx, env, r.Name, env.Principal.Actor, from, to, deployFailed)
 			return errcode.New(code, detail+"; commit "+short(from)+" could not be checked out again, so the checkout may hold commit "+
 				short(to)+"; nothing was started"+st.replacedNote(env.ChangeID))
 		}
+	}
+	if err := st.ended(env.ChangeID); err != nil {
+		return err
 	}
 	if err := env.Effects.Skipped(rctx, seq); err != nil {
 		return fmt.Errorf("stacks: journal the refused deploy of %s: %w", r.Name, err)
@@ -1174,7 +1203,7 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 	code, detail := deployDetail(r.Name, cause)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.m.healthWait(r)+rollbackBudget)
 	defer cancel()
-	if rerr := h.m.restore(rctx, env, st, r, before); rerr != nil {
+	if rerr := h.m.restore(rctx, env, st, r, before, to); rerr != nil {
 		// A failed row says the stack went back; with the rollback failed
 		// what runs is unknown, and the change, left with its intended
 		// effect, is what records that.
@@ -1184,6 +1213,9 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 			st.replacedNote(env.ChangeID))
 	}
 	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, before.Commit, to, deployFailed); err != nil {
+		return err
+	}
+	if err := st.ended(env.ChangeID); err != nil {
 		return err
 	}
 	env.Log.Warn("stacks: a deploy failed and was rolled back", "stack", r.Name, "deploy", cause)
@@ -1231,6 +1263,10 @@ func (h deploy) stackOf(e core.Effect) (string, error) {
 	return name, nil
 }
 
+// Observe reads the commit the stack runs, its images and whether the deploy of e
+// changed the checkout and did not get to its end: the containers start on what is
+// checked out. A deploy that got there keeps the list of what it moved, which says
+// nothing then.
 func (h deploy) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
 	name, err := h.stackOf(e)
 	if err != nil {
@@ -1244,7 +1280,22 @@ func (h deploy) Observe(ctx context.Context, env core.Env, e core.Effect) (core.
 	if err != nil {
 		return core.Observation{}, err
 	}
-	return core.Observation{Current: deployState{Commit: commit, Images: rec}.doc(), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
+	now := deployState{Commit: commit, Images: rec}
+	var before, post deployState
+	_ = json.Unmarshal(e.Before.State, &before)
+	if e.Post != nil {
+		_ = json.Unmarshal(e.Post.State, &post)
+	}
+	if before.Commit != "" && commit == before.Commit && (e.Post == nil || post.CheckoutChanged) {
+		st, err := h.m.checkoutCtx(env, row{record: record{Name: name}})
+		if err != nil {
+			return core.Observation{}, err
+		}
+		if _, _, now.CheckoutChanged, err = st.readList(e.ChangeID); err != nil {
+			return core.Observation{}, err
+		}
+	}
+	return core.Observation{Current: now.doc(), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 
 // undoTarget is the stack effect e deployed, the state its undo puts back
@@ -1341,10 +1392,10 @@ func (h deploy) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.
 	if err := h.checkImages(ctx, env, st, back); err != nil {
 		return core.InverseResult{}, err
 	}
-	if err := h.m.restore(ctx, env, st, r, back); err != nil {
-		if core.IsDefinite(err) && back.Commit != "" && undone.Commit != "" {
+	if err := h.m.restore(ctx, env, st, r, back, undone.Commit); err != nil {
+		if core.IsDefinite(err) && back.Commit != "" && undone.Commit != "" && !undone.CheckoutChanged {
 			// Nothing was started, but the previous commit is checked out.
-			if cerr := st.goBack(ctx, undone.Commit, env.ChangeID+undoneSuffix, env.ChangeID, false); cerr != nil {
+			if cerr := st.goBack(ctx, undone.Commit, back.Commit, env.ChangeID+undoneSuffix, env.ChangeID, false); cerr != nil {
 				return core.InverseResult{}, fmt.Errorf("stacks: the undo of %s was refused (%s) and commit %s was not checked out again: %w",
 					r.Name, err.Error(), short(undone.Commit), cerr)
 			}

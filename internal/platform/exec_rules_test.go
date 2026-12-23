@@ -519,7 +519,7 @@ func TestGitShapes(t *testing.T) {
 		{"-C", dir, "archive", "--format=tar", sha},
 		{"-C", dir, "checkout", "--force", "--detach", sha},
 		{"-C", dir, "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"},
-		{"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", sha},
+		{"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADMT", "-z", sha},
 	}
 	for _, args := range allowed {
 		if !execAllowed(GitPath, args...) {
@@ -567,8 +567,8 @@ func TestGitShapes(t *testing.T) {
 		"config":                   {"-C", dir, "config", "core.hooksPath", "/tmp"},
 		"listing elsewhere":        {"-C", "/etc", "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--no-empty-directory"},
 		"listing by a file":        {"-C", dir, "ls-files", "-z", "-t", "-s", "--modified", "--others", "--directory", "--exclude-from=/etc/shadow"},
-		"diff-index of a ref":      {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-z", "HEAD"},
-		"diff-index with a patch":  {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADT", "-p", sha},
+		"diff-index of a ref":      {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADMT", "-z", "HEAD"},
+		"diff-index with a patch":  {"-C", dir, "diff-index", "--cached", "--no-renames", "--diff-filter=ADMT", "-p", sha},
 		"no arguments":             {},
 	}
 	for name, args := range refused {
