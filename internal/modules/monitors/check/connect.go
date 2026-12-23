@@ -52,9 +52,11 @@ func (p *probe) allowed(from netip.Addr, addrs []netip.Addr) ([]netip.Addr, netg
 		}
 		policy = netguard.NamedPublic
 	}
+	last := netguard.Carried(from)
 	out := slices.DeleteFunc(slices.Clone(addrs), func(a netip.Addr) bool {
-		return !policy.Allows(a) || a != from && slices.ContainsFunc(own, func(n netip.Prefix) bool {
-			return n.Addr() == a || n.Contains(a) && !n.Contains(from)
+		next := netguard.Carried(a)
+		return !policy.Allows(a) || next != last && slices.ContainsFunc(own, func(n netip.Prefix) bool {
+			return n.Addr() == next || n.Contains(next) && !n.Contains(last)
 		})
 	})
 	switch {

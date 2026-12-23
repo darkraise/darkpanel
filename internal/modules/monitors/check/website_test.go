@@ -212,6 +212,7 @@ func TestRedirectPolicy(t *testing.T) {
 		"both.test": {inside1, outside2}, "own1.test": {own1}, "own2.test": {own2}, "own6.test": {own6},
 		"neighbour1.test": {neighbour1}, "neighbour2.test": {neighbour2}, "neighbour6.test": {neighbour6},
 		"own-and-other.test": {own6, own1, neighbour1, outside2}, "own-pair.test": {own6, own1},
+		"own1-natted.test": {"64:ff9b::5db8:d905"}, "neighbour1-natted.test": {"64:ff9b::5db8:d909"},
 	})
 	for _, tt := range []struct {
 		from, over, to string
@@ -240,6 +241,8 @@ func TestRedirectPolicy(t *testing.T) {
 		{"outside1.test", "", "own6.test", RedirectRefused, own6},
 		{"outside1.test", "", "neighbour1.test", RedirectRefused, neighbour1},
 		{"outside1.test", "", "neighbour6.test", RedirectRefused, neighbour6},
+		{"outside1.test", "", "own1-natted.test", RedirectRefused, "64:ff9b::5db8:d905"},
+		{"outside1.test", "", "neighbour1-natted.test", RedirectRefused, "64:ff9b::5db8:d909"},
 		{"outside1.test", "outside2.test", "own1.test", RedirectRefused, own1},
 		{"own1.test", "outside1.test", "own1.test", RedirectRefused, own1},
 		{"outside1.test", "", "own-and-other.test", "", outside2},

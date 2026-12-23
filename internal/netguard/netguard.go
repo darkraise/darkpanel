@@ -67,8 +67,8 @@ func within(list []netip.Prefix, a netip.Addr) bool {
 	return slices.ContainsFunc(list, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
-// carried is the IPv4 address that a, an IPv4-mapped address or one of nat64, stands for, else a itself.
-func carried(a netip.Addr) netip.Addr {
+// Carried is the IPv4 address that a, an IPv4-mapped address or one of nat64, stands for, else a itself.
+func Carried(a netip.Addr) netip.Addr {
 	a = a.Unmap()
 	if !nat64.Contains(a) {
 		return a
@@ -88,7 +88,7 @@ func (p Policy) Allows(a netip.Addr) bool {
 		return !a.IsLoopback() && !a.IsUnspecified() && !a.IsMulticast() && !a.IsLinkLocalUnicast() && !a.IsPrivate() &&
 			!within(special, a)
 	}
-	a = carried(a)
+	a = Carried(a)
 	if within(refused, a) && a != netip.IPv6Loopback() {
 		return false
 	}
@@ -108,7 +108,7 @@ func (p Policy) Control(_ context.Context, _, address string, _ syscall.RawConn)
 // Network is "local" for loopback, "tailnet" for an address of Tailscale's ranges, "public" for one that Public
 // allows, else "private". An address of 64:ff9b::/96 counts as the IPv4 address it carries.
 func Network(a netip.Addr) string {
-	a = carried(a)
+	a = Carried(a)
 	switch {
 	case a.IsLoopback():
 		return "local"
