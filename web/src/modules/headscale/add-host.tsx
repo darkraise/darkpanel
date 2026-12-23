@@ -30,9 +30,10 @@ interface JoinFormProps {
 }
 
 function JoinForm({ servers, hostId, hidden, onCancel, onReview }: JoinFormProps) {
+  // One whose last look failed may not answer now, whatever an earlier look found.
   // What was chosen stays when it can be chosen no more, and says why: the form never goes on
   // with another server or host by itself.
-  const [entered, setEntered] = useState(servers.find((s) => silent(s) === undefined) ?? servers[0]!)
+  const [entered, setEntered] = useState(servers.find((s) => silent(s) === undefined && s.error === "") ?? servers.find((s) => silent(s) === undefined) ?? servers[0]!)
   const offered = servers.find((s) => s.hostId === entered.hostId)
   const server = offered ?? entered
   // It asks once, so that nothing changes under whoever fills in the form.
