@@ -153,16 +153,25 @@ func TestDeployedIsKnownAtOnce(t *testing.T) {
 		t.Errorf("listed is %+v", got)
 	}
 
-	// The facts of a host that was read when its server was ready stay, those of one that was being set up do not.
-	for phase, version := range map[string]string{wire.PhaseReady: "0.29.9", wire.PhaseCreating: ""} {
+	// The facts of a host that was read when its server was ready stay, but not those from before that, or of an earlier
+	// server of the name.
+	for _, tt := range []struct {
+		what    string
+		says    func(*wire.Status)
+		version string
+	}{
+		{"a server that is ready", func(*wire.Status) {}, "0.29.9"},
+		{"one that is being set up", func(st *wire.Status) { st.Phase = wire.PhaseCreating }, ""},
+		{"an earlier one", func(st *wire.Status) { st.Address = "172.31.254.226" }, ""},
+	} {
 		e := newEnv(t)
-		e.says("web-2", status, server(func(st *wire.Status) { st.Phase = phase }))
+		e.says("web-2", status, server(tt.says))
 		e.pass()
 		if _, err := e.handler("server.deploy").Output(t.Context(), e.core(admin), text(in), map[string]json.RawMessage{"server": run}); err != nil {
 			t.Fatal(err)
 		}
-		if got := e.list()["web-2"]; !got.Recorded || got.Phase != wire.PhaseReady || got.Version != version {
-			t.Errorf("after a reading in the phase %s listed is %+v", phase, got)
+		if got := e.list()["web-2"]; !got.Recorded || got.Phase != wire.PhaseReady || got.Address != "172.31.254.242" || got.Version != tt.version {
+			t.Errorf("after a reading of %s listed is %+v", tt.what, got)
 		}
 	}
 }

@@ -198,7 +198,8 @@ func remember(ctx context.Context, env core.Env, in wire.DeployInput, address st
 		if err != nil {
 			return err
 		}
-		if !had || r.Domain != in.Domain || r.Phase != wire.PhaseReady {
+		// What the service read since the server was ready is more than is known here.
+		if !had || r.Domain != in.Domain || r.Address != address || r.Phase != wire.PhaseReady {
 			r = record{hostID: in.HostID, public: wire.Public{State: wire.PublicUnknown}, checkedAt: env.Clock.Now(), Facts: wire.Facts{Deployed: true,
 				Phase: wire.PhaseReady, Domain: in.Domain, BaseDomain: in.BaseDomain, Address: address, Proxy: in.Proxy,
 				Container: wire.ContainerRunning, Healthy: true, Key: wire.KeyUnknown}}
