@@ -21,6 +21,15 @@ import (
 // ID is the module id.
 const ID = "system"
 
+var (
+	// dockerModules are the modules a host can use only with Docker. What
+	// brings Docker or takes it away has all of them checked again.
+	dockerModules = []string{"docker", "databases", "stacks"}
+	// packageModules are those that any change of packages can bring or take
+	// away.
+	packageModules = slices.Concat(dockerModules, []string{"firewall"})
+)
+
 // supportedReleases are the release codenames of each supported
 // distribution (README "Supported hosts").
 var supportedReleases = map[string][]string{

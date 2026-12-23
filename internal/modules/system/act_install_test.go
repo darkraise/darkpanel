@@ -190,13 +190,14 @@ func TestInstallLeavesAnotherArchitecturesCopyOfAnInstalledPackageOutOfItsUndo(t
 }
 
 // TestRechecksOfPackageChanges: any package change can bring or take away
-// what the docker and the firewall module need, ufw for one.
+// what the firewall module needs, ufw for one, and Docker with every module
+// that needs it.
 func TestRechecksOfPackageChanges(t *testing.T) {
 	h := newSysHost(t)
 	for _, name := range []string{"install", "remove", "upgrade", "repair"} {
 		a, err := h.action("system.packages." + name)
-		if err != nil || !slices.Equal(a.Spec.Rechecks, []string{"docker", "firewall"}) {
-			t.Errorf("system.packages.%s rechecks %v, %v; want docker and firewall", name, a.Spec.Rechecks, err)
+		if want := []string{"docker", "databases", "stacks", "firewall"}; err != nil || !slices.Equal(a.Spec.Rechecks, want) {
+			t.Errorf("system.packages.%s rechecks %v, %v; want %v", name, a.Spec.Rechecks, err, want)
 		}
 	}
 }

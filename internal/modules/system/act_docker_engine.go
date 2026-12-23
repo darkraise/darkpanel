@@ -28,7 +28,7 @@ func (m module) engineInstallAction() core.ActionDef {
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
 		ApplyTimeout: 30 * time.Minute,
-		Rechecks:     []string{"docker"},
+		Rechecks:     dockerModules,
 	}, engineInstallHandler{m: m})
 }
 
@@ -40,7 +40,7 @@ func (m module) engineUpdateAction() core.ActionDef {
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
 		ApplyTimeout: 30 * time.Minute,
-		Rechecks:     []string{"docker"},
+		Rechecks:     dockerModules,
 	}, engineUpdateHandler{m: m})
 }
 

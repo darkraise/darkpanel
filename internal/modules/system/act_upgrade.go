@@ -40,7 +40,7 @@ func (m module) upgradeAction() core.ActionDef {
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
 		ApplyTimeout: 60 * time.Minute,
-		Rechecks:     []string{"docker", "firewall"},
+		Rechecks:     packageModules,
 	}, upgradeHandler{m: m})
 }
 

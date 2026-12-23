@@ -33,7 +33,7 @@ func (m module) removeAction() core.ActionDef {
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
 		ApplyTimeout: 30 * time.Minute,
-		Rechecks:     []string{"docker", "firewall"},
+		Rechecks:     packageModules,
 	}, removeHandler{m: m})
 }
 

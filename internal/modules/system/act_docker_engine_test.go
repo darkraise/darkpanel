@@ -70,7 +70,7 @@ func TestEngineUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec := a.Spec; spec.Class != core.ClassIrreversible || !slices.Equal(spec.Rechecks, []string{"docker"}) {
+	if spec := a.Spec; spec.Class != core.ClassIrreversible || !slices.Equal(spec.Rechecks, []string{"docker", "databases", "stacks"}) {
 		t.Fatalf("spec = %+v", spec)
 	}
 }

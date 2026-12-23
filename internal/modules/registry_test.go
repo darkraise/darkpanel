@@ -133,6 +133,31 @@ func TestEveryActionHasACLICommand(t *testing.T) {
 	}
 }
 
+// TestDockerChangesRecheckItsModules: a change that can bring Docker to a host or take it away has every module
+// checked again whose preflight asks for Docker, or the module keeps the answer from before the change.
+func TestDockerChangesRecheckItsModules(t *testing.T) {
+	reg := built(t)
+	var need []string
+	for _, m := range reg.Modules() {
+		if m.ID == "docker" || slices.ContainsFunc(m.Preflight, func(c core.PreflightCheck) bool { return c.ID == m.ID+".docker" }) {
+			need = append(need, m.ID)
+		}
+	}
+	if len(need) < 2 {
+		t.Fatalf("the modules that need Docker are %v, which proves nothing", need)
+	}
+	for _, a := range reg.Actions() {
+		if !slices.Contains(a.Spec.Rechecks, "docker") {
+			continue
+		}
+		for _, id := range need {
+			if !slices.Contains(a.Spec.Rechecks, id) {
+				t.Errorf("action %s rechecks %v, but not %s, which needs Docker too", a.Ref(), a.Spec.Rechecks, id)
+			}
+		}
+	}
+}
+
 // TestPointerOutputsAreNullable is register row 70's guard: a pointer field
 // encodes null, so every pointer field of a registered output type must be
 // published with a schema that accepts null (the jsonschema:"nullable"

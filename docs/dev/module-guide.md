@@ -146,7 +146,7 @@ The function you pass takes the context and the `core.Env` and returns the outpu
 
 ## Preflight, owned paths and migrations
 
-**Preflight.** Each `core.PreflightCheck` has an id and a `Run` function that returns an error when the host cannot run the module. A failed check marks the module unavailable on that host and the error text is the reason the operator sees; the rest of the system keeps running. `hostinfo` checks that `/proc/meminfo` is readable.
+**Preflight.** Each `core.PreflightCheck` has an id and a `Run` function that returns an error when the host cannot run the module. A failed check marks the module unavailable on that host and the error text is the reason the operator sees; the rest of the system keeps running. `hostinfo` checks that `/proc/meminfo` is readable. An action whose change can alter the answer, in whichever module, names the checked module in its `Rechecks`, and the controller runs the check again when the change ends. A module that needs Docker calls its check `<id>.docker` and stands in `dockerModules` in `internal/modules/system/system.go`; a test compares the two.
 
 **Owned paths.** Everything a module creates on a host is declared as a `core.OwnedPath`, so that uninstall removes it ([ADR 0009](../adr/0009-host-execution-safety.md) states the rule). The `Kind` is one of these:
 

@@ -19,7 +19,7 @@ func (m module) dockerInstallAction() core.ActionDef {
 	return core.DefineComposite[dockerInstallIn, Applied](core.ActionSpec{
 		Name: ID + ".docker.install", Version: 1, Unwind: core.UnwindReverse,
 		Summary:  "Install Docker Engine on a host and, with the flag, turn on the firewall's Docker integration; a failed or reverted step undoes the install.",
-		Rechecks: []string{"docker"},
+		Rechecks: dockerModules,
 	}, dockerInstallComposer{})
 }
 

@@ -10,9 +10,11 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
-// recheckAgent answers Preflight per module from preflight, or err.
+// recheckAgent answers Preflight per module from preflight, or err. Like a real agent it does not find a module that it
+// does not have.
 type recheckAgent struct {
 	mu        sync.Mutex
 	preflight map[string]core.ModuleStatus
@@ -25,7 +27,11 @@ func (a *recheckAgent) answer(_ context.Context, moduleID string) (core.ModuleSt
 	if a.err != nil {
 		return core.ModuleStatus{}, a.err
 	}
-	return a.preflight[moduleID], nil
+	st, ok := a.preflight[moduleID]
+	if !ok {
+		return core.ModuleStatus{}, errcode.New(errcode.NotFound, "no module "+moduleID)
+	}
+	return st, nil
 }
 
 func newRecheckFixture(t *testing.T) (*Dispatcher, *harness, *recheckAgent) {
@@ -96,6 +102,20 @@ func TestRecheckModulesInventsNoRowForAModuleWithout(t *testing.T) {
 	}
 	if n != 0 {
 		t.Fatal("the recheck inserted a row the host's Hello had not seeded")
+	}
+}
+
+// TestRecheckModulesPassesOverAModuleTheAgentLacks: an agent older than a module cannot answer for it, however often it
+// is asked, and that keeps no other module from being checked.
+func TestRecheckModulesPassesOverAModuleTheAgentLacks(t *testing.T) {
+	d, h, agent := newRecheckFixture(t)
+	insertModuleRow(t, h)
+	agent.preflight["docker"] = core.ModuleStatus{ID: "docker", Available: true}
+	if err := d.RecheckModules(context.Background(), testHost, []string{"stacks", "docker"}); err != nil {
+		t.Errorf("RecheckModules = %v, which the caller would try again for", err)
+	}
+	if _, available, _, _ := moduleRow(t, h, "docker"); available != 1 {
+		t.Error("docker was not checked again")
 	}
 }
 

@@ -45,7 +45,7 @@ func (m module) dockerUninstallAction() core.ActionDef {
 		Side:         core.SideAgent,
 		LockKeys:     []string{aptLockKey},
 		ApplyTimeout: 30 * time.Minute,
-		Rechecks:     []string{"docker"},
+		Rechecks:     dockerModules,
 	}, dockerUninstallHandler{m: m})
 }
 
