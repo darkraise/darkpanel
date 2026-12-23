@@ -253,7 +253,10 @@ The plan of `up` names each service without a container, and each whose
 configuration changed since its container was made, be it in the Compose files,
 in an `env_file` or in the project's `.env`. It names no value, and says
 "perhaps" when Compose does not answer in time. Containers that use the network,
-processes, IPC or volumes of a service it names are recreated too.
+processes, IPC or volumes of a service it names are recreated too. When the
+project's files `include` others, which Darkpanel does not compare, it also names
+each service that is given a config or secret by its value: a container that is
+made anew gets the value those files have then.
 
 Every Compose action takes `project`, the project's name, and an optional list
 of Compose profiles, `profiles`. When you give the list, it replaces the
@@ -424,7 +427,10 @@ with `pull_policy: always`.
 
 An update changes images alone. A service that does not run or is paused, one
 with `scale: 0`, and a container of a service that the files no longer declare
-stay as they are, and the plan names them. A service that was scaled by hand, or
+stay as they are, and the plan names them. When the container of such a service
+uses the network, processes or IPC of one that is updated, it cannot start again
+once that one is recreated; the plan names it, and `docker.compose.up` makes it
+anew. A service that was scaled by hand, or
 whose number of replicas was edited since, keeps the containers it has. An
 update does not count as a run of the project's files: those that changed since
 the last `up` stay marked as changed. While no service of the project runs, the

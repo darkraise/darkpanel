@@ -168,6 +168,20 @@ func (k dk) prepareUpdate(ctx context.Context, env core.Env, project string) (up
 	return r, nil
 }
 
+// joined is the one of services whose container the container c, of a service
+// that is not among them, uses the network, processes or IPC of, "" when there
+// is none. Docker has it by the ID, so c does not run again once that one is
+// recreated.
+func (r updateRun) joined(c dockerapi.ContainerJSON) string {
+	for _, o := range r.Containers {
+		if s := serviceOf(o.Config.Labels); slices.Contains(r.Services, s) &&
+			slices.Contains([]string{c.HostConfig.NetworkMode, c.HostConfig.PidMode, c.HostConfig.IpcMode}, "container:"+o.ID) {
+			return s
+		}
+	}
+	return ""
+}
+
 // checkServices refuses a run of r's services when an up would change more of
 // them than their images, or start one without another that it needs. instead
 // says what to do about it.
@@ -407,6 +421,10 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 		}
 		if _, ok := r.Config.Services[s]; !ok {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "container " + containerName(c) + " stays as it is: the project's files declare no service " + s + " with its profiles"})
+		}
+		if other := r.joined(c); other != "" {
+			diff = append(diff, core.DiffLine{Op: "-", Text: "container " + containerName(c) + " uses the network, processes or IPC of service " + other +
+				": once that one is recreated, it does not work again until it is made anew too, as docker.compose.up does"})
 		}
 	}
 	diff = append(diff,

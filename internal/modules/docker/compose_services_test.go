@@ -294,6 +294,34 @@ func TestComposeUpdateKeepsWhatIsNotPulled(t *testing.T) {
 	ccRefused(t, err, errcode.DockerComposeUnavailable, "would pull no image of project shop", "service app: it came from no registry", "service web: the service's pull policy is never")
 }
 
+// Docker has the network, the processes and the IPC that a container shares by
+// the ID of the other container. One that does not run is not recreated with that
+// one, and does not start again after it.
+func TestComposeUpdateNamesWhatItCutsOff(t *testing.T) {
+	for _, shares := range []func(h *dockerapi.HostConfig, id string){
+		func(h *dockerapi.HostConfig, id string) { h.NetworkMode = "container:" + id },
+		func(h *dockerapi.HostConfig, id string) { h.PidMode = "container:" + id },
+		func(h *dockerapi.HostConfig, id string) { h.IpcMode = "container:" + id },
+	} {
+		w := newUpWorld(t)
+		w.declare(`{"app": `+csNginx+`, "job": `+csNginx+`, "web": `+csNginx+`}`, "")
+		web, _ := w.h.docker.container("shop-web-1")
+		uses := func(c *dockerapi.ContainerJSON) { shares(&c.HostConfig, web.ID) }
+		w.add("app", 1, uses)
+		w.add("job", 1)
+		w.add("gone", 1, dkRunning, uses)
+		out, err := w.plan(w.h.dk().composeUpdate())
+		if err != nil {
+			t.Fatal(err)
+		}
+		const cut = " uses the network, processes or IPC of service web: once that one is recreated, it does not work again until it is made anew too, as docker.compose.up does"
+		if got, want := csLines(out)[1:], []string{" service app" + csLeaves, " service job" + csLeaves, "-container shop-app-1" + cut,
+			" container shop-gone-1 stays as it is: the project's files declare no service gone with its profiles", "-container shop-gone-1" + cut}; !slices.Equal(got, want) {
+			t.Errorf("the plan says\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
 // Compose names the .env in the project's directory in no label, and no hash of
 // it holds a value that a secret takes from there. A container that is made anew
 // gets the value the file has then, so neither an update, an automatic one nor
@@ -643,10 +671,19 @@ func TestComposeUpdateOfFilesThatIncludeOthers(t *testing.T) {
 	if _, err := plain.plan(plain.k.composeUpdate()); err != nil {
 		t.Errorf("the update of a service that is given no value: %v", err)
 	}
-	text := shop(t, file+given).refused(errcode.DockerComposeUnavailable, "service web is given secret s by its value, and the project's files include others")
+	s := shop(t, file+given)
+	text := s.refused(errcode.DockerComposeUnavailable, "service web is given secret s by its value, and the project's files include others")
 	if strings.Contains(text, "docker.compose.up") || !strings.Contains(text, "docker compose pull") {
 		t.Errorf("the refusal %q does not say what helps", text)
 	}
+	const line = "service web is given secret s by its value, and the project's files include others, which Darkpanel does not compare: a container that is made anew gets the value they have now"
+	if out, err := s.plan(s.k.composeUp()); err != nil || !cuHasLine(out.Diff, "+", line) || says(out, "service plain is given") {
+		t.Errorf("the plan of an up %+v (%v) lacks %q", out.Diff, err, line)
+	}
+}
+
+func says(out core.PlanOutcome, text string) bool {
+	return slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, text) })
 }
 
 // An up clears what one that was cut off left, or Compose can fail on it.

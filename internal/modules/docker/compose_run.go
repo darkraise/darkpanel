@@ -136,6 +136,7 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	stale, err := staleServices(ctx, env, r, cs)
+	included := k.includes(r.Project)
 	why := "env values or files of the project"
 	if err != nil {
 		why = "perhaps " + why
@@ -166,6 +167,10 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 			for _, d := range differs {
 				line("+", "%s", d)
 			}
+		}
+		if given := r.Config.GivenByValue(s); given != "" && included {
+			line("+", "service %s is given %s by its value, and the project's files include others, which Darkpanel does not compare: "+
+				"a container that is made anew gets the value they have now", s, given)
 		}
 		ref := of[0].Config.Image
 		if img, err := k.d.docker.InspectImage(ctx, ref); err == nil && !stale[s] &&
