@@ -20,8 +20,16 @@ type Input struct {
 	Refresh *core.GuardContext // env.Call.GuardRefresh at apply; nil at plan
 	Retired []string           // env.Call.Retired
 	Before  *fwstate.Loaded    // the loaded state the change starts from; nil when there is none, and then a flow from any internet address must pass in every cell
+	Compare string             // "", CompareClosed or CompareSame: which flows Before excuses
 	Eval    func(rs *netfilter.Ruleset, p fwstate.Packet, route fwstate.Router) fwstate.Result
 }
+
+// What Before excuses, beside a flow from any internet address and the others
+// that are compared with it always.
+const (
+	CompareClosed = "closed" // every flow that it drops or rejects
+	CompareSame   = "same"   // these, and every flow whose walk ends as it did
+)
 
 // panelBridge is the Docker bridge of the panel network (spec 8).
 const panelBridge = "dp-panel"

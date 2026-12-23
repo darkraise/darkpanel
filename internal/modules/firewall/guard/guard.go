@@ -39,9 +39,12 @@ func Check(ctx context.Context, env core.Env, st fwstate.Loaded, in Input) (core
 // fails only on a cell that in.Before neither drops nor rejects. A session that
 // is dead is left out, and so is a listener of the controller that a client does
 // not use. Given in.Before the packets below a flow that a WireGuard interface
-// carries are protected too. A change of IPv6 forwarding
-// that stops router advertisements adds one unknown flow (raFlows). Check never
-// decides overridability or hard refusals; a fact it cannot read is an error.
+// carries are protected too. A change of IPv6 forwarding that stops router
+// advertisements adds one unknown flow (raFlows). in.Compare can have every flow
+// compared with in.Before. What Darkpanel cannot read of Docker's nftables rules
+// decides nothing, before the change or after it, and the guard's message names
+// it. Check never decides overridability or hard refusals; a fact it cannot read
+// is an error.
 func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in Input) (core.Guard, []FlowResult, error) {
 	if in.Eval == nil {
 		return core.Guard{}, nil, errors.New("firewall: the guard has no evaluator")
@@ -55,6 +58,9 @@ func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in 
 		return core.Guard{}, nil, err
 	}
 	flows := buildFlows(in, f)
+	for i := range flows {
+		flows[i].compared = flows[i].compared || in.Compare != ""
+	}
 	ra, err := raFlows(ctx, env, h, st)
 	if err != nil {
 		return core.Guard{}, nil, err
@@ -67,22 +73,23 @@ func (c Checker) Check(ctx context.Context, env core.Env, st fwstate.Loaded, in 
 	var results []FlowResult
 	skipped := 0
 	for _, fl := range append(flows, ra...) {
-		res, n := r.checkFlow(fl, in.Before, in.Eval)
+		res, n := r.checkFlow(fl, in)
 		results = append(results, res...)
 		skipped += n
 	}
-	return verdict(results, skipped), results, nil
+	g := verdict(results, skipped)
+	if unread := st.NFT.Unread(); len(unread) > 0 {
+		g.Message += "; rules of Docker's that Darkpanel does not know were left out: " + strings.Join(unread, ", ")
+	}
+	return g, results, nil
 }
 
-// evaluate walks one probe through st's ruleset of its family, routed by r.
-func evaluate(r *router, st fwstate.Loaded, p probe, eval func(*netfilter.Ruleset, fwstate.Packet, fwstate.Router) fwstate.Result) fwstate.Result {
+// evaluate walks one probe through the ruleset of its family in r's state.
+func evaluate(r *router, p probe, eval func(*netfilter.Ruleset, fwstate.Packet, fwstate.Router) fwstate.Result) fwstate.Result {
 	if p.unknown != "" {
 		return fwstate.Result{Verdict: fwstate.Unknown, Reason: p.unknown}
 	}
-	rs := st.V4
-	if p.pkt.Family == fwstate.V6 {
-		rs = st.V6
-	}
+	rs := r.rules[p.pkt.Family]
 	if rs == nil {
 		return fwstate.Result{Verdict: fwstate.Unknown, Reason: "no " + string(p.pkt.Family) + " ruleset was read"}
 	}

@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
+	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
@@ -35,6 +36,7 @@ type router struct {
 	host   Host
 	f      facts
 	st     fwstate.Loaded
+	rules  map[fwstate.Family]*netfilter.Ruleset // what of st a packet is judged by
 	local  map[netip.Addr]bool
 	routes map[bool]routeCut // by v6: the host's routes, read once per check
 	// sources is what each of f.wireguards can receive, by its name.
@@ -42,7 +44,7 @@ type router struct {
 }
 
 func newRouter(h Host, f facts, st fwstate.Loaded) *router {
-	r := &router{host: h, f: f, st: st, local: localAddrs(f.ifaces), routes: map[bool]routeCut{}, sources: map[string][]netip.Prefix{}}
+	r := &router{host: h, f: f, st: st, rules: judged(st), local: localAddrs(f.ifaces), routes: map[bool]routeCut{}, sources: map[string][]netip.Prefix{}}
 	for _, d := range f.wireguards {
 		r.sources[d.Name] = d.Sources()
 	}
@@ -52,8 +54,14 @@ func newRouter(h Host, f facts, st fwstate.Loaded) *router {
 // forState is a copy of r that routes by st and shares r's caches.
 func (r *router) forState(st fwstate.Loaded) *router {
 	c := *r
-	c.st = st
+	c.st, c.rules = st, judged(st)
 	return &c
+}
+
+// judged are the rules of st for each family, without what of Docker's could
+// not be read.
+func judged(st fwstate.Loaded) map[fwstate.Family]*netfilter.Ruleset {
+	return map[fwstate.Family]*netfilter.Ruleset{fwstate.V4: st.Evaluated(fwstate.V4, false), fwstate.V6: st.Evaluated(fwstate.V6, false)}
 }
 
 // probes turns a flow into the packets to evaluate: an incoming flow

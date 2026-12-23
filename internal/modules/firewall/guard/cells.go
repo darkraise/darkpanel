@@ -46,19 +46,13 @@ func (r *router) cellFlows(fl flow, before *fwstate.Loaded) []flow {
 		fl.unknown = routes.why
 		return []flow{fl}
 	}
-	rs := r.st.V4
-	if v6 {
-		rs = r.st.V6
-	}
+	rs := r.rules[fl.pkt.Family]
 	var brs *netfilter.Ruleset
 	if before != nil {
-		brs = before.V4
-		if v6 {
-			brs = before.V6
-		}
+		brs = before.Evaluated(fl.pkt.Family, false)
 	}
 	cut := cutters(rs, v6, fl.pkt.Proto, fl.pkt.DstPort)
-	if fl.wild == wildSrc && brs != nil {
+	if (fl.wild == wildSrc || fl.compared) && brs != nil {
 		cut = joinTables(cut, cutters(brs, v6, fl.pkt.Proto, fl.pkt.DstPort))
 	}
 	var cells []eval.Cell
@@ -142,7 +136,7 @@ func overCellLimit(cells, rules int) (limit int, over bool) {
 // flowRules is the number of rules a cell of fl is evaluated against.
 func flowRules(fl flow, rs, before *netfilter.Ruleset) int {
 	n := ruleCount(rs)
-	if fl.wild == wildSrc {
+	if fl.wild == wildSrc || fl.compared {
 		n += ruleCount(before)
 	}
 	return n
@@ -299,20 +293,24 @@ func routeCutters(routes []netstat.Route, v6 bool) routeCut {
 // neither drops nor rejects: a probe the before-state already blocked is
 // left out and counted in skipped, while one it cannot decide still blocks
 // the cell. A compared flow is checked against the before-state the same
-// way. The before-state is routed by its own forwarding sysctl values.
-func (r *router) checkFlow(fl flow, before *fwstate.Loaded, ev func(*netfilter.Ruleset, fwstate.Packet, fwstate.Router) fwstate.Result) (results []FlowResult, skipped int) {
+// way, and with CompareSame a probe that is evaluated is left out as well when
+// the same rule ends its walk in both states. The before-state is routed by its
+// own forwarding sysctl values.
+func (r *router) checkFlow(fl flow, in Input) (results []FlowResult, skipped int) {
 	var prior *router
-	if (fl.wild == wildSrc || fl.compared) && before != nil {
-		prior = r.forState(*before)
+	if (fl.wild == wildSrc || fl.compared) && in.Before != nil {
+		prior = r.forState(*in.Before)
 	}
-	for _, cf := range r.cellFlows(fl, before) {
+	for _, cf := range r.cellFlows(fl, in.Before) {
 		var cell []FlowResult
 		blocked := false
 		for _, p := range r.probes(cf) {
-			res := evaluate(r, r.st, p, ev)
+			res := evaluate(r, p, in.Eval)
 			if res.Verdict != fwstate.Accept {
 				if prior != nil {
-					if v := evaluate(prior, *before, p, ev).Verdict; v == fwstate.Drop || v == fwstate.Reject {
+					was := evaluate(prior, p, in.Eval)
+					same := was.Verdict == res.Verdict && was.Decided == res.Decided && was.Reason == res.Reason
+					if was.Verdict == fwstate.Drop || was.Verdict == fwstate.Reject || in.Compare == CompareSame && p.unknown == "" && same {
 						skipped++
 						continue
 					}
@@ -499,32 +497,30 @@ func portsMayMatch(o netfilter.Option, ports []uint16) bool {
 	return false
 }
 
-// natPorts are the ports the DNAT targets of rs rewrite a destination port
-// to: "addr:port" or "[v6addr]:port". A destination the walk cannot follow
-// stops the walk at its rule, so no later rule sees its port.
+// natPorts are the ports the DNAT targets of rs, in whichever table, rewrite a
+// destination port to: "addr:port" or "[v6addr]:port". A destination the walk
+// cannot follow stops the walk at its rule, so no later rule sees its port.
 func natPorts(rs *netfilter.Ruleset, v6 bool) []uint16 {
-	t := rs.Table("nat")
-	if t == nil {
-		return nil
-	}
 	var out []uint16
-	for _, c := range t.Chains {
-		for _, rule := range c.Rules {
-			if rule.Target.Name != "DNAT" {
-				continue
-			}
-			for _, o := range rule.Target.Options {
-				if o.Name != "to-destination" || len(o.Values) == 0 {
+	for ti := range rs.Tables {
+		for _, c := range rs.Tables[ti].Chains {
+			for _, rule := range c.Rules {
+				if rule.Target.Name != "DNAT" {
 					continue
 				}
-				var port string
-				if rest, ok := strings.CutPrefix(o.Values[0], "["); ok {
-					_, port, _ = strings.Cut(rest, "]:")
-				} else if !v6 {
-					_, port, _ = strings.Cut(o.Values[0], ":")
-				}
-				if n, err := strconv.ParseUint(port, 10, 16); err == nil && n != 0 {
-					out = append(out, uint16(n))
+				for _, o := range rule.Target.Options {
+					if o.Name != "to-destination" || len(o.Values) == 0 {
+						continue
+					}
+					var port string
+					if rest, ok := strings.CutPrefix(o.Values[0], "["); ok {
+						_, port, _ = strings.Cut(rest, "]:")
+					} else if !v6 {
+						_, port, _ = strings.Cut(o.Values[0], ":")
+					}
+					if n, err := strconv.ParseUint(port, 10, 16); err == nil && n != 0 {
+						out = append(out, uint16(n))
+					}
 				}
 			}
 		}
