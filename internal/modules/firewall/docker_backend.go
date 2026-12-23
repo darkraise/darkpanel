@@ -23,6 +23,8 @@ type DockerBackend struct {
 	Strategy   dockerfw.Backend    `json:"strategy" jsonschema:"enum=iptables,enum=nftables" jsonschema_description:"The backend in use."`
 	Next       dockerfw.Backend    `json:"next" jsonschema:"enum=iptables,enum=nftables" jsonschema_description:"The backend after Docker's next start."`
 	SetIn      string              `json:"setIn,omitempty" jsonschema_description:"The file that names the backend."`
+	AlsoIn     string              `json:"alsoIn,omitempty" jsonschema_description:"A second file that names one. Docker does not start with both."`
+	ConfigFile string              `json:"configFile,omitempty" jsonschema_description:"The file that Docker reads its settings from; left out when it is told to read none."`
 	Pin        string              `json:"pin" jsonschema:"enum=darkpanel,enum=other,enum=unset,enum=blocked,enum=none" jsonschema_description:"Who keeps Docker on iptables: darkpanel or other where that backend is named, unset where none is, blocked where Darkpanel cannot name it, none where Docker uses nftables now or next or is older than 29.0."`
 	PinBlocked string              `json:"pinBlocked,omitempty" jsonschema_description:"Why Darkpanel cannot keep Docker on iptables."`
 	Against    []string            `json:"against,omitempty" jsonschema_description:"What speaks against moving this host to nftables."`
@@ -235,7 +237,7 @@ func routedPasses(cur fwstate.Loaded) bool {
 
 // dockerBackendOf is the backend part of the status.
 func dockerBackendOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) *DockerBackend {
-	b := &DockerBackend{Strategy: dockerfw.BackendIPTables, Next: dockerfw.BackendIPTables, WhenOff: portsOpen, Forwarding: st.seen.forwarding}
+	b := &DockerBackend{Strategy: dockerfw.BackendIPTables, Next: dockerfw.BackendIPTables, WhenOff: portsOpen, Forwarding: st.seen.forwarding, AlsoIn: st.start.AlsoIn, ConfigFile: st.start.ConfigFile}
 	if st.onNFT() {
 		b.Strategy = dockerfw.BackendNFTables
 	}

@@ -72,6 +72,14 @@
             "type": "string",
             "description": "The file that names the backend."
           },
+          "alsoIn": {
+            "type": "string",
+            "description": "A second file that names one. Docker does not start with both."
+          },
+          "configFile": {
+            "type": "string",
+            "description": "The file that Docker reads its settings from; left out when it is told to read none."
+          },
           "pin": {
             "type": "string",
             "enum": [
@@ -413,6 +421,10 @@
           },
           "atBoot": {
             "type": "boolean"
+          },
+          "offIn": {
+            "type": "string",
+            "description": "The file that turns it off at boot, after every file in which the command of the health issues could turn it on."
           }
         },
         "type": "object",
@@ -428,10 +440,6 @@
           },
           "reason": {
             "type": "string"
-          },
-          "offIn": {
-            "type": "string",
-            "description": "The file that turns it off at boot, after every file in which the command of the health issues could turn it on."
           },
           "detail": {
             "type": "string",

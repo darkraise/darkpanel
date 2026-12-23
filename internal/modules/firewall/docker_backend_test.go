@@ -467,6 +467,39 @@ func TestNamedTwice(t *testing.T) {
 	}
 }
 
+// TestDockerFiles: the card names the file that Docker reads, and the second one
+// that names a backend, also while Docker does not answer because of that.
+func TestDockerFiles(t *testing.T) {
+	const daemon, other, unit = "/etc/docker/daemon.json", "/etc/docker/other.json", "/usr/lib/systemd/system/docker.service"
+	for name, tt := range map[string]struct {
+		files                     map[string]string
+		setIn, alsoIn, configFile string
+	}{
+		"nothing":           {nil, "", "", daemon},
+		"another file":      {map[string]string{unit: "--config-file=" + other, other: "{}", daemon: `{"firewall-backend": "nftables"}`}, "", "", other},
+		"no file":           {map[string]string{unit: "--config-file="}, "", "", ""},
+		"set twice":         {map[string]string{unit: "--firewall-backend=nftables", daemon: `{"firewall-backend": "nftables"}`}, daemon, unit, daemon},
+		"on the start line": {map[string]string{unit: "--firewall-backend=nftables"}, unit, "", daemon},
+	} {
+		h := nbNewHost(t)
+		for path, text := range tt.files {
+			if path == unit {
+				text = "[Service]\nExecStart=/usr/bin/dockerd " + text + "\n"
+			}
+			h.write(path, []byte(text))
+		}
+		for _, answers := range []bool{true, false} {
+			if !answers {
+				h.docker.err = dockerapi.ErrUnavailable
+			}
+			ds := h.status(t)
+			if b := ds.Backend; ds.Available != answers || b.SetIn != tt.setIn || b.AlsoIn != tt.alsoIn || b.ConfigFile != tt.configFile {
+				t.Errorf("%s, Docker answers %t: set in %q and %q, Docker reads %q; want %q, %q and %q", name, ds.Available, b.SetIn, b.AlsoIn, b.ConfigFile, tt.setIn, tt.alsoIn, tt.configFile)
+			}
+		}
+	}
+}
+
 // TestPublished: who decides on published ports, and what they are once the
 // integration is off, is what comes of a connection from the internet, also with a
 // routed rule of the admin's for a container.

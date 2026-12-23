@@ -19335,6 +19335,14 @@
             },
             "type": "array"
           },
+          "alsoIn": {
+            "description": "A second file that names one. Docker does not start with both.",
+            "type": "string"
+          },
+          "configFile": {
+            "description": "The file that Docker reads its settings from; left out when it is told to read none.",
+            "type": "string"
+          },
           "forwarding": {
             "$ref": "#/components/schemas/firewall.docker.output.Forwarding"
           },
@@ -19689,6 +19697,10 @@
           },
           "now": {
             "type": "boolean"
+          },
+          "offIn": {
+            "description": "The file that turns it off at boot, after every file in which the command of the health issues could turn it on.",
+            "type": "string"
           }
         },
         "required": [
@@ -19704,10 +19716,6 @@
             "type": "string"
           },
           "detail": {
-          },
-          "offIn": {
-            "description": "The file that turns it off at boot, after every file in which the command of the health issues could turn it on.",
-            "type": "string"
             "description": "What follows from it, or which part is concerned.",
             "type": "string"
           },
