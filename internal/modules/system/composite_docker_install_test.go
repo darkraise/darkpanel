@@ -46,12 +46,17 @@ func TestDockerInstallSteps(t *testing.T) {
 	if in := string(steps[2].Input); in != `{}` {
 		t.Errorf("without pinBackend the integration is turned on with %s, want {}", in)
 	}
-	steps, err = c.Steps(context.Background(), core.Env{}, dockerInstallIn{HostID: "h1", FirewallIntegration: true, PinBackend: true})
-	if err != nil || string(steps[2].Input) != `{"pinBackend":true}` {
-		t.Errorf("with pinBackend: %+v, %v", steps, err)
-	}
-	if _, err := c.Steps(context.Background(), core.Env{}, dockerInstallIn{HostID: "h1", PinBackend: true}); errcode.From(err).Code != errcode.InvalidInput {
-		t.Errorf("pinBackend without the integration: %v, want it refused", err)
+	for _, in := range []struct {
+		pin, manual bool
+		want        string
+	}{{true, false, `{"pinBackend":true}`}, {false, true, `{"manual":true}`}, {true, true, `{"pinBackend":true,"manual":true}`}} {
+		steps, err := c.Steps(context.Background(), core.Env{}, dockerInstallIn{HostID: "h1", FirewallIntegration: true, PinBackend: in.pin, Manual: in.manual})
+		if err != nil || string(steps[2].Input) != in.want {
+			t.Errorf("%+v: %+v, %v", in, steps, err)
+		}
+		if _, err := c.Steps(context.Background(), core.Env{}, dockerInstallIn{HostID: "h1", PinBackend: in.pin, Manual: in.manual}); errcode.From(err).Code != errcode.InvalidInput {
+			t.Errorf("%+v without the integration: %v, want it refused", in, err)
+		}
 	}
 	steps, _ = c.Steps(context.Background(), core.Env{}, dockerInstallIn{HostID: "h1", FirewallIntegration: false})
 	if len(steps) != 2 {

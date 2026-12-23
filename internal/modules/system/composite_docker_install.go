@@ -8,6 +8,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 )
 
 // dockerInstallIn is the input of system.docker.install.
@@ -15,6 +16,7 @@ type dockerInstallIn struct {
 	HostID              string `json:"hostId" jsonschema:"minLength=1"`
 	FirewallIntegration bool   `json:"firewallIntegration" jsonschema_description:"Turn on the firewall's Docker integration after the install."`
 	PinBackend          bool   `json:"pinBackend,omitempty" jsonschema_description:"Keep Docker on its iptables backend with one line in /etc/docker/daemon.json; needs firewallIntegration."`
+	Manual              bool   `json:"manual,omitempty" jsonschema_description:"Confirms that other traffic the host forwards stops, where the firewall refuses its integration without that; needs firewallIntegration."`
 }
 
 func (m module) dockerInstallAction() core.ActionDef {
@@ -30,13 +32,18 @@ func (m module) dockerInstallAction() core.ActionDef {
 type dockerInstallComposer struct{}
 
 func (dockerInstallComposer) Steps(_ context.Context, _ core.Env, in dockerInstallIn) ([]core.Step, error) {
-	enable := json.RawMessage(`{}`)
-	if in.PinBackend {
-		if !in.FirewallIntegration {
-			const msg = "pinBackend needs firewallIntegration: the firewall's Docker integration writes the line"
-			return nil, &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: "/pinBackend", Message: msg}}}
+	enable, err := json.Marshal(firewall.DockerEnableInput{PinBackend: in.PinBackend, Manual: in.Manual})
+	if err != nil {
+		return nil, fmt.Errorf("system: %w", err)
+	}
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{{"pinBackend", in.PinBackend}, {"manual", in.Manual}} {
+		if f.set && !in.FirewallIntegration {
+			msg := f.name + " needs firewallIntegration: only the firewall's Docker integration uses it"
+			return nil, &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Fields: []errcode.FieldError{{Path: "/" + f.name, Message: msg}}}
 		}
-		enable = json.RawMessage(`{"pinBackend":true}`)
 	}
 	check, err := json.Marshal(map[string]any{"hostId": "${input.hostId}", "firewallIntegration": in.FirewallIntegration})
 	if err != nil {
