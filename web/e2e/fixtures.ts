@@ -7,6 +7,7 @@ import type { InstanceStatus } from "../src/modules/npm/types"
 import type { Summary } from "../src/modules/hostinfo/types"
 import { installedFixture, rebootFixture, updatesFixture } from "../src/modules/system/fixtures"
 import type { DockerState, InstalledPackage, Updates } from "../src/modules/system/types"
+import * as baseline from "../src/modules/baseline-fixtures"
 import * as m11 from "../src/modules/m11-fixtures"
 import * as m12 from "../src/modules/m12-fixtures"
 
@@ -699,14 +700,16 @@ interface Applied {
   // Reshapes each host core.host.list answers, for the states a page must show.
   editHost: (h: Host) => Host
   m12: M12
+  baseline: Baseline
 }
 
 // M11 is how mockApi gives web-1 the M11 modules: not at all, or with the
 // caller's scope on the host.
 type M11 = false | "admin" | "operate" | "read"
 
-// M12 is the same for the M12 modules.
+// M12 is the same for the M12 modules, and Baseline for the security check.
 type M12 = M11
+type Baseline = M11
 
 // m11Host gives web-1 the six M11 modules, console and jobs off as they ship,
 // and the caller scope on it.
@@ -720,6 +723,12 @@ function m11Host(h: Host, scope: "admin" | "operate" | "read", enabled: Set<stri
 function m12Host(h: Host, scope: "admin" | "operate" | "read"): Host {
   if (h.id !== HOST_ID) return h
   return { ...h, scope, modules: [...h.modules, ...["backups", "databases", "stacks"].map((id) => moduleState(id))] }
+}
+
+// baselineHost gives web-1 the security check and the caller scope on it.
+function baselineHost(h: Host, scope: "admin" | "operate" | "read"): Host {
+  if (h.id !== HOST_ID) return h
+  return { ...h, scope, modules: [...h.modules, moduleState("baseline")] }
 }
 
 // The M12 reads; worstCase answers each list's worst case: 200 plans, 500
@@ -750,6 +759,7 @@ const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemCo
       .map((h) => systemHost(applied.revoked.has(h.id) ? { ...h, state: "revoked" } : h, sys))
       .map((h) => (withM11 === false ? h : m11Host(h, withM11, applied.enabled)))
       .map((h) => (applied.m12 === false ? h : m12Host(h, applied.m12)))
+      .map((h) => (applied.baseline === false ? h : baselineHost(h, applied.baseline)))
       .map((h) => applied.editHost(h)),
   }),
   // The M11 reads; worstCase answers each list's worst case.
@@ -764,6 +774,8 @@ const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemCo
   "tuning.swap.get": () => m11.swapDefault,
   "tuning.sysctl.get": () => m11.sysctlDefault,
   ...M12_READS,
+  "baseline.report.get": (worstCase, applied) => ({ ...(worstCase ? baseline.reportWorst : applied.baseline === "admin" ? baseline.reportDefault : baseline.reportMember), hostId: HOST_ID }),
+  "baseline.report.list": (worstCase) => ({ hosts: worstCase ? baseline.fleetWorst : baseline.fleetDefault }),
   "core.audit.list": (worstCase) => ({ entries: worstCase ? worstAudit : worstAudit.slice(0, 3), nextBefore: null }),
   "core.token.list": () => ({ tokens }),
   "core.update.status": (worstCase) => ({ transactions: worstCase ? worstTransactions : [] }),
@@ -1030,14 +1042,15 @@ export interface Fixtures {
 // and jobs off, whose reads answer from src/modules/m11-fixtures.ts, and the
 // caller admin on it ("operate" makes the caller an operator there); console
 // and jobs turn those modules on; "read" makes the caller a viewer there; m12
-// does the same for the M12 modules, all on, whose reads are M12_READS;
+// does the same for the M12 modules, all on, whose reads are M12_READS, and
+// baseline for the security check, whose fixtures are of baselineNow;
 // editHost reshapes each host the list answers; the step-up endpoint accepts
 // the code 123456.
-export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?: boolean; systemState?: SystemState; m11?: boolean | "operate" | "read"; m12?: boolean | "operate" | "read"; console?: boolean; jobs?: boolean; editHost?: (h: Host) => Host }): Promise<Fixtures> {
+export async function mockApi(page: Page, opts: { signedIn: boolean; worstCase?: boolean; systemState?: SystemState; m11?: boolean | "operate" | "read"; m12?: boolean | "operate" | "read"; baseline?: boolean | "operate" | "read"; console?: boolean; jobs?: boolean; editHost?: (h: Host) => Host }): Promise<Fixtures> {
   const fixtures: Fixtures = { unhandled: [] }
   const changes = new Map<string, Change>()
   const planned = new Map<string, Record<string, unknown>>()
-  const applied: Applied = { revoked: new Set(), deleted: new Set(), rollouts: [], accounts: [], keys: new Map(), elevated: false, unbanned: new Set(), enabled: new Set([...(opts.console === true ? ["console"] : []), ...(opts.jobs === true ? ["jobs"] : [])]), files: new Map(), jobs: [], editHost: opts.editHost ?? ((h) => h), m12: opts.m12 === true ? "admin" : (opts.m12 ?? false) }
+  const applied: Applied = { revoked: new Set(), deleted: new Set(), rollouts: [], accounts: [], keys: new Map(), elevated: false, unbanned: new Set(), enabled: new Set([...(opts.console === true ? ["console"] : []), ...(opts.jobs === true ? ["jobs"] : [])]), files: new Map(), jobs: [], editHost: opts.editHost ?? ((h) => h), m12: opts.m12 === true ? "admin" : (opts.m12 ?? false), baseline: opts.baseline === true ? "admin" : (opts.baseline ?? false) }
   const worstCase = opts.worstCase ?? false
   const sys = systemContext(opts.systemState, worstCase)
   const steps = new Map<string, Step[]>()
@@ -1088,7 +1101,7 @@ function answer(method: string, path: string, route: Route, signedIn: boolean, s
   const { changes, planned, applied, worstCase, sys, steps } = state
   if (path === "/api/v1/auth/session") {
     // An operator on web-1 is a member whose access to other hosts the host list gives.
-    const member = [state.m11, applied.m12].some((scope) => scope === "operate" || scope === "read")
+    const member = [state.m11, applied.m12, applied.baseline].some((scope) => scope === "operate" || scope === "read")
     const who = member ? { ...session, user: { ...session.user, role: "member" as const, allHosts: "" as const } } : session
     return signedIn ? { json: who } : problem(401, "auth.required", "Sign in to continue.")
   }
