@@ -3,6 +3,7 @@ package headscale
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -491,6 +492,158 @@ func TestPolicySetUndo(t *testing.T) {
 	}
 	_, err := r.undo(c.ID)
 	refuses(t, "the undo after somebody else's change", err, errcode.UndoConflict, "somebody changed the policy")
+}
+
+// TestPolicyNotStored: a policy that the server uses and does not store is out of use when the change or the undo has
+// failed, whether it refused it or never answered. When that cannot be done either, the change says what does it.
+func TestPolicyNotStored(t *testing.T) {
+	const next = `{"tagOwners": {"tag:server": []}}`
+	const hint = "; the server may go by this change all the same: restart it, and it goes by what it has stored"
+	for _, lost := range []bool{false, true} {
+		for _, again := range []bool{true, false} {
+			t.Run(fmt.Sprintf("answer lost %v, then another call works %v", lost, again), func(t *testing.T) {
+				r := peopled(t)
+				// refuse has the server use the next policy and refuse it, and then take one again or not.
+				refuse := func() {
+					r.docker.server().RefusePolicy("user not found: bob@")
+					first := true
+					r.setStep(func(step string) error {
+						switch {
+						case step != "PUT /api/v1/policy":
+							return nil
+						case first && lost:
+							first = false
+							return errLost
+						case first:
+							first = false
+							return nil
+						case !again:
+							return errSilent
+						}
+						return nil
+					})
+				}
+				in := wire.PolicySetInput{Base: read[wire.Policy](r, "policy.get").Hash, Text: next}
+				refuse()
+				c := r.apply("policy.set", in)
+				if got := r.docker.server().PolicyInUse(); c.State != core.StateFailed || strings.HasSuffix(c.Error.Message, hint) == again || (got == firstPolicy) != again {
+					t.Errorf("the change ended %s, %+v, and devices go by %q", c.State, c.Error, got)
+				}
+				if n := r.count("SELECT count(*) FROM core_locks"); n != 0 {
+					t.Errorf("%d locks are held", n)
+				}
+				r.setStep(nil)
+				r.done("server.restart", wire.RestartInput{})
+				if got := r.docker.server().PolicyInUse(); got != firstPolicy {
+					t.Errorf("after a restart devices go by %q", got)
+				}
+
+				c = r.done("policy.set", in)
+				refuse()
+				u, err := r.undo(c.ID)
+				if got := r.docker.server().PolicyInUse(); err != nil || u.State != core.StateNeedsRepair || strings.Contains(u.Error.Message, hint) == again || (got == next) != again {
+					t.Errorf("the undo ended %s, %v, %+v, and devices go by %q", u.State, err, u.Error, got)
+				}
+				r.setStep(nil)
+				r.undone(c)
+				if got := r.docker.server().PolicyInUse(); got != firstPolicy || read[wire.Policy](r, "policy.get").Text != firstPolicy {
+					t.Errorf("after the undo went through devices go by %q", got)
+				}
+			})
+		}
+	}
+}
+
+// TestDeviceNotStored: while the server cannot store a change of a device it goes by it all the same. The change that
+// failed has taken it back, so that a device whose sign-out failed is shown as signed in and can be signed out again.
+func TestDeviceNotStored(t *testing.T) {
+	soon := rigT0.Add(time.Hour)
+	for _, tt := range []struct {
+		name, action string
+		in           func(r *rig) any
+		stays        bool // what the server goes by cannot be taken back
+	}{
+		{"a name", "node.rename", func(*rig) any { return wire.NodeRenameInput{Node: "1", Name: "db-1"} }, false},
+		{"tags", "node.set-tags", func(*rig) any { return wire.NodeTagsInput{Node: "1", Tags: []string{"tag:web"}} }, false},
+		{"tags of a person's device", "node.set-tags", func(*rig) any { return wire.NodeTagsInput{Node: "3", Tags: []string{"tag:web"}} }, true},
+		{"routes", "node.set-routes", func(*rig) any { return wire.NodeRoutesInput{Node: "1", Routes: []string{"10.0.0.0/24"}} }, false},
+		{"an expiry", "node.set-expiry", func(*rig) any { return wire.NodeExpiryInput{Node: "1", Expires: &soon} }, false},
+		{"a sign-out", "node.expire", func(*rig) any { return wire.NodeInput{Node: "3"} }, false},
+		{"a deletion", "node.delete", func(*rig) any { return wire.NodeInput{Node: "1"} }, false},
+		{"a new user", "user.create", func(*rig) any { return wire.UserCreateInput{Name: "alice"} }, false},
+		{"a new device", "node.register", func(r *rig) any { return wire.NodeRegisterInput{Code: r.docker.server().Wait("phone"), User: "laptop"} }, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := peopled(t)
+			r.done("policy.set", wire.PolicySetInput{Base: read[wire.Policy](r, "policy.get").Hash, Text: strings.Replace(firstPolicy, `"tag:server": []`, `"tag:server": [], "tag:web": []`, 1)})
+			in := tt.in(r)
+			held := func() string {
+				return string(mustJSON(t, []any{read[wire.Users](r, "user.list"), read[wire.Nodes](r, "node.list")}))
+			}
+			before := held()
+			r.docker.server().FillDisk()
+			for range 2 { // asked again, it fails for the same reason
+				c := r.apply(tt.action, in)
+				const hint = "; the server may go by this change all the same: restart it, and it goes by what it has stored"
+				if c.State != core.StateFailed || !strings.Contains(c.Error.Message, "disk is full") || strings.HasSuffix(c.Error.Message, hint) != tt.stays {
+					t.Errorf("the change ended %s: %+v", c.State, c.Error)
+				}
+				if now := held(); (now != before) != tt.stays || r.count("SELECT count(*) FROM core_locks") != 0 {
+					t.Errorf("it left\n%s\nin place of\n%s", now, before)
+				}
+				if tt.stays {
+					r.docker.server().Restart()
+				}
+			}
+			if now := held(); now != before {
+				t.Errorf("the restarted server goes by\n%s\nin place of\n%s", now, before)
+			}
+			r.docker.server().ClearDisk()
+			c := r.done(tt.action, in)
+			after := held()
+			if tt.stays || tt.action == "node.delete" {
+				return
+			}
+			r.docker.server().FillDisk()
+			if u, err := r.undo(c.ID); err != nil || u.State != core.StateNeedsRepair || !strings.Contains(u.Error.Message, "disk is full") || held() != after {
+				t.Errorf("the undo ended %s, %v, %+v, and left\n%s\nin place of\n%s", u.State, err, u.Error, held(), after)
+			}
+			r.docker.server().ClearDisk()
+			r.undone(c)
+			if now := held(); now != before {
+				t.Errorf("the undo left\n%s\nin place of\n%s", now, before)
+			}
+		})
+	}
+
+	// The device signs in under its new key before the server refuses it.
+	t.Run("a device that signs in again", func(t *testing.T) {
+		r := peopled(t)
+		r.done("node.expire", wire.NodeInput{Node: "3"})
+		in := wire.NodeRegisterInput{Code: r.docker.server().Wait("laptop"), User: "laptop"}
+		r.docker.server().FillDisk()
+		if c := r.apply("node.register", in); c.State != core.StateFailed || !strings.Contains(c.Error.Message, "disk is full") {
+			t.Errorf("the change ended %s: %+v", c.State, c.Error)
+		}
+		if n := r.device("laptop"); n.Expires == nil || n.Expires.After(rigT0) {
+			t.Errorf("the refused device is in the network: %+v", n)
+		}
+		r.docker.server().ClearDisk()
+		c := r.done("node.register", in)
+		if out := decoded[wire.Registered](r, c.Output); !out.Again || out.Expires != nil {
+			t.Errorf("the device that signed in is %+v", out)
+		}
+
+		r.docker.server().FillDisk()
+		if u, err := r.undo(c.ID); err != nil || u.State != core.StateNeedsRepair || !strings.Contains(u.Error.Message, "which is made: ") || r.device("laptop").Expires != nil {
+			t.Errorf("the refused undo ended %s, %v, %+v, and left %+v", u.State, err, u.Error, r.device("laptop"))
+		}
+		r.docker.server().ClearDisk()
+		r.undone(c)
+		if n := r.device("laptop"); n.Expires == nil || n.Expires.After(rigT0) {
+			t.Errorf("after the undo the device is %+v, want it signed out", n)
+		}
+	})
 }
 
 // TestAddCacheLine: the line is added to any policy that lacks it, and all the rest of the text stays as it was.

@@ -217,7 +217,10 @@ For Headscale:
   became of the call. So these effects are `Local`: the handler reads the server
   again and records what it finds. A key whose answer is lost is deleted,
   because nobody knows it. A policy whose answer is lost is taken back before
-  the change ends as failed. This amends ADR 0014.
+  the change ends as failed. The server changes a device and the policy before
+  it stores the change, and goes by one that it then refuses, as while its disk
+  is full, until it restarts. So a refusal of these is taken back the same way.
+  This amends ADR 0014.
 - **What a change replaced stays with the change.** The undo of a change of the
   relays or the policy needs the text from before. The journal of effects erases
   what is sealed there minutes after a later change of the same thing, which can

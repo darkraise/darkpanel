@@ -317,6 +317,7 @@ func (d *fakeDocker) StartContainer(_ context.Context, name string) (bool, error
 	}
 	c.State = dockerapi.ContainerState{Status: "running", Running: true}
 	v.server.SetRelease(releaseOf(c.Config.Image))
+	v.server.Restart()
 	e := c.NetworkSettings.Networks[networkName]
 	e.IPAddress = e.IPAMConfig.IPv4Address
 	return true, nil

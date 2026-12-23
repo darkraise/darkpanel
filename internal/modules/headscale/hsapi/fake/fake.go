@@ -69,6 +69,7 @@ type Server struct {
 	stored  time.Time        // when the policy was
 	inUse   string           // the policy that devices go by
 	refusal string           // why the next policy is refused once it is in use
+	disk    *Server          // what is stored while nothing more can be, nil while there is room
 	made    map[string]int   // the last id of each kind
 	signed  int              // how many requests carried an accepted key
 }
@@ -203,6 +204,10 @@ func (s *Server) SetRelease(release string) {
 func (s *Server) Copy() *Server {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.copy()
+}
+
+func (s *Server) copy() *Server {
 	c := New()
 	c.publicKey, c.version, c.policy, c.stored, c.inUse, c.made = s.publicKey, s.version, s.policy, s.stored, s.policy, maps.Clone(s.made)
 	owners := map[*user]*user{nil: nil}
@@ -250,6 +255,42 @@ func (s *Server) RefusePolicy(reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refusal = reason
+}
+
+// FillDisk has the server refuse whatever it would have to store. It goes by a change of a device or of the policy all
+// the same.
+func (s *Server) FillDisk() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.disk = s.copy()
+}
+
+// ClearDisk has the server store changes again.
+func (s *Server) ClearDisk() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.disk = nil
+}
+
+// Restart has the server go by what it has stored.
+func (s *Server) Restart() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d := s.disk; d != nil {
+		s.users, s.nodes, s.keys, s.apiKeys, s.policy, s.stored = d.users, d.nodes, d.keys, d.apiKeys, d.policy, d.stored
+		s.disk = s.copy()
+	}
+	s.inUse = s.policy
+}
+
+const noRoom = "database or disk is full (13)"
+
+// full refuses a call that the server cannot store and has not begun with.
+func (s *Server) full(w http.ResponseWriter) bool {
+	if s.disk != nil {
+		internal(w, noRoom)
+	}
+	return s.disk != nil
 }
 
 // PolicyInUse is the policy that devices go by.
@@ -381,6 +422,9 @@ func (s *Server) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 		internal(w, "record not found")
 		return
 	}
+	if s.full(w) {
+		return
+	}
 	s.apiKeys = slices.Delete(s.apiKeys, i, i+1)
 	answer(w, http.StatusOK, object{})
 }
@@ -417,6 +461,9 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusInternalServerError, 13, "creating user: creating user: constraint failed: UNIQUE constraint failed: users.name (2067)")
 		return
 	}
+	if s.full(w) {
+		return
+	}
 	u := &user{id: s.next("user"), name: in.Name, created: time.Now()}
 	s.users = append(s.users, u)
 	answer(w, http.StatusOK, object{"user": u.object()})
@@ -429,6 +476,7 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		internal(w, "user not found")
 	case slices.ContainsFunc(s.nodes, func(n *node) bool { return n.user == u }):
 		internal(w, "user not empty: node(s) found")
+	case s.full(w):
 	default:
 		s.users = slices.Delete(s.users, i, i+1)
 		s.keys = slices.DeleteFunc(s.keys, func(k *joinKey) bool { return k.user == u })
@@ -460,8 +508,18 @@ func changed(w http.ResponseWriter, n *node) {
 	answer(w, http.StatusOK, object{"node": n.object(false)})
 }
 
+// keep answers a device that was changed. When the server cannot store it, it refuses the change with status and code,
+// and goes by it.
+func (s *Server) keep(w http.ResponseWriter, n *node, status, code int, doing string) {
+	if s.disk != nil {
+		refuse(w, status, code, doing+": "+noRoom)
+		return
+	}
+	changed(w, n)
+}
+
 func (s *Server) deleteNode(w http.ResponseWriter, r *http.Request) {
-	if n := s.node(w, r, http.StatusNotFound, 5, "node not found"); n != nil {
+	if n := s.node(w, r, http.StatusNotFound, 5, "node not found"); n != nil && !s.full(w) {
 		s.nodes = slices.DeleteFunc(s.nodes, func(o *node) bool { return o == n })
 		answer(w, http.StatusOK, object{})
 	}
@@ -477,7 +535,7 @@ func (s *Server) renameNode(w http.ResponseWriter, r *http.Request) {
 		internal(w, "node name is not unique: "+name)
 	default:
 		n.given = name
-		changed(w, n)
+		s.keep(w, n, http.StatusInternalServerError, 2, "saving node")
 	}
 }
 
@@ -499,7 +557,7 @@ func (s *Server) setTags(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, 3, fmt.Sprintf("requested tags %v are invalid or not permitted", bad))
 	default:
 		n.tags, n.user = slices.Compact(slices.Sorted(slices.Values(in.Tags))), nil
-		changed(w, n)
+		s.keep(w, n, http.StatusBadRequest, 3, "saving node")
 	}
 }
 
@@ -527,7 +585,7 @@ func (s *Server) setRoutes(w http.ResponseWriter, r *http.Request) {
 		for _, p := range slices.Compact(approved) {
 			n.approved = append(n.approved, p.String())
 		}
-		changed(w, n)
+		s.keep(w, n, http.StatusBadRequest, 3, "saving node")
 	}
 }
 
@@ -547,7 +605,7 @@ func (s *Server) expire(w http.ResponseWriter, r *http.Request) {
 		if never {
 			n.expires = nil
 		}
-		changed(w, n)
+		s.keep(w, n, http.StatusInternalServerError, 2, "setting node expiry in database")
 	}
 }
 
@@ -582,6 +640,10 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		internal(w, "looking up user: user not found")
 	case n == nil:
 		internal(w, "node not found in registration cache")
+	case n.id != 0 && (n.user == u || len(n.tags) > 0) && s.disk != nil:
+		n.key, n.expires, n.tags, n.user = "nodekey:"+random(32), nil, nil, u
+		internal(w, "saving node: "+noRoom)
+	case s.full(w):
 	default:
 		delete(s.waiting, in.AuthID)
 		switch {
@@ -622,6 +684,7 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 		internal(w, "user not found")
 	case u == nil && len(in.ACLTags) == 0:
 		internal(w, "auth-key must be either tagged or owned by user")
+	case s.full(w):
 	default:
 		k := &joinKey{id: s.next("key"), prefix: random(6), user: u, tags: in.ACLTags, reusable: in.Reusable, ephemeral: in.Ephemeral,
 			expires: in.Expiration, created: time.Now()}
@@ -631,6 +694,9 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteKey(w http.ResponseWriter, r *http.Request) {
+	if s.full(w) {
+		return
+	}
 	id := r.URL.Query().Get("id")
 	s.keys = slices.DeleteFunc(s.keys, func(k *joinKey) bool { return strconv.Itoa(k.id) == id })
 	answer(w, http.StatusOK, object{})
@@ -694,6 +760,9 @@ func (s *Server) setPolicy(w http.ResponseWriter, r *http.Request) {
 	if s.refusal != "" {
 		internal(w, "verifying SSH rules: "+s.refusal)
 		s.refusal = ""
+		return
+	}
+	if s.full(w) {
 		return
 	}
 	s.policy, s.stored = in.Policy, time.Now()

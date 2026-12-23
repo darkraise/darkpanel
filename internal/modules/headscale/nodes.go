@@ -237,6 +237,17 @@ func (h setting[In, V]) Inverse(ctx context.Context, env core.Env, e core.Effect
 	return h.m.inverse(ctx, env, r, h, e, err)
 }
 
+func (h setting[In, V]) restore(ctx context.Context, _ core.Env, api hsapi.API, obs core.Observation, to core.StateDoc) error {
+	if same(obs.Current, to) {
+		return nil
+	}
+	v, err := h.value(to)
+	if err == nil {
+		_, err = h.set(ctx, api, strings.TrimPrefix(obs.Resource, nodeResource), v)
+	}
+	return err
+}
+
 func (m module) nodeRename() setting[wire.NodeRenameInput, string] {
 	return setting[wire.NodeRenameInput, string]{m: m, thing: "name",
 		node: func(in wire.NodeRenameInput) string { return in.Node },

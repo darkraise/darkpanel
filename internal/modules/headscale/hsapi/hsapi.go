@@ -12,8 +12,10 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
-// API has one method for each call the module makes. An error for which Answered is true is the server's own refusal:
-// it changed nothing then, SetPolicy apart. After any other error nobody knows what became of the call.
+// API has one method for each call the module makes. An error for which Answered is true is the server's own refusal. It
+// may go by what it refused all the same, until it restarts: it changes a device that it knows, and its policy, before
+// it stores the change, and refuses that when it cannot store it. After any other error nobody knows what became of the
+// call.
 type API interface {
 	// Health is nil once the server is ready to serve, and Identity what it says of itself to anybody. Neither is sent
 	// the key.
@@ -47,7 +49,6 @@ type API interface {
 	// Policy answers ErrNoPolicy until the first one is stored.
 	Policy(ctx context.Context) (Policy, error)
 	CheckPolicy(ctx context.Context, text string) error
-	// SetPolicy may leave a policy in effect that it refused to store.
 	SetPolicy(ctx context.Context, text string) (Policy, error)
 
 	APIKeys(ctx context.Context) ([]APIKey, error)

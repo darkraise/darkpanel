@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	callTime  = 10 * time.Second
+	// callTime is more than the 10 seconds that the server waits for its database, so that it can still refuse the call.
+	callTime  = 12 * time.Second
 	maxAnswer = 4 << 20
 
 	apiPath = "/api/v1/"

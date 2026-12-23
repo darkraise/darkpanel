@@ -213,16 +213,17 @@ func (h policySet) Plan(ctx context.Context, env core.Env, in wire.PolicySetInpu
 
 func policyState(text string) core.StateDoc { return doc(map[string]any{"hash": hashOf(text)}) }
 
-// putPolicy stores text in place of present. The server uses a policy before it stores it, and goes on using one that it
-// then refuses, so it is given the present one again.
-func putPolicy(ctx context.Context, api hsapi.API, text, present string) error {
-	_, err := api.SetPolicy(ctx, text)
-	if !hsapi.Answered(err) || errors.Is(err, hsapi.ErrKeyRefused) {
+// restore gives the server the policy again that it has stored. It does not tell which one it goes by, so nobody knows
+// whether that is one that it refused.
+func (h policySet) restore(ctx context.Context, _ core.Env, api hsapi.API, _ core.Observation, to core.StateDoc) error {
+	stored, err := api.Policy(ctx)
+	if err != nil {
 		return err
 	}
-	if _, back := api.SetPolicy(ctx, present); back != nil {
-		return errcode.Wrap(errcode.From(err).Code, err, errcode.From(err).Detail+"; it may use this policy all the same: restart the server, which then uses the stored one again")
+	if !same(policyState(stored.Text), to) {
+		return errors.New("headscale: the server has stored another policy")
 	}
+	_, err = api.SetPolicy(ctx, stored.Text)
 	return err
 }
 
@@ -237,8 +238,9 @@ func (h policySet) Apply(ctx context.Context, env core.Env, in wire.PolicySetInp
 		}
 		after := policyState(c.after)
 		e := core.Effect{Kind: core.EffectModify, Resource: policyResource, Before: policyState(c.before), After: &after}
-		if _, err := h.m.perform(ctx, env, c.r, h, e, []byte(c.before), func() (entry, error) {
-			return entry{resource: policyResource, state: after}, putPolicy(ctx, c.api, c.after, c.before)
+		if _, err := h.m.perform(ctx, env, c.r, h, e, nil, func() (entry, error) {
+			_, err := c.api.SetPolicy(ctx, c.after)
+			return entry{resource: policyResource, state: after}, err
 		}); err != nil {
 			return wire.Policy{}, err
 		}
@@ -276,9 +278,6 @@ func (h policySet) Inverse(ctx context.Context, env core.Env, e core.Effect) (co
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
-	present, err := api.Policy(ctx)
-	if err != nil {
-		return core.InverseResult{}, core.Definite(h.m.answer(ctx, env, r, err))
-	}
-	return h.m.inverse(ctx, env, r, h, e, putPolicy(ctx, api, string(before), present.Text))
+	_, err = api.SetPolicy(ctx, before)
+	return h.m.inverse(ctx, env, r, h, e, err)
 }

@@ -236,33 +236,70 @@ func (m module) attempt(ctx context.Context, env core.Env, r *row, o core.Observ
 	return entry{resource: obs.Resource, state: obs.Current}, err
 }
 
-// settle says what became of a call that failed: nil when it did what it should after all, a Definite error when it
-// changed nothing, and any other one when nobody can tell. A refusal of the server changes nothing. When its answer is
-// lost, what it holds decides: from is the state before the call and to the one after it, nil for any other than from.
-// It is looked at twice, since the server may still be busy with the call.
+// eager is an Observer of what the server changes before it stores the change: a device or the access policy. It goes by
+// such a change even when it refuses it, as while its disk is full, until it restarts.
+type eager interface {
+	core.Observer
+	// restore has the server go by the state to again, which was there before a call; obs is what it shows now.
+	restore(ctx context.Context, env core.Env, api hsapi.API, obs core.Observation, to core.StateDoc) error
+}
+
+// settle says what became of a call that failed: nil when it did what it should after all, a Definite error when nothing
+// is left of it, and any other one when something is or nobody can tell. What the server holds decides: from is the
+// state before the call and to the one after it, nil for any other than from. When its answer is lost, it is looked at
+// twice, since it may still be busy with the call. What an eager one may go by without having stored it is taken back.
 func (m module) settle(ctx context.Context, env core.Env, r *row, o core.Observer, e core.Effect, from core.StateDoc, to *core.StateDoc, err error) (core.Observation, error) {
-	lost := m.answer(ctx, env, r, err)
-	if hsapi.Answered(err) || errors.Is(err, errUnsent) {
-		return core.Observation{}, core.Definite(lost)
+	failed := m.answer(ctx, env, r, err)
+	if errors.Is(err, errUnsent) || errors.Is(err, hsapi.ErrKeyRefused) {
+		return core.Observation{}, core.Definite(failed)
 	}
-	if _, err := o.Observe(ctx, env, e); err != nil {
-		return core.Observation{}, lost
+	refused, open := hsapi.Answered(err), failed
+	h, early := o.(eager)
+	if early {
+		open = errcode.Wrap(errcode.From(failed).Code, failed, said(failed)+"; the server may go by this change all the same: restart it, and it goes by what it has stored")
 	}
-	select {
-	case <-ctx.Done():
-		return core.Observation{}, lost
-	case <-time.After(m.d.lastLook):
+	if !refused {
+		if _, err := o.Observe(ctx, env, e); err != nil {
+			return core.Observation{}, open
+		}
+		select {
+		case <-ctx.Done():
+			return core.Observation{}, open
+		case <-time.After(m.d.lastLook):
+		}
 	}
 	obs, err := o.Observe(ctx, env, e)
+	before := same(obs.Current, from)
+	done := !before && (to == nil || same(obs.Current, *to))
 	switch {
-	case err != nil, obs.Matches > 1:
-		return obs, lost
-	case same(obs.Current, from):
-		return obs, core.Definite(lost)
-	case to == nil, same(obs.Current, *to):
+	case err != nil, obs.Matches > 1, !before && !done && !refused:
+		return obs, open
+	case done && !(early && refused):
 		return obs, nil
+	case early && (before || done) && m.revert(ctx, env, h, e, obs, from) != nil:
+		return obs, open
 	}
-	return obs, lost
+	return obs, core.Definite(failed)
+}
+
+// revert has the server go by from again after a call of e that it refused or did not answer. It has a time of its own,
+// since that of the change may be over.
+func (m module) revert(ctx context.Context, env core.Env, h eager, e core.Effect, obs core.Observation, from core.StateDoc) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	_, api, err := m.open(ctx, env)
+	if err != nil {
+		return err
+	}
+	if err = h.restore(ctx, env, api, obs, from); err == nil || same(obs.Current, from) {
+		return err
+	}
+	// The server also goes by what it refuses now.
+	e.State, e.Resource = core.EffectMade, obs.Resource
+	if now, oerr := h.Observe(ctx, env, e); oerr == nil && same(now.Current, from) {
+		return nil
+	}
+	return err
 }
 
 // inverse is what an undo answers whose call answered err.

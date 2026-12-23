@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -33,7 +34,7 @@ func (m module) nodeRegister() core.ActionDef {
 				locks = append(locks, userLock+in.User)
 			}
 			return locks
-		}, codeLock, userLock), nodeRegister{m})
+		}, codeLock, userLock), nodeRegister{m: m})
 }
 
 // registrationCode reads what an admin pastes, the code that a device shows or the link with it. server is the name in
@@ -46,7 +47,10 @@ func registrationCode(text string) (code, server string, ok bool) {
 	return code, server, codeForm.MatchString(code)
 }
 
-type nodeRegister struct{ m module }
+type nodeRegister struct {
+	m     module
+	known *hsapi.Node // the device that an undo signs out again, as it was before that
+}
 
 func (h nodeRegister) prepare(ctx context.Context, env core.Env, in wire.NodeRegisterInput) (t tailnet, code string, err error) {
 	code, server, ok := registrationCode(in.Code)
@@ -252,13 +256,40 @@ func (h nodeRegister) Inverse(ctx context.Context, env core.Env, e core.Effect) 
 	if err == nil {
 		err = h.refused(e)
 	}
+	if id, again := strings.CutPrefix(e.Resource, signInResource); err == nil && again {
+		var n hsapi.Node
+		n, err = h.m.readNode(ctx, env, id)
+		h.known = &n
+	}
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
-	if id, again := strings.CutPrefix(e.Resource, signInResource); again {
-		_, err = api.SetExpiry(ctx, id, wholeSeconds(env.Clock.Now()))
-	} else {
-		err = api.DeleteNode(ctx, strings.TrimPrefix(e.Resource, nodeResource))
+	return h.m.inverse(ctx, env, r, h, e, expel(ctx, api, e.Resource, env.Clock.Now()))
+}
+
+// expel takes away what the use of a code made: it signs a device out that the server knew before, and deletes a new one
+// and a user.
+func expel(ctx context.Context, api hsapi.API, resource string, now time.Time) error {
+	if id, again := strings.CutPrefix(resource, signInResource); again {
+		_, err := api.SetExpiry(ctx, id, wholeSeconds(now))
+		return err
 	}
-	return h.m.inverse(ctx, env, r, h, e, err)
+	if id, ok := strings.CutPrefix(resource, userResource); ok {
+		return api.DeleteUser(ctx, id)
+	}
+	return api.DeleteNode(ctx, strings.TrimPrefix(resource, nodeResource))
+}
+
+// restore takes away what a call let in, and signs a device in again that an undo signed out.
+func (h nodeRegister) restore(ctx context.Context, env core.Env, api hsapi.API, obs core.Observation, to core.StateDoc) error {
+	switch {
+	case same(obs.Current, to):
+		return nil
+	case same(to, absent()):
+		return expel(ctx, api, obs.Resource, env.Clock.Now())
+	case h.known != nil:
+		_, err := api.SetExpiry(ctx, h.known.ID, h.known.Expires)
+		return err
+	}
+	return errors.New("headscale: only the device itself can join again")
 }

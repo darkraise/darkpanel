@@ -422,6 +422,11 @@ When the server's answer is lost, Darkpanel looks at what the server holds and
 records the change as made or as failed by that. A key whose answer is lost is
 deleted again, since nobody knows it, and the policy from before is put back.
 
+The server can go by a change of a device or of the policy although it refuses
+it, as while its disk is full. It forgets that when it restarts. Darkpanel puts
+back what was there before, so a device whose sign-out failed is still signed
+in. Where that fails too, the change says so: restart the server then.
+
 ### The access policy
 
 The policy is HuJSON: JSON with comments and commas at the end of a list. A new
