@@ -508,7 +508,29 @@ func (s *composeShop) refused(code errcode.Code, detail string) string {
 	return err.Error() + errcode.From(err).Detail
 }
 
-const runsAnother = " runs a configuration other than the one the project's files declare now"
+const (
+	runsAnother = " runs a configuration other than the one the project's files declare now"
+	changedNow  = ": configuration changed (env values or files of the project)"
+)
+
+// upNames are the services that the plan of an up says it changes. The plan
+// holds none of values.
+func (s *composeShop) upNames(values ...string) (names []string) {
+	s.t.Helper()
+	out, err := s.plan(s.k.composeUp())
+	if err != nil {
+		s.t.Fatalf("the plan of an up: %v", err)
+	}
+	for _, l := range out.Diff {
+		if slices.ContainsFunc(values, func(v string) bool { return strings.Contains(l.Text, v) }) {
+			s.t.Errorf("the plan line %q holds a value of an env file", l.Text)
+		}
+		if name, ok := strings.CutSuffix(l.Text, changedNow); ok {
+			names = append(names, strings.TrimPrefix(name, "service "))
+		}
+	}
+	return names
+}
 
 // The label Compose writes on a container covers what the env files of its
 // service held at the up, as if the Compose file had the values. The machine's
@@ -552,9 +574,17 @@ func TestComposeUpdateKnowsEnvFiles(t *testing.T) {
 		}
 	}
 	files["gone.env"] = "A=1\n"
-	for name, service := range map[string]string{"short.env": "short", "more.env": "list", "long.env": "long", "gone.env": "long", ".env": "beside"} {
+	if got := s.upNames(held, other); len(got) != 0 {
+		t.Errorf("the plan of an up that changes nothing names %q", got)
+	}
+	for name, services := range map[string][]string{
+		"short.env": {"short"}, "more.env": {"list"}, "long.env": {"long"}, "gone.env": {"long"}, ".env": {"beside", "dotenv"},
+	} {
 		s.write(name, files[name]+"E="+other+"\nTAG="+other+"\n")
-		refused(errcode.DockerComposeConfigChanged, "service "+service+runsAnother)
+		refused(errcode.DockerComposeConfigChanged, "service "+services[0]+runsAnother)
+		if got := s.upNames(held, other); !slices.Equal(got, services) {
+			t.Errorf("after an edit of %s the plan of an up names %q, want %q", name, got, services)
+		}
 		if name == "gone.env" {
 			if err := os.Remove(filepath.Join(s.dir, name)); err != nil {
 				t.Fatal(err)
@@ -618,6 +648,9 @@ func TestComposeUpdateKnowsSharedContainers(t *testing.T) {
 	} {
 		s.write("compose.yaml", strings.Replace(file, edit[0], edit[1], 1))
 		s.refused(errcode.DockerComposeConfigChanged, "service "+service+runsAnother)
+		if got := s.upNames(); !slices.Equal(got, []string{service}) {
+			t.Errorf("after an edit of %s the plan of an up names %q", service, got)
+		}
 	}
 	s.write("compose.yaml", file)
 	s.write("net.env", "B=3\n")
@@ -629,6 +662,52 @@ func TestComposeUpdateKnowsSharedContainers(t *testing.T) {
 		}
 	}
 	s.refused(errcode.DockerComposeConfigChanged, "service vpn has no container")
+}
+
+// The refusal of an update sends the operator to an up, whose plan names what
+// that changes. It does without an answer of Compose, and one made before a
+// change is not applied.
+func TestUpPlanNamesTheServicesItChanges(t *testing.T) {
+	ctx := context.Background()
+	w := newUpWorld(t)
+	w.hashes("cache " + uwHash + "\nweb " + uwHash + "\n")
+	ccConfig(w.h, w.p, w.p.Profiles, strings.Replace(cuConfigJSON, `"services": {`, `"services": {"cache": {"image": "redis:7"},`, 1))
+	plan := func() (core.PlanOutcome, string) {
+		t.Helper()
+		out, err := w.h.dk().composeUp().Handler.Plan(ctx, w.env("", ""), json.RawMessage(cuInput))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var services []string
+		for _, l := range out.Diff {
+			if strings.HasPrefix(l.Text, "service ") {
+				services = append(services, l.Op+l.Text)
+			}
+		}
+		return out, strings.Join(services, "\n")
+	}
+	before, got := plan()
+	if got != "+service cache has no container" {
+		t.Errorf("the plan says %q, want only that cache has no container", got)
+	}
+	w.hashes("cache " + uwHash + "\nweb " + strings.Repeat("b", 64) + "\n")
+	out, got := plan()
+	if got != "+service cache has no container\n+service web"+changedNow {
+		t.Errorf("the plan says %q, want web named too", got)
+	}
+	if out.StateHash == before.StateHash {
+		t.Error("a plan made before an env file changed can still be applied, though it does not name web")
+	}
+	if again, _ := plan(); again.StateHash != out.StateHash {
+		t.Error("two plans of the same project differ in their state")
+	}
+	w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "config", "--hash", "*"))] = core.CmdResult{ExitCode: 1, Stderr: v1r05Stderr()}
+	if out, got = plan(); got != "+service cache has no container\n+service web: configuration changed (perhaps env values or files of the project)" {
+		t.Errorf("without an answer of Compose the plan says %q, want that it cannot tell", got)
+	}
+	if b, _ := json.Marshal(out); strings.Contains(string(b), v1r05Secret) {
+		t.Errorf("the plan %s holds what Compose printed", b)
+	}
 }
 
 // Every update of a host's projects takes its lock "docker", and the

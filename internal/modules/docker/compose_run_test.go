@@ -204,8 +204,8 @@ func TestCUPlans(t *testing.T) {
 				t.Error("state hash is empty")
 			}
 			for _, c := range h.cmds {
-				if c.Args[len(c.Args)-1] != "json" {
-					t.Errorf("plan ran %q, want only the config command", cuKey(c.Args))
+				if last := c.Args[len(c.Args)-1]; last != "json" && (tc.name != "up" || last != "*") {
+					t.Errorf("plan ran %q, want only the config command, and its hashes for an up", cuKey(c.Args))
 				}
 			}
 		})

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,9 +93,12 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		return core.PlanOutcome{}, err
 	}
 	diff := planCompose(r, strings.Join(v.args, " "))
+	var services []core.DiffLine
 	switch v.word {
 	case "up":
-		diff = append(diff, core.DiffLine{Op: " ", Text: "containers are created or recreated; a recreated container loses its writable layer"})
+		services = upLines(ctx, env, r, cs)
+		diff = append(append(diff, services...),
+			core.DiffLine{Op: " ", Text: "containers are created or recreated; a recreated container loses its writable layer"})
 	case "down":
 		for _, c := range cs {
 			diff = append(diff, core.DiffLine{Op: "-", Text: "remove container " + containerName(c) + " and its writable layer"})
@@ -114,11 +118,37 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 			diff = append(diff, core.DiffLine{Op: " ", Text: "the project has no container"})
 		}
 	}
-	out := core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r, cs)}
+	out := core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r, cs, services...)}
 	if v.word == "up" || v.word == "down" {
 		out.Confirmation = r.Project.Name
 	}
 	return out, nil
+}
+
+// upLines names each service that an up gives a container or a new one, by the
+// comparison whose refusal sends an update here: never a value.
+func upLines(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) []core.DiffLine {
+	// The plan does without an answer that takes longer.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	stale, err := staleServices(ctx, env, r, cs)
+	why := "env values or files of the project"
+	if err != nil {
+		why = "perhaps " + why
+	}
+	var lines []core.DiffLine
+	for _, s := range slices.Sorted(maps.Keys(r.Config.Services)) {
+		has := slices.ContainsFunc(cs, func(c dockerapi.ContainerJSON) bool {
+			return c.Config.Labels[serviceLabel] == s && c.Config.Labels[oneOffLabel] != "True"
+		})
+		switch {
+		case !has:
+			lines = append(lines, core.DiffLine{Op: "+", Text: "service " + s + " has no container"})
+		case err != nil || stale[s]:
+			lines = append(lines, core.DiffLine{Op: "+", Text: "service " + s + ": configuration changed (" + why + ")"})
+		}
+	}
+	return lines
 }
 
 func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (ComposeResult, error) {
@@ -285,11 +315,15 @@ func (k dk) composeContainersOf(ctx context.Context, name string) ([]dockerapi.C
 }
 
 // composeStateHash is the hex SHA-256 of what a run acts on: the project, the
-// hash of its files, its profiles and the running flag of each container.
-func composeStateHash(r composeRun, cs []dockerapi.ContainerJSON) string {
+// hash of its files, its profiles, the running flag of each container and what
+// the plan says of its services.
+func composeStateHash(r composeRun, cs []dockerapi.ContainerJSON, services ...core.DiffLine) string {
 	lines := []string{"project=" + r.Project.Name, "hash=" + r.Hash, "profiles=" + strings.Join(r.Profiles, ",")}
 	for _, c := range cs {
 		lines = append(lines, "container="+c.ID+":"+strconv.FormatBool(c.State.Running))
+	}
+	for _, l := range services {
+		lines = append(lines, l.Text)
 	}
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
 	return hex.EncodeToString(sum[:])

@@ -234,6 +234,12 @@ Darkpanel never writes them. Running one runs it as root, and the plan says so:
 "runs the project's Compose file as root". `up` and `down` ask you to type the
 project name.
 
+The plan of `up` names each service without a container, and each whose
+configuration changed since its container was made, be it in the Compose files,
+in an `env_file` or in the project's `.env`. It names no value, and says
+"perhaps" when Compose does not answer in time. Containers that use the network,
+processes, IPC or volumes of a service it names are recreated too.
+
 Every Compose action takes `project`, the project's name, and an optional list
 of Compose profiles, `profiles`. When you give the list, it replaces the
 project's stored one.
