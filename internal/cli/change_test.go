@@ -1,9 +1,17 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 )
 
 func TestChangeList(t *testing.T) {
@@ -117,6 +125,184 @@ func TestChangeWaitsForAnAsynchronousApply(t *testing.T) {
 	}
 }
 
+// away is what the API and the agent socket answer in place of a change while
+// its host's agent starts again.
+const away = "away"
+
+// reading is one GET of change c1 for each of states.
+func reading(action, class string, states ...string) []exchange {
+	var xs []exchange
+	for _, s := range states {
+		x := exchange{method: "GET", path: "/api/v1/changes/c1", reply: changeJSON("c1", action, class, s, endOf(s))}
+		if s == away {
+			x.status, x.problem = 503, true
+			x.reply = `{"type":"about:blank","title":"Host offline","status":503,"detail":"host h1 is offline","code":"host.offline"}`
+		}
+		xs = append(xs, x)
+	}
+	return xs
+}
+
+// endOf is the rest of a change in state: one that did not end well has an error.
+func endOf(state string) string {
+	if slices.Contains([]string{"failed", "interrupted", "needs_repair"}, state) {
+		return `"revertDeadline":null,"output":null,"error":{"code":"core.x","message":"it broke"},"compensatedBy":null`
+	}
+	return noExtra
+}
+
+// The command that applies a change ends when nothing but a person moves the
+// change any more. Its exit status and its words are those of that end, through
+// the API and with --local.
+func TestAnApplyEndsAsItsChangeEnds(t *testing.T) {
+	changeFastPoll(t)
+	for _, c := range []struct {
+		reads  []string
+		code   int
+		prints string // on standard output, beside the state
+		says   string // on standard error
+	}{
+		{reads: []string{"applying", "completed"}},
+		{reads: []string{"confirmed"}},
+		{reads: []string{"pending"}},
+		{reads: []string{"awaiting_confirmation"}, prints: "Confirm it with: darkpanel change confirm c1\n"},
+		{reads: []string{away, "applying", "recovering", "recovering", "completed"}, says: "Change c1 is recovering: waiting for it to end.\n"},
+		{reads: []string{"recovering", "failed"}, code: ExitError, says: "darkpanel: change c1 failed: it broke (core.x)\n"},
+		{reads: []string{"undoing", "reverted"}, code: ExitError, says: "darkpanel: change c1 reverted\n"},
+		{reads: []string{"interrupted"}, code: ExitError, says: "darkpanel: change c1 interrupted: it broke (core.x)\n"},
+		{reads: []string{"needs_repair"}, code: ExitError, prints: "Needs repair: it broke (core.x)\nRepair it with: darkpanel change repair c1\n",
+			says: "darkpanel: change c1 needs_repair: it broke (core.x)\n"},
+		{reads: []string{"releasing"}, code: ExitError, says: "darkpanel: change c1 releasing\n"},
+		{reads: []string{"abandoned"}, code: ExitError, says: "darkpanel: change c1 abandoned\n"},
+		{reads: []string{"quarantined"}, code: ExitError, says: "darkpanel: change c1 quarantined\n"},
+		{reads: []string{"of a later release"}, code: ExitError, says: "darkpanel: change c1 of a later release\n"},
+	} {
+		end := c.reads[len(c.reads)-1]
+		check := func(t *testing.T, out, errOut string, code int) {
+			t.Helper()
+			if code != c.code || !strings.Contains(out, "Change c1: "+end+"\n"+c.prints) || strings.Count(out, "Change c1: ") != 1 ||
+				!strings.Contains(errOut, c.says) {
+				t.Errorf("exit %d, out %q, err %q; want exit %d, the change %s, %q and %q", code, out, errOut, c.code, end, c.prints, c.says)
+			}
+			if c.says == "" && errOut != "" {
+				t.Errorf("err %q, want nothing", errOut)
+			}
+			if offline := strings.Contains(errOut, "waiting up to 10m0s"); offline != slices.Contains(c.reads, away) {
+				t.Errorf("err %q; want it said once the host is away, and only then", errOut)
+			}
+		}
+		args := []string{"demo", "item", "add", "--name", "n1", "--yes"}
+		t.Run(strings.Join(c.reads, " "), func(t *testing.T) {
+			base := newFakeAPI(t, testToken, append([]exchange{
+				hostList("h1:web"),
+				{method: "POST", path: "/api/v1/hosts/h1/actions/demo.item.add/v1/plan",
+					body:  `{"input":{"name":"n1","apiKey":"key-1","passphrase":"pass-1"}}`,
+					reply: planJSON("p1", "demo.item.add", "h1", "", `[]`)},
+				{method: "POST", path: "/api/v1/hosts/h1/actions/demo.item.add/v1/apply", body: `{"planId":"p1"}`, status: 202,
+					reply: changeJSON("c1", "demo.item.add", "compensable", "applying", noExtra)},
+			}, reading("demo.item.add", "compensable", c.reads...)...)...)
+			out, errOut, code := cliEnv{env: tokenEnv, stdin: "key-1\npass-1\n"}.run(t, append(args, "--url", base)...)
+			check(t, out, errOut, code)
+		})
+		t.Run(strings.Join(c.reads, " ")+" on the agent socket", func(t *testing.T) {
+			reads := slices.Clone(c.reads)
+			agent := &coretest.FakeAgent{
+				PlanFunc: func(_ context.Context, _ core.Principal, a core.ActionRef, _ json.RawMessage, _ core.PlanOptions) (core.PlanView, error) {
+					return core.PlanView{PlanID: "p1", HostID: "h1", Action: a.Name, Version: a.Version}, nil
+				},
+				ApplyFunc: func(context.Context, core.Principal, string, core.ApplyOptions) (core.ChangeView, error) {
+					return core.ChangeView{ID: "c1", HostID: "h1", State: core.StateApplying}, nil
+				},
+				ChangeFunc: func(_ context.Context, id string) (core.ChangeView, error) {
+					if len(reads) == 0 || id != "c1" {
+						return core.ChangeView{}, fmt.Errorf("read %s after its end", id)
+					}
+					state := reads[0]
+					reads = reads[1:]
+					v := core.ChangeView{ID: "c1", HostID: "h1", State: state}
+					if state == away {
+						return core.ChangeView{}, errors.New("the agent stops")
+					}
+					if endOf(state) != noExtra {
+						v.Error = &core.ChangeError{Code: "core.x", Message: "it broke"}
+					}
+					return v, nil
+				},
+			}
+			out, errOut, code := cliEnv{stdin: "key-1\npass-1\n", agentSocket: agentSocket(t, agent)}.run(t, append(args, "--local")...)
+			check(t, out, errOut, code)
+			if len(reads) != 0 {
+				t.Errorf("the command did not wait for %q", reads)
+			}
+		})
+	}
+}
+
+// Nobody answers for a while: a proxy in front of a controller that starts
+// again, or a host that is gone. A command that waits says so, and after
+// changeSilence that it does not know the end, never that all went well.
+func TestAChangeWhoseEndIsUnknown(t *testing.T) {
+	changeFastPoll(t)
+	saved := changeSilence
+	t.Cleanup(func() { changeSilence = saved })
+	plan := []exchange{
+		hostList("h1:web"),
+		{method: "POST", path: "/api/v1/hosts/h1/actions/demo.item.add/v1/plan",
+			body:  `{"input":{"name":"n1","apiKey":"key-1","passphrase":"pass-1"}}`,
+			reply: planJSON("p1", "demo.item.add", "h1", "", `[]`)},
+	}
+	applied := exchange{method: "POST", path: "/api/v1/hosts/h1/actions/demo.item.add/v1/apply", body: `{"planId":"p1"}`, status: 202,
+		reply: changeJSON("c1", "demo.item.add", "compensable", "applying", noExtra)}
+	proxy := exchange{method: "GET", path: "/api/v1/changes/c1", status: 502, reply: "<html>"}
+	run := func(t *testing.T, xs ...exchange) (string, int) {
+		t.Helper()
+		_, errOut, code := cliEnv{env: tokenEnv, stdin: "key-1\npass-1\n"}.run(t,
+			"demo", "item", "add", "--name", "n1", "--yes", "--url", newFakeAPI(t, testToken, slices.Concat(plan, xs)...))
+		return errOut, code
+	}
+	t.Run("until the controller is back", func(t *testing.T) {
+		changeSilence = time.Minute
+		errOut, code := run(t, append([]exchange{applied, proxy, proxy}, reading("demo.item.add", "compensable", "completed")...)...)
+		if code != ExitOK || strings.Count(errOut, "502 Bad Gateway") != 1 || !strings.Contains(errOut, "waiting up to 1m0s") {
+			t.Errorf("exit %d, err %q; want 0, and the wait said once", code, errOut)
+		}
+	})
+	t.Run("for too long", func(t *testing.T) {
+		changeSilence = 0
+		errOut, code := run(t, append([]exchange{applied}, reading("demo.item.add", "compensable", away)...)...)
+		want := "darkpanel: change c1 was applying and may still run: host h1 is offline (host.offline); " +
+			"see how it ended with: darkpanel change show c1\n"
+		if code != ExitError || errOut != want {
+			t.Errorf("exit %d, err %q; want exit 1 and %q", code, errOut, want)
+		}
+	})
+	t.Run("to one that may not read it", func(t *testing.T) {
+		changeSilence = time.Minute
+		errOut, code := run(t, applied, exchange{method: "GET", path: "/api/v1/changes/c1", status: 401, problem: true,
+			reply: `{"type":"about:blank","title":"t","status":401,"detail":"the token has expired","code":"auth.unauthenticated"}`})
+		want := "darkpanel: change c1 was applying and may still run: the token has expired (auth.unauthenticated); " +
+			"see how it ended with: darkpanel change show c1\n"
+		if code != ExitAuth || errOut != want {
+			t.Errorf("exit %d, err %q; want exit 4 at once and %q", code, errOut, want)
+		}
+	})
+	t.Run("whether it began", func(t *testing.T) {
+		lost := applied
+		for name, answer := range map[string]exchange{
+			"POST /api/v1/hosts/h1/actions/demo.item.add/v1/apply: unexpected answer 502 Bad Gateway": {status: 502, reply: "<html>"},
+			"Internal error (internal)": {status: 500, problem: true,
+				reply: `{"type":"about:blank","title":"Internal error","status":500,"detail":"Internal error","code":"internal"}`},
+		} {
+			lost.status, lost.reply, lost.problem = answer.status, answer.reply, answer.problem
+			errOut, code := run(t, lost)
+			want := "darkpanel: " + name + "; whether plan p1 was applied is unknown: see darkpanel change list --host h1 before you apply it again\n"
+			if code != ExitError || errOut != want {
+				t.Errorf("exit %d, err %q; want exit 1 and %q", code, errOut, want)
+			}
+		}
+	})
+}
+
 func TestChangeUndo(t *testing.T) {
 	changeFastPoll(t)
 	needsRepair := changeJSON("c2", "demo.item.add", "compensable", "needs_repair",
@@ -143,6 +329,57 @@ func TestChangeUndo(t *testing.T) {
 	if code != ExitError || out != wantOut ||
 		errOut != "darkpanel: change c2 needs_repair: effect 1 (demo.item:i1) is unresolved (core.needs_repair)\n" {
 		t.Errorf("undo to needs_repair: exit %d\nout %q\nwant %q\nerr %q", code, out, wantOut, errOut)
+	}
+}
+
+// An undo, a repair, a confirmation and a revert answer before the change has
+// ended too, and each has ends of its own that are good.
+func TestAChangeCommandEndsAsItsChangeEnds(t *testing.T) {
+	changeFastPoll(t)
+	repairOf := func(state string) string {
+		return `{"change":` + changeJSON("c1", "cfx.deploy.add", "composite", state, endOf(state)) + `}`
+	}
+	for _, c := range []struct {
+		args  []string
+		body  string
+		first string // what the command's request answers
+		reads []string
+		code  int
+		says  string
+	}{
+		{args: []string{"undo"}, first: "undoing", reads: []string{away, "recovering", "undoing", "reverted"}},
+		{args: []string{"undo"}, first: "undoing", reads: []string{"kept"}},
+		{args: []string{"undo"}, first: "undoing", reads: []string{"completed"}, code: ExitError, says: "change c1 completed"},
+		{args: []string{"undo"}, first: "undoing", reads: []string{"abandoned"}, code: ExitError, says: "change c1 abandoned"},
+		{args: []string{"repair"}, body: `{}`, first: "applying", reads: []string{"recovering", "completed"}},
+		{args: []string{"repair"}, body: `{}`, first: "applying", reads: []string{"awaiting_confirmation"}},
+		{args: []string{"repair"}, body: `{}`, first: "recovering", reads: []string{"needs_repair"}, code: ExitError,
+			says: "change c1 needs_repair: it broke (core.x)"},
+		{args: []string{"repair"}, body: `{}`, first: "undoing", reads: []string{"abandoned"}, code: ExitError, says: "change c1 abandoned"},
+		// A decision settles one step, and the change waits for its next repair.
+		{args: []string{"repair", "--step", "db", "--as", "applied"}, body: `{"step":"db","as":"applied"}`, first: "needs_repair"},
+		{args: []string{"confirm"}, first: "completed"},
+		{args: []string{"confirm"}, first: "applying", reads: []string{away, "completed"}},
+		{args: []string{"confirm"}, first: "applying", reads: []string{"needs_repair"}, code: ExitError,
+			says: "change c1 is needs_repair, not confirmed: it broke (core.x)"},
+		{args: []string{"confirm"}, first: "awaiting_confirmation", code: ExitError, says: "change c1 is awaiting_confirmation, not confirmed"},
+		{args: []string{"revert"}, first: "undoing", reads: []string{"undoing", "reverted"}},
+		{args: []string{"revert"}, first: "undoing", reads: []string{"needs_repair"}, code: ExitError,
+			says: "change c1 is needs_repair, not reverted: it broke (core.x)"},
+	} {
+		t.Run(strings.Join(append(append(slices.Clone(c.args), c.first), c.reads...), " "), func(t *testing.T) {
+			ask := exchange{method: "POST", path: "/api/v1/changes/c1/" + c.args[0], body: c.body, status: 202,
+				reply: changeJSON("c1", "cfx.deploy.add", "composite", c.first, endOf(c.first))}
+			if c.args[0] == "repair" {
+				ask.reply = repairOf(c.first)
+			}
+			base := newFakeAPI(t, testToken, append([]exchange{ask}, reading("cfx.deploy.add", "composite", c.reads...)...)...)
+			out, errOut, code := cliEnv{env: tokenEnv}.run(t, append(append([]string{"change"}, c.args...), "c1", "--url", base)...)
+			end := append([]string{c.first}, c.reads...)[len(c.reads)]
+			if code != c.code || !strings.HasPrefix(out, "Change c1: "+end+"\n") || c.says != "" && !strings.Contains(errOut, "darkpanel: "+c.says) {
+				t.Errorf("exit %d, out %q, err %q; want exit %d, the change %s and %q", code, out, errOut, c.code, end, c.says)
+			}
+		})
 	}
 }
 

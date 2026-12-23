@@ -22,6 +22,21 @@ prefix: `core.audit.list` is `darkpanel audit list`. The
   controller's host. They are marked below and work when the web interface and
   the API do not.
 
+A command that changes something waits until its change has ended, also while the
+host or the controller starts again. It says how the change ended, and so does
+its exit status:
+
+| Status | Meaning |
+|---|---|
+| 0 | The change is completed or confirmed, or it waits for you to confirm it. |
+| 1 | The change ended in any other way, such as `failed` or `needs_repair`, or its end is not known. That is so when nobody has answered for 10 minutes: the change may still run, and the command says how to look at it. |
+| 2 | The command line is wrong. |
+| 3 | Nothing was applied: a guard failed, or you did not agree. |
+| 4 | The sign-in or the token was refused. |
+
+`darkpanel change undo`, `repair`, `confirm` and `revert` wait too. Their
+status is 0 when the change is undone, repaired, confirmed or reverted.
+
 ## Users
 
 The first admin is created on the controller's host, as
