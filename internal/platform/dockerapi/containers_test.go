@@ -22,7 +22,8 @@ const ctInspectJSON = `{
   "Config": {"Hostname": "4fa6e0f0c678", "Env": ["A=1", "SECRET=x"], "Cmd": ["nginx", "-g", "daemon off;"],
     "Image": "nginx:1.27", "Labels": {"com.docker.compose.project": "site"}, "ExposedPorts": {"80/tcp": {}}, "Tty": false},
   "HostConfig": {"NetworkMode": "site_default", "PortBindings": {"80/tcp": [{"HostIp": "", "HostPort": "8080"}]},
-    "RestartPolicy": {"Name": "unless-stopped", "MaximumRetryCount": 0}, "PidMode": "host"},
+    "RestartPolicy": {"Name": "unless-stopped", "MaximumRetryCount": 0}, "PidMode": "host",
+    "LogConfig": {"Type": "json-file", "Config": {"max-size": "10m"}}},
   "NetworkSettings": {
     "Ports": {"80/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8080"}, {"HostIp": "::", "HostPort": "8080"}]},
     "Networks": {"site_default": {"IPAMConfig": null, "Aliases": ["web"], "NetworkID": "net1", "EndpointID": "ep1",
@@ -50,6 +51,7 @@ func TestInspectContainer(t *testing.T) {
 	ep := got.NetworkSettings.Networks["site_default"]
 	if got.ID != "4fa6e0f0c678" || got.Created != "2026-10-23T09:15:02.123456789Z" || !got.State.Running ||
 		got.State.StartedAt != "2026-10-23T09:15:03.5Z" || got.HostConfig.RestartPolicy.Name != "unless-stopped" || got.HostConfig.PidMode != "host" ||
+		got.HostConfig.LogConfig.Type != "json-file" || got.HostConfig.LogConfig.Config["max-size"] != "10m" ||
 		got.Config.Labels["com.docker.compose.project"] != "site" || got.Mounts[0].Name != "site_data" {
 		t.Fatalf("inspect = %+v", got)
 	}
@@ -116,6 +118,7 @@ func TestCreateContainerBody(t *testing.T) {
 			PortBindings:  map[string][]PortBinding{"81/tcp": {{HostIP: "127.0.0.1", HostPort: "81"}}},
 			RestartPolicy: RestartPolicy{Name: "unless-stopped"},
 			Mounts:        []Mount{{Type: "volume", Source: "darkpanel-npm-data", Target: "/data"}},
+			LogConfig:     &LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
 		},
 		NetworkingConfig: &NetworkingConfig{EndpointsConfig: map[string]*EndpointSettings{
 			"darkpanel-npm": {IPAMConfig: &EndpointIPAMConfig{IPv4Address: netip.MustParseAddr("10.9.0.2")}},
@@ -131,6 +134,7 @@ func TestCreateContainerBody(t *testing.T) {
 			"PortBindings":  map[string]any{"81/tcp": []any{map[string]any{"HostIp": "127.0.0.1", "HostPort": "81"}}},
 			"RestartPolicy": map[string]any{"Name": "unless-stopped"},
 			"Mounts":        []any{map[string]any{"Type": "volume", "Source": "darkpanel-npm-data", "Target": "/data"}},
+			"LogConfig":     map[string]any{"Type": "json-file", "Config": map[string]any{"max-size": "10m", "max-file": "3"}},
 		},
 		"NetworkingConfig": map[string]any{"EndpointsConfig": map[string]any{
 			"darkpanel-npm": map[string]any{"IPAMConfig": map[string]any{"IPv4Address": "10.9.0.2"}},

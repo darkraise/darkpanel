@@ -481,6 +481,16 @@ func TestUpPlan(t *testing.T) {
 	}
 }
 
+// TestUpTakesDockersLogSettingsAnew: a container reports the log settings that Docker had when it was made. The new
+// one gets those Docker has now.
+func TestUpTakesDockersLogSettingsAnew(t *testing.T) {
+	old := dockerapi.ContainerJSON{Name: "/" + containerName, HostConfig: dockerapi.HostConfig{NetworkMode: networkName,
+		LogConfig: &dockerapi.LogConfig{Type: "json-file"}}}
+	if host := instanceUpgradeConfig(old).Create.HostConfig; host.LogConfig != nil || host.NetworkMode != networkName {
+		t.Errorf("made again with %+v, want its host configuration without the log settings", host)
+	}
+}
+
 func TestUpRefusals(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {

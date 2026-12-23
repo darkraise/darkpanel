@@ -224,6 +224,7 @@ func instanceUpgradeConfig(c dockerapi.ContainerJSON) containerConfig {
 	// Docker sets the hostname to the container's short id; a recreated container keeps its own.
 	config.Hostname = ""
 	host := c.HostConfig
+	host.LogConfig = nil // Docker's own settings of the day the container was made
 	networks := map[string]*dockerapi.EndpointSettings{}
 	for network, e := range c.NetworkSettings.Networks {
 		if network != networkName {

@@ -111,6 +111,14 @@ type HostConfig struct {
 	CapAdd         []string                 `json:",omitempty"`
 	CapDrop        []string                 `json:",omitempty"`
 	SecurityOpt    []string                 `json:",omitempty"`
+	LogConfig      *LogConfig               `json:",omitempty"` // nil takes the daemon's own settings
+}
+
+// LogConfig is where a container's log goes: the driver and its options, such
+// as max-size and max-file of json-file, which without them never rotates.
+type LogConfig struct {
+	Type   string
+	Config map[string]string
 }
 
 // PortBinding is one host side of a published port. HostIP is "" or an
