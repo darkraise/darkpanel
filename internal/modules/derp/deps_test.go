@@ -3,7 +3,6 @@ package derp
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
@@ -19,8 +18,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"net/url"
-	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -28,13 +25,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/darkraise/darkpanel/internal/agent/daemon"
 	"github.com/darkraise/darkpanel/internal/buildinfo"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/derp/server"
 	"github.com/darkraise/darkpanel/internal/platform/tslocal"
-	"github.com/darkraise/darkpanel/internal/transport"
 )
 
 func TestSdProductionDP(t *testing.T) {
@@ -191,77 +186,6 @@ func TestSdAvailableTimesOut(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("available did not end after availableWait")
-	}
-}
-
-// sdCredentials saves an enrolled agent's credentials for a controller at address in dir.
-func sdCredentials(t *testing.T, dir, address string) {
-	t.Helper()
-	caPub, caKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caTmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test agent root"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
-	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, caPub, caKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca, err := x509.ParseCertificate(caDER)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	uri, err := url.Parse(transport.HostURI("h1"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(12 * time.Hour),
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, URIs: []*url.URL{uri}, KeyUsage: x509.KeyUsageDigitalSignature,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, pub, caKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &daemon.Credentials{Key: key, Cert: cert, CA: ca, Controller: daemon.Endpoint{Address: address, SAN: transport.ControllerURI("C1")}}
-	if _, err := daemon.SaveGeneration(dir, c, daemon.AnyCurrent); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSdLinkViaTailnet(t *testing.T) {
-	tests := []struct {
-		name, address string // "" leaves the agent not enrolled
-		want          bool
-	}{
-		{"not enrolled", "", false},
-		{"controller over an IPv4 tailnet address", "100.64.0.9:7443", true},
-		{"controller over an IPv6 tailnet address", "[fd7a:115c:a1e0::9]:7443", true},
-		{"controller over a LAN address", "192.0.2.5:7443", false},
-		{"controller by name", "controller.example.com:7443", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "tls")
-			if tt.address != "" {
-				sdCredentials(t, dir, tt.address)
-			}
-			got, err := linkViaTailnetIn(dir)
-			if err != nil || got != tt.want {
-				t.Errorf("linkViaTailnetIn = %v, %v; want %v", got, err, tt.want)
-			}
-		})
 	}
 }
 

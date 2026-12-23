@@ -1,12 +1,16 @@
-// Package link holds the rules of the tailscale.link guard (spec 4.1).
+// Package link holds the rules of the tailscale.link guard (spec 4.1) and tells whether the agent's own link runs
+// through a tailnet.
 package link
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
 
+	"github.com/darkraise/darkpanel/internal/agent/daemon"
 	"github.com/darkraise/darkpanel/internal/core"
 )
 
@@ -111,6 +115,27 @@ func Check(cur Prefs, c Change, flows []Flow) core.Guard {
 func IsTailscaleAddr(a netip.Addr) bool {
 	a = a.Unmap()
 	return tailscaleV4.Contains(a) || tailscaleV6.Contains(a)
+}
+
+// ControllerAtTailnet reports whether the controller address saved in the agent credentials of agentTLSDir is an IP
+// literal inside a Tailscale range; an agent that is not enrolled, or that dials its controller by name, answers false.
+func ControllerAtTailnet(agentTLSDir string) (bool, error) {
+	c, err := daemon.LoadCredentials(agentTLSDir)
+	if errors.Is(err, daemon.ErrNotEnrolled) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("tailscale: read the agent credentials: %w", err)
+	}
+	host, _, err := net.SplitHostPort(c.Controller.Address)
+	if err != nil {
+		return false, nil
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false, nil
+	}
+	return IsTailscaleAddr(addr), nil
 }
 
 func dependsOnTailscale(f Flow) bool {

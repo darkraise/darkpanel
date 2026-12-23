@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/darkraise/darkpanel/internal/agent/daemon"
 	"github.com/darkraise/darkpanel/internal/buildinfo"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -128,7 +127,7 @@ func productionDP() dp {
 		readCertFile:   certFileReader(server.CertDir),
 		lookupUser:     lookupSystemUser,
 		sockets:        netstat.Sockets,
-		linkViaTailnet: func() (bool, error) { return linkViaTailnetIn(paths.Production().AgentTLSDir) },
+		linkViaTailnet: func() (bool, error) { return link.ControllerAtTailnet(paths.Production().AgentTLSDir) },
 		tlsProbe:       probeTLS,
 		stun:           stun.Probe,
 		resolve: func(ctx context.Context, host string) ([]netip.Addr, error) {
@@ -157,27 +156,6 @@ func lookupSystemUser(name string) (uid, gid int, ok bool, err error) {
 		return 0, 0, false, fmt.Errorf("derp: user %s has gid %q: %w", name, u.Gid, err)
 	}
 	return uid, gid, true, nil
-}
-
-// linkViaTailnetIn reports whether the controller address saved in the agent credentials of dir is an IP literal
-// inside a Tailscale range; an agent that is not enrolled, or that dials its controller by name, answers false.
-func linkViaTailnetIn(dir string) (bool, error) {
-	c, err := daemon.LoadCredentials(dir)
-	if errors.Is(err, daemon.ErrNotEnrolled) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("derp: read the agent credentials: %w", err)
-	}
-	host, _, err := net.SplitHostPort(c.Controller.Address)
-	if err != nil {
-		return false, nil
-	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return false, nil
-	}
-	return link.IsTailscaleAddr(addr), nil
 }
 
 // probeTLS GETs https://<Address or HostName>:<Port>/derp/probe once with a 5 s timeout and no redirects; the TLS
