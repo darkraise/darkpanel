@@ -70,6 +70,10 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `dockerfw.ReadDaemon` | `/etc/docker/daemon.json`, or the file that Docker's command line names | `./internal/modules/firewall/dockerfw` | `FuzzDaemonBackend` | - |
 | `dockerfw.PinBackend` | `/etc/docker/daemon.json` | `./internal/modules/firewall/dockerfw` | `FuzzDaemonBackend` | - |
 | `dockerfw.UnpinBackend` | `/etc/docker/daemon.json` | `./internal/modules/firewall/dockerfw` | `FuzzDaemonBackend` | - |
+| `dockerread.NextStart` | `docker.service`, its drop-ins, the running Docker daemon's command line and its file | `./internal/modules/firewall/dockerread` | `FuzzNextStart` | - |
+| `dockerread.execStarts` | `docker.service` and its drop-ins | `./internal/modules/firewall/dockerread` | `FuzzNextStart` | - |
+| `dockerread.splitWords` | the start command in `docker.service` | `./internal/modules/firewall/dockerread` | `FuzzNextStart` | - |
+| `dockerread.parseOptions` | the options of the Docker daemon on its command line | `./internal/modules/firewall/dockerread` | `FuzzNextStart` | - |
 | `predict.Edit` | `ufw` command arguments applied to the UFW rule files | `./internal/modules/firewall/predict` | `FuzzEdit` | - |
 | `predict.parseVector` | the rule vector of a `ufw` command | `./internal/modules/firewall/predict` | `FuzzEdit` | - |
 | `predict.ufwDefaults` | the default policies of `/etc/default/ufw` | `./internal/modules/firewall/predict` | `FuzzSetDefault` | - |
@@ -233,6 +237,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `held` | a single value read from the host | no grammar beyond `strings.TrimSpace` |
 | `lastLine` | the last line of a command's output | no grammar beyond `strings.TrimSpace` |
 | `legacyTables` | a single value read from the host | no grammar beyond `strings.TrimSpace` |
+| `dockerread.DaemonPID` | `/run/docker.pid` | no grammar beyond `strconv.Atoi` |
 | `readRPFilter` | a sysctl value | no grammar beyond `strconv.Atoi` |
 | `readSysctl` | a sysctl value | no grammar beyond `strconv.Atoi` |
 | `LoadPins` | `images.json` | repository-owned input |
