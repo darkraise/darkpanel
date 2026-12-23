@@ -362,15 +362,20 @@ func TestStoppedDocker(t *testing.T) {
 		}
 	}
 
+	asked := func() []string {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return slices.Clone(d.calls)
+	}
 	var woke atomic.Int32
 	done := make(chan error, 1)
 	go func() { done <- f.reconcileWatch(t.Context(), env, func() { woke.Add(1) }) }()
 	look := func() {
-		for h.clock.Pending() == 0 && len(done) == 0 {
+		for h.clock.Pending() == 0 && len(done)+len(asked()) == 0 {
 			time.Sleep(time.Millisecond)
 		}
-		if len(done) > 0 || len(d.calls) > 0 || woke.Load() > 0 {
-			t.Fatalf("the watch asked Docker %q and woke %d times, want it to wait", d.calls, woke.Load())
+		if len(done)+len(asked()) > 0 || woke.Load() > 0 {
+			t.Fatalf("Docker was asked %q, and the watch woke %d times, want it to wait", asked(), woke.Load())
 		}
 	}
 	for range 3 {
@@ -381,8 +386,8 @@ func TestStoppedDocker(t *testing.T) {
 	units.set(runs)
 	h.clock.Advance(awaitDockerEvery)
 	close(d.events)
-	if err := <-done; !errors.Is(err, io.EOF) || !slices.Equal(d.calls, []string{"Events"}) || woke.Load() != 1 {
-		t.Errorf("once Docker runs: %v, calls %q, woke %d times; want its events and one pass", err, d.calls, woke.Load())
+	if err := <-done; !errors.Is(err, io.EOF) || !slices.Equal(asked(), []string{"Events"}) || woke.Load() != 1 {
+		t.Errorf("once Docker runs: %v, calls %q, woke %d times; want its events and one pass", err, asked(), woke.Load())
 	}
 }
 

@@ -277,17 +277,16 @@ func TestReconcileLeavesAStoppedDockerAlone(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	woke, done := make(chan struct{}, 1), make(chan error, 1)
 	go func() { done <- n.reconcileTask().Watch(ctx, env, func() { woke <- struct{}{} }) }()
-	for h.clock.Pending() == 0 && len(done) == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	select {
-	case h.docker.events <- dockerapi.Event{}:
-		t.Error("the watch listens to a Docker that is stopped")
-	case <-woke:
-		t.Error("the watch wakes a pass while Docker is stopped")
-	case err := <-done:
-		t.Fatalf("the watch ended: %v", err)
-	default:
+	for h.clock.Pending() == 0 {
+		select {
+		case h.docker.events <- dockerapi.Event{}:
+			t.Fatal("the watch listens to a Docker that is stopped")
+		case <-woke:
+			t.Fatal("the watch wakes a pass while Docker is stopped")
+		case err := <-done:
+			t.Fatalf("the watch ended: %v", err)
+		case <-time.After(time.Millisecond):
+		}
 	}
 	units.runs.Store(true)
 	h.clock.Advance(time.Minute)
