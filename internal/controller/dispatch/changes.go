@@ -55,11 +55,13 @@ func (d *Dispatcher) owner(ctx context.Context, changeID string) (string, core.A
 }
 
 // find returns the host that has changeID: the one whose journal had an entry of
-// it, which it indexes, or else the one that lists it among its changes of that
-// time. No host is told the id. One that lies would say of any that it is its
-// own, and get the confirm or the undo that was meant for another host. A
-// change that more than one host names is change.ambiguous. An offline host is
-// skipped, and any other failure is the answer only when no host has the change.
+// it, or else the one that lists it among its changes of that time. Both are the
+// word of that host alone, and another one may have the change too and not have
+// said so yet: nothing is indexed, and each lookup asks again. No host is told
+// the id. One that lies would say of any that it is its own, and get the confirm
+// or the undo that was meant for another host. A change that more than one host
+// names is change.ambiguous. An offline host is skipped, and any other failure
+// is the answer only when no host has the change.
 func (d *Dispatcher) find(ctx context.Context, changeID string) (string, core.AgentClient, error) {
 	id, err := ulid.ParseStrict(changeID)
 	if err != nil {
@@ -68,9 +70,6 @@ func (d *Dispatcher) find(ctx context.Context, changeID string) (string, core.Ag
 	found, err := d.journaled(ctx, id)
 	if err != nil {
 		return "", nil, err
-	}
-	if len(found) == 1 {
-		d.index(ctx, found[0].HostID, found[0])
 	}
 	var failed error
 	if len(found) == 0 {

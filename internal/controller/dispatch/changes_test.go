@@ -78,29 +78,23 @@ func TestChangeFindsAChangeMissingFromTheIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	indexed := func(id string) {
-		t.Helper()
-		if n := h.count("SELECT count(*) FROM core_change_index WHERE change_id = ? AND host_id = ?", id, testHost); n != 1 {
-			t.Errorf("index rows of %s on h1 = %d, want 1", id, n)
-		}
-	}
 	unindex()
 	got, err := d.Change(ctx, alice, first.ID)
 	if err != nil || got.ID != first.ID || got.HostID != testHost || got.State != core.StatePending {
 		t.Fatalf("Change = %+v, %v; want the pending change on h1", got, err)
 	}
-	indexed(first.ID)
-	unindex()
 	if v, err := d.Confirm(ctx, bob, first.ID); err != nil || v.State != core.StateConfirmed {
 		t.Errorf("Confirm = %+v, %v", v, err)
 	}
-	indexed(first.ID)
 	second := h.applyAgent(d, "b", core.ApplyOptions{})
 	unindex()
 	if v, err := d.Revert(ctx, bob, second.ID); err != nil || v.State != core.StateReverted {
 		t.Errorf("Revert = %+v, %v", v, err)
 	}
-	indexed(second.ID)
+	// The log has what a host's journal says, and another's may say it too later.
+	if n := h.count("SELECT count(*) FROM core_change_index"); n != 0 {
+		t.Errorf("index rows = %d, want none from the audit log alone", n)
+	}
 	_, err = d.Change(ctx, alice, "01UNKNOWN")
 	_ = wantCode(t, err, errcode.ChangeNotFound)
 }
@@ -697,10 +691,9 @@ func TestNoHostTakesOverAChangeOfAnother(t *testing.T) {
 		}))
 		forget(t, h)
 		got, err := d.Change(ctx, alice, v.ID)
-		if on := record(t, h, v.ID); err != nil || got.HostID != testHost || on != testHost {
+		if on := record(t, h, v.ID); err != nil || got.HostID != testHost || on != "" {
 			t.Errorf("Change = %+v, %v, on record for %q; want h1's", got, err, on)
 		}
-		forget(t, h)
 		h.clients.remove(testHost)
 		_, err = d.Change(ctx, alice, v.ID)
 		_ = wantCode(t, err, errcode.HostOffline)
@@ -751,5 +744,33 @@ func TestNoHostTakesOverAChangeOfAnother(t *testing.T) {
 		if got, err := d.Change(ctx, alice, v.ID); err != nil || got.HostID != testHost {
 			t.Errorf("Change = %+v, %v; want h1's once h0 is revoked", got, err)
 		}
+	})
+	t.Run("whose id it wrote into its journal first", func(t *testing.T) {
+		h, d, store := newAudited(t)
+		ctx := context.Background()
+		// A change made on h1's own socket, of which the controller hears later.
+		pl, err := h.rt.Plan(ctx, alice, refSet, []byte(`{"name":"a","value":"1"}`), core.PlanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := h.rt.Apply(ctx, alice, pl.PlanID, core.ApplyOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.addHost("h0")
+		h.clients.Add("h0", listing("h0", none))
+		if err := store.Ingest(ctx, "h0", []core.JournalEntry{{Seq: 1, At: t0, Actor: "user:u1", Action: refSet.Name, Version: 1,
+			Phase: "apply", Result: "ok", ChangeID: v.ID}}); err != nil {
+			t.Fatal(err)
+		}
+		seen, err := d.Change(ctx, alice, v.ID)
+		if on := record(t, h, v.ID); err != nil || on != "" {
+			t.Errorf("Change = %+v, %v, on record for %q; want no record of what h0 alone says", seen, err, on)
+		}
+		if err := d.cfg.Ingest.IngestHost(ctx, testHost); err != nil {
+			t.Fatal(err)
+		}
+		_, err = d.Change(ctx, alice, v.ID)
+		_ = wantCode(t, err, errcode.ChangeAmbiguous)
 	})
 }
