@@ -46,7 +46,7 @@ export function ReviewDialog<R extends Review>({ reviews, hostId, module, note, 
         />
       )}
       {running.map((a) => (
-        <Followed key={a.id} id={a.id} onEnd={(change) => ended(change, a.review)} />
+        <Followed key={a.id} id={a.id} onEnd={(change) => ended({ ...change, output: change.output ?? a.output }, a.review)} />
       ))}
     </>
   )

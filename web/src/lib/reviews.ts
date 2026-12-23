@@ -41,9 +41,10 @@ export interface ReviewsOptions<R> {
 export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, onEnded, later }: ReviewsOptions<R>) {
   const client = useQueryClient()
   const [review, setReview] = useState<R | null>(null)
-  // The change the open dialog applied, and all that still run.
+  // The change the open dialog applied, and all that still run. One that ended within its
+  // apply has its output in the answer to that alone.
   const [shown, setShown] = useState<string | null>(null)
-  const [running, setRunning] = useState<{ id: string; review: R }[]>([])
+  const [running, setRunning] = useState<{ id: string; review: R; output: unknown }[]>([])
 
   function close() {
     setReview(null)
@@ -52,7 +53,7 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, o
 
   function applied(change: Change, of: R) {
     setShown(change.id)
-    setRunning((all) => [...all, { id: change.id, review: of }])
+    setRunning((all) => [...all, { id: change.id, review: of, output: change.output }])
   }
 
   function ended(change: Change, of: R) {
