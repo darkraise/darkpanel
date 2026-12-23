@@ -35,8 +35,9 @@ type Children interface {
 
 // How long the runner waits for one call to a step's side. A host can take a
 // call and never answer it, and nothing else can act on the composite meanwhile.
-// childAnswer passes SyncAnswer, by which an engine answers an apply; a plan and
-// a read answer once their handler is through. Tests shorten childAnswer.
+// A plan and a read answer once their handler is through, for which childHandler
+// is the time; an apply plans again first and is then answered within
+// SyncAnswer, which childAnswer passes. Tests shorten childAnswer.
 var childAnswer = time.Minute
 
 const childHandler = 5 * time.Minute
@@ -48,11 +49,10 @@ type boundChildren struct {
 	reg *core.Registry
 }
 
-// slow is what the plan or read of a may take by its own word, and with it the
-// apply, which plans again first.
-func (b boundChildren) slow(a core.ActionRef) time.Duration {
+// handler is what the plan or read of a may take, longer when a says so itself.
+func (b boundChildren) handler(a core.ActionRef) time.Duration {
 	def, _ := b.reg.Action(a)
-	return def.Spec.AnswerLimit()
+	return childHandler + def.Spec.AnswerLimit()
 }
 
 func bounded[T any](ctx context.Context, d time.Duration, call func(ctx context.Context) (T, error)) (T, error) {
@@ -62,15 +62,15 @@ func bounded[T any](ctx context.Context, d time.Duration, call func(ctx context.
 }
 
 func (b boundChildren) Plan(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage, opts core.PlanOptions) (core.PlanView, error) {
-	return bounded(ctx, childHandler+b.slow(a), func(ctx context.Context) (core.PlanView, error) { return b.c.Plan(ctx, p, hostID, a, input, opts) })
+	return bounded(ctx, b.handler(a), func(ctx context.Context) (core.PlanView, error) { return b.c.Plan(ctx, p, hostID, a, input, opts) })
 }
 
 func (b boundChildren) Read(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, input json.RawMessage) (json.RawMessage, error) {
-	return bounded(ctx, childHandler+b.slow(a), func(ctx context.Context) (json.RawMessage, error) { return b.c.Read(ctx, p, hostID, a, input) })
+	return bounded(ctx, b.handler(a), func(ctx context.Context) (json.RawMessage, error) { return b.c.Read(ctx, p, hostID, a, input) })
 }
 
 func (b boundChildren) Apply(ctx context.Context, p core.Principal, hostID string, a core.ActionRef, planID string, opts core.ApplyOptions) (core.ChangeView, error) {
-	return bounded(ctx, childAnswer+b.slow(a), func(ctx context.Context) (core.ChangeView, error) { return b.c.Apply(ctx, p, hostID, a, planID, opts) })
+	return bounded(ctx, b.handler(a)+childAnswer, func(ctx context.Context) (core.ChangeView, error) { return b.c.Apply(ctx, p, hostID, a, planID, opts) })
 }
 
 func (b boundChildren) Confirm(ctx context.Context, p core.Principal, changeID string) (core.ChangeView, error) {

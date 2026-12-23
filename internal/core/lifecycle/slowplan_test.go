@@ -281,11 +281,19 @@ func TestASlowPlanIsCheckedAgain(t *testing.T) {
 func TestAStepWithASlowPlanIsWaitedFor(t *testing.T) {
 	defer func(d time.Duration) { childAnswer = d }(childAnswer)
 	childAnswer = 50 * time.Millisecond
-	h := &slowHandler{onPlan: func() { time.Sleep(200 * time.Millisecond) }}
-	f := newCfxFixture(t, slowModule{h})
-	f.bad.set(cstStep("a", refSlow, `{}`))
-	v := f.applyC(refCfxBad, `{"name":"web"}`, core.ApplyOptions{})
-	if v = f.await(v.ID, core.StateCompleted, core.StateFailed, core.StateReverted, core.StateNeedsRepair); v.State != core.StateCompleted {
-		t.Errorf("the composite ended %s: %+v; want it completed", v.State, v.Error)
+	slow := func() { time.Sleep(200 * time.Millisecond) }
+	for name, step := range map[string]core.Step{
+		"whose action says so":     cstStep("a", refSlow, `{}`),
+		"whose action says little": cstStep("a", refCstAdd, `{"name":"web-a","value":"1"}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCfxFixture(t, slowModule{&slowHandler{onPlan: slow}})
+			f.host.setHooks(func(string) { slow() }, nil)
+			f.bad.set(step)
+			v := f.applyC(refCfxBad, `{"name":"web"}`, core.ApplyOptions{})
+			if v = f.await(v.ID, core.StateCompleted, core.StateFailed, core.StateReverted, core.StateNeedsRepair); v.State != core.StateCompleted {
+				t.Errorf("the composite ended %s: %+v; want it completed", v.State, v.Error)
+			}
+		})
 	}
 }
