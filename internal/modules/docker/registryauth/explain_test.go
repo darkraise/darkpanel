@@ -176,6 +176,15 @@ func TestRegistryExplain(t *testing.T) {
 		"two at once": {" Image a.example/x:1 Error pull access denied for a.example/x, repository does not exist\n Image b.example/y Error denied: denied\n",
 			map[string]string{"a": "a.example/x:1", "b": "b.example/y"}, nil, false,
 			"a.example refused the image of service a in project shop" + asks + ". b.example refused the image of service b in project shop" + asks},
+		// up pulls the image of a volume too, and release 5.6 that of a hook.
+		"the image of a volume": {" Image ghcr.io/acme/models:1 Pulling \n Image ghcr.io/acme/models:1 Error failed to resolve reference \"ghcr.io/acme/models:1\": pull access denied, " +
+			"repository does not exist or may require authorization: authorization failed: no basic auth credentials\n",
+			map[string]string{"web": "nginx:1.27", "web:volume 1": "ghcr.io/acme/models:1"}, []Login{login("ghcr.io", Accepted), login(Hub, Accepted)}, true,
+			"ghcr.io refused the image of service web's volume in project shop" + lost + "ghcr.io again"},
+		"2.35, older store, the image of a volume": {" web Pulling \n web:volume 1 Pulling \n web Pulled \n web:volume 1 Error denied\nError response from daemon: denied\n",
+			map[string]string{"web": "nginx:1.27", "web:volume 1": "ghcr.io/acme/models:1"}, nil, false, "ghcr.io refused the image of service web's volume in project shop" + asks},
+		"the image of a hook": {" Image ghcr.io/acme/init:1 Error denied: denied\n", map[string]string{"web": "nginx:1.27", "web:pre_start 0": "ghcr.io/acme/init:1"}, nil, false,
+			"ghcr.io refused the image of service web's pre_start in project shop" + asks},
 		"a long name": {" Image ghcr.io/x/a Error denied: denied\n", map[string]string{strings.Repeat("x", 500): "ghcr.io/x/a", "b": "ghcr.io/x/b"}, nil, false,
 			"ghcr.io refused the image of service " + strings.Repeat("x", 60) + "… in project shop" + asks},
 	} {

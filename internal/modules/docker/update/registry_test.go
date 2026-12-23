@@ -381,6 +381,50 @@ func TestRegistryComposeOfSomeServices(t *testing.T) {
 	}
 }
 
+// An up pulls the images of volumes and hooks as well. The sign-in to their
+// registry is the one to ask about, and the error names no other.
+func TestRegistryComposeImagesOfVolumes(t *testing.T) {
+	const models = "ghcr.io/acme/models:1"
+	const config = `{"services":{"web":{"image":"nginx:1.27","volumes":[{"type":"bind","source":"/srv/shop/data","target":"/data"},` +
+		`{"type":"image","source":"` + models + `","target":"/models"}],"pre_start":[{"command":["init"],"image":"quay.io/acme/init:1"}]}}}`
+	for _, private := range []bool{false, true} {
+		r, deps := newSignInRig(t)
+		registryauthtest.SignIn(t, r.env, "ghcr.io", "old")
+		r.registries.Answer = registryauthtest.Refusal
+		r.run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
+			sent := r.dir.Entries()["ghcr.io"]
+			switch {
+			case verb == "config":
+				return &core.CmdResult{Stdout: []byte(config)}
+			case verb == "up" && sent != "":
+				return &core.CmdResult{ExitCode: 18, Stderr: registryauthtest.WrongPassword(models)}
+			case verb == "up" && private:
+				return &core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied(models)}
+			}
+			return nil
+		}
+		err := PullUp(t.Context(), deps(), shop, time.Second)
+		if !private {
+			if err != nil || r.verbs() != "pull up config up" {
+				t.Errorf("a public image: %v after %q, want the up once more without the sign-in", err, r.verbs())
+			}
+			continue
+		}
+		const want = "ghcr.io refused the image of service web's volume in project shop: it no longer accepts the sign-in stored on this host; "
+		if e := errcode.From(err); e.Code != errcode.DockerRegistryRefused || !strings.HasPrefix(e.Detail, want) {
+			t.Errorf("a private image: %s %q\nwant %q", e.Code, e.Detail, want)
+		}
+	}
+	if got, want := shop.images(t.Context(), configOf(config), nil), map[string]string{"web": "nginx:1.27", "web:volume 1": models, "web:pre_start 0": "quay.io/acme/init:1"}; !maps.Equal(got, want) {
+		t.Errorf("the project names %q, want %q", got, want)
+	}
+}
+
+// configOf is a runner whose commands all print text.
+func configOf(text string) core.Runner {
+	return &fakeRunner{api: newFakeAPI(), answer: func(context.Context, core.Cmd, string) *core.CmdResult { return &core.CmdResult{Stdout: []byte(text)} }}
+}
+
 // alwaysAgain sees a better chance in every other run.
 type alwaysAgain struct{ noSignIns }
 

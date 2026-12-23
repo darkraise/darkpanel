@@ -67,7 +67,8 @@ type Registries interface {
 	Sync(ctx context.Context) error
 	// Explain says why a registry refused an image of what, whose services have
 	// these images, from what Compose wrote to stderr. again says that a second run
-	// may go better.
+	// may go better. The image of a service's volume or hook is there under the name
+	// that Compose has for it, such as "web:volume 0".
 	Explain(ctx context.Context, what string, images map[string]string, stderr []byte) (again bool, err error)
 }
 
@@ -299,23 +300,40 @@ func named(verb []string) []string {
 }
 
 // images are the references that the services of p name, or services alone when
-// it is given some; none when Compose does not tell.
+// it is given some, as Registries.Explain takes them; none when Compose does not
+// tell.
 func (p Project) images(ctx context.Context, x core.Runner, services []string) map[string]string {
 	ctx, cancel := context.WithTimeout(ctx, imagesTimeout)
 	defer cancel()
 	res, err := x.Run(ctx, core.Cmd{Path: DockerPath, Args: p.Args("config", "--format", "json"), MaxMemory: p.MaxMemory})
 	var cfg struct {
 		Services map[string]struct {
-			Image string `json:"image"`
+			Image    string                          `json:"image"`
+			Volumes  []struct{ Type, Source string } `json:"volumes"`
+			PreStart []struct{ Image string }        `json:"pre_start"`
 		} `json:"services"`
 	}
 	if err != nil || res.ExitCode != 0 || json.Unmarshal(res.Stdout, &cfg) != nil {
 		return nil
 	}
 	images := map[string]string{}
+	add := func(name, image string) {
+		if image != "" {
+			images[name] = image
+		}
+	}
 	for name, s := range cfg.Services {
-		if s.Image != "" && (len(services) == 0 || slices.Contains(services, name)) {
-			images[name] = s.Image
+		if len(services) > 0 && !slices.Contains(services, name) {
+			continue
+		}
+		add(name, s.Image)
+		for i, v := range s.Volumes {
+			if v.Type == "image" {
+				add(fmt.Sprintf("%s:volume %d", name, i), v.Source)
+			}
+		}
+		for i, h := range s.PreStart {
+			add(fmt.Sprintf("%s:pre_start %d", name, i), h.Image)
 		}
 	}
 	return images

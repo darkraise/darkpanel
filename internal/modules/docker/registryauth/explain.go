@@ -25,7 +25,8 @@ const (
 
 // Explain says what a failed run of Compose comes down to in whose stderr
 // dockerapi.RegistryDenied found a refusal. what names the project and images
-// are the references of its services. err is the answer to the reader, and again
+// are the references of its services, with those of a service's volumes and hooks
+// under names such as "web:volume 0". err is the answer to the reader, and again
 // says that a second run may go better: it is sent other sign-ins than this one,
 // which had those of the last Sync.
 //
@@ -91,8 +92,8 @@ func (h *Host) Explain(ctx context.Context, what string, images map[string]strin
 
 var (
 	// failedLine is what Compose writes of a pull that failed: release 5 names
-	// the image, as the files do, and release 2 the service.
-	failedLine = lazyregexp.New(`^\s*(Image )?(\S+)\s+Error\b`)
+	// the image, as the files do, and release 2 the service or its volume.
+	failedLine = lazyregexp.New(`^\s*(Image )?(\S+(?::volume \d+)?)\s+Error\b`)
 	// inRefusal are the words of a refusal that can name an image, and inAddress
 	// is the image in an address of its registry.
 	inRefusal = lazyregexp.New(`denied for ([^\s"',]+)|[^\s"',]+/[^\s"',]+`)
@@ -153,8 +154,13 @@ func imageOf(services []string, images map[string]string) string {
 	names := make([]string, len(services))
 	image := "the image"
 	for i, s := range services {
-		if names[i] = s; len(s) > maxService {
-			names[i] = strings.ToValidUTF8(s[:maxService], "") + "…"
+		name, part, ofPart := strings.Cut(s, ":")
+		if names[i] = name; len(name) > maxService {
+			names[i] = strings.ToValidUTF8(name[:maxService], "") + "…"
+		}
+		if ofPart {
+			part, _, _ = strings.Cut(part, " ")
+			names[i] += "'s " + part
 		}
 		if images[s] != images[services[0]] {
 			image = "an image"
