@@ -111,12 +111,33 @@ func (e *resticExit) Error() string {
 // said is what restic's stderr gives as the reason, for a run record, a
 // change's error or a log, which every reader of the host may see.
 func (e *resticExit) said() string {
-	text := lastMessage(e.Stderr, e.location)
+	text := sshReason(e.Stderr)
+	if text == "" {
+		text = lastMessage(e.Stderr, e.location)
+	}
 	if e.hides == nil {
 		return text
 	}
 	text = settingsOf(*e.hides, e.location).ReplaceAllString(text, "[redacted]")
-	return dialled.ReplaceAllString(text, "${1}${2}[redacted]${3}")
+	text = dialled.ReplaceAllString(text, "${1}${2}[redacted]${3}")
+	// ssh names the user and the server before it says what they refused.
+	return strings.Replace(text, "ssh: [redacted]: ", "ssh: ", 1)
+}
+
+// sshReason is why ssh gave restic no session, "" when it gave one. restic
+// itself then only ends on a connection that was closed, and passes on what ssh
+// wrote, whose last line is the reason.
+func sshReason(stderr string) string {
+	if !strings.Contains(stderr, "unable to start the sftp session") {
+		return ""
+	}
+	reason := ""
+	for line := range strings.Lines(stderr) {
+		if said, ok := strings.CutPrefix(strings.TrimSpace(line), "subprocess ssh: "); ok {
+			reason = "ssh: " + strings.TrimPrefix(said, "ssh: ")
+		}
+	}
+	return reason
 }
 
 // settingsOf matches the location and what it is made of, the settings of

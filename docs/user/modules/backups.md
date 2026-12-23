@@ -540,8 +540,10 @@ secret and for whatever tells where the repository is, since readers below
 `admin` see them too; an admin finds the location on the repository's card.
 What a database engine said when it refused a dump or a statement can quote the
 data, so only admins of the host read it there; others read that it refused.
-The last 200 runs of each plan are kept. A run refuses to start while the
-module is off on the host.
+When an SFTP server does not let the host in, the cause is what `ssh` says, such
+as `ssh: Permission denied (publickey).` while the server lacks the
+destination's public key. The last 200 runs of each plan are kept. A run refuses
+to start while the module is off on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
 It first forgets the database snapshot that a dump cut short left behind, so
