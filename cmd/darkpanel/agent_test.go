@@ -518,8 +518,16 @@ func TestW10CsAgentRunCancelledStartup(t *testing.T) {
 
 func TestAgentBackupCommand(t *testing.T) {
 	fakeAgent(t, 1000)
-	oldRun, oldFinish, oldPoke := backupRun, backupFinish, backupPoke
-	t.Cleanup(func() { backupRun, backupFinish, backupPoke = oldRun, oldFinish, oldPoke })
+	oldRun, oldFinish, oldPoke, oldLock := backupRun, backupFinish, backupPoke, backups.HostLockPath
+	t.Cleanup(func() {
+		backupRun, backupFinish, backupPoke, backups.HostLockPath = oldRun, oldFinish, oldPoke, oldLock
+	})
+	backups.HostLockPath = filepath.Join(t.TempDir(), "backup.lock")
+	release, err := backups.HostLock(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
 	var calls []string
 	state := backups.RunSucceeded
 	backupRun = func(_ context.Context, d backups.RunDeps, slug string) (backups.RunRecord, error) {
@@ -527,6 +535,8 @@ func TestAgentBackupCommand(t *testing.T) {
 			t.Errorf("RunDeps %+v lacks the database, sealer, runner, tools, clock or lock", d)
 		} else if _, err := d.Sealer.Seal("x", []byte("y")); err != nil {
 			t.Errorf("the run's sealer: %v", err)
+		} else if _, err := d.Lock(context.Background(), 0); errcode.From(err).Code != errcode.BackupsBusy {
+			t.Errorf("the lock of a run while another holds the host's: %v, want %s", err, errcode.BackupsBusy)
 		}
 		calls = append(calls, "run "+slug)
 		return backups.RunRecord{Plan: slug, State: state, ErrorCode: "internal", Cause: "boom"}, nil
