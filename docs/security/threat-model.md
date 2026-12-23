@@ -343,6 +343,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A stolen admin session or token can point a domain or its mail elsewhere. It can expose services and run containers as well; the audit log names every change of a record, and each can be undone.
 - A compromised host can report a false public address. The form shows the address beside the host's name, and the plan shows it again.
 - A change made at Cloudflare between the check and the write of a DNS record is not noticed.
+- A compromised host can also report a DERP server under a name that is not its own, such as `www.example.com`. Changes of that name are then refused until the host is revoked; the refusal names the host (`internal/modules/derp/names.go`).
 - Only the web page asks the hosts whether their Nginx Proxy Manager serves a name. A change by the CLI or the API does not say it.
 - A check reads one domain. A name in use that gets its address through a CNAME from a record in another domain is not recognised when that record changes.
 - An older agent does not say which address it dials. Until it is updated and has connected again, the plans that matter only name its host.
