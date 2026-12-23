@@ -273,10 +273,14 @@ func (f fw) dfDetection(cur fwstate.Loaded, st dockerState, info dockerapi.Syste
 }
 
 // dockerUnsupported returns the reasons the integration cannot manage the
-// host of st: those of its detection, then each bridge network whose bridge
-// name the block cannot carry.
+// host of st: those of its detection, then each bridge whose name the block or
+// the gate cannot carry.
 func dockerUnsupported(st dockerState) []string {
-	return append(dockerfw.Unsupported(st.det), dockerfw.BadBridges(st.facts.Networks)...)
+	out := append(dockerfw.Unsupported(st.det), dockerfw.BadBridges(st.facts.Networks)...)
+	if st.onNFT() {
+		out = append(out, dockerfw.BadForeignBridges(interfaceNames(st), st.facts.Networks)...)
+	}
+	return out
 }
 
 // realizedRules are the rules of UFW's that the container rules need. Where

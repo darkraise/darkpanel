@@ -249,7 +249,7 @@ func dockerBackendOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) *Do
 
 	if !st.onNFT() {
 		if st.available {
-			b.Against = append(dockerfw.AgainstNFT(st.det), dockerfw.BadBridges(st.facts.Networks)...)
+			b.Against = slices.Concat(dockerfw.AgainstNFT(st.det), dockerfw.BadBridges(st.facts.Networks), dockerfw.BadForeignBridges(interfaceNames(st), st.facts.Networks))
 			for _, table := range cur.Foreign {
 				b.Against = append(b.Against, "Another program's nftables table is loaded ("+table+"). Darkpanel would close every published port, and containers would have no connections.")
 			}

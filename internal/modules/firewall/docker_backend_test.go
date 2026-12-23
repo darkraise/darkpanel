@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/eval"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
@@ -597,6 +598,7 @@ func TestBackendInUse(t *testing.T) {
 func TestNFTUnsupported(t *testing.T) {
 	const swarm = "Docker Swarm is on, which Darkpanel does not support with Docker's nftables backend"
 	const off = `Docker's firewall rules are switched off ("iptables": false in /etc/docker/daemon.json)`
+	const bridge = `interface "br-lan+1" is not Docker's, and Darkpanel's table would take it for Docker's: its name has other characters than letters, digits, '_', '-' and '.'`
 	for name, tt := range map[string]struct {
 		cause         func(h *nbHost)
 		here, against string
@@ -604,8 +606,9 @@ func TestNFTUnsupported(t *testing.T) {
 		"an older Docker": {func(h *nbHost) { h.docker.info.ServerVersion = "29.9.3" },
 			`Docker 29.9.3 uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in /etc/docker/daemon.json and restart Docker`,
 			"Docker 29.10.0 or later is needed, and this host has 29.9.3"},
-		"a swarm":              {func(h *nbHost) { h.docker.info.Swarm.LocalNodeState = "active" }, swarm, swarm},
-		"no rules of Docker's": {func(h *nbHost) { h.write("/etc/docker/daemon.json", []byte(`{"iptables": false}`)); h.loaded.NFT = nil }, off, off},
+		"a swarm":                             {func(h *nbHost) { h.docker.info.Swarm.LocalNodeState = "active" }, swarm, swarm},
+		"no rules of Docker's":                {func(h *nbHost) { h.write("/etc/docker/daemon.json", []byte(`{"iptables": false}`)); h.loaded.NFT = nil }, off, off},
+		"a bridge that the table cannot name": {func(h *nbHost) { h.ifaces = append(h.ifaces, "br-lan", "br-lan+1") }, bridge, bridge},
 		"a table of another program": {func(h *nbHost) {
 			h.loaded.Unsupported, h.loaded.Foreign = []string{`nft table inet mine: base chain "in" on hook "input" has 1 rule(s) and policy accept`}, []string{"inet mine"}
 		}, "", "Another program's nftables table is loaded (inet mine). Darkpanel would close every published port, and containers would have no connections."},
@@ -617,6 +620,11 @@ func TestNFTUnsupported(t *testing.T) {
 		}
 		if st := deeRead[Status](t, h.deeHost, "firewall.status"); st.Supported != (tt.here != "") {
 			t.Errorf("%s: the host is supported: %t (%q)", name, st.Supported, st.Unsupported)
+		}
+		gn := gnNewHost(t)
+		tt.cause(gn.nbHost)
+		if _, err := gn.plan(t, pkOn, `{}`); tt.here != "" && (errcode.From(err).Code != errcode.FirewallUnsupportedIntegration || !strings.Contains(err.Error(), tt.here)) {
+			t.Errorf("%s: enabling the integration: %v, want it refused", name, err)
 		}
 
 		old := &nbHost{deeHost: deeNewHost(t)}

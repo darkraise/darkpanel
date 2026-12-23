@@ -152,6 +152,18 @@ func BadBridges(networks []Network) []string {
 	return out
 }
 
+// BadForeignBridges describes each bridge named br-* of another program that the gate
+// would take for one of Docker's, because it cannot name it.
+func BadForeignBridges(interfaces []string, networks []Network) []string {
+	var out []string
+	for _, name := range ForeignBridges(interfaces, networks) {
+		if !bridgeNameRe.MatchString(name) {
+			out = append(out, fmt.Sprintf("interface %q is not Docker's, and Darkpanel's table would take it for Docker's: its name has other characters than letters, digits, '_', '-' and '.'", name))
+		}
+	}
+	return out
+}
+
 // rzGroups groups the allow and deny rows by binding. The groups follow the
 // smallest row ID of each; rows of another kind are ignored.
 func rzGroups(rows []ContainerRule) []*rzGroup {
