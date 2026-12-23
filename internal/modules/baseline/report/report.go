@@ -2,6 +2,8 @@
 // reports, which the rules fill and the reads answer.
 package report
 
+import "slices"
+
 // The severities of a finding, the most severe first.
 const (
 	SeverityCritical = "critical"
@@ -9,6 +11,12 @@ const (
 	SeverityMedium   = "medium"
 	SeverityLow      = "low"
 )
+
+// Rank orders the severities: the more severe, the higher. It is 0 for any
+// other word.
+func Rank(severity string) int {
+	return 1 + slices.Index([]string{SeverityLow, SeverityMedium, SeverityHigh, SeverityCritical}, severity)
+}
 
 // The outcomes of a check.
 const (

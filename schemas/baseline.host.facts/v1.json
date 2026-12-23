@@ -629,7 +629,7 @@
           },
           "type": {
             "type": "string",
-            "description": "Such as ssh-ed25519 or ssh-rsa."
+            "description": "Such as ssh-ed25519 or ssh-rsa; empty when the public half of the key could not be read, which leaves the rest of the part whole."
           },
           "bits": {
             "type": "integer"

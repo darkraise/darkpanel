@@ -47,6 +47,11 @@ const (
 	MaxSetuid     = 500
 )
 
+// ReasonLate is the Reason of a Gap whose part did not end in its time. The
+// page shows it as it stands, and any other reason as what the host could not
+// read.
+const ReasonLate = "The host did not answer in time."
+
 // Input is the input of baseline.host.facts. The controller names what its
 // rules look for, so a later rule set can ask an older agent for more.
 type Input struct {
@@ -116,7 +121,7 @@ type Password struct {
 // HostKey is a key the host shows to SSH clients.
 type HostKey struct {
 	File string `json:"file"`
-	Type string `json:"type" jsonschema_description:"Such as ssh-ed25519 or ssh-rsa."`
+	Type string `json:"type" jsonschema_description:"Such as ssh-ed25519 or ssh-rsa; empty when the public half of the key could not be read, which leaves the rest of the part whole."`
 	Bits int    `json:"bits"`
 }
 
