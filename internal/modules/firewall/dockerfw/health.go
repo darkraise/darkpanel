@@ -58,6 +58,8 @@ type HealthInput struct {
 	// true when Darkpanel wrote what stands in the first.
 	SetIn, AlsoIn string
 	OwnLine       bool
+	// RulesOff is the file that has Docker write no rules from its next start on.
+	RulesOff string
 }
 
 // Health reports every problem with the Docker integration, in a fixed order:
@@ -108,6 +110,10 @@ func hlSettings(in HealthInput) []Issue {
 			detail += " Darkpanel wrote the first. It goes when you turn the integration off, or delete it by hand."
 		}
 		out = append(out, Issue{Level: Degraded, Reason: `Docker does not start again: "firewall-backend" is set twice.`, Detail: detail})
+	}
+	if in.RulesOff != "" {
+		out = append(out, Issue{Level: Degraded, Reason: "Docker writes no firewall rules after its next start.",
+			Detail: `"iptables" is false in ` + in.RulesOff + ". Containers then lose their connections, and the integration is not supported."})
 	}
 	return out
 }

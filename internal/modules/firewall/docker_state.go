@@ -208,8 +208,12 @@ func dfDaemonFailed(st dockerState, err error) (dockerState, error) {
 
 // dfDetection is the detection but for Docker's own rules.
 func (f fw) dfDetection(cur fwstate.Loaded, st dockerState, info dockerapi.SystemInfo) dockerfw.Detection {
-	det := dockerfw.Detection{Version: info.ServerVersion, Driver: dockerread.Driver(info), UFWVariant: cur.Variant,
-		RulesOff: st.start.RulesOff, MarkInUse: dockerfw.MarkInUse(cur)}
+	det := dockerfw.Detection{Version: info.ServerVersion, Driver: dockerread.Driver(info), UFWVariant: cur.Variant, MarkInUse: dockerfw.MarkInUse(cur)}
+	// The settings are those of the next start. A Docker that has its table by now
+	// still goes by the former ones.
+	if !dockerread.OnNFTables(det.Driver) || cur.NFT == nil || cur.NFT.Docker4 == nil {
+		det.RulesOff = st.start.RulesOff
+	}
 	if st.start.Backend != "" {
 		det.SetIn = st.start.SetIn
 	}

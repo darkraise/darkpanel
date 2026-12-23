@@ -319,6 +319,8 @@ func TestHealthNFT(t *testing.T) {
 			}
 		}, []dockerfw.Issue{degraded(`Docker does not start again: "firewall-backend" is set twice.`, "In /etc/docker/daemon.json and in /usr/lib/systemd/system/docker.service. "+
 			"Darkpanel wrote the first. It goes when you turn the integration off, or delete it by hand.", false, "")}},
+		"Docker is told to write no rules": {func(_ *testing.T, h *nbHost) { h.write(daemon, []byte(`{"iptables": false}`)) }, []dockerfw.Issue{
+			degraded("Docker writes no firewall rules after its next start.", `"iptables" is false in /etc/docker/daemon.json. Containers then lose their connections, and the integration is not supported.`, false, "")}},
 		"nftables.service runs": {func(_ *testing.T, h *nbHost) { h.active = true }, []dockerfw.Issue{
 			degraded("nftables.service is running.", "Stopping or restarting it clears every firewall rule of this host.", false, "sudo systemctl disable nftables")}},
 		"a rule in DOCKER-USER": {func(t *testing.T, h *nbHost) {
@@ -570,7 +572,7 @@ func TestNFTUnsupported(t *testing.T) {
 			`Docker 29.9.3 uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in /etc/docker/daemon.json and restart Docker`,
 			"Docker 29.10.0 or later is needed, and this host has 29.9.3"},
 		"a swarm":              {func(h *nbHost) { h.docker.info.Swarm.LocalNodeState = "active" }, swarm, swarm},
-		"no rules of Docker's": {func(h *nbHost) { h.write("/etc/docker/daemon.json", []byte(`{"iptables": false}`)) }, off, off},
+		"no rules of Docker's": {func(h *nbHost) { h.write("/etc/docker/daemon.json", []byte(`{"iptables": false}`)); h.loaded.NFT = nil }, off, off},
 		"a table of another program": {func(h *nbHost) {
 			h.loaded.Unsupported, h.loaded.Foreign = []string{`nft table inet mine: base chain "in" on hook "input" has 1 rule(s) and policy accept`}, []string{"inet mine"}
 		}, "", "Another program's nftables table is loaded (inet mine). Darkpanel would close every published port, and containers would have no connections."},

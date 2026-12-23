@@ -184,7 +184,7 @@ func statusHealthInput(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) d
 		Loaded:   map[fwstate.Family]*netfilter.Ruleset{fwstate.V4: cur.V4, fwstate.V6: cur.V6},
 		IPv6:     cfg.IPv6, DefaultInput: cfg.DefaultInput, Facts: st.facts, Settings: st.cfg.Settings,
 		Interfaces: interfaceNames(st), UFWOff: st.cfg.Enabled && !cfg.Enabled, Gate: st.gateLoaded,
-		SetIn: st.start.SetIn, AlsoIn: st.start.AlsoIn, OwnLine: st.host.Pinned && st.start.SetIn == dockerfw.DaemonFile,
+		SetIn: st.start.SetIn, AlsoIn: st.start.AlsoIn, OwnLine: st.host.Pinned && st.start.SetIn == dockerfw.DaemonFile, RulesOff: st.start.RulesOff,
 	}
 	for _, af := range statusAfterFiles {
 		in.Files[af.family] = cfg.Files[af.path].Data
