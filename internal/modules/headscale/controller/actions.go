@@ -8,6 +8,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
 )
@@ -25,6 +26,8 @@ const (
 type ctl struct {
 	// probe asks from the controller what a server's name leads to.
 	probe func(ctx context.Context, origin string) control.Result
+	// dispatch makes the changes of the service on the hosts; the actions have none.
+	dispatch ext.Dispatcher
 }
 
 func production() ctl { return ctl{probe: control.Probe} }
@@ -33,6 +36,8 @@ func production() ctl { return ctl{probe: control.Probe} }
 func Actions() []core.ActionDef { return production().actions() }
 
 func (c ctl) actions() []core.ActionDef {
+	relays := composite(actionRelays, core.UnwindReverse, "Set which relays the devices of a Headscale server may use: Tailscale's, and DERP servers of the fleet.")
+	relays.CompositeUndo = true
 	return []core.ActionDef{
 		core.DefineComposite[wire.DeployInput, wire.Deployed](composite(actionDeploy, core.UnwindReverse,
 			"Deploy a Headscale server on a host and publish it through Nginx Proxy Manager there or a proxy of yours."), deployComposer{}),
@@ -40,6 +45,7 @@ func (c ctl) actions() []core.ActionDef {
 			"Publish the Headscale server of a host through Nginx Proxy Manager there."), publishComposer{}),
 		core.DefineComposite[wire.HostInput, wire.Unpublished](composite(actionUnpublish, core.UnwindForward,
 			"Take back what publishes the Headscale server of a host through Nginx Proxy Manager; the certificate stays there."), unpublishComposer{}),
+		core.DefineComposite[wire.RelaysSetInput, wire.Relays](relays, relaysComposer{}),
 		core.DefineComposite[wire.JoinInput, wire.Joined](composite(moduleID+".host.join", core.UnwindReverse,
 			"Sign a host of the fleet in to a Headscale server with a key that works once."), joinComposer{}),
 		core.DefineRead[wire.ServerListInput, wire.Servers](read("server.list",

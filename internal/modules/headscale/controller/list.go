@@ -1,11 +1,9 @@
 package controller
 
 import (
-	"cmp"
 	"context"
 
 	"github.com/darkraise/darkpanel/internal/core"
-	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 )
 
@@ -58,7 +56,7 @@ func (r serverCheck) Read(ctx context.Context, env core.Env, in wire.HostInput) 
 	}
 	out := known.view(h)
 	if !had && now.err != nil {
-		out.Error = cmp.Or(errcode.From(now.err).Detail, "the host could not be read")
+		out.Error = reason(now.err)
 	}
 	out.Online = online(ctx, env, h.id)
 	return out, nil

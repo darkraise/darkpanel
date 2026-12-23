@@ -16,6 +16,7 @@ CREATE TABLE headscale_servers (
     key_state         TEXT NOT NULL DEFAULT '',
     key_expires_at    TEXT NOT NULL DEFAULT '',
     renew_tried_at    TEXT NOT NULL DEFAULT '',
+    renew_error       TEXT NOT NULL DEFAULT '', -- why the host has no other API key after that
     nodes             INTEGER,
     nodes_online      INTEGER,
     cache_line        INTEGER CHECK (cache_line IN (0, 1)),

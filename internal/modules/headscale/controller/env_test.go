@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/derp"
 	"github.com/darkraise/darkpanel/internal/modules/headscale"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
@@ -37,6 +38,7 @@ const (
 	npmIs  = "npm.instance.status"
 	hosted = "npm.proxyhost.list"
 	certs  = "npm.certificate.list"
+	relay  = "derp.server.status"
 )
 
 var (
@@ -57,6 +59,9 @@ type env struct {
 	asked  []string
 	name   control.Result // what a probe finds
 	probed []string
+	// renew answers the renewal of an API key; tries are the hosts that were asked for one.
+	renew func() (core.ChangeView, error)
+	tries []string
 }
 
 func newEnv(t *testing.T) *env {
@@ -73,7 +78,8 @@ func newEnv(t *testing.T) *env {
 	}
 	opts := store.MigrateOptions{Side: store.SideController, BinaryVersion: "test", BackupRoot: filepath.Join(dir, "backups"), Keep: 5, Now: t0}
 	res, err := store.Migrate(t.Context(), db, opts, coreSet,
-		[]store.MigrationSet{{Module: headscale.ID, FS: headscale.Module().Manifest().Migrations[core.SideController]}})
+		[]store.MigrationSet{{Module: headscale.ID, FS: headscale.Module().Manifest().Migrations[core.SideController]},
+			{Module: derp.ID, FS: derp.Module().Manifest().Migrations[core.SideController]}})
 	if err != nil || len(res.Failed) > 0 {
 		t.Fatalf("migrate: %v, %+v", err, res.Failed)
 	}
@@ -160,12 +166,34 @@ func (e *env) Agent(_ context.Context, id string) (core.AgentClient, error) {
 }
 
 func (e *env) with() controller.With {
-	return controller.With{Probe: func(_ context.Context, origin string) control.Result {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		e.probed = append(e.probed, origin)
-		return e.name
-	}}
+	return controller.With{
+		Probe: func(_ context.Context, origin string) control.Result {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			e.probed = append(e.probed, origin)
+			return e.name
+		},
+		Dispatch: &coretest.FakeDispatcher{
+			PlanFunc: func(_ context.Context, p core.Principal, host string, a core.ActionRef, in json.RawMessage, _ core.PlanOptions) (core.PlanView, error) {
+				e.mu.Lock()
+				defer e.mu.Unlock()
+				if p.Actor != watcher.Actor || p.Scope != core.ScopeAdmin || a.String() != "headscale.apikey.renew/v1" || string(in) != "{}" {
+					e.Errorf("%s with %s on %s was planned as %+v", a, in, host, p)
+				}
+				e.tries = append(e.tries, host)
+				if e.hosts[host] == nil {
+					return core.PlanView{}, errcode.New(errcode.HostOffline, "host "+host+" is offline")
+				}
+				return core.PlanView{PlanID: "p1"}, nil
+			},
+			ApplyFunc: func(_ context.Context, _ core.Principal, _ string, _ core.ActionRef, plan string, _ core.ApplyOptions) (core.ChangeView, error) {
+				if plan != "p1" {
+					e.Errorf("applied was the plan %s", plan)
+				}
+				return e.renew()
+			},
+		},
+	}
 }
 
 func (e *env) core(p core.Principal) core.Env {

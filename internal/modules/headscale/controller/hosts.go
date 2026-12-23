@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -152,6 +153,11 @@ func unread(h host, what string, err error) error {
 		return errcode.Wrap(errcode.ModuleUnavailable, cause, "the agent of "+h.name+" did not answer")
 	}
 	return cause
+}
+
+// reason is what a person reads of an error of unread.
+func reason(err error) string {
+	return cmp.Or(errcode.From(err).Detail, "the host could not be read")
 }
 
 // online reports whether an agent is connected. One that is slow to greet the controller is.

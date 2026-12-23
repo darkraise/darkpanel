@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
@@ -65,6 +66,68 @@ func TestServicePublicState(t *testing.T) {
 				t.Errorf("asked was %q, want %q", e.probed, want)
 			}
 		})
+	}
+}
+
+// TestServiceRenews: a key that ends soon or is refused is renewed once and not again within six hours, whatever came of
+// it. Why there is no new one stays beside the key until it is good again.
+func TestServiceRenews(t *testing.T) {
+	refused := func() (core.ChangeView, error) {
+		return core.ChangeView{State: core.StateFailed, Error: &core.ChangeError{Code: "headscale.not_ready", Message: "the container is stopped"}}, nil
+	}
+	done := func() (core.ChangeView, error) { return core.ChangeView{State: core.StateCompleted}, nil }
+	for _, tt := range []struct {
+		name  string
+		key   string
+		renew func() (core.ChangeView, error)
+		why   string
+	}{
+		{"a key that ends soon", wire.KeyExpiring, done, ""},
+		{"a refused key", wire.KeyRefused, done, ""},
+		{"a renewal that fails", wire.KeyRefused, refused, "the API key was not renewed: the container is stopped"},
+		{"a renewal that is refused", wire.KeyExpiring, func() (core.ChangeView, error) {
+			return core.ChangeView{}, errcode.New(errcode.LockHeld, "lock headscale.apikey is held by change c1")
+		}, "the API key was not renewed: lock headscale.apikey is held by change c1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.renew = tt.renew
+			e.says("web-1", status, server(func(st *wire.Status) { st.Key = tt.key }))
+			e.publishes("web-1", proxied())
+			for range 3 {
+				e.pass()
+				if got := e.list()["web-1"].Error; got != tt.why {
+					t.Errorf("beside the key stands %q, want %q", got, tt.why)
+				}
+				e.clock.Advance(time.Minute)
+			}
+			e.clock.Advance(6*time.Hour - 4*time.Minute)
+			e.pass()
+			if !slices.Equal(e.tries, []string{"h-web-1"}) {
+				t.Errorf("within six hours the hosts %q were asked for another key", e.tries)
+			}
+			e.clock.Advance(time.Minute)
+			e.pass()
+			if len(e.tries) != 2 {
+				t.Errorf("after six hours the host was asked %d times", len(e.tries))
+			}
+			e.says("web-1", status, server())
+			e.clock.Advance(7 * time.Hour)
+			e.pass()
+			if got := e.list()["web-1"].Error; len(e.tries) != 2 || got != "" {
+				t.Errorf("a good key was renewed %d times, and beside it stands %q", len(e.tries)-2, got)
+			}
+		})
+	}
+	e := newEnv(t)
+	e.says("web-1", status, server(func(st *wire.Status) { st.Key, st.Healthy = wire.KeyExpiring, false }))
+	e.says("web-2", status, asFunc(func() any {
+		e.offline("web-2") // right after it answered
+		return server(func(st *wire.Status) { st.Key, st.Domain = wire.KeyExpiring, "two.example.com" })
+	}))
+	e.pass()
+	if got := e.list(); !slices.Equal(e.tries, []string{"h-web-2"}) || got["web-2"].Error != "the API key was not renewed: web-2 is offline" {
+		t.Errorf("asked were %q, and web-2 says %q", e.tries, got["web-2"].Error)
 	}
 }
 

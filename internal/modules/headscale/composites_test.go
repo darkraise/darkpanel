@@ -18,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/derp"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/npm"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale"
@@ -317,13 +318,20 @@ func (f *fleet) compose(name string, in any) core.ChangeView {
 	if err != nil {
 		f.t.Fatalf("apply %s: %v", name, err)
 	}
+	return f.settled(c)
+}
+
+// settled waits until a change of the controller is no longer under way.
+func (f *fleet) settled(c core.ChangeView) core.ChangeView {
+	f.t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); c.State == core.StateApplying || c.State == core.StateUndoing; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
-			f.t.Fatalf("%s is still %s", name, c.State)
+			f.t.Fatalf("%s is still %s", c.Action, c.State)
 		}
 		if f.clock.Pending() > 0 {
 			f.clock.Advance(lifecycle.ChildPoll)
 		}
+		var err error
 		if c, err = f.kids[""].Change(f.t.Context(), c.ID); err != nil {
 			f.t.Fatal(err)
 		}
@@ -419,6 +427,28 @@ func TestJoinUnwinds(t *testing.T) {
 	if made := f.things.all(); !slices.Equal(made, []string{"h2 package", "h2 sign-in"}) || keys() != 1 {
 		t.Errorf("made are %v and %d keys", made, keys())
 	}
+}
+
+// TestRelaysSet: the relays of a finished change are taken back by its undo.
+func TestRelaysSet(t *testing.T) {
+	f := newFleet(t)
+	f.deploy(wire.RunInput{Domain: rigDomain})
+	f.says["h2 derp.server.status"] = derp.ServerStatus{Installed: true, Mode: "ip", HostName: home.HostName, CertName: home.CertName}
+	own := home
+	own.HostID = "h2"
+	c := f.compose("relays.set", wire.RelaysSetInput{HostID: "h1", Relays: []wire.RelayChoice{{HostID: "h2", RegionID: 900, Code: "home", Name: "Home"}}})
+	if out := decoded[wire.Relays](f.rig, c.Output); c.State != core.StateCompleted || out.RelaysFrom != nil || !slices.Equal(out.Relays, []wire.Relay{own}) {
+		t.Fatalf("the change ended %s with %s: %+v", c.State, c.Output, c.Error)
+	}
+	f.goesBy(false, own)
+	c, err := f.kids[""].Undo(t.Context(), rigAdmin, c.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c = f.settled(c); c.State != core.StateReverted {
+		t.Errorf("the undo ended %s: %+v", c.State, c.Error)
+	}
+	f.goesBy(true)
 }
 
 // A server counts as published for as long as something in Nginx Proxy Manager is reserved for it, and as long it is not

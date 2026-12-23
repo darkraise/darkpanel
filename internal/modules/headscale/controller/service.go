@@ -2,6 +2,8 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -24,13 +26,19 @@ const (
 	nameTime    = 15 * time.Second
 	nameEvery   = 10 * time.Minute // how often a name that works is checked,
 	repairEvery = 2 * time.Minute  // and one that does not, which somebody may be repairing
+
+	renewEvery = 6 * time.Hour // how often a host is asked for another API key, at most,
+	renewTime  = time.Minute   // and what it has for that
 )
+
+var renewal = core.ActionRef{Name: moduleID + ".apikey.renew", Version: 1}
 
 // Services returns the service that keeps headscale_servers.
 func Services(deps ext.Deps) []ext.Service { return production().services(deps) }
 
 func (c ctl) services(deps ext.Deps) []ext.Service {
 	env := core.Env{Principal: core.Principal{Actor: "system:" + ServiceName, Scope: core.ScopeAdmin}, DB: deps.DB, Clock: deps.Clock, Log: deps.Log, Agents: deps.Hosts}
+	c.dispatch = deps.Dispatch
 	return []ext.Service{{Name: ServiceName, Run: func(ctx context.Context) error { return c.run(ctx, env) }}}
 }
 
@@ -53,9 +61,9 @@ func (c ctl) run(ctx context.Context, env core.Env) error {
 	}
 }
 
-// pass reads every enrolled host with the module on, then checks the names that are due, and stores all of it at its
-// end. One that is cut off stores nothing. A host where the module cannot be used, as without Docker, is left alone unless
-// it had a server: it would log a failed read each minute.
+// pass reads every enrolled host with the module on, then checks the names that are due, and stores all of it. One that is
+// cut off by then stores nothing. At its end it has the API keys renewed that need it. A host where the module cannot be
+// used, as without Docker, is left alone unless it had a server: it would log a failed read each minute.
 func (c ctl) pass(ctx context.Context, env core.Env) error {
 	hosts, err := loadHosts(ctx, env.DB.Read())
 	if err != nil {
@@ -85,18 +93,66 @@ func (c ctl) pass(ctx context.Context, env core.Env) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var worn []host
 	for i, h := range hosts {
 		if err := keep(ctx, env, h.id, readings[i]); err != nil {
 			return err
 		}
+		if readings[i].err == nil && renewalDue(known[h.id], readings[i].status, env.Clock.Now()) {
+			worn = append(worn, h)
+		}
 	}
-	return nil
+	errs := make([]error, len(worn))
+	each(len(worn), hostsAtOnce, func(i int) { errs[i] = c.renew(ctx, env, worn[i]) })
+	return errors.Join(errs...)
 }
 
 func look(ctx context.Context, env core.Env, h host) reading {
 	r := reading{began: env.Clock.Now()}
-	r.status, r.err = statusOf(ctx, env, h)
+	if r.status, r.err = statusOf(ctx, env, h); r.err == nil {
+		r.drift, r.err = driftOf(ctx, env, r.status.Relays)
+	}
 	return r
+}
+
+// renewalDue reports whether the API key of a server that runs has to be replaced and nobody tried that lately.
+func renewalDue(old record, st wire.Status, now time.Time) bool {
+	if !st.Healthy || st.Key != wire.KeyExpiring && st.Key != wire.KeyRefused {
+		return false
+	}
+	if old.renewTriedAt == nil || old.Domain != st.Domain {
+		return true
+	}
+	age := now.Sub(*old.renewTriedAt)
+	return age < 0 || age >= renewEvery
+}
+
+// renew has h make another API key for its server. The try is on record before it is made, so that no fault repeats it
+// each minute. Why it did not succeed stays beside the key: no change says so when the host refused to begin one.
+func (c ctl) renew(ctx context.Context, env core.Env, h host) error {
+	at := env.Clock.Now()
+	if err := keepRenewal(ctx, env, h.id, at, ""); err != nil {
+		return err
+	}
+	asking, cancel := context.WithTimeout(ctx, renewTime)
+	defer cancel()
+	var change core.ChangeView
+	plan, err := c.dispatch.Plan(asking, env.Principal, h.id, renewal, json.RawMessage(`{}`), core.PlanOptions{})
+	if err == nil {
+		change, err = c.dispatch.Apply(asking, env.Principal, h.id, renewal, plan.PlanID, core.ApplyOptions{})
+	}
+	switch {
+	case ctx.Err() != nil:
+		return nil
+	case err != nil:
+		err = unread(h, renewal.Name, err)
+	case change.Error != nil:
+		err = errcode.New(errcode.Code(change.Error.Code), change.Error.Message)
+	default:
+		return nil
+	}
+	env.Log.Warn("headscale: the API key of a server was not renewed", "host", h.id, "error", err)
+	return keepRenewal(ctx, env, h.id, at, "the API key was not renewed: "+reason(err))
 }
 
 // answers reports whether a server can be told apart from others, so that its name can be checked.

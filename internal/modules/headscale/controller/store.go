@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
-	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 )
 
@@ -23,6 +22,7 @@ type record struct {
 	recorded        bool // this controller deployed or published the server
 	relayDrift      []wire.Drift
 	renewTriedAt    *time.Time
+	renewErr        string // why that try did not give the server another API key
 	public          wire.Public
 	checkedAt       time.Time // when the reading began that the row holds
 	err             string    // why the host could not be read since
@@ -31,7 +31,7 @@ type record struct {
 const (
 	timeFormat = "2006-01-02T15:04:05.000000000Z"
 	columns    = `host_id, domain, base_domain, address, proxy, phase, container, busy, healthy, server_key, version, update_available, key_state,
-		key_expires_at, renew_tried_at, nodes, nodes_online, cache_line, relays, relay_drift, kept_domain, recorded, public_state, public_detail,
+		key_expires_at, renew_tried_at, renew_error, nodes, nodes_online, cache_line, relays, relay_drift, kept_domain, recorded, public_state, public_detail,
 		public_checked_at, checked_at, error`
 )
 
@@ -74,7 +74,7 @@ func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 	r := record{Facts: wire.Facts{Deployed: true}}
 	var checked *time.Time
 	err := row.Scan(&r.hostID, &r.Domain, &r.BaseDomain, &r.Address, &r.Proxy, &r.Phase, &r.Container, &r.Busy, &r.Healthy, &r.ServerKey, &r.Version,
-		&r.updateAvailable, &r.Key, moment{&r.KeyExpires}, moment{&r.renewTriedAt}, &r.Nodes, &r.NodesOnline, &r.CacheLine, document{&r.Relays},
+		&r.updateAvailable, &r.Key, moment{&r.KeyExpires}, moment{&r.renewTriedAt}, &r.renewErr, &r.Nodes, &r.NodesOnline, &r.CacheLine, document{&r.Relays},
 		document{&r.relayDrift}, &r.keptDomain, &r.recorded, &r.public.State, &r.public.Detail, moment{&r.public.CheckedAt}, moment{&checked}, &r.err)
 	if err != nil {
 		return record{}, err
@@ -124,6 +124,7 @@ func loadRecord(ctx context.Context, q querier, hostID string) (r record, had bo
 type reading struct {
 	began  time.Time
 	status wire.Status
+	drift  []wire.Drift // of the relays in the server's list
 	err    error        // why the host was not read
 	public *wire.Public // what the server's name leads to; nil when it was not checked
 }
@@ -143,7 +144,7 @@ func keep(ctx context.Context, env core.Env, hostID string, r reading) error {
 		}
 		switch st := r.status; {
 		case r.err != nil:
-			_, err = tx.ExecContext(ctx, `UPDATE headscale_servers SET error = ? WHERE host_id = ?`, cmp.Or(errcode.From(r.err).Detail, "the host could not be read"), hostID)
+			_, err = tx.ExecContext(ctx, `UPDATE headscale_servers SET error = ? WHERE host_id = ?`, reason(r.err), hostID)
 			return err
 		case !st.Deployed && st.KeptData == nil:
 			_, err = tx.ExecContext(ctx, `DELETE FROM headscale_servers WHERE host_id = ?`, hostID)
@@ -153,7 +154,10 @@ func keep(ctx context.Context, env core.Env, hostID string, r reading) error {
 		if !had || old.Domain != r.status.Domain {
 			next = record{hostID: hostID, public: wire.Public{State: wire.PublicUnknown}}
 		}
-		next.Facts, next.checkedAt, next.err = r.status.Facts, r.began, ""
+		next.Facts, next.relayDrift, next.checkedAt, next.err = r.status.Facts, r.drift, r.began, ""
+		if next.Key == wire.KeyOK {
+			next.renewErr = ""
+		}
 		next.updateAvailable, next.keptDomain = r.status.Update(), ""
 		if r.status.KeptData != nil {
 			next.keptDomain = r.status.KeptData.Domain
@@ -170,6 +174,18 @@ func keep(ctx context.Context, env core.Env, hostID string, r reading) error {
 	})
 	if err != nil {
 		return fmt.Errorf("headscale: store what host %s answered: %w", hostID, err)
+	}
+	return nil
+}
+
+// keepRenewal records when a host was last asked for another API key, and why it has none.
+func keepRenewal(ctx context.Context, env core.Env, hostID string, at time.Time, why string) error {
+	err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE headscale_servers SET renew_tried_at = ?, renew_error = ? WHERE host_id = ?`, timeText(&at), why, hostID)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("headscale: store the renewal of the API key of host %s: %w", hostID, err)
 	}
 	return nil
 }
@@ -193,9 +209,9 @@ func save(ctx context.Context, tx *sql.Tx, r record) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO headscale_servers (`+columns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.hostID, r.Domain, r.BaseDomain, r.Address, r.Proxy, r.Phase, r.Container, r.Busy, r.Healthy, r.ServerKey, r.Version,
-		r.updateAvailable, r.Key, timeText(r.KeyExpires), timeText(r.renewTriedAt), r.Nodes, r.NodesOnline, r.CacheLine, string(relays),
+		r.updateAvailable, r.Key, timeText(r.KeyExpires), timeText(r.renewTriedAt), r.renewErr, r.Nodes, r.NodesOnline, r.CacheLine, string(relays),
 		string(drift), r.keptDomain, r.recorded, r.public.State, r.public.Detail, timeText(r.public.CheckedAt), timeText(&r.checkedAt), r.err)
 	return err
 }
@@ -206,7 +222,7 @@ func present[T any](s []T) []T { return append([]T{}, s...) }
 // view is r as the reads show it, but for whether its host is online.
 func (r record) view(h host) wire.Server {
 	v := wire.Server{HostID: h.id, Host: h.name, Off: h.off, Recorded: r.recorded, Facts: r.Facts, UpdateAvailable: r.updateAvailable,
-		KeptDomain: r.keptDomain, RelayDrift: present(r.relayDrift), Public: r.public, Error: r.err}
+		KeptDomain: r.keptDomain, RelayDrift: present(r.relayDrift), Public: r.public, Error: cmp.Or(r.err, r.renewErr)}
 	v.Relays = present(r.Relays)
 	if v.Public.State == "" {
 		v.Public.State = wire.PublicUnknown
