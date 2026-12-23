@@ -52,13 +52,14 @@ func line(op, format string, args ...any) core.DiffLine {
 type deployment struct {
 	domain, baseDomain string
 	subnet             netip.Prefix
-	found              objects // what an earlier installation left
-	marker             marker  // of the data to go on with; empty for a new volume
+	found              objects          // what an earlier installation left
+	marker             marker           // of the data to go on with; empty for a new volume
+	relays             wire.RelaysInput // that its devices use
 }
 
 // prepare looks at this host alone, and refuses what cannot be deployed on it.
 func (h runHandler) prepare(ctx context.Context, env core.Env, in wire.RunInput) (deployment, error) {
-	d := deployment{domain: in.Domain, baseDomain: in.BaseDomain}
+	d := deployment{domain: in.Domain, baseDomain: in.BaseDomain, relays: wire.RelaysInput{Tailscale: true}}
 	if d.baseDomain == "" {
 		d.baseDomain = defaultBase
 	}
@@ -106,7 +107,7 @@ func (h runHandler) prepare(ctx context.Context, env core.Env, in wire.RunInput)
 		case in.BaseDomain != "" && in.BaseDomain != k.BaseDomain:
 			return d, invalid("/baseDomain", "the names of the devices in this data end in "+k.BaseDomain)
 		}
-		d.marker, d.baseDomain = k, k.BaseDomain
+		d.marker, d.baseDomain, d.relays = k, k.BaseDomain, k.Relays
 	}
 	return d, nil
 }
@@ -174,9 +175,12 @@ func (h runHandler) Plan(ctx context.Context, env core.Env, in wire.RunInput) (c
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	text, from, err := h.m.relays(ctx, env, d.found.volume)
-	if err != nil {
-		return core.PlanOutcome{}, err
+	var text string
+	var from time.Time
+	if d.relays.Tailscale {
+		if text, from, err = h.m.relays(ctx, env, d.found.volume); err != nil {
+			return core.PlanOutcome{}, err
+		}
 	}
 	leads, err := h.leads(ctx, d.domain)
 	if err != nil {
@@ -202,13 +206,25 @@ func (h runHandler) Plan(ctx context.Context, env core.Env, in wire.RunInput) (c
 	} else {
 		diff = append(diff, line(" ", "volume %s with the data of %s, written by Headscale %s", volumeName, d.marker.Domain, d.marker.Version),
 			line(" ", "its devices, join keys and access policy come back as they were when it was kept or backed up, those deleted since included"),
+			line(" ", "its devices use the relays that it had: %s", d.relayNames()),
 			line("-", "every other API key of the server"))
 	}
 	diff = append(diff, line("+", "API key, sealed on this host and renewed before it ends"))
-	if text == "" {
+	if d.relays.Tailscale && text == "" {
 		diff = append(diff, line(" ", "Tailscale's relay list cannot be read now, so the one of %s stays", from.UTC().Format("2 Jan 2006")))
 	}
 	return core.PlanOutcome{Diff: diff, StateHash: d.hash()}, nil
+}
+
+func (d deployment) relayNames() string {
+	var names []string
+	if d.relays.Tailscale {
+		names = append(names, "Tailscale's")
+	}
+	for _, r := range d.relays.Relays {
+		names = append(names, r.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 // hash covers what is made and what it is made from. The relay list and where the name leads change by themselves.
@@ -249,11 +265,13 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in wire.RunInput) (
 // its end.
 func (h runHandler) deploy(ctx context.Context, env core.Env, r *row, d deployment) error {
 	docker := h.m.d.docker
-	relays, from, err := h.m.relays(ctx, env, d.found.volume)
+	if r.Relays = d.relays.Relays; d.relays.Tailscale {
+		r.RelaysFrom = env.Clock.Now()
+	}
+	files, err := h.m.config(ctx, env, r, d.found.volume)
 	if err != nil {
 		return err
 	}
-	r.RelaysFrom = from
 	if err := h.m.ensureImage(ctx, env, r.Image); err != nil {
 		return err
 	}
@@ -291,10 +309,6 @@ func (h runHandler) deploy(ctx context.Context, env core.Env, r *row, d deployme
 	id, err := docker.CreateContainer(ctx, containerOf(r))
 	if err != nil {
 		return dockerError("create the container "+containerName, err)
-	}
-	files, err := configFiles(r, relays)
-	if err != nil {
-		return err
 	}
 	if d.found.volume == nil {
 		files = append(files, file{name: dataDir, mode: 0o700, owner: serverUser})

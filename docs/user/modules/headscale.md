@@ -565,7 +565,8 @@ hs.example.com** or `--use-existing`. The name has to be the same, and the data
 must come from the same minor release of Headscale or the one before. The server
 then knows its devices as before, and they come back without signing in again.
 So do devices, join keys and rules that were deleted after the data was kept or
-backed up. Every API key of the server but Darkpanel's own is deleted.
+backed up. Devices go on with the relays that the server had, and the plan names
+them. Every API key of the server but Darkpanel's own is deleted.
 
 After an uninstall the old Nginx Proxy Manager still runs and forwards to the
 server, which keeps its address. So choose **My own proxy on this host** then.

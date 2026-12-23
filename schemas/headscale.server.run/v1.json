@@ -22,7 +22,7 @@
           },
           "useExisting": {
             "type": "boolean",
-            "description": "Take over the data that an earlier server of this name left, with its devices, keys and policy."
+            "description": "Take over the data that an earlier server of this name left, with its devices, keys, policy and relays."
           }
         },
         "additionalProperties": false,

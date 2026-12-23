@@ -153,7 +153,7 @@ type KeptData struct {
 type RunInput struct {
 	Domain      string `json:"domain" jsonschema:"maxLength=253" jsonschema_description:"The server's name, a lower-case DNS name. It cannot be changed later."`
 	BaseDomain  string `json:"baseDomain,omitempty" jsonschema:"maxLength=253" jsonschema_description:"What the names of its devices end in; tailnet.internal when absent. It cannot be changed later."`
-	UseExisting bool   `json:"useExisting,omitempty" jsonschema_description:"Take over the data that an earlier server of this name left, with its devices, keys and policy."`
+	UseExisting bool   `json:"useExisting,omitempty" jsonschema_description:"Take over the data that an earlier server of this name left, with its devices, keys, policy and relays."`
 }
 
 // Run is the output of headscale.server.run.
@@ -400,7 +400,7 @@ type DeployInput struct {
 	Domain      string `json:"domain" jsonschema:"maxLength=253" jsonschema_description:"The server's name, a lower-case DNS name whose record points at this host. It cannot be changed later."`
 	BaseDomain  string `json:"baseDomain,omitempty" jsonschema:"maxLength=253" jsonschema_description:"What the names of its devices end in; tailnet.internal when absent. It cannot be changed later."`
 	Proxy       string `json:"proxy" jsonschema:"enum=npm,enum=own" jsonschema_description:"npm: publish it through Nginx Proxy Manager on this host; own: a proxy of yours on this host will."`
-	UseExisting bool   `json:"useExisting,omitempty" jsonschema_description:"Take over the data that an earlier server of this name left, with its devices, keys and policy."`
+	UseExisting bool   `json:"useExisting,omitempty" jsonschema_description:"Take over the data that an earlier server of this name left, with its devices, keys, policy and relays."`
 }
 
 // Deployed is the output of headscale.server.deploy and headscale.server.publish.

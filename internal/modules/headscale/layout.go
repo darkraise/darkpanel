@@ -42,7 +42,7 @@ const (
 	ownRelaysFile = configDir + "relays-own.yaml"
 	markerFile    = configDir + "darkpanel.json"
 	defaultBase   = "tailnet.internal"
-	maxMarker     = 4 << 10
+	maxMarker     = 128 << 10
 	maxRelayFile  = 1 << 20
 	networkBits   = 28
 	stopGrace     = 30 * time.Second
@@ -79,16 +79,19 @@ func serverName(s string) bool {
 	return err == nil && origin == "https://"+s && !strings.Contains(s, ":")
 }
 
-// marker says on the volume whose data it holds, for a server that is deployed on it again.
+// marker says on the volume whose data it holds and which relays its devices use, for a server that is deployed on it
+// again.
 type marker struct {
-	Domain     string `json:"domain"`
-	BaseDomain string `json:"baseDomain"`
-	Version    string `json:"version"`
+	Domain     string           `json:"domain"`
+	BaseDomain string           `json:"baseDomain"`
+	Version    string           `json:"version"`
+	Relays     wire.RelaysInput `json:"relays"`
 }
 
 var releaseForm = lazyregexp.New(`^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$`)
 
-// readMarker reads what an earlier server left on a volume, which anybody who restored the volume may have written.
+// readMarker reads what an earlier server left on a volume, which anybody who restored the volume may have written. In
+// place of relays that a server could not run with, its devices use Tailscale's.
 func readMarker(text []byte) (marker, error) {
 	var m marker
 	if err := json.Unmarshal(text, &m); err != nil {
@@ -96,6 +99,9 @@ func readMarker(text []byte) (marker, error) {
 	}
 	if !serverName(m.Domain) || !serverName(m.BaseDomain) || !releaseForm.MatchString(m.Version) {
 		return marker{}, errors.New("headscale: the volume says something else than whose data it holds")
+	}
+	if checkRelays(m.Relays) != nil {
+		m.Relays = wire.RelaysInput{Tailscale: true}
 	}
 	return m, nil
 }
@@ -135,7 +141,8 @@ func configFiles(r *row, relays string) ([]file, error) {
 	if err != nil {
 		return nil, fmt.Errorf("headscale: encode the relays: %w", err)
 	}
-	mark, err := json.Marshal(marker{Domain: r.Domain, BaseDomain: r.BaseDomain, Version: releaseOf(r.Image)})
+	mark, err := json.Marshal(marker{Domain: r.Domain, BaseDomain: r.BaseDomain, Version: releaseOf(r.Image),
+		Relays: wire.RelaysInput{Tailscale: !r.RelaysFrom.IsZero(), Relays: append([]wire.Relay{}, r.Relays...)}})
 	if err != nil {
 		return nil, fmt.Errorf("headscale: encode the marker: %w", err)
 	}

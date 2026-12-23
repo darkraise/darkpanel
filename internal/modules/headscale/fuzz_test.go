@@ -83,7 +83,8 @@ func FuzzRegistrationCode(f *testing.F) {
 // FuzzMarker: what a volume says is believed only when each value has the form it must have.
 func FuzzMarker(f *testing.F) {
 	for _, s := range []string{`{"domain":"hs.example.com","baseDomain":"tailnet.internal","version":"0.29.9"}`, `{"domain":"hs.example.com\n","baseDomain":"a.b","version":"0.29.9"}`,
-		`{"domain":"hs.example.com:80","baseDomain":"a.b","version":"0.29"}`, `{}`, `null`, ``} {
+		`{"domain":"hs.example.com:80","baseDomain":"a.b","version":"0.29"}`, `{}`, `null`, ``,
+		`{"domain":"a.b","baseDomain":"c.d","version":"0.29.9","relays":{"relays":[{"hostId":"h3","regionId":900,"code":"home","name":"Ho\nme","hostName":"2001:db8::9","ipv6":"2001:db8::9"}]}}`} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, text []byte) {
@@ -96,6 +97,9 @@ func FuzzMarker(f *testing.F) {
 		}
 		if major, minor := minorOf(m.Version); major > 9999 || minor > 9999 {
 			t.Errorf("%q is release %d.%d", m.Version, major, minor)
+		}
+		if err := checkRelays(m.Relays); err != nil {
+			t.Errorf("%q has the relays %+v: %v", text, m.Relays, err)
 		}
 	})
 }

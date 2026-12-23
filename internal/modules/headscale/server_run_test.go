@@ -374,6 +374,43 @@ func TestTakeOverCutOff(t *testing.T) {
 	}
 }
 
+// TestTakeOverRelays: a server that is deployed on the data of an earlier one has its devices use the relays from before,
+// also without Tailscale's, and its plan names them. Relays that nobody could use are not taken from a volume.
+func TestTakeOverRelays(t *testing.T) {
+	in := wire.RunInput{Domain: rigDomain, UseExisting: true}
+	for _, tt := range []struct {
+		had   wire.RelaysInput
+		names string
+	}{
+		{wire.RelaysInput{Relays: []wire.Relay{home, office}}, "Home, Office"},
+		{wire.RelaysInput{Tailscale: true, Relays: []wire.Relay{office}}, "Tailscale's, Office"},
+	} {
+		r := newRig(t)
+		r.deploy(wire.RunInput{Domain: rigDomain})
+		r.done("relays.apply", tt.had)
+		r.done("server.remove", wire.RemoveInput{})
+		if !tt.had.Tailscale {
+			r.relays = func() ([]byte, error) { return nil, errors.New("no route") }
+		}
+		p, err := r.plan("server.run", in)
+		if err != nil || !strings.Contains(text(p), "  its devices use the relays that it had: "+tt.names+"\n") {
+			t.Errorf("the plan is %v\n%s", err, text(p))
+		}
+		r.deploy(in)
+		r.goesBy(tt.had.Tailscale, tt.had.Relays...)
+	}
+
+	r := newRig(t)
+	r.deploy(wire.RunInput{Domain: rigDomain})
+	r.done("server.remove", wire.RemoveInput{})
+	mark := `{"domain":"` + rigDomain + `","baseDomain":"tailnet.internal","version":"0.29.9","relays":{"tailscale":false,"relays":[{"hostId":"h3","regionId":900,"code":"home","name":"Home","hostName":"x\"}, y"}]}}`
+	if err := os.WriteFile(filepath.Join(r.docker.volumes[volumeName].Mountpoint, markerFile), []byte(mark), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.deploy(in)
+	r.goesBy(true)
+}
+
 // TestRunUndoRefusedInUse: a deployment is undone as long as nobody was added to the network, for whom it would be gone.
 // Who was in the data that it went on with does not count.
 func TestRunUndoRefusedInUse(t *testing.T) {
