@@ -170,21 +170,34 @@ func (f files) WriteManaged(ctx context.Context, module, dir, name string, data 
 
 // Entries are the passwords in the file by the key of their registry.
 func (d *Dir) Entries() map[string]string {
+	out := map[string]string{}
+	for key, auth := range d.auths() {
+		if _, password, ok := strings.Cut(auth, ":"); ok {
+			out[key] = password
+		}
+	}
+	return out
+}
+
+// RunsHelper reports whether the Docker CLI would look for a credential helper on
+// the host: the file names no registry.
+func (d *Dir) RunsHelper() bool { return len(d.auths()) == 0 }
+
+func (d *Dir) auths() map[string]string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.file == nil {
+		return nil
+	}
 	var config struct {
 		Auths map[string]struct{ Auth []byte }
-	}
-	out := map[string]string{}
-	if d.file == nil {
-		return out
 	}
 	if err := json.Unmarshal(d.file, &config); err != nil {
 		panic(err)
 	}
+	out := map[string]string{}
 	for key, e := range config.Auths {
-		_, password, _ := strings.Cut(string(e.Auth), ":")
-		out[key] = password
+		out[key] = string(e.Auth)
 	}
 	return out
 }

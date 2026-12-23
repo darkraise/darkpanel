@@ -47,8 +47,10 @@ For registry sign-ins:
   the rows after each change and before every Compose run that can pull. This
   happens inside a write transaction of the database, whose lock holds between
   the agent and its tasks, so no run brings back an entry that a sign-out has
-  just removed. Without a row the file is left alone, and what root wrote there
-  goes on working until the first sign-in.
+  just removed. Without a row what root wrote there is left alone and goes on
+  working until the first sign-in. A file without a sign-in names a registry that
+  cannot exist, because the Docker CLI runs a credential helper that it finds on
+  the host as soon as the file names none.
 - **The passwords stand in plain text in a file that only root can read.**
   Compose takes them no other way except from a helper program, which would run
   as root.
@@ -68,9 +70,10 @@ For registry sign-ins:
   once more without it, so public images go on. The registry is asked again when
   something needs the sign-in, but after 15 minutes at the earliest, and by the
   daily check after 23 hours, because registries count wrong passwords. One
-  message is sent until the registry takes a sign-in again. An automatic update
-  or deploy that a registry refused gets another try once a sign-in became
-  usable after it.
+  message is sent until the registry takes a sign-in again. A run or a request
+  is judged by the sign-in that it was made with, and is made once more when
+  another one is stored by then. An automatic update or deploy that a registry
+  refused gets another try once a sign-in became usable since it began.
 - **One way for every pull.** `(*registryauth.Host).Ask` surrounds each request
   for an image and `update.Compose` each run of Compose. They turn what a
   registry says into an error in Darkpanel's own words and show nothing else of

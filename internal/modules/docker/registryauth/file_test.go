@@ -19,19 +19,62 @@ import (
 const hubKey = "https://index.docker.io/v1/"
 
 func TestRegistrySync(t *testing.T) {
+	// The Docker CLI runs a credential helper of the host as root while the file
+	// names no registry.
 	t.Run("without a sign-in", func(t *testing.T) {
+		const none = `{"auths":{"none.invalid":{}}}` + "\n"
 		r := newRig(t)
 		p := r.process()
 		ok(t, p.Sync(t.Context()))
-		if _, err := os.Lstat(r.dir); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("Sync made a directory (%v)", err)
+		name := filepath.Join(r.dir, "config.json")
+		first, err := os.Lstat(name)
+		if err != nil || first.Mode() != 0o600 || r.text() != none {
+			t.Fatalf("a run without a sign-in finds %q (%v, %v), want %s in a file of mode 0600", r.text(), first, err, none)
 		}
-		const byHand = `{"auths":{"quay.io":{"auth":"eA=="}},"psFormat":"x"}`
-		r.write(byHand) // in a directory that is not Darkpanel's
+		if registries, settings, err := p.ByHand(t.Context()); err != nil || len(registries)+len(settings) != 0 {
+			t.Errorf("made by hand: %q and %q, %v; want nothing", registries, settings, err)
+		}
 		ok(t, p.Sync(t.Context()))
-		ok(t, p.InSync(t.Context()))
-		if data, _ := os.ReadFile(filepath.Join(r.dir, "config.json")); string(data) != byHand {
-			t.Errorf("the file holds %s, want it as root left it", data)
+		if again, err := os.Lstat(name); err != nil || !os.SameFile(first, again) {
+			t.Errorf("Sync wrote a file again that is right (%v)", err)
+		}
+		for text, want := range map[string]string{
+			"{}\n": none, `{"auths":{}}`: none, // of an older agent, and of docker logout
+			`{"auths":{"quay.io":{"auth":"eA=="}},"psFormat":"x"}`: "", `{"psFormat":"x"}`: "", `{"auths":{"none.invalid":{},"quay.io":{"auth":"eA=="}}}`: "",
+		} {
+			r.write(text)
+			ok(t, p.Sync(t.Context()))
+			ok(t, p.InSync(t.Context()))
+			if want == "" {
+				want = text // root's own stays as it is
+			}
+			if got := r.text(); got != want {
+				t.Errorf("a file with %s holds %s after a run, want %s", text, got, want)
+			}
+		}
+		if log := p.log.String(); log != "" {
+			t.Errorf("log %q, want none", log)
+		}
+	})
+
+	// Only a host with a helper needs the file then.
+	t.Run("without a sign-in and without the file", func(t *testing.T) {
+		for name, prepare := range map[string]func(r *rig, p *process){
+			"a directory of somebody else's": func(r *rig, _ *process) { r.write("{}") },
+			"no space": func(_ *rig, p *process) {
+				p.files.fail = map[string]error{"WriteManaged": errors.New("no space left on device")}
+			},
+		} {
+			r := newRig(t)
+			p := r.process()
+			prepare(r, p)
+			before := r.text()
+			if err := p.Sync(t.Context()); err != nil || r.text() != before {
+				t.Errorf("%s: Sync = %v and the file holds %q, want the run to go on without it", name, err, r.text())
+			}
+			if log := p.log.String(); !strings.Contains(log, "level=WARN") {
+				t.Errorf("%s: log %q, want a warning", name, log)
+			}
 		}
 	})
 
@@ -84,16 +127,15 @@ func TestRegistrySync(t *testing.T) {
 		r := newRig(t)
 		p := r.process()
 		p.put(t, login("ghcr.io", Refused))
-		ok(t, p.Sync(t.Context()))
-		ok(t, p.InSync(t.Context()))
-		if got := r.entries(); got != nil {
-			t.Errorf("Sync wrote %v where a missing file says the same", got)
-		}
-		r.write(`{"auths":{"ghcr.io":{"auth":"eA=="}}}`)
-		p.exec(t, "INSERT INTO core_owned_files (path, module, kind, block_id, created_at) VALUES (?, 'docker', 'managed-dir', '', '2026-12-23T00:00:00Z')", r.dir)
-		ok(t, p.Sync(t.Context()))
-		if got := r.entries(); got == nil || len(got) != 0 {
-			t.Errorf("the file holds %v, want no entry", got)
+		for _, text := range []string{"", "{}\n", `{"auths":{"ghcr.io":{"auth":"eA=="}}}`} {
+			if text != "" {
+				r.write(text)
+			}
+			ok(t, p.Sync(t.Context()))
+			ok(t, p.InSync(t.Context()))
+			if got := r.text(); got != noEntry {
+				t.Errorf("a file with %q holds %s, want %s", text, got, noEntry)
+			}
 		}
 	})
 
@@ -162,8 +204,8 @@ func TestRegistrySyncRace(t *testing.T) {
 		r.write("{}\n")
 		meanwhile(a, func() { ok(t, b.Remove(ctx, "ghcr.io")) })
 		ok(t, a.Sync(ctx))
-		if got := r.entries(); got != nil {
-			t.Errorf("the file holds %v, want none", got)
+		if got := r.text(); got != noEntry {
+			t.Errorf("the file holds %s, want no entry", got)
 		}
 	})
 
@@ -547,7 +589,7 @@ func TestRegistryRemove(t *testing.T) {
 		t.Errorf("the file holds %v, want no entry beside a refused sign-in", got)
 	}
 	ok(t, p.Remove(ctx, Hub))
-	if got := r.entries(); got != nil || len(p.states(t)) != 0 {
+	if got := r.entries(); len(got) != 0 || len(p.states(t)) != 0 {
 		t.Errorf("after the last sign-out the file holds %v and the rows %v", got, p.states(t))
 	}
 

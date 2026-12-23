@@ -31,8 +31,14 @@ const (
 // pull holds for half an hour: a sign-in changes no container.
 const LockPrefix = owner + ".registry:"
 
-// noEntry is the file without a sign-in, which Docker reads like a missing one.
-const noEntry = "{}\n"
+// noEntry is the file without a sign-in. When a file names no registry at all, the
+// Docker CLI looks for a credential helper on the host and runs it as root, and one
+// that fails without somebody's desktop session stops the pull of a public image
+// too. So it names one that cannot exist.
+const (
+	noRegistry = "none.invalid"
+	noEntry    = `{"auths":{"` + noRegistry + `":{}}}` + "\n"
+)
 
 // takeBackTimeout bounds a TakeBack.
 const takeBackTimeout = 10 * time.Second
@@ -64,17 +70,28 @@ func (h *Host) render(logins []Login) []byte {
 }
 
 // Sync brings the file in line with the rows, after a sign-in changed and
-// before every Compose run that may pull. Without a row it leaves the file
-// alone, so entries that root made by hand go on working until the first
-// sign-in.
+// before every Compose run that may pull. Without a row it leaves what root wrote
+// there alone, so entries made by hand go on working until the first sign-in, and
+// fills a missing or empty file with noEntry. Few hosts need that, so nothing stops
+// a run that fails to write it.
 //
 // The rows are read and the file is written inside one write transaction, whose
 // lock holds between the agent and its tasks too: no process brings an entry
 // back that another has just removed.
 func (h *Host) Sync(ctx context.Context) error {
-	if data, err := h.outdated(ctx, h.env.DB.Read()); err != nil || data == nil {
+	data, signedIn, err := h.outdated(ctx, h.env.DB.Read())
+	if err != nil || data == nil {
 		return err
 	}
+	if err = h.bring(ctx); err != nil && !signedIn {
+		h.env.Log.Warn("docker: the Docker configuration of a host without a registry sign-in could not be written", "error", err)
+		return nil
+	}
+	return err
+}
+
+// bring writes the file, and makes its directory first when it is missing.
+func (h *Host) bring(ctx context.Context) error {
 	exists, err := h.directory(ctx)
 	if err != nil {
 		return err
@@ -90,7 +107,7 @@ func (h *Host) Sync(ctx context.Context) error {
 		}
 	}
 	return h.env.DB.Write(ctx, func(tx *sql.Tx) error {
-		data, err := h.outdated(ctx, tx)
+		data, _, err := h.outdated(ctx, tx)
 		if err != nil || data == nil {
 			return err
 		}
@@ -109,12 +126,13 @@ func (h *Host) trySync(ctx context.Context) {
 	}
 }
 
-// outdated returns what the file has to hold for the rows, nil when it does or
-// when there is no row, and notes which sign-ins those are.
-func (h *Host) outdated(ctx context.Context, q querier) ([]byte, error) {
+// outdated returns what the file has to hold for the rows, nil when it does, and
+// whether there is any row. Without one, what root wrote is right as it is. It
+// notes which sign-ins a run finds.
+func (h *Host) outdated(ctx context.Context, q querier) (want []byte, signedIn bool, err error) {
 	logins, err := h.load(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	given := map[string]string{}
 	for _, l := range logins {
@@ -123,20 +141,20 @@ func (h *Host) outdated(ctx context.Context, q querier) ([]byte, error) {
 	h.mu.Lock()
 	h.given = given
 	h.mu.Unlock()
-	if len(logins) == 0 {
-		return nil, nil
-	}
+
+	signedIn = len(logins) > 0
 	have, err := h.readFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		have, err = []byte(noEntry), nil
+	missing := errors.Is(err, fs.ErrNotExist)
+	switch {
+	case !signedIn && !missing && (err != nil || byHand(have)):
+		return nil, false, nil
+	case err != nil && !missing:
+		return nil, signedIn, unavailable(err, "%s cannot be read", file)
 	}
-	if err != nil {
-		return nil, unavailable(err, "%s cannot be read", file)
+	if want = h.render(logins); bytes.Equal(want, have) {
+		want = nil
 	}
-	if want := h.render(logins); !bytes.Equal(want, have) {
-		return want, nil
-	}
-	return nil, nil
+	return want, signedIn, nil
 }
 
 func (h *Host) write(ctx context.Context, data []byte) error {
@@ -150,8 +168,8 @@ func unavailable(cause error, format string, args ...any) error {
 // InSync returns nil when the file holds what the rows say, and else that it
 // does not.
 func (h *Host) InSync(ctx context.Context) error {
-	data, err := h.outdated(ctx, h.env.DB.Read())
-	if err == nil && data != nil {
+	data, signedIn, err := h.outdated(ctx, h.env.DB.Read())
+	if err == nil && data != nil && signedIn {
 		err = fmt.Errorf("registryauth: %s does not hold the stored sign-ins", file)
 	}
 	return err
@@ -202,9 +220,9 @@ func has(logins []Login, registry string) bool {
 	return slices.ContainsFunc(logins, func(l Login) bool { return l.Registry == registry })
 }
 
-// entries are the registries that a file of Docker's has an entry for and the
-// names of its other settings, each sorted. valid is false for what is no such
-// file, of which Docker reads nothing.
+// entries are the registries that a file of Docker's has an entry for, without
+// noEntry's, and the names of its other settings, each sorted. valid is false for
+// what is no such file, of which Docker reads nothing.
 func entries(data []byte) (registries, settings []string, valid bool) {
 	var (
 		config struct {
@@ -216,7 +234,9 @@ func entries(data []byte) (registries, settings []string, valid bool) {
 		return nil, nil, false
 	}
 	for key := range config.Auths {
-		registries = append(registries, entryRegistry(key))
+		if key != noRegistry {
+			registries = append(registries, entryRegistry(key))
+		}
 	}
 	for name := range all {
 		// Docker reads the names regardless of case, as Unmarshal does.
@@ -227,6 +247,12 @@ func entries(data []byte) (registries, settings []string, valid bool) {
 	slices.Sort(registries)
 	slices.Sort(settings)
 	return slices.Compact(registries), settings, true
+}
+
+// byHand reports whether a file holds more than noEntry, or is none of Docker's.
+func byHand(data []byte) bool {
+	registries, settings, valid := entries(data)
+	return !valid || len(registries)+len(settings) > 0
 }
 
 // entryRegistry is the registry of an entry's key, which may be an address:
@@ -312,9 +338,9 @@ func (h *Host) remove(ctx context.Context, gone func(Login) bool, failed *Login)
 
 // shrink takes the entries of removed out of the file and leaves those of rest.
 // It deletes the file when no sign-in is left for it or when it cannot be
-// written: the next Sync brings the other entries back. A file that holds other
-// entries alone stays as it is: they may be what root made by hand, where the
-// Sync of a sign-in was cut off.
+// written: the next Sync brings the other entries back. A file without an entry
+// of removed stays as it is: it may be what root made by hand, where the Sync of a
+// sign-in was cut off.
 func (h *Host) shrink(ctx context.Context, removed, rest []Login, failed *Login) error {
 	// Nothing is asked of a missing directory: whoever makes it at this moment
 	// holds its lock and waits for this transaction to record it.
@@ -341,8 +367,7 @@ func (h *Host) shrink(ctx context.Context, removed, rest []Login, failed *Login)
 		return nil
 	}
 	registries, _, valid := entries(have)
-	held := !valid || slices.ContainsFunc(registries, func(r string) bool { return has(removed, r) })
-	if !held && string(have) != noEntry {
+	if valid && !slices.ContainsFunc(registries, func(r string) bool { return has(removed, r) }) {
 		return nil
 	}
 	if len(rest) > 0 {

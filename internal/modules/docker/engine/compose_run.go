@@ -14,7 +14,9 @@ import (
 
 // DockerConfigDir is the DOCKER_CONFIG every Compose run uses, so no user's
 // credential helpers or CLI plugins take part in a root run; the exec rule
-// of /usr/bin/docker sets it.
+// of /usr/bin/docker sets it. The CLI would still run a helper that it finds on
+// the PATH while the configuration there names no registry: registryauth.Sync
+// sees to it before each run that pulls.
 const DockerConfigDir = "/var/lib/darkpanel/agent/docker-config"
 
 // ShadowPluginDirs are the system plugin directories the Docker CLI searches

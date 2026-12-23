@@ -757,15 +757,16 @@ func TestRegistryLoginUndo(t *testing.T) {
 	if l := r.stored("ghcr.io"); l == nil || *l != was {
 		t.Errorf("the row is %+v, want it as it was: %+v", l, was)
 	}
-	if got := string(r.h.files[registryFile].Data); got != "{}\n" {
+	const none = `{"auths":{"none.invalid":{}}}` + "\n"
+	if got := string(r.h.files[registryFile].Data); got != none {
 		t.Errorf("the file holds %s, want no entry of a refused sign-in", got)
 	}
 
 	if v := r.undo(first.ID); v.State != core.StateReverted {
 		t.Fatalf("the undo of the first sign-in ended %s: %+v", v.State, v.Error)
 	}
-	if f, ok := r.h.files[registryFile]; ok || r.stored("ghcr.io") != nil {
-		t.Errorf("the undo of a first sign-in left the row %+v and the file %s", r.stored("ghcr.io"), f.Data)
+	if got := string(r.h.files[registryFile].Data); got != none || r.stored("ghcr.io") != nil {
+		t.Errorf("the undo of a first sign-in left the row %+v and the file %s", r.stored("ghcr.io"), got)
 	}
 }
 

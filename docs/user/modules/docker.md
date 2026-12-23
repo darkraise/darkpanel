@@ -654,11 +654,16 @@ a file alone, so those in use also stand in
 `/var/lib/darkpanel/agent/docker-config/config.json`, which only root can read. No
 backup holds them: when you rebuild a host, sign it in again.
 
-While no sign-in is stored, Darkpanel leaves that file alone, and an entry that
-root made there by hand goes on working for Compose projects, stacks and
-databases. The first sign-in replaces the whole file, and its plan names each
-entry and setting that goes. Sign in to those registries here as well. The file
-of `docker login` in root's home is neither read nor changed.
+While no sign-in is stored, an entry that root made in that file by hand goes on
+working for Compose projects, stacks and databases, and Darkpanel leaves the file
+alone. The first sign-in replaces the whole file, and its plan names each entry
+and setting that goes. Sign in to those registries here as well. The file of
+`docker login` in root's home is neither read nor changed.
+
+A file without any sign-in names the registry `none.invalid`, which cannot exist.
+Without an entry Docker would look for a credential helper on the host and run it
+as root, and one that needs a desktop session, such as
+`docker-credential-secretservice`, makes every pull fail.
 
 ### Signing out
 

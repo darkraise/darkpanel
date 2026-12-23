@@ -202,7 +202,7 @@ func (p *process) exec(t *testing.T, query string, args ...any) {
 }
 
 // entries is what the file holds: the password by the key of its registry, nil
-// for a missing file.
+// for a missing file, and empty for noEntry.
 func (r *rig) entries() map[string]string {
 	r.t.Helper()
 	data, err := os.ReadFile(filepath.Join(r.dir, "config.json"))
@@ -216,6 +216,9 @@ func (r *rig) entries() map[string]string {
 	ok(r.t, json.Unmarshal(data, &config))
 	out := map[string]string{}
 	for key, e := range config.Auths {
+		if key == noRegistry {
+			continue
+		}
 		plain, err := base64.StdEncoding.DecodeString(e.Auth)
 		ok(r.t, err)
 		user, password, _ := strings.Cut(string(plain), ":")

@@ -323,6 +323,30 @@ func TestRegistryComposeSignInMeanwhile(t *testing.T) {
 	}
 }
 
+// On a host with a credential helper that needs a desktop session every pull
+// fails while the file names no registry, those of public images too: before the
+// first sign-in, and once the last one was set aside.
+func TestRegistryComposeRunsNoHelper(t *testing.T) {
+	for name, password := range map[string]string{"no sign-in": "", "an expired one": "old"} {
+		r, deps := newSignInRig(t)
+		if password != "" {
+			registryauthtest.SignIn(t, r.env, shopRegistry, password)
+		}
+		r.clock.Advance(time.Hour)
+		r.takes("right", false, registryauthtest.WrongPassword(shopDB))
+		plain := r.run.answer
+		r.run.answer = func(ctx context.Context, cmd core.Cmd, verb string) *core.CmdResult {
+			if verb != "config" && r.dir.RunsHelper() {
+				return &core.CmdResult{ExitCode: 1, Stderr: []byte("error getting credentials - err: exit status 1, out: `Cannot autolaunch D-Bus without X11 DISPLAY`\n")}
+			}
+			return plain(ctx, cmd, verb)
+		}
+		if _, err := Run(t.Context(), deps(), shop, time.Second); err != nil {
+			t.Errorf("%s: %v after %q", name, err, r.verbs())
+		}
+	}
+}
+
 // An update of some services asks and speaks of their registries alone, and its
 // second run is for the same services as its first.
 func TestRegistryComposeOfSomeServices(t *testing.T) {
