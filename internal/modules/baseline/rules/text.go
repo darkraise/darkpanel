@@ -62,6 +62,32 @@ func read(values ...string) string {
 // list writes names in one order, each once.
 func list(names []string) string { return strings.Join(sorted(names), ", ") }
 
+// long is a list that can be too long for what was read.
+type long struct {
+	name   string
+	things []string
+}
+
+// readLists is read with lists between the values and the last ones. Each list
+// says how many more things it holds than fit.
+func readLists(values []string, lists []long, last ...string) string {
+	lists = slices.DeleteFunc(lists, func(l long) bool { return l.things == nil })
+	for i, l := range lists {
+		room := (maxRead-utf8.RuneCountInString(read(slices.Concat(values, last)...)))/(len(lists)-i) - len("; "+l.name)
+		text := l.things[0]
+		for n, thing := range l.things[1:] {
+			more := fmt.Sprintf(" and %d more", len(l.things)-n-1)
+			if utf8.RuneCountInString(text+", "+thing+more) > room {
+				text += more
+				break
+			}
+			text += ", " + thing
+		}
+		values = append(values, l.name+text)
+	}
+	return read(slices.Concat(values, last)...)
+}
+
 func sorted(names []string) []string { return slices.Compact(slices.Sorted(slices.Values(names))) }
 
 func count(n int, thing string) string {
