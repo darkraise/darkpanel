@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react"
 import { describe, expect, test } from "vitest"
 import { renderWithProviders, stubFetch } from "@/test/utils"
 import { App } from "@/app"
+import { locationRefusal } from "@/modules/m12-fixtures"
 
 const signedOut = {
   status: 401,
@@ -85,6 +86,11 @@ describe("M12 boards", () => {
     expect(within(withheld).getByText(/^sent to db-1 no more/)).toBeTruthy()
     const again = screen.getByRole("region", { name: "UI-2 Backups: repository to set up again" })
     expect(within(again).getAllByRole("button", { name: "Set up again" }).length).toBeGreaterThan(1)
+    expect(within(again).getByText("Under another name")).toBeTruthy()
+    expect(within(again).getByText(locationRefusal)).toBeTruthy()
+    const setup = screen.getByRole("region", { name: "UI-2 Backups: repository setup" })
+    expect(within(setup).getByRole("button", { name: "Use an existing repository with its recovery kit" })).toBeTruthy()
+    expect(within(setup).getByText(/^There is no repository named web-1 at the destination\./)).toBeTruthy()
 
     const tests = screen.getByRole("region", { name: "UI-1 Destinations: test results" })
     for (const word of ["Reachable", "Unauthorised", "Host key mismatch", "Unreachable"]) {

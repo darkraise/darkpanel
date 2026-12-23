@@ -333,8 +333,20 @@ for (const theme of THEMES) {
       await page.getByRole("button", { name: "Set up again: Offsite S3" }).click()
       await expect(page.getByLabel("Repository password")).toBeFocused()
       await shot("again")
-      await page.keyboard.press("Escape")
+      await page.route(/\/actions\/backups\.repo\.adopt\/v1\/plan$/, (r) =>
+        r.fulfill(json({ type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the repository input is invalid", errors: [{ path: "/location", message: m12.locationRefusal }] }, 422)),
+      )
+      await page.getByLabel("Repository password").fill("pasted-from-the-kit")
+      await page.getByRole("dialog").getByRole("button", { name: "Set up again" }).click()
+      await expect(page.getByLabel("Location (optional)")).toBeFocused()
+      await shot("again-refused")
+      await page.getByRole("button", { name: "Cancel" }).click()
       await expect(page.getByRole("dialog")).toBeHidden()
+      await answers({ repos: { repos: [{ ...m12.reposDefault[0]!, location: `${m12.destinationsRestored[0]!.location}/old-name` }] } })
+      await page.getByRole("button", { name: "About: Under another name" }).click()
+      await expect(page.getByText(/set it up again with the location from the recovery kit/).first()).toBeVisible()
+      await shot("again-card-name")
+      await page.keyboard.press("Escape")
 
       const browser = `/hosts/${HOST_ID}/backups/snapshots/dst-01/a81d33e0f2c4`
       await page.getByRole("link", { name: "Browse snapshot a81d33e0" }).click()
@@ -423,7 +435,7 @@ for (const theme of THEMES) {
       })
       await page.route(/\/api\/v1\/changes\/change-setup-\d+$/, (r) => r.fulfill(json(ended())))
       await page.route(/\/api\/v1\/changes\/change-setup-\d+\/steps$/, (r) => r.fulfill(json(steps(code === null ? null : refused))))
-      await page.route(/\/api\/v1\/changes\/change-child$/, (r) => r.fulfill(json({ ...change, id: "change-child", class: "compensable", state: "failed", error: { code, message: "refused" } })))
+      await page.route(/\/api\/v1\/changes\/change-child$/, (r) => r.fulfill(json({ ...change, id: "change-child", class: "compensable", state: "failed", error: { code, message: code === "not_found" ? "there is no repository named web-1 at Offsite S3" : "refused" } })))
       await page.route(/\/api\/v1\/changes\/change-setup-\d+\/output$/, (r) => r.fulfill(json(output.body, output.status)))
       const apply = async () => {
         await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
@@ -453,6 +465,15 @@ for (const theme of THEMES) {
       await page.getByRole("button", { name: "Use the existing repository" }).click()
       await expect(page.getByText("Paste the password from the recovery kit")).toBeVisible()
       await shot("setup-password")
+      code = "backups.repo_exists"
+      await setup()
+      await page.getByRole("button", { name: "Review change" }).click()
+      await apply()
+      await page.getByRole("button", { name: "Use the existing repository" }).click()
+      code = "not_found"
+      await apply()
+      await expect(page.getByLabel("Location (optional)")).toBeFocused()
+      await shot("setup-location")
       code = null
       for (const [state, text] of [["kit-unchanged", "The password is unchanged; Reveal shows it (step-up)."], ["kit-taken", "This kit was already shown. Reveal shows it again."]] as const) {
         await setup()

@@ -301,7 +301,7 @@ function Planned({ lines }: { lines: [op: "+" | "-" | " ", text: string][] }) {
   return (
     <ul aria-label="Planned changes" className="flex flex-col gap-0.5 rounded-md bg-muted p-3 font-mono text-xs wrap-anywhere">
       {lines.map(([op, text]) => (
-        <li key={text} className="flex gap-2">
+        <li key={`${op}${text}`} className="flex gap-2">
           <span className="w-2 shrink-0">{op}</span>
           <span className="min-w-0">{text}</span>
         </li>
@@ -318,24 +318,26 @@ function Warning({ children }: { children: ReactNode }) {
   )
 }
 
-// SecretField is a secret an edit has to bring, since the stored one is older
-// than a host's.
-function SecretField({ id, invalid }: { id: string; invalid: boolean }) {
-  const why = "Darkpanel holds an older key than db-1. Enter the current one, or withhold it below from a host that is to have none."
+// NotedField says below it what it is for, or what was wrong with it.
+function NotedField({ id, label, value = "", secret = false, note, error }: { id: string; label: string; value?: string; secret?: boolean; note?: string; error?: string }) {
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>Secret access key</Label>
-      <Input id={id} type="password" readOnly value="" aria-invalid={invalid} aria-describedby={`${id}-note`} />
-      {invalid ? (
-        <FieldError id={`${id}-note`}>{why}</FieldError>
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} type={secret ? "password" : "text"} readOnly value={value} className={secret ? undefined : "font-mono text-xs"} aria-invalid={error !== undefined} aria-describedby={(error ?? note) === undefined ? undefined : `${id}-note`} />
+      {error !== undefined ? (
+        <FieldError id={`${id}-note`}>{error}</FieldError>
       ) : (
-        <p id={`${id}-note`} className="text-xs text-muted-foreground">
-          {why}
-        </p>
+        note !== undefined && (
+          <p id={`${id}-note`} className="text-xs wrap-anywhere text-muted-foreground">
+            {note}
+          </p>
+        )
       )}
     </div>
   )
 }
+
+const OLDER_KEY = "Darkpanel holds an older key than db-1. Enter the current one, or withhold it below from a host that is to have none."
 
 const NEW_PAIR = "Once saved, Edit shows the public key: add it to the server at once, or backups fail."
 
@@ -496,8 +498,8 @@ function DestinationsBoard() {
       <State id="m12-dst-newer" heading="UI-1 Destinations: newer credentials on a host">
         <Frames>
           <Frame label="S3 and B2: the secret is required, before and after a submit without it">
-            <SecretField id="d-newer-secret" invalid={false} />
-            <SecretField id="d-newer-secret-error" invalid />
+            <NotedField id="d-newer-secret" label="Secret access key" secret note={OLDER_KEY} />
+            <NotedField id="d-newer-secret-error" label="Secret access key" secret error={OLDER_KEY} />
           </Frame>
           <Frame label="SFTP: the new key pair, before and after the controller refused an edit without it">
             <CheckField id="d-newer-pair" label="Make a new key pair" note={`Needed: Darkpanel holds an older key than db-1, mail-1. ${NEW_PAIR}`} checked={false} />
@@ -820,7 +822,18 @@ function KitDialog({ kit }: { kit: typeof fx.recoveryKit }) {
   )
 }
 
+const ELSEWHERE = "Only if the recovery kit names another one than s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/web-1, as when the host was renamed since."
+const OLDER_PLACE = "s3:https://s3.eu-central-1.amazonaws.com/acme-backups/darkpanel/old-name"
+
 function SetupState({ location }: { location: string }) {
+  const kits: [frame: string, id: string, wrong: { password?: string; location?: string }][] = [
+    [
+      "UX-3 the controller holds no password that opens it, and the pasted one is wrong",
+      "adopt",
+      { password: "The password does not open the repository named web-1 at the destination. If the recovery kit names another location, enter that too." },
+    ],
+    ["UX-3 the host had another name when the repository was made", "adopt-place", { location: "There is no repository named web-1 at the destination. Enter the location from the recovery kit." }],
+  ]
   return (
     <State id="m12-bk-setup" heading="UI-2 Backups: repository setup">
       <Frames>
@@ -833,6 +846,9 @@ function SetupState({ location }: { location: string }) {
             </div>
             <p className="text-sm">Darkpanel makes its password and shows it once, in the recovery kit.</p>
             <p className="text-xs text-muted-foreground">If Darkpanel holds the password of an earlier one, its place and password are used.</p>
+            <Button variant="link" className="h-auto justify-start self-start p-0">
+              Use an existing repository with its recovery kit
+            </Button>
             <Actions>
               <Button variant="outline">Cancel</Button>
               <Button>Review change</Button>
@@ -867,20 +883,19 @@ function SetupState({ location }: { location: string }) {
             </Actions>
           </DialogFrame>
         </Frame>
-        <Frame label="UX-3 the controller holds no password that opens it, and the pasted one is wrong">
-          <DialogFrame title="Use the existing repository" description="Darkpanel holds no password that opens it. Paste the one from the recovery kit.">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="adopt-pw">Repository password</Label>
-              <Input id="adopt-pw" type="password" readOnly value="not-the-password" aria-invalid aria-describedby="adopt-pw-error" />
-              <FieldError id="adopt-pw-error">The password does not open the repository</FieldError>
-            </div>
-            <StepUpNote what="Using a pasted password" />
-            <Actions>
-              <Button variant="outline">Cancel</Button>
-              <Button>Use the existing repository</Button>
-            </Actions>
-          </DialogFrame>
-        </Frame>
+        {kits.map(([frame, id, wrong]) => (
+          <Frame key={id} label={frame}>
+            <DialogFrame title="Use the existing repository" description="Darkpanel holds no password that opens it. Paste the one from the recovery kit.">
+              <NotedField id={`${id}-pw`} label="Repository password" secret error={wrong.password} />
+              <NotedField id={`${id}-at`} label="Location (optional)" note={ELSEWHERE} error={wrong.location} />
+              <StepUpNote what="Using a pasted password" />
+              <Actions>
+                <Button variant="outline">Cancel</Button>
+                <Button>Use the existing repository</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+        ))}
         <Frame label="UX-1 an admin of this host who is no fleet admin">
           <EmptyState title="No repository on this host" description="Ask a fleet admin to set up a repository." />
         </Frame>
@@ -892,9 +907,11 @@ function SetupState({ location }: { location: string }) {
 // AgainState is a repository the controller knows only from its host.
 function AgainState({ repo }: { repo: fx.M12Repo }) {
   const [s3] = fx.destinationsRestored
-  const gains: [frame: string, id: string, description: string][] = [
-    ["UX-3 the controller holds no password", "again-pw", "Darkpanel then holds its password and sends this host new credentials. The plans stay."],
-    ["UX-3 the controller holds the password", "again-pw-held", "Darkpanel then sends this host new credentials. The plans stay."],
+  const both = "Darkpanel then holds its password and sends this host new credentials. The plans stay."
+  const forms: [frame: string, id: string, description: string, refused?: string][] = [
+    ["UX-3 the controller holds no password", "again", both],
+    ["UX-3 the controller holds the password", "again-held", "Darkpanel then sends this host new credentials. The plans stay."],
+    ["UX-3 the host has it under another name than the controller looks for", "again-place", both, fx.locationRefusal],
   ]
   return (
     <State id="m12-bk-again" heading="UI-2 Backups: repository to set up again">
@@ -909,17 +926,15 @@ function AgainState({ repo }: { repo: fx.M12Repo }) {
             expected={s3!.location}
           />
         </Frame>
-        {gains.map(([frame, id, description]) => (
+        <Frame label="UX-1 the card of a repository that is not the one an admin set up">
+          <RepoCard repo={{ ...repo, location: OLDER_PLACE }} states={["Under another name", "No new credentials"]} />
+        </Frame>
+        {forms.map(([frame, id, description, refused]) => (
           <Frame key={id} label={frame}>
             <DialogFrame title="Set up the repository on web-1 again" description={description}>
               <p className="text-sm">Do this only for a host you trust: with the credentials it can delete every backup at Offsite S3.</p>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={id}>Repository password</Label>
-                <Input id={id} type="password" readOnly value="" aria-describedby={`${id}-hint`} />
-                <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-                  It is in the recovery kit. Reveal recovery kit shows it while the host is online.
-                </p>
-              </div>
+              <NotedField id={`${id}-pw`} label="Repository password" secret value={refused === undefined ? "" : "pasted"} note="It is in the recovery kit. Reveal recovery kit shows it while the host is online." />
+              <NotedField id={`${id}-at`} label="Location (optional)" note={ELSEWHERE} error={refused} />
               <StepUpNote what="Using a pasted password" />
               <Actions>
                 <Button variant="outline">Cancel</Button>

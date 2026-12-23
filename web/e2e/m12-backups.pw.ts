@@ -190,7 +190,11 @@ test("set a repository up again from the destinations page by keyboard, with the
   })
   await page.route(/\/actions\/backups\.repo\.adopt\/v1\/plan$/, (route) => {
     if (!elevated) return route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Step-up required", status: 403, detail: "enter an authenticator code to continue", code: "auth.step_up_required" }) })
-    planned.push((route.request().postDataJSON() as { input: unknown }).input)
+    const { input } = route.request().postDataJSON() as { input: { location?: string } }
+    planned.push(input)
+    if (input.location === undefined) {
+      return route.fulfill({ status: 422, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the repository input is invalid", errors: [{ path: "/location", message: m12.locationRefusal }] }) })
+    }
     return json(route, planOf("backups.repo.adopt", null, "the controller holds the pasted password of the repository"))
   })
   await page.route(/\/actions\/backups\.repo\.adopt\/v1\/apply$/, (route) => {
@@ -223,6 +227,11 @@ test("set a repository up again from the destinations page by keyboard, with the
   await expect(page.getByLabel("Authenticator code", { exact: true })).toBeFocused()
   await page.keyboard.type("123456")
   await page.keyboard.press("Enter")
+  await expect(form.getByText(m12.locationRefusal)).toBeVisible()
+  await expect(form.getByLabel("Location (optional)"), "the refused field has the focus").toBeFocused()
+  const older = `${m12.destinationsRestored[0]!.location}/old-name`
+  await page.keyboard.type(older)
+  await page.keyboard.press("Enter")
   const apply = page.getByRole("dialog", { name: "Set up the repository on web-1 again" }).getByRole("button", { name: "Apply" })
   await expect(apply).toBeEnabled()
   await tabTo(page, apply)
@@ -233,7 +242,8 @@ test("set a repository up again from the destinations page by keyboard, with the
   await expect(page.getByText("Password not held by Darkpanel")).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent), "the button is gone, so a heading has the focus").toMatch(/^(Backups|Repository)$/)
   await expect(page.getByRole("button", { name: "Run now: nightly-files" }), "the plans stay").toBeVisible()
-  expect(planned).toEqual([{ hostId: HOST_ID, destination: "dst-01", password: m12.recoveryKit.password }])
+  const input = { hostId: HOST_ID, destination: "dst-01", password: m12.recoveryKit.password }
+  expect(planned).toEqual([input, { ...input, location: older }])
   expect(other, "nothing was forgotten or set up anew").toEqual([])
 })
 

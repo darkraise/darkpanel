@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { afterEach, describe, test, vi } from "vitest"
 import type { Change, Scope } from "@/api/types"
-import { destinationsDefault, destinationsRestored, instancesDefault, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
+import { destinationsDefault, destinationsRestored, instancesDefault, locationRefusal, plansDefault, plansRunning, plansWorst, recoveryKit, recoveryKitUnchanged, reposDefault, reposWorst, restoreCopyResult, restoreNoSpace, restoresWorst, runsDefault, scheduleNext, snapshotLs, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
 import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import BackupsRoutes from "./routes"
@@ -212,6 +212,29 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
       await press("Set up again")
       await screen.findByText("Paste the password from the recovery kit")
     },
+  ],
+  [
+    "repository set up again at a refused location",
+    {
+      ...RESTORED,
+      "POST /api/v1/actions/backups.repo.adopt/v1/plan": {
+        status: 422,
+        body: { type: "about:blank", title: "Invalid input", status: 422, code: "request.invalid_input", detail: "the repository input is invalid", errors: [{ path: "/location", message: locationRefusal }] },
+      },
+    },
+    "admin",
+    async () => {
+      await press("Set up again: Offsite S3")
+      await userEvent.setup().type(await screen.findByLabelText("Repository password"), "pasted")
+      await press("Set up again")
+      await screen.findByText(locationRefusal)
+    },
+  ],
+  [
+    "repository under another name",
+    { ...RESTORED, [read("repo.list")]: ok({ repos: [{ ...reposDefault[0], location: `${destinationsDefault[0]!.location}/old-name` }] }) },
+    "admin",
+    () => screen.findByText("Under another name"),
   ],
   [
     "forget without a held password",
