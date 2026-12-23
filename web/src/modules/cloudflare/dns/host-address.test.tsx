@@ -51,6 +51,19 @@ test("a host with several addresses lets choose", async () => {
   expect(screen.queryByRole("combobox")).toBeNull()
 })
 
+test("the choice shows an address of the host only, and is there while the field holds another", () => {
+  const answered = (...addresses: string[]) => ({ host: "vps-1", addresses })
+  const { next } = show({ value: "203.0.113.8", answered: answered("203.0.113.7", "203.0.113.8") })
+  const shown = () => screen.queryByRole("combobox", { name: "Address of vps-1" })?.textContent
+  expect(shown()).toBe("203.0.113.8")
+  next({ value: "198.51.100.9", answered: answered("203.0.113.7", "203.0.113.8") })
+  expect(shown()).toBe("Choose an address")
+  next({ value: "198.51.100.9", answered: answered("203.0.113.7") })
+  expect(shown()).toBe("Choose an address")
+  next({ value: "198.51.100.9", answered: answered() })
+  expect(shown()).toBeUndefined()
+})
+
 test("the keyboard opens the hosts with the first of them marked, but not while one is asked", async () => {
   const { next } = show()
   const user = userEvent.setup()

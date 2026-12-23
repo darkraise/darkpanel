@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs"
+import { useState } from "react"
 import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
@@ -19,8 +20,14 @@ const UPDATE = "cloudflare.record.update"
 function show(record?: DnsRecord, own: Record<string, StubHandler> = {}) {
   const calls = stubDns("default", own)
   const onReview = vi.fn<(review: RecordReview) => void>()
-  const page = renderWithProviders(<RecordForm zone={zone} record={record} hidden={false} onCancel={() => undefined} onReview={onReview} />)
-  return { ...page, calls, onReview, user: userEvent.setup() }
+  let hide!: (hidden: boolean) => void
+  function Page() {
+    const [hidden, setHidden] = useState(false)
+    hide = setHidden
+    return <RecordForm zone={zone} record={record} hidden={hidden} onCancel={() => undefined} onReview={onReview} />
+  }
+  const page = renderWithProviders(<Page />)
+  return { ...page, calls, onReview, hide: (hidden: boolean) => act(() => hide(hidden)), user: userEvent.setup() }
 }
 
 type User = ReturnType<typeof userEvent.setup>
@@ -238,14 +245,41 @@ describe("the address of a host", () => {
     expect(screen.queryByRole("combobox", { name: "Address of vps-1" })).toBeNull()
   })
 
-  test("is waited for, and leaves the focus to whoever typed on", async () => {
+  // slow asks vps-1, whose answer waits for reply.
+  async function slow() {
     let answer: (reply: StubResponse) => void = () => undefined
-    const { user } = await ask(() => new Promise((resolve) => (answer = resolve)))
+    const page = await ask(() => new Promise((resolve) => (answer = resolve)))
     expect(await screen.findByRole("button", { name: "Asking vps-1", busy: true })).toBeTruthy()
+    return { ...page, reply: (reply: StubResponse) => act(async () => answer(reply)) }
+  }
+
+  test("is waited for, and leaves the focus to whoever typed on", async () => {
+    const { user, reply } = await slow()
     await user.type(field("Comment"), "why")
-    answer(own(["203.0.113.7"]))
+    await reply(own(["203.0.113.7"]))
     await waitFor(() => expect(field("IPv4 address").value).toBe("203.0.113.7"))
     expect(document.activeElement).toBe(field("Comment"))
+  })
+
+  test("is offered, and does not take the place of one that was typed meanwhile", async () => {
+    const { user, reply } = await slow()
+    await user.type(field("IPv4 address"), "198.51.100.9")
+    await reply(own(["203.0.113.7"]))
+    const offer = await screen.findByRole("combobox", { name: "Address of vps-1" })
+    expect([field("IPv4 address").value, offer.textContent, document.activeElement === field("IPv4 address")]).toEqual(["198.51.100.9", "Choose an address", true])
+    await choose(user, "Address of vps-1", "203.0.113.7")
+    expect(field("IPv4 address").value).toBe("203.0.113.7")
+    expect(screen.queryByRole("combobox", { name: "Address of vps-1" })).toBeNull()
+  })
+
+  test("is offered too when the change is under review by then", async () => {
+    const { hide, reply } = await slow()
+    hide(true)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await reply(own(["203.0.113.7"]))
+    hide(false)
+    expect((await screen.findByRole("combobox", { name: "Address of vps-1" })).textContent).toBe("Choose an address")
+    expect(field("IPv4 address").value).toBe("")
   })
 
   test.each<[StubResponse, string]>([

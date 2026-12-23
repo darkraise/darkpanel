@@ -248,6 +248,9 @@ walk("host address", async (page, shot) => {
   await ask()
   await expect(form.getByRole("combobox", { name: "Address of web-1" })).toHaveText("203.0.113.7")
   await shot("address-several")
+  await form.getByLabel("IPv4 address").fill("198.51.100.9")
+  await expect(form.getByRole("combobox", { name: "Address of web-1" })).toHaveText("Choose an address")
+  await shot("address-typed")
   const replies: Record<NoAddress, Reply> = {
     none: { json: { publicAddresses: [] } },
     old: { json: {} },

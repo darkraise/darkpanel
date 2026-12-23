@@ -404,6 +404,8 @@ const BOARDS: Record<string, Views> = {
         <Address asking="vps-1" />
         <Tag>it has several</Tag>
         <Address content="203.0.113.7" answered={{ host: "vps-1", addresses: ["203.0.113.7", "203.0.113.8"] }} />
+        <Tag>another address was typed meanwhile</Tag>
+        <Address content="198.51.100.9" answered={{ host: "vps-1", addresses: ["203.0.113.7"] }} />
       </>,
     ],
     "no-address": [

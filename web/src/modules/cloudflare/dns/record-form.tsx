@@ -70,11 +70,13 @@ export function RecordForm({ zone, record, hidden, onCancel, onReview }: RecordF
     asked.mutate(host, {
       onSuccess: ({ publicAddresses }) => {
         const [address] = ofFamily(type, publicAddresses ?? [])
-        if (address === undefined) return
+        const field = document.getElementById(`${id}-content`) as HTMLInputElement | null
+        // What was typed meanwhile stays, and so does what is under review by now.
+        if (address === undefined || field?.value !== draft.content) return
         change({ content: address })
         // Whoever went on to another field meanwhile stays there.
         const active = document.activeElement
-        if (active === asker.current || active === document.body || active?.closest("[role=menu]")) document.getElementById(`${id}-content`)?.focus()
+        if (active === asker.current || active === document.body || active?.closest("[role=menu]")) field.focus()
       },
     })
   }

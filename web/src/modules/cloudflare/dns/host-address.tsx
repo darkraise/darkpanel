@@ -46,9 +46,16 @@ export function HostAddress({ button, hosts, asking, answered, trouble, value, o
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      {answered !== undefined && answered.addresses.length > 1 && (
+      {answered?.addresses.some((a) => a !== value) && (
         <div className="w-full">
-          <Picker id={`${id}-address`} label={`Address of ${answered.host}`} value={value} options={answered.addresses.map((a) => [a, a])} onChange={onAddress} />
+          {/* The kit shows a value that is no option as it is, which would name what was typed an address of the host. */}
+          <Picker
+            id={`${id}-address`}
+            label={`Address of ${answered.host}`}
+            value={answered.addresses.includes(value) ? value : "Choose an address"}
+            options={answered.addresses.map((a) => [a, a])}
+            onChange={onAddress}
+          />
         </div>
       )}
       {/* Out of the layout while empty, and not hidden: a live region shown together with its text is not reliably read out. */}
