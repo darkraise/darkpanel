@@ -6,7 +6,9 @@ import { SquareTerminal } from "lucide-react"
 import { ApiError, errorMessage, readResource } from "@/api/client"
 import { Fact } from "@/components/visual/fact"
 import { StatusPill } from "@/components/visual/status-pill"
-import { backendPill, isTailscaleStatus, TAILSCALE_MODULE, type TailscaleStatus } from "./types"
+import { serverPath, useServers } from "@/modules/headscale/headscale"
+import { useCanOnHost } from "@/session/can"
+import { backendPill, isTailscaleStatus, otherControl, TAILSCALE_MODULE, type TailscaleStatus } from "./types"
 
 const EMPTY = "—"
 
@@ -26,8 +28,13 @@ function readStatus(hostId: string): Promise<TailscaleStatus> {
 }
 
 function Facts({ status }: { status: TailscaleStatus }) {
-  const facts: { label: string; value: string; mono?: boolean }[] = [
+  const other = otherControl(status.controlServer)
+  // Only admins may know which host runs a server.
+  const servers = useServers(useCanOnHost("admin") && other !== undefined)
+  const ours = servers.data?.servers.find((s) => s.deployed && s.url === status.controlServer)
+  const facts: { label: string; value: string; mono?: boolean; to?: string }[] = [
     { label: "Version", value: orDash(status.version), mono: true },
+    { label: "Control server", value: other ?? (orDash(status.controlServer) === EMPTY ? EMPTY : "Tailscale"), to: ours && serverPath(ours.hostId) },
     { label: "Tailnet", value: orDash(status.tailnet) },
     { label: "MagicDNS suffix", value: orDash(status.magicDNSSuffix), mono: true },
     { label: "DNS name", value: orDash(status.self?.dnsName), mono: true },
@@ -45,7 +52,7 @@ function Facts({ status }: { status: TailscaleStatus }) {
       </div>
       <div className="flex flex-wrap gap-1">
         {facts.map((f) => (
-          <Fact key={f.label} label={f.label} value={f.value} mono={f.mono} />
+          <Fact key={f.label} label={f.label} value={f.value} mono={f.mono} to={f.to} />
         ))}
       </div>
     </div>

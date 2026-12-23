@@ -36,6 +36,7 @@ export interface PrefsFields {
 
 export interface TailscaleStatus {
   version: string
+  controlServer?: string // the server that the node signs in to; an older agent does not say
   backendState: string // tailscaled may add states, so this is not a union
   self: TailscaleNode | null
   tailnet: string
@@ -106,6 +107,7 @@ export function isTailscaleStatus(v: unknown): v is TailscaleStatus {
   return (
     isRecord(v) &&
     typeof v.version === "string" &&
+    (v.controlServer === undefined || typeof v.controlServer === "string") &&
     typeof v.backendState === "string" &&
     typeof v.tailnet === "string" &&
     typeof v.magicDNSSuffix === "string" &&
@@ -136,6 +138,15 @@ function isRegion(v: unknown): v is RegionLatency {
 
 export function isTailscaleLatency(v: unknown): v is TailscaleLatency {
   return isRecord(v) && Array.isArray(v.regions) && v.regions.every(isRegion)
+}
+
+// Tailscale's own control server, as the agent names it.
+const TAILSCALE_CONTROL = "https://controlplane.tailscale.com"
+
+// otherControl is the name of the control server that a node is at, or undefined when that
+// is Tailscale's or is not known.
+export function otherControl(server: string | undefined): string | undefined {
+  return server === undefined || server === "" || server === TAILSCALE_CONTROL ? undefined : server.replace(/^https:\/\//, "")
 }
 
 export function backendPill(state: string): { status: Status; label: string } {

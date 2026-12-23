@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
@@ -8,6 +8,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/component
 import { Network } from "lucide-react"
 import { ApiError, errorMessage, readResource } from "@/api/client"
 import { SectionHeader } from "@/components/visual/section-header"
+import { FALLBACK_FOCUS } from "@/lib/return-focus"
+import { AddHost } from "@/modules/headscale/add-host"
+import { useServers } from "@/modules/headscale/headscale"
 import { TailnetChange } from "@/modules/tailnet/tailnet-change"
 import { LatencyPanel } from "./latency-panel"
 import { NodeControls } from "./node-controls"
@@ -61,9 +64,9 @@ function JoinControl({ hostId, install }: { hostId: string; install: boolean }) 
   )
 }
 
-// TailscalePage is /hosts/:hostId/tailscale: the node's status, peers,
-// latency, preferences and package, and the join when it is not on a tailnet.
-export function TailscalePage({ hostId }: { hostId: string }) {
+// NodeTabs is what the tab shows. join stands beside the join of the tailnet, on a host that is
+// not signed in.
+function NodeTabs({ hostId, join }: { hostId: string; join: ReactNode }) {
   const operate = useCanOnHost("operate")
   const admin = useCanOnHost("admin")
   const query = useQuery({
@@ -83,6 +86,7 @@ export function TailscalePage({ hostId }: { hostId: string }) {
             <AlertDescription>{`Tailscale is not available on this host: ${message}`}</AlertDescription>
           </Alert>
           {admin && <JoinControl hostId={hostId} install />}
+          {join}
           {operate && <PackagePanel hostId={hostId} available={false} />}
         </div>
       )
@@ -102,9 +106,13 @@ export function TailscalePage({ hostId }: { hostId: string }) {
     <div className="flex flex-col gap-4">
       <SectionHeader icon={Network} title="Tailscale" status={backendPill(status.backendState)} />
       {status.self === null && admin && <JoinControl hostId={hostId} install={false} />}
+      {status.self === null && join}
       <Tabs defaultValue="status">
         <TabsList aria-label="Tailscale">
-          <TabsTrigger value="status">Status</TabsTrigger>
+          {/* It takes the focus when a join has taken its button away. */}
+          <TabsTrigger value="status" {...{ [FALLBACK_FOCUS]: "" }}>
+            Status
+          </TabsTrigger>
           <TabsTrigger value="latency">Latency</TabsTrigger>
           {operate && <TabsTrigger value="preferences">Preferences</TabsTrigger>}
           {operate && <TabsTrigger value="package">Package</TabsTrigger>}
@@ -133,5 +141,26 @@ export function TailscalePage({ hostId }: { hostId: string }) {
         )}
       </Tabs>
     </div>
+  )
+}
+
+// TailscalePage is /hosts/:hostId/tailscale: the node's status, peers,
+// latency, preferences and package, and the joins when it is on no tailnet. A
+// Headscale server that this controller did not deploy is not offered.
+export function TailscalePage({ hostId }: { hostId: string }) {
+  const list = useServers(useCanOnHost("admin"))
+  const servers = (list.data?.servers ?? []).filter((s) => s.deployed && s.recorded)
+  const [joining, setJoining] = useState(false)
+  const join = servers.length > 0 && (
+    <Button variant="outline" className="self-start" {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setJoining(true)}>
+      {servers.length === 1 ? `Join ${servers[0]!.domain}` : "Join a Headscale network"}
+    </Button>
+  )
+  return (
+    <>
+      <NodeTabs hostId={hostId} join={join} />
+      {/* Beside the node, which shows something else once the host has joined. */}
+      {servers.length > 0 && <AddHost open={joining} servers={servers} hostId={hostId} onClose={() => setJoining(false)} />}
+    </>
   )
 }

@@ -3,6 +3,7 @@ import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
+import { useCanOnHost } from "@/session/can"
 import { TailscaleChange } from "./tailscale-change"
 import type { TailscaleStatus } from "./types"
 
@@ -23,12 +24,15 @@ function parseTags(text: string): string[] {
 
 // NodeControls logs the node in with an auth key and logs it out, through the
 // change dialog. The key is cleared as soon as the change is opened, so it
-// lives only in the open change's input.
+// lives only in the open change's input. Whoever runs a control server decides on
+// the node's network, so only admins name one.
 export function NodeControls({ hostId, status }: { hostId: string; status: TailscaleStatus }) {
   const loggedIn = status.self !== null
+  const admin = useCanOnHost("admin")
   const [authKey, setAuthKey] = useState("")
   const [hostname, setHostname] = useState("")
   const [tags, setTags] = useState("")
+  const [loginServer, setLoginServer] = useState("")
   const [pending, setPending] = useState<Pending | null>(null)
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -39,6 +43,7 @@ export function NodeControls({ hostId, status }: { hostId: string; status: Tails
     if (hostname.trim() !== "") input.hostname = hostname.trim()
     const advertiseTags = parseTags(tags)
     if (advertiseTags.length > 0) input.advertiseTags = advertiseTags
+    if (loginServer.trim() !== "") input.loginServer = loginServer.trim()
     if (loggedIn) input.relogin = true
     setPending({
       action: "tailscale.node.login",
@@ -73,6 +78,22 @@ export function NodeControls({ hostId, status }: { hostId: string; status: Tails
             <Label htmlFor="tailscale-tags">Tags (comma-separated)</Label>
             <Input id="tailscale-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
           </div>
+          {admin && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="tailscale-control-server">Control server (optional)</Label>
+              <Input
+                id="tailscale-control-server"
+                value={loginServer}
+                placeholder="https://hs.example.com"
+                autoComplete="off"
+                aria-describedby="tailscale-control-server-note"
+                onChange={(e) => setLoginServer(e.target.value)}
+              />
+              <p id="tailscale-control-server-note" className="text-xs text-muted-foreground">
+                Empty means Tailscale.
+              </p>
+            </div>
+          )}
           <div>
             <Button type="submit" disabled={authKey.trim() === ""}>
               {loggedIn ? "Log in again" : "Log in"}

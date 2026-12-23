@@ -15,6 +15,7 @@ function peer(spec: PeerSpec): TailscalePeer {
 
 export const statusRunning: TailscaleStatus = {
   version: "1.104.1",
+  controlServer: "https://controlplane.tailscale.com",
   backendState: "Running",
   self: { id: "n1", hostName: "web-1", dnsName: `web-1.${DNS}`, os: "linux", addresses: ["100.64.0.5", "fd7a:115c:a1e0::5"], tags: ["tag:server"] },
   tailnet: "example.com",
@@ -33,6 +34,7 @@ export const statusRunning: TailscaleStatus = {
 
 export const statusLoggedOut: TailscaleStatus = {
   version: "1.104.1",
+  controlServer: "https://controlplane.tailscale.com",
   backendState: "NeedsLogin",
   self: null,
   tailnet: "",

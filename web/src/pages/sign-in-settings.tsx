@@ -9,12 +9,13 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
-import { SIGN_IN_SETTINGS_QUERY_KEY, errorMessage, getListenerState, getSignInSettings } from "@/api/client"
+import { HOSTS_QUERY_KEY, SIGN_IN_SETTINGS_QUERY_KEY, errorMessage, getListenerState, getSignInSettings, listHosts, readResource } from "@/api/client"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { OIDCSettings, TailscaleSettings } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { usePageTitle } from "@/lib/page-title"
 import { applied } from "@/lib/users"
+import { otherControl, TAILSCALE_MODULE, type TailscaleStatus } from "@/modules/tailscale/types"
 
 const MAX_BUTTON_NAME = 32
 
@@ -183,10 +184,24 @@ function OIDCCard({ oidc, onPlan }: { oidc: OIDCSettings | null; onPlan: (p: Pen
   )
 }
 
+// useOtherControl is the name of the control server that the controller's host is at, when
+// that is not Tailscale's.
+function useOtherControl(): string | undefined {
+  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const own = hosts.data?.hosts.find((h) => h.isLocal && h.online)?.id
+  const status = useQuery({
+    queryKey: ["resource", own, "tailscale.status"],
+    queryFn: () => readResource<TailscaleStatus>(own ?? "", TAILSCALE_MODULE, "status"),
+    enabled: own !== undefined,
+  })
+  return otherControl(status.data?.controlServer)
+}
+
 function TailscaleCard({ tailscale, onPlan }: { tailscale: TailscaleSettings; onPlan: (p: Pending) => void }) {
   const [enabled, setEnabled] = useState(tailscale.enabled)
   const [requireTotp, setRequireTotp] = useState(tailscale.requireTotp)
   const listeners = useQuery({ queryKey: ["listeners"], queryFn: getListenerState, refetchOnWindowFocus: true })
+  const other = useOtherControl()
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -206,6 +221,14 @@ function TailscaleCard({ tailscale, onPlan }: { tailscale: TailscaleSettings; on
           <SwitchRow id="tailscale-on" label="Sign in with Tailscale identity" checked={enabled} onChange={setEnabled} />
           <SwitchRow id="tailscale-totp" label="Require the code every time" hint="When off, each device asks for the code once and is then remembered." checked={requireTotp} onChange={setRequireTotp} />
           <p className="text-sm text-muted-foreground">Works only when Darkpanel is opened at its tailnet address.</p>
+          {other !== undefined && (
+            <Alert variant="warning">
+              <AlertDescription className="flex flex-col gap-1 wrap-anywhere">
+                <span>{`This host is in the network of ${other}.`}</span>
+                <span>Its admin can name users freely, so sign-in by identity is refused.</span>
+              </AlertDescription>
+            </Alert>
+          )}
           {listeners.data?.tailscaleBound === false && (
             <Alert variant="warning">
               <AlertDescription>Darkpanel is not listening on the tailnet now.</AlertDescription>
