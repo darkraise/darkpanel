@@ -34,6 +34,7 @@ const STATES = [
   "UI-2 Backups: worst case",
   "UI-3 Plan form: default",
   "UI-3 Plan form: invalid schedule",
+  "UI-3 Plan form: fewer snapshots kept",
   "UI-4 Restore: copy",
   "UI-4 Restore: in place files",
   "UI-4 Restore: in place database",
@@ -115,6 +116,8 @@ describe("M12 boards", () => {
 
     const invalid = screen.getByRole("region", { name: "UI-3 Plan form: invalid schedule" })
     expect(within(invalid).getByRole("textbox", { name: "Schedule" }).getAttribute("aria-invalid")).toBe("true")
+    const fewer = screen.getByRole("region", { name: "UI-3 Plan form: fewer snapshots kept" })
+    expect(within(fewer).getByText("The next run removes what this no longer keeps. An undo does not bring it back.")).toBeTruthy()
 
     const inplace = screen.getByRole("region", { name: "UI-4 Restore: in place files" })
     expect(within(inplace).getByRole("radio", { name: "Restore in place" }).getAttribute("aria-checked")).toBe("true")

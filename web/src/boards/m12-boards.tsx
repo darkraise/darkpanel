@@ -957,14 +957,16 @@ function AgainState({ repo }: { repo: fx.M12Repo }) {
   )
 }
 
-function PlanForm({ invalid }: { invalid: boolean }) {
+function PlanForm({ kind }: { kind: "default" | "invalid" | "fewer" }) {
   const p = fx.plansDefault[0]!
+  const invalid = kind === "invalid"
+  const keep: typeof p.retention = kind === "fewer" ? { ...p.retention, daily: 3 } : p.retention
   return (
-    <DialogFrame title="Add a backup plan on web-1">
-      <Field id={`p-name-${invalid}`} label="Name" value={p.slug} mono />
+    <DialogFrame title={kind === "fewer" ? `Edit ${p.slug}` : "Add a backup plan on web-1"}>
+      <Field id={`p-name-${kind}`} label="Name" value={p.slug} mono />
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`p-paths-${invalid}`}>Paths</Label>
-        <Textarea id={`p-paths-${invalid}`} readOnly rows={2} className="font-mono text-xs" value={(p.sources.paths ?? []).join("\n")} />
+        <Label htmlFor={`p-paths-${kind}`}>Paths</Label>
+        <Textarea id={`p-paths-${kind}`} readOnly rows={2} className="font-mono text-xs" value={(p.sources.paths ?? []).join("\n")} />
       </div>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Volumes</span>
@@ -972,11 +974,11 @@ function PlanForm({ invalid }: { invalid: boolean }) {
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs">shop_uploads</span>
             <div className="flex items-center gap-2">
-              <Switch id={`p-stop-${invalid}`} checked aria-describedby={`p-stop-note-${invalid}`} />
-              <Label htmlFor={`p-stop-${invalid}`}>Stop containers while reading</Label>
+              <Switch id={`p-stop-${kind}`} checked aria-describedby={`p-stop-note-${kind}`} />
+              <Label htmlFor={`p-stop-${kind}`}>Stop containers while reading</Label>
             </div>
           </div>
-          <p id={`p-stop-note-${invalid}`} className="text-xs text-muted-foreground">
+          <p id={`p-stop-note-${kind}`} className="text-xs text-muted-foreground">
             Stops shop-web-1 and shop-worker-1 for the read, then starts them again.
           </p>
         </div>
@@ -986,24 +988,24 @@ function PlanForm({ invalid }: { invalid: boolean }) {
         <div className="flex flex-col gap-2">
           {fx.instancesDefault.instances.map((i, n) => (
             <div key={i.name} className="flex items-center gap-2">
-              <Checkbox id={`p-inst-${i.name}-${invalid}`} checked={n === 0} />
-              <Label htmlFor={`p-inst-${i.name}-${invalid}`}>{`${i.name}, every database`}</Label>
+              <Checkbox id={`p-inst-${i.name}-${kind}`} checked={n === 0} />
+              <Label htmlFor={`p-inst-${i.name}-${kind}`}>{`${i.name}, every database`}</Label>
             </div>
           ))}
         </div>
       </div>
-      <Field id={`p-excl-${invalid}`} label="Excludes" value={p.excludes.join(", ")} mono />
+      <Field id={`p-excl-${kind}`} label="Excludes" value={p.excludes.join(", ")} mono />
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`p-sched-${invalid}`}>Schedule</Label>
+        <Label htmlFor={`p-sched-${kind}`}>Schedule</Label>
         {invalid ? (
           <>
-            <Input id={`p-sched-${invalid}`} readOnly value="*-*-* 25:30" className="font-mono" aria-invalid aria-describedby="p-sched-error" />
+            <Input id={`p-sched-${kind}`} readOnly value="*-*-* 25:30" className="font-mono" aria-invalid aria-describedby="p-sched-error" />
             <FieldError id="p-sched-error">systemd cannot read this schedule: hour 25 is out of range</FieldError>
           </>
         ) : (
           <>
-            <Input id={`p-sched-${invalid}`} readOnly value={p.schedule} className="font-mono" aria-describedby="p-sched-next" />
-            <p id="p-sched-next" className="text-xs text-muted-foreground">
+            <Input id={`p-sched-${kind}`} readOnly value={p.schedule} className="font-mono" aria-describedby={`p-sched-next-${kind}`} />
+            <p id={`p-sched-next-${kind}`} className="text-xs text-muted-foreground">
               {`Next runs: ${fx.scheduleNext.next.map(at).join(", ")}`}
             </p>
           </>
@@ -1014,13 +1016,22 @@ function PlanForm({ invalid }: { invalid: boolean }) {
         <div className="grid grid-cols-3 gap-3">
           {(["last", "hourly", "daily", "weekly", "monthly", "yearly"] as const).map((k) => (
             <div key={k} className="flex flex-col gap-1">
-              <Label htmlFor={`p-keep-${k}-${invalid}`}>{k[0]!.toUpperCase() + k.slice(1)}</Label>
-              <Input id={`p-keep-${k}-${invalid}`} readOnly value={String(p.retention[k] ?? 0)} />
+              <Label htmlFor={`p-keep-${k}-${kind}`}>{k[0]!.toUpperCase() + k.slice(1)}</Label>
+              <Input id={`p-keep-${k}-${kind}`} readOnly value={String(keep[k] ?? 0)} />
             </div>
           ))}
         </div>
+        <p className="text-xs text-muted-foreground">
+          A run removes only snapshots this plan took of the same sources.
+          {" Others stay until you remove them."}
+        </p>
+        {kind === "fewer" && (
+          <Alert variant="warning">
+            <AlertDescription>The next run removes what this no longer keeps. An undo does not bring it back.</AlertDescription>
+          </Alert>
+        )}
       </div>
-      <Field id={`p-timeout-${invalid}`} label="Timeout (minutes)" value={String(p.timeoutSeconds / 60)} />
+      <Field id={`p-timeout-${kind}`} label="Timeout (minutes)" value={String(p.timeoutSeconds / 60)} />
       <Actions>
         <Button variant="outline">Cancel</Button>
         <Button disabled={invalid}>Review change</Button>
@@ -1181,10 +1192,13 @@ function BackupsBoard() {
         <RestoredCopies restores={fx.restoresWorst.slice(0, SAMPLE)} total={fx.restoresWorst.length} />
       </State>
       <State id="m12-plan-form" heading="UI-3 Plan form: default">
-        <PlanForm invalid={false} />
+        <PlanForm kind="default" />
       </State>
       <State id="m12-plan-invalid" heading="UI-3 Plan form: invalid schedule">
-        <PlanForm invalid />
+        <PlanForm kind="invalid" />
+      </State>
+      <State id="m12-plan-fewer" heading="UI-3 Plan form: fewer snapshots kept">
+        <PlanForm kind="fewer" />
       </State>
     </>
   )

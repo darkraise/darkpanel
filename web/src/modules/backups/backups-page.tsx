@@ -171,7 +171,7 @@ function PlanMenu({ plan, onPick, onEdit }: { plan: BackupPlan; onPick: (p: Pend
     plan.enabled
       ? ["Disable", { action: "backups.plan.disable", title: `Disable ${s}`, input: { slug: s }, done: `${s} disabled` }]
       : ["Enable", { action: "backups.plan.enable", title: `Enable ${s}`, input: { slug: s }, done: `${s} enabled` }],
-    ["Delete", { action: "backups.plan.delete", title: `Delete ${s}`, input: { slug: s }, done: `${s} deleted`, note: "The plan stops. The snapshots it made stay in the repository." }],
+    ["Delete", { action: "backups.plan.delete", title: `Delete ${s}`, input: { slug: s }, done: `${s} deleted`, note: "The plan stops. The snapshots it made stay, and no run removes them any more." }],
   ]
   return (
     <DropdownMenu>

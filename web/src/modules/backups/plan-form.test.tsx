@@ -287,6 +287,27 @@ describe("editing a plan", () => {
     ])
   }, 20_000)
 
+  test("says which snapshots a run removes, and warns when a number goes down", async () => {
+    render()
+    const user = userEvent.setup()
+    const form = await edit(user, "nightly-files")
+    const keep = within(form).getByRole("group", { name: "Keep" })
+    expect(document.getElementById(keep.getAttribute("aria-describedby")!)?.textContent).toBe("A run removes only snapshots this plan took of the same sources. Others stay until you remove them.")
+    const type = async (period: string, value: string) => {
+      await user.clear(within(keep).getByLabelText(period))
+      await user.type(within(keep).getByLabelText(period), value)
+    }
+    await type("Weekly", "8")
+    expect(within(keep).queryByRole("status")).toBeNull()
+    await type("Daily", "3")
+    expect(within(keep).getByRole("status").textContent).toBe("The next run removes what this no longer keeps. An undo does not bring it back.")
+    await type("Daily", "7")
+    expect(within(keep).queryByRole("status")).toBeNull()
+    await user.clear(within(keep).getByLabelText("Monthly"))
+    expect(within(keep).queryByRole("status")).toBeNull()
+    expect(within(keep).getByText("Use whole numbers from 0 to 10000")).toBeTruthy()
+  }, 20_000)
+
   test("a source the host no longer has stays listed until it is unpicked", async () => {
     const planned = render({
       [`${HOST}/backups.plan.list/v1/read`]: ok({ plans: [{ ...plansDefault[0], sources: { paths: ["/etc"], volumes: [{ name: "old_data" }], instances: ["legacy"] } }] }),
