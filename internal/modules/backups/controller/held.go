@@ -213,8 +213,9 @@ func ForgetPlanned(ctx context.Context, tx *sql.Tx, hostID, planID string, input
 // credentials. When it did not do so, by the answer the caller gets, the setup
 // stands as before. The host chooses when it says that, so it comes too late
 // once the credentials changed: whoever changed them was told that the host is
-// not sent them. The host counts as without the repository until it lists it
-// again, since what it said of it was before it was asked.
+// not sent them. It stays too late when the plan is sent once more. The host
+// counts as without the repository until it lists it again, since what it said
+// of it was before it was asked.
 func ForgetSent(ctx context.Context, tx *sql.Tx, hostID, planID string, sent bool) error {
 	const version = `(SELECT credentials_version FROM backups_destinations WHERE id = destination_id)`
 	if !sent {
@@ -224,7 +225,7 @@ func ForgetSent(ctx context.Context, tx *sql.Tx, hostID, planID string, sent boo
 		}
 		return nil
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE backups_given_up SET at = `+newestChange+`, version = coalesce(`+version+`, 0)
+	res, err := tx.ExecContext(ctx, `UPDATE backups_given_up SET at = `+newestChange+`, version = iif(at = '', coalesce(`+version+`, 0), version)
 		WHERE origin = ? AND host_id = ?`, planID, hostID)
 	var n int64
 	if err == nil {

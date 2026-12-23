@@ -1192,19 +1192,25 @@ func TestForgetRefusedAfterAnUpdate(t *testing.T) {
 		"whose plan left it out": func(r *repoRig) func() { return func() { update(r) } },
 		"which was undone":       func(r *repoRig) func() { cv := update(r); return func() { r.env.undo(cv.ID) } },
 	} {
-		t.Run(name, func(t *testing.T) {
-			r := newRepoRig(t)
-			change := prepare(r)
-			r.setUp(repoHost, false)
-			r.watch(&hostReads{})
-			pv := r.planForget(repoHost)
-			r.index(repoHost, pv)
-			r.sent(pv, true)
-			change()
-			r.sent(pv, false)
-			r.watch(&hostReads{})
-			r.wantWithheld("refused after the update", "S3CRET-third")
-		})
+		for _, times := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%s, sent %d times", name, times), func(t *testing.T) {
+				r := newRepoRig(t)
+				change := prepare(r)
+				r.setUp(repoHost, false)
+				r.watch(&hostReads{})
+				pv := r.planForget(repoHost)
+				r.index(repoHost, pv)
+				for again := range times {
+					r.sent(pv, true)
+					if again == 0 {
+						change()
+					}
+					r.sent(pv, false)
+				}
+				r.watch(&hostReads{})
+				r.wantWithheld("refused after the update", "S3CRET-third")
+			})
+		}
 	}
 }
 

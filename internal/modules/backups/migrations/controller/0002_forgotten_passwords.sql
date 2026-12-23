@@ -77,8 +77,8 @@ CREATE INDEX backups_repo_passwords_destination ON backups_repo_passwords (desti
 -- the change. at is the newest change the controller had then, '' as long as the
 -- plan was not sent, or again once the host refused it. A setup that is no newer
 -- is over, also one that had not completed yet. version is the destination's
--- credentials version when a plan was sent. Once that has risen, a refusal comes
--- too late.
+-- credentials version when a plan was sent, the first time if it was sent again
+-- since. Once that has risen, a refusal comes too late.
 CREATE TABLE backups_given_up (
     origin         TEXT NOT NULL,
     host_id        TEXT NOT NULL,
