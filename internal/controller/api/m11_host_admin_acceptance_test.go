@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/rand"
 	"crypto/tls"
 	"io"
 	"net/http"
@@ -160,15 +161,22 @@ func TestA97_TicketIsSingleUseBoundAndShortLived(t *testing.T) {
 
 func TestA15_ANinthTerminalForOneUserIsRefused(t *testing.T) {
 	r := newTermRig(t, false, 0)
+	// A code for each ticket would move the clock, and a terminal whose browser
+	// is slower than that to answer a ping is closed and makes room.
+	ticketNow := func() string {
+		tk, now := rand.Text(), r.h.clock.Now()
+		r.h.srv.longLived.addTicket(tk, ticket{session: r.admin.session, host: termHost, expires: now.Add(TicketTTL)}, now)
+		return tk
+	}
 	for i := 0; i < 8; i++ {
-		ws, agent, code := r.dial(r.admin, termHost, r.ticket(r.admin), nil)
+		ws, agent, code := r.dial(r.admin, termHost, ticketNow(), nil)
 		if code != "" {
 			t.Fatalf("terminal %d: %s", i+1, code)
 		}
 		keep(t, ws)
 		go func() { _, _ = io.Copy(io.Discard, agent) }()
 	}
-	if _, _, code := r.dial(r.admin, termHost, r.ticket(r.admin), nil); code != string(errcode.ConsoleLimit) {
+	if _, _, code := r.dial(r.admin, termHost, ticketNow(), nil); code != string(errcode.ConsoleLimit) {
 		t.Errorf("a ninth terminal: %q, want %s", code, errcode.ConsoleLimit)
 	}
 }
