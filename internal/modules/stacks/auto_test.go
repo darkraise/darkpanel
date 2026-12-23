@@ -22,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/modules/stacks/controller"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -710,6 +711,41 @@ func TestAutoDeployRefusedOnce(t *testing.T) {
 
 // A busy host cuts a plan short as a greedy repository does, and only the next
 // one tells which it was.
+// A deploy that a registry refused is tried again once somebody signed in, and
+// not before.
+func TestRegistryAttemptAgain(t *testing.T) {
+	const interval = 6 * time.Minute
+	r := newAutoRig(t)
+	r.w.refused = func(c composeCall) []byte {
+		if c.verb == "pull" {
+			return registryauthtest.Denied("ghcr.io/acme/web:1")
+		}
+		return nil
+	}
+	r.push(c2, "ghcr.io/acme/web:1")
+	r.pass(interval)
+	s := r.is("after a push that the registry refuses", c1, "c2")
+	const want = "ghcr.io refused the image of service web in project shop: it asks for a sign-in, or has no such image; " +
+		"an admin can sign in under Registries on the host's Docker tab"
+	if s.Auto == nil || s.Auto.Code != string(errcode.DockerRegistryRefused) || s.AutoDue {
+		t.Errorf("auto = %+v, due %t; want it refused by the registry and not due", s.Auto, s.AutoDue)
+	}
+	if v, err := r.engine.Change(context.Background(), s.Auto.ChangeID); err != nil || !strings.HasPrefix(v.Error.Message, want) {
+		t.Errorf("the change says %+v, %v; want %q", v.Error, err, want)
+	}
+	r.pass(2 * interval)
+	r.is("two polls later", c1, "c2")
+
+	r.w.refused = nil
+	r.clock.Advance(time.Second)
+	registryauthtest.SignIn(t, r.env, "ghcr.io", "right")
+	if !r.list()[0].AutoDue {
+		t.Error("the deploy is not due after the sign-in")
+	}
+	r.pass(interval)
+	r.is("after the sign-in", c2, "c2", "c2")
+}
+
 func TestAutoDeployAfterAPlanCutShort(t *testing.T) {
 	const poll = 5 * time.Minute
 	// slow is a rig whose branch moved to c2 and whose plan of that ran out of

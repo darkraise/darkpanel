@@ -186,7 +186,8 @@ off on the host no window is used, and the tab says so.
 An automatic update restarts the database, as an update you run does. Each
 new image is tried once by itself, whatever the result: an update that
 failed, was refused or was cut off is not tried again until a newer image
-comes. The undo restores the previous setting, and
+comes, or, when Docker Hub refused the image, until somebody signed the host in
+to it. The undo restores the previous setting, and
 `databases.instance.list` shows the window as `update.autoUpdateStart` and
 `update.autoUpdateEnd`.
 

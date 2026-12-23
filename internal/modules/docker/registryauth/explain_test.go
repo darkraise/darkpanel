@@ -276,3 +276,41 @@ func TestRegistryExplainModuleOff(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistryTryAgain(t *testing.T) {
+	r := newRig(t)
+	p := r.process()
+	since := func() time.Time {
+		t.Helper()
+		at, err := UsableSince(t.Context(), p.env.DB.Read())
+		ok(t, err)
+		return at
+	}
+	ended := rigStart.Add(-time.Hour)
+	const refused = string(errcode.DockerRegistryRefused)
+	if at := since(); !at.IsZero() || TryAgain(refused, ended.Format(time.RFC3339), at) {
+		t.Errorf("without a sign-in: usable since %v, want never", at)
+	}
+	old, late := login("ghcr.io", Accepted), login("quay.io", Accepted)
+	old.UsableSince, late.UsableSince = ended.Add(-time.Hour), ended.Add(time.Second)
+	p.put(t, late, old)
+	at := since()
+	if !at.Equal(late.UsableSince) {
+		t.Fatalf("usable since %v, want %v", at, late.UsableSince)
+	}
+	for _, c := range []struct {
+		code  string
+		ended time.Time
+		want  bool
+	}{
+		{refused, ended, true}, {refused, late.UsableSince, false}, {refused, late.UsableSince.Add(time.Second), false},
+		{string(errcode.DockerComposeUnavailable), ended, false}, {"", ended, false},
+	} {
+		if got := TryAgain(c.code, c.ended.Format(time.RFC3339), at); got != c.want {
+			t.Errorf("an attempt that ended with %q at %v is worth another: %t, want %t", c.code, c.ended, got, c.want)
+		}
+	}
+	if TryAgain(refused, "", at) {
+		t.Error("an attempt without a time is worth another")
+	}
+}

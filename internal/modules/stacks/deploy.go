@@ -326,7 +326,11 @@ func stillDue(ctx context.Context, q querier, r row, fetchedAt, deployed, commit
 	if err != nil {
 		return core.Definite(err)
 	}
-	if commit != f.Head || !autoDue(r, f, deployed, last) {
+	usable, err := registryauth.UsableSince(ctx, q)
+	if err != nil {
+		return core.Definite(err)
+	}
+	if commit != f.Head || !autoDue(r, f, deployed, last, usable) {
 		return refuse(errcode.ChangeBusy, "commit %s is no longer due for an automatic deploy of stack %s", short(commit), r.Name)
 	}
 	return nil

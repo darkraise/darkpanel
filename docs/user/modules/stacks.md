@@ -269,9 +269,12 @@ newest commit the last fetch found, whoever ran that fetch.
 - **One try for each commit:** a commit whose automatic deploy failed, was cut
   off, or whose plan was refused is not tried again. The stack shows
   "Auto-deploy stopped at `<short hash>`" with the error code, and
-  `stack.deploy_failed` is sent once. Only a deploy that could not start, because
+  `stack.deploy_failed` is sent once. A deploy that could not start, because
   another change or a fetch of the stack was running or the host went offline,
   is tried again.
+- **A registry that refused an image:** a commit whose deploy ended with
+  `docker.registry_refused` is tried again once somebody signed the host in to a
+  registry, or a registry took the host's sign-in again.
 - **A plan that was cut short:** a plan that ran out of time, or whose git or
   Compose was killed, may only have met a busy host. It is made once more after
   the next fetch, and counts as refused when that one is cut short as well.

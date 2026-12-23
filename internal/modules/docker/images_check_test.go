@@ -1154,6 +1154,53 @@ func TestRegistryImagesDue(t *testing.T) {
 	due("a sign-out while a check ran")
 }
 
+// An automatic update that a registry refused is worth another try once somebody
+// signed in, and not before.
+func TestRegistryAttemptAgain(t *testing.T) {
+	ctx := context.Background()
+	r := newRegistryRig(t) // the clock reads 12:00 UTC
+	icImage(r.h, "redis:7", icDigest('1'), icDigest('2'))
+	icContainer(r.h, "shop-cache-1", "redis:7", icLabels("shop"))
+	r.check(false)
+	if err := autoupdate.SetWindow(ctx, r.h.db, "shop", autoupdate.Window{Start: "11:00", End: "13:00"}); err != nil {
+		t.Fatal(err)
+	}
+	attempt := func(result, code string) {
+		t.Helper()
+		if err := autoupdate.RecordAttempt(ctx, r.h.db, autoupdate.Attempt{Project: "shop", Digest: icDigest('2'), ChangeID: "c1", Result: result, Code: code,
+			At: r.h.clock.Now().Format(time.RFC3339)}); err != nil {
+			t.Fatal(err)
+		}
+		r.h.clock.Advance(time.Minute)
+	}
+	want := func(what string, due bool) {
+		t.Helper()
+		if p := icProject(icUpdates(t, r.h, r.k), "shop"); p.UpdateDue != due || p.Digest != icDigest('2') {
+			t.Errorf("%s: due %t for %s, want due %t", what, p.UpdateDue, p.Digest, due)
+		}
+	}
+	refused := string(errcode.DockerRegistryRefused)
+	attempt(autoupdate.Failed, refused)
+	want("after the refusal", false)
+	r.signIn(registryauth.Hub, "acme", "right")
+	want("after a sign-in", true)
+	attempt(autoupdate.Failed, refused)
+	want("refused again", false)
+	attempt(autoupdate.Failed, string(errcode.Unavailable))
+	r.signIn(registryauth.Hub, "acme", "right")
+	want("a sign-in after another failure", false)
+
+	// The registry takes the sign-in again.
+	r.serves(registryauth.Hub, "locked for now")
+	r.check(true)
+	attempt(autoupdate.Failed, refused)
+	want("set aside", false)
+	r.h.clock.Advance(15 * time.Minute)
+	r.serves(registryauth.Hub, "right")
+	r.check(true)
+	want("accepted again", true)
+}
+
 // tzif is a time zone file with the one offset hours east of UTC.
 func tzif(hours int32) []byte {
 	b := append([]byte("TZif"), make([]byte, 16)...)

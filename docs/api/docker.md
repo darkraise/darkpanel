@@ -613,7 +613,7 @@ Returned in the `output` field of the response.
 | `projects[].project` | string | yes |  |
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
 | `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; a one-off run does not count. |
-| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, and no change or backup run holds the project. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it. |
 | `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |
@@ -668,7 +668,7 @@ Returned in the `output` field of the response.
 | `projects[].project` | string | yes |  |
 | `projects[].target` | string | yes | What the owner's update action names: the project, the stack or the database instance. |
 | `projects[].updateAvailable` | boolean | yes | A container of the project runs another image than the registry has for its reference; a one-off run does not count. |
-| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project. |
+| `projects[].updateDue` | boolean | yes | An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, and no change or backup run holds the project. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it. |
 | `projects[].windowEnd` | string | yes | The end of that window, on the next day when before the start; empty when off. |
 | `projects[].windowOpen` | boolean | yes | The project's automatic update window is open now on the host's clock. |
 | `projects[].windowStart` | string | yes | The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off. |

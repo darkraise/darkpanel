@@ -3,10 +3,12 @@ package registryauth
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
@@ -171,4 +173,29 @@ func list(items []string, last string, limit int) string {
 		return strings.Join(items[:n], ", ") + " " + last + " " + items[n]
 	}
 	return items[0]
+}
+
+// UsableSince is the latest time at which a stored sign-in became usable: when it
+// was made, or when its registry took it again. It is zero without any.
+func UsableSince(ctx context.Context, q querier) (time.Time, error) {
+	var at sql.NullString
+	if err := q.QueryRowContext(ctx, "SELECT max(usable_since) FROM docker_registry_logins").Scan(&at); err != nil {
+		return time.Time{}, fmt.Errorf("registryauth: read since when the sign-ins can be used: %w", err)
+	}
+	if !at.Valid {
+		return time.Time{}, nil
+	}
+	usable, err := time.Parse(timeFormat, at.String)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("registryauth: read since when the sign-ins can be used: %w", err)
+	}
+	return usable, nil
+}
+
+// TryAgain reports whether an automatic attempt that ended at at with code is
+// worth another for the same version: a registry refused it, and a sign-in became
+// usable since.
+func TryAgain(code, at string, usable time.Time) bool {
+	ended, err := time.Parse(time.RFC3339, at)
+	return code == string(errcode.DockerRegistryRefused) && err == nil && ended.Before(usable)
 }

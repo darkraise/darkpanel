@@ -16567,7 +16567,7 @@
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project.",
+            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, and no change or backup run holds the project. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -16914,7 +16914,7 @@
             "type": "boolean"
           },
           "updateDue": {
-            "description": "An automatic update is due: the window is open, an update is available whose digest the last automatic attempt was not made for, and no change or backup run holds the project.",
+            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, and no change or backup run holds the project. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it.",
             "type": "boolean"
           },
           "windowEnd": {
@@ -30819,7 +30819,7 @@
             "type": "boolean"
           },
           "autoDue": {
-            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on.",
+            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it.",
             "type": "boolean"
           },
           "behind": {
@@ -31068,7 +31068,7 @@
             "type": "boolean"
           },
           "autoDue": {
-            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on.",
+            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it.",
             "type": "boolean"
           },
           "behind": {

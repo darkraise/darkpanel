@@ -76,6 +76,7 @@ func passwordAD(registry string) string { return "docker_registry_logins.passwor
 // querier is the database, or a transaction of it.
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 const columns = "registry, username, password_ct, tag, state, set_at, state_at, asked_at, usable_since"

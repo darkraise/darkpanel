@@ -435,14 +435,17 @@ by `system:auto-update`. A Git stack's project is updated with
 `databases.instance.update`. The window is read on the host's clock in the
 time zone the host has at that moment. Each project gets one automatic
 attempt per new image, whatever its result: a refused plan counts, and so
-does an update that was cut off, which shows as `started`. While another
+does an update that was cut off, which shows as `started`. An attempt that a
+registry refused, with `docker.registry_refused`, counts no more once somebody
+signed the host in or a registry took its sign-in again. While another
 change or a backup run holds the project, the update waits; it runs once the
 project is free, if the window is still open. The projects of a host that are
 neither stacks nor databases are updated one after another: on a host with
 many of them, make their windows long enough for all. A failed automatic
 update is rolled back and sends one `image.auto_update_failed` notification;
-the next attempt waits for a newer image than those of the last one. When the
-rollback fails too, the change needs repair and `change.failed` is sent as well.
+after any other failure the next attempt waits for a newer image than those of
+the last one. When the rollback fails too, the change needs repair and
+`change.failed` is sent as well.
 
 ## Exposure in container views
 
