@@ -384,6 +384,10 @@ func TestAMuteHostHoldsUpNoOther(t *testing.T) {
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 			n := count(t, e.db, "SELECT count(*) FROM core_audit WHERE host_id = 'h2'")
 			if n == want {
+				// A tick passes over a host whose last ingestion still runs.
+				j := e.ingester.journal("h2")
+				j.mu.Lock()
+				defer j.mu.Unlock()
 				return
 			}
 			if time.Now().After(deadline) {
