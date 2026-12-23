@@ -102,7 +102,9 @@ func (f fw) stateChange(ctx context.Context, env core.Env, enable bool, cfg fwst
 		return change{}, err
 	}
 	c := change{enable: &enable}
-	if !st.gateAlone() {
+	if st.gateAlone() {
+		c.files, err = withoutTakenMark(cfg, cur)
+	} else {
 		c, err = integrationChange(true, cfg, st)
 	}
 	if err != nil || cfg.Enabled {

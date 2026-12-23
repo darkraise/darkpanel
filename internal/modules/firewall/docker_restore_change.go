@@ -157,7 +157,7 @@ func (f fw) restoreChange(ctx context.Context, env core.Env, c change, s snapsho
 	if err != nil {
 		return change{}, err
 	}
-	if c.files, next, err = f.forBackend(next, st.after(c), newULID(env)); err != nil {
+	if c.files, next, err = f.forBackend(next, cur, st.after(c), newULID(env)); err != nil {
 		return change{}, err
 	}
 	was := s.State.RoutedBefore
@@ -206,7 +206,7 @@ func withSnapshotGate(c *change, s snapshot, cur fwstate.Loaded, st dockerState)
 	switch {
 	case has && same, !has && c.repair:
 		return st, nil
-	case has:
+	case has && !markTaken(cur):
 		st.gateFile = s.State.Gate.File
 		c.notes = append(c.notes, core.DiffLine{Op: " ", Text: gateName + " is that of the snapshot, and follows the containers of today once Docker answers: " + st.reason})
 		return st, nil
@@ -219,8 +219,17 @@ func withSnapshotGate(c *change, s snapshot, cur fwstate.Loaded, st dockerState)
 // to. files are the after files that change with that. A snapshot whose rules
 // belong to that backend already is left alone on iptables, where the background
 // pass brings them in step with the containers of today.
-func (f fw) forBackend(cfg fwstate.Config, st dockerState, newID func() string) (files map[string][]byte, next fwstate.Config, err error) {
-	if !cfg.Enabled || st.gateAlone() || !st.onNFT() && !marksIn(cfg) {
+func (f fw) forBackend(cfg fwstate.Config, cur fwstate.Loaded, st dockerState, newID func() string) (files map[string][]byte, next fwstate.Config, err error) {
+	if st.onNFT() {
+		if files, err = withoutTakenMark(cfg, cur); err != nil {
+			return nil, cfg, err
+		}
+	}
+	switch {
+	case files != nil:
+		next, err = overlayBlockFiles(cfg, files)
+		return files, next, err
+	case !cfg.Enabled || st.gateAlone() || !st.onNFT() && !marksIn(cfg):
 		return nil, cfg, nil
 	}
 	if files, err = blockFiles(cfg, st, true); err != nil {
@@ -237,4 +246,20 @@ func (f fw) forBackend(cfg fwstate.Config, st dockerState, newID func() string) 
 		return nil, cfg, err
 	}
 	return files, next, nil
+}
+
+// markTaken reports whether a rule of another program uses the gate's mark on a host
+// whose UFW does not go by it.
+func markTaken(cur fwstate.Loaded) bool {
+	return dockerfw.MarkInUse(cur) != "" && !dockerfw.HasMarkLine(cur.V4, fwstate.V4) && !dockerfw.HasMarkLine(cur.V6, fwstate.V6)
+}
+
+// withoutTakenMark are the after files of cfg without UFW's line for that mark, nil
+// where they can stay: the line would let the other program's packets pass, and once
+// UFW goes by the mark the gate takes it off them.
+func withoutTakenMark(cfg fwstate.Config, cur fwstate.Loaded) (map[string][]byte, error) {
+	if !marksIn(cfg) || !markTaken(cur) {
+		return nil, nil
+	}
+	return blockFiles(cfg, dockerState{}, false)
 }

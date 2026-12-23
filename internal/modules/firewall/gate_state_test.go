@@ -12,6 +12,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -221,6 +222,61 @@ func TestRestoreSilentDocker(t *testing.T) {
 	want := "the snapshot cannot come back while the integration is on and Docker is unavailable: the Docker daemon is not reachable"
 	if e := errcode.From(err); e.Code != errcode.FirewallUnsupportedIntegration || e.Detail != want {
 		t.Errorf("a snapshot without a gate: %v, want it refused with %q", err, want)
+	}
+}
+
+// TestRestoreTakenMark: a snapshot does not bring UFW's line for the gate's mark back
+// where another program uses the mark by now. The gate then closes the same ports and
+// leaves the mark on that program's packets. Neither does turning UFW on.
+func TestRestoreTakenMark(t *testing.T) {
+	taken := func(h *gnHost) {
+		if res := h.restore(fwstate.V4, []byte("*filter\n-A FORWARD -m mark --mark 0x1000000/0x1000000 -j ACCEPT\nCOMMIT\n")); res.ExitCode != 0 {
+			t.Fatal(string(res.Stderr))
+		}
+	}
+	leaves := func(h *gnHost, when string) {
+		t.Helper()
+		h.hasLine(t, when, false)
+		if text := h.read(t, gatePath); !strings.Contains(text, "jump deny") || strings.Contains(text, "mark set") || gateDiffers([]byte(text), h.loaded.NFT) != "" {
+			t.Errorf("%s: the gate is\n%s", when, text)
+		}
+		for _, p := range cleanupFiles {
+			if strings.Contains(h.read(t, p), "0x1000000") {
+				t.Errorf("%s: %s has the line for the mark", when, p)
+			}
+		}
+	}
+	h := gnOn(t)
+	deeConfirm(t, h.engine(t), "firewall.logging.set", `{"level":"high"}`)
+	id := h.newest(t)
+	h.clock.Advance(time.Minute)
+	deeConfirm(t, h.engine(t), rdOff, `{}`)
+	h.clock.Advance(time.Minute)
+	taken(h)
+	deeConfirm(t, h.engine(t), gsRestore, `{"manual":true,"id":"`+id+`"}`)
+	leaves(h, "restored")
+	h.passes(t, "after the restore", nil)
+	leaves(h, "after a pass")
+
+	h = gnOn(t)
+	h.byHand(t, "disable")
+	taken(h)
+	deeConfirm(t, h.engine(t), gsOn, `{}`)
+	leaves(h, "UFW turned on")
+
+	// With Docker on iptables the mark means nothing, and its block comes back.
+	h = gnOn(t)
+	deeConfirm(t, h.engine(t), "firewall.logging.set", `{"level":"high"}`)
+	id = h.newest(t)
+	h.clock.Advance(time.Minute)
+	deeConfirm(t, h.engine(t), rdOff, `{}`)
+	h.clock.Advance(time.Minute)
+	taken(h)
+	h.toIPTables()
+	deeConfirm(t, h.engine(t), gsRestore, `{"manual":true,"id":"`+id+`"}`)
+	h.hasLine(t, "restored on iptables", false)
+	if deeBindingLine(h.deeHost, h.deeAddr(t, "web")) == "" {
+		t.Error("restored on iptables: the Docker block is not loaded")
 	}
 }
 
