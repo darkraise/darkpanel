@@ -171,7 +171,7 @@ for (const theme of THEMES) {
     })
 
     test(`one monitor ${vp.width} ${theme}`, async ({ page, context }) => {
-      const open = async (own: Page, state: string, name: keyof typeof fx.pages, details: Answer, text: string) => {
+      const open = async (own: Page, state: string, name: keyof typeof fx.pages, details: Answer, text: string | RegExp) => {
         const { events, details: shown } = fx.pages[name]
         await answer(own, "monitors.monitor.get", details)
         await answer(own, "monitors.monitor.events", ok(events))
@@ -188,7 +188,8 @@ for (const theme of THEMES) {
         const member = name === "operator" ? "operate" : name === "viewer" ? "read" : null
         const own = member === null ? page : await context.newPage()
         if (member !== null) await boot(own, here, { who: member })
-        await open(own, name, name, ok(fx.pages[name].details), "What happened")
+        // The line below the chart comes with the last of the reads.
+        await open(own, name, name, ok(fx.pages[name].details), /in the last 24 hours\.$/)
         if (own !== page) await own.close()
       }
     })
@@ -262,6 +263,9 @@ for (const theme of THEMES) {
       await shoot("hosts")
 
       const { details } = fx.pages.worst
+      const { hostId, hostName, placeId, placeName } = details.monitor
+      const longest = [{ id: hostId, name: hostName }, { id: placeId, name: placeName }].map((h): Host => ({ ...fx.formHosts[0]!, isLocal: false, ...h }))
+      await answer(page, "core.host.list", ok({ hosts: [...fx.formHosts, ...longest] }))
       await answer(page, "monitors.monitor.list", ok({ ...fx.lists.empty, monitors: [details.monitor] }))
       const edit = async () => {
         await page.goto(url("/monitors"))
