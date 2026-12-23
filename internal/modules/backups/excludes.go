@@ -81,11 +81,7 @@ func emptiedBy(patterns []string, s place) int {
 	by := -1
 	for i, x := range patterns {
 		p, negated := strings.CutPrefix(x, "!")
-		left := rests(p, s.real)
-		if filepath.IsAbs(p) {
-			left = append(left, rests(p, s.named)...)
-		}
-		for _, rest := range left {
+		for _, rest := range restsAt(p, s) {
 			names := slices.DeleteFunc(strings.Split(rest, "/"), func(part string) bool { return part == "" || part == "**" })
 			switch {
 			case negated && len(names) <= 1:
@@ -96,6 +92,28 @@ func emptiedBy(patterns []string, s place) int {
 		}
 	}
 	return by
+}
+
+// takes reports whether patterns leave out the directory s itself, by either of
+// its paths, which a later pattern with ! brings back.
+func takes(patterns []string, s place) bool {
+	taken := false
+	for _, x := range patterns {
+		p, negated := strings.CutPrefix(x, "!")
+		if slices.Contains(restsAt(p, s), "") {
+			taken = !negated
+		}
+	}
+	return taken
+}
+
+// restsAt are the rests of the pattern below s, by either of its paths.
+func restsAt(pattern string, s place) []string {
+	left := rests(pattern, s.real)
+	if filepath.IsAbs(pattern) {
+		left = append(left, rests(pattern, s.named)...)
+	}
+	return left
 }
 
 // rests are what is left of the pattern to match below the directory dir, one

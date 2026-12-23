@@ -407,7 +407,9 @@ stored secrets, and takes these options:
 Volumes and the data directory are deleted only together with the
 containers. With either chosen, the plan shows when a backup run last took a
 successful snapshot of each volume or of the data directory, or "never
-backed up". A data directory that is kept stays at
+backed up". A run whose excludes left all of the data directory out does not
+count, and the excludes that can have left parts out are named. A data
+directory that is kept stays at
 `/var/lib/darkpanel-data/stacks/<name>/data`, and the name stays taken until
 you move or remove it, as it does while volumes or containers of the project
 are left; an empty data directory is removed with the stack.

@@ -660,11 +660,11 @@ func TestDelete(t *testing.T) {
 		if says(pv.Diff, "other_db") || says(pv.Diff, "3 containers") {
 			t.Errorf("the plan names another project's objects: %+v", pv.Diff)
 		}
-		r.exec(`INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json) VALUES ('01JE0000000000000000000001', 'nightly',
-			'2026-12-01T03:00:00.000000000Z', '2026-12-01T03:05:00.000000000Z', 'succeeded',
+		r.exec(`INSERT INTO backups_runs (id, plan, started_at, ended_at, state, excludes_json, snapshots_json) VALUES ('01JE0000000000000000000001', 'nightly',
+			'2026-12-01T03:00:00.000000000Z', '2026-12-01T03:05:00.000000000Z', 'succeeded', '["*.wal","/srv/tmp"]',
 			'[{"id":"ab12","kind":"files","source":"/srv, volume shop_db","state":"succeeded"}]')`)
 		pv, out := r.deleted(withVolumes)
-		if !says(pv.Diff, "last successful backup of volume shop_db: 2026-12-01 03:00 UTC") ||
+		if !says(pv.Diff, "last successful backup of volume shop_db: 2026-12-01 03:00 UTC, without what its plan leaves out: *.wal, /srv/tmp") ||
 			!says(pv.Diff, "last successful backup of volume shop_cache: never backed up") {
 			t.Errorf("the plan does not show the backup of shop_db alone: %+v", pv.Diff)
 		}
@@ -693,8 +693,14 @@ func TestDelete(t *testing.T) {
 		r.exec(`INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json) VALUES ('01JE0000000000000000000001', 'nightly',
 			'2026-12-02T04:30:00.000000000Z', '2026-12-02T04:35:00.000000000Z', 'succeeded', ?)`,
 			`[{"id":"ab12","kind":"files","source":"`+r.treeDir+`","state":"succeeded"}]`)
+		// A later run whose plan leaves the directory out is no backup of it.
+		r.exec(`INSERT INTO backups_runs (id, plan, started_at, ended_at, state, excludes_json, snapshots_json) VALUES ('01JE0000000000000000000002', 'nightly',
+			'2026-12-03T04:30:00.000000000Z', '2026-12-03T04:35:00.000000000Z', 'succeeded', '["data"]', ?)`,
+			`[{"id":"ab13","kind":"files","source":"`+r.treeDir+`","state":"succeeded"}]`)
 		pv, out := r.deleted(withData)
-		if !says(pv.Diff, "last successful backup of "+data+": 2026-12-02 04:30 UTC") {
+		if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+			return l.Text == "last successful backup of "+data+": 2026-12-02 04:30 UTC"
+		}) {
 			t.Errorf("the plan does not show the backup of the data directory: %+v", pv.Diff)
 		}
 		if _, _, ok := r.mode("shop"); ok {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,11 +27,11 @@ func TestLastCovering(t *testing.T) {
 	}
 	covering := func(paths, volumes []string) (time.Time, bool) {
 		t.Helper()
-		at, ok, err := LastCovering(ctx, r.db, paths, volumes)
+		c, ok, err := LastCovering(ctx, r.db, paths, volumes)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return at, ok
+		return c.At, ok
 	}
 	day := func(d int) time.Time { return agentT0.Add(time.Duration(d) * 24 * time.Hour) }
 
@@ -64,6 +66,57 @@ func TestLastCovering(t *testing.T) {
 		at, ok := covering(c.paths, c.volumes)
 		if ok != c.ok || !at.Equal(c.want) {
 			t.Errorf("%s: %s, %v; want %s, %v", c.name, at, ok, c.want, c.ok)
+		}
+	}
+}
+
+// The excludes a run had can keep what is asked for out of its snapshot: such a
+// run is no copy of it. Of a copy that may lack parts the answer says which
+// patterns can have left them out.
+func TestLastCoveringLooksAtTheExcludes(t *testing.T) {
+	r := newRunRig(t)
+	oldEval := evalSymlinks
+	evalSymlinks = func(p string) (string, error) {
+		if rest, ok := strings.CutPrefix(p, "/srv"); ok {
+			return "/mnt/big" + rest, nil
+		}
+		return p, nil
+	}
+	t.Cleanup(func() { evalSymlinks = oldEval })
+	in := validPlan("a")
+	in.Sources = Sources{Paths: []string{"/srv/stacks"}, Volumes: []VolumeSource{{Name: "appdata"}}}
+	r.apply("create", in)
+	last := r.mustRun("a")
+	const data = "/srv/stacks/shop/data"
+	whole := func(patterns ...string) []string { return patterns }
+	for _, c := range []struct {
+		excludes []string
+		except   []string // nil when the run has nothing of data
+	}{
+		{whole("*.tmp", "/srv/stacks/other/data", "/srv/stacks/*/data/cache"), whole("*.tmp", "/srv/stacks/*/data/cache")},
+		{whole("/srv/stacks/shop/*", "!/srv/stacks/shop/data"), whole("/srv/stacks/shop/*", "!/srv/stacks/shop/data")},
+		{whole("/mnt/big/stacks/shop/data/cache"), whole("/mnt/big/stacks/shop/data/cache")},
+		{whole("data"), nil},
+		{whole("data/*"), nil},
+		{whole("/srv/stacks/*/data"), nil},
+		{whole("/mnt/big/stacks/shop/data"), nil},
+		// restic does not look into a directory that is left out.
+		{whole("shop", "!/srv/stacks/shop/data"), nil},
+	} {
+		in.Excludes = c.excludes
+		r.apply("update", in)
+		r.clock.Advance(time.Hour)
+		rec := r.mustRun("a")
+		if c.except != nil {
+			last = rec
+		}
+		got, ok, err := LastCovering(context.Background(), r.db, []string{data}, nil)
+		if err != nil || !ok || stamp(got.At) != last.Start || c.except != nil && !slices.Equal(got.Except, c.except) {
+			t.Errorf("with excludes %q: %s, except %q, %v, %v; want the run of %s, except %q", c.excludes, stamp(got.At), got.Except, ok, err, last.Start, c.except)
+		}
+		got, ok, err = LastCovering(context.Background(), r.db, nil, []string{"appdata"})
+		if err != nil || !ok || stamp(got.At) != rec.Start || !slices.Equal(got.Except, c.excludes) {
+			t.Errorf("a volume, with excludes %q: %s, except %q, %v, %v; want the run of %s and all of them", c.excludes, stamp(got.At), got.Except, ok, err, rec.Start)
 		}
 	}
 }

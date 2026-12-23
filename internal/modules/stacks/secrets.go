@@ -839,12 +839,15 @@ func (h remove) target(ctx context.Context, env core.Env, in DeleteInput) (row, 
 // backupLine is the plan line that tells what deleting what would lose.
 func backupLine(ctx context.Context, env core.Env, what string, paths, volumes []string) (core.DiffLine, error) {
 	text := "never backed up"
-	at, ok, err := backups.LastCovering(ctx, env.DB, paths, volumes)
+	last, ok, err := backups.LastCovering(ctx, env.DB, paths, volumes)
 	if err != nil {
 		return core.DiffLine{}, err
 	}
 	if ok {
-		text = at.UTC().Format(backupTimeFormat)
+		text = last.At.UTC().Format(backupTimeFormat)
+		if len(last.Except) > 0 {
+			text += ", without what its plan leaves out: " + strings.Join(last.Except, ", ")
+		}
 	}
 	return core.DiffLine{Op: " ", Text: "last successful backup of " + what + ": " + text}, nil
 }

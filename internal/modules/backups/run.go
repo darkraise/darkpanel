@@ -637,6 +637,10 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 	if err != nil {
 		return rec, fmt.Errorf("backups: record run of %s: %w", rec.Plan, err)
 	}
+	excludes, err := json.Marshal(p.Excludes)
+	if err != nil {
+		return rec, fmt.Errorf("backups: record run of %s: %w", rec.Plan, err)
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	// A time of the plan's creation, turning on or new schedule later than
@@ -677,8 +681,8 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 			return err
 		}
 		rec.ID = id
-		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json, error_code,
-			cause, next_due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, rec.ID, rec.Plan, began, until, rec.State, string(snaps),
+		if _, err := tx.ExecContext(ctx, `INSERT INTO backups_runs (id, plan, started_at, ended_at, state, snapshots_json, excludes_json, error_code,
+			cause, next_due) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, rec.ID, rec.Plan, began, until, rec.State, string(snaps), string(excludes),
 			rec.ErrorCode, rec.Cause, rec.NextDue); err != nil {
 			return err
 		}
