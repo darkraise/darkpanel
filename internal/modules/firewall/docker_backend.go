@@ -237,7 +237,8 @@ func dockerBackendOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) *Do
 	default:
 		b.Published = portsClosed
 	}
-	if !passes && !(st.host.RoutedBefore == "allow" && cfg.DefaultForward == "DROP") {
+	goesBack := st.host.RoutedBefore == "allow" && cfg.DefaultForward == "DROP"
+	if !passes && !goesBack {
 		b.WhenOff = portsClosed
 	}
 	return b

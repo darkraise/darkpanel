@@ -30,11 +30,11 @@ func (module) UninstallOptions() []core.UninstallOption {
 // host without UFW as they are, and then, for every value of rules and with
 // or without UFW, finishes the Docker cleanups an earlier change left and
 // removes what the Docker integration left: the block in the after files, its
-// chains and the setting that keeps Docker on iptables. Each step is attempted whatever the earlier ones returned. It
-// succeeds again on a host where it already ran: remove finds no Darkpanel
-// rule left, baseline restores the same snapshot again, and the Docker
-// integration has left nothing. keepData does not change it: rules are the
-// host's firewall, not Darkpanel's data.
+// chains and the setting that keeps Docker on iptables. Each step is attempted
+// whatever the earlier ones returned. It succeeds again on a host where it
+// already ran: remove finds no Darkpanel rule left, baseline restores the same
+// snapshot again, and the Docker integration has left nothing. keepData does
+// not change it: rules are the host's firewall, not Darkpanel's data.
 func (m module) Uninstall(ctx context.Context, env core.Env, _ bool, opts map[string]string) error {
 	defer m.f.lockWrite()()
 	v := opts["rules"]
