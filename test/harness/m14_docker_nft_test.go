@@ -140,9 +140,51 @@ func (r *dnftRun) ready(t *testing.T, images ...string) {
 	r.holds(t, "DROP")
 }
 
-// moveToNFTables is the move as the page describes it.
+// moveToNFTables is the move as the page describes it, on a host where a later file
+// turns forwarding off again.
 func (r *dnftRun) moveToNFTables(t *testing.T) {
+	r.laterFile(t)
 	r.moves(t, func(w *dnftWatch) { w.restartDocker(t) })
+}
+
+// laterFile: the command of the page does not help at boot against a file that comes
+// after its own. The page names that file, and once it is changed, forwarding is on.
+func (r *dnftRun) laterFile(t *testing.T) {
+	const later = "/etc/sysctl.d/99-dnft.conf"
+	says := func(value string) { r.put(t, later, "0644", []byte("net.ipv4.ip_forward = "+value+"\n")) }
+	r.on(t, dnftIPT)
+	t.Cleanup(func() { says("1") })
+	r.root(t, "rm -f "+dockerfw.ForwardingFile)
+	says("0")
+	// boots applies the files as a start of the host does.
+	boots := func(want string) {
+		t.Helper()
+		r.root(t, "systemctl restart systemd-sysctl.service")
+		if got := r.root(t, "sysctl -n net.ipv4.ip_forward"); got != want {
+			t.Errorf("after the files of a boot net.ipv4.ip_forward is %s, want %s", got, want)
+		}
+	}
+	boots("0")
+	if command := r.forwards(t); !strings.Contains(command, "'net.ipv4.ip_forward = 1'") {
+		t.Errorf("the command of the page is %q; want it to turn IPv4 forwarding on now", command)
+	}
+	is := func(want dnftForwards) {
+		t.Helper()
+		r.until(t, time.Minute, func(st dnftStatus) error {
+			if got := st.Backend.Forwarding.IPv4; got != want {
+				return fmt.Errorf("harness: IPv4 forwarding is %+v, want %+v", got, want)
+			}
+			return nil
+		})
+	}
+	is(dnftForwards{Now: true, OffIn: later})
+	if command := r.forwards(t); strings.Contains(command, "ip_forward") {
+		t.Errorf("the page gives the command %q again, which does not help", command)
+	}
+	boots("0")
+	says("1")
+	boots("1")
+	is(dnftForwards{Now: true, AtBoot: true})
 }
 
 // moveByReboot is the move with a restart of the whole host in place of
@@ -390,7 +432,8 @@ func (r *dnftRun) killed(t *testing.T) {
 
 // flush empties the ruleset of the kernel, UFW's, Docker's and Darkpanel's. The
 // table comes back by itself, UFW's rules with the repair that the firewall's
-// status asks for, and Docker's with the restart that health asks for.
+// status asks for, and Docker's with the restart that health asks for. Until UFW is
+// back the host is open, and the page does not say that Darkpanel's rules decide.
 func (r *dnftRun) flush(t *testing.T) {
 	r.begin(t, dnftNFT)
 	open := func(when string) {

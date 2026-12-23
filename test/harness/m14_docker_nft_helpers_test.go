@@ -49,8 +49,9 @@ func dnftOn(ctx context.Context, f *fleet) *dnftRun {
 
 // dnftForwards mirrors dockerfw.Forwards.
 type dnftForwards struct {
-	Now    bool `json:"now"`
-	AtBoot bool `json:"atBoot"`
+	Now    bool   `json:"now"`
+	AtBoot bool   `json:"atBoot"`
+	OffIn  string `json:"offIn,omitempty"`
 }
 
 // dnftIssue mirrors dockerfw.Issue.
@@ -203,6 +204,19 @@ func (r *dnftRun) off(t *testing.T) {
 	}
 }
 
+// forwards runs the command that the page gives this host to turn forwarding on,
+// as it would be with an IPv6 network of Docker's, and answers it.
+func (r *dnftRun) forwards(t *testing.T) string {
+	t.Helper()
+	f := r.until(t, time.Minute, func(dnftStatus) error { return nil }).Backend.Forwarding
+	six := dockerfw.Forwards(f.IPv6)
+	command := dockerfw.Forwarding{IPv4: dockerfw.Forwards(f.IPv4), IPv6: &six, AcceptRA: f.AcceptRA}.Command()
+	if command != "" {
+		m3Run(r.ctx, t, r.f.agent, command)
+	}
+	return command
+}
+
 // names has Docker use backend from its next start on, with the commands of the
 // page's guide. Docker does not turn forwarding on by itself on nftables, and
 // needs it at its start. It has a minute to stop its containers, because one
@@ -210,9 +224,7 @@ func (r *dnftRun) off(t *testing.T) {
 func (r *dnftRun) names(t *testing.T, backend string) {
 	t.Helper()
 	if backend == dnftNFT {
-		r.root(t, `set -e
-printf '%s\n' 'net.ipv4.ip_forward = 1' 'net.ipv6.conf.default.forwarding = 1' 'net.ipv6.conf.all.forwarding = 1' >/etc/sysctl.d/60-docker-forwarding.conf
-sysctl -p /etc/sysctl.d/60-docker-forwarding.conf`)
+		r.forwards(t)
 	}
 	r.root(t, `set -e
 mkdir -p /etc/docker
@@ -522,7 +534,7 @@ for n, target in enumerate(sys.argv[2:]):
 `
 
 // dnftEvent is something that was done to the host during a watch, by the
-// scanner's clock.
+// scanner's clock, and what UFW does from then on until the next one.
 type dnftEvent struct {
 	at   time.Time
 	what string
@@ -588,7 +600,7 @@ func (r *dnftRun) watch(t *testing.T) *dnftWatch {
 	return w
 }
 
-// event notes what is about to be done to the host.
+// event notes what is about to be done to the host while UFW is on.
 func (w *dnftWatch) event(t *testing.T, what string) time.Time {
 	t.Helper()
 	return w.ufw(t, what, dnftUFWOn)
@@ -602,7 +614,7 @@ func (w *dnftWatch) ufw(t *testing.T, what string, ufw dnftUFW) time.Time {
 		t.Fatalf("the scanner's clock says %q: %v", out, err)
 	}
 	at := time.Unix(0, ns)
-	w.events = append(w.events, dnftEvent{at, what})
+	w.events = append(w.events, dnftEvent{at, what, ufw})
 	return at
 }
 
