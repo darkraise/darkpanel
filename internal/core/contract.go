@@ -1110,7 +1110,8 @@ type Journal interface {
 	Append(ctx context.Context, tx *sql.Tx, e JournalEntry) error
 }
 
-// AuditEntry is one row of the audit log (spec section 11).
+// AuditEntry is one row of the audit log (spec section 11), which gives it its
+// ID.
 type AuditEntry struct {
 	ID, Actor, HostID, Action, Phase, ChangeID, Result, ErrorCode, Source string
 	At                                                                    time.Time

@@ -2,15 +2,19 @@ package audit
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oklog/ulid/v2"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
@@ -99,11 +103,11 @@ func TestAuditTables(t *testing.T) {
 	}
 }
 
-func TestRecordKeepsTheIDAndLoginActions(t *testing.T) {
+func TestRecordKeepsLoginActions(t *testing.T) {
 	s, db, _ := newTestStore(t)
 	ctx := context.Background()
 	login := core.AuditEntry{
-		ID: "01JAAAAAAAAAAAAAAAAAAAAAAA", Actor: "anonymous", Action: "core.auth.login", Phase: "login",
+		Actor: "anonymous", Action: "core.auth.login", Phase: "login",
 		Result: "error", ErrorCode: "auth.invalid_credentials", Source: "192.0.2.1", At: t0, Version: 1,
 		Input: json.RawMessage(`{"username":"mallory"}`),
 	}
@@ -120,10 +124,12 @@ func TestRecordKeepsTheIDAndLoginActions(t *testing.T) {
 	if len(got) != 2 || next != "" {
 		t.Fatalf("List = %d entries, next %q; want 2 and no next page", len(got), next)
 	}
-	if len(got[0].ID) != 26 || got[0].ID == login.ID {
-		t.Errorf("logout id = %q, want a new ULID", got[0].ID)
+	for _, e := range got {
+		if _, err := ulid.ParseStrict(e.ID); err != nil {
+			t.Errorf("id %q of %s: %v, want a ULID", e.ID, e.Action, err)
+		}
 	}
-	logout.ID = got[0].ID
+	logout.ID, login.ID = got[0].ID, got[1].ID
 	for i, want := range []core.AuditEntry{logout, login} {
 		if !reflect.DeepEqual(got[i], want) {
 			t.Errorf("entry %d =\n%+v\nwant\n%+v", i, got[i], want)
@@ -286,6 +292,64 @@ func TestListFiltersAndPages(t *testing.T) {
 	empty, next := list(t, s, core.AuditQuery{Actor: "user:nobody"})
 	if empty == nil || len(empty) != 0 || next != "" {
 		t.Errorf("no match = %#v next %q, want an empty non-nil slice", empty, next)
+	}
+}
+
+// A host writes the time of its entries. It must decide neither what is listed
+// above another host's entry, nor whether a page has been read already.
+func TestTheLogIsInTheOrderItWasWritten(t *testing.T) {
+	s, db, clock := newTestStore(t)
+	ctx := context.Background()
+	ahead, behind := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), time.Unix(0, 0).UTC()
+	// A row of an earlier version, whose id was made from its host's time.
+	if _, err := db.Writer().Exec(`INSERT INTO core_audit (id, seq, epoch, at, actor, host_id, action, version, phase, result)
+		VALUES (?, 1, '', ?, 'user:u1', 'h0', 'old', 1, 'apply', 'ok')`,
+		ulid.MustNew(ulid.Timestamp(ahead), rand.Reader).String(), ahead.Format(timeFormat)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"old"}
+	add := func(host, action string, at time.Time) {
+		t.Helper()
+		e := journalEntry(int64(len(want)+1), at)
+		e.Action = action
+		store := func(tx *sql.Tx) error { return s.ingest(ctx, tx, host, "", []core.JournalEntry{e}) }
+		if host == "" {
+			store = func(tx *sql.Tx) error { return s.Append(ctx, tx, e) }
+		}
+		if err := db.Write(ctx, store); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, action)
+	}
+	for i := range 3 {
+		add("h1", fmt.Sprintf("ahead%d", i), ahead.Add(time.Duration(i)*time.Hour))
+		add("h2", fmt.Sprintf("behind%d", i), behind)
+		add("", fmt.Sprintf("own%d", i), clock.Now())
+		if i == 1 {
+			clock.StepBack(time.Hour) // the controller's own clock
+		}
+	}
+	slices.Reverse(want)
+	var got []string
+	for before := ""; ; {
+		page, next := list(t, s, core.AuditQuery{Limit: 3, Before: before})
+		for _, e := range page {
+			got = append(got, e.Action)
+		}
+		if next == "" {
+			break
+		}
+		before = next
+		// What is written meanwhile moves no entry to another page.
+		if err := s.Ingest(ctx, "h1", []core.JournalEntry{journalEntry(int64(100+len(got)), behind)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the log lists\n%v\nwant\n%v", got, want)
+	}
+	if e, _ := list(t, s, core.AuditQuery{Action: "ahead1"}); len(e) != 1 || !e[0].At.Equal(ahead.Add(time.Hour)) {
+		t.Errorf("entry = %+v, want the time its host wrote", e)
 	}
 }
 

@@ -48,9 +48,7 @@ type MemAudit struct {
 
 func (a *MemAudit) add(e core.AuditEntry) {
 	a.next++
-	if e.ID == "" {
-		e.ID = fmt.Sprintf("%026d", a.next)
-	}
+	e.ID = fmt.Sprintf("%026d", a.next)
 	a.entries = append(a.entries, e)
 }
 
@@ -69,7 +67,7 @@ func (a *MemAudit) Append(_ context.Context, _ *sql.Tx, e core.JournalEntry) err
 	return nil
 }
 
-// Record stores e, assigning an id when it has none.
+// Record stores e under an id of its own.
 func (a *MemAudit) Record(_ context.Context, e core.AuditEntry) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()

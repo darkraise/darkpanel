@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -36,9 +35,6 @@ const timeFormat = "2006-01-02T15:04:05.000000000Z"
 type Store struct {
 	db    *store.DB
 	clock core.Clock
-
-	idMu    sync.Mutex
-	entropy *ulid.MonotonicEntropy
 }
 
 var _ core.Audit = (*Store)(nil)
@@ -46,16 +42,28 @@ var _ core.Audit = (*Store)(nil)
 // New returns the audit log of the migrated controller database db. clock
 // stamps entries that arrive without a time.
 func New(db *store.DB, clock core.Clock) *Store {
-	return &Store{db: db, clock: clock, entropy: ulid.Monotonic(rand.Reader, 0)}
+	return &Store{db: db, clock: clock}
 }
 
-// newID returns a ULID stamped with at, so ids sort like the events.
-func (s *Store) newID(at time.Time) (string, error) {
-	s.idMu.Lock()
-	defer s.idMu.Unlock()
-	id, err := ulid.New(ulid.Timestamp(at), s.entropy)
+// nextID returns an id above every one in the log. The log is listed and paged
+// by id, so an entry's place is where it was written, whatever its time says: a
+// host writes the time of its own entries, and any clock can be wrong.
+func (s *Store) nextID(ctx context.Context, tx *sql.Tx) (string, error) {
+	id, err := ulid.New(ulid.Timestamp(s.clock.Now()), rand.Reader)
 	if err != nil {
 		return "", fmt.Errorf("audit: new id: %w", err)
+	}
+	var newest sql.NullString
+	if err := tx.QueryRowContext(ctx, "SELECT max(id) FROM core_audit").Scan(&newest); err != nil {
+		return "", fmt.Errorf("audit: read the newest id: %w", err)
+	}
+	if last, err := ulid.ParseStrict(newest.String); err == nil && id.Compare(last) <= 0 {
+		id = last
+		for i := len(id) - 1; i >= 0; i-- {
+			if id[i]++; id[i] != 0 {
+				break
+			}
+		}
 	}
 	return id.String(), nil
 }
@@ -67,12 +75,9 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, e core.AuditEntry, epoch
 	if e.At.IsZero() {
 		e.At = s.clock.Now()
 	}
-	if e.ID == "" {
-		id, err := s.newID(e.At)
-		if err != nil {
-			return err
-		}
-		e.ID = id
+	id, err := s.nextID(ctx, tx)
+	if err != nil {
+		return err
 	}
 	query := `INSERT INTO core_audit (id, seq, epoch, at, actor, host_id, action, version, phase, change_id, input_json,
 		result, error_code, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -87,7 +92,7 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, e core.AuditEntry, epoch
 	if len(e.Input) > 0 {
 		input = string(e.Input)
 	}
-	_, err := tx.ExecContext(ctx, query, e.ID, seq, epoch, e.At.UTC().Format(timeFormat), e.Actor, null(e.HostID),
+	_, err = tx.ExecContext(ctx, query, id, seq, epoch, e.At.UTC().Format(timeFormat), e.Actor, null(e.HostID),
 		e.Action, e.Version, e.Phase, null(e.ChangeID), input, e.Result, null(e.ErrorCode), null(e.Source))
 	if err != nil {
 		return fmt.Errorf("audit: insert entry: %w", err)
@@ -121,8 +126,8 @@ func (s *Store) Append(ctx context.Context, tx *sql.Tx, e core.JournalEntry) err
 	return s.insert(ctx, tx, fromJournal("", e), "", false)
 }
 
-// Record stores a login or logout (or any event without a change), keeping a
-// supplied ID; an entry without one gets a ULID.
+// Record stores a login or logout, or any event without a change. The log
+// gives the entry its id.
 func (s *Store) Record(ctx context.Context, e core.AuditEntry) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.insert(ctx, tx, e, "", false) })
 }
@@ -153,8 +158,8 @@ func (s *Store) ingest(ctx context.Context, tx *sql.Tx, hostID, epoch string, en
 	return nil
 }
 
-// List returns entries newest first, filtered by the query's exact-match
-// fields and by Before (ids below it). A Limit of 0 or less means
+// List returns the entries stored last first, filtered by the query's
+// exact-match fields and by Before (ids below it). A Limit of 0 or less means
 // DefaultListLimit, and at most MaxListLimit are returned. nextBefore is the
 // last returned id when older matching entries remain, else empty.
 func (s *Store) List(ctx context.Context, q core.AuditQuery) ([]core.AuditEntry, string, error) {

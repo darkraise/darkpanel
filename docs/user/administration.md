@@ -203,6 +203,10 @@ A module is enabled per host. A disabled module's actions and resources answer
   `admin`, the whole input reads `[redacted]` for an action that records what
   only admins may read, such as where backups go.
 
+The log keeps the order in which the controller received its entries. The time
+of an entry comes from the clock of its host, so the entries of a host that was
+offline, or whose clock is wrong, can show times that do not fit that order.
+
 ## Updates and rollouts
 
 A host updates to a signed release on its channel. The
