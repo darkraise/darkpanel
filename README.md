@@ -22,8 +22,9 @@ releases with automatic rollback.
   itself unless you confirm it, and is refused when it would cut your own
   access.
 - **Modules.** [hostinfo](docs/user/modules/hostinfo.md), operating system
-  packages, updates and reboots in [System](docs/user/modules/system.md), a
-  Docker-aware UFW [firewall](docs/user/modules/firewall.md),
+  packages, updates and reboots in [System](docs/user/modules/system.md), a UFW
+  [firewall](docs/user/modules/firewall.md) that also decides who reaches the
+  ports Docker publishes, whether Docker uses iptables or nftables,
   [Docker](docs/user/modules/docker.md), which it can also install and sign in
   to private registries,
   [Tailscale](docs/user/modules/tailscale.md) and its
