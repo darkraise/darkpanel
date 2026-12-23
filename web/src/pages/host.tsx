@@ -1,4 +1,4 @@
-import { Fragment, Suspense } from "react"
+import { Fragment, Suspense, useLayoutEffect, useRef } from "react"
 import { useParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Server } from "lucide-react"
@@ -95,7 +95,17 @@ type Tab = { label: string; value: string; href: string }
 
 // The kit's PageHeader takes its title as a string, so the host page draws the
 // same header parts itself to carry the icon and status pill beside the name.
-function HostHeader({ host, tabs }: { host: Host; tabs: Tab[] }) {
+function HostHeader({ host, tabs, open }: { host: Host; tabs: Tab[]; open: string }) {
+  const strip = useRef<HTMLElement>(null)
+  // The tabs are wider than most windows. The one of the open page is brought
+  // into sight, which on a phone is all that names the page.
+  useLayoutEffect(() => {
+    const tab = strip.current?.querySelector("[aria-current=page]")
+    if (strip.current === null || !tab) return
+    const box = strip.current.getBoundingClientRect()
+    const at = tab.getBoundingClientRect()
+    strip.current.scrollLeft += at.left + at.width / 2 - (box.left + box.width / 2)
+  }, [open])
   return (
     <div className="dr-page-header">
       <Breadcrumb>
@@ -112,7 +122,7 @@ function HostHeader({ host, tabs }: { host: Host; tabs: Tab[] }) {
         </BreadcrumbList>
       </Breadcrumb>
       <SectionHeader level={1} icon={Server} title={host.name} status={hostStatus(host)} />
-      <nav aria-label="Page sections" className="dr-page-header-tabs overflow-x-auto">
+      <nav ref={strip} aria-label="Page sections" className="dr-page-header-tabs overflow-x-auto">
         {tabs.map((tab) => (
           <AdapterLink key={tab.value} to={tab.href} className="dr-page-header-tab shrink-0 whitespace-nowrap" activeClassName="active">
             {tab.label}
@@ -156,7 +166,7 @@ export function HostPage() {
     { label: "Overview", value: "overview", href: base },
     ...hostTabs(moduleRegistry, host, session).map((m) => ({ label: m.label, value: m.id, href: `${base}/${m.id}` })),
   ]
-  const header = <HostHeader host={host} tabs={tabs} />
+  const header = <HostHeader host={host} tabs={tabs} open={moduleId ?? "overview"} />
   const scope = isAdmin(session) ? "admin" : host.scope
   const entry = moduleRegistry.find((m) => m.id === moduleId)
 
