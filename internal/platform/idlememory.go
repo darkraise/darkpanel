@@ -26,7 +26,7 @@ const releaseEvery = 2 * time.Minute
 func KeepSmall(ctx context.Context, log *slog.Logger) {
 	t := time.NewTicker(releaseEvery)
 	defer t.Stop()
-	for {
+	for first := true; ; first = false {
 		select {
 		case <-ctx.Done():
 			return
@@ -36,7 +36,30 @@ func KeepSmall(ctx context.Context, log *slog.Logger) {
 			log.Warn("The service may use more memory than it needs.", "error", err)
 			return
 		}
+		if !first {
+			continue
+		}
+		if err := cacheAnew("/proc/self/exe"); err != nil {
+			log.Warn("The service may use more memory than it needs.", "error", err)
+		}
 	}
+}
+
+// cacheAnew drops what the kernel has cached of the file at path, but for the
+// pages that are mapped now or not yet on disk. The cache holds a file that was
+// written in large pieces in such pieces, and since 2025 a kernel maps a whole one
+// at each page fault: most of the binary, on a host where it was just installed.
+// What page faults read in again is in small ones.
+func cacheAnew(path string) error {
+	f, err := os.Open(path) //nolint:gosec // G304: the caller names the running program
+	if err != nil {
+		return fmt.Errorf("platform: cache the program anew: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := unix.Fadvise(int(f.Fd()), 0, 0, unix.FADV_DONTNEED); err != nil {
+		return fmt.Errorf("platform: cache the program anew: %w", err)
+	}
+	return nil
 }
 
 // releaseMemory returns the free heap to the kernel and unmaps the pages of

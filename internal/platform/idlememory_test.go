@@ -1,9 +1,11 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -64,6 +66,48 @@ func TestKeepSmall(t *testing.T) {
 		cancel()
 		<-ended
 	})
+}
+
+// A kernel that maps as much of a file at a time as it cached at a time maps nearly all of a
+// program that was written in large pieces, however little of it runs.
+func TestCacheInSmallPieces(t *testing.T) {
+	const size, piece, apart = 32 << 20, 1 << 20, 512 << 10
+	path := filepath.Join(t.TempDir(), "program")
+	f, err := os.Create(path) //nolint:gosec // G304: the test makes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	for range size / piece {
+		if _, err := f.Write(bytes.Repeat([]byte{1}, piece)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	mapped := func() int {
+		data, err := unix.Mmap(int(f.Fd()), 0, size, unix.PROT_READ, unix.MAP_PRIVATE)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = unix.Munmap(data) }()
+		before, sum := residentFiles(t), byte(0)
+		for at := 0; at < size; at += apart {
+			sum += data[at]
+		}
+		if sum != size/apart {
+			t.Fatalf("the file reads as %d, want %d", sum, size/apart)
+		}
+		return residentFiles(t) - before
+	}
+	before := mapped()
+	if err := cacheAnew(path); err != nil {
+		t.Fatal(err)
+	}
+	if after := mapped(); after > size/4/1024 {
+		t.Errorf("a look at %d places maps %d kB, %d kB before", size/apart, after, before)
+	}
 }
 
 func TestUnwrittenFiles(t *testing.T) {
