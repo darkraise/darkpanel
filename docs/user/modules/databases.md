@@ -57,8 +57,10 @@ PostgreSQL, `mysqldump` for MySQL; a backup plan that includes the instance
 does this too), create an instance of the new major and load the dumps into it.
 Create the users of the old instance in the new one first: a PostgreSQL dump
 gives its tables to the users who owned them. When the new instance has the name
-of the old one, **Restore** on the snapshots of the dumps loads them; for
-another name, [load them by hand](backups.md#loading-a-dump-by-hand).
+of the old one, **Restore** on the snapshots of the dumps loads them. For
+another name load them yourself, [a PostgreSQL
+dump](backups.md#loading-a-dump-by-hand) with `pg_restore` and [a MySQL
+dump](../../runbook.md#without-darkpanel) with `mysql`.
 
 The image check (see [Docker](docker.md#image-updates)) reports a new image
 of an instance's tag with the notification `image.update_available`, whose
