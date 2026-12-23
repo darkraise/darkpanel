@@ -413,8 +413,8 @@ func (w *world) running(project string) map[string]string {
 
 // resolve is a small docker compose config: it merges the files' services
 // and top-level objects, resolves @DIR@ and the ${NAME} of its env files, and
-// writes paths absolute and mounts, env files and secret files long-form,
-// as Compose does. images is the reference of each service.
+// writes paths absolute, mounts, env files and secret files long-form, and
+// the JSON indented, as Compose does. images is the reference of each service.
 func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
 	vars := []string{"@DIR@", c.dir}
 	for _, f := range c.envFiles {
@@ -503,7 +503,7 @@ func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
 	for k, v := range tops {
 		doc[k] = v
 	}
-	cfg, err := json.Marshal(doc)
+	cfg, err := json.MarshalIndent(doc, "", "  ")
 	return cfg, images, err
 }
 

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -767,6 +768,13 @@ func changedLine(service string, keys []string) core.DiffLine {
 	return core.DiffLine{Op: "+", Text: "service " + cut(service) + ": configuration changed (" + firstNames(keys) + ")"}
 }
 
+// sameValue reports whether a and b are the same value. Compose indents its
+// JSON and orders keys in its own way, and rebase does neither.
+func sameValue(a, b json.RawMessage) bool {
+	var x, y any
+	return bytes.Equal(a, b) || json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
+}
+
 // serviceDiff names the services added, removed and changed between old
 // and next, and the keys that changed: never a value.
 func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLine {
@@ -780,7 +788,7 @@ func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLin
 		now := next[name]
 		var changed []string
 		for _, k := range slices.Sorted(maps.Keys(now)) {
-			if k != "image" && !bytes.Equal(was[k], now[k]) {
+			if k != "image" && !sameValue(was[k], now[k]) {
 				changed = append(changed, k)
 			}
 		}
@@ -789,14 +797,14 @@ func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLin
 				changed = append(changed, k)
 			}
 		}
-		if !bytes.Equal(was["image"], now["image"]) {
+		if !sameValue(was["image"], now["image"]) {
 			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + cut(name) + ": image changed"})
 		}
 		if len(changed) > 0 {
 			slices.Sort(changed)
 			diff = append(diff, changedLine(name, changed))
 		}
-		if bytes.Equal(was["image"], now["image"]) && len(changed) == 0 {
+		if sameValue(was["image"], now["image"]) && len(changed) == 0 {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "service " + cut(name) + " is unchanged"})
 		}
 	}
