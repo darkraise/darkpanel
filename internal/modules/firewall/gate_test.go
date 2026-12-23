@@ -700,6 +700,9 @@ func TestGateOnly(t *testing.T) {
 	deeConfirm(t, h.engine(t), pkOn, `{}`)
 	refused("iptables now and next", "there is nothing to prepare: Docker uses iptables, and its next start does not use nftables", errcode.FirewallUnsupportedIntegration)
 	h.write(pkFile, []byte(`{"firewall-backend": "nftables"}`))
+	refused("no program nft", "install the nftables package: without the program nft neither Docker nor Darkpanel can use nftables", errcode.FirewallUnsupportedIntegration)
+	deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+	h.write(nftPath, nil)
 	if res := h.restore(fwstate.V4, []byte("*filter\n-A FORWARD -m mark --mark 0x1000000/0x1000000 -j ACCEPT\nCOMMIT\n")); res.ExitCode != 0 {
 		t.Fatal(string(res.Stderr))
 	}
@@ -780,8 +783,12 @@ func TestManualRouteDenial(t *testing.T) {
 	if ds := h.status(t); len(ds.ManualDenials) != 1 || len(ds.ManualRoutes) != 0 {
 		t.Errorf("the card on nftables: denials %q, without effect %q", ds.ManualDenials, ds.ManualRoutes)
 	}
-	if got := deeInternet(t, h.deeHost, "tcp", "0.0.0.0", 8080); got != "filtered" {
-		t.Errorf("port 8080 is %s from the internet, want it closed by the denial", got)
+	const denial = ": route deny proto tcp from 0.0.0.0/0 to 172.17.0.2 port 80]"
+	if got := gnDecidedBy(t, h, 8080); !strings.HasPrefix(got, "filtered ") || !strings.HasSuffix(got, denial) {
+		t.Errorf("port 8080 from the internet: %q, want it closed and the denial named", got)
+	}
+	if got := gnDecidedBy(t, gnOn(t), 8080); strings.HasPrefix(got, "filtered ") {
+		t.Errorf("port 8080 from the internet without the denial: %q, want it open to somebody", got)
 	}
 
 	old := &gnHost{nbHost: &nbHost{deeHost: deeNewHost(t)}}
@@ -790,10 +797,34 @@ func TestManualRouteDenial(t *testing.T) {
 		t.Errorf("enable on iptables: %+v, %v; want the plan to call it without effect", pv.Diff, err)
 	}
 	deeConfirm(t, deeEngine(t, old.deeHost), pkOn, `{}`)
-	deeConfirm(t, deeEngine(t, old.deeHost), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
 	if ds := old.status(t); len(ds.ManualDenials) != 0 || len(ds.ManualRoutes) != 1 {
 		t.Errorf("the card on iptables: denials %q, without effect %q", ds.ManualDenials, ds.ManualRoutes)
 	}
+	if got := gnDecidedBy(t, old, 8080); !strings.HasPrefix(got, "filtered ") || strings.Contains(got, "ufw-user-forward") {
+		t.Errorf("port 8080 from the internet on iptables: %q, want it closed for want of a rule and not by the denial", got)
+	}
+}
+
+// gnDecidedBy is what the exposure view says about a TCP port on every address
+// from the internet: the verdict and the rule that decides it.
+func gnDecidedBy(t *testing.T, h *gnHost, port uint16) string {
+	t.Helper()
+	view, err := h.fw().exposureView(t.Context(), h.env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range view.Rows {
+		if row.Proto != "tcp" || row.Addr != "0.0.0.0" || row.Port != port {
+			continue
+		}
+		for _, c := range row.Classes {
+			if c.Class == "internet" {
+				return c.Verdict + " " + c.DecidedBy
+			}
+		}
+	}
+	t.Fatalf("no row for port %d", port)
+	return ""
 }
 
 // TestGateInSync: a table that is not the one of its file, or without one of the

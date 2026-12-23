@@ -141,7 +141,9 @@ func gateText(cfg fwstate.Config, st dockerState) []byte {
 		return nil
 	case !st.available:
 		return st.gateFile
-	case !st.onNFT() && !st.nftNext():
+	case !st.onNFT() && (!st.nftNext() || st.det.NoNFT):
+		// Without the program nft Docker does not start with nftables either, and
+		// what a change does for iptables must not fail for it.
 		return nil
 	}
 	// The mark of somebody else's rule is left alone as long as UFW does not go

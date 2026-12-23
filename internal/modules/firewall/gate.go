@@ -115,10 +115,16 @@ func gateIsLoaded(n *fwstate.DockerNFT) bool { return n != nil && n.Gate4 != nil
 
 // withGate is c with what it does to the gate, so that the host ends with the one
 // that gateText asks for. cfg is UFW's configuration, st Docker's state before c.
-// A repair loads the gate also when nothing differs.
+// A repair loads the gate also when nothing differs. While the integration is on
+// and Docker does not answer, a gate stays, because nobody knows then that none is
+// needed.
 func (f fw) withGate(c change, cfg fwstate.Config, cur fwstate.Loaded, st dockerState) (change, error) {
-	text := gateText(cfg, st.after(c))
-	if len(text) > maxGateText {
+	st = st.after(c)
+	text := gateText(cfg, st)
+	switch {
+	case text == nil && st.cfg.Enabled && !st.available:
+		return c, nil
+	case len(text) > maxGateText:
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration, fmt.Sprintf("%s would be larger than %d MiB", gateName, maxGateText>>20))
 	}
 	now, err := f.hostGate()
@@ -290,7 +296,9 @@ func (f fw) gateDoc(ctx context.Context, env core.Env, resource string) (any, er
 	return gateUnitState{File: fileHash(now.unit), On: now.on}, err
 }
 
-// setGate writes and loads the gate text, after nft has said that it takes it.
+// setGate writes and loads the gate text, after nft has said that it takes it. The
+// unit stays the same from one gate to the next, and making systemd read its files
+// again for every container that starts would be a burden on the host.
 func (f fw) setGate(ctx context.Context, env core.Env, text []byte) error {
 	if err := nftGate(ctx, env, text, "-c"); err != nil {
 		return err
@@ -299,7 +307,11 @@ func (f fw) setGate(ctx context.Context, env core.Env, text []byte) error {
 	if err != nil {
 		return err
 	}
-	for _, op := range []dockerOp{gateFileOp(text), f.gateUnitOp(true), f.gateTableOp(text, old.file.Data)} {
+	ops := []dockerOp{gateFileOp(text)}
+	if !old.withUnit() {
+		ops = append(ops, f.gateUnitOp(true))
+	}
+	for _, op := range append(ops, f.gateTableOp(text, old.file.Data)) {
 		if err := runDockerEffect(ctx, env, f.d, op); err != nil {
 			return err
 		}
@@ -380,12 +392,12 @@ func (f fw) gateTableOp(text, old []byte) dockerOp {
 // gateMismatch fails when n has not loaded the gate of text, or has one for nil.
 func gateMismatch(text []byte, n *fwstate.DockerNFT) error {
 	chain := gateBase
-	switch loaded := gateIsLoaded(n); {
-	case text == nil && loaded:
+	switch there := gateIsLoaded(n); {
+	case text == nil && there:
 		return mismatch("%s is still loaded after the change", gateName)
 	case text == nil:
 		return nil
-	case loaded:
+	case there:
 		if chain = gateDiffers(text, n); chain == "" {
 			return nil
 		}
@@ -499,28 +511,32 @@ func (f fw) takeGate(cur fwstate.Loaded) (*snapshotGate, error) {
 // cur is the loaded state. A table whose file was missing stays as it is, because
 // nobody has its text. It can run twice.
 func (f fw) settleGate(ctx context.Context, env core.Env, was *snapshotGate, cur fwstate.Loaded) error {
+	now, err := f.hostGate()
+	if err != nil {
+		return err
+	}
+	unit := func(on bool) error {
+		if on && now.withUnit() || !on && !now.unit.Present && !now.on {
+			return nil
+		}
+		return setGateUnit(ctx, env, on)
+	}
 	if was != nil && was.File != nil {
 		if err := writeGate(ctx, env, was.File); err != nil {
 			return err
 		}
-		if err := setGateUnit(ctx, env, was.Unit); err != nil {
+		if err := unit(was.Unit); err != nil {
 			return err
 		}
 		return nftGate(ctx, env, was.File)
-	}
-	now, err := f.hostGate()
-	if err != nil {
-		return err
 	}
 	if was == nil && gateIsLoaded(cur.NFT) {
 		if err := nftGate(ctx, env, nil); err != nil {
 			return err
 		}
 	}
-	if (was == nil || !was.Unit) && (now.unit.Present || now.on) {
-		if err := setGateUnit(ctx, env, false); err != nil {
-			return err
-		}
+	if err := unit(was != nil && was.Unit); err != nil {
+		return err
 	}
 	if now.file.Present {
 		return writeGate(ctx, env, nil)
@@ -569,6 +585,8 @@ func (f fw) repairGate(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) (
 			why = "Docker is unavailable: " + st.reason
 		case !st.onNFT() && !st.nftNext():
 			why = "there is nothing to prepare: Docker uses iptables, and its next start does not use nftables"
+		case st.det.NoNFT:
+			why = "install the nftables package: without the program nft neither Docker nor Darkpanel can use nftables"
 		}
 		return c, errcode.New(errcode.FirewallUnsupportedIntegration, why)
 	}

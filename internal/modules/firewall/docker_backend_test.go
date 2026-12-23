@@ -342,6 +342,7 @@ func TestHealthNFT(t *testing.T) {
 // with nftables next has to have Darkpanel's table before that.
 func TestHealthBeforeTheMove(t *testing.T) {
 	h := &nbHost{deeHost: deeNewHost(t)}
+	h.write("/usr/sbin/nft", nil)
 	h.write("/etc/docker/daemon.json", []byte(`{"firewall-backend": "nftables"}`))
 	h.store(t, dockerConfig{Enabled: true, Settings: dockerfw.DefaultSettings()})
 	row := dockerfw.Issue{Level: dockerfw.Degraded, Reason: "Docker starts with nftables next, and Darkpanel's table is not loaded.", Detail: "Do not restart the host yet.", Repairable: true}
