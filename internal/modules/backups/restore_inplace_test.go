@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -1994,6 +1995,51 @@ func TestRunWhileARestoreWaits(t *testing.T) {
 			}
 			if rows := r.lockRows(); len(rows) != 0 {
 				t.Errorf("lock rows after the restore %q, want none", rows)
+			}
+		})
+	}
+}
+
+// restart is a new agent process, whose start takes the restore that waits
+// over: its task goes on, and its change is recovering from then on.
+func (r *inplaceRig) restart(id string) {
+	r.t.Helper()
+	r.eng.Close()
+	r.eng = r.open(true)
+	if err := r.eng.Recover(context.Background()); err != nil {
+		r.t.Fatal(err)
+	}
+	if v, err := r.eng.Change(context.Background(), id); err != nil || v.State != core.StateRecovering {
+		r.t.Fatalf("after the restart the restore is %s, %v; want it recovering", v.State, err)
+	}
+}
+
+// The agent restarts while a restore waits for the host's backup lock. The run
+// that has it borrows the restore's keys all the same, before the restart and
+// after it, and gives them back.
+func TestRunWhileARestoreWaitsThroughARestart(t *testing.T) {
+	for name, during := range map[string]bool{"before the run": false, "while the run has the key": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newInplaceRig(t)
+			r.volumeSnapshot(pgdataPath)
+			r.apply("create", stopPlan("a"))
+			id, release := r.waiting(RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+			restart := sync.OnceFunc(func() { r.restart(id) })
+			if during {
+				r.docker.onStop = func(string) { restart() }
+			} else {
+				restart()
+			}
+			if rec, waited := r.runWaiting("a"); rec.State != RunSucceeded || waited != 0 {
+				t.Errorf("the run waited %s and is recorded %+v, want it to go on at once and succeed", waited, rec)
+			}
+			r.docker.onStop = nil
+			if rows, want := r.lockRows(), []string{RestoreLockKey + " " + id, "compose:shop " + id}; !slices.Equal(rows, want) {
+				t.Errorf("lock rows after the run %q, want the restore to have its key back: %q", rows, want)
+			}
+			release()
+			if done := r.until(id, func(v core.ChangeView) bool { return v.State != core.StateRecovering }); done.State != core.StateCompleted {
+				t.Errorf("the restore ends %s: %+v", done.State, done.Error)
 			}
 		})
 	}

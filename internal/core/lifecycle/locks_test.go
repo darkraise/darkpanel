@@ -629,9 +629,16 @@ func TestRunLockRows(t *testing.T) {
 	}
 }
 
-// A run borrows a key only from an applying change of the one action it
-// names, and gives it back while that change still wants it.
+// A run borrows a key only from an unfinished change of the one action it
+// names, and gives it back while that change still wants it. A task goes on
+// through a restart of the agent, which leaves its change recovering.
 func TestBorrowLockKey(t *testing.T) {
+	for _, state := range []string{core.StateApplying, core.StateRecovering} {
+		t.Run(state, func(t *testing.T) { testBorrowLockKey(t, state) })
+	}
+}
+
+func testBorrowLockKey(t *testing.T, state string) {
 	l := newLkx(t)
 	ctx := context.Background()
 	const owner = "backup-run:a"
@@ -657,6 +664,8 @@ func TestBorrowLockKey(t *testing.T) {
 	done := l.applyAsync(pl.PlanID)
 	l.lk.waitEntered(t)
 	id := l.changeOf(pl.PlanID)
+	in := func(state string) { l.sqlExec("UPDATE core_changes SET state = ? WHERE id = ?", state, id) }
+	in(state)
 
 	if borrow("compose:web", refLkxProbe.Name) {
 		t.Error("borrowed from a change of another action")
@@ -684,6 +693,7 @@ func TestBorrowLockKey(t *testing.T) {
 	if !borrow("compose:web", refLkx.Name) {
 		t.Fatal("the key was not borrowed again")
 	}
+	in(core.StateApplying)
 	unblock()
 	if v := <-done; v.State != core.StateCompleted {
 		t.Fatalf("the change is %s, want completed", v.State)
