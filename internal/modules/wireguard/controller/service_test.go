@@ -92,6 +92,19 @@ func TestCutFirst(t *testing.T) {
 	h.Peers = append(h.Peers, mesh.InterfacePeer{PublicKey: key, Address: netip.MustParseAddr("10.83.7.129")})
 	first(e.pass(), "web-2 cut")
 	e.knows("web-2", "web-1", "web-3")
+
+	// A host that is removed goes in the same way.
+	gone := e.held("web-3").key
+	e.run("network.update", mesh.NetworkUpdateInput{Network: "office", MTU: 1310})
+	e.run("host.remove", mesh.HostRemoveInput{Network: "office", HostID: "web-3"})
+	if got := e.pass(); len(got) < 2 || !slices.Equal(slices.Sorted(slices.Values(got[:2])), []string{"web-1 apply", "web-2 cut"}) {
+		t.Errorf("without web-3 the pass changed %q", got)
+	}
+	for _, host := range []string{"web-1", "web-2"} {
+		if slices.Contains(e.peersOf(host), gone) {
+			t.Errorf("%s still lets web-3 in", host)
+		}
+	}
 }
 
 func TestHostDecides(t *testing.T) {
@@ -167,6 +180,21 @@ func TestKeyRefused(t *testing.T) {
 	const want = "web-2 to be replaced: this is a key of web-1\nweb-2 to be replaced: the host had this key before"
 	if got := e.notes(); got != want {
 		t.Errorf("the audit log says\n%s\nwant\n%s", got, want)
+	}
+
+	// The key of a device and a former one of another host are no better.
+	e.run("device.add", phone("web-1"))
+	for _, key := range []string{e.device("phone").PublicKey, first} {
+		e.clock.Advance(25 * time.Hour)
+		e.pass()
+		e.held("web-3").key = key
+		e.pass()
+		if e.held("web-3").key == key || e.member("web-3").PublicKey == key {
+			t.Error("web-3 goes on with a key that it must not use")
+		}
+	}
+	if got := strings.TrimPrefix(e.notes(), want); got != "\nweb-3 to be replaced: this is a key of phone\nweb-3 to be replaced: this is a key of web-2" {
+		t.Errorf("then the audit log says %s", got)
 	}
 
 	// One that goes on with it has failed, and is told less and less often.

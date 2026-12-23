@@ -1,14 +1,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/modules/wireguard"
@@ -51,5 +55,56 @@ func TestWireGuardRecords(t *testing.T) {
 	}
 	if n := strings.Count(string(entries), `"input":"[redacted]"`); changes == 0 || n != changes || strings.Contains(string(entries), "web-2") {
 		t.Errorf("of %d changes a viewer reads %s", changes, entries)
+	}
+}
+
+// TestWireGuardRefusesOthers shows that nobody below admin plans, applies or
+// reads anything of the module, whether by a session or by an API token.
+func TestWireGuardRefusesOthers(t *testing.T) {
+	h := newHarnessWith(t, wireguard.Module())
+	reached := func(what string) error { return errors.New(what + " reached the dispatcher") }
+	h.disp.PlanFunc = func(_ context.Context, _ core.Principal, _ string, a core.ActionRef, _ json.RawMessage, _ core.PlanOptions) (core.PlanView, error) {
+		return core.PlanView{}, reached(a.Name)
+	}
+	h.disp.ApplyFunc = func(_ context.Context, _ core.Principal, _ string, a core.ActionRef, _ string, _ core.ApplyOptions) (core.ChangeView, error) {
+		return core.ChangeView{}, reached(a.Name)
+	}
+	h.disp.ReadFunc = func(_ context.Context, _ core.Principal, _ string, a core.ActionRef, _ json.RawMessage) (json.RawMessage, error) {
+		return nil, reached(a.Name)
+	}
+	const input, planID = `{"input":{}}`, `{"planId":"p1"}`
+	tokens := map[core.Scope]string{}
+	for _, scope := range []core.Scope{core.ScopeRead, core.ScopeOperate, core.ScopeAdmin} {
+		tokens[scope] = h.token(scope)
+	}
+	asked := 0
+	for _, a := range wireguard.Module().Manifest().Actions {
+		route := "/api/v1/actions/"
+		if a.Spec.Side == core.SideAgent {
+			route = "/api/v1/hosts/" + testHostID + "/actions/"
+		}
+		route += a.Spec.Name + "/v1/"
+		requests := map[string]string{route + opRead: input}
+		if a.Spec.Class != core.ClassRead {
+			requests = map[string]string{route + opPlan: input, route + opApply: planID}
+		}
+		for path, body := range requests {
+			for scope, token := range tokens {
+				rec := h.serve(withToken(request("POST", path, body), token))
+				if refused := strings.Contains(rec.Body.String(), string(errcode.Forbidden)) && rec.Code == http.StatusForbidden; refused == (scope == core.ScopeAdmin) {
+					t.Errorf("a token with the scope %s gets %d from %s: %s", scope, rec.Code, path, rec.Body)
+				}
+			}
+			asked++
+		}
+		for who, scope := range map[string]core.Scope{"viewer": core.ScopeRead, "operator": core.ScopeOperate} {
+			member := core.Principal{Actor: "user:m", UserID: "m", Access: core.Access{Hosts: map[string]core.Scope{testHostID: scope}}}
+			if err := authorizeAction(member, a, testHostID); errcode.From(err).Code != errcode.Forbidden {
+				t.Errorf("a %s of the host gets %v from %s", who, err, a.Spec.Name)
+			}
+		}
+	}
+	if asked < 30 {
+		t.Errorf("only %d routes were asked", asked)
 	}
 }
