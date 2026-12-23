@@ -1,9 +1,12 @@
-// The M12 fixture data: what the backups, databases, stacks and image update
-// reads answer, in their API shapes, for the state boards, the unit tests and
-// the e2e mock API. Each worst case holds what spec UX-10 asks a page to hold:
-// 200 plans, 500 snapshots, 50 commits behind and 60-character names (40 for
-// plan slugs and stack names, whose patterns stop there). A test holds every
-// export to the schema of the action that answers it.
+// The M12 fixture data: what the backups, databases, stacks, image update and
+// registry sign-in reads answer, in their API shapes, for the state boards, the
+// unit tests and the e2e mock API. Each worst case holds what spec UX-10 asks a
+// page to hold: 200 plans, 500 snapshots, 50 commits behind and 60-character
+// names (40 for plan slugs and stack names, whose patterns stop there), or the
+// most that the action itself allows. A test holds every export to the schema of
+// the action that answers it.
+
+import type { Change, Plan } from "@/api/types"
 
 import restoreTexts from "./backups/restore-texts.json" with { type: "json" }
 
@@ -804,6 +807,7 @@ export interface M12ContainerUpdate {
 
 export interface M12ImageUpdates {
   checkedAt: string
+  retryDue?: boolean
   refusedSignIns: string[]
   references: M12ImageRef[]
   projects: M12ProjectUpdate[]
@@ -903,3 +907,221 @@ export const imagesEvery: M12ImageUpdates = {
 
 // A project's window (docker.project.autoupdate).
 export const autoUpdateWindow = { project: "shop", start: "03:00", end: "05:00" }
+
+// ---- Registry sign-ins (docker.registry.list, .login and .logout)
+
+export interface M12SignIn {
+  registry: string
+  user: string
+  setAt: string
+  state: "accepted" | "unchecked" | "refused" | "unreadable"
+  stateAt: string
+}
+
+const signIn = (registry: string, user: string, state: M12SignIn["state"], days: number): M12SignIn => ({ registry, user, setAt: at(60 * 24 * days), state, stateAt: at(40) })
+
+// signInsDefault is what the host of imagesEvery and imagesRefused has stored, in
+// every state. It has no sign-in to ghcr.io.
+export const signInsDefault: M12SignIn[] = [
+  signIn("docker.io", "acmebot", "accepted", 12),
+  signIn("harbor.example.com", "robot$deploy", "unchecked", 3),
+  signIn("quay.io", "acme+reports", "accepted", 30),
+  signIn("registry.gitlab.com", "gitlab+deploy-token-17", "refused", 90),
+  signIn("registry.internal.example:5000", "web-1", "unreadable", 200),
+]
+
+// signInsWorst is as many sign-ins as a host keeps, all refused, with the longest
+// names: 253 characters for a registry, one label of it without a place to break,
+// and 255 for a user.
+export const signInsWorst: M12SignIn[] = Array.from({ length: 20 }, (_, i) =>
+  signIn([LONG(`registry-${String(i).padStart(2, "0")}`, 63), "x".repeat(63), LONG("mirrors", 63), LONG("company", 57), "com"].join("."), LONG("robot", 255), "refused", 90),
+)
+
+const HOST = "01JE00000000000000000000H1"
+
+const registryPlan = (action: string, confirmation: string | null, ...lines: string[]): Plan => ({
+  planId: "01JF00000000000000000PLAN1",
+  hostId: HOST,
+  action,
+  version: 1,
+  inputHash: hex(31, 64),
+  diff: lines.map((l) => ({ op: l.charAt(0), text: l.slice(2) })),
+  guards: [],
+  expiresAt: at(-10),
+  confirmation,
+})
+
+const loginPlan = (first: string[], ...more: string[]) =>
+  registryPlan(
+    "docker.registry.login",
+    null,
+    ...first,
+    "  every pull on this host uses it: images, Compose projects, Git stacks, databases, Darkpanel's own containers and update checks",
+    "  whoever writes a stack or Compose file for this host, an untrusted Git stack included, can then run every image this account can read",
+    "  the password is stored sealed, and readable by root in /var/lib/darkpanel/agent/docker-config/config.json",
+    ...more,
+  )
+
+const { registry: LONG_REGISTRY, user: LONG_USER } = signInsWorst[0]!
+
+// The plans of a sign-in and of a sign-out. The first sign-in of a host takes the
+// place of what root wrote into Docker's configuration by hand.
+export const registryPlans = {
+  first: loginPlan([
+    "- the entry for quay.io that was made by hand in config.json",
+    "- the setting proxies that was made by hand in config.json",
+    "+ the sign-in of acme-bot to ghcr.io, which ghcr.io just accepted",
+  ]),
+  replace: loginPlan(
+    ["- the sign-in of old-bot to Docker Hub", "+ the sign-in of acmebot to Docker Hub, which Docker Hub just accepted"],
+    "  Docker Hub counts the pulls and checks of all hosts with this account together",
+  ),
+  unchecked: loginPlan([
+    "+ the sign-in of robot$deploy to harbor.example.com",
+    "  harbor.example.com takes any password, so this one is not checked; a wrong one shows at the first pull",
+  ]),
+  silent: loginPlan([
+    "+ the sign-in of web-1 to registry.internal.example:5000",
+    "  registry.internal.example:5000 did not say whether it looks at passwords, so this one counts as not checked; a wrong one shows at the first pull",
+  ]),
+  worst: loginPlan([`- the sign-in of ${LONG_USER} to ${LONG_REGISTRY}`, `+ the sign-in of ${LONG_USER} to ${LONG_REGISTRY}, which ${LONG_REGISTRY} just accepted`]),
+  signOut: registryPlan(
+    "docker.registry.logout",
+    "ghcr.io",
+    "- the sign-in of acme-bot to ghcr.io",
+    "  containers made from images of ghcr.io: shop-web-1, shop-worker-1",
+    "  running containers keep running; private images of ghcr.io can then not be pulled, checked or updated",
+    "  older copies of the agent's database keep the sealed password: revoke the token at ghcr.io to end its use",
+  ),
+}
+
+export interface M12SignInRefusal {
+  // What stood in the form's field Registry.
+  typed: string
+  code: string
+  detail: string
+  errors: { path: string; message: string }[]
+}
+
+const atFields = (code: string, typed: string, ...errors: M12SignInRefusal["errors"]): M12SignInRefusal => ({ typed, code, detail: errors.map((e) => e.message).join("; "), errors })
+const atRegistry = (code: string, typed: string, message: string) => atFields(code, typed, { path: "/registry", message })
+const unreachable = (typed: string, message: string) => atRegistry("docker.registry_unreachable", typed, message)
+
+// What the plan of a sign-in is refused with.
+export const signInRefusals = {
+  password: atFields("docker.registry_refused", "ghcr.io", { path: "/password", message: "ghcr.io refused this user with this password or token. An account with two-factor sign-in needs a token." }),
+  noAddress: unreachable("ghcr.oi", "no address was found for ghcr.oi; check the name"),
+  noAnswer: unreachable("registry.internal.example:5000", "nothing answered at registry.internal.example:5000"),
+  slow: unreachable("harbor.example.com", "harbor.example.com did not answer within 15 s"),
+  proxy: unreachable("ghcr.io", "a proxy or firewall between this host and ghcr.io refused the request; check the proxy that Docker uses on this host"),
+  busy: unreachable("harbor.example.com", "harbor.example.com answers with HTTP 503; try again later"),
+  limited: unreachable("docker.io", "Docker Hub takes no more requests for now; try again later"),
+  lockedOut: unreachable("docker.io", "Docker Hub has locked this user or this host's address out for some minutes after too many wrong sign-ins; try again later"),
+  certificate: unreachable(
+    "registry.internal.example:5000",
+    "Docker does not trust the certificate of registry.internal.example:5000; put its CA certificate into /etc/docker/certs.d/registry.internal.example:5000/ca.crt on the host",
+  ),
+  certificateHub: unreachable(
+    "docker.io",
+    "Docker does not trust the certificate that it was shown for Docker Hub; if a proxy or firewall opens the connection, add its CA certificate to those of the host and restart Docker",
+  ),
+  plainHttp: unreachable("10.0.0.5:5000", "10.0.0.5:5000 answers without TLS, which Docker takes only from a registry that insecure-registries in /etc/docker/daemon.json names"),
+  unknown: unreachable("harbor.example.com", "Docker could not ask harbor.example.com; the agent's log has its answer"),
+  noRegistry: atRegistry("docker.registry_invalid", "www.example.com", "www.example.com answered, but not as a container registry (HTTP 404)"),
+  odd: atRegistry("docker.registry_invalid", "harbor.example.com", "harbor.example.com answered the sign-in with HTTP 400; check the name, the user and the password"),
+  full: atRegistry("request.invalid_input", "ghcr.io", "this host holds 20 sign-ins, the most it keeps; remove one first"),
+  web: atRegistry("request.invalid_input", "github.com", "GitHub's registry is ghcr.io"),
+  noHost: atRegistry("request.invalid_input", "registry", "a registry's name has a dot or a port, such as registry.example.com"),
+  misspelt: atRegistry("request.invalid_input", "ghcr..io", "a registry's name is a host with an optional port, such as registry.example.com:5000"),
+  // Each field that is wrong has its own message.
+  fields: atFields(
+    "request.invalid_input",
+    "ghcr.io/acme",
+    { path: "/registry", message: "name the registry without a path, such as ghcr.io" },
+    { path: "/user", message: "a user name holds no colon" },
+    { path: "/password", message: "a password is one line; for a Google key use the user _json_key_base64" },
+  ),
+  // No field is wrong: something of somebody else's stands in the way on the host.
+  directory: {
+    typed: "ghcr.io",
+    code: "docker.compose_unavailable",
+    detail: "/var/lib/darkpanel/agent/docker-config exists and is not Darkpanel's; move it away",
+    errors: [],
+  } as M12SignInRefusal,
+  worst: unreachable(LONG_REGISTRY, `Docker does not trust the certificate of ${LONG_REGISTRY}; put its CA certificate into /etc/docker/certs.d/${LONG_REGISTRY}/ca.crt on the host`),
+}
+
+const refusedDeploy = (step: string): Change => ({
+  id: "01JF000000000000000DEPLOY4",
+  hostId: HOST,
+  action: "stacks.stack.deploy",
+  version: 1,
+  class: "compensable",
+  state: "failed",
+  actor: "user:01JE000000000000000000U002",
+  createdAt: at(6),
+  updatedAt: at(5),
+  revertDeadline: null,
+  output: null,
+  error: { code: "docker.registry_refused", message: `ghcr.io refused the image of service web in project shop: it asks for a sign-in, or has no such image; ${step}` },
+  compensatedBy: null,
+  parentChangeId: null,
+  owner: null,
+  repairedBy: null,
+  repairOutcome: null,
+  override: null,
+})
+
+// The deploy of a stack whose image its registry keeps back.
+export const refusedDeploys = {
+  default: refusedDeploy("an admin can sign in under Registries on the host's Docker tab"),
+  // Nobody can change the host's sign-ins while its Docker module is off.
+  moduleOff: refusedDeploy("turn the docker module on to change its sign-ins"),
+}
+
+// stacksOf is what the updates tell of a host that runs Git stacks alone.
+const stacksOf = (references: M12ImageRef[]): M12ImageUpdates => ({
+  checkedAt: at(40),
+  refusedSignIns: [...new Set(references.filter((r) => r.reason === "registry sign-in refused").map((r) => r.registry))],
+  references,
+  projects: [...new Set(references.flatMap((r) => r.projects))]
+    .sort()
+    .map((name) => ({ project: name, owner: "stacks", target: name, updateAvailable: false, ...NO_WINDOW, windowOpen: false, digest: "", updateDue: false, lastAttempt: null })),
+  containers: references
+    .flatMap((r) => r.containers.map((name): M12ContainerUpdate => ({ name, ref: r.ref, project: r.projects[0]!, status: r.status, update: false, updatable: true })))
+    .sort((a, b) => (a.name < b.name ? -1 : 1)),
+})
+
+// imagesRefused has an image that its registry kept back for each reason, a project
+// with the images of two such registries, and a public image of one of them.
+export const imagesRefused = stacksOf([
+  ref("acme/billing:2.1", "unknown", ["billing-web-1"], ["billing"], "registry sign-in lacks access"),
+  ref("ghcr.io/acme/shop-web:3.2", "unknown", ["shop-web-1"], ["shop"], "needs registry sign-in"),
+  ref("ghcr.io/acme/shop-worker:3.2", "unknown", ["shop-worker-1"], ["shop"], "needs registry sign-in"),
+  ref("ghcr.io/acme/status:1.4", "current", ["shop-status-1"], ["shop"]),
+  ref("prom/prometheus:v3.1", "unknown", ["monitoring-prometheus-1"], ["monitoring"], "rate limited"),
+  ref("redis:7.4", "current", ["shop-redis-1"], ["shop"]),
+  ref("registry.gitlab.com/acme/payments:4.1", "unknown", ["shop-payments-1"], ["shop"], "registry sign-in refused"),
+])
+
+// imagesAskedAgain is the same host right after its sign-in to ghcr.io, before the
+// check that this makes due.
+export const imagesAskedAgain: M12ImageUpdates = {
+  ...imagesRefused,
+  retryDue: true,
+  references: imagesRefused.references.map((r) => (r.registry === "ghcr.io" ? { ...r, retryAfter: at(0) } : r)),
+}
+
+// imagesRefusedWorst is 200 containers in 20 projects, each with the images of a
+// registry with the longest name.
+export const imagesRefusedWorst = stacksOf(
+  signInsWorst.map(({ registry }, i) =>
+    ref(
+      `${registry}/a:${LONG("v1", 128)}`,
+      "unknown",
+      Array.from({ length: 10 }, (_, n) => LONG(`container-${String(20 * n + i).padStart(3, "0")}`, 60)),
+      [LONG(`stack-${String(i).padStart(2, "0")}`, 40)],
+      (["needs registry sign-in", "registry sign-in refused", "registry sign-in lacks access"] as const)[i % 3],
+    ),
+  ),
+)

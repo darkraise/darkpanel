@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
 import * as fx from "@/modules/m12-fixtures"
 import { M12_READS } from "../../e2e/fixtures"
-import { problems, schemaFile, schemaOf } from "./schema-check"
+import { problems, schemaFile, schemaOf, type Schema } from "./schema-check"
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
+const read = (file: string) => readFileSync(path.join(web, "..", file), "utf8")
 
 // choices are the values the input of action takes for field, where the read
 // that answers the same field names none.
@@ -18,7 +19,7 @@ function choices(action: string, field: string): unknown[] {
 // The exports that are no whole output: texts and errors the tests below hold,
 // TestQuotedTexts of web/m12_fixtures_test.go and TestWebTexts of
 // internal/modules/backups.
-const PARTS = ["m12Now", "sftpPublicKey", "sftpKnownHosts", "planRestored", "planWithheld", "withholdRefusal", "newKeyPairRefusal", "locationRefusal", "destinationTests", "restoreNoSpace", "restorePlans", "restoreRefusals", "restoreFailures", "restrictedRefusal"]
+const PARTS = ["m12Now", "sftpPublicKey", "sftpKnownHosts", "planRestored", "planWithheld", "withholdRefusal", "newKeyPairRefusal", "locationRefusal", "destinationTests", "restoreNoSpace", "restorePlans", "restoreRefusals", "restoreFailures", "restrictedRefusal", "registryPlans", "signInRefusals", "refusedDeploys"]
 
 describe("M12 fixtures", () => {
   // Each fixture by its export's name, as the output it stands in.
@@ -63,6 +64,11 @@ describe("M12 fixtures", () => {
     imagesNeverChecked: ["docker.images.updates", fx.imagesNeverChecked],
     imagesCurrent: ["docker.images.updates", fx.imagesCurrent],
     imagesEvery: ["docker.images.updates", fx.imagesEvery],
+    imagesRefused: ["docker.images.updates", fx.imagesRefused],
+    imagesAskedAgain: ["docker.images.updates", fx.imagesAskedAgain],
+    imagesRefusedWorst: ["docker.images.updates", fx.imagesRefusedWorst],
+    signInsDefault: ["docker.registry.list", { registries: fx.signInsDefault }],
+    signInsWorst: ["docker.registry.list", { registries: fx.signInsWorst }],
     autoUpdateWindow: ["docker.project.autoupdate", fx.autoUpdateWindow],
   }
 
@@ -100,6 +106,100 @@ describe("M12 fixtures", () => {
     for (const field of ["status", "reason"] as const) {
       expect([...new Set(fx.imagesEvery.references.map((r) => r[field]))].sort()).toEqual([...properties![field]!.enum!].sort())
     }
+  })
+})
+
+describe("the fixtures of the registry sign-ins", () => {
+  const { schemas } = (JSON.parse(read("docs/api/openapi.json")) as { components: { schemas: Record<"Plan" | "Change", Schema> } }).components
+  const plans = Object.entries(fx.registryPlans)
+  const refusals = Object.entries(fx.signInRefusals)
+  const propertiesOf = (action: string, side: "input" | "output", field: string) => Object.values(schemaOf(action, side).$defs!).find((d) => d.properties?.[field] !== undefined)!.properties!
+  const files = ["registry_login.go", "registry_logout.go", "registryauth/answer.go", "registryauth/file.go", "registryauth/host.go", "registryauth/reference.go"]
+  const agent = files.map((f) => read(`internal/modules/docker/${f}`)).join("\n").replace(/" ?\+\s*"/g, "")
+  // limit is a number that the agent keeps to.
+  const limit = (name: string) => Number(new RegExp(`\\b${name}\\s+= (\\d+)`).exec(agent)?.[1])
+
+  test("the sign-ins are in every state and in the order of their registries", () => {
+    expect([...new Set(fx.signInsDefault.map((s) => s.state))].sort()).toEqual([...propertiesOf("docker.registry.list", "output", "state").state!.enum!].sort())
+    for (const list of [fx.signInsDefault, fx.signInsWorst]) expect(list.map((s) => s.registry)).toEqual([...new Set(list.map((s) => s.registry))].sort())
+  })
+
+  test("the worst case is as many sign-ins as a host keeps, with the longest names", () => {
+    expect(fx.signInsWorst).toHaveLength(limit("Max"))
+    for (const { registry, user } of fx.signInsWorst) {
+      expect([registry.length, user.length]).toEqual([limit("maxRegistry"), limit("maxRegistryUser")])
+      for (const label of registry.split(".")) expect(label).toMatch(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/)
+    }
+  })
+
+  // A reason tells which sign-in the host holds for the registry: none that it can
+  // read, one that is set aside, or one that the registry takes.
+  test("what the images say of a registry fits the sign-in stored for it", () => {
+    const fits: Record<string, (fx.M12SignIn["state"] | undefined)[]> = {
+      "needs registry sign-in": [undefined, "unreadable"],
+      "registry sign-in refused": ["refused"],
+      "registry sign-in lacks access": ["accepted", "unchecked"],
+    }
+    for (const { references, refusedSignIns } of [fx.imagesEvery, fx.imagesRefused]) {
+      expect(refusedSignIns).toEqual(fx.signInsDefault.filter((s) => s.state === "refused").map((s) => s.registry))
+      const asked = references.filter((r) => r.reason in fits)
+      expect(asked).not.toEqual([])
+      for (const { ref, registry, reason } of asked) expect(fits[reason], ref).toContain(fx.signInsDefault.find((s) => s.registry === registry)?.state)
+    }
+  })
+
+  test("the refused images have every reason that a sign-in can end, and one project has two of their registries", () => {
+    const { references, projects } = fx.imagesRefused
+    for (const reason of ["needs registry sign-in", "registry sign-in refused", "registry sign-in lacks access", "rate limited"]) expect(references.map((r) => r.reason)).toContain(reason)
+    const registries = projects.map((p) => new Set(references.filter((r) => r.status === "unknown" && r.projects.includes(p.project)).map((r) => r.registry)).size)
+    expect(Math.max(...registries)).toBe(2)
+  })
+
+  test("after a sign-in the images of its registry are due, those that are known too, and no others", () => {
+    const { references, retryDue } = fx.imagesAskedAgain
+    expect(retryDue).toBe(true)
+    const due = references.filter((r) => r.retryAfter !== undefined && Date.parse(r.retryAfter) <= Date.parse(fx.m12Now))
+    expect([...new Set(due.map((r) => r.registry))]).toEqual(["ghcr.io"])
+    expect(due).toEqual(references.filter((r) => r.registry === "ghcr.io"))
+    expect(new Set(due.map((r) => r.status))).toEqual(new Set(["unknown", "current"]))
+  })
+
+  test.each(plans)("the plan %s is one of an action that exists", (name, plan) => {
+    expect(problems(schemas.Plan, plan)).toEqual([])
+    for (const { op, text } of plan.diff) expect([op, text]).toEqual([expect.stringMatching(/^[-+ ]$/), expect.stringMatching(/^\S/)])
+    const signsOut = name === "signOut"
+    expect(plan.action).toBe(signsOut ? "docker.registry.logout" : "docker.registry.login")
+    // Only a sign-out asks for the registry's name.
+    expect(plan.confirmation).toBe(signsOut ? "ghcr.io" : null)
+  })
+
+  test.each(refusals)("the refusal %s has a code that exists, and is at a field of the form unless the host is in the way", (name, { code, detail, errors }) => {
+    expect(read("internal/core/errcode/errcode.go")).toContain(`Code = "${code}"`)
+    const fields = Object.keys(propertiesOf("docker.registry.login", "input", "registry")).map((f) => `/${f}`)
+    for (const { path } of errors) expect(fields).toContain(path)
+    expect(errors.length === 0).toBe(name === "directory")
+    if (errors.length > 0) expect(detail).toBe(errors.map((e) => e.message).join("; "))
+  })
+
+  test.each(Object.entries(fx.refusedDeploys))("the deploy %s is a change that a registry's refusal ended", (_, change) => {
+    expect(problems(schemas.Change, change)).toEqual([])
+    expect([change.state, change.error?.code, existsSync(schemaFile(change.action))]).toEqual(["failed", "docker.registry_refused", true])
+  })
+
+  // The boards and the pages' tests show the words an admin reads, so what stands
+  // between two names has to be in the agent's code as it is.
+  test("the plans and refusals say what the agent says", () => {
+    const { registry, user } = fx.signInsWorst[0]!
+    const names = [registry, user, ...fx.signInsDefault.flatMap((s) => [s.registry, s.user]), ...refusals.map(([, r]) => r.typed)]
+    names.push("Docker Hub", "ghcr.io", "acme-bot", "old-bot", "proxies", "/var/lib/darkpanel/agent/docker-config")
+    const literal = names.sort((a, b) => b.length - a.length).map((n) => n.replace(/[.$+]/g, "\\$&"))
+    const variable = new RegExp(`${literal.join("|")}|\\b[a-z]+(?:-[a-z]+)*-[0-9]\\b|[0-9]+`)
+    const texts = [...plans.flatMap(([, p]) => p.diff.map((d) => d.text)), ...refusals.flatMap(([, r]) => (r.errors.length === 0 ? [r.detail] : r.errors.map((e) => e.message)))]
+    expect(texts.flatMap((t) => t.split(variable)).filter((part) => !agent.includes(part))).toEqual([])
+    expect([fx.signInRefusals.slow.detail, fx.signInRefusals.full.detail]).toEqual([
+      expect.stringContaining(`within ${limit("registryAskLimit")} s`),
+      expect.stringContaining(`holds ${limit("Max")} sign-ins`),
+    ])
   })
 })
 
