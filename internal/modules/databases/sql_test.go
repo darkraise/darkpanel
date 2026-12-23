@@ -174,7 +174,7 @@ func TestNamesRefusedBeforeStatements(t *testing.T) {
 	// The exported helper refuses the same names.
 	inst := instanceOf("pg1", EnginePostgres, "16", "", "")
 	for _, name := range append(bad, "postgres", "pg_x") {
-		if err := CreateDatabase(context.Background(), core.Env{}, inst, name); errcode.From(err).Code != errcode.InvalidInput {
+		if err := CreateDatabase(context.Background(), r.docker, inst, name, "", nil); errcode.From(err).Code != errcode.InvalidInput {
 			t.Errorf("CreateDatabase(%q): %v, want %s", name, err, errcode.InvalidInput)
 		}
 	}

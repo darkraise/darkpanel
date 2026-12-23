@@ -33,9 +33,6 @@ const connectableName = `^[A-Za-z0-9_.-]{1,63}$`
 
 var connectable = lazyregexp.New(connectableName)
 
-// dockerClient is the daemon CreateDatabase reaches; tests replace it.
-var dockerClient = func() Execer { return dockerapi.New(dockerapi.DefaultSocket) }
-
 // DatabaseInput names a database of an instance.
 type DatabaseInput struct {
 	Name     string `json:"name" jsonschema:"pattern=^[a-z0-9][a-z0-9-]{0\\,30}$" jsonschema_description:"The instance's name."`
@@ -187,12 +184,13 @@ func createDatabase(ctx context.Context, api Execer, inst Instance, db, owner st
 }
 
 // CreateDatabase creates database name in inst unless it is there. On
-// PostgreSQL the database is closed to every user it is not granted to.
-func CreateDatabase(ctx context.Context, _ core.Env, inst Instance, name string) error {
+// PostgreSQL it belongs to owner, or to the superuser when that is "", is
+// open to coOwners, who may create in it too, and closed to everybody else.
+func CreateDatabase(ctx context.Context, api Execer, inst Instance, name, owner string, coOwners []string) error {
 	if err := checkIdent(inst.Engine, "/database", name, reservedDatabases[inst.Engine]); err != nil {
 		return err
 	}
-	return createDatabase(ctx, dockerClient(), inst, name, "", nil)
+	return createDatabase(ctx, api, inst, name, owner, coOwners)
 }
 
 // databaseCreate has no undo: removing a database is databases.database.drop

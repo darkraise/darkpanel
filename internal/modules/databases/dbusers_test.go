@@ -512,20 +512,21 @@ func TestDatabaseCreateNoUndo(t *testing.T) {
 		t.Errorf("the MySQL database.create ran %q, want %q", got, want)
 	}
 
-	// The exported helper runs the same statement on the daemon it is given.
-	prev := dockerClient
-	dockerClient = func() Execer { return r.docker }
-	t.Cleanup(func() { dockerClient = prev })
+	// The exported helper runs the same statement on the daemon it is given,
+	// for the owners it is given.
 	r.answer(facts{})
 	inst, err := LoadInstance(ctx, r.db, coretest.Sealer{}, "pg1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CreateDatabase(ctx, core.Env{}, inst, "restored"); err != nil {
+	if err := CreateDatabase(ctx, r.docker, inst, "restored", "app", []string{"web"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := r.changes(), []string{"postgres: " + pgCreateDatabase}; !slices.Equal(got, want) {
 		t.Errorf("CreateDatabase ran %q, want %q", got, want)
+	}
+	if c := r.docker.execs[len(r.docker.execs)-1].Cmd; !slices.Contains(c, "db=restored") || !slices.Contains(c, "owner=app") || !slices.Contains(c, `others=["web"]`) {
+		t.Errorf("CreateDatabase ran %q, want the database restored of app, which web may use too", c)
 	}
 
 	// The drop names what would be lost and when it was last dumped.

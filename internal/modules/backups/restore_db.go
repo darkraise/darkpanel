@@ -27,11 +27,8 @@ const (
 	instanceAskTimeout = time.Minute
 )
 
-// Seams for tests.
-var (
-	instanceExecer = func(d *dockerapi.Client) databases.Execer { return d }
-	createDatabase = databases.CreateDatabase
-)
+// instanceExecer is a seam for tests.
+var instanceExecer = func(d *dockerapi.Client) databases.Execer { return d }
 
 // unconfirmedDump follows a snapshot's id in the refusals of one.
 const unconfirmedDump = " is a database dump, and nothing here records that it finished"
@@ -232,7 +229,7 @@ func (r inplaceRun) database(ctx context.Context, api databases.Execer) (Restore
 	}
 	return out, r.restore(ctx, out, target, 0, func(ctx context.Context) error {
 		if !exists {
-			if err := createDatabase(ctx, r.env, t.inst, t.db); err != nil {
+			if err := databases.CreateDatabase(ctx, api, t.inst, t.db, "", nil); err != nil {
 				code, cause := failure(err, append(slices.Clone(r.secrets), t.inst.SuperPassword))
 				return errcode.New(shown(errcode.Code(code)), fmt.Sprintf("database %s could not be created in instance %s: %s", t.db, t.inst.Name, cause))
 			}

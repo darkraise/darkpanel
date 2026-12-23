@@ -22,12 +22,10 @@ import (
 
 // dbRig is an in-place rig whose host has the instances pg1 (PostgreSQL)
 // and my1 (MySQL) behind a dumpFake, each with the databases shop and
-// other. Creating a database is recorded among the fake's execs as
-// "create-database <name>".
+// other.
 type dbRig struct {
 	*inplaceRig
-	inst      *dumpFake
-	createErr error
+	inst *dumpFake
 }
 
 func newDBRig(t *testing.T) *dbRig {
@@ -37,15 +35,9 @@ func newDBRig(t *testing.T) *dbRig {
 	for _, c := range []string{"darkpanel-db-pg1", "darkpanel-db-my1"} {
 		r.inst.names[c] = []string{"other", "shop"}
 	}
-	oldExecer, oldCreate := instanceExecer, createDatabase
+	oldExecer := instanceExecer
 	instanceExecer = func(*dockerapi.Client) databases.Execer { return r.inst }
-	createDatabase = func(_ context.Context, _ core.Env, inst databases.Instance, name string) error {
-		r.inst.mu.Lock()
-		defer r.inst.mu.Unlock()
-		r.inst.execs = append(r.inst.execs, dumpExec{container: inst.Container, cmd: []string{"create-database", name}})
-		return r.createErr
-	}
-	t.Cleanup(func() { instanceExecer, createDatabase = oldExecer, oldCreate })
+	t.Cleanup(func() { instanceExecer = oldExecer })
 	return r
 }
 
@@ -65,18 +57,44 @@ func (r *dbRig) dumpSnapshot(instance, db, file string, named bool) {
 }
 
 // programs are the programs the instance's execs ran, in order, without
-// the statements that list databases or accounts.
+// the statements that list databases or accounts; the one that creates a
+// database is "create-database".
 func (r *dbRig) programs() []string {
 	r.inst.mu.Lock()
 	defer r.inst.mu.Unlock()
 	var out []string
 	for _, e := range r.inst.execs {
-		if (e.cmd[0] == "psql" || e.cmd[0] == "mysql") && (strings.Contains(e.in, "SELECT") || strings.Contains(e.in, "SHOW")) {
-			continue
+		switch {
+		case createdBy(e) != "":
+			out = append(out, "create-database")
+		case (e.cmd[0] == "psql" || e.cmd[0] == "mysql") && (strings.Contains(e.in, "SELECT") || strings.Contains(e.in, "SHOW")):
+		default:
+			out = append(out, e.cmd[0])
 		}
-		out = append(out, e.cmd[0])
 	}
 	return out
+}
+
+// createdBy is the database that exec e creates, "" for any other exec.
+func createdBy(e dumpExec) string {
+	_, name, ok := strings.Cut(e.in, "CREATE DATABASE")
+	switch {
+	case !ok:
+		return ""
+	case e.cmd[0] == "mysql":
+		return strings.Split(name, "`")[1]
+	}
+	return psqlVar(e, "db")
+}
+
+// psqlVar is the variable name of the psql that exec e ran.
+func psqlVar(e dumpExec, name string) string {
+	for _, a := range e.cmd {
+		if v, ok := strings.CutPrefix(a, name+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 func (r *dbRig) ran(program string) []dumpExec { return r.inst.ran(program) }
@@ -478,8 +496,8 @@ func TestRestoreIntoNewName(t *testing.T) {
 			if got, want := r.programs(), []string{"create-database", c.load}; !slices.Equal(got, want) {
 				t.Fatalf("the instance ran %q, want %q", got, want)
 			}
-			if created := r.ran("create-database"); !slices.Equal(created[0].cmd, []string{"create-database", "shop_copy"}) || created[0].container != c.container {
-				t.Errorf("created %+v, want shop_copy in %s", created[0], c.container)
+			if i := slices.IndexFunc(r.inst.execs, func(e dumpExec) bool { return createdBy(e) != "" }); createdBy(r.inst.execs[i]) != "shop_copy" || r.inst.execs[i].container != c.container {
+				t.Errorf("created by %+v, want shop_copy in %s", r.inst.execs[i], c.container)
 			}
 			inst, err := databases.LoadInstance(context.Background(), r.db, coretest.Sealer{}, c.instance)
 			if err != nil {
@@ -516,9 +534,9 @@ func TestRestoreIntoNewName(t *testing.T) {
 	t.Run("a database that cannot be created loads nothing", func(t *testing.T) {
 		r := newDBRig(t)
 		r.dumpSnapshot("pg1", "shop", "/pg1/shop.pgdump", true)
-		r.createErr = errcode.New(errcode.Unavailable, "a statement in darkpanel-db-pg1 failed with exit status 3: permission denied")
+		r.inst.failOn = "CREATE DATABASE"
 		_, err := r.failed(RestoreInplaceInput{Repo: "D1", Snapshot: id, Kind: "database", NewName: "shop_copy"})
-		if !strings.Contains(err.Error(), "permission denied") || len(r.ran("pg_restore")) != 0 || len(r.fake.ran("dump")) != 0 {
+		if !strings.Contains(err.Error(), "statement boom") || len(r.ran("pg_restore")) != 0 || len(r.fake.ran("dump")) != 0 {
 			t.Errorf("error %v after %d loads, want the create's failure and no load", err, len(r.ran("pg_restore")))
 		}
 	})
