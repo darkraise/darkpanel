@@ -20,6 +20,8 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/modules/headscale"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/stacks"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/update"
@@ -56,7 +58,7 @@ type fpRun struct {
 
 // TestFootprint is the footprint gate of spec section 9 (R76, S6) and of the M10 spec's OP-5 (A46): the real agent
 // of an enrolled VM, idle with every module enabled, the metrics sampler among them, and with one backup plan, one
-// database instance, one stack and one WireGuard network, stays within fpAgentMax of resident memory, and the controller, which manages its own host, that VM and fpExtraAgents harness-only agents
+// database instance, one stack, one WireGuard network and a Headscale server, stays within fpAgentMax of resident memory, and the controller, which manages its own host, that VM and fpExtraAgents harness-only agents
 // on that VM, holds fpFixtureMinutes minute rows and fpFixtureHours hour rows of metrics for each of those
 // fpExtraAgents+1 hosts and has its host list requested every fpHostsEvery, stays within fpControllerMax. Both are sampled every fpSampleEvery for fpWindow after fpWarmup. The workflow
 // selects it with -run, -os, -m2 and -fp.
@@ -165,11 +167,11 @@ func (r *fpRun) extraAgents(t *testing.T) {
 	}
 }
 
-// dataServices gives the real agent one of each data service: a database instance, a stack from a Git repository and
-// a backup plan of both, which ran once.
+// dataServices gives the real agent one of each data service, a database instance, a stack from a Git repository and
+// a backup plan of both, which ran once, and a Headscale server, which the controller asks for its state each minute.
 func (r *fpRun) dataServices(t *testing.T) {
 	m := &m12Run{m11Run: m11Run{ctx: r.ctx, f: r.f}}
-	for _, id := range []string{"docker", "backups", "databases", "stacks"} {
+	for _, id := range []string{"docker", "backups", "databases", "stacks", "headscale"} {
 		m.waitUsable(t, id)
 	}
 	m.root(t, "mkdir -p "+m12Dir)
@@ -177,9 +179,10 @@ func (r *fpRun) dataServices(t *testing.T) {
 	m.sftp = m.sftpDestination(t)
 	m.reachable(t, m.sftp)
 	m.repository(t, m.sftp)
-	for _, image := range []string{m12PGTag, m12Busybox} {
+	for _, image := range []string{m12PGTag, m12Busybox, headscale.Image} {
 		m.retry(t, "docker pull --quiet "+image)
 	}
+	m.apply(t, "headscale.server.run", wire.RunInput{Domain: m14hDomain}, nil)
 	m.instance(t, m12DB{name: "fp-pg", engine: databases.EnginePostgres, major: "17"})
 	commit := m.commit(t, "fp", m12StackFile(m12Busybox, "    entrypoint: "+m12Forever, `    volumes: ["data:/m12"]`)+"volumes:\n  data: {}\n")
 	m.stack(t, "fp", stacks.CreateInput{Name: "fp-stack"})
