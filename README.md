@@ -34,7 +34,9 @@ releases with automatic rollback.
   databases, apply their retention and check the repository weekly,
   restores of a snapshot or of chosen paths as a copy beside the live
   data or in place over files, volumes and managed databases, after a
-  snapshot of what is overwritten, and managed databases: PostgreSQL and MySQL
+  snapshot of what is overwritten and, for PostgreSQL, with the rights of the
+  data's owners instead of the superuser's, and managed databases:
+  PostgreSQL and MySQL
   [database](docs/user/modules/databases.md) instances in containers that
   you create, start, stop, update and remove from the panel, with their
   databases, users and grants; a failed image update restores the previous
