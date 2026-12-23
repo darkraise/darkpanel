@@ -219,10 +219,10 @@ func (r Result) compare(local dockerapi.ImageInspect, store string) string {
 	return Compare(local, r.Ref, dockerapi.Descriptor{Digest: r.RegistryDigest}, store)
 }
 
-// isLocal reports whether no registry has img. The containerd store gives
+// IsLocal reports whether no registry has img. The containerd store gives
 // every image RepoDigests, a local build too, so there only the identity
 // tells; an Engine that reports none leaves the RepoDigests to decide.
-func isLocal(img dockerapi.ImageInspect) bool {
+func IsLocal(img dockerapi.ImageInspect) bool {
 	if id := img.Identity; id != nil && len(id.Build)+len(id.Pull) > 0 {
 		return len(id.Pull) == 0
 	}
@@ -279,7 +279,7 @@ func Check(ctx context.Context, api API, ref string, running []string, store str
 	if err != nil {
 		return Result{}, false, err
 	}
-	if isLocal(local) {
+	if IsLocal(local) {
 		return Result{Ref: ref, Status: Local, CheckedAt: now}, true, nil
 	}
 	r := Result{Ref: ref, LocalDigest: localDigest(local, ref, store)}

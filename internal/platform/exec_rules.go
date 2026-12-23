@@ -318,8 +318,8 @@ var (
 // execMatchDocker allows compose --project-directory <dir> -p <name>
 // (-f <file>)+ (--env-file <f>)* (--profile <p>)* <verb>, every path
 // absolute and clean; up --remove-orphans only for a directory in
-// composeOrphanTrees; config --hash only with the literal "*"; an up or a pull
-// of some services as execComposeServices has it.
+// composeOrphanTrees; config --hash only with the literal "*"; up --pull only
+// with missing; an up or a pull of some services as execComposeServices has it.
 func execMatchDocker(args []string) error {
 	if len(args) < 5 || args[0] != "compose" || args[1] != "--project-directory" || !execCleanAbs(args[2]) ||
 		args[3] != "-p" || args[4] == "" {
@@ -339,10 +339,10 @@ func execMatchDocker(args []string) error {
 	if files == 0 {
 		return errExecVector
 	}
-	verbs := [][]string{{"up", "-d", "--no-build"}, {"down"}, {"pull"}, {"restart"}, {"config", "--format", "json"},
-		{"config", "--format", "json", "--no-interpolate"}, {"config", "--hash", "*"}}
+	verbs := [][]string{{"up", "-d", "--no-build"}, {"up", "-d", "--no-build", "--pull", "missing"}, {"down"}, {"pull"}, {"restart"},
+		{"config", "--format", "json"}, {"config", "--format", "json", "--no-interpolate"}, {"config", "--hash", "*"}}
 	if slices.ContainsFunc(composeOrphanTrees, func(tree string) bool { return strings.HasPrefix(args[2], tree) }) {
-		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"})
+		verbs = append(verbs, []string{"up", "-d", "--no-build", "--remove-orphans"}, []string{"up", "-d", "--no-build", "--pull", "missing", "--remove-orphans"})
 	}
 	verb, err := execComposeServices(rest)
 	if err != nil {
@@ -352,8 +352,9 @@ func execMatchDocker(args []string) error {
 }
 
 // execComposeServices is the verb of args without the services it names:
-// pull -- <service>+, or up ... --no-deps (--scale=<service>=<n>)* --
-// <service>+. A name comes after --, so none is an option.
+// pull [--policy always [--ignore-pull-failures]] -- <service>+, or up ...
+// --no-deps (--scale=<service>=<n>)* -- <service>+. A name comes after --, so
+// none is an option.
 func execComposeServices(args []string) ([]string, error) {
 	i := slices.Index(args, "--")
 	if i < 1 {
@@ -371,8 +372,8 @@ func execComposeServices(args []string) ([]string, error) {
 			return verb[:last], nil
 		}
 	}
-	if verb[0] == "pull" {
-		return verb, nil
+	if verb[0] == "pull" && execOneOf(verb[1:], []string{}, []string{"--policy", "always"}, []string{"--policy", "always", "--ignore-pull-failures"}) == nil {
+		return verb[:1], nil
 	}
 	return nil, errExecVector
 }

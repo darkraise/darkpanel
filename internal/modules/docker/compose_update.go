@@ -88,10 +88,12 @@ func (k dk) updateDeps(env core.Env) update.Deps {
 }
 
 // updateRun is a checked project with the services that an update, or its undo,
-// acts on, sorted, and the containers of the whole project, sorted by name.
+// acts on, sorted, what an update does about their images, and the containers of
+// the whole project, sorted by name.
 type updateRun struct {
 	composeRun
 	Services   []string
+	Images     update.Images
 	Containers []dockerapi.ContainerJSON
 }
 
@@ -150,7 +152,20 @@ func (k dk) prepareUpdate(ctx context.Context, env core.Env, project string) (up
 	if len(r.Services) == 0 {
 		return updateRun{}, composeUnavailable("no service of project %s runs, and an update leaves those that do not as they are; start the project with docker.compose.up first", project)
 	}
-	return r, k.checkServices(ctx, env, r, "run docker.compose.up on project "+project+" first, whose plan names what it changes: an update changes images alone")
+	if err := k.checkServices(ctx, env, r, "run docker.compose.up on project "+project+" first, whose plan names what it changes: an update changes images alone"); err != nil {
+		return updateRun{}, err
+	}
+	if r.Images, err = update.ImagesOf(ctx, k.d.docker, r.Resolved, r.Services...); err != nil {
+		return updateRun{}, core.Definite(err)
+	}
+	if len(r.Images.Keep) == len(r.Services) {
+		var why []string
+		for _, s := range r.Services {
+			why = append(why, "service "+s+": "+r.Images.Keep[s])
+		}
+		return updateRun{}, composeUnavailable("an update would pull no image of project %s, because of %s", project, strings.Join(why, "; "))
+	}
+	return r, nil
 }
 
 // checkServices refuses a run of r's services when an up would change more of
@@ -380,7 +395,7 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 		// The containers run the configuration the files declare, or
 		// prepareUpdate had refused, so their reference is the one pulled.
 		cs := containersOf(r.Containers, s)
-		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + ": " + cs[0].Config.Image + " is pulled, and its container recreated when the image changed"})
+		diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + ": " + cs[0].Config.Image + " " + r.Images.Says(s)})
 		diff = append(diff, startLines(cs)...)
 	}
 	for _, s := range slices.Sorted(maps.Keys(r.Config.Services)) {
@@ -390,7 +405,10 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 	}
 	for _, c := range r.Containers {
 		s := serviceOf(c.Config.Labels)
-		if _, ok := r.Config.Services[s]; s != "" && !ok {
+		if s == "" || slices.Contains(r.Services, s) {
+			continue
+		}
+		if _, ok := r.Config.Services[s]; !ok {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "container " + containerName(c) + " stays as it is: the project's files declare no service " + s + " with its profiles"})
 		}
 	}
@@ -469,7 +487,7 @@ func (h composeUpdateHandler) task(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return ComposeUpdated{}, err
 	}
-	if err := update.PullUp(ctx, d, p, composeHealthWait); err != nil {
+	if err := update.Update(ctx, d, p, r.Images, composeHealthWait); err != nil {
 		return ComposeUpdated{}, h.failed(ctx, env, p, seq, rec, err)
 	}
 	now, err := update.Capture(ctx, d, p)

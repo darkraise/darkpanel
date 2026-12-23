@@ -389,7 +389,7 @@ and even then Docker reports nothing for some local builds. Darkpanel then
 asks the registry for the image's name as for any other. That usually shows
 as `unknown`, but when the registry has an image of the same name it shows
 as an update available, and an update pulls that image in place of yours.
-Set no automatic update window on a project with such an image.
+Give a service with such an image `pull_policy: never`.
 
 A registry that answered with a rate limit is asked again after 6 hours.
 
@@ -405,6 +405,20 @@ recreated container loses its writable layer and the networks somebody
 connected it to by hand, and the plan says so, with the image each service
 runs. A container that uses the network, processes, IPC or volumes of another
 service's container, such as one behind a VPN container, is recreated with it.
+
+An update pulls an image also when the service's `pull_policy` says to pull only
+one that is missing. These keep the image that the host has under their name,
+and the plan says so:
+
+- a service with `pull_policy: never` or `build`. Its container can show an
+  update available, which does not count for the project;
+- a service whose image came from no registry, such as one built on the host.
+
+A service that has a `build` section and an image of a registry gets the
+registry's, and keeps what it has when the registry has none. When an update
+would pull no image at all, it is refused with `docker.compose_unavailable`. The
+rollback and the undo pull nothing that is still on the host, also for a service
+with `pull_policy: always`.
 
 An update changes images alone. A service that does not run or is paused, one
 with `scale: 0`, and a container of a service that the files no longer declare

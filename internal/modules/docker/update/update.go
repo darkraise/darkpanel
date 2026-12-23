@@ -7,6 +7,7 @@ package update
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -150,13 +151,13 @@ func ClearCut(ctx context.Context, api API, project string, services ...string) 
 	return nil
 }
 
-// up runs up on p, or, when it is given some, on services alone, which leaves
-// out those they depend on.
-func up(ctx context.Context, d Deps, p Project, services []string) error {
+// up runs up with flags on p, or, when it is given some, on services alone,
+// which leaves out those they depend on.
+func up(ctx context.Context, d Deps, p Project, services []string, flags ...string) error {
 	if err := ClearCut(ctx, d.Docker, p.Name, services...); err != nil {
 		return err
 	}
-	verb := []string{"up", "-d", "--no-build"}
+	verb := append([]string{"up", "-d", "--no-build"}, flags...)
 	if p.RemoveOrphans {
 		verb = append(verb, "--remove-orphans")
 	}
@@ -289,8 +290,94 @@ func Capture(ctx context.Context, d Deps, p Project) (Record, error) {
 	return rec, nil
 }
 
-// PullUp pulls p's images, runs up and waits up to wait for the project's
-// containers (WaitHealthy).
+// Images says of the services of a project what an update does about the image
+// of each. It pulls those of Pull. Those of Try the project can build too, so
+// that a pull which fails, as where no registry has the image, is none of the
+// update. Those of Keep stay what the host has under their name, for a reason.
+type Images struct {
+	Pull, Try []string
+	Keep      map[string]string
+}
+
+// identityAPI tells where an image came from; *dockerapi.Client has it.
+type identityAPI interface {
+	InspectImageIdentity(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
+}
+
+// ImagesOf reads Images from resolved, the output of docker compose config
+// --format json, for all its services or, when it is given some, for services
+// alone. An image that no registry has fails the pull of every other one.
+func ImagesOf(ctx context.Context, api identityAPI, resolved []byte, services ...string) (Images, error) {
+	var cfg struct {
+		Services map[string]struct {
+			Image  string    `json:"image"`
+			Build  *struct{} `json:"build"`
+			Policy string    `json:"pull_policy"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(resolved, &cfg); err != nil {
+		return Images{}, fmt.Errorf("update: read the images of the resolved configuration: %w", err)
+	}
+	out := Images{Keep: map[string]string{}}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		s := cfg.Services[name]
+		switch {
+		case len(services) > 0 && !slices.Contains(services, name):
+			continue
+		case s.Image == "":
+			out.Keep[name] = "the project builds it"
+			continue
+		case s.Policy == "never", s.Policy == "build":
+			out.Keep[name] = "the service's pull policy is " + s.Policy
+			continue
+		}
+		img, err := api.InspectImageIdentity(ctx, s.Image)
+		switch {
+		case err != nil && !dockerapi.IsNotFound(err):
+			return Images{}, errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not look up the image of service %s: %v", name, err))
+		case err == nil && imagecheck.IsLocal(img):
+			out.Keep[name] = "it came from no registry"
+		case s.Build != nil:
+			out.Try = append(out.Try, name)
+		default:
+			out.Pull = append(out.Pull, name)
+		}
+	}
+	return out, nil
+}
+
+// Says is what an update does about the image of service, as a plan has it after
+// the image's name.
+func (i Images) Says(service string) string {
+	const anew = ", and its container recreated when the image changed"
+	if why, ok := i.Keep[service]; ok {
+		return "is not pulled, because " + why + "; its container is recreated only when another image on this host has that name now"
+	}
+	if slices.Contains(i.Try, service) {
+		return "is pulled if a registry has it, since the project can build it too" + anew
+	}
+	return "is pulled" + anew
+}
+
+// Update pulls the images of p as images has it, one that is on the host too,
+// whatever the pull policy of its service says, runs up and waits as PullUp does.
+func Update(ctx context.Context, d Deps, p Project, images Images, wait time.Duration) error {
+	pull := []string{"pull", "--policy", "always"}
+	if len(images.Pull) > 0 {
+		if err := compose(ctx, d, p, slices.Concat(pull, []string{"--"}, images.Pull)...); err != nil {
+			return err
+		}
+	}
+	if len(images.Try) > 0 {
+		if err := compose(ctx, d, p, slices.Concat(pull, []string{"--ignore-pull-failures", "--"}, images.Try)...); err != nil {
+			return err
+		}
+	}
+	return upHealthy(ctx, d, p, wait)
+}
+
+// PullUp pulls p's images, as the pull policies of its services say, runs up and
+// waits up to wait for the project's containers (WaitHealthy).
 func PullUp(ctx context.Context, d Deps, p Project, wait time.Duration) error {
 	pull := []string{"pull"}
 	if len(p.Services) > 0 {
@@ -299,6 +386,10 @@ func PullUp(ctx context.Context, d Deps, p Project, wait time.Duration) error {
 	if err := compose(ctx, d, p, pull...); err != nil {
 		return err
 	}
+	return upHealthy(ctx, d, p, wait)
+}
+
+func upHealthy(ctx context.Context, d Deps, p Project, wait time.Duration) error {
 	if err := up(ctx, d, p, p.Services); err != nil {
 		return err
 	}
@@ -370,10 +461,11 @@ func checkRollback(ctx context.Context, d Deps, p Project, r Record) (map[string
 // Rollback tags each recorded image as the reference its service names
 // again and runs up, which recreates the containers a pull had moved to
 // another image. When services ran two images of one reference it does so for
-// each image in turn, with the services alone whose reference names theirs. It
-// changes nothing when CheckRollback refuses it, and fails when a service then
-// runs another image than the recorded one. It does not wait: the caller
-// decides with WaitHealthy whether the result runs.
+// each image in turn, with the services alone whose reference names theirs. Its
+// up pulls nothing that is there, or a service that is always pulled would get
+// the other image back. It changes nothing when CheckRollback refuses it, and
+// fails when a service then runs another image than the recorded one. It does
+// not wait: the caller decides with WaitHealthy whether the result runs.
 func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 	built, err := checkRollback(ctx, d, p, r)
 	if err != nil {
@@ -414,7 +506,7 @@ func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 		if slices.Sort(now); len(now) == len(r.Services) {
 			now = p.Services
 		}
-		if err := up(ctx, d, p, now); err != nil {
+		if err := up(ctx, d, p, now, "--pull", "missing"); err != nil {
 			return err
 		}
 	}

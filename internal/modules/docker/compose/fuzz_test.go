@@ -18,8 +18,8 @@ func fz6Head(b []byte) []byte { return b[:min(len(b), 64)] }
 // Validate: input over MaxConfigBytes is refused, every refusal starts with
 // the package name, an accepted configuration lists its keys sorted, and
 // Validate over it never panics, answers only docker.owned or
-// docker.compose_unavailable, and answers the same twice (R74). Includes never
-// panics on them either.
+// docker.compose_unavailable, and answers the same twice (R74). Includes and
+// NeverPulled never panic on them either.
 func FuzzParse(f *testing.F) {
 	names, err := filepath.Glob(filepath.Join("testdata", "*.json"))
 	if err != nil {
@@ -43,6 +43,7 @@ func FuzzParse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte, project string, over bool) {
 		if len(data) <= MaxConfigBytes {
 			Includes(data)
+			NeverPulled(data, data)
 		}
 		if over && len(data) <= MaxConfigBytes {
 			data = append(data[:len(data):len(data)], make([]byte, MaxConfigBytes+1-len(data))...)

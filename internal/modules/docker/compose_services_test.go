@@ -88,9 +88,9 @@ func TestComposeUpdateActsOnWhatRuns(t *testing.T) {
 	if want := []string{"job", "prep", "web"}; !slices.Equal(res.Services, want) || !slices.Equal(res.Changed, want) {
 		t.Errorf("output %+v, want %q updated", res, want)
 	}
-	const up = "up -d --no-build --no-deps --scale=job=1 --scale=prep=1 --scale=web=3 -- job prep web"
+	const services = " --no-deps --scale=job=1 --scale=prep=1 --scale=web=3 -- job prep web"
 	n := len(w.h.cmds)
-	if !slices.Equal(w.h.cmds[n-2].Args, csArgs(w, "pull -- job prep web")) || !slices.Equal(w.h.cmds[n-1].Args, csArgs(w, up)) {
+	if !slices.Equal(w.h.cmds[n-2].Args, csArgs(w, "pull --policy always -- job prep web")) || !slices.Equal(w.h.cmds[n-1].Args, csArgs(w, "up -d --no-build"+services)) {
 		t.Errorf("the update ran %q and %q", w.h.cmds[n-2].Args, w.h.cmds[n-1].Args)
 	}
 	e := w.h.journal.effects()[0]
@@ -112,7 +112,7 @@ func TestComposeUpdateActsOnWhatRuns(t *testing.T) {
 	if _, err := def.Handler.Inverse(ctx, w.env("chg2", ""), e); err != nil {
 		t.Fatal(err)
 	}
-	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, up)) {
+	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --pull missing"+services)) {
 		t.Errorf("the undo ran %q", last)
 	}
 	if obs, err := def.Handler.Observe(ctx, w.env("chg1", ""), e); err != nil || string(obs.Current.State) != string(e.Before.State) || string(obs.Current.Version) != string(e.Before.Version) {
@@ -256,6 +256,33 @@ func TestComposeUpdateHoldsValuesAgainstTheLastRun(t *testing.T) {
 	up()
 }
 
+// An update leaves the image of a service alone that no registry has or whose
+// pull policy says so, and those of the others go on. The plan says which.
+func TestComposeUpdateKeepsWhatIsNotPulled(t *testing.T) {
+	w := newUpWorld(t)
+	const built, never = `"image": "shop/app:dev", "build": {"context": "/srv/shop"}, "networks": {"default": null}`, `"image": "nginx:1.27", "pull_policy": "never", "networks": {"default": null}`
+	w.h.docker.putImage(dockerapi.ImageSummary{ID: "sha256:" + dkID("built"), RepoTags: []string{"shop/app:dev"}, Containers: -1, SharedSize: -1})
+	w.add("app", 1, dkRunning, func(c *dockerapi.ContainerJSON) { c.Config.Image, c.Image = "shop/app:dev", "sha256:"+dkID("built") })
+	w.declare(`{"app": {`+built+`}, "web": `+csNginx+`}`, "")
+	out, err := w.plan(w.h.dk().composeUpdate())
+	const kept = "service app: shop/app:dev is not pulled, because it came from no registry; its container is recreated only when another image on this host has that name now"
+	if err != nil || !cuHasLine(out.Diff, "+", kept) {
+		t.Errorf("the plan %+v (%v) lacks %q", out.Diff, err, kept)
+	}
+	res, err := w.task(t, w.env("chg1", ""), cuInput)
+	if err != nil || !slices.Equal(res.Services, []string{"app", "web"}) || !slices.Equal(res.Changed, []string{"web"}) {
+		t.Errorf("the update answers %+v, %v; want web changed", res, err)
+	}
+	n := len(w.h.cmds)
+	if !slices.Equal(w.h.cmds[n-2].Args, csArgs(w, "pull --policy always -- web")) || !slices.Equal(w.h.cmds[n-1].Args, csArgs(w, "up -d --no-build --no-deps --scale=app=1 --scale=web=1 -- app web")) {
+		t.Errorf("the update ran %q and %q", w.h.cmds[n-2].Args, w.h.cmds[n-1].Args)
+	}
+
+	w.declare(`{"app": {`+built+`}, "web": {`+never+`}}`, "")
+	_, err = w.plan(w.h.dk().composeUpdate())
+	ccRefused(t, err, errcode.DockerComposeUnavailable, "would pull no image of project shop", "service app: it came from no registry", "service web: the service's pull policy is never")
+}
+
 // Compose names the .env in the project's directory in no label, and no hash of
 // it holds a value that a secret takes from there. A container that is made anew
 // gets the value the file has then, so neither an update, an automatic one nor
@@ -383,7 +410,7 @@ func TestComposeUndoAfterACut(t *testing.T) {
 	if _, err := def.Handler.Inverse(ctx, w.env("chg1", ""), es[0]); err != nil {
 		t.Fatalf("Inverse: %v", err)
 	}
-	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --no-deps --scale=web=1 -- web")) {
+	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --pull missing --no-deps --scale=web=1 -- web")) {
 		t.Errorf("the undo ran %q", last)
 	}
 
@@ -399,7 +426,7 @@ func TestComposeUndoAfterACut(t *testing.T) {
 	if _, err := def.Handler.Inverse(short, w.env("chg1", ""), es[0]); err == nil || w.ups != ups+1 {
 		t.Errorf("Inverse without a container ran %d ups and answered %v; want one, which starts none on this host", w.ups-ups, err)
 	}
-	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --no-deps --scale=web=1 -- web")) {
+	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --pull missing --no-deps --scale=web=1 -- web")) {
 		t.Errorf("the undo without a container ran %q", last)
 	}
 }
@@ -503,7 +530,7 @@ func TestComposeUpdateObservesACut(t *testing.T) {
 			w.add("web", 3)
 			w.add("job", 1)
 			// An update that ends at its pull records what it found.
-			w.h.results[cuKey(csArgs(w, "pull -- job web"))] = core.CmdResult{ExitCode: 1}
+			w.h.results[cuKey(csArgs(w, "pull --policy always -- job web"))] = core.CmdResult{ExitCode: 1}
 			env := w.env("chg1", "")
 			env.Exec = cuExec{Runner: w.h}
 			if _, err := w.task(t, env, cuInput); err == nil {

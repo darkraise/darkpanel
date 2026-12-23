@@ -890,17 +890,18 @@ func checkFiles(ctx context.Context, st stackCtx) ([]byte, error) {
 	return cfg, nil
 }
 
-// checkBeforeUp runs checkFiles before an up and readies the data
-// directories. A trusted stack passes unchecked.
-func checkBeforeUp(ctx context.Context, st stackCtx) error {
+// checkBeforeUp runs checkFiles before an up, whose configuration it answers,
+// and readies the data directories. A trusted stack passes unchecked, without
+// one.
+func checkBeforeUp(ctx context.Context, st stackCtx) ([]byte, error) {
 	if st.trusted {
-		return nil
+		return nil, nil
 	}
 	cfg, err := checkFiles(ctx, st)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return dataDirs(st, cfg, true)
+	return cfg, dataDirs(st, cfg, true)
 }
 
 // dataDirs checks that each data subdirectory a writable bind of cfg mounts
@@ -952,7 +953,8 @@ func (m module) ready(ctx context.Context, env core.Env, st stackCtx) error {
 	if err := m.freshEnv(ctx, env, st); err != nil {
 		return err
 	}
-	return checkBeforeUp(ctx, st)
+	_, err := checkBeforeUp(ctx, st)
+	return err
 }
 
 // restore puts stack r back to s, from before the deploy that is env's

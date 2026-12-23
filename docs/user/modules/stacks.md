@@ -338,7 +338,9 @@ containers were made before an env value it uses, or a setting of the stack,
 changed: the update makes them anew, whether the image changed or not. The
 update records the image each
 service runs, writes the `.env` file from the stored values, checks the
-policy on the checkout of an untrusted stack, pulls and runs
+policy on the checkout of an untrusted stack, pulls the images that
+[an update of a project](docker.md#image-updates) pulls, which the plan says for
+each service, and runs
 `docker compose up -d --no-build --remove-orphans`, then waits as a deploy
 does. When the containers do not run healthy, it tags the recorded images
 again and starts them before it reports the failure. A stack never deployed

@@ -313,7 +313,7 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 			fmt.Fprintf(&out, "%s %s\n", name, hash)
 		}
 		return core.CmdResult{Stdout: []byte(out.String())}, nil
-	case c.verb == "pull":
+	case strings.HasPrefix(c.verb, "pull"):
 		w.mu.Lock()
 		hook := w.onPull
 		w.mu.Unlock()
@@ -326,9 +326,10 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 		}
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		w.event("pull")
-		for _, ref := range images {
-			if id, ok := w.next[ref]; ok {
+		w.event(c.verb)
+		_, named, some := strings.Cut(c.verb, " -- ")
+		for service, ref := range images {
+			if id, ok := w.next[ref]; ok && (!some || slices.Contains(strings.Fields(named), service)) {
 				w.tags[ref], w.known[id] = id, true
 			}
 		}
@@ -537,6 +538,19 @@ func (d *fakeDocker) InspectImage(_ context.Context, ref string) (dockerapi.Imag
 		return dockerapi.ImageInspect{}, errNoSuchObject
 	}
 	return dockerapi.ImageInspect{ID: ref}, nil
+}
+
+func (d *fakeDocker) InspectImageIdentity(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
+	if d.w == nil {
+		return dockerapi.ImageInspect{}, errors.New("fakeDocker: this test keeps no images")
+	}
+	d.w.mu.Lock()
+	defer d.w.mu.Unlock()
+	id, ok := d.w.tags[ref]
+	if !ok {
+		return dockerapi.ImageInspect{}, errNoSuchObject
+	}
+	return dockerapi.ImageInspect{ID: id, RepoDigests: []string{ref + "@" + id}}, nil
 }
 
 func (d *fakeDocker) TagImage(_ context.Context, id, repo, tag string) error {
@@ -1382,7 +1396,7 @@ func TestDeployRollback(t *testing.T) {
 			t.Errorf("error = %v, want a non-Definite failure saying the previous commit was put back", err)
 		}
 		want := []string{"checkout c2", "config " + r.repo("shop"), "pull", "up -d --no-build --remove-orphans",
-			"checkout c1", "config " + r.repo("shop"), "tag " + first + " nginx:1", "up -d --no-build --remove-orphans"}
+			"checkout c1", "config " + r.repo("shop"), "tag " + first + " nginx:1", "up -d --no-build --pull missing --remove-orphans"}
 		if got := r.w.since(at); !slices.Equal(got, want) {
 			t.Errorf("events = %q, want %q", got, want)
 		}
@@ -1447,7 +1461,7 @@ func TestDeployRollback(t *testing.T) {
 		if err := r.undo(e, rigAdmin); err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"checkout c1", "config " + r.repo("shop"), "tag " + was + " nginx:1", "up -d --no-build --remove-orphans"}
+		want := []string{"checkout c1", "config " + r.repo("shop"), "tag " + was + " nginx:1", "up -d --no-build --pull missing --remove-orphans"}
 		if got := r.w.since(at); !slices.Equal(got, want) {
 			t.Errorf("events = %q, want %q", got, want)
 		}

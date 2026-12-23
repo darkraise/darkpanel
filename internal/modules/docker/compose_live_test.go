@@ -520,6 +520,14 @@ func TestComposeUpdateLive(t *testing.T) {
 		l.byHand("stop", "web")
 		l.refused("service web does not run, and service app needs it", "+container web-1 does not run now and is started again")
 	})
+	// No registry has the project's image, so what is always pulled fails here.
+	run("a service that is always pulled", func(l *live) {
+		l.start(web+"    pull_policy: always\n", "--pull", "missing")
+		if _, err := l.update(); err == nil || !strings.Contains(err.Error(), "docker compose up command") || !strings.Contains(err.Error(), "were put back") {
+			l.t.Fatalf("the update answers %v, want the image put back after a failed up", err)
+		}
+		l.runs("after the rollback", "web-1 running one")
+	})
 	run("two images of one tag", func(l *live) {
 		l.start(web + "  api:\n    SLEEPS\n    ALONE\n  zero:\n    SLEEPS\n    ALONE\n")
 		liveDocker(l.t, "tag", im.three, l.ref)

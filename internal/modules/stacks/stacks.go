@@ -54,6 +54,7 @@ type dockerAPI interface {
 	RemoveNetwork(ctx context.Context, id string) error
 	InspectContainer(ctx context.Context, id string) (dockerapi.ContainerJSON, error)
 	InspectImage(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
+	InspectImageIdentity(ctx context.Context, ref string) (dockerapi.ImageInspect, error)
 	TagImage(ctx context.Context, id, repo, tag string) error
 }
 
