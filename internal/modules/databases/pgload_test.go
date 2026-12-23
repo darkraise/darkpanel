@@ -308,6 +308,56 @@ func TestMakeAndRemoveLoader(t *testing.T) {
 	}
 }
 
+// The rows of a record go into a script as they are, so nothing that could end
+// them there is taken for one.
+func TestTableRights(t *testing.T) {
+	const row = "rorders\t16390\t16384\t16385\t\\N\t\\N\tSELECT\t\\N\n"
+	const rights = "745.5\nu\t\\N\t\\N\t0\t\\N\t\\N\t\\N\t\\N\n" + row
+	c := LoadChoice{Known: []string{"app", "Jörg's"}, Again: []int64{16390, 4294967295}}
+	for _, tt := range []struct{ earlier, of, rows string }{{"", "", ""}, {rights, "745.5", strings.TrimPrefix(rights, "745.5\n")}} {
+		pg := &askedPG{answers: map[string]string{"pg_control_system": strings.TrimSuffix(rights, "\n")}}
+		got, err := TableRights(t.Context(), pg, dumpPG, "shop", tt.earlier, c)
+		if err != nil || got != rights {
+			t.Fatalf("the record is %q (%v), want %q", got, err, rights)
+		}
+		wantInOrder(t, pg.asked[0].text, "BEGIN;", "COPY recorded FROM stdin;\n"+tt.rows+"\\.\n", `\set of '`+tt.of+"'",
+			`\set known '617070,4ac3b672672773'`, `\set again '{16390,4294967295}'`, "COMMIT;")
+	}
+	pg := &askedPG{}
+	if err := RepeatRights(t.Context(), pg, dumpPG, "shop", rights); err != nil || !strings.Contains(pg.asked[0].text, "FROM stdin;\nu\t") || !strings.Contains(pg.asked[0].text, row+"\\.\n") {
+		t.Errorf("the rights are repeated with %q (%v)", pg.asked, err)
+	}
+	if err := RepeatRights(t.Context(), pg, dumpPG, "shop", ""); err != nil || len(pg.asked) != 1 {
+		t.Errorf("nothing to repeat answers %v after %d statements", err, len(pg.asked))
+	}
+
+	pg = &askedPG{answers: map[string]string{"pg_control_system": strings.TrimSuffix(rights, "\n")}}
+	if got, err := NewTableRights(t.Context(), pg, dumpPG, "shop"); err != nil || got != "745.5\nm"+strings.Repeat("\t\\N", 7)+"\n" {
+		t.Errorf("a database that a restore made has the record %q (%v)", got, err)
+	}
+
+	for name, bad := range map[string]string{
+		"no database": "\n" + row, "another line": "745.5\nERROR\n", "the end of the rows": "745.5\n" + row + "\\.\nDROP ROLE app;\n", "a cut row": "745.5\n" + row[:20],
+		"what psql sets": "7'\n" + row, "a longer one than is read": "745.5\n" + strings.Repeat(row, maxTableRights/len(row)+1),
+	} {
+		pg := &askedPG{answers: map[string]string{"pg_control_system": strings.TrimSuffix(bad, "\n")}}
+		if name == "a cut row" {
+			pg.answers["pg_control_system"] = "745.5"
+		} else if got, err := TableRights(t.Context(), pg, dumpPG, "shop", "", c); err == nil {
+			t.Errorf("%s: the record is %.80q, want an error", name, got)
+		}
+		pg.asked = nil
+		if name != "a longer one than is read" {
+			if err := RepeatRights(t.Context(), pg, dumpPG, "shop", bad); err == nil || len(pg.asked) != 0 {
+				t.Errorf("%s: it is repeated with %q", name, pg.asked)
+			}
+			if _, err := TableRights(t.Context(), pg, dumpPG, "shop", bad, c); err == nil || len(pg.asked) != 0 {
+				t.Errorf("%s: it is taken for an earlier record in %q", name, pg.asked)
+			}
+		}
+	}
+}
+
 func TestDropEmptyDatabase(t *testing.T) {
 	for count, drops := range map[string]bool{"0": true, "1": false, "": false} {
 		pg := &askedPG{answers: map[string]string{"SELECT count(*) FROM (": count}}

@@ -146,7 +146,7 @@ func TestRecoverDatabase(t *testing.T) {
 // A load that was cut off may be committed all the same. The users get their
 // rights back then from the record, but not twice.
 func TestRecoverGivesRightsBack(t *testing.T) {
-	const load, given = "load shop as LOADER in place", "give back 5b7b7d5d in shop"
+	const load, given = "load shop as LOADER in place", "give back some in shop"
 	const asPostgres = "load shop as postgres in place"
 	views := holding("1259 TABLE public orders app", "1259 TABLE public carts web", "1259 MATERIALIZED VIEW public mv app", "0 MATERIALIZED VIEW DATA public mv app")
 	refused := onPG(func(p *pgFake) { p.fails[given] = &failing{-1, "ERROR:  boom"} })

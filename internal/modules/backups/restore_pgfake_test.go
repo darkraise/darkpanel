@@ -3,6 +3,7 @@ package backups
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -97,7 +98,7 @@ const pgListOfShop = `;
 
 // noRightsAtAll is the record of a database in which nobody has any, and
 // someRights that of one where somebody has.
-const noRightsAtAll, someRights = "7.8:5b5d", "7.8:5b7b7d5d"
+const noRightsAtAll, someRights = "7.8\n", "7.8\nsome\t\t\t\t\t\t\t\n"
 
 func newPGFake(f *dumpFake) *pgFake {
 	return &pgFake{
@@ -199,11 +200,17 @@ func variable(cmd []string, name string) string {
 	return ""
 }
 
-// setTo is the variable name that the script in sets itself.
-func setTo(in, name string) string {
-	_, value, _ := strings.Cut(in, `\set `+name+` '`)
-	value, _, _ = strings.Cut(value, "'")
-	return value
+// recordIn is the first column of each row of the record that the script in
+// reads, "none" without a row.
+func recordIn(in string) string {
+	_, rows, _ := strings.Cut(in, "FROM stdin;\n")
+	rows, _, _ = strings.Cut(rows, "\\.\n")
+	var keys []string
+	for row := range strings.Lines(rows) {
+		key, _, _ := strings.Cut(row, "\t")
+		keys = append(keys, key)
+	}
+	return cmp.Or(strings.Join(keys, ","), "none")
 }
 
 // do records what, with the time ctx leaves for it, and answers what it fails
@@ -325,14 +332,14 @@ func (p *pgFake) exec(ctx context.Context, ec dockerapi.ExecCreate, stdin io.Rea
 		rights := p.rights
 		p.mu.Unlock()
 		what := "rights " + option(ec.Cmd, "-d")
-		if of := setTo(in, "of"); of != "" {
-			what += " after " + of + ":" + setTo(in, "rows")
+		if _, of, _ := strings.Cut(in, `\set of '`); of[0] != '\'' {
+			what += " after " + of[:strings.Index(of, "'")] + ": " + recordIn(in)
 		}
-		return run(what, rights)
+		return run(what, strings.TrimSuffix(rights, "\n"))
 	case strings.Contains(in, "'ALTER DEFAULT PRIVILEGES %sREVOKE"):
 		return run("set aside in "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "REVOKE ALL ON %s FROM %s CASCADE"):
-		return run("give back "+setTo(in, "rows")+" in "+option(ec.Cmd, "-d"), "")
+		return run("give back "+recordIn(in)+" in "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "CREATE SCHEMA public"):
 		return run("public "+option(ec.Cmd, "-d"), "")
 	case strings.Contains(in, "CREATE ROLE %I %s VALID UNTIL"):

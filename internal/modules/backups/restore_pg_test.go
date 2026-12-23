@@ -554,14 +554,14 @@ func TestRestoreSteps(t *testing.T) {
 		want   []string
 	}{
 		{"in place", overShop, []func(*dbRig){holding(withViews...)}, []string{
-			"exists shop", "facts shop", "list", "dump shop", "rights shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop", "views shop", "remove LOADER"}},
+			"exists shop", "facts shop", "list", "dump shop", "rights shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back none in shop", "views shop", "remove LOADER"}},
 		{"in place, without public", overShop, []func(*dbRig){onPG(func(p *pgFake) { p.facts.Schemas = p.facts.Schemas[1:] })}, []string{
-			"exists shop", "facts shop", "list", "dump shop", "rights shop", "public shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop", "remove LOADER"}},
+			"exists shop", "facts shop", "list", "dump shop", "rights shop", "public shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back none in shop", "remove LOADER"}},
 		{"in place, with a user of an earlier restore", overShop, []func(*dbRig){onPG(func(p *pgFake) { p.facts.Left = []string{oldLoader} })}, []string{
-			"exists shop", "facts shop", "list", "remove " + oldLoader, "dump shop", "rights shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop", "remove LOADER"}},
+			"exists shop", "facts shop", "list", "remove " + oldLoader, "dump shop", "rights shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back none in shop", "remove LOADER"}},
 		{"in place, with one that the dump names", overShop, []func(*dbRig){holding("1259 TABLE public orders app", "1259 TABLE public its_own "+oldLoader)}, []string{
 			"exists shop", "facts shop", "list", "dump shop", "rights shop", `user ` + oldLoader + ` of ["app","web"]`, `user LOADER of ["app","web","` + oldLoader + `"]`, "load shop as LOADER in place",
-			"give back 5b5d in shop", "remove LOADER", "remove " + oldLoader}},
+			"give back none in shop", "remove LOADER", "remove " + oldLoader}},
 		{"into a new database", intoCopy, []func(*dbRig){holding(withViews...)}, []string{
 			"exists shop_copy", "facts shop_copy", "list", `create shop_copy of app for ["web"]`, "rights shop_copy", `user LOADER of ["app","web"]`, "load shop_copy as LOADER", "views shop_copy", "remove LOADER"}},
 	} {
@@ -632,7 +632,7 @@ func TestRestoreAgain(t *testing.T) {
 	if done := r.until(id, ended); done.State != core.StateCompleted {
 		t.Fatalf("change %s: %+v", done.State, done.Error)
 	}
-	if got, want := r.inst.pg.done(false), []string{`user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back 5b5d in shop", "remove LOADER"}; !slices.Equal(got, want) || len(r.fake.ran("backup")) != 0 {
+	if got, want := r.inst.pg.done(false), []string{`user LOADER of ["app","web"]`, "load shop as LOADER in place", "give back none in shop", "remove LOADER"}; !slices.Equal(got, want) || len(r.fake.ran("backup")) != 0 {
 		t.Errorf("the restore did %q and took %d snapshots, want %q and none", got, len(r.fake.ran("backup")), want)
 	}
 	if got, want := r.row(id), "database pg1/shop [] "+first+" succeeded"; got != want {
@@ -661,7 +661,7 @@ func TestRestoreAsSuperuser(t *testing.T) {
 	// A user of an earlier restore that the dump names is made all the same.
 	r := newPGRig(t, holding("1259 TABLE public orders app", "1259 TABLE public its_own "+oldLoader))
 	r.restored(asSuperuser(overShop))
-	if got, want := r.inst.pg.done(false), []string{"dump shop", "user " + oldLoader + ` of ["app","web"]`, "set aside in shop", "load shop as postgres in place", "give back 5b5d in shop", "remove " + oldLoader}; !slices.Equal(got, want) {
+	if got, want := r.inst.pg.done(false), []string{"dump shop", "user " + oldLoader + ` of ["app","web"]`, "set aside in shop", "load shop as postgres in place", "give back none in shop", "remove " + oldLoader}; !slices.Equal(got, want) {
 		t.Errorf("the restore did %q, want %q", got, want)
 	}
 }
@@ -823,7 +823,7 @@ func TestLoadFailsInPlace(t *testing.T) {
 		{overShop, "no such thing (CREATE INDEX i ON public.a USING btree (b)); database shop is as it was before" + elsewhere + "; " + itsWayBack,
 			[]string{"dump shop", `user LOADER of ["app","web"]`, "load shop as LOADER in place", "end 77", "remove LOADER"}},
 		{asSuperuser(overShop), "no such thing (CREATE INDEX i ON public.a USING btree (b)); database shop is as it was before" + elsewhere +
-			outsideIt + "; " + itsWayBack, []string{"dump shop", "set aside in shop", "load shop as postgres in place", "end 77", "give back 5b5d in shop"}},
+			outsideIt + "; " + itsWayBack, []string{"dump shop", "set aside in shop", "load shop as postgres in place", "end 77", "give back none in shop"}},
 	} {
 		r := newPGRig(t, onPG(stderr(syntax)), onPG(func(p *pgFake) { p.watch = func() (string, []databases.Blocker) { return "77", nil } }))
 		cv, msg := r.text(tt.in, errcode.DatabasesEngineRefused)
@@ -1138,7 +1138,7 @@ func TestLoadLeavesRoom(t *testing.T) {
 	}{
 		{overShop, stopped + ", so database shop is as it was before: make room there, and restore again" + back, []string{"load shop as LOADER in place", "end 4242", "remove LOADER"}},
 		{asSuperuser(overShop), stopped + ", so database shop is as it was before: make room there, and restore again" + outsideIt + back,
-			[]string{"load shop as postgres in place", "end 4242", "give back 5b5d in shop"}},
+			[]string{"load shop as postgres in place", "end 4242", "give back none in shop"}},
 		{intoCopy, stopped + "; database shop_copy holds what was loaded until then: make room there, drop the database and restore again",
 			[]string{"end 4242", "remove LOADER", "empty shop_copy"}},
 	} {
@@ -1527,7 +1527,7 @@ func (r *dbRig) tableRights() (rights string) {
 // users of today may do with them is read before it, and given back after one
 // that is committed or may be.
 func TestUsersKeepTheirRights(t *testing.T) {
-	const load, given = "load shop as LOADER in place", "give back 5b7b7d5d in shop"
+	const load, given = "load shop as LOADER in place", "give back some in shop"
 	const back = "; " + itsWayBack
 	has := onPG(func(p *pgFake) { p.rights = someRights })
 	r := newPGRig(t, has)
@@ -1596,7 +1596,7 @@ func TestUsersKeepTheirRights(t *testing.T) {
 	// A load as the superuser sets aside what he gives on later tables, which a
 	// load that is rolled back does not bring back.
 	t.Run("also those that a load as the superuser sets aside", func(t *testing.T) {
-		const given, aside = "give back 5b7b7d5d in shop", "set aside in shop"
+		const given, aside = "give back some in shop", "set aside in shop"
 		for _, tt := range []struct {
 			name   string
 			change func(p *pgFake)
@@ -1639,7 +1639,7 @@ func TestUsersKeepTheirRights(t *testing.T) {
 	// tables without them, and the next restore over that database must not take
 	// this for what its users have.
 	t.Run("in a new database they are those of the dump", func(t *testing.T) {
-		const itsOwn = "7.8:5b7b226b6579223a226d227d5d" // [{"key":"m"}]
+		itsOwn := "7.8\nm" + strings.Repeat("\t\\N", 7) + "\n"
 		broken := onPG(func(p *pgFake) {
 			p.load = func(context.Context, *pgCall) (int, string, error) { return 0, "", broke }
 			p.objects["shop_copy"] = 1
@@ -1674,7 +1674,7 @@ func TestUsersKeepTheirRights(t *testing.T) {
 // What a restore owes the users of a database is what the next one goes by,
 // until they have it.
 func TestRestoreGoesByWhatIsOwed(t *testing.T) {
-	const theirs = "3.4:5b227b7d225d"
+	const theirs = "3.4\ntheirs\t\t\t\t\t\t\t\n"
 	owes := func(target string, ago time.Duration) func(r *dbRig) {
 		return func(r *dbRig) {
 			r.exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, outcome, created_at, rights) VALUES ('C0', 'C0', 'database', ?, ?, 'failed', ?, ?)`,
@@ -1689,8 +1689,8 @@ func TestRestoreGoesByWhatIsOwed(t *testing.T) {
 		asks  string
 		owed  string
 	}{
-		{"of the database", owes("pg1/shop", time.Hour), false, "rights shop after " + theirs, ""},
-		{"of the database, when it is rolled back", owes("pg1/shop", time.Hour), true, "rights shop after " + theirs, theirs},
+		{"of the database", owes("pg1/shop", time.Hour), false, "rights shop after 3.4: theirs", ""},
+		{"of the database, when it is rolled back", owes("pg1/shop", time.Hour), true, "rights shop after 3.4: theirs", theirs},
 		{"of another", owes("pg1/other", time.Hour), false, "rights shop", theirs},
 		{"long ago", owes("pg1/shop", 31*24*time.Hour), false, "rights shop", ""},
 	} {
