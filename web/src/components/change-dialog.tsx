@@ -74,6 +74,7 @@ export interface ChangeDialogProps {
   // takes the place of the alert, so it has to bring one.
   refusal?: (failure: Failure) => ReactNode
   onApplied?: (change: Change) => void
+  after?: ReactNode // shown once the applied change is done, such as what it left out
 }
 
 function stateVariant(state: string): BadgeVariant {
@@ -373,7 +374,7 @@ interface BodyProps extends Omit<ChangeDialogProps, "open" | "onOpenChange" | "t
 
 // ChangeDialogBody holds one opening's state; it mounts when the dialog
 // opens, so closing forgets the plan, the overrides and the outcome.
-export function ChangeDialogBody({ target, choices, input, plan: given, applying, doing, refusal, onApplied, busy, setBusy, close }: BodyProps) {
+export function ChangeDialogBody({ target, choices, input, plan: given, applying, doing, refusal, onApplied, after, busy, setBusy, close }: BodyProps) {
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))
@@ -483,6 +484,7 @@ export function ChangeDialogBody({ target, choices, input, plan: given, applying
           <AlertDescription>{`Whether the action is available could not be checked: ${errorMessage(availability.error)}`}</AlertDescription>
         </Alert>
       )}
+      {applied !== null && outcome === "done" && after}
       {applied === null && !isBlank(choices) && <fieldset disabled={busy}>{choices}</fieldset>}
       {applied !== null ? (
         <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} close={close} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />

@@ -8,6 +8,7 @@ import type { Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import { KeepIptables } from "@/modules/firewall/keep-iptables"
+import { PinOutcome } from "@/modules/firewall/pin-outcome"
 import { FIREWALL_MODULE, dockerQueryKey, statusQueryKey, type DockerStatus, type FirewallStatus } from "@/modules/firewall/types"
 import { DockerUninstall } from "./docker-uninstall"
 import { LastSeen, Tile, TileError, TileSkeleton } from "./tile"
@@ -57,11 +58,13 @@ export function DockerTile({ host }: { host: Host }) {
   // An older agent refuses an install that names what it does not know.
   const pinnable = flag && integration.data?.backend !== undefined
   const d = docker.data
+  // Without the integration's answer the install would leave the box out unseen.
+  const unread = flag && d?.state === "absent" && integration.data === undefined && integration.isError
 
   let actions = null
   if (d?.state === "absent" && admin) {
     actions = (
-      <Button size="sm" disabled={offline || (firewallOn && (ufw.isPending || ufw.isError || integration.isPending))} onClick={() => setOpen("install")}>
+      <Button size="sm" disabled={offline || (firewallOn && (ufw.isPending || ufw.isError || integration.isPending || unread))} onClick={() => setOpen("install")}>
         <Download aria-hidden />
         Install Docker
       </Button>
@@ -93,7 +96,7 @@ export function DockerTile({ host }: { host: Host }) {
       {/* Without the firewall's answer the install cannot tell whether to turn
           the integration on, nor the uninstall whether to turn it off first. */}
       {!offline && firewallOn && d?.state === "absent" && ufw.isError && <TileError error={ufw.error} onRetry={() => void ufw.refetch()} />}
-      {!offline && firewallOn && d?.state === "docker-ce" && integration.isError && (
+      {!offline && firewallOn && (unread || (d?.state === "docker-ce" && integration.isError)) && (
         <TileError error={integration.error} onRetry={() => void integration.refetch()} />
       )}
       {!offline && d?.state === "docker-ce" && (
@@ -128,6 +131,7 @@ export function DockerTile({ host }: { host: Host }) {
         target={{ name: "system.docker.install", version: SYSTEM_ACTION_VERSION, revertible: flag, revertSeconds: 900, confirmLabel: "Keep" }}
         choices={pinnable && <KeepIptables checked={keep} onChange={setKeep} />}
         input={{ hostId: host.id, firewallIntegration: flag, ...(pinnable && keep && { pinBackend: true }) }}
+        after={pinnable && keep && <PinOutcome hostId={host.id} />}
       />
       <ChangeDialog
         open={open === "update"}

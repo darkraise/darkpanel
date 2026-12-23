@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import type { ReactElement } from "react"
 import { expect, test } from "vitest"
 import { type FetchCall, makeChange, makeHost, makePlan, renderWithProviders, stubFetch } from "@/test/utils"
 import { fwDocker, fwStatus } from "@/modules/firewall/fixtures"
@@ -29,6 +30,7 @@ test("UX-5: Install Docker sends the firewall flag and asks for the 15-minute wi
     ...NO_CHANGES,
     [R]: { body: { state: "absent" } },
     "GET /api/v1/hosts/h1/resources/firewall/status": { body: fwStatus() },
+    "GET /api/v1/hosts/h1/resources/firewall/docker": { body: fwDocker({ available: false, backend: undefined }) },
     "POST /api/v1/actions/system.docker.install/v1/plan": { body: makePlan("system.docker.install", { hostId: "h1" }) },
     "POST /api/v1/actions/system.docker.install/v1/apply": { status: 202, body: makeChange("system.docker.install/v1", null, { state: "applying" }) },
   })
@@ -96,6 +98,59 @@ test("an install that the firewall refused for traffic it would stop can be trie
   await waitFor(() => expect(inputs()).toEqual([{ hostId: "h1", firewallIntegration: true }]))
   await user.click(await screen.findByRole("checkbox", { name: "Let other forwarded traffic stop" }))
   await waitFor(() => expect(inputs()[1]).toEqual({ hostId: "h1", firewallIntegration: true, manual: true }))
+})
+
+const PAGES: [name: string, page: ReactElement][] = [
+  ["the Docker page", <DockerInstallPanel key="panel" host={makeHost({ id: "h1", modules: [sys, firewall] })} reason="docker absent" />],
+  ["the System page", <DockerTile key="tile" host={makeHost({ id: "h1", modules: [sys, firewall] })} />],
+]
+
+test.each(PAGES)("a failed read of Docker's backend stops the install of %s until it is read again", async (_, page) => {
+  let fails = true
+  stubFetch({
+    ...NO_CHANGES,
+    [R]: { body: { state: "absent" } },
+    "GET /api/v1/hosts/h1/resources/firewall/status": { body: fwStatus() },
+    "GET /api/v1/hosts/h1/resources/firewall/docker": () =>
+      fails ? { status: 409, body: { type: "about:blank", title: "x", status: 409, detail: "the read failed", code: "internal" } } : { body: fwDocker({ available: false }) },
+    "POST /api/v1/actions/system.docker.install/v1/plan": { body: makePlan("system.docker.install") },
+  })
+  const user = userEvent.setup()
+  renderWithProviders(page)
+  expect((await screen.findByRole("alert")).textContent).toContain("the read failed")
+  const button = screen.queryByRole("button", { name: "Install Docker" })
+  expect(button === null || button.hasAttribute("disabled")).toBe(true)
+  fails = false
+  await user.click(screen.getByRole("button", { name: "Retry" }))
+  await waitFor(() => expect(screen.getByRole("button", { name: "Install Docker" }).hasAttribute("disabled")).toBe(false))
+  await user.click(screen.getByRole("button", { name: "Install Docker" }))
+  expect(await screen.findByRole("checkbox", { name: "Keep Docker on iptables" })).toBeTruthy()
+})
+
+test.each(PAGES)("an install of %s that could not keep Docker on iptables says why", async (_, page) => {
+  const blocked = { ...fwDocker().backend!, pin: "blocked" as const, pinBlocked: "it starts with a byte order mark" }
+  let docker = fwDocker({ available: false })
+  const done = makeChange("system.docker.install/v1", null, { state: "confirmed" })
+  stubFetch({
+    ...NO_CHANGES,
+    [R]: { body: { state: "absent" } },
+    "GET /api/v1/changes/c1": { body: done },
+    "GET /api/v1/hosts/h1/resources/firewall/status": { body: fwStatus() },
+    "GET /api/v1/hosts/h1/resources/firewall/docker": () => ({ body: docker }),
+    "POST /api/v1/actions/system.docker.install/v1/plan": { body: makePlan("system.docker.install") },
+    "POST /api/v1/actions/system.docker.install/v1/apply": () => {
+      docker = fwDocker({ backend: blocked })
+      return { status: 202, body: done }
+    },
+  })
+  const user = userEvent.setup()
+  renderWithProviders(page)
+  await waitFor(() => expect(screen.getByRole("button", { name: "Install Docker" }).hasAttribute("disabled")).toBe(false))
+  await user.click(screen.getByRole("button", { name: "Install Docker" }))
+  await waitFor(() => expect(screen.getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(false))
+  await user.click(screen.getByRole("button", { name: "Apply" }))
+  expect(await screen.findByText("Docker is not kept on iptables: it starts with a byte order mark.")).toBeTruthy()
+  expect(screen.getByRole("link", { name: "Open the firewall" }).getAttribute("href")).toBe("/hosts/h1/firewall")
 })
 
 test("UX-8: a rolled-back install says so and offers install again; agent too old asks for an update", async () => {

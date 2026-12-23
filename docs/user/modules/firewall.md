@@ -588,8 +588,9 @@ Darkpanel does not write the line when:
   wrong.
 
 Turning the integration on then goes ahead without it, and the plan says why.
-Should the write fail after that, for example on a full disk, the integration is
-on without the line, and the card offers **Keep iptables** again.
+After an install of Docker the dialog says it at the end. Should the write fail
+after that, for example on a full disk, the integration is on without the line,
+and the card offers **Keep iptables** again.
 `firewall.docker.repair` refuses with `firewall.unsupported_integration` and
 `Docker's backend cannot be kept in /etc/docker/daemon.json: <reason>`.
 

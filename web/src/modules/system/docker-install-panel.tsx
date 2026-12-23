@@ -17,6 +17,7 @@ import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { lastStepDeadline } from "@/lib/change-state"
 import { KeepIptables } from "@/modules/firewall/keep-iptables"
+import { PinOutcome } from "@/modules/firewall/pin-outcome"
 import { FIREWALL_MODULE, dockerQueryKey, statusQueryKey, type DockerStatus, type FirewallStatus } from "@/modules/firewall/types"
 import { UpdateNowButton } from "@/pages/update-now-dialog"
 import { INSTALL_ACTION, useLatestInstall } from "./install-lookup"
@@ -44,7 +45,8 @@ function moduleOn(host: Host, id: string): boolean {
 
 // useFirewallFlag says whether the install turns on the firewall's Docker
 // integration: the firewall module is enabled and available and UFW is
-// active. Null until that is known. pinnable says whether it can also keep
+// active. Null until that is known, and failed is the read without which it is not.
+// pinnable says whether it can also keep
 // Docker on iptables: an older agent refuses an install that asks for it.
 function useFirewallFlag(host: Host) {
   const wanted = moduleOn(host, FIREWALL_MODULE)
@@ -60,8 +62,9 @@ function useFirewallFlag(host: Host) {
     enabled: active && host.online,
   })
   const pinnable = active && docker.data?.backend !== undefined
-  if (!wanted) return { flag: false as boolean | null, status, pinnable }
-  return { flag: status.data === undefined || (active && docker.isPending) ? null : active, status, pinnable }
+  if (!wanted) return { flag: false as boolean | null, failed: undefined, pinnable }
+  const failed = status.isError ? status : active && docker.data === undefined && docker.isError ? docker : undefined
+  return { flag: status.data === undefined || (active && docker.data === undefined) ? null : active, failed, pinnable }
 }
 
 // useInstall follows the install the panel started or, after a reload, the
@@ -117,7 +120,7 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
     queryFn: () => readResource<DockerState>(host.id, SYSTEM_MODULE, "docker"),
     enabled: host.online,
   })
-  const { flag, status: firewall, pinnable } = useFirewallFlag(host)
+  const { flag, failed: firewall, pinnable } = useFirewallFlag(host)
   const install = useInstall(host, started, lastInstall)
   const succeeded = install.current !== undefined && SUCCEEDED.has(install.current.state)
   // Only the firewall's step, once Docker is there, finds traffic forwarded for others that stops.
@@ -189,7 +192,7 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
   const all = installSteps(flag === true)
   // "center" sits in the empty state, "start" under an alert, "inline" in one.
   const offerInstall = (label: string, icon = <Download aria-hidden />, layout: "center" | "start" | "inline" = "center") =>
-    firewall.isError ? (
+    firewall !== undefined ? (
       <TileError error={firewall.error} onRetry={() => void firewall.refetch()} />
     ) : firewallPending ? (
       <Skeleton className="h-9 w-36" aria-busy />
@@ -307,6 +310,7 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
           )
         }
         input={{ hostId: host.id, firewallIntegration: flag === true, ...(pinnable && keep && { pinBackend: true }), ...(asksManual && stops && { manual: true }) }}
+        after={pinnable && keep && <PinOutcome hostId={host.id} />}
         onApplied={(change) => {
           setRevertedHere(false)
           setStarted(change)
