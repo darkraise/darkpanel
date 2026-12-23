@@ -1,37 +1,25 @@
-import { NavLink, Route, Routes } from "react-router"
-import { PageHeader } from "darkraise-ui/layout"
+import { Route, Routes } from "react-router"
 import { PageNotFound } from "@/components/page-not-found"
 import { usePageTitle } from "@/lib/page-title"
 import { AccountPanel } from "./account-panel"
 import { ConnectorsPage } from "./connectors-page"
+import { CloudflareHead } from "./head"
 import { HostnamesPage } from "./hostnames-page"
 import { TunnelsPage } from "./tunnels-page"
 
 // The targets are absolute: inside the splat route a relative link resolves against the open page.
 const LINKS = [
   { to: "/cloudflare", label: "Account", end: true },
-  { to: "/cloudflare/tunnels", label: "Tunnels", end: false },
-  { to: "/cloudflare/connectors", label: "Connectors", end: false },
-  { to: "/cloudflare/hostnames", label: "Hostnames", end: false },
+  { to: "/cloudflare/tunnels", label: "Tunnels" },
+  { to: "/cloudflare/connectors", label: "Connectors" },
+  { to: "/cloudflare/hostnames", label: "Hostnames" },
 ]
 
 export default function CloudflareGlobal() {
   usePageTitle("Cloudflare")
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Cloudflare" description="The Cloudflare account, its tunnels and the hostnames they serve." />
-      <nav aria-label="Cloudflare pages" className="flex gap-4">
-        {LINKS.map((l) => (
-          <NavLink
-            key={l.to}
-            to={l.to}
-            end={l.end}
-            className={({ isActive }) => (isActive ? "font-medium underline underline-offset-4" : "text-muted-foreground underline-offset-4 hover:underline")}
-          >
-            {l.label}
-          </NavLink>
-        ))}
-      </nav>
+      <CloudflareHead links={LINKS} />
       <Routes>
         <Route index element={<AccountPanel />} />
         <Route path="tunnels" element={<TunnelsPage />} />
