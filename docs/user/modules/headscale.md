@@ -247,10 +247,11 @@ up with the apps, and says how to take a server out of them again.
 - **Policy** is an editor for the access policy. **Review changes** has the
   server check the text and shows the difference.
 
-Before you sign out or delete a device, or change the policy, the page says
-which hosts Darkpanel last reached through this network. If it still does, such
-a host goes offline in Darkpanel when it loses the network, and has to be signed
-in again on the host itself.
+Before you sign out or delete a device, let it expire, change the policy or
+remove the server, the page says which hosts Darkpanel last reached through this
+network. If it still does, such a host goes offline in Darkpanel when it loses
+the network, and has to be signed in again on the host itself. When the
+controller's own host leaves the network, that is so for all of them.
 
 [Look after the network](#look-after-the-network) says what these changes do.
 
@@ -356,12 +357,13 @@ echo '{"node":"3","expires":"2027-03-01T00:00:00Z"}' |
 ```
 
 The commands do not warn you before you cut Darkpanel off from a host. Before
-you sign out or delete a device, or narrow the policy, look for the note
-`agentOverTailnet` in `darkpanel headscale host list`. It marks a host that last
-reached the controller through this network. If it still does, it goes offline
-in Darkpanel until it is signed in again on the host itself. When `unread` there
-is not empty, the server did not list its devices, and an offline host may lack
-the note.
+you sign out or delete a device, let it expire, narrow the policy or remove the
+server, look for the note `agentOverTailnet` in `darkpanel headscale host list`.
+It marks a host that last reached the controller through this network. If it
+still does, it goes offline in Darkpanel until it is signed in again on the host
+itself. All the marked hosts do when the device is the controller's own host,
+which has the note `controller`. When `unread` there is not empty, the server
+did not list its devices, and an offline host may lack the note.
 
 ### Change the policy
 

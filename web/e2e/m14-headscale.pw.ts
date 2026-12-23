@@ -459,14 +459,16 @@ inEveryView("what is wrong has its button", async (page, here) => {
 
 inEveryView("a server is removed in two steps, and its data after it", async (page, here) => {
   await begin(page, here)
-  const unhandled = await open(page, SERVER, {}, button(page, "Add host"))
+  const unhandled = await open(page, SERVER, { hosts: "hub" }, button(page, "Add host"))
   await choose(page, "Remove")
   const first = dialog(page, `Stop publishing ${NAME}`)
   await expect(first.getByText(/^Step 1 of 2\./)).toBeVisible()
+  await expect(first.getByText("If it still does, they go offline here sooner or later.")).toBeVisible()
   await button(first, "Apply").click()
   const title = `Remove the server ${NAME}`
   const form = dialog(page, title)
   await expect(form.getByText(/^Step 2 of 2\./)).toBeVisible()
+  await expect(form.getByText("Darkpanel last reached web-2 and web-3 through this network.")).toBeVisible()
   await expect(box(form, "Also delete the data")).not.toBeChecked()
   await button(form, "Review change").click()
   const last = dialog(page, title)
@@ -785,10 +787,14 @@ inEveryView("every state of a server", async (page, here) => {
     await open(page, SERVER, { server, own: true }, page.getByRole("region", { name: "Your proxy" }))
     await shot(`${server}-own-proxy`)
   }
-  await open(page, SERVER, { own: true }, button(page, "Add host"))
+  await open(page, SERVER, { own: true, hosts: "hub" }, button(page, "Add host"))
   await choose(page, "Remove")
-  await expect(dialog(page, `Remove the server ${NAME}`)).toBeVisible()
+  await expect(dialog(page, `Remove the server ${NAME}`).getByRole("note")).toBeVisible()
   await shot("remove")
+  await open(page, SERVER, { hosts: "hub" }, button(page, "Add host"))
+  await choose(page, "Remove")
+  await expect(dialog(page, `Stop publishing ${NAME}`).getByText("If it still does, they go offline here sooner or later.")).toBeVisible()
+  await shot("unpublish")
 })
 
 inEveryView("every state of the dialog that adds a host", async (page, here) => {

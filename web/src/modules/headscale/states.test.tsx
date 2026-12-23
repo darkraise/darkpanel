@@ -4,7 +4,7 @@ import { Route, Routes } from "react-router"
 import { describe, expect, test } from "vitest"
 import type { Host } from "@/api/types"
 import { makeChange, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
-import { behindOwn, hostIdOf, hosts, policies, servers, type Found } from "./fixtures"
+import { behindOwn, hostIdOf, hostLists, hosts, policies, servers, type Found } from "./fixtures"
 import HeadscaleGlobal from "./global"
 
 const ID = hostIdOf("web-1")
@@ -27,6 +27,7 @@ function show(state: keyof typeof servers, { server, status }: Found, more: Reco
     [onController("cloudflare.account.get")]: { body: { output: { connected: true } } },
     [onHost("headscale.server.status")]: status === null ? refused : { body: { output: status } },
     [onHost("headscale.policy.get")]: { body: { output: policies.first } },
+    [onController("headscale.host.list")]: { body: { output: hostLists.empty } },
     ...more,
   })
   renderWithProviders(

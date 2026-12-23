@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { ApiError, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import type { Host, ModuleState } from "@/api/types"
 import { formatClock, formatTime } from "@/lib/format"
@@ -53,11 +53,16 @@ export const useUsers = (hostId: string, enabled = true) => useOf<Users>("users"
 export const useKeys = (hostId: string, enabled = true) => useOf<JoinKeys>("keys", "headscale.key.list", hostId, enabled)
 export const usePolicy = (hostId: string, enabled = true) => useOf<Policy>("policy", "headscale.policy.get", hostId, enabled)
 
+const standingOf = (hostId: string) => ({ queryKey: askKey(hostId, "standing"), queryFn: () => askHosts(hostId), staleTime: STANDING_MS, retry: false })
+
 // useStanding tells which devices of a server are hosts of the fleet, and which of these the
 // controller reaches through its network. It asks every host, which takes up to 10 seconds, so
 // what was answered less than a minute ago does.
-export const useStanding = (hostId: string, enabled = true) =>
-  useQuery({ queryKey: askKey(hostId, "standing"), queryFn: () => askHosts(hostId), enabled, staleTime: STANDING_MS, retry: false })
+export const useStanding = (hostId: string, enabled = true) => useQuery({ ...standingOf(hostId), enabled })
+
+// askStanding asks them again when that was longer ago, and gives undefined when they cannot
+// be asked.
+export const askStanding = (client: QueryClient, hostId: string) => client.fetchQuery(standingOf(hostId)).catch(() => undefined)
 
 export const useHosts = () => useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
 

@@ -1,29 +1,21 @@
 import { useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { ApiError } from "@/api/client"
 import { PolicyEditor } from "@/components/policy-editor"
 import { SectionHeader } from "@/components/visual/section-header"
 import { formatClock, formatDay } from "@/lib/format"
 import { useFormPlan } from "@/lib/form-plan"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
-import { usePolicy, useServerReviews, useStanding } from "./headscale"
-import { linked } from "./manage"
+import { askStanding, usePolicy, useServerReviews, useStanding } from "./headscale"
+import { policyReach } from "./manage"
 import { ListState, ReviewServer, type OfServer } from "./parts"
 
 const SET = "headscale.policy.set"
 
-const listed = (names: string[]) => [names.slice(0, -1).join(", "), names[names.length - 1]].filter((part) => part !== "").join(" and ")
-
-// reachNote says which hosts a policy may cut off for good, or nothing.
-function reachNote({ data, isError }: ReturnType<typeof useStanding>): string | undefined {
-  if (isError) return "Could not tell which hosts Darkpanel reaches through this network."
-  const hosts = linked(data?.hosts ?? []).map((h) => h.name)
-  if (hosts.length === 0) return undefined
-  return `Darkpanel last reached ${listed(hosts)} through this network. A policy that blocks ${hosts.length === 1 ? "it can only be undone on that host" : "them can only be undone on those hosts"}.`
-}
-
 // PolicyPage edits the access policy of a server as text.
 export function PolicyPage({ server, live }: OfServer) {
   const { hostId, domain } = server
+  const client = useQueryClient()
   const policy = usePolicy(hostId, live)
   const standing = useStanding(hostId, live)
   const stored = policy.data
@@ -41,7 +33,11 @@ export function PolicyPage({ server, live }: OfServer) {
       if (err instanceof ApiError && err.code === "headscale.policy_changed") void policy.refetch()
       return err
     },
-    onPlanned: (made, input) => reviews.open({ hostId, agent: true, action: SET, title: `Change the policy of ${domain}`, input, plan: made, note: reachNote(standing), done: "The policy is saved" }),
+    onPlanned: async (made, input) => {
+      // A policy can take an hour to type, and other hosts come through the network meanwhile.
+      const note = policyReach(await askStanding(client, hostId))
+      reviews.open({ hostId, agent: true, action: SET, title: `Change the policy of ${domain}`, input, plan: made, note, done: "The policy is saved" })
+    },
   })
   // It is stored, or nothing was changed.
   if (draft !== null && draft.text === stored?.text) setDraft(null)

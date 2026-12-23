@@ -2,7 +2,7 @@ import { formatAgo, formatDay } from "@/lib/format"
 import type { DerpServerView } from "@/modules/derp/types"
 import { isAddress, RESTARTS, type ServerReview } from "./headscale"
 import type { State } from "./states"
-import type { Device, HostOption, JoinKey, Registered, Relay, RelayChoice, Server, User } from "./types"
+import type { Device, HostOption, HostOptions, JoinKey, Registered, Relay, RelayChoice, Server, User } from "./types"
 
 // The words of a server's devices, users, keys and relays, and the changes of them.
 
@@ -72,8 +72,55 @@ export const deleteOf = (on: On, { id, name }: Device) => change(on, "headscale.
 // inNetwork is said of a device that was let in.
 export const inNetwork = (device: Registered | null) => (device === null ? "The device is in the network" : `${device.name} is in the network${device.again ? " again" : ""}`)
 
-// linked are the hosts that the controller last reached through the network of a server.
-export const linked = (hosts: HostOption[]) => hosts.filter((h) => h.notes.includes("agentOverTailnet"))
+// ---- The hosts that Darkpanel reaches through the network
+
+const listed = (names: string[]) => [names.slice(0, -1).join(", "), names[names.length - 1]].filter((part) => part !== "").join(" and ")
+
+// linked are the names of the hosts that the controller last reached through the network of a
+// server.
+const linked = (hosts: HostOption[]) => hosts.filter((h) => h.notes.includes("agentOverTailnet")).map((h) => h.name)
+
+// What stands for an answer that did not come.
+const NO_ANSWER: HostOptions = { hosts: [], unread: "the hosts could not be asked" }
+
+const reached = (names: string[]) => `Darkpanel last reached ${listed(names)} through this network.`
+const offline = (names: string[], when: string) => `If it still does, ${names.length === 1 ? `${names[0]} goes` : "they go"} offline here ${when}.`
+const WHICH = "Could not tell which hosts Darkpanel reaches through this network."
+const MORE = "There may be more: the server's devices could not be listed."
+
+// policyReach says which hosts a policy may cut off for good, or nothing.
+export function policyReach({ hosts, unread }: HostOptions = NO_ANSWER): string | undefined {
+  const names = linked(hosts)
+  if (names.length === 0) return unread === "" ? undefined : WHICH
+  const undone = `${reached(names)} A policy that blocks ${names.length === 1 ? "it can only be undone on that host" : "them can only be undone on those hosts"}.`
+  return unread === "" ? undone : `${undone} ${MORE}`
+}
+
+// serverReach says which hosts Darkpanel may lose with a server, a sentence in each line.
+export function serverReach({ hosts, unread }: HostOptions = NO_ANSWER): string[] {
+  const names = linked(hosts)
+  if (names.length === 0) return unread === "" ? [] : [WHICH]
+  return [reached(names), offline(names, "sooner or later"), ...(unread === "" ? [] : [MORE])]
+}
+
+// Until when the hosts are offline that Darkpanel loses with a device: the one that it is, or,
+// with the controller's own host, all whose agents dial the address that this has there.
+const OFFLINE = {
+  "sign-out": { itself: "until it is signed in again on the host itself", others: "until this host is signed in again" },
+  delete: { itself: "until it is signed in again on the host itself", others: "until enrolled again" },
+  expiry: { itself: "once it has to sign in again", others: "once this host has to sign in again" },
+}
+
+// deviceReach says which hosts Darkpanel may lose when a device leaves the network.
+export function deviceReach({ id }: Pick<Device, "id">, how: keyof typeof OFFLINE, { hosts, unread }: HostOptions = NO_ANSWER): string[] {
+  if (unread !== "") return ["Could not tell whether Darkpanel reaches this host through this network."]
+  const host = hosts.find((h) => h.node === id)
+  if (host === undefined) return []
+  const controller = host.notes.includes("controller")
+  const names = linked(controller ? hosts : [host])
+  if (names.length === 0) return []
+  return [...(controller ? ["This host runs the controller."] : []), reached(names), offline(names, OFFLINE[how][controller ? "others" : "itself"])]
+}
 
 // ---- Users
 

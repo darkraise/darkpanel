@@ -24,6 +24,7 @@ import { KeysPage } from "./keys-page"
 import { inNetwork } from "./manage"
 import { AsOf, DialogMenu, News, ReviewServer, Troubles, Warning, type Opened } from "./parts"
 import { PolicyPage } from "./policy-page"
+import { Unpublishing } from "./reach"
 import { RelaysDialog } from "./relays-dialog"
 import { RemoveDialog } from "./remove-dialog"
 import { blockedBy, frozen, PROXY_SECTION, stateOf, troublesOf, type Seen } from "./states"
@@ -197,7 +198,7 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
 
   function remove() {
     if (server.proxy !== "npm") setOpen({ kind: "remove", second: false })
-    else reviews.open({ ...unpublishOf(server), note: "Step 1 of 2. No device reaches the server from then on.", next: () => setOpen({ kind: "remove", second: true }) })
+    else reviews.open({ ...unpublishOf(server), note: <Unpublishing hostId={server.hostId} />, next: () => setOpen({ kind: "remove", second: true }) })
   }
   function show(what: Opened) {
     if (what === "remove") remove()

@@ -5,8 +5,9 @@ import { CheckField, FormDialog, Picker, TextField } from "@/components/form-dia
 import { formatDay } from "@/lib/format"
 import { useFormPlan } from "@/lib/form-plan"
 import { refusedWhole, useStanding, type ServerReview } from "./headscale"
-import { deleteOf, deviceNameProblem, expiryOf, linked, renameOf, routesOf, signedOut, signOutOf, tagsOf, waysOf } from "./manage"
+import { deleteOf, deviceNameProblem, deviceReach, expiryOf, renameOf, routesOf, signedOut, signOutOf, tagsOf, waysOf } from "./manage"
 import { Warning } from "./parts"
+import { Reach } from "./reach"
 import { TagsField, useTags } from "./tags-field"
 import type { Device, Server } from "./types"
 
@@ -145,6 +146,7 @@ function expiryNow(device: Device): string {
 }
 
 function ExpiryForm({ server, device, hidden, onCancel, onReview }: DeviceFormProps) {
+  const standing = useStanding(server.hostId)
   const [term, setTerm] = useState(device.expires === null ? "90" : NEVER)
   const [day, setDay] = useState("")
   const [submitted, setSubmitted] = useState(false)
@@ -156,6 +158,7 @@ function ExpiryForm({ server, device, hidden, onCancel, onReview }: DeviceFormPr
   })
   const problem = term === ON_A_DAY ? dayProblem(day) : undefined
   const wrong = (submitted ? problem : undefined) ?? plan.refused.expires
+  const ends = term !== NEVER
 
   function input() {
     const at = term === NEVER ? null : term === ON_A_DAY ? endOf(day) : new Date(Date.now() + Number(term) * DAY_MS)
@@ -167,6 +170,7 @@ function ExpiryForm({ server, device, hidden, onCancel, onReview }: DeviceFormPr
       description={expiryNow(device)}
       hidden={hidden}
       busy={plan.busy}
+      waiting={ends && standing.isFetching}
       refused={plan.refused[""]}
       onCancel={onCancel}
       onSubmit={(form) => {
@@ -206,6 +210,7 @@ function ExpiryForm({ server, device, hidden, onCancel, onReview }: DeviceFormPr
           )}
         </div>
       )}
+      {ends && <Reach standing={standing} lines={(hosts) => deviceReach(device, "expiry", hosts)} />}
     </FormDialog>
   )
 }
@@ -220,7 +225,6 @@ const LEAVING = {
 // known.
 function LeaveForm({ how, server, device, hidden, onCancel, onReview }: DeviceFormProps & { how: keyof typeof LEAVING }) {
   const standing = useStanding(server.hostId)
-  const host = linked(standing.data?.hosts ?? []).find((h) => h.node === device.id)
   const { title, description, of } = LEAVING[how]
   const review = of(server, device)
   const plan = useFormPlan({ action: review.action, hostId: server.hostId, fields: [], onPlanned: (made) => onReview({ ...review, plan: made }) })
@@ -235,17 +239,7 @@ function LeaveForm({ how, server, device, hidden, onCancel, onReview }: DeviceFo
       onCancel={onCancel}
       onSubmit={(form) => plan.submit(form, review.input)}
     >
-      <div role="status" className="empty:hidden">
-        {standing.isFetching ? (
-          <p className="text-sm text-muted-foreground">Asking the hosts, up to 10 s</p>
-        ) : standing.isError ? (
-          <Warning lines={["Could not tell whether Darkpanel reaches this host through this network."]} />
-        ) : (
-          host !== undefined && (
-            <Warning lines={[`Darkpanel last reached ${host.name} through this network.`, `If it still does, ${host.name} goes offline here until it is signed in again on the host itself.`]} />
-          )
-        )}
-      </div>
+      <Reach standing={standing} lines={(hosts) => deviceReach(device, how, hosts)} />
     </FormDialog>
   )
 }

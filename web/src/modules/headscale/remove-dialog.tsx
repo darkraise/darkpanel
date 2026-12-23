@@ -1,7 +1,9 @@
 import { useState } from "react"
 import { CheckField, FormDialog } from "@/components/form-dialog"
 import { useFormPlan } from "@/lib/form-plan"
-import { removeOf, type ServerReview } from "./headscale"
+import { removeOf, useStanding, type ServerReview } from "./headscale"
+import { serverReach } from "./manage"
+import { Reach } from "./reach"
 import type { Server } from "./types"
 
 export interface RemoveDialogProps {
@@ -16,6 +18,7 @@ export interface RemoveDialogProps {
 
 // RemoveDialog asks what becomes of the data of a server that is removed.
 export function RemoveDialog({ server, second, hidden, onCancel, onReview }: RemoveDialogProps) {
+  const standing = useStanding(server.hostId)
   const [deleteData, setDeleteData] = useState(false)
   const removal = removeOf(server, deleteData)
   const plan = useFormPlan({
@@ -30,6 +33,7 @@ export function RemoveDialog({ server, second, hidden, onCancel, onReview }: Rem
       description={`${second ? "Step 2 of 2. " : ""}Its devices lose their network.`}
       hidden={hidden}
       busy={plan.busy}
+      waiting={standing.isFetching}
       refused={plan.refused[""]}
       onCancel={onCancel}
       onSubmit={(form) => plan.submit(form, removal.input)}
@@ -45,6 +49,7 @@ export function RemoveDialog({ server, second, hidden, onCancel, onReview }: Rem
           plan.forget()
         }}
       />
+      <Reach standing={standing} lines={serverReach} />
     </FormDialog>
   )
 }

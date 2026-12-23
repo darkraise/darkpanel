@@ -208,9 +208,22 @@ export const hostLists = {
   },
   // Two hosts whose agents came through the network last.
   linked: { hosts: [option("web-2", "joined", { server: facts.url, node: "7", notes: ["agentOverTailnet"] }), option("web-3", "joined", { server: facts.url, node: "3", notes: ["agentOverTailnet"] })], unread: "" },
+  // The same through the controller's own host, web-1, which is in the network too.
+  hub: {
+    hosts: [
+      option("web-1", "joined", { server: facts.url, node: "9", notes: ["controller", "serverHost"] }),
+      option("web-2", "joined", { server: facts.url, node: "7", notes: ["agentOverTailnet"] }), option("web-3", "joined", { server: facts.url, node: "3", notes: ["agentOverTailnet"] }),
+    ],
+    unread: "",
+  },
+  // The server did not list its devices, so none is known to be a host.
+  unread: { hosts: [option("web-2", "offline"), option("web-3", "joined", { server: facts.url, notes: ["agentOverTailnet"] })], unread: "the server did not answer in time" },
   none: { hosts: cannot, unread: "" },
   empty: { hosts: [], unread: "" },
-  worst: { hosts: Array.from({ length: 64 }, (_, i) => option(long("host", i + 1), i % 2 === 0 ? "ready" : "elsewhere", i % 2 === 0 ? { notes: ["ssh", "controller", "serverHost", "client"] } : { server: `https://${long("other", i)}.example.com` })), unread: "" },
+  worst: {
+    hosts: Array.from({ length: 64 }, (_, i) => option(long("host", i + 1), i % 2 === 0 ? "ready" : "elsewhere", i % 2 === 0 ? { notes: ["ssh", "controller", "serverHost", "client"] } : { server: `https://${long("other", i)}.example.com` })),
+    unread: "",
+  },
 } satisfies Record<string, HostOptions>
 
 const FIRST_POLICY = `// Written by Darkpanel when the server was deployed.
