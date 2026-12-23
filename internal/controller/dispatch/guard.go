@@ -15,11 +15,9 @@ import (
 type Topology struct {
 	PanelListen []netip.AddrPort
 	AgentListen []netip.AddrPort
-	AgentPeers  []netip.Addr
+	AgentPeers  []netip.Addr // of all live agents, or none when one is not known
 	// Complete is set when every source of the three lists has registered.
 	Complete bool
-	// AgentsComplete is set when AgentPeers holds every live agent.
-	AgentsComplete bool
 	// Dropped holds each listener or peer address that could not be read as
 	// an IP address and so is missing from the lists.
 	Dropped []string
@@ -45,7 +43,7 @@ func (d *Dispatcher) guardContext(ctx context.Context) core.GuardContext {
 		for _, addr := range t.Dropped {
 			d.cfg.Log.Warn("dispatch: a guard topology address is not an IP address", "addr", addr)
 		}
-		g.Complete, g.AgentsComplete = t.Complete && len(t.Dropped) == 0, t.AgentsComplete
+		g.Complete = t.Complete && len(t.Dropped) == 0
 	}
 	if p, ok := core.ClientPeer(ctx); ok {
 		p.Addr = p.Addr.WithZone("")

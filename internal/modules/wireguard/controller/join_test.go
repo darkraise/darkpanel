@@ -89,13 +89,13 @@ func TestCreateRangeAgents(t *testing.T) {
 	_, err = e.planFrom(ctx, "network.create", office("ctl", "web-1"))
 	e.refused(err, errcode.WireGuardRangeInUse, "10.83.7.0/24 holds 10.83.7.130, the address your browser comes from")
 	in := office("ctl", "web-1")
-	in.Guard = &core.GuardContext{AgentPeers: []netip.Addr{netip.MustParseAddr("10.83.7.9")}, AgentsComplete: true}
+	in.Guard = &core.GuardContext{AgentPeers: []netip.Addr{netip.MustParseAddr("10.83.7.9")}}
 	_, err = e.plan("network.create", in)
 	e.refused(err, errcode.WireGuardRangeInUse, "10.83.7.0/24 holds 10.83.7.9, the address of an agent")
 	in.Guard = &core.GuardContext{}
 	_, err = e.plan("network.create", in)
 	e.refused(err, errcode.WireGuardAgentsUnknown, "the controller cannot tell now who is connected to it")
-	in.Guard = &core.GuardContext{AgentsComplete: true} // while a panel listener waits for its address
+	in.Guard = &core.GuardContext{AgentPeers: []netip.Addr{netip.MustParseAddr("127.0.0.1")}} // while a panel listener waits for its address
 	e.planned("network.create", in)
 
 	e.create("web-1")

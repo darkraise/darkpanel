@@ -90,7 +90,7 @@ func told(env core.Env, in core.Guarded) []*core.GuardContext {
 func agents(guards []*core.GuardContext) (from []netip.Addr, all bool) {
 	all = len(guards) > 0
 	for _, g := range guards {
-		all = all && g.AgentsComplete
+		all = all && g.KnowsAgents()
 		for _, a := range g.AgentPeers {
 			from = append(from, a.Unmap())
 		}

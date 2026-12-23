@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -193,5 +195,45 @@ func TestNegotiationCompilesIdenticalSnapshotsOnce(t *testing.T) {
 	if n.released[schemas.HashKey(refGet)][getHash] == nil || n.released[schemas.HashKey(refGet)][newerHash] == nil ||
 		n.released[schemas.HashKey(refSet)][setHash] == nil {
 		t.Error("a released snapshot is missing from the negotiation")
+	}
+}
+
+// TestReleasedAgentsTakeGuard: the dispatcher puts the guard context into the
+// input of a guarded action. An agent of a released version that does not know a
+// field of it takes no such change, whoever makes it.
+func TestReleasedAgentsTakeGuard(t *testing.T) {
+	addr := netip.MustParseAddr("192.0.2.7")
+	at := []netip.AddrPort{netip.AddrPortFrom(addr, 8443)}
+	guard := core.GuardContext{
+		Client:      &core.Peer{Addr: addr, Port: 50000},
+		Via:         &core.ProxyPath{ExposureID: "01J00000000000000000000001", Kind: core.ProxyKindNPM, ProxyAddr: addr, ListenerAddr: at[0], Public: at},
+		PanelListen: at, AgentListen: at, AgentPeers: []netip.Addr{addr}, Complete: true,
+	}
+	for i, v := 0, reflect.ValueOf(guard); i < v.NumField(); i++ {
+		if v.Field(i).IsZero() {
+			t.Errorf("the test does not fill %s", v.Type().Field(i).Name)
+		}
+	}
+	input, err := withGuard(json.RawMessage(`{}`), guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := newNegotiation(newHarness(t).reg, schemas.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guarded := 0
+	for key, versions := range n.released {
+		for _, older := range versions {
+			err := unknownField("web-1", core.ActionRef{Name: key}, older, input)
+			if err == nil {
+				guarded++
+			} else if errcode.From(err).Fields[0].Path != "/guard" { // which an action without guards does not have
+				t.Error(err)
+			}
+		}
+	}
+	if guarded == 0 {
+		t.Error("no released action has a guard")
 	}
 }

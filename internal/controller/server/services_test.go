@@ -583,7 +583,6 @@ func TestTopologyOf(t *testing.T) {
 	tp.setWeb(func() []listen.Bound { return web })
 	tp.setAgent(func() []listen.Bound { return agent })
 	tp.setPeers(func() ([]netip.Addr, []string) { return peers, nil })
-	want.AgentsComplete, withRuntime.AgentsComplete = true, true
 	if got := tp.read(); !reflect.DeepEqual(got, want) {
 		t.Errorf("the topology without its runtime source reads %+v, want %+v", got, want)
 	}
@@ -597,14 +596,14 @@ func TestTopologyOf(t *testing.T) {
 	tp.setRuntime(func() ([]netip.AddrPort, []string, int) { return runtime, []string{"@runtime"}, 0 })
 	tp.setPeers(func() ([]netip.Addr, []string) { return peers, []string{"pipe"} })
 	withRuntimeDropped := withRuntime
-	withRuntimeDropped.Dropped, withRuntimeDropped.AgentsComplete = []string{"@runtime", "pipe"}, false
+	withRuntimeDropped.Dropped, withRuntimeDropped.AgentPeers = []string{"@runtime", "pipe"}, nil
 	if got := tp.read(); !reflect.DeepEqual(got, withRuntimeDropped) {
 		t.Errorf("the topology with dropped runtime and peer addresses reads %+v, want %+v", got, withRuntimeDropped)
 	}
 
 	// An open runtime listener that is not bound yet may be reached by a flow
 	// the topology does not list, so the topology stays incomplete until it
-	// binds. No agent comes to it.
+	// binds.
 	tp.setRuntime(func() ([]netip.AddrPort, []string, int) { return runtime, nil, 1 })
 	tp.setPeers(func() ([]netip.Addr, []string) { return peers, nil })
 	withUnbound := withRuntime
@@ -612,9 +611,10 @@ func TestTopologyOf(t *testing.T) {
 	if got := tp.read(); !reflect.DeepEqual(got, withUnbound) {
 		t.Errorf("the topology with an unbound runtime listener reads %+v, want %+v", got, withUnbound)
 	}
+	// The sessions end one after the other then.
 	tp.close()
-	if got := tp.read(); got.Complete || got.AgentsComplete {
-		t.Errorf("the topology of a server that shuts down reads %+v, want it incomplete", got)
+	if got := tp.read(); got.Complete || len(got.AgentPeers) != 0 {
+		t.Errorf("the topology of a server that shuts down reads %+v, want it incomplete and without agents", got)
 	}
 
 	// A controller whose agent runs embedded has no agent listener and no
@@ -626,7 +626,7 @@ func TestTopologyOf(t *testing.T) {
 		t.Errorf("an embedded topology before setNoAgents reads %+v, want incomplete", got)
 	}
 	embedded.setNoAgents()
-	wantEmbedded := dispatch.Topology{PanelListen: want.PanelListen, Complete: true, AgentsComplete: true}
+	wantEmbedded := dispatch.Topology{PanelListen: want.PanelListen, Complete: true}
 	if got := embedded.read(); !reflect.DeepEqual(got, wantEmbedded) {
 		t.Errorf("an embedded topology reads %+v, want %+v", got, wantEmbedded)
 	}
