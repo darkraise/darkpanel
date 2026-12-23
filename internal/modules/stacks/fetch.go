@@ -82,7 +82,7 @@ func (h fetch) Read(ctx context.Context, env core.Env, in FetchInput) (FetchOutp
 	}
 	unlock, ok, err := tryLockStack(filepath.Join(h.m.d.treeDir, r.Name))
 	if err != nil {
-		return FetchOutput{}, err
+		return FetchOutput{}, notFetched(ctx, env, r, err)
 	}
 	if !ok {
 		return cachedFetch(ctx, env.DB.Read(), r.Name)
@@ -90,7 +90,7 @@ func (h fetch) Read(ctx context.Context, env core.Env, in FetchInput) (FetchOutp
 	defer unlock()
 	st, err := h.m.stackCtx(ctx, env, r)
 	if err != nil {
-		return FetchOutput{}, err
+		return FetchOutput{}, notFetched(ctx, env, r, err)
 	}
 	if _, err := h.m.refresh(ctx, env, st, r); err != nil {
 		return FetchOutput{}, err
@@ -107,7 +107,7 @@ func (m module) refresh(ctx context.Context, env core.Env, st stackCtx, r row) (
 	found, ferr := m.fetchRepo(ctx, env, st, r)
 	code, err := fetchCode(ctx, ferr)
 	if err != nil {
-		return "", err
+		return "", notFetched(ctx, env, r, err)
 	}
 	if code != fetchOK {
 		env.Log.Info("stack fetch failed", "stack", r.Name, "result", code, "error", ferr.Error())
@@ -117,6 +117,19 @@ func (m module) refresh(ctx context.Context, env core.Env, st stackCtx, r row) (
 		return "", err
 	}
 	return code, nil
+}
+
+// notFetched answers err, which is not git's and ended a fetch of stack r, and
+// caches a failed fetch: the last good one would still be shown, and no new
+// commit found. A caller that went away is no failure.
+func notFetched(ctx context.Context, env core.Env, r row, err error) error {
+	if ctx.Err() == nil {
+		env.Log.Info("stack fetch failed", "stack", r.Name, "result", fetchUnreachable, "error", err.Error())
+		if serr := storeFetch(ctx, env, r, fetched{}, fetchUnreachable, ""); serr != nil {
+			env.Log.Error("stacks: record a failed fetch", "stack", r.Name, "error", serr)
+		}
+	}
+	return err
 }
 
 // checkoutCtx is stack r's checkout with what the policy and Compose read it

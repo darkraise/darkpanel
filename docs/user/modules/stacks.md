@@ -189,7 +189,8 @@ A fetch answers, and the stack keeps until the next one:
 - for an SSH repository, the fingerprint of the server key the stack checks.
 
 A fetch that fails keeps the head and commits of the last one that
-succeeded. A fetch has 5 minutes. While a deploy or another fetch of the
+succeeded. One that could not run git, as on a host without the SSH client,
+is kept as `unreachable`. A fetch has 5 minutes. While a deploy or another fetch of the
 same stack is running git, a fetch answers what the stack keeps without
 calling git.
 

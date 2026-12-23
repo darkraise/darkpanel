@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -371,6 +374,64 @@ func TestFetchResultCodes(t *testing.T) {
 			t.Errorf("fetch = %+v, want auth_failed beside the last head and commits", out)
 		}
 	})
+}
+
+// A fetch that git had no part in ending has failed too: the stack shows it, or
+// it would show the last good one while no new commit arrives. One whose caller
+// went away found nothing out.
+func TestFetchFailsOutsideGit(t *testing.T) {
+	for name, c := range map[string]struct {
+		breaks func(r *rig, git *fakeGit, cancel func())
+		code   errcode.Code
+		stored string
+	}{
+		"no ssh client": {func(r *rig, _ *fakeGit, _ func()) {
+			lstat := r.m.d.lstat
+			r.m.d.lstat = func(path string) (fs.FileInfo, error) {
+				if path == sshPath {
+					return nil, fs.ErrNotExist
+				}
+				return lstat(path)
+			}
+		}, errcode.StacksSSHMissing, fetchUnreachable},
+		"git cannot start": {func(_ *rig, git *fakeGit, _ func()) {
+			git.fail = func(context.Context) (core.CmdResult, error) { return core.CmdResult{}, fs.ErrNotExist }
+		}, errcode.Internal, fetchUnreachable},
+		"a deploy key that does not open": {func(r *rig, _ *fakeGit, _ func()) {
+			r.exec("UPDATE stacks_stacks SET key_ct = x'00'")
+		}, errcode.Internal, fetchUnreachable},
+		"no directory": {func(r *rig, _ *fakeGit, _ func()) {
+			if err := os.RemoveAll(filepath.Join(r.treeDir, "shop")); err != nil {
+				r.t.Fatal(err)
+			}
+		}, errcode.Internal, fetchUnreachable},
+		"no caller": {func(_ *rig, git *fakeGit, cancel func()) {
+			git.fail = func(ctx context.Context) (core.CmdResult, error) {
+				cancel()
+				return core.CmdResult{ExitCode: -1}, ctx.Err()
+			}
+		}, errcode.Internal, fetchOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			git := &fakeGit{head: headSHA, commits: 1}
+			r.run.gitRun = git.run
+			r.done(refCreate, shopSSH)
+			r.deployed(deployedSHA)
+			good := r.fetch(context.Background(), "shop")
+			r.env.Clock.(*coretest.FakeClock).Advance(time.Hour)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c.breaks(r, git, cancel)
+			_, err := (fetch{m: r.m}).Read(ctx, r.env, FetchInput{Name: "shop"})
+			wantCode(t, err, c.code)
+			got := r.list()[0]
+			if got.FetchResult != c.stored || (got.FetchedAt == good.FetchedAt) != (c.stored == fetchOK) || got.Head != headSHA || *got.Behind != 1 {
+				t.Errorf("the stack shows a fetch at %s that ended %q, head %s and %d behind; want %q beside the last head", got.FetchedAt,
+					got.FetchResult, got.Head, *got.Behind, c.stored)
+			}
+		})
+	}
 }
 
 func TestFetchMutex(t *testing.T) {
