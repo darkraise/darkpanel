@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope, Session } from "@/api/types"
 import { StepUpProvider } from "@/components/step-up-dialog"
 import { destinationsDefault, plansDefault, plansRunning, plansWorst, recoveryKit, reposDefault, reposWorst, restoresDefault, runsDefault, snapshotsDefault, snapshotsRebuilt, snapshotsWorst } from "@/modules/m12-fixtures"
-import { adminSession, makeChange, makePlan, memberSession, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
+import { adminSession, makeChange, makeHost, makePlan, memberSession, renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { BackupsPage } from "./backups-page"
 import { kitText } from "./kit"
 import BackupsRoutes from "./routes"
@@ -18,6 +18,8 @@ const RUNS = `${BASE}/backups.run.list/v1/read`
 const SNAPSHOTS = `${BASE}/backups.snapshot.list/v1/read`
 const RESTORES = `${BASE}/backups.restore.list/v1/read`
 const NAMES = "POST /api/v1/actions/backups.destination.names/v1/read"
+const DESTINATIONS = "POST /api/v1/actions/backups.destination.list/v1/read"
+const HOSTS = "POST /api/v1/actions/core.host.list/v1/read"
 const REVEAL = `${BASE}/backups.repo.reveal/v1/reveal`
 const ok = (output: unknown): StubResponse => ({ body: { output } })
 const problem = (status: number, code: string, detail: string): StubResponse => ({ status, body: { type: "about:blank", title: detail, status, detail, code } })
@@ -30,6 +32,7 @@ function render(scope: Scope = "admin", routes: Record<string, StubHandler> = {}
     [SNAPSHOTS]: ok({ snapshots: snapshotsDefault }),
     [RESTORES]: ok({ restores: [] }),
     [NAMES]: ok({ destinations: destinationsDefault.map(({ id, name, kind, credentialsVersion }) => ({ id, name, kind, credentialsVersion })) }),
+    [DESTINATIONS]: ok({ destinations: destinationsDefault }),
     "GET /api/v1/hosts/h1/modules/backups/availability": { body: { module: "backups", available: true, reason: null, actions: [] } },
     ...routes,
   })
@@ -114,6 +117,50 @@ describe("repositories", () => {
     const dialog = await screen.findByRole("dialog", { name: /^Recovery kit of/ })
     expect(within(dialog).getByRole("alert").textContent).toBe(caution)
     expect(kitText("web-1", { ...recoveryKit, caution }).split("\n").slice(1, 4)).toEqual(["Store this outside Darkpanel; without it the backups cannot be read.", caution, ""])
+  })
+
+  test("a host that is sent no credentials gets them back with the kit's password, and keeps its plans", async () => {
+    let withheld = ["web-1"]
+    const planned: unknown[] = []
+    const change = makeChange("backups.repo.adopt", null, { id: "c1", class: "compensable", state: "applying" })
+    render("admin", {
+      [HOSTS]: ok({ hosts: [makeHost()] }),
+      [DESTINATIONS]: () => ok({ destinations: destinationsDefault.map((d, i) => (i === 0 ? { ...d, credentialsWithheld: withheld } : d)) }),
+      "POST /api/v1/actions/backups.repo.adopt/v1/plan": (c) => {
+        planned.push((c.body as { input: unknown }).input)
+        return { body: makePlan("backups.repo.adopt") }
+      },
+      "POST /api/v1/actions/backups.repo.adopt/v1/apply": () => {
+        withheld = []
+        return { status: 202, body: change }
+      },
+      "GET /api/v1/changes/c1": { body: { ...change, state: "completed" } },
+    })
+    const user = userEvent.setup()
+    expect(await screen.findByText("Sent no new credentials")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Actions for Offsite S3" }))
+    await user.click(screen.getByRole("menuitem", { name: "Enter its password" }))
+    const dialog = await screen.findByRole("dialog", { name: "Give Darkpanel the repository's password" })
+    expect(within(dialog).getByText("Paste the password from its recovery kit. The host is then sent the destination's credentials again.")).toBeTruthy()
+    await user.type(within(dialog).getByLabelText("Repository password"), "from-the-kit")
+    await user.click(within(dialog).getByRole("button", { name: "Check the password" }))
+    const apply = await screen.findByRole("button", { name: "Apply" })
+    await waitFor(() => expect((apply as HTMLButtonElement).disabled).toBe(false))
+    await user.click(apply)
+    await waitFor(() => expect(screen.queryByText("Sent no new credentials")).toBeNull())
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(planned).toEqual([{ hostId: "h1", destination: "dst-01", password: "from-the-kit" }])
+  })
+
+  test("only a repository that is sent no credentials asks for its password, and only a fleet admin reads which", async () => {
+    render()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Actions for Offsite S3" }))
+    expect(screen.queryByRole("menuitem", { name: "Enter its password" })).toBeNull()
+    cleanup()
+    const calls = render("admin", {}, memberSession())
+    await screen.findByText("Offsite S3 (S3)")
+    expect(reads(calls, "backups.destination.list")).toHaveLength(0)
   })
 
   test("a cancelled code shows no error, a refused reveal its reason", async () => {

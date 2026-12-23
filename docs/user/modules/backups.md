@@ -141,15 +141,16 @@ a fleet admin set up, or whose password a fleet admin gave the controller, and
 only until that repository is given up: the host was asked to forget it, its
 setup was undone, or an update of the destination named the host in `withhold`.
 From then on the host is sent nothing, whatever it says of itself, until a fleet
-admin sets it up again. So when you no longer trust a host, forget its
+admin sets it up again or gives the controller the password anew. So when you no longer trust a host, forget its
 repository or revoke the host first, and change the credentials after that.
 
 A forget runs on the host. When the host refuses it, nothing was given up, and
 the host is sent the next credentials as before. It is not when the destination
 was updated before the host answered: the plan of that update left the host out,
 and it stays so. When the forget failed or its answer is lost, the host counts as
-asked and is sent nothing: if it still has its repository, repeat the forget, or
-set the repository up again. A host that says that it has no repository cannot
+asked and is sent nothing, although it may still have its repository. If it is to
+keep that, enter the repository's password, as below; otherwise repeat the
+forget. A host that says that it has no repository cannot
 be asked to forget one, but would be sent the credentials once it says that it
 has it again. To end that without the host, name it in `withhold` when you
 update the destination:
@@ -184,16 +185,12 @@ password, it names the host under `withoutPassword` as well: should that host
 be lost, only the recovery kit opens its backups. Reveal the kit on the host's
 **Backups** tab and keep it outside Darkpanel.
 
-To have a host you know to back up there sent the credentials again, set its
-repository up again: forget it on the host, then choose **Use the existing
-repository**. When the controller does not hold the password, the setup asks for
-the one from the kit, so save the kit first, since the forget deletes the host's
-copy. The plans that use the repository have to be deleted before that and
-created again afterwards. A setup without a held password looks for the
-repository where the destination is now, under the host's present name. If the kit
-names another location, enter that one with the password: where the controller
-looks and finds none, a setup makes a new, empty repository. Revoke any other
-host.
+The host's **Backups** tab shows a fleet admin "Sent no new credentials" at the
+repository. If you know the host to back up there, choose **Enter its password**
+in the repository's menu and paste the one from the recovery kit, with the
+location if the kit names another one than the form: `backups.repo.adopt` has the
+host check the password, and the host is sent the credentials again. It keeps its
+repository, and the plans that use it. Revoke any other host.
 
 `backups.destination.list` names a host under `elsewhere` when the host says
 that its repository lies at another place than the controller has it. After the
@@ -201,7 +198,9 @@ controller was restored from a backup, a destination that was moved since is
 back at its old place: move it to the one the host's **Backups** tab shows. In
 any other case find out why the host says so. The controller itself goes by
 where an admin set the repository up, and a later setup looks there. To put that
-right, give the controller the password and the location that the recovery kit
+right, end that setup first, unless the host is under `credentialsWithheld`
+already: name the host in `withhold` when you update the destination. Then enter
+the repository's password, as above, and the location that the recovery kit
 names.
 
 A destination can be deleted once no host uses it. Forget the repository on

@@ -2058,6 +2058,54 @@ func TestWhereARepositoryLies(t *testing.T) {
 	}
 }
 
+// The ways the guide gives an admin for a host that is asked nothing: neither
+// takes the repository from it, so the plans that use it stay.
+func TestAdoptionOfARepositoryInUse(t *testing.T) {
+	for name, prepare := range map[string]func(r *repoRig) (location string){
+		"after a forget whose answer was lost": func(r *repoRig) string {
+			pv := core.PlanView{PlanID: "01M9599QM0AAAAAAAAAAAAAAAA", HostID: repoHost, Action: "backups.repo.forget", Version: 1}
+			r.index(repoHost, pv)
+			r.sent(pv, true)
+			return ""
+		},
+		"at another place than an admin set it up": func(r *repoRig) string {
+			if _, err := r.agentDB.Writer().Exec(`UPDATE backups_repos SET location = replace(location, 'web-1', 'old-name')`); err != nil {
+				r.t.Fatal(err)
+			}
+			r.watch(&hostReads{})
+			if got := r.listed().Elsewhere; !slices.Equal(got, []string{"web-1"}) {
+				r.t.Errorf("elsewhere %v, want web-1", got)
+			}
+			r.env.run("update", r.withholding(""))
+			return r.here().Location("old-name")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			if _, err := r.agentDB.Writer().Exec(`INSERT INTO backups_plans (slug, repo, sources_json, schedule, retention_json, timeout_s, created_at)
+				SELECT 'daily', destination_id, '[]', 'daily', '{}', 60, '' FROM backups_repos`); err != nil {
+				t.Fatal(err)
+			}
+			location := prepare(r)
+			r.watch(&hostReads{})
+			if got := r.listed().CredentialsWithheld; !slices.Equal(got, []string{"web-1"}) {
+				t.Errorf("the credentials are withheld from %v, want web-1", got)
+			}
+			r.run.set(map[string]core.CmdResult{"cat config": opened})
+			_, cv, err := r.apply(admin, "adopt", controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: r.kit(repoHost).Password, Location: location})
+			if err != nil || cv.State != core.StateCompleted {
+				t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+			}
+			r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-new")))
+			r.watch(&hostReads{})
+			if d := r.listed(); r.hostSecret(repoHost) != "S3CRET-new" || len(d.CredentialsWithheld)+len(d.Elsewhere) != 0 {
+				t.Errorf("the host holds %q, withheld from %v, elsewhere %v; want the new credentials and none", r.hostSecret(repoHost), d.CredentialsWithheld, d.Elsewhere)
+			}
+		})
+	}
+}
+
 // After a restore of the controller from an older backup the recovery kit
 // brings a repository's password back, for as long as its host still shows it:
 // at the destination the controller has, and at one that has to be added again.

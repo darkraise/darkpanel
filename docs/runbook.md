@@ -270,18 +270,21 @@ sudo darkpanel controller quarantine release
 darkpanel backups destination list
 ```
 
+   - `elsewhere` names the hosts whose repositories are not at the
+     destination's location, since a destination that was moved since is back
+     at its old place. Move it to the location the host's **Backups** tab
+     shows, before you go on with the other hosts there.
+   - `newerCredentials` names the hosts that hold newer credentials of the
+     destination than the backup did. Update the destination with its current
+     ones, or an SFTP destination with a new key pair.
    - `withoutPassword` names the hosts whose repositories were set up since.
      They go on backing up, but the controller does not hold their passwords
      and, as `credentialsWithheld` tells, sends them no new credentials. While
      such a host still runs, reveal its recovery kit on its **Backups** tab and
-     keep it outside Darkpanel.
-   - `newerCredentials` names the hosts that hold newer credentials of the
-     destination than the backup did. Update the destination with its current
-     ones, or an SFTP destination with a new key pair.
-   - `elsewhere` names the hosts whose repositories are not at the
-     destination's location, since a destination that was moved since is back
-     at its old place. Move it to the location the host's **Backups** tab
-     shows.
+     keep it outside Darkpanel. The kit says that only the host vouches for it.
+     If you know the host to back up there, choose **Enter its password** in the
+     repository's menu and paste the one from the kit: the controller holds it
+     then, and sends the host the credentials again.
 
    The plan of an update names the hosts that are sent its credentials from then
    on. The controller knows of their setups from the backup, not whose repository

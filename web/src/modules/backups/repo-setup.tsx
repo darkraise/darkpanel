@@ -136,7 +136,7 @@ function ExistsDialog({ hostName, location, onCancel, onUse }: { hostName: strin
   )
 }
 
-function PasswordForm({ expected, place, problem: given, onCancel, onUse }: { expected: string; place: string; problem?: Problem; onCancel: () => void; onUse: (password: string, location: string) => void }) {
+function PasswordForm({ attached, expected, place, problem: given, onCancel, onUse }: { attached: boolean; expected: string; place: string; problem?: Problem; onCancel: () => void; onUse: (password: string, location: string) => void }) {
   const [password, setPassword] = useState("")
   const [location, setLocation] = useState(place)
   const [problem, setProblem] = useState(given)
@@ -173,8 +173,8 @@ function PasswordForm({ expected, place, problem: given, onCancel, onUse }: { ex
       <DialogContent>
         <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
           <DialogHeader>
-            <DialogTitle>Use the existing repository</DialogTitle>
-            <DialogDescription>Paste the password from its recovery kit.</DialogDescription>
+            <DialogTitle>{attached ? "Give Darkpanel the repository's password" : "Use the existing repository"}</DialogTitle>
+            <DialogDescription>{`Paste the password from its recovery kit.${attached ? " The host is then sent the destination's credentials again." : ""}`}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
             <Label htmlFor="setup-password">Repository password</Label>
@@ -192,7 +192,7 @@ function PasswordForm({ expected, place, problem: given, onCancel, onUse }: { ex
             <Button type="button" variant="outline" onClick={onCancel}>
               Cancel
             </Button>
-            <Button type="submit">Use the existing repository</Button>
+            <Button type="submit">{attached ? "Check the password" : "Use the existing repository"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -230,11 +230,12 @@ function passwordRefusal(error: ApiError, onEnter: () => void) {
 
 // RepoSetup makes the host's repository at a destination, or uses the one
 // already there (UX-3), and hands the recovery kit to onKit. taken are the
-// destinations the host has a repository at.
-export function RepoSetup({ hostId, hostName, taken, onClose, onKit }: { hostId: string; hostName: string; taken: string[]; onClose: () => void; onKit: (kit: NewKit) => void }) {
+// destinations the host has a repository at. attached is a repository the host
+// has already, of which the controller is only given the password.
+export function RepoSetup({ hostId, hostName, taken, attached, onClose, onKit }: { hostId: string; hostName: string; taken: string[]; attached?: Pick<BackupDestination, "id" | "location">; onClose: () => void; onKit: (kit: NewKit) => void }) {
   const client = useQueryClient()
-  const [stage, setStage] = useState<Stage>({ at: "pick" })
-  const [destination, setDestination] = useState<Pick<BackupDestination, "id" | "location">>({ id: "", location: "" })
+  const [stage, setStage] = useState<Stage>({ at: attached === undefined ? "pick" : "password" })
+  const [destination, setDestination] = useState<Pick<BackupDestination, "id" | "location">>(attached ?? { id: "", location: "" })
   const [password, setPassword] = useState("")
   const [place, setPlace] = useState("")
   const [changeId, setChangeId] = useState<string | null>(null)
@@ -252,7 +253,13 @@ export function RepoSetup({ hostId, hostName, taken, onClose, onKit }: { hostId:
     const failure = changeError(change)
     if (failure === null && op === "adopt") {
       setPassword("")
-      go({ at: "change", op: "existing" })
+      if (attached === undefined) {
+        go({ at: "change", op: "existing" })
+        return
+      }
+      void client.invalidateQueries({ queryKey: DESTINATIONS_QUERY_KEY })
+      toast("Darkpanel holds the repository's password")
+      onClose()
       return
     }
     if (failure === null) {
@@ -311,6 +318,7 @@ export function RepoSetup({ hostId, hostName, taken, onClose, onKit }: { hostId:
     case "password":
       return (
         <PasswordForm
+          attached={attached !== undefined}
           expected={destination.location}
           place={place}
           problem={stage.problem}

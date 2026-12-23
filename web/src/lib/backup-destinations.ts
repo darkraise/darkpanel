@@ -8,6 +8,9 @@ export interface BackupDestination {
   credentialsVersion: number
   hosts: string[]
   outOfDate: string[]
+  // The hosts with a repository here that are sent no credentials, since no
+  // setup of it by an admin stands.
+  credentialsWithheld?: string[]
   createdAt: string
   s3?: { endpoint: string; bucket: string; prefix: string; region: string; accessKeyId: string; secretKeyStored: boolean } | null
   b2?: { bucket: string; prefix: string; region: string; keyId: string; applicationKeyStored: boolean } | null
