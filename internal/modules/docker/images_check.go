@@ -54,9 +54,9 @@ type ImageUpdates struct {
 
 // ImageReference is one reference's last check.
 type ImageReference struct {
-	Ref            string   `json:"ref" jsonschema_description:"The reference in Docker's familiar form, with its tag."`
+	Ref            string   `json:"ref" jsonschema_description:"The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read."`
 	Status         string   `json:"status" jsonschema:"enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown" jsonschema_description:"update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one."`
-	Reason         string   `json:"reason,omitempty" jsonschema:"enum=,enum=needs registry sign-in,enum=not found,enum=rate limited,enum=unreachable,enum=Docker cannot read the image" jsonschema_description:"Why the status is unknown."`
+	Reason         string   `json:"reason,omitempty" jsonschema:"enum=,enum=needs registry sign-in,enum=not found,enum=rate limited,enum=unreachable,enum=Docker cannot read the image,enum=Docker cannot read the container" jsonschema_description:"Why the status is unknown."`
 	LocalDigest    string   `json:"localDigest,omitempty" jsonschema_description:"The digest of the image that status describes: of the containers' images, an outdated one first."`
 	RegistryDigest string   `json:"registryDigest,omitempty" jsonschema_description:"The digest the registry served for the reference."`
 	CheckedAt      string   `json:"checkedAt" jsonschema_description:"When the registry was last asked, or a pinned or local image last checked; empty before the first time."`
@@ -82,7 +82,7 @@ type ProjectUpdate struct {
 // ContainerUpdate is one container's update state.
 type ContainerUpdate struct {
 	Name      string `json:"name"`
-	Ref       string `json:"ref" jsonschema_description:"The container's image reference; empty when it names its image by ID only."`
+	Ref       string `json:"ref" jsonschema_description:"The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container."`
 	Project   string `json:"project,omitempty" jsonschema_description:"The Compose project the container belongs to."`
 	Status    string `json:"status" jsonschema:"enum=,enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown" jsonschema_description:"Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference."`
 	Update    bool   `json:"update" jsonschema_description:"The container has an update available."`
@@ -111,10 +111,11 @@ type imagesCheckHandler struct{ k dk }
 
 // Read checks each reference in use, writes the answers to
 // docker_image_checks and answers what docker.images.updates would. A
-// reference whose image the Engine cannot show is unknown for that reason, and
-// one the Engine refuses gets no row. When the Engine or the time is gone, the
-// check fails, and what it did not get to keeps its last row. A failed check
-// stores its answers too, so the next one asks no registry again.
+// reference whose image the Engine cannot show is unknown for that reason, one
+// the Engine refuses gets no row, and what a container it cannot show was made
+// from is not checked. When the Engine or the time is gone, the check fails, and
+// what it did not get to keeps its last row. A failed check stores its answers
+// too, so the next one asks no registry again.
 func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesCheckInput) (ImageUpdates, error) {
 	k := h.k
 	info, err := k.d.docker.Info(ctx)
@@ -183,7 +184,7 @@ func refusedReference(err error) bool {
 }
 
 // unreadable reports whether err is the Engine's answer that it cannot show one
-// image. Without an answer the Engine shows none.
+// image or container. Without an answer the Engine shows none.
 func unreadable(err error) bool {
 	var ae *dockerapi.APIError
 	return errors.As(err, &ae)
@@ -214,10 +215,12 @@ func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []docke
 		project := c.Labels[projectLabelName]
 		withContainers[project] = true
 		ref, err := k.containerRef(ctx, c)
-		if err != nil {
+		switch {
+		case unreadable(err):
+			env.Log.Warn("docker: the Engine cannot show a container", "container", c.ID, "error", err)
+		case err != nil:
 			return nil, err
-		}
-		if ref != "" {
+		case ref != "":
 			add(ref, project, c.ImageID)
 		}
 	}
@@ -376,7 +379,14 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		// An update recreates no container of docker compose run.
 		service := project != "" && !strings.EqualFold(c.Labels[oneOffLabel], "true")
 		ref, err := k.containerRef(ctx, c)
-		if err != nil {
+		switch {
+		case unreadable(err):
+			// The image ID stands in for the reference, which is not known.
+			if ref = c.ImageID; states[ref] == nil {
+				checks[ref] = storedCheck{Result: imagecheck.Result{Ref: ref, Status: imagecheck.Unknown, Reason: imagecheck.ReasonUnreadableContainer}}
+				states[ref] = &refState{containers: []string{}, projects: map[string]bool{}}
+			}
+		case err != nil:
 			return ImageUpdates{}, err
 		}
 		cu := ContainerUpdate{Name: name, Ref: ref, Project: project, Updatable: service && projectUpdatable(project, c.Labels[projectLabelDir])}

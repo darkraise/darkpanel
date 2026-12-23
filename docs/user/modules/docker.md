@@ -329,6 +329,7 @@ keeps those with an update, or those whose state is unknown.
 | Unknown: rate limited | The registry takes no more requests for now. The tab says when it is asked again. |
 | Unknown: unreachable | The registry did not answer. |
 | Unknown: Docker cannot read the image | Docker on the host fails to show the image, so no registry is asked for it. The agent's log has Docker's answer; pulling the image again can mend it. |
+| Unknown: Docker cannot read the container | Docker on the host fails to show the container, so which image it was made from is not known. The agent's log has Docker's answer; making the container anew can mend it. |
 | Not checked | The last check did not see the image, for example because the container is newer. |
 
 - **Check now** needs `operate`. It asks every registry again and can take

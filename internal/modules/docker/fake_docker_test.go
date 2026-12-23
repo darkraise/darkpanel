@@ -318,6 +318,7 @@ type fakeDocker struct {
 	registry   map[string]dockerapi.Descriptor     // DistributionInspect's answers by reference
 	regErr     map[string]error                    // DistributionInspect's failures by reference
 	imageErr   map[string]error                    // InspectImage's and InspectImageIdentity's failures by reference
+	inspectErr map[string]error                    // InspectContainer's failures by id; ListContainers then names the image by its id, as for a tag that moved
 	identity   map[string]*dockerapi.ImageIdentity // InspectImageIdentity's, by image id
 	store      [][2]string                         // Info's DriverStatus
 	called     []string
@@ -341,6 +342,7 @@ func newFakeDocker(clock *coretest.FakeClock) *fakeDocker {
 		registry:   map[string]dockerapi.Descriptor{},
 		regErr:     map[string]error{},
 		imageErr:   map[string]error{},
+		inspectErr: map[string]error{},
 		identity:   map[string]*dockerapi.ImageIdentity{},
 		pulls:      map[string][]dockerapi.PullMessage{},
 		logs:       map[string][]dockerapi.LogFrame{},
@@ -547,6 +549,9 @@ func (f *fakeDocker) ListContainers(_ context.Context, o dockerapi.ListContainer
 			NetworkSettings: &dockerapi.SummaryNetworkSettings{Networks: c.NetworkSettings.Networks},
 			Mounts:          c.Mounts,
 		}
+		if f.inspectErr[c.ID] != nil {
+			s.Image = c.Image
+		}
 		if t, err := time.Parse(time.RFC3339Nano, c.Created); err == nil {
 			s.Created = t.Unix()
 		}
@@ -572,6 +577,9 @@ func (f *fakeDocker) InspectContainer(_ context.Context, id string) (dockerapi.C
 	key, ok := f.findContainer(id)
 	if !ok {
 		return dockerapi.ContainerJSON{}, dkAPIError(404, "No such container: %s", id)
+	}
+	if err := f.inspectErr[key]; err != nil {
+		return dockerapi.ContainerJSON{}, err
 	}
 	return dkCloneContainer(f.containers[key]), nil
 }

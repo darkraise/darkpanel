@@ -602,7 +602,7 @@ Returned in the `output` field of the response.
 | `containers` | array of object | yes | Each container, running or stopped, ordered by name. |
 | `containers[].name` | string | yes |  |
 | `containers[].project` | string | no | The Compose project the container belongs to. |
-| `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only. |
+| `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container. |
 | `containers[].status` | string | yes | Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference. Values: , current, update_available, pinned, local, unknown. |
 | `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only. |
 | `containers[].update` | boolean | yes | The container has an update available. |
@@ -622,8 +622,8 @@ Returned in the `output` field of the response.
 | `references[].containers` | array of string | yes | The containers that use the reference. |
 | `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
-| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable, Docker cannot read the image. |
-| `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag. |
+| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable, Docker cannot read the image, Docker cannot read the container. |
+| `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read. |
 | `references[].registryDigest` | string | no | The digest the registry served for the reference. |
 | `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
 | `references[].status` | string | yes | update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one. Values: current, update_available, pinned, local, unknown. |
@@ -655,7 +655,7 @@ Returned in the `output` field of the response.
 | `containers` | array of object | yes | Each container, running or stopped, ordered by name. |
 | `containers[].name` | string | yes |  |
 | `containers[].project` | string | no | The Compose project the container belongs to. |
-| `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only. |
+| `containers[].ref` | string | yes | The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container. |
 | `containers[].status` | string | yes | Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference. Values: , current, update_available, pinned, local, unknown. |
 | `containers[].updatable` | boolean | yes | An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only. |
 | `containers[].update` | boolean | yes | The container has an update available. |
@@ -675,8 +675,8 @@ Returned in the `output` field of the response.
 | `references[].containers` | array of string | yes | The containers that use the reference. |
 | `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
-| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable, Docker cannot read the image. |
-| `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag. |
+| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable, Docker cannot read the image, Docker cannot read the container. |
+| `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read. |
 | `references[].registryDigest` | string | no | The digest the registry served for the reference. |
 | `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
 | `references[].status` | string | yes | update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one. Values: current, update_available, pinned, local, unknown. |

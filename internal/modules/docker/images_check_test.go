@@ -746,6 +746,46 @@ func TestAnImageTheEngineCannotShow(t *testing.T) {
 	}
 }
 
+// So is a container the Engine cannot show, by its image's ID: which reference
+// it was made from is not known.
+func TestAContainerTheEngineCannotShow(t *testing.T) {
+	h, k := icHost(t)
+	icImage(h, "app:1", icDigest('a'), icDigest('f'))
+	icImage(h, "odd:1", icDigest('0'), icDigest('f'))
+	icContainer(h, "app", "app:1", icLabels("app"))
+	icContainer(h, "odd", "odd:1", icLabels("odd"))
+	want := func(step string, u ImageUpdates, readable bool) {
+		t.Helper()
+		if c := icContainerOf(u, "app"); u.CheckedAt == "" || c.Status != "update_available" || !icProject(u, "app").UpdateAvailable {
+			t.Errorf("%s: checked at %q, the other container is %+v; want its update shown", step, u.CheckedAt, c)
+		}
+		c, p := icContainerOf(u, "odd"), icProject(u, "odd")
+		if readable {
+			if c.Ref != "odd:1" || c.Status != "update_available" || !p.UpdateAvailable || len(u.References) != 2 {
+				t.Errorf("%s: %+v, %+v of %+v; want its update shown", step, c, p, u.References)
+			}
+			return
+		}
+		r := icRef(t, u, icDigest('0'))
+		if c.Ref != r.Ref || c.Status != "unknown" || c.Update || p.UpdateAvailable || r.Status != "unknown" ||
+			r.Reason != "Docker cannot read the container" || !slices.Equal(r.Containers, []string{"odd"}) || !slices.Equal(r.Projects, []string{"odd"}) {
+			t.Errorf("%s: %+v of %+v, %+v; want both unknown, with the reason", step, c, r, p)
+		}
+	}
+	id := dkID("odd")
+	h.docker.inspectErr[id] = &dockerapi.APIError{StatusCode: 500, Message: "layer does not exist"}
+	want("a check", icCheck(t, h, k, `{}`), false)
+	delete(h.docker.inspectErr, id)
+	want("a check once it can be read", icCheck(t, h, k, `{}`), true)
+	h.docker.inspectErr[id] = &dockerapi.APIError{StatusCode: 500, Message: "layer does not exist"}
+	want("a read", icUpdates(t, h, k), false)
+
+	h.docker.inspectErr[id] = dockerapi.ErrUnavailable
+	if _, err := rdRead(t, k.imagesCheck(), h, `{}`); err == nil {
+		t.Error("a check of an Engine that went away succeeded")
+	}
+}
+
 func TestCheckKeepsItsAnswersWhenTheEngineFails(t *testing.T) {
 	h, k := icHost(t)
 	for _, ref := range []string{"app:1", "odd:1", "zeta:1"} {

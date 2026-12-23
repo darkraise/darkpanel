@@ -30,8 +30,9 @@ const (
 	ReasonNotFound    = "not found"
 	ReasonRateLimited = "rate limited"
 	ReasonUnreachable = "unreachable"
-	// ReasonUnreadable is about the host: no registry was asked.
-	ReasonUnreadable = "Docker cannot read the image"
+	// These two are about the host: no registry was asked.
+	ReasonUnreadable          = "Docker cannot read the image"
+	ReasonUnreadableContainer = "Docker cannot read the container"
 )
 
 // The image stores, as Store names them.

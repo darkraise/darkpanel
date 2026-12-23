@@ -12397,7 +12397,7 @@
             "type": "string"
           },
           "ref": {
-            "description": "The container's image reference; empty when it names its image by ID only.",
+            "description": "The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container.",
             "type": "string"
           },
           "status": {
@@ -12462,12 +12462,13 @@
               "not found",
               "rate limited",
               "unreachable",
-              "Docker cannot read the image"
+              "Docker cannot read the image",
+              "Docker cannot read the container"
             ],
             "type": "string"
           },
           "ref": {
-            "description": "The reference in Docker's familiar form, with its tag.",
+            "description": "The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read.",
             "type": "string"
           },
           "registryDigest": {
@@ -12728,7 +12729,7 @@
             "type": "string"
           },
           "ref": {
-            "description": "The container's image reference; empty when it names its image by ID only.",
+            "description": "The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container.",
             "type": "string"
           },
           "status": {
@@ -12793,12 +12794,13 @@
               "not found",
               "rate limited",
               "unreachable",
-              "Docker cannot read the image"
+              "Docker cannot read the image",
+              "Docker cannot read the container"
             ],
             "type": "string"
           },
           "ref": {
-            "description": "The reference in Docker's familiar form, with its tag.",
+            "description": "The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read.",
             "type": "string"
           },
           "registryDigest": {

@@ -69,7 +69,7 @@
           },
           "ref": {
             "type": "string",
-            "description": "The container's image reference; empty when it names its image by ID only."
+            "description": "The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container."
           },
           "project": {
             "type": "string",
@@ -109,7 +109,7 @@
         "properties": {
           "ref": {
             "type": "string",
-            "description": "The reference in Docker's familiar form, with its tag."
+            "description": "The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read."
           },
           "status": {
             "type": "string",
@@ -130,7 +130,8 @@
               "not found",
               "rate limited",
               "unreachable",
-              "Docker cannot read the image"
+              "Docker cannot read the image",
+              "Docker cannot read the container"
             ],
             "description": "Why the status is unknown."
           },
