@@ -203,6 +203,16 @@ func judged(check mesh.HostCheck) reply {
 	return r
 }
 
+// fitting is r for the network n: a host can have one of the same name from
+// another controller, and only this one can tell, by the id.
+func (r reply) fitting(n *network) reply {
+	if r.state == hostReady && slices.ContainsFunc(r.Networks, func(h mesh.HeldNetwork) bool { return h.Name == n.name && h.Network != n.id }) {
+		r.state, r.code = hostRefused, errcode.WireGuardNameInUse
+		r.reason = mesh.Interface(n.name) + " belongs to a network this controller does not know: remove it on the host's WireGuard tab"
+	}
+	return r
+}
+
 // brief is a text of a host, cut to what a page can show.
 func brief(s string) string {
 	if r := []rune(s); len(r) > 300 {
@@ -249,7 +259,10 @@ func (hostList) Read(ctx context.Context, env core.Env, in mesh.HostListInput) (
 		r := replies[h.id]
 		var taken []netip.Addr
 		if n != nil {
-			taken = n.endpoints(h.id)
+			taken, r = n.endpoints(h.id), r.fitting(n)
+			if f.stillDrops(h.id, n) {
+				r.state, r.reason = hostRefused, "It still has to drop the network "+n.name+" that was deleted"
+			}
 		}
 		o := mesh.HostOption{HostID: h.id, Name: h.name, State: r.state, Reason: r.reason,
 			Endpoints: mesh.Propose(views[i], slices.Delete(slices.Clone(views), i, i+1), taken)}

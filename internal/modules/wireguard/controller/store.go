@@ -342,6 +342,12 @@ func (f *fleet) of(hostID string) []*network {
 	return slices.DeleteFunc(slices.Clone(f.networks), func(n *network) bool { return n.member(hostID) == nil })
 }
 
+// stillDrops reports whether the host with that id has yet to drop another
+// network of the name of n, which was deleted.
+func (f *fleet) stillDrops(hostID string, n *network) bool {
+	return slices.ContainsFunc(f.removals, func(r removal) bool { return r.id == hostID && r.name == n.name && r.network != n.id })
+}
+
 // ranges are those of all networks, by name.
 func (f *fleet) ranges() map[string]netip.Prefix {
 	out := map[string]netip.Prefix{}

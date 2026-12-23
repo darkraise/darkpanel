@@ -76,7 +76,7 @@ func (a *addition) join(no *refusals, path, endpointPath, hostID, endpoint strin
 		no.add(path, errcode.WireGuardLimitReached, "a network holds at most %d hosts", mesh.MaxHosts)
 	case len(a.fleet.of(hostID)) >= mesh.MaxHostNetworks:
 		no.add(path, errcode.WireGuardLimitReached, "%s is in %d networks, and a host can be in no more", h.name, mesh.MaxHostNetworks)
-	case slices.ContainsFunc(a.fleet.removals, func(r removal) bool { return r.id == hostID && r.name == a.name && r.network != a.id }):
+	case a.fleet.stillDrops(hostID, a.network):
 		no.add(path, errcode.WireGuardNameInUse, "%s still has to drop the network %s that was deleted", h.name, a.name)
 	default:
 		j := &joiner{member: &member{host: h}, path: path, endpointPath: endpointPath, proposed: endpoint == ""}
@@ -145,7 +145,7 @@ func (a *addition) asks(ctx context.Context, env core.Env) map[string]reply {
 func (a *addition) place(replies map[string]reply) error {
 	var no refusals
 	for _, j := range a.joiners {
-		if j.reply = replies[j.id]; j.state != hostReady {
+		if j.reply = replies[j.id].fitting(a.network); j.state != hostReady {
 			no.add(j.path, j.code, "%s", j.refusal(j.name))
 		}
 		j.observedAt = a.now

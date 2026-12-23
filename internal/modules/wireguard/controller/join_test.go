@@ -170,6 +170,34 @@ func TestMemberPort(t *testing.T) {
 	e.says(e.planned("network.create", in), "  web-1 listens on 51821/udp: 51820/udp is in use there by the network office")
 }
 
+// TestNameHeldElsewhere: a host that has a network of this name from somebody
+// else is refused in the plan, and not only when it is told.
+func TestNameHeldElsewhere(t *testing.T) {
+	e := newEnv(t)
+	const text = "wg-office belongs to a network this controller does not know: remove it on the host's WireGuard tab"
+	held := []mesh.HeldNetwork{{Network: "01KDHMZ8N0Q6M5R2V7T9X3W4YZ", Name: "office"}, {Network: "01KDHMZ8N0Q6M5R2V7T9X3W4YX", Name: "lab"}}
+	e.hosts["web-2"].check.Networks = held
+	_, err := e.plan("network.create", office("web-1", "web-2"))
+	e.refused(err, errcode.WireGuardNameInUse, "/hosts/1 web-2: "+text)
+	e.create("web-1")
+	_, err = e.plan("host.add", mesh.HostAddInput{Network: "office", HostID: "web-2"})
+	e.refused(err, errcode.WireGuardNameInUse, "/hostId web-2: "+text)
+	id := e.column(`SELECT id FROM wireguard_networks`)
+	e.hosts["web-3"].check.Networks = []mesh.HeldNetwork{{Network: id, Name: "office"}} // as after a restore of the controller
+	e.sql(`INSERT INTO wireguard_removals (host_id, network_id, name, created_at) VALUES ('ctl', 'old', 'office', 0)`)
+	e.hosts["ctl"].check.Networks = []mesh.HeldNetwork{{Network: "old", Name: "office"}}
+	got := map[string]string{}
+	for _, h := range get[mesh.HostList](e, "host.list", mesh.HostListInput{Network: "office"}).Hosts {
+		got[h.Name] = h.State + ": " + h.Reason
+	}
+	for host, want := range map[string]string{"web-2": "refused: " + text, "web-3": "ready: ", "ctl": "refused: It still has to drop the network office that was deleted"} {
+		if got[host] != want {
+			t.Errorf("%s is %q, want %q", host, got[host], want)
+		}
+	}
+	e.run("host.add", mesh.HostAddInput{Network: "office", HostID: "web-3"})
+}
+
 // TestHostileCheck: a host may say anything, and what it says about joining is
 // cut like the rest.
 func TestHostileCheck(t *testing.T) {
