@@ -118,7 +118,7 @@ func (monitorCheck) Read(ctx context.Context, env core.Env, in CheckInput) (Chec
 	case len(paused) == 1:
 		return refuse(paused[0] + " is paused; resume it first")
 	case len(paused) > 1:
-		return refuse(enumerate(paused) + " are paused; resume them first")
+		return refuse(enumerate(paused, maxNamed) + " are paused; resume them first")
 	}
 	s := current.Load()
 	if s == nil || !running.Load() {

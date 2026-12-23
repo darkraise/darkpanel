@@ -235,13 +235,18 @@ func TestPlaceProblems(t *testing.T) {
 				away, near := f.add(d), f.add(website("near"))
 				late := f.add(controller.Definition{Name: "late", Kind: "tcp", Target: "db.lan:5432", PlaceID: "web-1"})
 				f.run("monitor.pause", controller.PauseInput{IDs: []string{late}})
+				script, dead := f.plays(), f.at("dead", "", "web-1")
+				script.set(dead, "s")
 				f.pass(10 * time.Minute)
+				if got := f.heard(); len(got) != 1 || !strings.HasPrefix(got[0], "firing critical - | dead is down | ") {
+					t.Errorf("before that the messages are %q", got)
+				}
 				tt.cause(f)
 				begin := f.wall.Now()
 				last := f.checks(away)[len(f.checks(away))-1]
 				f.pass(2 * time.Minute)
 				list := f.list(admin)
-				if m := list.Monitors[0]; m.State != "up" || m.Last == nil {
+				if m := list.Monitors[0]; m.Name != "away" || m.State != "up" || m.Last == nil {
 					t.Errorf("after 2 minutes the monitor is %s", short(m))
 				}
 				place := list.Places[slices.IndexFunc(list.Places, func(p controller.Place) bool { return p.ID == "web-1" })]
@@ -264,6 +269,7 @@ func TestPlaceProblems(t *testing.T) {
 				}
 				f.pass(5 * time.Minute)
 				f.wantHistory(away, "14:00:00 waiting: ", "14:00:01 up: ", lapsed+" unmeasured: "+strings.Replace(tt.detail, "web-1", "the host it is checked from", 1))
+				f.wantAlerts("while nothing is measured", "firing critical - (1): dead is down | The server answered 503")
 
 				cured := f.wall.Now()
 				f.fail("web-1", nil)
@@ -276,6 +282,16 @@ func TestPlaceProblems(t *testing.T) {
 				}
 				if p := f.list(admin).Places[1]; p.Problem != "" || p.Since != nil {
 					t.Errorf("once it answers again the host is %s", short(p))
+				}
+				// What was down before goes on without a second message, and ends with one.
+				if s := f.state(dead); !strings.HasPrefix(s, "down since ") {
+					t.Errorf("a monitor that was down before is %s", s)
+				}
+				f.wantHeard("meanwhile")
+				script.set(dead, "p")
+				f.pass(2 * time.Minute)
+				if got := f.heard(); len(got) != 1 || !strings.HasPrefix(got[0], "resolved critical - | dead is up again | ") {
+					t.Errorf("once that one passes the messages are %q", got)
 				}
 			})
 		})
@@ -728,6 +744,27 @@ func TestStaleResult(t *testing.T) {
 			t.Errorf("%d results of a deleted monitor are stored", n)
 		}
 
+		// Pauses that are asked for at the moment when the last failed check comes in: whichever is first, none leaves an
+		// alert behind.
+		f.answers(slow(ended(check.WrongStatus)))
+		var falling []string
+		for i := range 12 {
+			d := website(fmt.Sprintf("falling-%d", i))
+			d.DownAfter = 1
+			falling = append(falling, f.add(d))
+			time.Sleep(8 * time.Second)
+			f.run("monitor.pause", controller.PauseInput{IDs: falling[i:]})
+		}
+		f.pass(time.Minute)
+		for _, id := range falling {
+			if s := f.state(id); !strings.HasPrefix(s, "paused since ") {
+				t.Errorf("a monitor that was paused in the middle of a pass is %s", s)
+			}
+		}
+		if n := f.number(`SELECT count(*) FROM monitors_alerts JOIN monitors_monitors ON n = monitor WHERE paused_at IS NOT NULL`); n != 0 {
+			t.Errorf("%d alerts of paused monitors are left", n)
+		}
+
 		// The deletion of the host that has it checked. A host that answers for a monitor it has no more changes nothing.
 		homeless := f.at("homeless", "", "web-2")
 		f.pass(time.Second)
@@ -751,6 +788,9 @@ func TestRestart(t *testing.T) {
 		})
 		f.pass(10 * time.Minute)
 		before := append(f.history(up), f.history(down)...)
+		if got := f.heard(); len(got) != 1 {
+			t.Errorf("before a stop the messages are %q", got)
+		}
 		f.stop()
 		f.pass(30 * time.Second)
 		f.fail("ctl", offline) // until its agent is back
@@ -797,9 +837,8 @@ func TestRestart(t *testing.T) {
 				t.Errorf("after a stop of an hour from %v to %v the history is %q", last[id], began, h)
 			}
 		}
-		if n := f.number(`SELECT count(*) FROM notify_events`); n != 0 {
-			t.Errorf("%d messages were sent", n)
-		}
+		f.wantHeard("over all of that")
+		f.wantAlerts("over all of that", "firing critical - (1): down is down | The connection was refused")
 	})
 }
 

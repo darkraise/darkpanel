@@ -117,7 +117,8 @@ CREATE TABLE monitors_changes (
 
 -- An alert is about a monitor, whose id is ref, or about a place, whose host id is ref; ref is '' for the monitors that
 -- no host checks. It goes with what it is about, so an alert about a monitor names no place: it outlives its host.
--- host_id is the host its messages went to, told the state they last told.
+-- told is the state that its last message told, '' before the first one. severity and host_id are those of that message:
+-- the end of an alert has to reach the channels that got its beginning.
 CREATE TABLE monitors_alerts (
     kind     TEXT NOT NULL CHECK (kind IN ('down', 'certificate', 'cut_off', 'no_result')),
     ref      TEXT NOT NULL,
@@ -127,11 +128,13 @@ CREATE TABLE monitors_alerts (
     state    TEXT NOT NULL CHECK (state IN ('firing', 'resolved')),
     told     TEXT NOT NULL CHECK (told IN ('', 'firing', 'resolved')),
     severity TEXT NOT NULL CHECK (severity IN ('warning', 'critical')),
-    -- What the title says beside the kind. certificate: warning, critical or ended. cut_off: the name of the scope's
-    -- reason, such as cut_public. down: certificate when that is why.
+    -- What the title says beside the kind. down: the fault of the certificate when that is why. certificate: warning,
+    -- critical or ended, the last step that needs no message any more. cut_off: the name of the scope's reason, such as
+    -- cut_public.
     level    TEXT NOT NULL,
     detail   TEXT NOT NULL,
-    since    INTEGER NOT NULL,
+    since    INTEGER NOT NULL, -- when what state says began
+    fired_at INTEGER NOT NULL, -- when it began to fire, which since says no longer once it is resolved
     PRIMARY KEY (kind, ref),
     CHECK (monitor IS NULL OR place_id IS NULL)
 ) STRICT;

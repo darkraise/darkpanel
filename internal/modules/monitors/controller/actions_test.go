@@ -515,8 +515,8 @@ func (e *env) stand(id, state string) {
 	now := e.clock.Now().Unix()
 	e.sql(`UPDATE monitors_state SET state = ?, settled = ?, since = ?, checked_at = ?, ms = 120, status = 200, failures = 0, successes = 4,
 		cert_from = ?, cert_until = ?, cert_issuer = 'Test CA' WHERE monitor = ?`, state, state, now, now, now-86400, now+80*86400, n)
-	e.sql(`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since)
-		VALUES ('down', ?, ?, 'firing', 'firing', 'critical', '', 'the connection was refused', ?)`, id, n, now)
+	e.sql(`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since, fired_at)
+		VALUES ('down', ?1, ?2, 'firing', 'firing', 'critical', '', 'the connection was refused', ?3, ?3)`, id, n, now)
 	e.sql(`INSERT INTO monitors_results (at, monitor, code, ms) VALUES (?, ?, 0, 120)`, now, n)
 	e.sql(`INSERT OR REPLACE INTO monitors_changes (monitor, at, state) VALUES (?, ?, ?)`, n, now, state)
 }
@@ -891,8 +891,8 @@ func TestDelete(t *testing.T) {
 	if p, err := e.plan("monitor.delete", controller.IDInput{ID: id}); err != nil || lines(p)[1] != "- with its history" {
 		t.Errorf("the plan for a young monitor says %q, %v", lines(p), err)
 	}
-	e.sql(`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since)
-		SELECT 'certificate', ref, monitor, state, told, severity, 'warning', detail, since FROM monitors_alerts WHERE monitor = ?`, n)
+	e.sql(`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since, fired_at)
+		SELECT 'certificate', ref, monitor, state, told, severity, 'warning', detail, since, fired_at FROM monitors_alerts WHERE monitor = ?`, n)
 	if p, err := e.plan("monitor.delete", controller.IDInput{ID: id}); err != nil || lines(p)[2] != "  its 2 alerts end without a message" {
 		t.Errorf("the plan for a monitor with two alerts says %q, %v", lines(p), err)
 	}

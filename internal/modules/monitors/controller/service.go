@@ -56,10 +56,11 @@ func wake() {
 }
 
 // service is one run of monitors.run. Its goroutine owns every decision: it asks the hosts for the checks that are due,
-// judges their results and keeps the states. The database is the truth; what is held here can be lost.
+// judges their results, keeps the states and sends the messages. The database is the truth; what is held here can be lost.
 type service struct {
 	db       *store.DB
 	dispatch ext.Dispatcher
+	notifier core.Notifier
 	clock    core.Clock
 	log      *slog.Logger
 	synced   func() bool // whether the kernel calls the clock synchronised
@@ -89,12 +90,14 @@ type start struct {
 	traces    map[int64]*trace // of each monitor
 	held      map[string]hold  // the hosts that are left alone
 	past      map[string]past  // the last problem of each host that is over
+	sent      sent             // the messages that went out
 }
 
 // trace is what the service knows of the checks of a monitor since its start, beside what is stored.
 type trace struct {
-	sentAt int64 // when it was sent to its host for the last time, and in which version
-	rev    int
+	sentAt  int64 // when it was sent to its host for the last time, and in which version
+	rev     int
+	excused int64 // until when an alert about something else told why it has no result
 
 	began, ended time.Time // of the last check that brought a result
 	waits        time.Time // the first time it was sent since then
@@ -116,8 +119,9 @@ type past struct {
 }
 
 func newService(deps ext.Deps, synced func() bool) *service {
-	return &service{db: deps.DB, dispatch: deps.Dispatch, clock: deps.Clock, log: deps.Log, synced: synced, changed: make(chan struct{}, 1),
-		wants: make(chan []want), answers: make(chan answer), gone: make(chan struct{}), waiting: map[int64][]chan string{}}
+	return &service{db: deps.DB, dispatch: deps.Dispatch, notifier: core.NotifierOrNop(deps.Notifier), clock: deps.Clock, log: deps.Log,
+		synced: synced, changed: make(chan struct{}, 1), wants: make(chan []want), answers: make(chan answer), gone: make(chan struct{}),
+		waiting: map[int64][]chan string{}}
 }
 
 // begin is a start: it forgets the batches in flight.
@@ -127,7 +131,7 @@ func (s *service) begin(now int64) {
 		b.cancel()
 	}
 	s.start = start{began: now, purged: now / hour, open: map[*batch]bool{}, flights: map[int64]*batch{}, traces: map[int64]*trace{},
-		held: map[string]hold{}, past: map[string]past{}}
+		held: map[string]hold{}, past: map[string]past{}, sent: sent{}}
 }
 
 // run makes a pass at every tick, after a change, for each person who waits for a check and for each batch that ends. An
@@ -175,9 +179,10 @@ func (s *service) run(ctx context.Context) error {
 	}
 }
 
-// pass goes over all monitors once: it takes the answer that came, ends the pauses that are over, and gives each monitor
-// the state that its results make now. It reads and writes in one transaction, so a change by a person falls before it
-// or after it. Then it sends the checks that people wait for and, if send says so, those that are due.
+// pass goes over all monitors once: it takes the answer that came, ends the pauses that are over, gives each monitor the
+// state that its results make now, and tells what became of the alerts. It reads and writes in one transaction, so a
+// change by a person falls before it or after it. Then it sends the checks that people wait for and, if send says so,
+// those that are due.
 func (s *service) pass(ctx context.Context, came *answer, send bool) error {
 	at := s.clock.Now().Round(0)
 	now := at.Unix()
@@ -241,6 +246,9 @@ func (s *service) pass(ctx context.Context, came *answer, send bool) error {
 			return err
 		}
 		if err := mend(ctx, tx, now); err != nil {
+			return err
+		}
+		if err := s.alarm(ctx, tx, list, groups, at); err != nil {
 			return err
 		}
 		return s.hourly(ctx, tx, now)

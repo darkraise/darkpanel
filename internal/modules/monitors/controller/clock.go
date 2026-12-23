@@ -64,7 +64,7 @@ func (s *service) straighten(ctx context.Context, tx *sql.Tx, now int64) error {
 		`DELETE FROM monitors_days WHERE day > ?1 / 86400`,
 		`UPDATE monitors_monitors SET created_at = ?1 WHERE created_at > ?1`,
 		`UPDATE monitors_monitors SET paused_until = paused_until - paused_at + ?1, paused_at = ?1 WHERE paused_at > ?1`,
-		`UPDATE monitors_alerts SET since = ?1 WHERE since > ?1`,
+		`UPDATE monitors_alerts SET since = min(since, ?1), fired_at = min(fired_at, ?1)`,
 		`UPDATE monitors_places SET problem_since = min(problem_since, ?1), cuts = (SELECT json_group_object(key, json_patch(value,
 			json_object('since', min(value ->> 'since', ?1), 'found', min(value ->> 'found', ?1)))) FROM json_each(cuts))`,
 		`UPDATE monitors_state SET since = min(since, ?1), checked_at = min(checked_at, ?1), passed_at = min(passed_at, ?1),

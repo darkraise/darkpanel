@@ -48,7 +48,7 @@
           },
           "detail": {
             "type": "string",
-            "description": "Why, in at most 90 characters."
+            "description": "In at most 90 characters: why it fires, or how long it lasted once it is resolved. For a certificate it is when that ends, the new one's once it is resolved."
           },
           "severity": {
             "type": "string",

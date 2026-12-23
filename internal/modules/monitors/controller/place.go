@@ -94,7 +94,7 @@ func (s *service) decide(groups map[string]*peers, at time.Time) {
 	for place, p := range groups {
 		p.reopen(now)
 		for _, k := range p.list {
-			p.hide(k)
+			p.hide(k, now)
 			k.lapse(now, s.cause(k, p.cutFrom(k)))
 		}
 		for _, k := range p.list {
@@ -242,6 +242,14 @@ func (p *peers) firstCut() (first string) {
 	return first
 }
 
+// name is that of the host, "" when it is not known.
+func (p *peers) name() string {
+	if len(p.list) == 0 {
+		return ""
+	}
+	return plain(p.list[0].place)
+}
+
 func (p *peers) isCut(scope string) bool {
 	_, ok := p.cuts[scope]
 	return ok
@@ -277,11 +285,12 @@ func (p *peers) reopen(now int64) {
 
 // hide keeps k from being measured while its host is cut off from it: from its last passed check on, or since the host was
 // cut off when that was later.
-func (p *peers) hide(k *known) {
+func (p *peers) hide(k *known, now int64) {
 	scope := p.cutFrom(k)
 	if scope == "" {
 		return
 	}
+	k.trace.excused = now
 	k.failures, k.successes, k.firstAt = 0, 0, 0
 	if k.state != stateUnmeasured {
 		k.enter(change{at: max(k.passedAt, p.cuts[scope].Since), state: stateUnmeasured, reason: check.Number(scope)})
@@ -331,7 +340,7 @@ func (p *peers) cutOff(scope string, now int64) {
 	}
 	p.cuts[scope] = c
 	for _, k := range p.list {
-		p.hide(k)
+		p.hide(k, now)
 	}
 }
 

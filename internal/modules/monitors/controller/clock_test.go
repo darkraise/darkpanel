@@ -91,7 +91,11 @@ func TestWrongClock(t *testing.T) {
 			// old is a fleet with a history whose controller was off for 5 minutes and is back with a wrong clock.
 			old := func(t *testing.T, then func(f *fleet, id string, before map[string]int64)) {
 				inFleet(t, func(f *fleet) {
-					id := f.add(website("shop"))
+					d := website("shop")
+					d.AcceptUntrusted = true
+					id := f.add(d)
+					// By a clock that is ahead its certificate has ended.
+					f.shows().set(id, 90*day, nil, f.wall.Now().UTC().Truncate(time.Second).Add(80*day))
 					f.history120(id)
 					f.pass(10 * time.Minute)
 					f.stop()
@@ -163,6 +167,8 @@ func TestWrongClock(t *testing.T) {
 func TestClockJump(t *testing.T) {
 	inFleet(t, func(f *fleet) {
 		up, paused := f.add(website("up")), f.add(website("paused"))
+		// In two days the warning about its certificate is due.
+		f.shows().set(up, 90*24*time.Hour, nil, f.wall.Now().UTC().Truncate(time.Second).Add(14*24*time.Hour))
 		f.pass(10 * time.Minute)
 		dates := func() (out []time.Time) {
 			for _, e := range slices.Backward(get[controller.EventList](f.env, admin, "monitor.events", controller.EventsInput{ID: up}).Events) {
@@ -190,7 +196,7 @@ func TestClockJump(t *testing.T) {
 			at := f.wall.Now().Unix()
 			f.sql(`INSERT INTO monitors_hours (monitor, hour, checks, failed) VALUES (1, ?, 1, 0)`, at/3600)
 			f.sql(`INSERT INTO monitors_days (monitor, day, up_s, down_s, unmeasured_s, paused_s) VALUES (1, ?, 1, 0, 0, 0)`, at/86400)
-			f.sql(`INSERT INTO monitors_alerts (kind, ref, place_id, state, told, severity, level, detail, since) VALUES ('cut_off', ?1, ?1, 'firing', 'firing', 'critical', '', '', ?2)`, host, at)
+			f.sql(`INSERT INTO monitors_alerts (kind, ref, place_id, state, told, severity, level, detail, since, fired_at) VALUES ('cut_off', ?1, ?1, 'resolved', 'resolved', 'critical', '', '', ?2, ?2)`, host, at)
 			f.sql(`UPDATE monitors_places SET problem_since = ? WHERE host_id = ?`, at, host)
 		}
 		others("web-1")
@@ -223,7 +229,7 @@ func TestClockJump(t *testing.T) {
 		for what, query := range map[string]string{
 			"results": `SELECT count(*) FROM monitors_results WHERE at > ?`, "changes": `SELECT count(*) FROM monitors_changes WHERE at > ?`,
 			"hours": `SELECT count(*) FROM monitors_hours WHERE hour > ? / 3600`, "days": `SELECT count(*) FROM monitors_days WHERE day > ? / 86400`,
-			"alerts": `SELECT count(*) FROM monitors_alerts WHERE since > ?`, "hosts": `SELECT count(*) FROM monitors_places WHERE problem_since > ?`,
+			"alerts": `SELECT count(*) FROM monitors_alerts WHERE max(since, fired_at) > ?`, "hosts": `SELECT count(*) FROM monitors_places WHERE problem_since > ?`,
 			"states":    `SELECT count(*) FROM monitors_state WHERE max(since, checked_at, passed_at, first_at) > ?`,
 			"creations": `SELECT count(*) FROM monitors_monitors WHERE created_at > ?`,
 		} {
@@ -492,9 +498,9 @@ func TestPurge(t *testing.T) {
 		ago("days", d, d, 399*d, 401*d, 900*d)
 		ago("changes", 1, d, 399*d, 401*d, 410*d, 700*d)
 		f.sql(`INSERT INTO monitors_changes (at, monitor, state) SELECT at, 2, state FROM monitors_changes WHERE monitor = 1 AND at < ?`, now-600*d)
-		f.sql(`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since) VALUES
-			('down', 'a', 1, 'resolved', 'resolved', 'critical', '', '', ?1), ('down', 'b', 1, 'resolved', 'resolved', 'critical', '', '', ?2),
-			('down', 'c', 1, 'firing', 'firing', 'critical', '', '', ?1)`, now-25*h, now-20*h)
+		f.sql(`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since, fired_at) VALUES
+			('down', 'a', 1, 'resolved', 'resolved', 'critical', '', '', ?1, ?1), ('down', 'b', 1, 'resolved', 'resolved', 'critical', '', '', ?2, ?1),
+			('down', 'c', 1, 'firing', 'firing', 'critical', '', '', ?1, ?1)`, now-25*h, now-20*h)
 		left := func(table, column string, unit int64) (out []int64) {
 			rows, err := f.db.Read().Query(`SELECT (? - `+column+` * ?) / ? FROM monitors_`+table+` WHERE monitor = 1 AND `+column+` * ? < ? ORDER BY 1`,
 				now, unit, h, unit, now-h)

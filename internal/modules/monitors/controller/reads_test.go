@@ -25,8 +25,8 @@ func (e *env) at(name, host, place string) string {
 // placeAlert stores a firing alert about a host that checks, "" for the monitors that none checks.
 func (e *env) placeAlert(kind, host, level string) {
 	e.Helper()
-	e.sql(`INSERT INTO monitors_alerts (kind, ref, place_id, host_id, state, told, severity, level, detail, since)
-		VALUES (?, ?, nullif(?, ''), nullif(?, ''), 'firing', 'firing', 'critical', ?, 'why', ?)`, kind, host, host, host, level, t0.Unix())
+	e.sql(`INSERT INTO monitors_alerts (kind, ref, place_id, host_id, state, told, severity, level, detail, since, fired_at)
+		VALUES (?1, ?2, nullif(?2, ''), nullif(?2, ''), 'firing', 'firing', 'critical', ?3, 'why', ?4, ?4)`, kind, host, level, t0.Unix())
 }
 
 func TestMembersSeeTheirMonitors(t *testing.T) {
@@ -580,8 +580,8 @@ func TestAlerts(t *testing.T) {
 	of := func(name, kind, state, level string, since, certificate int64) {
 		id := e.at(name, "web-1", "web-2")
 		e.sql(`UPDATE monitors_state SET cert_from = ?, cert_until = ? WHERE monitor = (SELECT n FROM monitors_monitors WHERE id = ?)`, now, certificate, id)
-		e.sql(`INSERT INTO monitors_alerts (kind, ref, monitor, host_id, state, told, severity, level, detail, since)
-			SELECT ?, id, n, host_id, ?, ?, severity, ?, 'why', ? FROM monitors_monitors WHERE id = ?`, kind, state, state, level, since, id)
+		e.sql(`INSERT INTO monitors_alerts (kind, ref, monitor, host_id, state, told, severity, level, detail, since, fired_at)
+			SELECT ?1, id, n, host_id, ?2, ?2, severity, ?3, 'why', ?4, ?4 FROM monitors_monitors WHERE id = ?5`, kind, state, level, since, id)
 	}
 	const day = 86400
 	of("a", "down", "firing", "", now-10, 0)
@@ -595,8 +595,8 @@ func TestAlerts(t *testing.T) {
 	of("i", "down", "resolved", "", now-day-1, 0)
 	of("j", "certificate", "firing", "critical", now-17, now) // no pass has seen its end yet
 	place := func(host, kind, state, level string, since int64) {
-		e.sql(`INSERT INTO monitors_alerts (kind, ref, place_id, host_id, state, told, severity, level, detail, since)
-			VALUES (?, ?, nullif(?, ''), nullif(?, ''), ?, ?, 'critical', ?, 'why', ?)`, kind, host, host, host, state, state, level, since)
+		e.sql(`INSERT INTO monitors_alerts (kind, ref, place_id, host_id, state, told, severity, level, detail, since, fired_at)
+			VALUES (?1, ?2, nullif(?2, ''), nullif(?2, ''), ?3, ?3, 'critical', ?4, 'why', ?5, ?5)`, kind, host, state, level, since)
 	}
 	place("web-2", "cut_off", "firing", "cut_public", now-20)
 	place("web-1", "no_result", "firing", "", now-21)

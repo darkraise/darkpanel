@@ -254,7 +254,7 @@ type Alert struct {
 	HostID    string    `json:"hostId" jsonschema_description:"The host the monitor belongs to, or the one that checks; empty for a monitor of no host, and for the monitors that no host checks."`
 	HostName  string    `json:"hostName"`
 	Title     string    `json:"title" jsonschema_description:"Such as: shop is down."`
-	Detail    string    `json:"detail" jsonschema_description:"Why, in at most 90 characters."`
+	Detail    string    `json:"detail" jsonschema_description:"In at most 90 characters: why it fires, or how long it lasted once it is resolved. For a certificate it is when that ends, the new one's once it is resolved."`
 	Severity  string    `json:"severity" jsonschema:"enum=warning,enum=critical"`
 	State     string    `json:"state" jsonschema:"enum=firing,enum=resolved"`
 	Since     time.Time `json:"since" jsonschema_description:"When it fired, or when it was resolved."`
@@ -741,6 +741,7 @@ func (alertList) Read(ctx context.Context, env core.Env, _ NoInput) (AlertList, 
 			name, a.Monitors = a.HostName, checked[a.HostID]
 		}
 		a.Since, a.Title = r.at(since), title(a.Kind, level, name, a.State == alertFiring, certUntil-r.now)
+		a.Detail = sentence(a.Detail, a.HostName)
 		out.Alerts = append(out.Alerts, a)
 	}
 	return out, rows.Err()

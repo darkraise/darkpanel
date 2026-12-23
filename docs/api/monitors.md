@@ -25,7 +25,7 @@ Returned in the `output` field of the response.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `alerts` | array of object | yes | The firing alerts, then those resolved in the last 24 hours, each the newest first: of monitors the caller may read, and of hosts that check. |
-| `alerts[].detail` | string | yes | Why, in at most 90 characters. |
+| `alerts[].detail` | string | yes | In at most 90 characters: why it fires, or how long it lasted once it is resolved. For a certificate it is when that ends, the new one's once it is resolved. |
 | `alerts[].hostId` | string | yes | The host the monitor belongs to, or the one that checks; empty for a monitor of no host, and for the monitors that no host checks. |
 | `alerts[].hostName` | string | yes |  |
 | `alerts[].kind` | string | yes | down and certificate are about a monitor. cut_off, for a host that reaches none of its targets, and no_result, for monitors without a result for 10 minutes, are about a host that checks. Values: down, certificate, cut_off, no_result. |

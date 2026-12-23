@@ -27,7 +27,6 @@ type target struct {
 	key                    int64
 	log                    []change
 	checks                 []float64 // when they began
-	fired                  bool
 }
 
 // world says how a check of a target that begins at at ends: with "ok", with a reason, or with "foreign" for the
@@ -47,14 +46,15 @@ type play struct {
 	targets []*target
 	list    []known
 	cuts    map[string]cut
-	isCut   bool // as far as was told
+	board   *board
+	problem string // what keeps the place from checking
 	world   world
 	online  func(at int) bool // the place, for the controller
 	running func(at int) bool // the controller
 	flying  []flight
 	next    float64   // the earliest start of the next check: the agent starts one each 100 ms
 	open    []float64 // the ends of the checks that hold one of the agent's places
-	told    []string  // without the times
+	told    []string  // in short, without the times
 	times   []float64
 }
 
@@ -70,7 +70,8 @@ func moment(at float64) time.Time {
 
 // newPlay is a play of targets; what they leave out is that of the default monitor.
 func newPlay(t testing.TB, w world, targets ...[]*target) *play {
-	p := &play{t: t, s: &service{}, cuts: map[string]cut{}, world: w, online: func(int) bool { return true }, running: func(int) bool { return true }}
+	p := &play{t: t, s: &service{}, cuts: map[string]cut{}, board: &board{alerts: map[alertKey]*alert{}}, world: w,
+		online: func(int) bool { return true }, running: func(int) bool { return true }}
 	p.targets = slices.Concat(targets...)
 	for i, g := range p.targets {
 		g.interval, g.timeout = cmp.Or(g.interval, defaultInterval), cmp.Or(g.timeout, defaultTimeout)
@@ -99,6 +100,12 @@ func (p *play) of(k *known) *target { return p.targets[k.n-1] }
 // step is a pass of the service at at, which takes the answers of f if there is one.
 func (p *play) step(at float64, f *flight) map[string]*peers {
 	now := moment(at)
+	if f != nil {
+		p.problem = ""
+	}
+	for i := range p.list {
+		p.list[i].problem = p.problem
+	}
 	groups := p.s.gather(p.list, map[string]map[string]cut{"web-1": p.cuts})
 	if f != nil {
 		p.s.land(f.batch)
@@ -126,7 +133,7 @@ func (p *play) step(at float64, f *flight) map[string]*peers {
 		}
 		k.changes = nil
 	}
-	p.tell(at, groups["web-1"])
+	p.tell(at, groups)
 	return groups
 }
 
@@ -134,35 +141,38 @@ func (p *play) say(at float64, what string) {
 	p.told, p.times = append(p.told, what), append(p.times, at)
 }
 
-// tell notes what became news.
-func (p *play) tell(at float64, web1 *peers) {
-	switch {
-	case len(p.cuts) > 0 && !p.isCut:
-		p.isCut = true
-		p.say(at, "web-1 is cut off: "+web1.firstCut())
-	case len(p.cuts) == 0 && p.isCut:
-		if p.isCut = false; web1.back {
-			p.say(at, "web-1 is back")
+// tell notes the messages of a pass, each by itself. A rule of the metrics module tells that the place is offline.
+func (p *play) tell(at float64, groups map[string]*peers) {
+	now := moment(at).Unix()
+	covered := func() (map[string]bool, error) { return map[string]bool{"web-1": true}, nil }
+	if err := p.s.follow(p.board, p.list, groups, covered, now); err != nil {
+		p.t.Fatal(err)
+	}
+	for _, m := range p.board.due {
+		tell([]message{m}, now)
+		p.say(at, m.short())
+	}
+	p.board.due = nil
+	for k, a := range p.board.alerts {
+		if a.gone {
+			delete(p.board.alerts, k)
 		}
 	}
-	for i := range p.list {
-		k := &p.list[i]
-		g := p.of(k)
-		switch down := k.settled == stateDown && k.pausedAt == 0; {
-		case down && !g.fired:
-			g.fired = true
-			if k.alone {
-				p.say(at, g.name+" is down, alone")
-			} else {
-				p.say(at, g.name+" is down")
-			}
-		case !down && g.fired && k.pausedAt == 0:
-			g.fired = false
-			p.say(at, g.name+" is up again")
-		case !down:
-			g.fired = false
+}
+
+// short is what m tells.
+func (m message) short() string {
+	what := map[string]string{"down true": " is down", "down false": " is up again", "cut_off true": " is cut off: ", "cut_off false": " is back",
+		"no_result true": " brings no result", "no_result false": " brings results again"}[fmt.Sprint(m.kind, " ", m.to.firing)]
+	if strings.Contains(m.body, "no other monitor there can tell") {
+		what += ", alone"
+	}
+	for _, scope := range cutOrder {
+		if m.kind == alertCutOff && m.title == check.Sentence(scope, check.Words{Place: m.name}) {
+			what += scope
 		}
 	}
+	return m.name + what
 }
 
 // pause begins and ends the pauses of the targets as the changes of a person do.
@@ -176,6 +186,7 @@ func (p *play) pause(at int) {
 			k.pausedAt = moment(float64(at)).Unix()
 			k.failures, k.successes, k.firstAt = 0, 0, 0
 			k.enter(change{at: k.pausedAt, state: statePaused})
+			delete(p.board.alerts, alertKey{alertDown, k.id})
 			p.say(float64(at), g.name+" is paused")
 		case !paused && k.pausedAt != 0:
 			k.pausedAt = 0
@@ -279,6 +290,7 @@ func (p *play) until(end int) *play {
 		p.pause(at)
 		groups := p.step(float64(at), nil)
 		if !p.online(at) {
+			p.problem = check.PlaceOffline
 			continue
 		}
 		var batches []*batch
@@ -563,7 +575,7 @@ func testOutageTable(t *testing.T) {
 		{name: "the only other target is skipped every time", targets: [][]*target{alone(one("a", "203.0.113.1", "public"), hourly("b", "203.0.113.2"))}, world: busy("b"),
 			end: 6500, told: []string{"a is down, alone"}},
 		{name: "the same at every turn of its own", targets: [][]*target{alone(one("a", "203.0.113.1", "public"), one("b", "203.0.113.2", "public"))}, world: busy("b"),
-			end: 6500, told: []string{"a is down, alone"}},
+			end: 6500, told: []string{"a is down, alone", "web-1 brings no result"}},
 		{name: "one of the place's own names goes while its server refuses", targets: [][]*target{own(1), alone(&target{name: "o1", address: "198.51.100.7", network: "local", downAfter: 10})}, world: func(g *target, at float64) string {
 			switch {
 			case g.name == "o0" && at >= goes:
@@ -1240,7 +1252,7 @@ func testMixed(t *testing.T) {
 		for i, what := range p.told {
 			who, said, _ := strings.Cut(what, " ")
 			begins := strings.HasPrefix(said, "is down") || strings.HasPrefix(said, "is cut off")
-			if said != "is paused" && begins == firing[who] {
+			if strings.HasPrefix(said, "brings") || said != "is paused" && begins == firing[who] {
 				t.Errorf("%q does not follow what was told before", what)
 			}
 			if firing[who] = begins; i > 0 && p.times[i] < p.times[i-1] {
@@ -1255,6 +1267,11 @@ func testMixed(t *testing.T) {
 		if len(p.cuts) > 0 || firing["web-1"] {
 			t.Errorf("at the end the place is cut off from %v, and was told so: %t", p.cuts, firing["web-1"])
 		}
+		for _, a := range p.board.alerts {
+			if a.state == alertFiring {
+				t.Errorf("at the end an alert fires: %+v", a)
+			}
+		}
 		if t.Failed() {
 			t.Logf("told %q\nof %+v, stops %v", p.told, troubles, stops)
 		}
@@ -1265,7 +1282,7 @@ func testMixed(t *testing.T) {
 func testManyTargets(t *testing.T) {
 	for _, tt := range []struct{ interval, dead, longest int }{{30, 0, 90}, {60, 0, 90}, {3600, 0, 200}, {30, 150, 180}, {60, 150, 180}, {60, 190, 240}, {30, 199, 300}} {
 		t.Run(fmt.Sprintf("%d die at %d s", tt.dead, tt.interval), func(t *testing.T) {
-			const gone = 1000
+			const gone, back = 1000, 2200
 			sites := some(200, func(i int) *target {
 				g := &target{name: fmt.Sprintf("p%d", i), address: fmt.Sprintf("203.0.113.%d", i), network: "public", interval: tt.interval}
 				if i < tt.dead {
@@ -1275,13 +1292,13 @@ func testManyTargets(t *testing.T) {
 			})
 			p := newPlay(t, func(g *target, at float64) (string, float64) {
 				if tt.dead == 0 || int(g.key) <= tt.dead {
-					return connect(g, at, func(at float64) bool { return at < gone || at >= gone+1200 })
+					return connect(g, at, func(at float64) bool { return at < gone || tt.dead == 0 && at >= back })
 				}
 				return "ok", 0
-			}, sites).until(gone + 1000)
+			}, sites).until(back + 800)
 			want := news(sites[:tt.dead], "is down")
 			if tt.dead == 0 {
-				want = []string{cutOff + check.CutPublic}
+				want = []string{cutOff + check.CutPublic, backLine}
 			}
 			got := slices.Clone(p.told)
 			slices.Sort(got)
@@ -1289,8 +1306,8 @@ func testManyTargets(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("told %q", p.told)
 			}
-			if last := p.times[len(p.times)-1] - gone; last > float64(tt.longest) {
-				t.Errorf("the last was told after %.0f s, want %d at most", last, tt.longest)
+			if last := p.times[max(1, tt.dead)-1] - gone; last > float64(tt.longest) {
+				t.Errorf("the outage was told after %.0f s, want %d at most", last, tt.longest)
 			} else {
 				t.Logf("the first was told after %.0f s, the last after %.0f s", p.times[0]-gone, last)
 			}

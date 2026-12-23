@@ -80,10 +80,10 @@ func TestNoControllerReadLeaksAnotherHost(t *testing.T) {
 		`INSERT INTO monitors_state (monitor, state, reason, since) SELECT n, 'unmeasured', ` + placeOffline + `, 0 FROM monitors_monitors`,
 		`INSERT INTO monitors_changes (monitor, at, state, reason) SELECT n, 0, 'unmeasured', ` + placeOffline + ` FROM monitors_monitors`,
 		`INSERT INTO monitors_places (host_id, problem) VALUES ('h-out', ` + placeOffline + `)`,
-		`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since)
-			SELECT 'down', id, n, 'firing', 'firing', 'critical', '', 'why', 0 FROM monitors_monitors`,
-		`INSERT INTO monitors_alerts (kind, ref, place_id, state, told, severity, level, detail, since)
-			VALUES ('cut_off', 'h-out', 'h-out', 'firing', 'firing', 'critical', 'cut_all', 'why', 0)`,
+		`INSERT INTO monitors_alerts (kind, ref, monitor, state, told, severity, level, detail, since, fired_at)
+			SELECT 'down', id, n, 'firing', 'firing', 'critical', '', 'why', 0, 0 FROM monitors_monitors`,
+		`INSERT INTO monitors_alerts (kind, ref, place_id, state, told, severity, level, detail, since, fired_at)
+			VALUES ('cut_off', 'h-out', 'h-out', 'firing', 'firing', 'critical', 'cut_all', 'why', 0, 0)`,
 		// A tunnel and a hostname, tied to no host, that only fleet principals see.
 		`INSERT INTO cloudflare_tunnels (id, name, change_id, created_at) VALUES ('t-out', 'tunnel-outside-host', 'c-t', '` + at + `')`,
 		`INSERT INTO cloudflare_hostnames (hostname, tunnel_id, service, phase, change_id, updated_at)

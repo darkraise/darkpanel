@@ -27,6 +27,7 @@ const (
 	minPause   = 5     // minutes
 	maxPause   = 10080 // minutes, 7 days
 	maxAdded   = 100   // monitors of one suggestion.add
+	maxNamed   = 5     // monitors, or channels, that one line names
 	undoWindow = 24 * time.Hour
 
 	sessionTimeout = 5 * time.Second
@@ -178,7 +179,7 @@ func outlook(ctx context.Context, env core.Env, list []terms, first bool) ([]cor
 	var routes []route                   // as they come up
 	names := map[route][]string{}        // of the monitors with these alerts
 	add := func(t terms, what string, channels []string) {
-		r := route{what, enumerate(channels)}
+		r := route{what, enumerate(channels, maxNamed)}
 		if names[r] == nil {
 			routes = append(routes, r)
 		}
@@ -202,7 +203,7 @@ func outlook(ctx context.Context, env core.Env, list []terms, first bool) ([]cor
 		alerts := "its " + r.what
 		switch {
 		case len(names[r]) < len(list):
-			alerts = "the " + r.what + " of " + enumerate(names[r])
+			alerts = "the " + r.what + " of " + enumerate(names[r], maxNamed)
 		case len(list) > 1:
 			alerts = "their " + r.what
 		}
@@ -215,9 +216,8 @@ func outlook(ctx context.Context, env core.Env, list []terms, first bool) ([]cor
 	return out, nil
 }
 
-// enumerate joins names as a sentence does, "a, b and c", and only counts those after the fifth.
-func enumerate(names []string) string {
-	const most = 5
+// enumerate joins names as a sentence does, "a, b and c", and only counts those that are more than most.
+func enumerate(names []string, most int) string {
 	last := len(names) - 1
 	switch {
 	case len(names) < 2:

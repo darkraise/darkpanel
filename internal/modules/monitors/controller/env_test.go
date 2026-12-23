@@ -18,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/metrics"
 	"github.com/darkraise/darkpanel/internal/modules/monitors"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/controller"
@@ -67,7 +68,7 @@ func newEnvAt(t *testing.T, clock core.Clock) *env {
 		t.Fatal(err)
 	}
 	var sets []store.MigrationSet
-	for _, m := range []core.Module{notify.Module(), monitors.Module()} {
+	for _, m := range []core.Module{notify.Module(), metrics.Module(), monitors.Module()} {
 		man := m.Manifest()
 		sets = append(sets, store.MigrationSet{Module: man.ID, FS: man.Migrations[core.SideController]})
 	}

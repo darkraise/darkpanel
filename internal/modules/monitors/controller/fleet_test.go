@@ -19,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
 	"github.com/darkraise/darkpanel/internal/modules/monitors/controller"
+	"github.com/darkraise/darkpanel/internal/modules/notify"
 )
 
 // wall is the clock of a controller in a bubble of testing/synctest. A test can set it, as an admin or a time server
@@ -37,7 +38,10 @@ type fleet struct {
 	*env
 	wall   *wall
 	synced atomic.Bool // what the kernel says about the clock
-	stop   func()      // ends the service; begin starts it again
+	log    *slog.Logger
+	sends  bool   // whether the outbox sends what it holds
+	stop   func() // ends the service; begin starts it again
+	seen   int    // how many messages the test has seen
 
 	mu     sync.Mutex
 	answer func(host string, c check.Check, at time.Time) (check.Result, time.Duration)
@@ -61,7 +65,8 @@ func inFleet(t *testing.T, test func(f *fleet)) {
 	synctest.Test(t, func(t *testing.T) {
 		w := &wall{}
 		w.set(time.Until(t0))
-		f := &fleet{env: newEnvAt(t, w), wall: w, fails: map[string]error{}, garble: map[string]func(check.RunOutput) json.RawMessage{}}
+		f := &fleet{env: newEnvAt(t, w), wall: w, log: slog.New(slog.DiscardHandler), fails: map[string]error{},
+			garble: map[string]func(check.RunOutput) json.RawMessage{}}
 		f.synced.Store(true)
 		f.answers(func(string, check.Check, time.Time) (check.Result, time.Duration) {
 			return passed(), 120 * time.Millisecond
@@ -72,17 +77,32 @@ func inFleet(t *testing.T, test func(f *fleet)) {
 	})
 }
 
-// begin starts the service.
+// begin starts the service, and the outbox when it sends.
 func (f *fleet) begin() {
 	f.Helper()
 	ctx, cancel := context.WithCancel(f.Context())
-	done := make(chan error, 1)
-	deps := ext.Deps{DB: f.db, Clock: f.wall, Log: slog.New(slog.DiscardHandler), Dispatch: &coretest.FakeDispatcher{ReadFunc: f.host}}
-	go func() { done <- controller.RunService(ctx, deps, f.synced.Load) }()
+	deps := ext.Deps{DB: f.db, Sealer: coretest.Sealer{}, Clock: f.wall, Log: f.log, Dispatch: &coretest.FakeDispatcher{ReadFunc: f.host}}
+	deps.Notifier = notify.Module().(ext.NotifierProvider).Notifier(deps)
+	services := []func(context.Context) error{func(ctx context.Context) error { return controller.RunService(ctx, deps, f.synced.Load) }}
+	if f.sends {
+		_, more, err := notify.Module().(ext.Controller).Controller(deps)
+		if err != nil {
+			f.Fatal(err)
+		}
+		for _, s := range more {
+			services = append(services, s.Run)
+		}
+	}
+	done := make(chan error, len(services))
+	for _, run := range services {
+		go func() { done <- run(ctx) }()
+	}
 	f.stop = sync.OnceFunc(func() {
 		cancel()
-		if err := <-done; err != nil {
-			f.Errorf("the service ended with %v", err)
+		for range services {
+			if err := <-done; err != nil {
+				f.Errorf("a service ended with %v", err)
+			}
 		}
 	})
 	synctest.Wait()

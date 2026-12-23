@@ -1,10 +1,12 @@
 package controller_test
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/modules/monitors/check"
@@ -15,16 +17,19 @@ type wires struct {
 	mu        sync.Mutex
 	addresses map[string]string // by id
 	reasons   map[string]string // of the monitors that fail
+	networks  map[string]string // of the others than public
+	next      string            // the network of those that are checked for the first time, "" for public
 }
 
 // apart gives each monitor of f an address of its own.
 func (f *fleet) apart() *wires {
-	l := &wires{addresses: map[string]string{}, reasons: map[string]string{}}
+	l := &wires{addresses: map[string]string{}, reasons: map[string]string{}, networks: map[string]string{}}
 	f.answers(func(_ string, c check.Check, _ time.Time) (check.Result, time.Duration) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if l.addresses[c.ID] == "" {
-			l.addresses[c.ID] = fmt.Sprintf("203.0.113.%d", len(l.addresses)+1)
+			net := map[string]string{"": "203.0.113", "nearby": "198.51.100", "private": "10.0.0", "tailnet": "100.64.0"}[l.next]
+			l.addresses[c.ID], l.networks[c.ID] = fmt.Sprintf("%s.%d", net, len(l.addresses)+1), l.next
 		}
 		r, took := passed(), 120*time.Millisecond
 		if reason := l.reasons[c.ID]; reason != "" {
@@ -33,7 +38,9 @@ func (f *fleet) apart() *wires {
 				took = time.Duration(c.TimeoutSeconds) * time.Second
 			}
 		}
-		r.Address = l.addresses[c.ID]
+		if r.Address, r.Network = l.addresses[c.ID], cmp.Or(l.networks[c.ID], "public"); r.Reason == check.DNSFailed {
+			r.Address, r.Network = "", ""
+		}
 		return r, took
 	})
 	return l
@@ -46,6 +53,14 @@ func (l *wires) fail(reason string, ids ...string) {
 	for _, id := range ids {
 		l.reasons[id] = reason
 	}
+}
+
+// in puts the monitors that are added from now on into network.
+func (l *wires) in(network string) {
+	synctest.Wait() // until those that were added before are on their way
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.next = network
 }
 
 // soon lets time pass until done says so, for ten minutes at most.
