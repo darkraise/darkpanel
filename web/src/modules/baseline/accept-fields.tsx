@@ -39,6 +39,8 @@ export interface AcceptFieldsProps {
 // that before.
 export function AcceptFields({ finding: { value, rises }, draft, errors, now, onChange }: AcceptFieldsProps) {
   const { first, last } = lastDays(now)
+  // An acceptance that is over by then does not end there.
+  const rise = rises !== null && (draft.until === "" || draft.until >= rises.at.slice(0, 10)) ? rises : null
   return (
     <>
       <Field label="Reason" note="Everybody who may see this host can read it." error={errors.reason}>
@@ -62,7 +64,7 @@ export function AcceptFields({ finding: { value, rises }, draft, errors, now, on
           It ends earlier when this changes: <span className="font-mono text-xs">{value}</span>
         </p>
         <p>or when it becomes more severe</p>
-        {rises !== null && <p>{`It becomes ${rises.severity} on ${formatDay(rises.at.slice(0, 10))}, which ends it.`}</p>}
+        {rise !== null && <p>{`It becomes ${rise.severity} on ${formatDay(rise.at.slice(0, 10))}, which ends it.`}</p>}
       </div>
     </>
   )

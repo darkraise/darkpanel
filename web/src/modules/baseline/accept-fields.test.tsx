@@ -87,5 +87,9 @@ test("a day that is typed only in part is not taken for no day", () => {
 test("names the day on which the finding becomes more severe by itself, in UTC as the day above", () => {
   vi.stubEnv("TZ", "Pacific/Kiritimati")
   renderWithProviders(<Form check="updates.reboot" />)
-  expect(screen.getByText(`It becomes high on ${formatDay("2027-01-02")}, which ends it.`)).toBeTruthy()
+  const line = () => screen.queryByText(`It becomes high on ${formatDay("2027-01-02")}, which ends it.`)
+  expect(line()).not.toBeNull()
+  // The plan says so for the same last days.
+  const last = (day: string) => (fireEvent.change(until(), { target: { value: day } }), line() !== null)
+  expect(["2027-01-01", "2027-01-02", "2027-01-03", ""].map(last)).toEqual([false, true, true, true])
 })
