@@ -64,7 +64,7 @@ const restart: Command = { label: "Restart Docker", text: RESTART_DOCKER }
 function ToNftables({ docker, backend, onPrepare }: { docker: DockerStatus; backend: DockerBackend; onPrepare: () => void }) {
   const prepared = backend.strategy === "nftables" ? backend.table === "loaded" : isPrepared(backend)
   const moved = docker.available && backend.strategy === "nftables"
-  const done = moved && backend.published === "darkpanel"
+  const done = moved && (backend.published === "darkpanel" || backend.published === "past")
   return (
     <>
       <Step text="Turn forwarding on, now and at boot. Docker does not start without it." fine={forwardingDone(backend.forwarding)} command={forwardingCommand(backend.forwarding)}>

@@ -216,9 +216,12 @@ export interface DockerBackend {
   against?: string[] // on iptables: why the host cannot go to nftables
   table?: "loaded" | "missing" | "different" // Darkpanel's own; absent when none is needed
   tableAtBoot?: boolean // the next start of the host loads it
-  // On nftables: who decides on published ports. "some" is closed but for what a rule of UFW opens.
-  published?: "darkpanel" | "closed" | "some" | "open"
-  whenOff: "open" | "some" | "closed" // what they are once the integration is off
+  // On nftables: who gets in to published ports. "past" is whom Darkpanel allows, and others
+  // at some ports; "some" is closed but for what a rule of UFW opens.
+  published?: "darkpanel" | "past" | "closed" | "some" | "open" | "unknown"
+  openPorts?: string[] // with past, some and unknown: the ones that are open to others
+  unsurePorts?: string[] // with unknown: the ones that nobody could judge
+  whenOff: "open" | "some" | "closed" | "unknown" // what they are once the integration is off
   forwarding: {
     ipv4: Forwarding
     ipv6?: Forwarding // when a Docker network has IPv6

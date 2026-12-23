@@ -143,6 +143,7 @@ test.each([
 test.each([
   ["closes them", dockerStates.nftablesOff, "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host.", true],
   ["closes them unless a rule opens them", dockerStates.nftablesSome, "Turn the integration on before you deploy: UFW opens 80 and 443 only where a rule says so.", true],
+  ["may open them", { ...dockerStates.nftablesUnknown, enabled: false }, "Turn the integration on before you deploy: whether UFW opens ports 80 and 443 cannot be told.", true],
   ["leaves them open", dockerStates.nftablesOpen, "Ports 80 and 443 will be open to everyone over IPv4.", false],
   ["leaves them open while UFW is off", dockerStates.nftablesOpen, "Ports 80 and 443 will be open to everyone.", false, false],
 ])("asks for no UFW rule while Docker uses nftables without the integration, which %s", async (_, docker, text, link, active = true) => {

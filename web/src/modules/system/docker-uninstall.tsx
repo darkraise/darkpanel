@@ -22,6 +22,7 @@ function counts(d: DockerState): string {
 const AFTERWARDS: Record<DockerBackend["whenOff"], string> = {
   open: "Published ports stay reachable until Docker is removed",
   some: "Ports close unless a UFW rule opens them, and containers lose their connections at once.",
+  unknown: "Published ports may stay reachable until Docker is removed, and containers lose their connections at once.",
   closed: "Published ports close and containers lose their connections at once.",
 }
 

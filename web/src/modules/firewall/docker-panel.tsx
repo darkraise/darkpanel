@@ -197,6 +197,7 @@ function Networks({ networks }: { networks: DockerNetwork[] }) {
 function Findings({ docker }: { docker: DockerStatus }) {
   const issues = docker.issues ?? []
   const foreignRules = docker.foreignRules ?? []
+  const { openPorts = [], unsurePorts = [] } = docker.backend ?? {}
   const manualAllowances = docker.manualAllowances ?? []
   const manualDenials = docker.manualDenials ?? []
   const manualRoutes = docker.manualRoutes ?? []
@@ -240,6 +241,18 @@ function Findings({ docker }: { docker: DockerStatus }) {
             <Rules label="Foreign DOCKER-USER rules" rules={foreignRules} />
           </AlertDescription>
         </Alert>
+      )}
+      {openPorts.length > 0 && (
+        <div>
+          <p>These published ports are open:</p>
+          <Rules label="Open published ports" rules={openPorts} />
+        </div>
+      )}
+      {unsurePorts.length > 0 && (
+        <div>
+          <p>These published ports may be open, because a rule there cannot be judged:</p>
+          <Rules label="Published ports that may be open" rules={unsurePorts} />
+        </div>
       )}
       {manualAllowances.length > 0 && (
         <div>

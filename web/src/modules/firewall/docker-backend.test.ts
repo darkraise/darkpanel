@@ -22,6 +22,8 @@ const ROWS: [text: string | null, button: string | undefined, fits: (host: Host)
   [CLOSED, undefined, ({ b, docker }) => b.strategy === "nftables" && b.published === "closed" && docker.enabled],
   ["Docker uses nftables. UFW closes published ports and cuts containers off.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "closed"],
   ["Docker uses nftables. UFW closes published ports but for those that its own rules open.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "some"],
+  ["Docker uses nftables. Some published ports are open past Darkpanel's rules.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "past"],
+  ["Docker uses nftables. Who reaches published ports cannot be told.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "unknown"],
   ["Docker uses nftables. Published ports are open to everyone.", undefined, ({ b }) => b.strategy === "nftables" && b.published === "open"],
   ["Docker starts with nftables next, which this host should not use yet.", undefined, ({ b }) => b.next === "nftables" && b.against !== undefined],
   ["Docker starts with nftables next. Turn on UFW and the integration before that.", undefined, ({ b, docker, ufw }) => b.next === "nftables" && (!docker.enabled || !ufw)],
@@ -41,7 +43,7 @@ const HOSTS = (["iptables", "nftables"] as const).flatMap((strategy) =>
   (["iptables", "nftables"] as const).flatMap((next) =>
     (["darkpanel", "other", "unset", "blocked", "none"] as const).flatMap((pin) =>
       TABLES.flatMap(([table, tableAtBoot]) =>
-        (strategy === "iptables" ? [undefined] : (["darkpanel", "closed", "some", "open"] as const)).flatMap((published) =>
+        (strategy === "iptables" ? [undefined] : (["darkpanel", "past", "closed", "some", "open", "unknown"] as const)).flatMap((published) =>
           both.flatMap((enabled) => both.flatMap((ufw) => both.flatMap((available) => EXTRAS.map(({ now, ...extra }): Host => {
             const b = fwBackend({ strategy, next, pin, table, tableAtBoot, published, ...extra, setIn: "/etc/docker/daemon.json", forwarding: { ipv4: { now, atBoot: true } } })
             return { b, ufw, docker: fwDocker({ available, enabled, backend: b }) }

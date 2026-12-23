@@ -80,7 +80,7 @@ const npm = (docker: DockerStatus, active = true) => (
 
 const host: Host = { id: "h1", name: "web-1", hostname: "web-1", online: true, agentVersion: "", lastSeenAt: null, modules: [] } as unknown as Host
 
-const uninstall = (whenOff: "open" | "some" | "closed") => (
+const uninstall = (whenOff: "open" | "some" | "closed" | "unknown") => (
   <Section title="Docker Engine">
     <DockerUninstall host={host} docker={{ state: "docker-ce", running: true }} integrationOn whenOff={whenOff} />
   </Section>
@@ -115,6 +115,8 @@ const BOARDS: Record<string, Views> = {
     blocked: card("nftablesBlocked", "On nftables: a repair is refused"),
     off: card("nftablesOff", "On nftables: the integration is off, ports closed"),
     some: card("nftablesSome", "On nftables: the integration is off, some ports open"),
+    past: card("nftablesPast", "On nftables: UFW is off, some ports open"),
+    unknown: card("nftablesUnknown", "On nftables: some ports cannot be judged"),
     open: card("nftablesOpen", "On nftables: the integration is off, ports open"),
     denied: card("denied", "On nftables: manual rules"),
     unsupported: card("unsupported", "On nftables: not supported"),
@@ -161,6 +163,7 @@ const BOARDS: Record<string, Views> = {
   others: {
     npmClosed: ["Elsewhere: Nginx Proxy Manager, ports closed", npm(dockerStates.nftablesOff)],
     npmSome: ["Elsewhere: Nginx Proxy Manager, some ports open", npm(dockerStates.nftablesSome)],
+    npmUnknown: ["Elsewhere: Nginx Proxy Manager, ports that cannot be judged", npm({ ...dockerStates.nftablesUnknown, enabled: false })],
     npmOpen: ["Elsewhere: Nginx Proxy Manager, ports open", npm(dockerStates.nftablesOpen)],
     npmUfwOff: ["Elsewhere: Nginx Proxy Manager, UFW off", npm(dockerStates.nftablesOpen, false)],
     exposure: [
@@ -183,6 +186,7 @@ const BOARDS: Record<string, Views> = {
     ],
     uninstallClosed: ["Elsewhere: removing Docker closes ports", uninstall("closed")],
     uninstallSome: ["Elsewhere: removing Docker closes ports without a rule", uninstall("some")],
+    uninstallUnknown: ["Elsewhere: removing Docker, ports that cannot be judged", uninstall("unknown")],
     uninstallOpen: ["Elsewhere: removing Docker leaves ports open", uninstall("open")],
   },
 }

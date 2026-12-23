@@ -25,7 +25,7 @@ describe("the boards of Docker's firewall backend", () => {
       return line !== null && !cards.some((text) => text.includes(plain(line.text)))
     })
     expect(missing.map(([state]) => state)).toEqual([])
-    expect(cards).toHaveLength(35)
+    expect(cards).toHaveLength(37)
   }, 30_000)
 
   test("the guide is drawn in both directions, and where no step is given", async () => {
@@ -56,7 +56,7 @@ describe("the boards of Docker's firewall backend", () => {
 
   test("the other pages have their states", async () => {
     const others = await open("others")
-    expect(Object.keys(others)).toHaveLength(9)
+    expect(Object.keys(others)).toHaveLength(11)
     expect(others["Elsewhere: Nginx Proxy Manager, ports open"]).toContain("Over IPv6 UFW closes them")
     expect(others["Elsewhere: the exposure of a host that cannot be judged"]).not.toContain("No listening ports")
     expect(others["Elsewhere: Nginx Proxy Manager, some ports open"]).toContain("UFW opens 80 and 443 only where a rule says so")

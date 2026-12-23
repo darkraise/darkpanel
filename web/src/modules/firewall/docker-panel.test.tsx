@@ -283,6 +283,14 @@ test("without Darkpanel's table the rules that open container ports stand in a l
   expect(screen.queryByRole("list", { name: "Manual route rules" })).toBeNull()
 })
 
+test("ports that are open past Darkpanel's rules, and those that nobody could judge, are named", async () => {
+  dpRender(dockerStates.nftablesUnknown)
+  const ports = async (name: string) => within(await screen.findByRole("list", { name })).getAllByRole("listitem").map((li) => li.textContent)
+  expect(await ports("Open published ports")).toEqual(["port 9090/tcp of app over IPv6"])
+  expect(await ports("Published ports that may be open")).toEqual(["port 8443/tcp of web", "port 203.0.113.1:8082/tcp of web"])
+  expect(screen.getByText(/^Not protected/).textContent).toContain("whether port 8443/tcp of web is closed cannot be told")
+})
+
 test("an older agent offers its update to an admin and no guide", async () => {
   const hosts = { "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: "h1" })] } } } }
   const { unmount } = dpRender(dockerStates.oldAgent, hosts)

@@ -63,7 +63,9 @@ export function PortsNote({ hostId, integration, firewall, docker, status }: Por
                 <p>
                   {docker.backend.published === "some"
                     ? "Turn the integration on before you deploy: UFW opens 80 and 443 only where a rule says so."
-                    : "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host."}
+                    : docker.backend.published === "unknown"
+                      ? "Turn the integration on before you deploy: whether UFW opens ports 80 and 443 cannot be told."
+                      : "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host."}
                 </p>
                 <Link to={`/hosts/${encodeURIComponent(hostId)}/firewall`} className="self-start underline underline-offset-4">
                   Open the firewall

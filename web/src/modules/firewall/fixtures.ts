@@ -98,7 +98,11 @@ const FOREIGN_TABLE = "Another program's nftables table is loaded (inet mine). D
 const long = (text: string, n: number) => text.padEnd(n, "x")
 
 const worst = onNftables(
-  { table: "different", tableAtBoot: undefined, published: "closed" },
+  {
+    table: "different", tableAtBoot: undefined, published: "unknown",
+    openPorts: Array.from({ length: 12 }, (_, i) => `port ${20_000 + i}/tcp of ${long(`tenant-${i}-web-`, 64)} over IPv6`),
+    unsurePorts: Array.from({ length: 12 }, (_, i) => `port [2001:db8:85a3:8d3:1319:8a2e:370:${i}]:${30_000 + i}/tcp of ${long(`tenant-${i}-web-`, 64)}`),
+  },
   {
     health: "broken",
     rawProtection: false,
@@ -190,8 +194,25 @@ export const dockerStates = {
   ),
   nftablesOff: onNftables({ table: undefined, tableAtBoot: undefined, published: "closed" }, isOff),
   nftablesSome: onNftables(
-    { table: undefined, tableAtBoot: undefined, published: "some", whenOff: "some" },
+    { table: undefined, tableAtBoot: undefined, published: "some", whenOff: "some", openPorts: ["port 8080/tcp of web"] },
     { ...isOff, manualAllowances: ["allow route in on eth0 out on docker0 (manual)"] },
+  ),
+  nftablesPast: onNftables(
+    { published: "past", openPorts: ["port 9090/tcp of app over IPv6"] },
+    {
+      health: "degraded",
+      issues: [
+        {
+          level: "degraded", reason: "UFW is off.",
+          detail: "Darkpanel's table still filters published ports, but for those that docker-proxy serves: they are open to everyone.",
+        },
+      ],
+      networks: unguarded("UFW is off"),
+    },
+  ),
+  nftablesUnknown: onNftables(
+    { published: "unknown", whenOff: "unknown", openPorts: ["port 9090/tcp of app over IPv6"], unsurePorts: ["port 8443/tcp of web", "port 203.0.113.1:8082/tcp of web"] },
+    { networks: unguarded("whether port 8443/tcp of web is closed cannot be told") },
   ),
   nftablesOpen: onNftables({ table: undefined, tableAtBoot: undefined, published: "open", whenOff: "open" }, isOff),
   nftablesBlocked: onNftables(
