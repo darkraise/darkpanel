@@ -148,7 +148,7 @@ type DeviceHost struct {
 type NetworkList struct {
 	Networks []Network  `json:"networks"`
 	Removals []Removal  `json:"removals" jsonschema_description:"What hosts still have to take down of networks they are no longer in."`
-	AsOf     *time.Time `json:"asOf" jsonschema:"nullable" jsonschema_description:"When the hosts were last asked; null before the first time."`
+	AsOf     *time.Time `json:"asOf" jsonschema:"nullable" jsonschema_description:"When a host last answered; null before the first time."`
 }
 
 // Network is a network with its state.
@@ -189,7 +189,7 @@ type NetworkDetails struct {
 	Network Network    `json:"network"`
 	Members []Member   `json:"members" jsonschema_description:"Its hosts, by name."`
 	Devices []Device   `json:"devices" jsonschema_description:"By name, with those that a host still lets in after they were removed."`
-	AsOf    *time.Time `json:"asOf" jsonschema:"nullable" jsonschema_description:"When the hosts were last asked; null before the first time."`
+	AsOf    *time.Time `json:"asOf" jsonschema:"nullable" jsonschema_description:"When a host last answered; null before the first time."`
 }
 
 // Member is a host of a network.

@@ -1,0 +1,96 @@
+{
+  "name": "wireguard.host.clear",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostClearInput",
+    "$defs": {
+      "HostClearInput": {
+        "properties": {
+          "network": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The id of the network, as wireguard.host.get shows it."
+          },
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The host that still has it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "network",
+          "hostId"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Removal",
+    "$defs": {
+      "Removal": {
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "The network's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The network's name."
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "description": "The host's name."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "working",
+              "offline",
+              "old",
+              "off",
+              "refused",
+              "revoked"
+            ],
+            "description": "working: the host is about to be told; the others as for a host of a network."
+          },
+          "detail": {
+            "type": "string",
+            "description": "The state in words."
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it is tried again after the host refused; null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "network",
+          "name",
+          "hostId",
+          "host",
+          "state",
+          "detail",
+          "retryAt"
+        ]
+      }
+    }
+  }
+}

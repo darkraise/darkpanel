@@ -6,6 +6,11 @@ package mesh
 
 import "github.com/darkraise/darkpanel/internal/lazyregexp"
 
+// GuardLockout is the guard of the changes that may end the caller's own way to
+// the panel. The dispatcher tells an action that declares it who uses the panel
+// and where the agents come from.
+const GuardLockout = "wireguard.lockout"
+
 // The limits of the networks of one controller.
 const (
 	MaxNetworks     = 20

@@ -17,15 +17,16 @@ func span(d time.Duration) string {
 	return fmt.Sprintf("%d d", int(d/(24*time.Hour)))
 }
 
-func count(n int, noun string) string {
+// Count is n with the noun it counts, "1 host" or "2 hosts".
+func Count(n int, noun string) string {
 	if n != 1 {
 		noun += "s"
 	}
 	return fmt.Sprintf("%d %s", n, noun)
 }
 
-// list writes names as "a, b and c".
-func list(names []string) string {
+// List writes names as "a, b and c".
+func List(names []string) string {
 	last := len(names) - 1
 	if last < 1 {
 		return strings.Join(names, "")

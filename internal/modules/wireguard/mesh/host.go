@@ -85,9 +85,9 @@ func (h Host) mtuTo(a netip.Addr) int {
 	return mtu
 }
 
-// connected reports whether h had a working session with the peer that has
+// Connected reports whether h had a working session with the peer that has
 // key when it last answered, begun after since.
-func (h Host) connected(key string, since, now time.Time) bool {
+func (h Host) Connected(key string, since, now time.Time) bool {
 	began := h.Peers[key].Handshake
 	return now.Sub(h.ReadAt) <= fresh && h.ReadAt.Sub(began) < fresh && began.After(since)
 }

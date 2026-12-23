@@ -1,0 +1,336 @@
+package controller
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/modules/wireguard/mesh"
+)
+
+const (
+	askTime     = 10 * time.Second // for all hosts of one question
+	askedAtOnce = 16
+	kept        = 10 * time.Minute // a good answer; as long as a plan can be applied
+)
+
+// The states of a host that could join a network, beside mesh.MemberOffline,
+// mesh.MemberOld and mesh.MemberOff.
+const (
+	hostReady       = "ready"
+	hostMember      = "member"
+	hostSilent      = "silent"
+	hostContainer   = "container"
+	hostUnsupported = "unsupported"
+	hostRefused     = "refused"
+)
+
+var (
+	refCheck  = core.ActionRef{Name: moduleID + ".host.check", Version: 1}
+	refStatus = core.ActionRef{Name: moduleID + ".host.status", Version: 1}
+)
+
+// given is what the controller gave the module, with what its hosts answered
+// lately. The handlers of the actions belong to another module value than the
+// contribution, so they find it in current.
+type given struct {
+	ext.Deps
+	mu      sync.Mutex
+	answers map[question]answer
+}
+
+var current atomic.Pointer[given]
+
+// question is what a host was asked.
+type question struct {
+	host string
+	in   mesh.HostCheckInput
+}
+
+type answer struct {
+	at    time.Time
+	check mesh.HostCheck
+}
+
+// sessionOf is where the live session of a host comes from.
+func sessionOf(hostID string) (netip.Addr, bool) {
+	g := current.Load()
+	if g == nil || g.AgentAddr == nil {
+		return netip.Addr{}, false
+	}
+	a, ok := g.AgentAddr(hostID)
+	return a.Unmap(), ok
+}
+
+// remembered is the good answer that a host gave to the same question lately.
+func (g *given) remembered(q question, now time.Time) (mesh.HostCheck, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	a, ok := g.answers[q]
+	return a.check, ok && now.Sub(a.at) < kept
+}
+
+func (g *given) remember(q question, check mesh.HostCheck, now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	answers := map[question]answer{q: {at: now, check: check}}
+	for old, a := range g.answers {
+		if old != q && now.Sub(a.at) < kept {
+			answers[old] = a
+		}
+	}
+	g.answers = answers
+}
+
+// reply is what came of asking a host whether it can join a network.
+type reply struct {
+	mesh.HostCheck
+	state  string
+	reason string // why it cannot join, in words
+	code   errcode.Code
+	busy   string // who has the asked port there, such as "by dnsmasq"; empty when the host does not say
+}
+
+// ask reads wireguard.host.check of hosts side by side. Unless anew is set, a
+// host that could join when it was asked the same lately is not asked again:
+// the engine makes a plan a second time when it is applied.
+func ask(ctx context.Context, env core.Env, hosts []host, anew bool, input func(host) mesh.HostCheckInput) map[string]reply {
+	ctx, cancel := context.WithTimeout(ctx, askTime)
+	defer cancel()
+	replies := make([]reply, len(hosts))
+	places := make(chan struct{}, askedAtOnce)
+	var wg sync.WaitGroup
+	for i, h := range hosts {
+		wg.Go(func() {
+			places <- struct{}{}
+			defer func() { <-places }()
+			replies[i] = askOne(ctx, env, h, anew, input(h))
+		})
+	}
+	wg.Wait()
+	out := make(map[string]reply, len(hosts))
+	for i, h := range hosts {
+		out[h.id] = replies[i]
+	}
+	return out
+}
+
+func askOne(ctx context.Context, env core.Env, h host, anew bool, in mesh.HostCheckInput) reply {
+	g := current.Load()
+	no := func(state, reason string) reply {
+		return reply{state: state, reason: reason, code: errcode.InvalidInput}
+	}
+	switch {
+	case g == nil || !h.online:
+		return no(mesh.MemberOffline, "Offline")
+	case h.module == mesh.MemberOld:
+		return no(mesh.MemberOld, "Update its agent")
+	case h.module == mesh.MemberOff:
+		return no(mesh.MemberOff, "Turned off on this host")
+	}
+	q := question{host: h.id, in: in}
+	if check, ok := g.remembered(q, env.Clock.Now()); ok && !anew {
+		return judged(check)
+	}
+	var check mesh.HostCheck
+	input, err := json.Marshal(in)
+	if err == nil {
+		var raw json.RawMessage
+		if raw, err = g.Dispatch.Read(ctx, env.Principal, h.id, refCheck, input); err == nil {
+			err = json.Unmarshal(raw, &check)
+		}
+	}
+	if err != nil {
+		switch errcode.From(err).Code {
+		case errcode.HostOffline:
+			return no(mesh.MemberOffline, "Offline")
+		case errcode.ModuleUnavailable, errcode.HostVersionUnsupported:
+			return no(mesh.MemberOld, "Update its agent")
+		}
+		env.Log.Warn("wireguard: a host did not say whether it can join a network", "host", h.id, "error", err)
+		return no(hostSilent, "No answer")
+	}
+	r := judged(check)
+	if r.state == hostReady {
+		g.remember(q, check, env.Clock.Now())
+	}
+	return r
+}
+
+// judged says whether a host that answered check can join.
+func judged(check mesh.HostCheck) reply {
+	r := reply{HostCheck: check, state: hostReady}
+	for _, p := range check.Problems {
+		code := errcode.Code(p.Code)
+		switch {
+		case code == errcode.WireGuardPortInUse:
+			// No reason to refuse: the host listens on another port instead.
+			_, r.busy, _ = strings.Cut(brief(p.Detail), " is in use ")
+		case r.state == hostReady:
+			r.state, r.reason, r.code = hostRefused, brief(p.Detail), errcode.InvalidInput
+			if strings.HasPrefix(p.Code, moduleID+".") && errcode.Known(code) {
+				r.code = code
+			}
+		}
+	}
+	switch check.Kernel {
+	case mesh.KernelYes:
+	case mesh.KernelContainer:
+		r.state = hostContainer
+	default:
+		r.state = hostUnsupported
+	}
+	if r.state != hostReady {
+		r.reason, r.code = cmp.Or(r.reason, "It cannot join a network"), cmp.Or(r.code, errcode.WireGuardUnsupported)
+	}
+	return r
+}
+
+// brief is a text of a host, cut to what a page can show.
+func brief(s string) string {
+	if r := []rune(s); len(r) > 300 {
+		return string(r[:299]) + "…"
+	}
+	return s
+}
+
+// refusal is why the host with that name cannot join.
+func (r reply) refusal(name string) string {
+	return name + ": " + strings.ToLower(r.reason[:1]) + r.reason[1:]
+}
+
+type hostList struct{}
+
+func (hostList) Read(ctx context.Context, env core.Env, in mesh.HostListInput) (mesh.HostList, error) {
+	f, err := read(ctx, env.DB.Read(), "n.name = ?", in.Network)
+	if err != nil {
+		return mesh.HostList{}, err
+	}
+	var n *network
+	if in.Network != "" {
+		if n = f.network(in.Network); n == nil {
+			return mesh.HostList{}, errcode.New(errcode.NotFound, "there is no network "+in.Network)
+		}
+	}
+	isMember := func(id string) bool { return n != nil && n.member(id) != nil }
+	enrolled := slices.DeleteFunc(slices.Clone(f.hosts), func(h host) bool { return h.state != core.HostEnrolled })
+	replies := ask(ctx, env, enrolled, true, func(h host) mesh.HostCheckInput {
+		if n == nil || isMember(h.id) {
+			return mesh.HostCheckInput{}
+		}
+		return n.question()
+	})
+	if ctx.Err() != nil {
+		return mesh.HostList{}, ctx.Err()
+	}
+	views := make([]mesh.Host, len(enrolled))
+	for i, h := range enrolled {
+		views[i] = mesh.Host{Name: h.name, Agent: h.agent, Addresses: replies[h.id].Addresses}
+	}
+	out := mesh.HostList{Hosts: make([]mesh.HostOption, len(enrolled))}
+	for i, h := range enrolled {
+		r := replies[h.id]
+		var taken []netip.Addr
+		if n != nil {
+			taken = n.endpoints(h.id)
+		}
+		o := mesh.HostOption{HostID: h.id, Name: h.name, State: r.state, Reason: r.reason,
+			Endpoints: mesh.Propose(views[i], slices.Delete(slices.Clone(views), i, i+1), taken)}
+		if isMember(h.id) {
+			o.State, o.Reason = hostMember, "In this network already"
+		}
+		if o.Endpoints == nil {
+			o.Endpoints = []mesh.Endpoint{}
+		}
+		out.Hosts[i] = o
+	}
+	return out, nil
+}
+
+// question asks a host whether it can join n.
+func (n *network) question() mesh.HostCheckInput {
+	return mesh.HostCheckInput{Name: n.name, Range: n.addresses, Port: n.port}
+}
+
+// endpoints are the addresses that the others reach the hosts of n at, without
+// the host with the id but.
+func (n *network) endpoints(but string) []netip.Addr {
+	var out []netip.Addr
+	for _, m := range n.members {
+		if m.endpoint.IsValid() && m.id != but {
+			out = append(out, m.endpoint.Addr())
+		}
+	}
+	return out
+}
+
+type hostGet struct{}
+
+func (hostGet) Read(ctx context.Context, env core.Env, in mesh.HostGetInput) (mesh.HostDetails, error) {
+	f, err := read(ctx, env.DB.Read(), "n.id IN (SELECT network_id FROM wireguard_members WHERE host_id = ?)", in.HostID)
+	if err != nil {
+		return mesh.HostDetails{}, err
+	}
+	h, ok := f.host(in.HostID)
+	if !ok {
+		return mesh.HostDetails{}, errcode.New(errcode.NotFound, "no host "+in.HostID)
+	}
+	now := env.Clock.Now()
+	out := mesh.HostDetails{Networks: []mesh.HostNetwork{}, Removals: []mesh.Removal{}, Others: []mesh.UnknownNetwork{}, Unmanaged: []mesh.Unmanaged{}}
+	known := map[string]bool{}
+	for _, n := range f.networks {
+		known[n.id] = true
+		out.Networks = append(out.Networks, mesh.HostNetwork{Network: n.id, Name: n.name, Range: n.addresses.String(), Member: n.show(n.member(h.id), now)})
+	}
+	for _, r := range f.removals {
+		if r.id == h.id {
+			known[r.network] = true
+			out.Removals = append(out.Removals, r.show())
+		}
+	}
+	status, err := statusOf(ctx, env, h)
+	if err != nil {
+		out.Offline = true
+		return out, ctx.Err()
+	}
+	for _, s := range status.Networks[:min(len(status.Networks), mesh.MaxHostNetworks)] {
+		if !known[s.Network] && networkID.MatchString(s.Network) && mesh.ValidName(s.Name) {
+			out.Others = append(out.Others, mesh.UnknownNetwork{Network: s.Network, Name: s.Name, Range: s.Address.Masked().String(), Foreign: s.Foreign})
+		}
+	}
+	out.Unmanaged = append(out.Unmanaged, status.Unmanaged[:min(len(status.Unmanaged), maxUnmanaged)]...)
+	return out, nil
+}
+
+// maxUnmanaged is how many interfaces made outside Darkpanel are listed of a
+// host.
+const maxUnmanaged = 100
+
+// statusOf asks h what it holds.
+func statusOf(ctx context.Context, env core.Env, h host) (mesh.HostStatus, error) {
+	var out mesh.HostStatus
+	g := current.Load()
+	if g == nil || !h.online {
+		return out, errcode.New(errcode.HostOffline, h.name+" is offline")
+	}
+	ctx, cancel := context.WithTimeout(ctx, askTime)
+	defer cancel()
+	raw, err := g.Dispatch.Read(ctx, env.Principal, h.id, refStatus, json.RawMessage(`{}`))
+	if err == nil {
+		err = json.Unmarshal(raw, &out)
+	}
+	if err != nil {
+		return out, fmt.Errorf("wireguard: ask %s what it holds: %w", h.name, err)
+	}
+	return out, nil
+}

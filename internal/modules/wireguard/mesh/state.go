@@ -159,7 +159,7 @@ func waysOf(a, b Host) []way {
 // state that holds counts.
 func PairState(a, b Host, now time.Time) Verdict {
 	keys := later(a.KeySince, b.KeySince)
-	if a.connected(b.PublicKey, keys, now) || b.connected(a.PublicKey, keys, now) {
+	if a.Connected(b.PublicKey, keys, now) || b.Connected(a.PublicKey, keys, now) {
 		return Verdict{State: PairConnected}
 	}
 	ends := []Host{a, b}
@@ -286,7 +286,7 @@ func DeviceState(h Host, d Attached, now time.Time) Verdict {
 	switch {
 	case d.Removed:
 		return Verdict{DeviceRemoved, stillIn(h.Name), missing}
-	case h.connected(d.PublicKey, time.Time{}, now):
+	case h.Connected(d.PublicKey, time.Time{}, now):
 		return Verdict{State: DeviceConnected, Why: "Connected"}
 	case h.KeySince.After(known):
 		return Verdict{State: DeviceOldKey, Why: "Needs the new key of " + h.Name}
@@ -317,7 +317,7 @@ func stillIn(hosts ...string) string {
 	if len(hosts) > 1 {
 		verb = " still let it in"
 	}
-	return "Removed; " + list(hosts) + verb
+	return "Removed; " + List(hosts) + verb
 }
 
 // DeviceSummary is the state of a device with these hosts: the first of theirs
@@ -398,7 +398,7 @@ func NetworkState(hosts []Host, devices []string, now time.Time) Summary {
 	case len(trouble) > 0:
 		s.State, s.Detail = NetworkAttention, trouble[0]
 	case busy:
-		s.State, s.Detail = NetworkWorking, fmt.Sprintf("%d of %s ready", ready, count(len(hosts), "host"))
+		s.State, s.Detail = NetworkWorking, fmt.Sprintf("%d of %s ready", ready, Count(len(hosts), "host"))
 	case len(away) == 1:
 		s.State, s.Detail = NetworkWaiting, away[0]
 	case len(away) > 1:
@@ -409,7 +409,7 @@ func NetworkState(hosts []Host, devices []string, now time.Time) Summary {
 		s.State, s.Detail = NetworkWaiting, fmt.Sprintf("%s, and %s not there", away[0], more)
 	case len(hosts) == 1 && len(devices) > 0:
 		connected := len(slices.DeleteFunc(slices.Clone(devices), func(state string) bool { return state != DeviceConnected }))
-		s.State, s.Detail = NetworkOK, fmt.Sprintf("%s, %d connected", count(len(devices), "device"), connected)
+		s.State, s.Detail = NetworkOK, fmt.Sprintf("%s, %d connected", Count(len(devices), "device"), connected)
 	case len(hosts) == 1:
 		s.State, s.Detail = NetworkOK, "No other host yet"
 	case len(never) > 0:

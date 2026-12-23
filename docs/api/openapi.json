@@ -36204,6 +36204,3651 @@
           "name"
         ],
         "type": "object"
+      },
+      "wireguard.device.add.v1.input": {
+        "$ref": "#/components/schemas/wireguard.device.add.v1.input.DeviceAddInput"
+      },
+      "wireguard.device.add.v1.input.DeviceAddInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hosts": {
+            "description": "The ids of the hosts it reaches. Each needs an address the device can reach.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "name": {
+            "description": "Up to 31 lower-case letters, digits and hyphens, starting with a letter or digit; unique in the network.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "The public key of a pair the device made itself, 44 characters. Left out, Darkpanel makes the pair and shows the private key once, in the configuration.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "hosts"
+        ],
+        "type": "object"
+      },
+      "wireguard.device.add.v1.output": {
+        "$ref": "#/components/schemas/wireguard.device.add.v1.output.DeviceAdded"
+      },
+      "wireguard.device.add.v1.output.DeviceAdded": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "config": {
+            "description": "The configuration for the device's WireGuard app. It is shown once: Darkpanel does not keep the private key in it.",
+            "type": "string",
+            "x-secret": true
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/components/schemas/wireguard.device.add.v1.output.DeviceHost"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "hosts",
+          "config"
+        ],
+        "type": "object"
+      },
+      "wireguard.device.add.v1.output.DeviceHost": {
+        "properties": {
+          "endpoint": {
+            "description": "Where the device reaches it.",
+            "type": "string"
+          },
+          "host": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "publicKey",
+          "endpoint"
+        ],
+        "type": "object"
+      },
+      "wireguard.device.remove.v1.input": {
+        "$ref": "#/components/schemas/wireguard.device.remove.v1.input.DeviceRemoveInput"
+      },
+      "wireguard.device.remove.v1.input.DeviceRemoveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "guard": {
+            "$ref": "#/components/schemas/wireguard.device.remove.v1.input.GuardContext"
+          },
+          "name": {
+            "description": "The device's name.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "network",
+          "name"
+        ],
+        "type": "object"
+      },
+      "wireguard.device.remove.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/wireguard.device.remove.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/wireguard.device.remove.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.device.remove.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "wireguard.device.remove.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "wireguard.device.remove.v1.output": {
+        "$ref": "#/components/schemas/wireguard.device.remove.v1.output.Device"
+      },
+      "wireguard.device.remove.v1.output.Device": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "The state in words.",
+            "type": "string"
+          },
+          "hosts": {
+            "description": "The hosts it is attached to, by name.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.device.remove.v1.output.DeviceMember"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "seenAt": {
+            "oneOf": [
+              {
+                "description": "When its last session with a host began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "removed: a host still lets it in; old-key and old-address: its configuration names an old key or address of a host; blocked: it cannot reach a host now; seen: it was connected before.",
+            "enum": [
+              "removed",
+              "connected",
+              "old-key",
+              "old-address",
+              "blocked",
+              "seen",
+              "never"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "publicKey",
+          "state",
+          "detail",
+          "seenAt",
+          "createdAt",
+          "hosts"
+        ],
+        "type": "object"
+      },
+      "wireguard.device.remove.v1.output.DeviceMember": {
+        "properties": {
+          "hint": {
+            "description": "What to do about it, or what may be the cause.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The host's name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes the host received from it.",
+            "type": "integer"
+          },
+          "seenAt": {
+            "oneOf": [
+              {
+                "description": "When its last session with this host began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "removed",
+              "connected",
+              "old-key",
+              "old-address",
+              "blocked",
+              "seen",
+              "never"
+            ],
+            "type": "string"
+          },
+          "tx": {
+            "description": "The bytes the host sent to it.",
+            "type": "integer"
+          },
+          "why": {
+            "description": "The state in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "host",
+          "state",
+          "why",
+          "hint",
+          "seenAt",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.add.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.add.v1.input.HostAddInput"
+      },
+      "wireguard.host.add.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/wireguard.host.add.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/wireguard.host.add.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.host.add.v1.input.HostAddInput": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "Where the other hosts reach it: a public or private IP address, with or without a port, such as 203.0.113.7:51820 or [2001:db8::7]:51820, or none for a host that only connects to others. Left out, the first one that wireguard.host.list proposes.",
+            "type": "string"
+          },
+          "guard": {
+            "$ref": "#/components/schemas/wireguard.host.add.v1.input.GuardContext"
+          },
+          "hostId": {
+            "description": "A host that is online and not in the network.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "network",
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.add.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.add.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.add.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.add.v1.output.Member"
+      },
+      "wireguard.host.add.v1.output.Connection": {
+        "properties": {
+          "device": {
+            "description": "The name of the device; empty for a host.",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the host reaches the other end now; empty when it does not know.",
+            "type": "string"
+          },
+          "handshakeAt": {
+            "oneOf": [
+              {
+                "description": "When the last session began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hint": {
+            "description": "What to do about it, or what may be the cause.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The name of the other host; empty for a device.",
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes received since the interface was made.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "For a host connected, unknown, waiting, impossible, connecting or down; for a device removed, connected, old-key, old-address, blocked, seen or never.",
+            "type": "string"
+          },
+          "tx": {
+            "description": "The bytes sent since the interface was made.",
+            "type": "integer"
+          },
+          "why": {
+            "description": "Why it is not connected, in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "device",
+          "state",
+          "why",
+          "hint",
+          "endpoint",
+          "handshakeAt",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.add.v1.output.Member": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "controllerPath": {
+            "description": "Whether its agent reaches the controller through this network.",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "The state in words, with what the host said.",
+            "type": "string"
+          },
+          "devicesRule": {
+            "description": "The rule that lets its devices in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "docker": {
+            "description": "Whether it runs Docker, whose published ports the switches of the network do not close; empty until it has answered.",
+            "enum": [
+              "",
+              "absent",
+              "present",
+              "silent"
+            ],
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the others reach it; empty for a host that only connects to them.",
+            "type": "string"
+          },
+          "endpointKind": {
+            "description": "own: on an interface of the host; private: in a private network; seen: of the router or provider in front of it, which has to pass the port on.",
+            "enum": [
+              "",
+              "own",
+              "private",
+              "seen"
+            ],
+            "type": "string"
+          },
+          "firewall": {
+            "description": "What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered.",
+            "enum": [
+              "",
+              "on",
+              "off",
+              "unmanaged"
+            ],
+            "type": "string"
+          },
+          "host": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostsRule": {
+            "description": "The rule that lets the other hosts in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "peers": {
+            "description": "Its connections, to the hosts first.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.add.v1.output.Connection"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The UDP port it listens on.",
+            "type": "integer"
+          },
+          "portRule": {
+            "description": "The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "portState": {
+            "description": "Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to.",
+            "enum": [
+              "open",
+              "other",
+              "closed",
+              "unknown",
+              "off",
+              "unmanaged",
+              "none"
+            ],
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "Empty until the host has made its key.",
+            "type": "string"
+          },
+          "readAt": {
+            "oneOf": [
+              {
+                "description": "When it last answered; null before the first time.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is told again after it refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "oneOf": [
+              {
+                "description": "Since when it has been offline; null in every other state.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up.",
+            "enum": [
+              "revoked",
+              "offline",
+              "old",
+              "off",
+              "key",
+              "refused",
+              "firewall",
+              "working",
+              "current"
+            ],
+            "type": "string"
+          },
+          "suggestEndpoint": {
+            "description": "Where the others reach it instead of at its address; empty without such a place.",
+            "type": "string"
+          },
+          "suggestMtu": {
+            "description": "The MTU the network would need for this host; 0 when the one it has will do.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "host",
+          "address",
+          "port",
+          "endpoint",
+          "endpointKind",
+          "publicKey",
+          "state",
+          "since",
+          "detail",
+          "retryAt",
+          "firewall",
+          "portState",
+          "portRule",
+          "hostsRule",
+          "devicesRule",
+          "docker",
+          "controllerPath",
+          "suggestEndpoint",
+          "suggestMtu",
+          "readAt",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.clear.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.clear.v1.input.HostClearInput"
+      },
+      "wireguard.host.clear.v1.input.HostClearInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hostId": {
+            "description": "The host that still has it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "network": {
+            "description": "The id of the network, as wireguard.host.get shows it.",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.clear.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.clear.v1.output.Removal"
+      },
+      "wireguard.host.clear.v1.output.Removal": {
+        "properties": {
+          "detail": {
+            "description": "The state in words.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The host's name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's id.",
+            "type": "string"
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is tried again after the host refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "working: the host is about to be told; the others as for a host of a network.",
+            "enum": [
+              "working",
+              "offline",
+              "old",
+              "off",
+              "refused",
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "hostId",
+          "host",
+          "state",
+          "detail",
+          "retryAt"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.get.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.get.v1.input.HostGetInput"
+      },
+      "wireguard.host.get.v1.input.HostGetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hostId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.get.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.get.v1.output.HostDetails"
+      },
+      "wireguard.host.get.v1.output.Connection": {
+        "properties": {
+          "device": {
+            "description": "The name of the device; empty for a host.",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the host reaches the other end now; empty when it does not know.",
+            "type": "string"
+          },
+          "handshakeAt": {
+            "oneOf": [
+              {
+                "description": "When the last session began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hint": {
+            "description": "What to do about it, or what may be the cause.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The name of the other host; empty for a device.",
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes received since the interface was made.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "For a host connected, unknown, waiting, impossible, connecting or down; for a device removed, connected, old-key, old-address, blocked, seen or never.",
+            "type": "string"
+          },
+          "tx": {
+            "description": "The bytes sent since the interface was made.",
+            "type": "integer"
+          },
+          "why": {
+            "description": "Why it is not connected, in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "device",
+          "state",
+          "why",
+          "hint",
+          "endpoint",
+          "handshakeAt",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.get.v1.output.HostDetails": {
+        "properties": {
+          "networks": {
+            "description": "The networks it is in.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.get.v1.output.HostNetwork"
+            },
+            "type": "array"
+          },
+          "offline": {
+            "description": "Whether the host did not answer, so that others and unmanaged say nothing.",
+            "type": "boolean"
+          },
+          "others": {
+            "description": "Networks it holds that are no part of this fleet, such as those of another controller.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.get.v1.output.UnknownNetwork"
+            },
+            "type": "array"
+          },
+          "removals": {
+            "description": "What it still has to take down.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.get.v1.output.Removal"
+            },
+            "type": "array"
+          },
+          "unmanaged": {
+            "description": "WireGuard interfaces made outside Darkpanel, which it leaves alone.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.get.v1.output.Unmanaged"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "networks",
+          "removals",
+          "others",
+          "unmanaged",
+          "offline"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.get.v1.output.HostNetwork": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "controllerPath": {
+            "description": "Whether its agent reaches the controller through this network.",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "The state in words, with what the host said.",
+            "type": "string"
+          },
+          "devicesRule": {
+            "description": "The rule that lets its devices in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "docker": {
+            "description": "Whether it runs Docker, whose published ports the switches of the network do not close; empty until it has answered.",
+            "enum": [
+              "",
+              "absent",
+              "present",
+              "silent"
+            ],
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the others reach it; empty for a host that only connects to them.",
+            "type": "string"
+          },
+          "endpointKind": {
+            "description": "own: on an interface of the host; private: in a private network; seen: of the router or provider in front of it, which has to pass the port on.",
+            "enum": [
+              "",
+              "own",
+              "private",
+              "seen"
+            ],
+            "type": "string"
+          },
+          "firewall": {
+            "description": "What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered.",
+            "enum": [
+              "",
+              "on",
+              "off",
+              "unmanaged"
+            ],
+            "type": "string"
+          },
+          "host": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostsRule": {
+            "description": "The rule that lets the other hosts in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's id.",
+            "type": "string"
+          },
+          "peers": {
+            "description": "Its connections, to the hosts first.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.get.v1.output.Connection"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The UDP port it listens on.",
+            "type": "integer"
+          },
+          "portRule": {
+            "description": "The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "portState": {
+            "description": "Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to.",
+            "enum": [
+              "open",
+              "other",
+              "closed",
+              "unknown",
+              "off",
+              "unmanaged",
+              "none"
+            ],
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "Empty until the host has made its key.",
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          },
+          "readAt": {
+            "oneOf": [
+              {
+                "description": "When it last answered; null before the first time.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is told again after it refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "oneOf": [
+              {
+                "description": "Since when it has been offline; null in every other state.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up.",
+            "enum": [
+              "revoked",
+              "offline",
+              "old",
+              "off",
+              "key",
+              "refused",
+              "firewall",
+              "working",
+              "current"
+            ],
+            "type": "string"
+          },
+          "suggestEndpoint": {
+            "description": "Where the others reach it instead of at its address; empty without such a place.",
+            "type": "string"
+          },
+          "suggestMtu": {
+            "description": "The MTU the network would need for this host; 0 when the one it has will do.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "range",
+          "hostId",
+          "host",
+          "address",
+          "port",
+          "endpoint",
+          "endpointKind",
+          "publicKey",
+          "state",
+          "since",
+          "detail",
+          "retryAt",
+          "firewall",
+          "portState",
+          "portRule",
+          "hostsRule",
+          "devicesRule",
+          "docker",
+          "controllerPath",
+          "suggestEndpoint",
+          "suggestMtu",
+          "readAt",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.get.v1.output.Removal": {
+        "properties": {
+          "detail": {
+            "description": "The state in words.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The host's name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's id.",
+            "type": "string"
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is tried again after the host refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "working: the host is about to be told; the others as for a host of a network.",
+            "enum": [
+              "working",
+              "offline",
+              "old",
+              "off",
+              "refused",
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "hostId",
+          "host",
+          "state",
+          "detail",
+          "retryAt"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.get.v1.output.UnknownNetwork": {
+        "properties": {
+          "foreign": {
+            "description": "Whether it was set up for another host, of which this one is a copy.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's id.",
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "range",
+          "foreign"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.get.v1.output.Unmanaged": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "peers": {
+            "description": "How many peers it has.",
+            "type": "integer"
+          },
+          "port": {
+            "description": "Its UDP port.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interface",
+          "port",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.list.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.list.v1.input.HostListInput"
+      },
+      "wireguard.host.list.v1.input.HostListInput": {
+        "additionalProperties": false,
+        "properties": {
+          "network": {
+            "description": "The name of a network to add a host to: each host then says whether the network fits there.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.host.list.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.list.v1.output.HostList"
+      },
+      "wireguard.host.list.v1.output.Endpoint": {
+        "properties": {
+          "kind": {
+            "description": "own: on an interface of the host; private: in a private network it shares with another host; seen: of the router or provider in front of it, which has to pass the port on.",
+            "enum": [
+              "own",
+              "private",
+              "seen"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "An IP address, without a port.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.list.v1.output.HostList": {
+        "properties": {
+          "hosts": {
+            "description": "The enrolled hosts, by name.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.list.v1.output.HostOption"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hosts"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.list.v1.output.HostOption": {
+        "properties": {
+          "endpoints": {
+            "description": "Where the other hosts may reach it, the best first.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.list.v1.output.Endpoint"
+            },
+            "type": "array"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it cannot be added, in words; empty when it can.",
+            "type": "string"
+          },
+          "state": {
+            "description": "member: it is in the network; silent: it did not answer in time; old: its agent does not know this module; off: the module is turned off there; container: the machine it runs on has not loaded WireGuard; unsupported: its kernel has none; refused: the network's range or name does not fit there.",
+            "enum": [
+              "ready",
+              "member",
+              "offline",
+              "silent",
+              "old",
+              "off",
+              "container",
+              "unsupported",
+              "refused"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "name",
+          "state",
+          "reason",
+          "endpoints"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.remove.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.remove.v1.input.HostRemoveInput"
+      },
+      "wireguard.host.remove.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/wireguard.host.remove.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/wireguard.host.remove.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.host.remove.v1.input.HostRemoveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "guard": {
+            "$ref": "#/components/schemas/wireguard.host.remove.v1.input.GuardContext"
+          },
+          "hostId": {
+            "description": "A host of the network.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "network",
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.remove.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.remove.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.remove.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.remove.v1.output.Member"
+      },
+      "wireguard.host.remove.v1.output.Connection": {
+        "properties": {
+          "device": {
+            "description": "The name of the device; empty for a host.",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the host reaches the other end now; empty when it does not know.",
+            "type": "string"
+          },
+          "handshakeAt": {
+            "oneOf": [
+              {
+                "description": "When the last session began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hint": {
+            "description": "What to do about it, or what may be the cause.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The name of the other host; empty for a device.",
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes received since the interface was made.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "For a host connected, unknown, waiting, impossible, connecting or down; for a device removed, connected, old-key, old-address, blocked, seen or never.",
+            "type": "string"
+          },
+          "tx": {
+            "description": "The bytes sent since the interface was made.",
+            "type": "integer"
+          },
+          "why": {
+            "description": "Why it is not connected, in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "device",
+          "state",
+          "why",
+          "hint",
+          "endpoint",
+          "handshakeAt",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.remove.v1.output.Member": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "controllerPath": {
+            "description": "Whether its agent reaches the controller through this network.",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "The state in words, with what the host said.",
+            "type": "string"
+          },
+          "devicesRule": {
+            "description": "The rule that lets its devices in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "docker": {
+            "description": "Whether it runs Docker, whose published ports the switches of the network do not close; empty until it has answered.",
+            "enum": [
+              "",
+              "absent",
+              "present",
+              "silent"
+            ],
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the others reach it; empty for a host that only connects to them.",
+            "type": "string"
+          },
+          "endpointKind": {
+            "description": "own: on an interface of the host; private: in a private network; seen: of the router or provider in front of it, which has to pass the port on.",
+            "enum": [
+              "",
+              "own",
+              "private",
+              "seen"
+            ],
+            "type": "string"
+          },
+          "firewall": {
+            "description": "What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered.",
+            "enum": [
+              "",
+              "on",
+              "off",
+              "unmanaged"
+            ],
+            "type": "string"
+          },
+          "host": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostsRule": {
+            "description": "The rule that lets the other hosts in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "peers": {
+            "description": "Its connections, to the hosts first.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.remove.v1.output.Connection"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The UDP port it listens on.",
+            "type": "integer"
+          },
+          "portRule": {
+            "description": "The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "portState": {
+            "description": "Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to.",
+            "enum": [
+              "open",
+              "other",
+              "closed",
+              "unknown",
+              "off",
+              "unmanaged",
+              "none"
+            ],
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "Empty until the host has made its key.",
+            "type": "string"
+          },
+          "readAt": {
+            "oneOf": [
+              {
+                "description": "When it last answered; null before the first time.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is told again after it refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "oneOf": [
+              {
+                "description": "Since when it has been offline; null in every other state.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up.",
+            "enum": [
+              "revoked",
+              "offline",
+              "old",
+              "off",
+              "key",
+              "refused",
+              "firewall",
+              "working",
+              "current"
+            ],
+            "type": "string"
+          },
+          "suggestEndpoint": {
+            "description": "Where the others reach it instead of at its address; empty without such a place.",
+            "type": "string"
+          },
+          "suggestMtu": {
+            "description": "The MTU the network would need for this host; 0 when the one it has will do.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "host",
+          "address",
+          "port",
+          "endpoint",
+          "endpointKind",
+          "publicKey",
+          "state",
+          "since",
+          "detail",
+          "retryAt",
+          "firewall",
+          "portState",
+          "portRule",
+          "hostsRule",
+          "devicesRule",
+          "docker",
+          "controllerPath",
+          "suggestEndpoint",
+          "suggestMtu",
+          "readAt",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.sync.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.sync.v1.input.HostSyncInput"
+      },
+      "wireguard.host.sync.v1.input.HostSyncInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hostId": {
+            "description": "A host of the network.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.sync.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.sync.v1.output.Member"
+      },
+      "wireguard.host.sync.v1.output.Connection": {
+        "properties": {
+          "device": {
+            "description": "The name of the device; empty for a host.",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the host reaches the other end now; empty when it does not know.",
+            "type": "string"
+          },
+          "handshakeAt": {
+            "oneOf": [
+              {
+                "description": "When the last session began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hint": {
+            "description": "What to do about it, or what may be the cause.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The name of the other host; empty for a device.",
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes received since the interface was made.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "For a host connected, unknown, waiting, impossible, connecting or down; for a device removed, connected, old-key, old-address, blocked, seen or never.",
+            "type": "string"
+          },
+          "tx": {
+            "description": "The bytes sent since the interface was made.",
+            "type": "integer"
+          },
+          "why": {
+            "description": "Why it is not connected, in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "device",
+          "state",
+          "why",
+          "hint",
+          "endpoint",
+          "handshakeAt",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.sync.v1.output.Member": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "controllerPath": {
+            "description": "Whether its agent reaches the controller through this network.",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "The state in words, with what the host said.",
+            "type": "string"
+          },
+          "devicesRule": {
+            "description": "The rule that lets its devices in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "docker": {
+            "description": "Whether it runs Docker, whose published ports the switches of the network do not close; empty until it has answered.",
+            "enum": [
+              "",
+              "absent",
+              "present",
+              "silent"
+            ],
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the others reach it; empty for a host that only connects to them.",
+            "type": "string"
+          },
+          "endpointKind": {
+            "description": "own: on an interface of the host; private: in a private network; seen: of the router or provider in front of it, which has to pass the port on.",
+            "enum": [
+              "",
+              "own",
+              "private",
+              "seen"
+            ],
+            "type": "string"
+          },
+          "firewall": {
+            "description": "What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered.",
+            "enum": [
+              "",
+              "on",
+              "off",
+              "unmanaged"
+            ],
+            "type": "string"
+          },
+          "host": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostsRule": {
+            "description": "The rule that lets the other hosts in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "peers": {
+            "description": "Its connections, to the hosts first.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.sync.v1.output.Connection"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The UDP port it listens on.",
+            "type": "integer"
+          },
+          "portRule": {
+            "description": "The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "portState": {
+            "description": "Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to.",
+            "enum": [
+              "open",
+              "other",
+              "closed",
+              "unknown",
+              "off",
+              "unmanaged",
+              "none"
+            ],
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "Empty until the host has made its key.",
+            "type": "string"
+          },
+          "readAt": {
+            "oneOf": [
+              {
+                "description": "When it last answered; null before the first time.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is told again after it refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "oneOf": [
+              {
+                "description": "Since when it has been offline; null in every other state.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up.",
+            "enum": [
+              "revoked",
+              "offline",
+              "old",
+              "off",
+              "key",
+              "refused",
+              "firewall",
+              "working",
+              "current"
+            ],
+            "type": "string"
+          },
+          "suggestEndpoint": {
+            "description": "Where the others reach it instead of at its address; empty without such a place.",
+            "type": "string"
+          },
+          "suggestMtu": {
+            "description": "The MTU the network would need for this host; 0 when the one it has will do.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "host",
+          "address",
+          "port",
+          "endpoint",
+          "endpointKind",
+          "publicKey",
+          "state",
+          "since",
+          "detail",
+          "retryAt",
+          "firewall",
+          "portState",
+          "portRule",
+          "hostsRule",
+          "devicesRule",
+          "docker",
+          "controllerPath",
+          "suggestEndpoint",
+          "suggestMtu",
+          "readAt",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.update.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.update.v1.input.HostUpdateInput"
+      },
+      "wireguard.host.update.v1.input.HostUpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "Where the other hosts reach it from now on, as wireguard.host.add takes it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "hostId": {
+            "description": "A host of the network.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "hostId",
+          "endpoint"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.update.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.update.v1.output.Member"
+      },
+      "wireguard.host.update.v1.output.Connection": {
+        "properties": {
+          "device": {
+            "description": "The name of the device; empty for a host.",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the host reaches the other end now; empty when it does not know.",
+            "type": "string"
+          },
+          "handshakeAt": {
+            "oneOf": [
+              {
+                "description": "When the last session began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hint": {
+            "description": "What to do about it, or what may be the cause.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The name of the other host; empty for a device.",
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes received since the interface was made.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "For a host connected, unknown, waiting, impossible, connecting or down; for a device removed, connected, old-key, old-address, blocked, seen or never.",
+            "type": "string"
+          },
+          "tx": {
+            "description": "The bytes sent since the interface was made.",
+            "type": "integer"
+          },
+          "why": {
+            "description": "Why it is not connected, in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "device",
+          "state",
+          "why",
+          "hint",
+          "endpoint",
+          "handshakeAt",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.update.v1.output.Member": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "controllerPath": {
+            "description": "Whether its agent reaches the controller through this network.",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "The state in words, with what the host said.",
+            "type": "string"
+          },
+          "devicesRule": {
+            "description": "The rule that lets its devices in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "docker": {
+            "description": "Whether it runs Docker, whose published ports the switches of the network do not close; empty until it has answered.",
+            "enum": [
+              "",
+              "absent",
+              "present",
+              "silent"
+            ],
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the others reach it; empty for a host that only connects to them.",
+            "type": "string"
+          },
+          "endpointKind": {
+            "description": "own: on an interface of the host; private: in a private network; seen: of the router or provider in front of it, which has to pass the port on.",
+            "enum": [
+              "",
+              "own",
+              "private",
+              "seen"
+            ],
+            "type": "string"
+          },
+          "firewall": {
+            "description": "What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered.",
+            "enum": [
+              "",
+              "on",
+              "off",
+              "unmanaged"
+            ],
+            "type": "string"
+          },
+          "host": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostsRule": {
+            "description": "The rule that lets the other hosts in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "peers": {
+            "description": "Its connections, to the hosts first.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.update.v1.output.Connection"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The UDP port it listens on.",
+            "type": "integer"
+          },
+          "portRule": {
+            "description": "The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "portState": {
+            "description": "Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to.",
+            "enum": [
+              "open",
+              "other",
+              "closed",
+              "unknown",
+              "off",
+              "unmanaged",
+              "none"
+            ],
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "Empty until the host has made its key.",
+            "type": "string"
+          },
+          "readAt": {
+            "oneOf": [
+              {
+                "description": "When it last answered; null before the first time.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is told again after it refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "oneOf": [
+              {
+                "description": "Since when it has been offline; null in every other state.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up.",
+            "enum": [
+              "revoked",
+              "offline",
+              "old",
+              "off",
+              "key",
+              "refused",
+              "firewall",
+              "working",
+              "current"
+            ],
+            "type": "string"
+          },
+          "suggestEndpoint": {
+            "description": "Where the others reach it instead of at its address; empty without such a place.",
+            "type": "string"
+          },
+          "suggestMtu": {
+            "description": "The MTU the network would need for this host; 0 when the one it has will do.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "host",
+          "address",
+          "port",
+          "endpoint",
+          "endpointKind",
+          "publicKey",
+          "state",
+          "since",
+          "detail",
+          "retryAt",
+          "firewall",
+          "portState",
+          "portRule",
+          "hostsRule",
+          "devicesRule",
+          "docker",
+          "controllerPath",
+          "suggestEndpoint",
+          "suggestMtu",
+          "readAt",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.create.v1.input": {
+        "$ref": "#/components/schemas/wireguard.network.create.v1.input.NetworkCreateInput"
+      },
+      "wireguard.network.create.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/wireguard.network.create.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/wireguard.network.create.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.network.create.v1.input.HostChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "Where the other hosts reach it, as wireguard.host.add takes it.",
+            "type": "string"
+          },
+          "hostId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.create.v1.input.NetworkCreateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "devicesOpen": {
+            "description": "Whether a device may reach every port of its hosts; false when left out.",
+            "type": "boolean"
+          },
+          "guard": {
+            "$ref": "#/components/schemas/wireguard.network.create.v1.input.GuardContext"
+          },
+          "hosts": {
+            "description": "The hosts to connect. Each has to be online.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.network.create.v1.input.HostChoice"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "hostsOpen": {
+            "description": "Whether the hosts may reach every port of each other; true when left out. With false only ports that are open to everyone, and the published ports of containers as the firewall's Docker integration has it.",
+            "type": "boolean"
+          },
+          "mtu": {
+            "description": "The largest packet inside the tunnels. Left out, 80 less than the smallest MTU of the interfaces the hosts reach each other through.",
+            "maximum": 1420,
+            "minimum": 1280,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Up to 12 lower-case letters, digits and hyphens, starting with a letter and not ending with a hyphen; unique. Each host names its interface after it: wg-office.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The UDP port the hosts listen on. A host where it is taken gets the next free one. Left out, the lowest from 51820 that no other network uses.",
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
+          "range": {
+            "description": "A private IPv4 network from /22 to /27 that no host and no other network uses, such as 10.83.7.0/24. The lower half is for hosts, the upper one for devices. Left out, Darkpanel picks a free /24.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "hosts"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.create.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.create.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.create.v1.output": {
+        "$ref": "#/components/schemas/wireguard.network.create.v1.output.Network"
+      },
+      "wireguard.network.create.v1.output.Network": {
+        "properties": {
+          "connected": {
+            "description": "How many pairs of hosts are connected.",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices it has.",
+            "type": "integer"
+          },
+          "devicesOpen": {
+            "description": "Whether a device may reach every port of its hosts.",
+            "type": "boolean"
+          },
+          "hosts": {
+            "description": "How many hosts it has.",
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "description": "Whether the hosts may reach every port of each other.",
+            "type": "boolean"
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pairs": {
+            "description": "How many pairs of hosts there are, without those that cannot reach each other.",
+            "type": "integer"
+          },
+          "port": {
+            "description": "The UDP port of the hosts, but for those where it was taken.",
+            "type": "integer"
+          },
+          "range": {
+            "type": "string"
+          },
+          "state": {
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there.",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "type": "string"
+          },
+          "stateDetail": {
+            "description": "What the state is about, in words; empty when there is nothing to add.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.delete.v1.input": {
+        "$ref": "#/components/schemas/wireguard.network.delete.v1.input.NetworkDeleteInput"
+      },
+      "wireguard.network.delete.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/wireguard.network.delete.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/wireguard.network.delete.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.network.delete.v1.input.NetworkDeleteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "guard": {
+            "$ref": "#/components/schemas/wireguard.network.delete.v1.input.GuardContext"
+          },
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "network"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.delete.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.delete.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.delete.v1.output": {
+        "$ref": "#/components/schemas/wireguard.network.delete.v1.output.Network"
+      },
+      "wireguard.network.delete.v1.output.Network": {
+        "properties": {
+          "connected": {
+            "description": "How many pairs of hosts are connected.",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices it has.",
+            "type": "integer"
+          },
+          "devicesOpen": {
+            "description": "Whether a device may reach every port of its hosts.",
+            "type": "boolean"
+          },
+          "hosts": {
+            "description": "How many hosts it has.",
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "description": "Whether the hosts may reach every port of each other.",
+            "type": "boolean"
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pairs": {
+            "description": "How many pairs of hosts there are, without those that cannot reach each other.",
+            "type": "integer"
+          },
+          "port": {
+            "description": "The UDP port of the hosts, but for those where it was taken.",
+            "type": "integer"
+          },
+          "range": {
+            "type": "string"
+          },
+          "state": {
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there.",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "type": "string"
+          },
+          "stateDetail": {
+            "description": "What the state is about, in words; empty when there is nothing to add.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.get.v1.input": {
+        "$ref": "#/components/schemas/wireguard.network.get.v1.input.NetworkGetInput"
+      },
+      "wireguard.network.get.v1.input.NetworkGetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "network"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.get.v1.output": {
+        "$ref": "#/components/schemas/wireguard.network.get.v1.output.NetworkDetails"
+      },
+      "wireguard.network.get.v1.output.Connection": {
+        "properties": {
+          "device": {
+            "description": "The name of the device; empty for a host.",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the host reaches the other end now; empty when it does not know.",
+            "type": "string"
+          },
+          "handshakeAt": {
+            "oneOf": [
+              {
+                "description": "When the last session began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hint": {
+            "description": "What to do about it, or what may be the cause.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The name of the other host; empty for a device.",
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes received since the interface was made.",
+            "type": "integer"
+          },
+          "state": {
+            "description": "For a host connected, unknown, waiting, impossible, connecting or down; for a device removed, connected, old-key, old-address, blocked, seen or never.",
+            "type": "string"
+          },
+          "tx": {
+            "description": "The bytes sent since the interface was made.",
+            "type": "integer"
+          },
+          "why": {
+            "description": "Why it is not connected, in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "device",
+          "state",
+          "why",
+          "hint",
+          "endpoint",
+          "handshakeAt",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.get.v1.output.Device": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "The state in words.",
+            "type": "string"
+          },
+          "hosts": {
+            "description": "The hosts it is attached to, by name.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.network.get.v1.output.DeviceMember"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "seenAt": {
+            "oneOf": [
+              {
+                "description": "When its last session with a host began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "removed: a host still lets it in; old-key and old-address: its configuration names an old key or address of a host; blocked: it cannot reach a host now; seen: it was connected before.",
+            "enum": [
+              "removed",
+              "connected",
+              "old-key",
+              "old-address",
+              "blocked",
+              "seen",
+              "never"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "publicKey",
+          "state",
+          "detail",
+          "seenAt",
+          "createdAt",
+          "hosts"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.get.v1.output.DeviceMember": {
+        "properties": {
+          "hint": {
+            "description": "What to do about it, or what may be the cause.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The host's name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes the host received from it.",
+            "type": "integer"
+          },
+          "seenAt": {
+            "oneOf": [
+              {
+                "description": "When its last session with this host began; null without one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "removed",
+              "connected",
+              "old-key",
+              "old-address",
+              "blocked",
+              "seen",
+              "never"
+            ],
+            "type": "string"
+          },
+          "tx": {
+            "description": "The bytes the host sent to it.",
+            "type": "integer"
+          },
+          "why": {
+            "description": "The state in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostId",
+          "host",
+          "state",
+          "why",
+          "hint",
+          "seenAt",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.get.v1.output.Member": {
+        "properties": {
+          "address": {
+            "description": "Its address in the network.",
+            "type": "string"
+          },
+          "controllerPath": {
+            "description": "Whether its agent reaches the controller through this network.",
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "The state in words, with what the host said.",
+            "type": "string"
+          },
+          "devicesRule": {
+            "description": "The rule that lets its devices in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "docker": {
+            "description": "Whether it runs Docker, whose published ports the switches of the network do not close; empty until it has answered.",
+            "enum": [
+              "",
+              "absent",
+              "present",
+              "silent"
+            ],
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where the others reach it; empty for a host that only connects to them.",
+            "type": "string"
+          },
+          "endpointKind": {
+            "description": "own: on an interface of the host; private: in a private network; seen: of the router or provider in front of it, which has to pass the port on.",
+            "enum": [
+              "",
+              "own",
+              "private",
+              "seen"
+            ],
+            "type": "string"
+          },
+          "firewall": {
+            "description": "What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered.",
+            "enum": [
+              "",
+              "on",
+              "off",
+              "unmanaged"
+            ],
+            "type": "string"
+          },
+          "host": {
+            "description": "Its name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "hostsRule": {
+            "description": "The rule that lets the other hosts in to every port.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "peers": {
+            "description": "Its connections, to the hosts first.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.network.get.v1.output.Connection"
+            },
+            "type": "array"
+          },
+          "port": {
+            "description": "The UDP port it listens on.",
+            "type": "integer"
+          },
+          "portRule": {
+            "description": "The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule.",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "type": "string"
+          },
+          "portState": {
+            "description": "Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to.",
+            "enum": [
+              "open",
+              "other",
+              "closed",
+              "unknown",
+              "off",
+              "unmanaged",
+              "none"
+            ],
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "Empty until the host has made its key.",
+            "type": "string"
+          },
+          "readAt": {
+            "oneOf": [
+              {
+                "description": "When it last answered; null before the first time.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is told again after it refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "oneOf": [
+              {
+                "description": "Since when it has been offline; null in every other state.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up.",
+            "enum": [
+              "revoked",
+              "offline",
+              "old",
+              "off",
+              "key",
+              "refused",
+              "firewall",
+              "working",
+              "current"
+            ],
+            "type": "string"
+          },
+          "suggestEndpoint": {
+            "description": "Where the others reach it instead of at its address; empty without such a place.",
+            "type": "string"
+          },
+          "suggestMtu": {
+            "description": "The MTU the network would need for this host; 0 when the one it has will do.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hostId",
+          "host",
+          "address",
+          "port",
+          "endpoint",
+          "endpointKind",
+          "publicKey",
+          "state",
+          "since",
+          "detail",
+          "retryAt",
+          "firewall",
+          "portState",
+          "portRule",
+          "hostsRule",
+          "devicesRule",
+          "docker",
+          "controllerPath",
+          "suggestEndpoint",
+          "suggestMtu",
+          "readAt",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.get.v1.output.Network": {
+        "properties": {
+          "connected": {
+            "description": "How many pairs of hosts are connected.",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices it has.",
+            "type": "integer"
+          },
+          "devicesOpen": {
+            "description": "Whether a device may reach every port of its hosts.",
+            "type": "boolean"
+          },
+          "hosts": {
+            "description": "How many hosts it has.",
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "description": "Whether the hosts may reach every port of each other.",
+            "type": "boolean"
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pairs": {
+            "description": "How many pairs of hosts there are, without those that cannot reach each other.",
+            "type": "integer"
+          },
+          "port": {
+            "description": "The UDP port of the hosts, but for those where it was taken.",
+            "type": "integer"
+          },
+          "range": {
+            "type": "string"
+          },
+          "state": {
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there.",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "type": "string"
+          },
+          "stateDetail": {
+            "description": "What the state is about, in words; empty when there is nothing to add.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.get.v1.output.NetworkDetails": {
+        "properties": {
+          "asOf": {
+            "oneOf": [
+              {
+                "description": "When a host last answered; null before the first time.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "devices": {
+            "description": "By name, with those that a host still lets in after they were removed.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.network.get.v1.output.Device"
+            },
+            "type": "array"
+          },
+          "members": {
+            "description": "Its hosts, by name.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.network.get.v1.output.Member"
+            },
+            "type": "array"
+          },
+          "network": {
+            "$ref": "#/components/schemas/wireguard.network.get.v1.output.Network"
+          }
+        },
+        "required": [
+          "network",
+          "members",
+          "devices",
+          "asOf"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.list.v1.input": {
+        "$ref": "#/components/schemas/wireguard.network.list.v1.input.NoInput"
+      },
+      "wireguard.network.list.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "wireguard.network.list.v1.output": {
+        "$ref": "#/components/schemas/wireguard.network.list.v1.output.NetworkList"
+      },
+      "wireguard.network.list.v1.output.Network": {
+        "properties": {
+          "connected": {
+            "description": "How many pairs of hosts are connected.",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices it has.",
+            "type": "integer"
+          },
+          "devicesOpen": {
+            "description": "Whether a device may reach every port of its hosts.",
+            "type": "boolean"
+          },
+          "hosts": {
+            "description": "How many hosts it has.",
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "description": "Whether the hosts may reach every port of each other.",
+            "type": "boolean"
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pairs": {
+            "description": "How many pairs of hosts there are, without those that cannot reach each other.",
+            "type": "integer"
+          },
+          "port": {
+            "description": "The UDP port of the hosts, but for those where it was taken.",
+            "type": "integer"
+          },
+          "range": {
+            "type": "string"
+          },
+          "state": {
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there.",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "type": "string"
+          },
+          "stateDetail": {
+            "description": "What the state is about, in words; empty when there is nothing to add.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.list.v1.output.NetworkList": {
+        "properties": {
+          "asOf": {
+            "oneOf": [
+              {
+                "description": "When a host last answered; null before the first time.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "networks": {
+            "items": {
+              "$ref": "#/components/schemas/wireguard.network.list.v1.output.Network"
+            },
+            "type": "array"
+          },
+          "removals": {
+            "description": "What hosts still have to take down of networks they are no longer in.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.network.list.v1.output.Removal"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "networks",
+          "removals",
+          "asOf"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.list.v1.output.Removal": {
+        "properties": {
+          "detail": {
+            "description": "The state in words.",
+            "type": "string"
+          },
+          "host": {
+            "description": "The host's name.",
+            "type": "string"
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's id.",
+            "type": "string"
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "description": "When it is tried again after the host refused; null otherwise.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "description": "working: the host is about to be told; the others as for a host of a network.",
+            "enum": [
+              "working",
+              "offline",
+              "old",
+              "off",
+              "refused",
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "hostId",
+          "host",
+          "state",
+          "detail",
+          "retryAt"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.update.v1.input": {
+        "$ref": "#/components/schemas/wireguard.network.update.v1.input.NetworkUpdateInput"
+      },
+      "wireguard.network.update.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/wireguard.network.update.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/wireguard.network.update.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.network.update.v1.input.NetworkUpdateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "devicesOpen": {
+            "description": "Whether a device may reach every port of its hosts.",
+            "type": "boolean"
+          },
+          "guard": {
+            "$ref": "#/components/schemas/wireguard.network.update.v1.input.GuardContext"
+          },
+          "hostsOpen": {
+            "description": "Whether the hosts may reach every port of each other.",
+            "type": "boolean"
+          },
+          "mtu": {
+            "description": "The largest packet inside the tunnels.",
+            "maximum": 1420,
+            "minimum": 1280,
+            "type": "integer"
+          },
+          "network": {
+            "description": "The network's name.",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "network"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.update.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.update.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "wireguard.network.update.v1.output": {
+        "$ref": "#/components/schemas/wireguard.network.update.v1.output.Network"
+      },
+      "wireguard.network.update.v1.output.Network": {
+        "properties": {
+          "connected": {
+            "description": "How many pairs of hosts are connected.",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices it has.",
+            "type": "integer"
+          },
+          "devicesOpen": {
+            "description": "Whether a device may reach every port of its hosts.",
+            "type": "boolean"
+          },
+          "hosts": {
+            "description": "How many hosts it has.",
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "description": "Whether the hosts may reach every port of each other.",
+            "type": "boolean"
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pairs": {
+            "description": "How many pairs of hosts there are, without those that cannot reach each other.",
+            "type": "integer"
+          },
+          "port": {
+            "description": "The UDP port of the hosts, but for those where it was taken.",
+            "type": "integer"
+          },
+          "range": {
+            "type": "string"
+          },
+          "state": {
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there.",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "type": "string"
+          },
+          "stateDetail": {
+            "description": "What the state is about, in words; empty when there is nothing to add.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -46432,6 +50077,1100 @@
           }
         ],
         "summary": "Replace the tailnet policy file."
+      }
+    },
+    "/api/v1/actions/wireguard.device.add/v1/apply": {
+      "post": {
+        "operationId": "wireguard.device.add.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a phone or another machine without an agent to a network. The answer holds its configuration, once."
+      }
+    },
+    "/api/v1/actions/wireguard.device.add/v1/plan": {
+      "post": {
+        "operationId": "wireguard.device.add.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.device.add.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a phone or another machine without an agent to a network. The answer holds its configuration, once."
+      }
+    },
+    "/api/v1/actions/wireguard.device.remove/v1/apply": {
+      "post": {
+        "operationId": "wireguard.device.remove.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take a device out of a network."
+      }
+    },
+    "/api/v1/actions/wireguard.device.remove/v1/plan": {
+      "post": {
+        "operationId": "wireguard.device.remove.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.device.remove.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take a device out of a network."
+      }
+    },
+    "/api/v1/actions/wireguard.host.add/v1/apply": {
+      "post": {
+        "operationId": "wireguard.host.add.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a host to a network."
+      }
+    },
+    "/api/v1/actions/wireguard.host.add/v1/plan": {
+      "post": {
+        "operationId": "wireguard.host.add.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.add.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a host to a network."
+      }
+    },
+    "/api/v1/actions/wireguard.host.clear/v1/apply": {
+      "post": {
+        "operationId": "wireguard.host.clear.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take a network off a host that is no part of it here."
+      }
+    },
+    "/api/v1/actions/wireguard.host.clear/v1/plan": {
+      "post": {
+        "operationId": "wireguard.host.clear.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.clear.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take a network off a host that is no part of it here."
+      }
+    },
+    "/api/v1/actions/wireguard.host.get/v1/read": {
+      "post": {
+        "operationId": "wireguard.host.get.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.get.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/wireguard.host.get.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show the networks of a host, and what WireGuard interfaces it has beside them."
+      }
+    },
+    "/api/v1/actions/wireguard.host.list/v1/read": {
+      "post": {
+        "operationId": "wireguard.host.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/wireguard.host.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Ask the hosts whether they can join a network, and where the others may reach them."
+      }
+    },
+    "/api/v1/actions/wireguard.host.remove/v1/apply": {
+      "post": {
+        "operationId": "wireguard.host.remove.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take a host out of a network, and the devices with it that have no other host."
+      }
+    },
+    "/api/v1/actions/wireguard.host.remove/v1/plan": {
+      "post": {
+        "operationId": "wireguard.host.remove.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.remove.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take a host out of a network, and the devices with it that have no other host."
+      }
+    },
+    "/api/v1/actions/wireguard.host.sync/v1/apply": {
+      "post": {
+        "operationId": "wireguard.host.sync.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set a host of a network up again now: end the wait after a refusal, put its firewall rules back and accept the key it uses."
+      }
+    },
+    "/api/v1/actions/wireguard.host.sync/v1/plan": {
+      "post": {
+        "operationId": "wireguard.host.sync.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.sync.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set a host of a network up again now: end the wait after a refusal, put its firewall rules back and accept the key it uses."
+      }
+    },
+    "/api/v1/actions/wireguard.host.update/v1/apply": {
+      "post": {
+        "operationId": "wireguard.host.update.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change where the other hosts of a network reach a host."
+      }
+    },
+    "/api/v1/actions/wireguard.host.update/v1/plan": {
+      "post": {
+        "operationId": "wireguard.host.update.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change where the other hosts of a network reach a host."
+      }
+    },
+    "/api/v1/actions/wireguard.network.create/v1/apply": {
+      "post": {
+        "operationId": "wireguard.network.create.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Connect hosts with each other through encrypted tunnels."
+      }
+    },
+    "/api/v1/actions/wireguard.network.create/v1/plan": {
+      "post": {
+        "operationId": "wireguard.network.create.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.network.create.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Connect hosts with each other through encrypted tunnels."
+      }
+    },
+    "/api/v1/actions/wireguard.network.delete/v1/apply": {
+      "post": {
+        "operationId": "wireguard.network.delete.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a network with its devices; the confirmation phrase is its name."
+      }
+    },
+    "/api/v1/actions/wireguard.network.delete/v1/plan": {
+      "post": {
+        "operationId": "wireguard.network.delete.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.network.delete.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a network with its devices; the confirmation phrase is its name."
+      }
+    },
+    "/api/v1/actions/wireguard.network.get/v1/read": {
+      "post": {
+        "operationId": "wireguard.network.get.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.network.get.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/wireguard.network.get.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a network with its hosts, its devices and their connections."
+      }
+    },
+    "/api/v1/actions/wireguard.network.list/v1/read": {
+      "post": {
+        "operationId": "wireguard.network.list.v1.read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.network.list.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/wireguard.network.list.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the networks with their states, and what hosts still have to take down."
+      }
+    },
+    "/api/v1/actions/wireguard.network.update/v1/apply": {
+      "post": {
+        "operationId": "wireguard.network.update.v1.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change what hosts and devices of a network may reach, or its MTU."
+      }
+    },
+    "/api/v1/actions/wireguard.network.update/v1/plan": {
+      "post": {
+        "operationId": "wireguard.network.update.v1.plan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.network.update.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change what hosts and devices of a network may reach, or its MTU."
       }
     },
     "/api/v1/auth/login": {
