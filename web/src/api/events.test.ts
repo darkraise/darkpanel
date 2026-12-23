@@ -114,10 +114,10 @@ describe("connectEvents", () => {
     expect(["undoing", "needs_repair", "undoing", "reverted", "reverted"].map(stream)).toEqual([false, true, false, true, false])
     expect([dialog("reverted"), dialog("reverted", "c2")]).toEqual([false, true])
     // A dialog that shows nothing of Cloudflare leaves that to the stream, and has its own read each time.
-    for (const _ of ["first", "again"]) {
+    for (const time of ["first", "again"]) {
       client.setQueryData(["resource", "h1", "hostinfo.summary"], {})
       refetchAfter(client, { id: "c1", state: "failed" }, [["resource", "h1"]])
-      expect(client.getQueryState(["resource", "h1", "hostinfo.summary"])!.isInvalidated).toBe(true)
+      expect(client.getQueryState(["resource", "h1", "hostinfo.summary"])!.isInvalidated, time).toBe(true)
     }
     expect(stream("failed")).toBe(true)
   })
