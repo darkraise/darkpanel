@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -255,8 +256,7 @@ func TestComposeUpdateHoldsValuesAgainstTheLastRun(t *testing.T) {
 
 // The undo of an update that was cut off finds containers of both sides, and
 // one made with the ID of a container that is gone. Files that declare what
-// they did when the update began hold nothing new; others are held against the
-// containers.
+// they did when the update began hold nothing new, so none of that counts.
 func TestComposeUndoAfterACut(t *testing.T) {
 	ctx := context.Background()
 	w := newUpWorld(t)
@@ -269,9 +269,6 @@ func TestComposeUndoAfterACut(t *testing.T) {
 		c.Config.Labels["com.docker.compose.container-number"] = "1"
 	})
 	def, es := w.h.dk().composeUpdate(), w.h.journal.effects()
-	if err := def.Handler.UndoCheck(ctx, w.env("chg1", ""), es); err != nil {
-		t.Fatalf("UndoCheck: %v", err)
-	}
 	if _, err := def.Handler.Inverse(ctx, w.env("chg1", ""), es[0]); err != nil {
 		t.Fatalf("Inverse: %v", err)
 	}
@@ -279,27 +276,73 @@ func TestComposeUndoAfterACut(t *testing.T) {
 		t.Errorf("the undo ran %q", last)
 	}
 
-	// A service that is gone altogether comes back.
+	// A service whose containers somebody pruned since gets one again.
 	for _, name := range []string{"shop-web-1", "0123456789ab_shop-web-1"} {
 		if err := w.h.docker.RemoveContainer(ctx, name, dockerapi.RemoveContainerOptions{Force: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := def.Handler.UndoCheck(ctx, w.env("chg1", ""), es); err != nil {
-		t.Errorf("UndoCheck of a service without a container: %v", err)
+	ups := w.ups
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if _, err := def.Handler.Inverse(short, w.env("chg1", ""), es[0]); err == nil || w.ups != ups+1 {
+		t.Errorf("Inverse without a container ran %d ups and answered %v; want one, which starts none on this host", w.ups-ups, err)
+	}
+	if last := w.h.cmds[len(w.h.cmds)-1].Args; !slices.Equal(last, csArgs(w, "up -d --no-build --no-deps --scale=web=1 -- web")) {
+		t.Errorf("the undo without a container ran %q", last)
+	}
+}
+
+// The files of a project may change after its update, and somebody may start or
+// remove containers by hand. An undo that would apply other files, or that
+// finds other images than the update left, is refused before it starts. No
+// docker.compose.up helps: it closes the undo.
+func TestComposeUndoIsRefusedUpFront(t *testing.T) {
+	ctx := context.Background()
+	w := newUpWorld(t)
+	w.add("web", 2, dkRunning)
+	if _, err := w.task(t, w.env("chg1", ""), cuInput); err != nil {
+		t.Fatal(err)
+	}
+	def, es := w.h.dk().composeUpdate(), w.h.journal.effects()
+	check := func() error { return def.Handler.UndoCheck(ctx, w.env("chg1", ""), es) }
+	now := func(hash, image string) func(*dockerapi.ContainerJSON) {
+		return func(c *dockerapi.ContainerJSON) { c.Config.Labels[configHashLabel], c.Image = hash, image }
+	}
+	if err := check(); err != nil {
+		t.Fatalf("UndoCheck: %v", err)
+	}
+	stopped := now(uwHash, uwFresh)
+	w.add("web", 2, stopped)
+	if err := check(); err != nil {
+		t.Errorf("UndoCheck of a service somebody stopped since: %v", err)
 	}
 
-	w.add("web", 1, dkRunning, func(c *dockerapi.ContainerJSON) { c.Config.Labels[configHashLabel] = strings.Repeat("c", 64) })
-	w.declare(`{"web": {"image": "nginx:1.27", "environment": {"A": "b"}, "networks": {"default": null}}}`, "")
-	err := def.Handler.UndoCheck(ctx, w.env("chg1", ""), es)
-	ccRefused(t, err, errcode.DockerComposeConfigChanged, "service web"+runsAnother, "put the project's files back as they were", "docker.compose.up")
-	w.add("web", 1, dkRunning)
-	if err := def.Handler.UndoCheck(ctx, w.env("chg1", ""), es); err != nil {
+	edited := `{"web": {"image": "nginx:1.27", "environment": {"A": "b"}, "networks": {"default": null}}}`
+	other := strings.Repeat("c", 64)
+	w.declare(edited, "")
+	w.add("web", 1, dkRunning, now(other, uwFresh))
+	err := check()
+	ccRefused(t, err, errcode.DockerComposeConfigChanged, "service web"+runsAnother, "put the project's files back as they were")
+	if strings.Contains(err.Error(), "docker.compose.up") {
+		t.Errorf("the refusal %q sends to an up, after which the undo is closed", err)
+	}
+	w.add("web", 1, dkRunning, now(uwHash, uwFresh))
+	if err := check(); err != nil {
 		t.Errorf("UndoCheck once the containers run what the files declare: %v", err)
 	}
 	w.declare(`{"api": `+csNginx+`}`, "")
-	err = def.Handler.UndoCheck(ctx, w.env("chg1", ""), es)
-	ccRefused(t, err, errcode.DockerComposeConfigChanged, "the project's files declare no service web")
+	ccRefused(t, check(), errcode.DockerComposeConfigChanged, "the project's files declare no service web")
+
+	w.declare(edited, "")
+	w.add("web", 1, dkRunning, now(uwHash, "sha256:"+dkID("by hand")))
+	ccRefused(t, check(), errcode.UndoConflict, "service web of project shop")
+	for _, name := range []string{"shop-web-1", "shop-web-2"} {
+		if err := w.h.docker.RemoveContainer(ctx, name, dockerapi.RemoveContainerOptions{Force: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ccRefused(t, check(), errcode.UndoConflict, "service web of project shop")
 }
 
 // The engine takes an update that was cut off for one that did nothing when each

@@ -429,11 +429,11 @@ which includes database instances, and a project in the stacks directory
 The undo restores the images, not data the new version wrote, and starts the
 services that were updated. Services that ran two images of one tag each get
 their own back. When the project's files changed since the update, the undo
-makes the checks of an update first: put the files back as they were, or run
-`docker.compose.up`. When a check fails, or a recorded image is no longer on
-the host, for example after an image prune (`docker.image_gone`), the undo is
-refused with the reason: it changes nothing, and the project stays free for
-other changes.
+makes the checks of an update first: put the files back as they were. When a
+check fails, when somebody gave a service another image by hand
+(`core.undo_conflict`), or when a recorded image is no longer on the host, for
+example after an image prune (`docker.image_gone`), the undo is refused with
+the reason: it changes nothing, and the project stays free for other changes.
 
 An update that a reboot or a kill cuts off while Compose replaces containers
 ends in `needs_repair` and holds the project. `darkpanel change effects <id>`
@@ -482,5 +482,5 @@ integration is not available. The firewall page describes the integration.
 | `backups.busy` | A backup run or a restore in place keeps the container stopped, or works on its volume or the volume you are removing. | Wait until it has ended; it starts the containers again itself. The message names the [backup plan or the restore](backups.md#runs). |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |
 | `docker.compose_unavailable` | Compose cannot run the project, or the module refuses it. The message gives the reason. | Fix the reason in "What a project must satisfy" and plan again. |
-| `docker.compose_config_changed` | An image update, or its undo, would change more than the images: the message names what the project's files declare otherwise than its containers have it, or a service that is missing. | Run `docker.compose.up`, whose plan names what it changes, then update again. |
+| `docker.compose_config_changed` | An image update, or its undo, would change more than the images: the message names what the project's files declare otherwise than its containers have it, or a service that is missing. | Run `docker.compose.up`, whose plan names what it changes, then update again. For an undo, put the project's files back as they were when it was updated. |
 | `docker.image_gone` | An image that an undo puts back is no longer on the host. | Pull it again by its digest, or leave the update as it is. |

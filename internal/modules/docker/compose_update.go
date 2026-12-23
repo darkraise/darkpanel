@@ -581,7 +581,7 @@ func (h composeUpdateHandler) Observe(ctx context.Context, env core.Env, e core.
 	for _, s := range slices.Sorted(maps.Keys(before.Services)) {
 		of := containersOf(cs, s)
 		for _, c := range standing(of) {
-			if c.Image != before.Services[s].ID {
+			if now.Services[s].ID == before.Services[s].ID {
 				now.Services[s] = update.Image{ID: c.Image, Ref: c.Config.Image}
 			}
 		}
@@ -622,8 +622,7 @@ func (h composeUpdateHandler) undoRefusal(ctx context.Context, env core.Env, e c
 	r.Services = slices.Sorted(maps.Keys(rec.Services))
 	var then updateVersion
 	if json.Unmarshal(e.Before.Version, &then) != nil || then.Declared != r.declared() {
-		if err := h.k.checkServices(ctx, env, r, "put the project's files back as they were when it was updated, or run docker.compose.up on project "+
-			name+" first: an undo changes images alone"); err != nil {
+		if err := h.k.checkServices(ctx, env, r, "put the project's files back as they were when it was updated: an undo changes images alone"); err != nil {
 			return updateRun{}, update.Record{}, core.Definite(err)
 		}
 	}
@@ -633,12 +632,31 @@ func (h composeUpdateHandler) undoRefusal(ctx context.Context, env core.Env, e c
 	return r, rec, nil
 }
 
-// UndoCheck refuses an undo the Inverse would refuse, before the engine
-// claims it.
+// UndoCheck refuses an undo the Inverse would refuse, and one that finds other
+// images than the update left, before the engine claims it.
 func (h composeUpdateHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
 	for _, e := range effects {
 		if !strings.HasPrefix(e.Resource, updateEffectPrefix) || e.State == core.EffectSkipped || e.State == core.EffectUndone {
 			continue
+		}
+		if e.Post != nil {
+			name, left, err := updatedImages(e, *e.Post)
+			if err != nil {
+				return core.Definite(err)
+			}
+			obs, err := h.Observe(ctx, env, e)
+			if err != nil {
+				return err
+			}
+			var now update.Record
+			if err := json.Unmarshal(obs.Current.State, &now); err != nil {
+				return core.Definite(fmt.Errorf("docker: read the images of project %s: %w", name, err))
+			}
+			for _, s := range slices.Sorted(maps.Keys(left.Services)) {
+				if now.Services[s] != left.Services[s] {
+					return refuse(errcode.UndoConflict, "service %s of project %s no longer has the image that the update gave it, so there is nothing to undo", s, name)
+				}
+			}
 		}
 		if _, _, err := h.undoRefusal(ctx, env, e); err != nil {
 			return err
