@@ -13,6 +13,7 @@ import { ApiError, changeError, errorMessage, planAction } from "@/api/client"
 import type { Change, Plan } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
+import { useStepUp } from "@/components/step-up-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import { useChangeEnd } from "@/lib/change-output"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
@@ -27,6 +28,8 @@ const MAX_PATHS = 100
 const DATABASE_NAME = /^[a-z_][a-z0-9_]{0,62}$/
 // How many of the chosen paths the warning lists.
 const LISTED = 5
+// How long the plan is made before the form says what takes so long.
+const SLOW_MS = 3000
 
 const SUPERUSER_NEEDED = "backups.superuser_needed"
 
@@ -160,6 +163,20 @@ interface Planned {
   plan: Plan
 }
 
+// useSlow says that on has held for a while.
+function useSlow(on: boolean): boolean {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!on) return
+    const id = window.setTimeout(() => setSlow(true), SLOW_MS)
+    return () => {
+      window.clearTimeout(id)
+      setSlow(false)
+    }
+  }, [on])
+  return on && slow
+}
+
 // RestoreForm asks how to restore and plans it. The plan is made here and not
 // in the ChangeDialog, so a refused path or name shows at its field.
 function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: string; of: RestoreOf; hidden: boolean; onCancel: () => void; onPlanned: (p: Planned) => void }) {
@@ -183,6 +200,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   const [needs, setNeeds] = useState<Needs | null>(null)
   const [superuser, setSuperuser] = useState(false)
   const review = useReopenFocus(hidden)
+  const { asking } = useStepUp()
 
   const named = picked !== "copy" && kind === "database"
   const offered = named && (needs !== null || snapshot.superuserNeeded !== undefined)
@@ -205,6 +223,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
         : planAction("backups.restore.inplace", 1, { ...input, kind, ...(mode === "new" && { newName }), ...(offered && superuser && { superuser }) }, hostId)
     },
   })
+  const slow = useSlow(plan.isPending && !asking)
 
   // startOver is for a change of the mode or of the name, which make it another
   // restore: nothing that was said or chosen about the one before holds for it,
@@ -338,6 +357,9 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
               <AlertDescription className="wrap-anywhere">{refused[""]}</AlertDescription>
             </Alert>
           )}
+          <p role="status" aria-live="polite" className="text-sm empty:absolute">
+            {slow && "Reading the snapshot. This can take a minute or two."}
+          </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onCancel}>
               Cancel

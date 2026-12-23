@@ -206,6 +206,16 @@ const states = (): [string, Record<string, StubHandler>, Scope, () => Promise<un
     },
   ],
   [
+    "restore while its plan is made",
+    { [`${INPLACE}/plan`]: hang },
+    "admin",
+    async () => {
+      await restore("4f9c2a1b", "Restore in place")
+      await press("Review change")
+      await screen.findByText("Reading the snapshot. This can take a minute or two.", {}, { timeout: 8000 })
+    },
+  ],
+  [
     "restore review of a database",
     databaseRoutes({}),
     "admin",

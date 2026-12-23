@@ -595,6 +595,48 @@ describe("a dump that cannot be loaded", () => {
   }, 20_000)
 })
 
+describe("while the plan is made", () => {
+  const line = () => screen.queryByText("Reading the snapshot. This can take a minute or two.")
+
+  test("the form says what takes so long, and not while a code is asked for", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let elevated = false
+      let answer: (r: StubResponse) => void = () => {}
+      setup({
+        [INPLACE]: () => (elevated ? new Promise<StubResponse>((resolve) => (answer = resolve)) : problem(403, "auth.step_up_required", "Enter a code")),
+        "POST /api/v1/auth/step-up": () => {
+          elevated = true
+          return { body: { elevatedUntil: "2099-01-01T00:00:00Z" } }
+        },
+      })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+      await restore(user, SHOP)
+      await user.click(mode("Restore in place"))
+      const region = screen.getAllByRole("status").find((r) => r.textContent === "")!
+      await review(user)
+      const code = await screen.findByLabelText("Authenticator code")
+      await pass(10_000)
+      expect(line()).toBeNull()
+      await user.type(code, "123456")
+      if (!elevated) await user.keyboard("{Enter}")
+      await waitFor(() => expect(screen.queryByLabelText("Authenticator code")).toBeNull())
+      await pass(2000)
+      expect(line()).toBeNull()
+      await pass(1500)
+      expect(line()).toBe(region)
+      expect(region.getAttribute("aria-live")).toBe("polite")
+      answer(refusal(restoreRefusals.users))
+      expect(await screen.findByText(restoreRefusals.users.detail)).toBeTruthy()
+      expect(line()).toBeNull()
+      expect(region.isConnected).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 20_000)
+})
+
 describe("from the snapshot browser", () => {
   test("a folder is what is restored", async () => {
     const { user, planned } = setup()
