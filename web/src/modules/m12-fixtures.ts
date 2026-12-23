@@ -733,8 +733,9 @@ export const restrictedRefusal = {
 
 export interface M12ImageRef {
   ref: string
+  registry: string
   status: "current" | "update_available" | "pinned" | "local" | "unknown"
-  reason: "" | "needs registry sign-in" | "not found" | "rate limited" | "unreachable" | "Docker cannot read the image" | "Docker cannot read the container"
+  reason: "" | "needs registry sign-in" | "registry sign-in refused" | "registry sign-in lacks access" | "not found" | "rate limited" | "unreachable" | "Docker cannot read the image" | "Docker cannot read the container"
   localDigest: string
   registryDigest: string
   checkedAt: string
@@ -767,6 +768,7 @@ export interface M12ContainerUpdate {
 
 export interface M12ImageUpdates {
   checkedAt: string
+  refusedSignIns: string[]
   references: M12ImageRef[]
   projects: M12ProjectUpdate[]
   containers: M12ContainerUpdate[]
@@ -775,11 +777,16 @@ export interface M12ImageUpdates {
 const NO_WINDOW = { windowStart: "", windowEnd: "" }
 const digest = (seed: number) => `sha256:${hex(seed, 64)}`
 
+// registryOf is the registry of a reference by Docker's rule: what stands
+// before its first slash, when that looks like a host. An image ID has none.
+const registryOf = (r: string) => (r.startsWith("sha256:") ? "" : (/^(localhost|[^/]*[.:][^/]*)\//.exec(r)?.[1] ?? "docker.io"))
+
 function ref(r: string, status: M12ImageRef["status"], containers: string[], projects: string[], reason: M12ImageRef["reason"] = ""): M12ImageRef {
   const local = digest(r.length)
   const unread = reason.startsWith("Docker cannot read")
   return {
     ref: r,
+    registry: registryOf(r),
     status,
     reason,
     localDigest: status === "local" || unread ? "" : local,
@@ -791,10 +798,11 @@ function ref(r: string, status: M12ImageRef["status"], containers: string[], pro
   }
 }
 
-export const imagesNeverChecked: M12ImageUpdates = { checkedAt: "", references: [], projects: [], containers: [] }
+export const imagesNeverChecked: M12ImageUpdates = { checkedAt: "", refusedSignIns: [], references: [], projects: [], containers: [] }
 
 export const imagesCurrent: M12ImageUpdates = {
   checkedAt: at(40),
+  refusedSignIns: [],
   references: [ref("nginx:1.27", "current", ["shop-web-1"], ["shop"]), ref("redis:7.4", "current", ["shop-redis-1"], ["shop"])],
   projects: [{ project: "shop", owner: "stacks", target: "shop", updateAvailable: false, ...NO_WINDOW, windowOpen: false, digest: "", updateDue: false, lastAttempt: null }],
   containers: [
@@ -806,6 +814,7 @@ export const imagesCurrent: M12ImageUpdates = {
 // imagesEvery holds every status and every unknown reason.
 export const imagesEvery: M12ImageUpdates = {
   checkedAt: at(40),
+  refusedSignIns: ["registry.gitlab.com"],
   references: [
     ref("nginx:1.27", "update_available", ["shop-web-1"], ["shop"]),
     ref("postgres:17", "update_available", ["darkpanel-db-shop-db"], ["darkpanel-db-shop-db"]),
@@ -813,6 +822,8 @@ export const imagesEvery: M12ImageUpdates = {
     ref("grafana/grafana@sha256:" + hex(7, 64), "pinned", ["grafana"], []),
     ref("shop-worker:dev", "local", ["shop-worker-1"], ["shop"]),
     ref("ghcr.io/acme/private-api:2.3", "unknown", ["api-1"], ["api"], "needs registry sign-in"),
+    ref("registry.gitlab.com/acme/payroll:4.1", "unknown", ["payroll-1"], [], "registry sign-in refused"),
+    ref("quay.io/acme/reports:9", "unknown", ["reports-1"], [], "registry sign-in lacks access"),
     ref("acme/retired-image:1.0", "unknown", ["legacy-1"], [], "not found"),
     ref("prom/prometheus:v3.1", "unknown", ["monitoring-prometheus-1"], ["monitoring"], "rate limited"),
     ref("registry.internal.example:5000/tools:latest", "unknown", ["tools-1"], [], "unreachable"),
@@ -845,6 +856,8 @@ export const imagesEvery: M12ImageUpdates = {
     { name: "legacy-1", ref: "acme/retired-image:1.0", status: "unknown", update: false, updatable: false },
     { name: "mailer-1", ref: "acme/mailer:3.2", status: "unknown", update: false, updatable: false },
     { name: "monitoring-prometheus-1", ref: "prom/prometheus:v3.1", project: "monitoring", status: "unknown", update: false, updatable: true },
+    { name: "payroll-1", ref: "registry.gitlab.com/acme/payroll:4.1", status: "unknown", update: false, updatable: false },
+    { name: "reports-1", ref: "quay.io/acme/reports:9", status: "unknown", update: false, updatable: false },
     { name: "shop-redis-1", ref: "redis:7.4", project: "shop", status: "current", update: false, updatable: true },
     { name: "shop-web-1", ref: "nginx:1.27", project: "shop", status: "update_available", update: true, updatable: true },
     { name: "shop-worker-1", ref: "shop-worker:dev", project: "shop", status: "local", update: false, updatable: true },

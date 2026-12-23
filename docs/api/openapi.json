@@ -16314,7 +16314,7 @@
         "additionalProperties": false,
         "properties": {
           "force": {
-            "description": "Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day, and a rate-limited one waits 6 hours.",
+            "description": "Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours.",
             "type": "boolean"
           }
         },
@@ -16433,6 +16433,8 @@
             "enum": [
               "",
               "needs registry sign-in",
+              "registry sign-in refused",
+              "registry sign-in lacks access",
               "not found",
               "rate limited",
               "unreachable",
@@ -16445,12 +16447,16 @@
             "description": "The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read.",
             "type": "string"
           },
+          "registry": {
+            "description": "The registry of the reference, as docker.registry.list names it; empty for an image ID.",
+            "type": "string"
+          },
           "registryDigest": {
             "description": "The digest the registry served for the reference.",
             "type": "string"
           },
           "retryAfter": {
-            "description": "When a rate-limited reference is asked again.",
+            "description": "When the reference is asked again ahead of its daily check: after a rate limit, or since the sign-in to its registry changed.",
             "type": "string"
           },
           "status": {
@@ -16467,6 +16473,7 @@
         },
         "required": [
           "ref",
+          "registry",
           "status",
           "checkedAt",
           "containers",
@@ -16501,13 +16508,21 @@
             },
             "type": "array"
           },
+          "refusedSignIns": {
+            "description": "The registries that refuse the sign-in stored on the host, sorted. Nothing uses such a sign-in until its registry takes it again.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "retryDue": {
-            "description": "The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again.",
+            "description": "The wait of a rate-limited reference is over on the host's clock, or the sign-in to a reference's registry changed, so the next check asks that registry again.",
             "type": "boolean"
           }
         },
         "required": [
           "checkedAt",
+          "refusedSignIns",
           "references",
           "projects",
           "containers"
@@ -16765,6 +16780,8 @@
             "enum": [
               "",
               "needs registry sign-in",
+              "registry sign-in refused",
+              "registry sign-in lacks access",
               "not found",
               "rate limited",
               "unreachable",
@@ -16777,12 +16794,16 @@
             "description": "The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read.",
             "type": "string"
           },
+          "registry": {
+            "description": "The registry of the reference, as docker.registry.list names it; empty for an image ID.",
+            "type": "string"
+          },
           "registryDigest": {
             "description": "The digest the registry served for the reference.",
             "type": "string"
           },
           "retryAfter": {
-            "description": "When a rate-limited reference is asked again.",
+            "description": "When the reference is asked again ahead of its daily check: after a rate limit, or since the sign-in to its registry changed.",
             "type": "string"
           },
           "status": {
@@ -16799,6 +16820,7 @@
         },
         "required": [
           "ref",
+          "registry",
           "status",
           "checkedAt",
           "containers",
@@ -16833,13 +16855,21 @@
             },
             "type": "array"
           },
+          "refusedSignIns": {
+            "description": "The registries that refuse the sign-in stored on the host, sorted. Nothing uses such a sign-in until its registry takes it again.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "retryDue": {
-            "description": "The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again.",
+            "description": "The wait of a rate-limited reference is over on the host's clock, or the sign-in to a reference's registry changed, so the next check asks that registry again.",
             "type": "boolean"
           }
         },
         "required": [
           "checkedAt",
+          "refusedSignIns",
           "references",
           "projects",
           "containers"

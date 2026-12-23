@@ -590,7 +590,7 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `force` | boolean | no | Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day, and a rate-limited one waits 6 hours. |
+| `force` | boolean | no | Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours. |
 
 ### Output
 
@@ -622,12 +622,14 @@ Returned in the `output` field of the response.
 | `references[].containers` | array of string | yes | The containers that use the reference. |
 | `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
-| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable, Docker cannot read the image, Docker cannot read the container. |
+| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, registry sign-in refused, registry sign-in lacks access, not found, rate limited, unreachable, Docker cannot read the image, Docker cannot read the container. |
 | `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read. |
+| `references[].registry` | string | yes | The registry of the reference, as docker.registry.list names it; empty for an image ID. |
 | `references[].registryDigest` | string | no | The digest the registry served for the reference. |
-| `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
+| `references[].retryAfter` | string | no | When the reference is asked again ahead of its daily check: after a rate limit, or since the sign-in to its registry changed. |
 | `references[].status` | string | yes | update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one. Values: current, update_available, pinned, local, unknown. |
-| `retryDue` | boolean | no | The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again. |
+| `refusedSignIns` | array of string | yes | The registries that refuse the sign-in stored on the host, sorted. Nothing uses such a sign-in until its registry takes it again. |
+| `retryDue` | boolean | no | The wait of a rate-limited reference is over on the host's clock, or the sign-in to a reference's registry changed, so the next check asks that registry again. |
 
 ## docker.images.updates v1
 
@@ -675,12 +677,14 @@ Returned in the `output` field of the response.
 | `references[].containers` | array of string | yes | The containers that use the reference. |
 | `references[].localDigest` | string | no | The digest of the image that status describes: of the containers' images, an outdated one first. |
 | `references[].projects` | array of string | yes | The Compose projects whose services use the reference. |
-| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, not found, rate limited, unreachable, Docker cannot read the image, Docker cannot read the container. |
+| `references[].reason` | string | no | Why the status is unknown. Values: , needs registry sign-in, registry sign-in refused, registry sign-in lacks access, not found, rate limited, unreachable, Docker cannot read the image, Docker cannot read the container. |
 | `references[].ref` | string | yes | The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read. |
+| `references[].registry` | string | yes | The registry of the reference, as docker.registry.list names it; empty for an image ID. |
 | `references[].registryDigest` | string | no | The digest the registry served for the reference. |
-| `references[].retryAfter` | string | no | When a rate-limited reference is asked again. |
+| `references[].retryAfter` | string | no | When the reference is asked again ahead of its daily check: after a rate limit, or since the sign-in to its registry changed. |
 | `references[].status` | string | yes | update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one. Values: current, update_available, pinned, local, unknown. |
-| `retryDue` | boolean | no | The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again. |
+| `refusedSignIns` | array of string | yes | The registries that refuse the sign-in stored on the host, sorted. Nothing uses such a sign-in until its registry takes it again. |
+| `retryDue` | boolean | no | The wait of a rate-limited reference is over on the host's clock, or the sign-in to a reference's registry changed, so the next check asks that registry again. |
 
 ## docker.network.connect v1
 

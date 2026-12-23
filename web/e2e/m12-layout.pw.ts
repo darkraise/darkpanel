@@ -1145,7 +1145,7 @@ for (const theme of THEMES) {
       await open(m12.imagesEvery)
       await shot("available")
       await page.getByRole("tab", { name: "Unknown" }).click()
-      await expect(table.getByText(/^Unknown: /)).toHaveCount(6)
+      await expect(table.getByText(/^Unknown: /)).toHaveCount(8)
       await shot("unknown")
       await open(imagesWorst)
       await shot("worst")

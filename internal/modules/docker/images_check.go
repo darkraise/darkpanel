@@ -21,6 +21,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -40,27 +41,29 @@ const (
 
 // ImagesCheckInput is docker.images.check's input.
 type ImagesCheckInput struct {
-	Force bool `json:"force,omitempty" jsonschema_description:"Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day, and a rate-limited one waits 6 hours."`
+	Force bool `json:"force,omitempty" jsonschema_description:"Ask the registry for every reference now, as Check now does; without it a reference asks at most once a day or when the sign-in to its registry changed, and a rate-limited one waits 6 hours."`
 }
 
 // ImageUpdates is what docker.images.check and docker.images.updates answer.
 type ImageUpdates struct {
-	CheckedAt  string            `json:"checkedAt" jsonschema_description:"When the last check ended; empty before the first."`
-	RetryDue   bool              `json:"retryDue,omitempty" jsonschema_description:"The wait of a rate-limited reference is over on the host's clock, so the next check asks its registry again."`
-	References []ImageReference  `json:"references" jsonschema_description:"Each image reference the last check found in use, ordered by reference."`
-	Projects   []ProjectUpdate   `json:"projects" jsonschema_description:"Each recorded Compose project, ordered by name."`
-	Containers []ContainerUpdate `json:"containers" jsonschema_description:"Each container, running or stopped, ordered by name."`
+	CheckedAt      string            `json:"checkedAt" jsonschema_description:"When the last check ended; empty before the first."`
+	RetryDue       bool              `json:"retryDue,omitempty" jsonschema_description:"The wait of a rate-limited reference is over on the host's clock, or the sign-in to a reference's registry changed, so the next check asks that registry again."`
+	RefusedSignIns []string          `json:"refusedSignIns" jsonschema_description:"The registries that refuse the sign-in stored on the host, sorted. Nothing uses such a sign-in until its registry takes it again."`
+	References     []ImageReference  `json:"references" jsonschema_description:"Each image reference the last check found in use, ordered by reference."`
+	Projects       []ProjectUpdate   `json:"projects" jsonschema_description:"Each recorded Compose project, ordered by name."`
+	Containers     []ContainerUpdate `json:"containers" jsonschema_description:"Each container, running or stopped, ordered by name."`
 }
 
 // ImageReference is one reference's last check.
 type ImageReference struct {
 	Ref            string   `json:"ref" jsonschema_description:"The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read."`
+	Registry       string   `json:"registry" jsonschema_description:"The registry of the reference, as docker.registry.list names it; empty for an image ID."`
 	Status         string   `json:"status" jsonschema:"enum=current,enum=update_available,enum=pinned,enum=local,enum=unknown" jsonschema_description:"update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one."`
-	Reason         string   `json:"reason,omitempty" jsonschema:"enum=,enum=needs registry sign-in,enum=not found,enum=rate limited,enum=unreachable,enum=Docker cannot read the image,enum=Docker cannot read the container" jsonschema_description:"Why the status is unknown."`
+	Reason         string   `json:"reason,omitempty" jsonschema:"enum=,enum=needs registry sign-in,enum=registry sign-in refused,enum=registry sign-in lacks access,enum=not found,enum=rate limited,enum=unreachable,enum=Docker cannot read the image,enum=Docker cannot read the container" jsonschema_description:"Why the status is unknown."`
 	LocalDigest    string   `json:"localDigest,omitempty" jsonschema_description:"The digest of the image that status describes: of the containers' images, an outdated one first."`
 	RegistryDigest string   `json:"registryDigest,omitempty" jsonschema_description:"The digest the registry served for the reference."`
 	CheckedAt      string   `json:"checkedAt" jsonschema_description:"When the registry was last asked, or a pinned or local image last checked; empty before the first time."`
-	RetryAfter     string   `json:"retryAfter,omitempty" jsonschema_description:"When a rate-limited reference is asked again."`
+	RetryAfter     string   `json:"retryAfter,omitempty" jsonschema_description:"When the reference is asked again ahead of its daily check: after a rate limit, or since the sign-in to its registry changed."`
 	Containers     []string `json:"containers" jsonschema_description:"The containers that use the reference."`
 	Projects       []string `json:"projects" jsonschema_description:"The Compose projects whose services use the reference."`
 }
@@ -366,7 +369,16 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 	if err != nil {
 		return ImageUpdates{}, err
 	}
-	out := ImageUpdates{CheckedAt: at, References: []ImageReference{}, Projects: []ProjectUpdate{}, Containers: []ContainerUpdate{}}
+	out := ImageUpdates{CheckedAt: at, RefusedSignIns: []string{}, References: []ImageReference{}, Projects: []ProjectUpdate{}, Containers: []ContainerUpdate{}}
+	signIns, err := k.signIns(env).List(ctx)
+	if err != nil {
+		return ImageUpdates{}, err
+	}
+	for _, l := range signIns {
+		if l.State == registryauth.Refused {
+			out.RefusedSignIns = append(out.RefusedSignIns, l.Registry)
+		}
+	}
 	states := map[string]*refState{}
 	for ref := range checks {
 		states[ref] = &refState{containers: []string{}, projects: map[string]bool{}}
@@ -441,7 +453,7 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 		}
 		out.RetryDue = out.RetryDue || !c.RetryAfter.IsZero() && !now.Before(c.RetryAfter)
 		out.References = append(out.References, ImageReference{
-			Ref: ref, Status: s.status, Reason: c.Reason, LocalDigest: s.digest, RegistryDigest: c.RegistryDigest,
+			Ref: ref, Registry: registryauth.Of(ref), Status: s.status, Reason: c.Reason, LocalDigest: s.digest, RegistryDigest: c.RegistryDigest,
 			CheckedAt: checkTime(c.CheckedAt), RetryAfter: checkTime(c.RetryAfter), Containers: s.containers,
 			Projects: append([]string{}, slices.Sorted(maps.Keys(s.projects))...),
 		})

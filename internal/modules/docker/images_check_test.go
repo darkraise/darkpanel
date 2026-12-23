@@ -18,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -873,6 +874,40 @@ func TestUpdatesReportAWaitThatIsOver(t *testing.T) {
 	h.clock.Advance(6 * time.Hour)
 	if u := icCheck(t, h, k, `{}`); u.RetryDue || icRef(t, u, "redis:7").RetryAfter != "" {
 		t.Errorf("after an answer: %+v", u)
+	}
+}
+
+// Each reference names its registry, and the updates name the registries that
+// refuse the host's sign-in. One that cannot be read is not refused.
+func TestRegistryInUpdates(t *testing.T) {
+	h, k := icHost(t)
+	icContainer(h, "web-1", "nginx:1.27", nil)
+	icContainer(h, "app-1", "ghcr.io/acme/app:1", nil)
+	icContainer(h, "tools-1", "r.example:5000/tools:2", nil)
+	for i, ref := range []string{"nginx:1.27", "ghcr.io/acme/app:1", "r.example:5000/tools:2"} {
+		icImage(h, ref, icDigest(byte('1'+i)), icDigest(byte('1'+i)))
+	}
+	got := icCheck(t, h, k, `{}`)
+	for ref, want := range map[string]string{"nginx:1.27": "docker.io", "ghcr.io/acme/app:1": "ghcr.io", "r.example:5000/tools:2": "r.example:5000"} {
+		if r := icRef(t, got, ref); r.Registry != want {
+			t.Errorf("%s is of the registry %q, want %s", ref, r.Registry, want)
+		}
+	}
+	if got.RefusedSignIns == nil || len(got.RefusedSignIns) != 0 {
+		t.Errorf("without a sign-in these are refused: %#v, want an empty list", got.RefusedSignIns)
+	}
+
+	for registry, state := range map[string]string{"quay.io": registryauth.Refused, "ghcr.io": registryauth.Refused, "docker.io": registryauth.Accepted,
+		"harbor.example.com": registryauth.Unchecked, "r.example:5000": registryauth.Refused} {
+		if err := k.signIns(h.env("")).Put(context.Background(), registryauth.Login{Registry: registry, Username: "acme", Password: "pw", Tag: "t", State: state}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.db.Writer().Exec("UPDATE docker_registry_logins SET password_ct = x'00' WHERE registry = 'r.example:5000'"); err != nil {
+		t.Fatal(err)
+	}
+	if got := icUpdates(t, h, k).RefusedSignIns; !slices.Equal(got, []string{"ghcr.io", "quay.io"}) {
+		t.Errorf("refused sign-ins %q, want ghcr.io and quay.io", got)
 	}
 }
 

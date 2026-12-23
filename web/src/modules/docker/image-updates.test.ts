@@ -13,6 +13,8 @@ describe("the state of a container's image", () => {
     ["api-1", "Unknown: needs registry sign-in", "warn"],
     ["legacy-1", "Unknown: not found", "warn"],
     ["monitoring-prometheus-1", "Unknown: rate limited", "warn"],
+    ["payroll-1", "Unknown: registry sign-in refused", "warn"],
+    ["reports-1", "Unknown: registry sign-in lacks access", "warn"],
     ["tools-1", "Unknown: unreachable", "warn"],
     ["mailer-1", "Unknown: Docker cannot read the image", "warn"],
     ["cron-1", "Unknown: Docker cannot read the container", "warn"],
@@ -81,7 +83,7 @@ test("Darkpanel's own project names are updated by nobody", () => {
 
 test("a check's summary counts what it found", () => {
   expect(checkSummary(imagesCurrent)).toBe("No updates available")
-  expect(checkSummary(every)).toBe("2 images have an update, 6 unknown")
+  expect(checkSummary(every)).toBe("2 images have an update, 8 unknown")
   expect(checkSummary({ ...every, references: every.references.slice(0, 1) })).toBe("1 image has an update")
 })
 
