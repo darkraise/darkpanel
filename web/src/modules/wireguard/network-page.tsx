@@ -23,7 +23,7 @@ import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_H
 import { useFailure } from "@/lib/use-failure"
 import { AsOf, News } from "./parts"
 import type { Device, Member, Network, NetworkDetails } from "./types"
-import { connectionsText, deleteNetworkOf, deviceFaults, devicePill, memberPill, networkPill, networkRefresh, portText, reachOf, readNetwork, removeDeviceOf, removeHostOf, stepsOf, syncOf, wireguardKey, type Reach, type Step } from "./wireguard"
+import { connectionsText, deleteNetworkOf, deviceNotes, devicePill, memberPill, networkPill, networkRefresh, portText, reachOf, readNetwork, removeDeviceOf, removeHostOf, stepsOf, syncOf, wireguardKey, type Reach, type Step } from "./wireguard"
 
 const FIRST_STEPS = 5
 const DEVICES_AT_ONCE = 50
@@ -186,8 +186,7 @@ function HostsTable({ network, members, onReview }: { network: Network; members:
   )
 }
 
-function DeviceStatus({ device }: { device: Device }) {
-  const faults = deviceFaults(device)
+function DeviceStatus({ network, device }: { network: Network; device: Device }) {
   const never = device.state === "never" ? device.hosts.map((h) => h.hint).filter((hint) => hint !== "") : []
   return (
     <div className="flex min-w-0 flex-col items-start gap-1 @max-3xl:items-end">
@@ -195,10 +194,10 @@ function DeviceStatus({ device }: { device: Device }) {
         <StatusPill {...devicePill(device)} />
         {never.length > 0 && <InfoTip label={`Why ${device.name} is not connected`}>{never.join(" ")}</InfoTip>}
       </span>
-      {faults.map((h) => (
-        <span key={h.hostId} className="inline-flex min-w-0 items-center text-xs text-muted-foreground">
-          <span className="min-w-0 wrap-anywhere @max-3xl:text-right">{h.why}</span>
-          {h.hint !== "" && <InfoTip label={`About ${device.name} at ${h.host}`}>{h.hint}</InfoTip>}
+      {deviceNotes(network, device).map(({ host, said, hint }) => (
+        <span key={host} className="inline-flex min-w-0 items-center text-xs text-muted-foreground">
+          <span className="min-w-0 wrap-anywhere @max-3xl:text-right">{said}</span>
+          {hint !== "" && <InfoTip label={`About ${device.name} at ${host}`}>{hint}</InfoTip>}
         </span>
       ))}
     </div>
@@ -234,7 +233,7 @@ function DevicesTable({ network, devices, onReview }: { network: Network; device
                   <span className="font-mono text-xs">{d.address}</span>
                 </TableCell>
                 <TableCell data-label="State" className={`h-auto min-w-48 py-1 whitespace-normal ${STACKED_CELL}`}>
-                  <DeviceStatus device={d} />
+                  <DeviceStatus network={network} device={d} />
                 </TableCell>
                 <TableCell className={d.state === "removed" ? "@max-3xl:hidden" : STACKED_CELL}>
                   {d.state !== "removed" && (

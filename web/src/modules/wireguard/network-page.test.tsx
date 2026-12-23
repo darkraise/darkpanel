@@ -33,11 +33,12 @@ async function reached(who: "Hosts" | "Devices"): Promise<string[]> {
 test("Hosts reach and Devices reach name each host that lets in something else than the network says", async () => {
   show(networks.exceptions)
   expect(await reached("Hosts")).toEqual([
-    "open ports only, with 4 exceptions",
+    "open ports only, with 5 exceptions",
     "web-1: also the ports its containers publish",
     "web-2: every port, by another rule",
     "web-3: every port, its firewall is off",
-    "web-4: every port it leaves open, its firewall is not managed",
+    "web-4: every port it leaves open, Darkpanel manages no firewall there",
+    "home-1: every port, its firewall is off",
   ])
   // The phone has web-1 and web-2 only.
   expect(await reached("Devices")).toEqual(["open ports only, with 1 exception", "web-1: also the ports its containers publish"])

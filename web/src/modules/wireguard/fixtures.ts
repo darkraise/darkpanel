@@ -3,7 +3,7 @@ import type { Connection, Device, DeviceMember, DeviceState, HostList, HostOptio
 
 // What the reads of the WireGuard networks answer in every state that a page shows, for
 // the tests and for the browser's mock API. Counts, states and connections follow from
-// the members, as they do in the controller.
+// the members in the words of internal/modules/wireguard/mesh/state.go.
 
 export const wireguardNow = "2026-12-22T13:02:40Z"
 
@@ -37,7 +37,7 @@ function keyOf(name: string): string {
 function memberOf(n: number, host: string, endpoint: string, over: Partial<Member> = {}): Member {
   return {
     hostId: hostIdOf(host), host, address: `10.83.7.${n}`, port: 51820, endpoint, endpointKind: endpoint === "" ? "" : "own", publicKey: keyOf(host),
-    state: "current", since: null, detail: "Up to date", retryAt: null, portState: endpoint === "" ? "none" : "open", portRule: endpoint === "" ? "none" : "placed", hostsRule: "placed", devicesRule: "none",
+    state: "current", since: null, detail: "Up to date", retryAt: null, firewall: "on", portState: endpoint === "" ? "none" : "open", portRule: endpoint === "" ? "none" : "placed", hostsRule: "placed", devicesRule: "none",
     docker: "absent", controllerPath: false, suggestEndpoint: "", suggestMtu: 0, readAt: at(20), peers: [], ...over,
   }
 }
@@ -47,7 +47,7 @@ type Said = Pick<Connection, "state" | "why" | "hint">
 const ABSENT: Partial<Record<Member["state"], (host: string) => string>> = {
   revoked: (host) => `${host} is revoked`,
   offline: (host) => `${host} is offline`,
-  old: (host) => `The agent of ${host} does not know WireGuard`,
+  old: (host) => `The agent of ${host} is too old`,
   off: (host) => `WireGuard is turned off on ${host}`,
 }
 const BEHIND: Member["state"][] = ["key", "refused", "working"]
@@ -78,9 +78,11 @@ const attached = (host: string, state: DeviceState, why: string, hint = "", seco
 })
 
 function deviceOf(n: number, name: string, ...hosts: DeviceMember[]): Device {
-  const first = [...hosts].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))[0]!
+  const ordered = [...hosts].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))
+  const first = ordered[0]!
+  const reasons = ordered.filter((h) => ["old-key", "old-address", "blocked"].includes(h.state)).map((h) => h.why)
   const seen = hosts.flatMap((h) => (h.seenAt === null ? [] : [h.seenAt])).sort()
-  return { name, address: `10.83.7.${n}`, publicKey: keyOf(name), state: first.state, detail: first.why, seenAt: seen[seen.length - 1] ?? null, createdAt: at(hours(30)), hosts }
+  return { name, address: `10.83.7.${n}`, publicKey: keyOf(name), state: first.state, detail: reasons.join("; ") || first.why, seenAt: seen[seen.length - 1] ?? null, createdAt: at(hours(30)), hosts }
 }
 
 const phone = deviceOf(130, "phone", attached("web-1", "connected", "Connected"), attached("web-2", "connected", "Connected"))
@@ -106,12 +108,12 @@ function networkOf({ members, devices = [], pairs = {}, over = {} }: Parts): Net
 
   function stateOf(): [Network["state"], string] {
     const failed = members.find((m) => ["key", "refused", "firewall"].includes(m.state))
-    if (failed !== undefined) return ["attention", failed.state === "key" ? `${failed.host} uses another key` : failed.state === "refused" ? `${failed.host} refused the change` : `The firewall of ${failed.host} refused a rule`]
+    if (failed !== undefined) return ["attention", failed.state === "key" ? `${failed.host} uses another key` : failed.state === "refused" ? `${failed.host} refused the change` : `The firewall of ${failed.host} refused the rule for ${failed.port}/udp`]
     const down = all.find((p) => p.said.state === "down")
     if (down !== undefined) return ["attention", `${names(down)} are not connected`]
     if (members.some((m) => m.state === "working") || all.some((p) => p.said.state === "waiting" || p.said.state === "connecting")) return ["working", `${members.filter((m) => m.state === "current").length} of ${members.length} hosts ready`]
-    const absent = members.find((m) => ABSENT[m.state] !== undefined)
-    if (absent !== undefined) return ["waiting", ABSENT[absent.state]!(absent.host)]
+    const away = members.flatMap((m) => ABSENT[m.state]?.(m.host) ?? [])
+    if (away.length > 0) return ["waiting", away[0]! + (away.length === 1 ? "" : `, and ${away.length === 2 ? "1 more host is" : `${away.length - 1} more hosts are`} not there`)]
     if (members.length === 1) return ["ok", devices.length === 0 ? "No other host yet" : `${devices.length} devices, ${devices.filter((d) => d.state === "connected").length} connected`]
     const apart = all.find((p) => p.said.state === "impossible")
     return ["ok", apart === undefined ? "" : `${names(apart)} cannot reach each other`]
@@ -148,11 +150,11 @@ const worstText = (`${OVERLAP}, `.repeat(5) + "x".repeat(300)).slice(0, 300)
 export const networks = {
   connected: networkOf({ members: [web1({ docker: "present" }), web2(), web3(), home1(), home2()], devices: [phone, laptop, tablet] }),
   settingUp: networkOf({
-    members: [web1(), web2(), web3({ state: "working", detail: "Setting up", publicKey: "", hostsRule: "none", portRule: "none", portState: "unknown", readAt: null })],
+    members: [web1(), web2(), web3({ state: "working", detail: "Setting up", publicKey: "", firewall: "", docker: "", hostsRule: "none", portRule: "none", portState: "unknown", readAt: null })],
     pairs: { "web-1 web-2": { state: "connecting", why: "", hint: "" } },
   }),
   waiting: networkOf({
-    members: [web1(), web2({ state: "offline", detail: "web-2 is offline", since: at(hours(2)), readAt: at(hours(2)) }), web3({ state: "off", detail: "Turned off on this host" }), home1({ state: "old", detail: "Update its agent" }), home2({ state: "revoked", detail: "Revoked" })],
+    members: [web1(), web2({ state: "offline", detail: "Offline", since: at(hours(2)), readAt: at(hours(2)) }), web3({ state: "off", detail: "Turned off on this host" }), home1({ state: "old", detail: "Update its agent" }), home2({ state: "revoked", detail: "Revoked" })],
     devices: [deviceOf(130, "phone", attached("web-1", "connected", "Connected"), attached("web-2", "blocked", "web-2 is offline"))],
   }),
   refused: networkOf({ members: [web1(), web2({ state: "refused", detail: OVERLAP, retryAt: at(-hours(2)) }), web3()] }),
@@ -162,7 +164,7 @@ export const networks = {
     pairs: { "web-1 web-2": { state: "down", why: "The firewall of web-2 does not let 51820/udp in", hint: "Put the rule back, or allow the port yourself." } },
   }),
   anotherKey: networkOf({
-    members: [web1(), web2({ state: "key", detail: "It is taken over a day after the last one" }), web3({ state: "key", detail: "Another host has this key", retryAt: at(-hours(2)) })],
+    members: [web1(), web2({ state: "key", detail: "web-2 uses another key than Darkpanel knows. It is taken over in 19 h." }), web3({ state: "key", detail: "web-3 uses a key it must not use: 51821/udp is in use by dnsmasq", retryAt: at(-hours(2)) })],
   }),
   ruleDeleted: networkOf({
     members: [web1(), web2({ portRule: "deleted", portState: "closed" }), web3({ hostsRule: "deleted", devicesRule: "deleted" })],
@@ -177,9 +179,10 @@ export const networks = {
     members: [
       web1({ docker: "present", hostsRule: "none" }),
       web2({ hostsRule: "other", portRule: "other", portState: "other" }),
-      web3({ hostsRule: "none", portState: "off" }),
-      memberOf(6, "web-4", "203.0.113.40:51820", { hostsRule: "none", portRule: "none", portState: "unmanaged" }),
+      web3({ hostsRule: "none", firewall: "off", portState: "off" }),
+      memberOf(6, "web-4", "203.0.113.40:51820", { hostsRule: "none", portRule: "none", firewall: "unmanaged", portState: "unmanaged" }),
       memberOf(7, "web-5", "203.0.113.41:51820", { hostsRule: "none", portState: "unknown" }),
+      home1({ hostsRule: "none", firewall: "off" }),
     ],
     devices: [phone],
     over: { hostsOpen: false },
@@ -187,12 +190,12 @@ export const networks = {
   oneHost: networkOf({ members: [web1()] }),
   noDevices: networkOf({ members: [web1(), web2()] }),
   deviceStates: networkOf({
-    members: [web1(), web2(), web3({ state: "offline", detail: "web-3 is offline", since: at(hours(30)), readAt: at(hours(30)) })],
+    members: [web1(), web2({ portRule: "deleted", portState: "closed" }), web3({ state: "offline", detail: "Offline", since: at(hours(30)), readAt: at(hours(30)) })],
     devices: [
-      deviceOf(129, "camera", attached("web-1", "blocked", "The firewall of web-1 does not let 51820/udp in", "Put the rule back, or allow the port yourself.")),
+      deviceOf(129, "camera", attached("web-2", "blocked", "The firewall of web-2 does not let 51820/udp in", "Put the rule back, or allow the port yourself.")),
       deviceOf(130, "desktop", attached("web-1", "old-key", "Needs the new key of web-1", "", hours(5)), attached("web-2", "seen", "Last seen 5 h ago", "", hours(5))),
       { ...laptop, address: "10.83.7.131" },
-      deviceOf(133, "old-phone", attached("web-3", "removed", "web-3 still lets it in", "web-3 is offline. To cut it there by hand: systemctl disable --now darkpanel-wg-office", hours(40))),
+      deviceOf(133, "old-phone", attached("web-3", "removed", "Removed; web-3 still lets it in", "web-3 is offline", hours(40))),
       deviceOf(134, "phone", attached("web-1", "connected", "Connected"), attached("web-3", "blocked", "web-3 is offline", "", hours(31))),
       deviceOf(135, "printer", attached("web-2", "old-address", "Needs the new address of web-2", "", hours(9))),
       deviceOf(136, "tablet", attached("web-1", "never", "Never connected", "Nothing from it has arrived at web-1.")),
@@ -201,7 +204,7 @@ export const networks = {
   // 64 hosts that all refused, 100 devices with 8 hosts each, and the longest names and texts.
   worst: networkOf({
     members: Array.from({ length: 64 }, (_, i) =>
-      memberOf(i + 1, worstHost(i + 1), `[2001:db8:ffff:ffff:ffff:ffff:ffff:${(0xff00 + i).toString(16)}]:51820`, { state: "refused", detail: worstText, retryAt: at(-hours(1 + (i % 24))), address: `172.31.252.${i + 1}`, docker: "present", portState: "unmanaged" }),
+      memberOf(i + 1, worstHost(i + 1), `[2001:db8:ffff:ffff:ffff:ffff:ffff:${(0xff00 + i).toString(16)}]:51820`, { state: "refused", detail: worstText, retryAt: at(-hours(1 + (i % 24))), address: `172.31.252.${i + 1}`, docker: "present", firewall: "unmanaged", portState: "unmanaged", portRule: "none", hostsRule: "none" }),
     ),
     devices: Array.from({ length: 100 }, (_, i) => ({
       ...deviceOf(1, `device-${pad(i + 1, 3)}-`.padEnd(31, "x"), ...Array.from({ length: 8 }, (_, h) => attached(worstHost(h + 1), "old-key", `Needs the new key of ${worstHost(h + 1)}`, "", hours(20)))),

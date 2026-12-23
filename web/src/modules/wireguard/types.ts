@@ -56,6 +56,7 @@ export interface Member {
   since: string | null
   detail: string
   retryAt: string | null
+  firewall: "" | "on" | "off" | "unmanaged"
   portState: PortState
   portRule: RuleState
   hostsRule: RuleState

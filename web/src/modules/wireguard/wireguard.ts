@@ -2,7 +2,7 @@ import { readAction } from "@/api/client"
 import type { Status } from "@/components/visual/status"
 import { formatAgo, formatClock, formatTime } from "@/lib/format"
 import type { Review } from "@/lib/reviews"
-import type { Device, DeviceMember, DeviceState, Endpoint, HostList, HostOption, Member, MemberState, Network, NetworkDetails, NetworkList, PortState, RuleState } from "./types"
+import type { Device, DeviceState, Endpoint, HostList, HostOption, Member, MemberState, Network, NetworkDetails, NetworkList, PortState, RuleState } from "./types"
 
 // The start of every stored read's key. api/events.ts knows it, so that a change reads
 // them again.
@@ -90,11 +90,22 @@ export function devicePill({ state, seenAt }: Device): Pill {
   return state === "seen" && seenAt !== null ? { ...pill, label: `${pill.label} ${formatAgo(seenAt).toLowerCase()}` } : pill
 }
 
-const FAULTS: DeviceState[] = ["removed", "old-key", "old-address", "blocked"]
+export interface DeviceNote {
+  host: string
+  said: string
+  hint: string
+}
 
-// deviceFaults are the hosts of a device at which something is in the way. One that
-// sleeps sends nothing, so a host that has not heard from it lately is none of them.
-export const deviceFaults = (d: Device): DeviceMember[] => d.hosts.filter((h) => FAULTS.includes(h.state))
+const IN_THE_WAY: DeviceState[] = ["old-key", "old-address", "blocked"]
+
+// deviceNotes say what is wrong with a device at each of its hosts. One that sleeps
+// sends nothing, so that a host has not heard from it lately is no fault.
+export function deviceNotes({ name }: Pick<Network, "name">, { hosts }: Device): DeviceNote[] {
+  return hosts.flatMap(({ host, state, why, hint }) => {
+    if (state === "removed") return [{ host, said: `${host} still lets it in`, hint: hint === "" ? "" : `${hint}. To cut it off there by hand: systemctl disable --now darkpanel-wg-${name}` }]
+    return IN_THE_WAY.includes(state) ? [{ host, said: why, hint }] : []
+  })
+}
 
 // The pairs that cannot reach each other are known from the start and not counted.
 export const pairsText = ({ connected, pairs }: Network) => (pairs === 0 ? "—" : `${connected} of ${pairs}`)
@@ -115,9 +126,9 @@ const PORT: Record<Exclude<PortState, "none">, string> = {
 
 export const portText = ({ port, portState }: Member) => (portState === "none" ? "Not needed" : `${port}${PORT[portState]}`)
 
-function exceptionOf({ portState, docker }: Member, open: boolean, rule: RuleState): string | null {
-  if (portState === "unmanaged") return "every port it leaves open, its firewall is not managed"
-  if (portState === "off") return open ? null : "every port, its firewall is off"
+function exceptionOf({ firewall, docker }: Member, open: boolean, rule: RuleState): string | null {
+  if (firewall === "unmanaged") return "every port it leaves open, Darkpanel manages no firewall there"
+  if (firewall === "off") return open ? null : "every port, its firewall is off"
   if (open) {
     if (rule === "deleted") return "not every port, the rule was deleted"
     return rule === "refused" ? "not every port, its firewall refused the rule" : null
@@ -210,13 +221,22 @@ function firewallLine(of: NetworkDetails, m: Member): string {
   return `The firewall of ${m.host} ${parts.join(" and ") || "refused a rule"}.`
 }
 
-type StepOf = (of: NetworkDetails, m: Member) => Omit<Step, "id" | "host">[]
-
 const nextTry = ({ retryAt }: Member) => (retryAt === null ? "" : ` Next try at ${when(retryAt)}.`)
 const tryAgain = ({ network }: NetworkDetails, m: Member) => ({ label: "Try again", review: syncOf(network, m) })
 // The host is told again then too, which brings every deleted rule back.
 const putBack = ({ network }: NetworkDetails, m: Member) => ({ label: "Put it back", review: { ...syncOf(network, m), title: `Put the rules back on ${m.host}`, done: `The rules come back on ${m.host}` } })
 const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1)
+
+type StepOf = (of: NetworkDetails, m: Member) => Omit<Step, "id" | "host">[]
+
+function keySteps(of: NetworkDetails, m: Member): ReturnType<StepOf> {
+  if (m.state !== "key") return []
+  const change = tryAgain(of, m)
+  // A key that nobody asked for is taken over by itself, and the detail says when.
+  if (m.retryAt === null) return [{ status: "error", line: m.detail, change }]
+  const line = `${m.host} uses a key it must not use`
+  return [{ status: "error", line: `${line}.${nextTry(m)}`, said: m.detail.replace(line, "").replace(/^: /, ""), change }]
+}
 
 // The steps in the order in which they matter.
 const STEPS: StepOf[] = [
@@ -225,11 +245,7 @@ const STEPS: StepOf[] = [
     m.state === "firewall"
       ? [{ status: "error", line: firewallLine(of, m) + nextTry(m), said: m.detail, change: tryAgain(of, m), link: { label: "Open its firewall", to: hostPath(m.hostId, "/firewall") } }]
       : [],
-  // Only a key that the host must not use is tried again; another one is taken over by itself.
-  (of, m) =>
-    m.state === "key"
-      ? [{ status: "error", line: m.retryAt === null ? `${m.host} uses another key than Darkpanel knows.` : `${m.host} uses a key it must not use.${nextTry(m)}`, said: m.detail, change: tryAgain(of, m) }]
-      : [],
+  keySteps,
   (of, m) =>
     rulesOf(of, m)
       .filter((r) => r.state === "deleted")
