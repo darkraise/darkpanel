@@ -53,8 +53,9 @@ func LoadKey(path string) (minisign.PrivateKey, error) {
 // them in order. LICENSE and README.md come from the repository root, the
 // nearest directory above the working directory that holds go.mod, so the
 // harness tests and this package's tests, which run in different package
-// directories, package the same files.
-func Publish(dir string, key minisign.PrivateKey, versions []Version) error {
+// directories, package the same files. Every version also gets the files at
+// the paths assets, each under its own name.
+func Publish(dir string, key minisign.PrivateKey, versions []Version, assets ...string) error {
 	root, err := repoRoot()
 	if err != nil {
 		return err
@@ -80,7 +81,7 @@ func Publish(dir string, key minisign.PrivateKey, versions []Version) error {
 			return fmt.Errorf("release: version %s is listed twice", v.Version)
 		}
 		seen[v.Version] = true
-		if err := publishVersion(dir, key, v, license, readme); err != nil {
+		if err := publishVersion(dir, key, v, license, readme, assets); err != nil {
 			return err
 		}
 		index.Releases = append(index.Releases, update.Release{Version: v.Version, Channel: v.Channel})
@@ -93,9 +94,9 @@ func Publish(dir string, key minisign.PrivateKey, versions []Version) error {
 }
 
 // publishVersion writes v<version>/ as release/package.sh and release/sign.sh
-// write it: the tarball, checksums.txt in sha256sum's text form, and one
-// hashed-mode signature with the trusted comment the verifiers require.
-func publishVersion(dir string, key minisign.PrivateKey, v Version, license, readme []byte) error {
+// write it: the tarball, the assets, checksums.txt in sha256sum's text form,
+// and one hashed-mode signature with the trusted comment the verifiers require.
+func publishVersion(dir string, key minisign.PrivateKey, v Version, license, readme []byte, assets []string) error {
 	binary, err := os.ReadFile(v.Binary)
 	if err != nil {
 		return fmt.Errorf("release: %s: %w", v.Version, err)
@@ -114,6 +115,16 @@ func publishVersion(dir string, key minisign.PrivateKey, v Version, license, rea
 		return err
 	}
 	checksums := fmt.Appendf(nil, "%x  %s\n", sha256.Sum256(tarball), name)
+	for _, path := range assets {
+		asset, err := os.ReadFile(path) //nolint:gosec // G304: a file the harness names
+		if err != nil {
+			return fmt.Errorf("release: %s: %w", v.Version, err)
+		}
+		if err := writeFile(filepath.Join(vdir, filepath.Base(path)), asset); err != nil {
+			return err
+		}
+		checksums = fmt.Appendf(checksums, "%x  %s\n", sha256.Sum256(asset), filepath.Base(path))
+	}
 	if err := writeFile(filepath.Join(vdir, "checksums.txt"), checksums); err != nil {
 		return err
 	}
