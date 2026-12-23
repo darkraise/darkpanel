@@ -141,8 +141,9 @@ func TestChildrenRouteAgentChangeOperations(t *testing.T) {
 	}
 }
 
-// A host that was revoked or deleted is never asked again, so a composite must
-// not wait for what it would say of a step. One that is only offline comes back.
+// A host whose record was deleted is never asked again, so a composite must not
+// wait for what it would say of a step. One that was revoked can be enrolled
+// again under its record, with all it did, so it counts as offline.
 func TestChildrenOfAHostThatIsGone(t *testing.T) {
 	h, d := newDispatcher(t)
 	ctx := context.Background()
@@ -160,8 +161,7 @@ func TestChildrenOfAHostThatIsGone(t *testing.T) {
 		says         string
 	}{
 		{"offline", "", errcode.HostOffline, ""},
-		{"revoked", `UPDATE core_hosts SET state = 'revoked' WHERE id = 'h2'`, errcode.PlanNotFound, "host web-2 was revoked"},
-		{"enrolled again", `UPDATE core_hosts SET state = 'enrolled' WHERE id = 'h2'`, errcode.HostOffline, ""},
+		{"revoked", `UPDATE core_hosts SET state = 'revoked' WHERE id = 'h2'`, errcode.HostOffline, ""},
 		{"deleted", `DELETE FROM core_hosts WHERE id = 'h2'`, errcode.PlanNotFound, "host h2 was deleted"},
 	} {
 		if c.change != "" {

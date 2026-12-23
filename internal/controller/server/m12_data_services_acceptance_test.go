@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -33,13 +34,22 @@ import (
 )
 
 // m12Restic answers restic as a server that holds the repositories in made:
-// cat config opens one of them, and init makes one.
+// cat config opens one of them, and init makes one, once hold is closed when
+// there is one.
 type m12Restic struct {
 	mu   sync.Mutex
 	made map[string]bool
+	hold chan struct{}
 }
 
-func (r *m12Restic) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
+func (r *m12Restic) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	if cmd.Args[0] == "init" && r.hold != nil {
+		select {
+		case <-r.hold:
+		case <-ctx.Done():
+			return core.CmdResult{}, ctx.Err()
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	repo := cmd.Args[slices.Index(cmd.Args, "--repo")+1]
@@ -66,8 +76,10 @@ func (m12Tools) Ensure(context.Context, string) (string, error) { return "/resti
 
 // m12Host enrolls host and connects its agent: a real engine over the
 // backups module with run as its programs, behind the agent API and a
-// transport session. alter changes what the agent answers.
-func m12Host(e *e2e, host string, run core.Runner, alter ...func(*coretest.FakeAgent)) {
+// transport session. alter changes what the agent answers. The function it
+// returns enrolls the host once more under its record, as darkpanel agent
+// enroll does; the agent keeps its database.
+func m12Host(e *e2e, host string, run core.Runner, alter ...func(*coretest.FakeAgent)) (enroll func()) {
 	t := e.t
 	t.Helper()
 	ctx := context.Background()
@@ -122,35 +134,42 @@ func m12Host(e *e2e, host string, run core.Runner, alter ...func(*coretest.FakeA
 		f(agent)
 	}
 
-	serial := "m12-" + host
 	qaHost(e, host)
-	exec(t, e.s, `UPDATE core_hosts SET state = 'enrolled' WHERE id = ?`, host)
-	at := e.clock.Now().UTC()
-	exec(t, e.s, `INSERT INTO core_agent_certs (serial, host_id, not_before, not_after, created_at) VALUES (?, ?, ?, ?, ?)`,
-		serial, host, at.Format(qaTimeFormat), at.AddDate(1, 0, 0).Format(qaTimeFormat), at.Format(qaTimeFormat))
-	near, far := net.Pipe()
-	agentSide := make(chan *transport.Session, 1)
-	go func() {
-		s, err := transport.AgentSession(far)
+	times := 0
+	enroll = func() {
+		t.Helper()
+		times++
+		serial := fmt.Sprintf("m12-%s-%d", host, times)
+		exec(t, e.s, `UPDATE core_hosts SET state = 'enrolled' WHERE id = ?`, host)
+		at := e.clock.Now().UTC()
+		exec(t, e.s, `INSERT INTO core_agent_certs (serial, host_id, not_before, not_after, created_at) VALUES (?, ?, ?, ?, ?)`,
+			serial, host, at.Format(qaTimeFormat), at.AddDate(1, 0, 0).Format(qaTimeFormat), at.Format(qaTimeFormat))
+		near, far := net.Pipe()
+		agentSide := make(chan *transport.Session, 1)
+		go func() {
+			s, err := transport.AgentSession(far)
+			if err != nil {
+				t.Errorf("agent session: %v", err)
+			}
+			agentSide <- s
+		}()
+		ctrl, err := transport.ControllerSession(near)
 		if err != nil {
-			t.Errorf("agent session: %v", err)
+			t.Fatal(err)
 		}
-		agentSide <- s
-	}()
-	ctrl, err := transport.ControllerSession(near)
-	if err != nil {
-		t.Fatal(err)
+		session := <-agentSide
+		if session == nil {
+			t.FailNow()
+		}
+		srv := &http.Server{Handler: agentapi.NewHandler(agentapi.Config{Agent: agent, Log: quiet}), ReadHeaderTimeout: 10 * time.Second}
+		go func() { _ = srv.Serve(session) }()
+		t.Cleanup(func() { _ = srv.Close(); _ = session.Close() })
+		if err := e.s.sessions.Register(ctx, host, serial, ctrl); err != nil {
+			t.Fatal(err)
+		}
 	}
-	session := <-agentSide
-	if session == nil {
-		t.FailNow()
-	}
-	srv := &http.Server{Handler: agentapi.NewHandler(agentapi.Config{Agent: agent, Log: quiet}), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = srv.Serve(session) }()
-	t.Cleanup(func() { _ = srv.Close(); _ = session.Close() })
-	if err := e.s.sessions.Register(ctx, host, serial, ctrl); err != nil {
-		t.Fatal(err)
-	}
+	enroll()
+	return enroll
 }
 
 // m12Run plans and applies name as c, on host unless it is "", and waits
@@ -659,14 +678,91 @@ func TestM12ForgetThatDidNothing(t *testing.T) {
 	}
 }
 
+// m12Begin sets the repository of host at destination id up, without waiting
+// for the end. state is the setup's as of now.
+func m12Begin(e *e2e, host, id string) (setup change, state func() string) {
+	e.t.Helper()
+	var plan struct {
+		PlanID string `json:"planId"`
+	}
+	e.want(e.do("POST", "/api/v1/actions/backups.repo.init/v1/plan", map[string]any{"input": map[string]any{"hostId": host, "destination": id}}, e.admin()), 200, &plan)
+	if r := e.do("POST", "/api/v1/actions/backups.repo.init/v1/apply", map[string]any{"planId": plan.PlanID}, e.admin()); json.Unmarshal(r.body, &setup) != nil || setup.ID == "" {
+		e.t.Fatalf("init: %d %s", r.status, r.body)
+	}
+	return setup, func() string {
+		e.t.Helper()
+		var now change
+		e.want(e.do("GET", "/api/v1/changes/"+setup.ID, nil, e.admin()), 200, &now)
+		return now.State
+	}
+}
+
+// TestM12HostEnrolledAgain: a host is enrolled again as the install guide says,
+// by revoking it first. Its agent keeps what it did, so a setup that runs then
+// goes on, and one that completed can still be undone.
+func TestM12HostEnrolledAgain(t *testing.T) {
+	const host = "h-1"
+	for _, how := range []string{"while its setup runs", "before its setup is undone"} {
+		t.Run(how, func(t *testing.T) {
+			e := qaStart(t)
+			restic := &m12Restic{made: map[string]bool{}, hold: make(chan struct{})}
+			enroll := m12Host(e, host, restic)
+			m12Run(e, e.admin(), "", "backups.destination.create", m12Settings("first-key"))
+			id := m12Listed(e).ID
+			setup, state := m12Begin(e, host, id)
+			pass := func() { e.clock.Advance(30 * time.Second) }
+			made := func() bool {
+				restic.mu.Lock()
+				defer restic.mu.Unlock()
+				return len(restic.made) == 1
+			}
+			undo := func() reply { return e.do("POST", "/api/v1/changes/"+setup.ID+"/undo", nil, e.admin()) }
+
+			if how == "while its setup runs" {
+				eventually(t, "the host at work", pass, func() bool {
+					var at int
+					err := e.s.controllerDB.Read().QueryRow(`SELECT count(child_change_id) FROM core_composite_steps WHERE step_id = 'attach'`).Scan(&at)
+					return err == nil && at == 1
+				})
+				m12Run(e, e.admin(), "", "core.host.revoke", map[string]any{"hostId": host})
+				close(restic.hold)
+				eventually(t, "the repository made", func() {}, made)
+				for range 10 {
+					pass()
+					time.Sleep(5 * time.Millisecond)
+				}
+				if got := state(); got != core.StateApplying {
+					t.Fatalf("five minutes after the host was revoked its setup is %s, want it waiting", got)
+				}
+				enroll()
+				eventually(t, "the setup ended", pass, func() bool { return state() != core.StateApplying })
+				if got := state(); got != core.StateCompleted {
+					t.Errorf("once the host is enrolled again its setup is %s, want it completed", got)
+				}
+				return
+			}
+			close(restic.hold)
+			eventually(t, "the setup completed", pass, func() bool { return state() == core.StateCompleted })
+			m12Run(e, e.admin(), "", "core.host.revoke", map[string]any{"hostId": host})
+			if r := undo(); r.status != 503 || !strings.Contains(string(r.body), string(errcode.HostOffline)) || state() != core.StateCompleted {
+				t.Errorf("an undo while the host is revoked: %d %s, the setup %s; want it refused", r.status, r.body, state())
+			}
+			enroll()
+			e.want(undo(), 202, nil)
+			eventually(t, "the setup undone", pass, func() bool { return state() == core.StateReverted })
+			eventually(t, "the host without its repository", pass, func() bool { return len(m12Listed(e).Hosts) == 0 })
+		})
+	}
+}
+
 // TestM12SetupItsHostNeverEnds: a host that says for good that it is still at
 // it, or that its change waits to be confirmed, which none of a setup does, or
 // falls silent, holds up neither the other hosts' setups nor the destination
-// once an admin gives its setup up. A setup on a host that was revoked ends by
+// once an admin gives its setup up. A setup on a host that was deleted ends by
 // itself.
 func TestM12SetupItsHostNeverEnds(t *testing.T) {
 	const bad, good = "h-1-bad", "h-2-good"
-	for _, how := range []string{"says that it is running", "says that it waits to be confirmed", "falls silent", "is revoked"} {
+	for _, how := range []string{"says that it is running", "says that it waits to be confirmed", "falls silent", "is deleted"} {
 		t.Run(how, func(t *testing.T) {
 			var mu sync.Mutex
 			var attach string
@@ -699,19 +795,12 @@ func TestM12SetupItsHostNeverEnds(t *testing.T) {
 			})
 			m12Run(e, e.admin(), "", "backups.destination.create", m12Settings("first-key"))
 			id := m12Listed(e).ID
-			var plan struct {
-				PlanID string `json:"planId"`
-			}
-			e.want(e.do("POST", "/api/v1/actions/backups.repo.init/v1/plan", map[string]any{"input": map[string]any{"hostId": bad, "destination": id}}, e.admin()), 200, &plan)
-			var setup change
-			if r := e.do("POST", "/api/v1/actions/backups.repo.init/v1/apply", map[string]any{"planId": plan.PlanID}, e.admin()); json.Unmarshal(r.body, &setup) != nil || setup.ID == "" {
-				t.Fatalf("init: %d %s", r.status, r.body)
-			}
+			setup, state := m12Begin(e, bad, id)
 			pass := func() { e.clock.Advance(30 * time.Second) }
-			state := func() string {
+			remove := func() {
 				t.Helper()
-				e.want(e.do("GET", "/api/v1/changes/"+setup.ID, nil, e.admin()), 200, &setup)
-				return setup.State
+				m12Run(e, e.admin(), "", "core.host.revoke", map[string]any{"hostId": bad})
+				m12Run(e, e.admin(), "", "core.host.delete", map[string]any{"hostId": bad})
 			}
 			eventually(t, "the setup waiting for the host", pass, func() bool { mu.Lock(); defer mu.Unlock(); return attach != "" })
 			waits := core.StateApplying
@@ -721,8 +810,8 @@ func TestM12SetupItsHostNeverEnds(t *testing.T) {
 			case "falls silent":
 				e.s.sessions.Disconnect(bad)
 				waits = core.StateRecovering
-			case "is revoked":
-				m12Run(e, e.admin(), "", "core.host.revoke", map[string]any{"hostId": bad})
+			case "is deleted":
+				remove()
 				eventually(t, "the setup ended", pass, func() bool { return state() == core.StateFailed || state() == core.StateReverted })
 				if refused := m12Refused(e, "backups.destination.delete", map[string]any{"id": id}); refused != "" {
 					t.Errorf("a delete of the destination: %s", refused)
@@ -752,7 +841,7 @@ func TestM12SetupItsHostNeverEnds(t *testing.T) {
 			if refused != "" {
 				t.Errorf("a delete of the destination after the release: %s", refused)
 			}
-			m12Run(e, e.admin(), "", "core.host.revoke", map[string]any{"hostId": bad})
+			remove()
 			eventually(t, "the released setup abandoned", pass, func() bool { return state() == core.StateAbandoned })
 		})
 	}

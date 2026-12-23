@@ -2,9 +2,7 @@ package dispatch
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -117,24 +115,19 @@ func (c dispatchChildren) Retire(ctx context.Context, hostID, planID string) (co
 }
 
 // goneFor answers plan.not_found in place of err, for which hostID's agent was
-// not reached, when the host was revoked or deleted: its plans went with it, and
-// the composite that waits for one of them must not wait for ever. A host
-// enrolled again under its record counts as any other.
+// not reached, when the host was deleted: nobody can ask it for its plans any
+// more, and the composite that waits for one of them must not wait for ever. A
+// revoked host counts as offline: it can be enrolled again under its record and
+// still holds what it did.
 func (c dispatchChildren) goneFor(ctx context.Context, hostID string, err error) error {
-	switch errcode.From(err).Code {
-	case errcode.HostOffline, errcode.NotFound:
-	default:
+	if errcode.From(err).Code != errcode.NotFound {
 		return err
 	}
-	var name, state string
-	qerr := c.d.cfg.DB.Read().QueryRowContext(ctx, "SELECT name, state FROM core_hosts WHERE id = ?", hostID).Scan(&name, &state)
-	switch {
-	case errors.Is(qerr, sql.ErrNoRows):
-		return errcode.New(errcode.PlanNotFound, "host "+hostID+" was deleted")
-	case qerr == nil && state == core.HostRevoked:
-		return errcode.New(errcode.PlanNotFound, "host "+name+" was revoked")
+	var there bool
+	if qerr := c.d.cfg.DB.Read().QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM core_hosts WHERE id = ?)", hostID).Scan(&there); qerr != nil || there {
+		return err
 	}
-	return err
+	return errcode.New(errcode.PlanNotFound, "host "+hostID+" was deleted")
 }
 
 func (c dispatchChildren) AckPrivate(ctx context.Context, hostID, changeID string, final bool) error {

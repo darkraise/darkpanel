@@ -272,8 +272,9 @@ bounds how long that takes, so a host that has gone silent holds up the setups
 of the others and the delete of its destination. Give such a setup up with
 **Release** on the page of its change, or with
 `darkpanel change release <id> --reason <why>`: the others go on at once. What the
-host still does is not stopped. The setup of a host that was revoked ends by
-itself.
+host still does is not stopped. A setup also waits for a host that was revoked,
+and goes on once the host is enrolled again. The setup of a host that was deleted
+ends by itself.
 
 An undo of a setup makes the host forget the repository. It is refused, and
 changes nothing, once anything else changed the host's repositories, such as new
