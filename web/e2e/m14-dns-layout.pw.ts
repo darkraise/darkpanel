@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test"
 import { FORM_KINDS, noAddressText, noticesOf, type NoAddress } from "../src/modules/cloudflare/dns/dns"
 import * as fx from "../src/modules/cloudflare/dns/fixtures"
 import { audit, inEveryView, load, picture } from "./board-walk"
@@ -311,6 +311,9 @@ walk("review", async (page, shot) => {
   await page.route("**/actions/npm.proxyhost.list/v1/read", (route) =>
     route.request().url().includes(HOST_ID) ? route.fallback() : route.fulfill({ status: 503, json: { type: "about:blank", title: "Unavailable", status: 503, detail: "", code: "host.offline" } }),
   )
+  // The event stream says nothing until it tells of the end of a change.
+  let stream!: Route
+  await page.route("**/api/v1/events", (route) => void (stream = route))
   await load(page, ZONE, table(page))
   await answer(page, `${DELETE}/plan`, "hang")
   await choose(page, mail, "Delete")
@@ -347,8 +350,27 @@ walk("review", async (page, shot) => {
   await shot("review-done")
   await escape(page)
   const lost = fx.domains.default.details.changes.find((c) => c.state === fx.ended.lost.state)!
-  await answer(page, `${CREATE}/apply`, { json: await page.evaluate(async (id) => (await fetch(`/api/v1/changes/${id}`)).json() as Promise<unknown>, lost.changeId) })
+  const ended = await page.evaluate(async (id) => (await fetch(`/api/v1/changes/${id}`)).json() as Promise<object>, lost.changeId)
+  await answer(page, `${CREATE}/apply`, { json: ended })
   await add("vpn")
   await expect(dialog.getByText("Cloudflare did not say whether it stored the change. Open the change to check.")).toBeVisible()
   await shot("review-lost")
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog", { name: "Add record" })).toBeVisible()
+  await escape(page)
+
+  // Another change, whose dialog is closed while it runs.
+  const later = { ...ended, id: "01MA9N5CG00000000000000099" }
+  const running = { json: { ...later, state: "applying", error: null } }
+  await answer(page, `changes/${later.id}`, running)
+  await answer(page, `${CREATE}/apply`, running)
+  await add("vpn")
+  await expect(dialog.getByText("Writing the record at Cloudflare")).toBeVisible()
+  await escape(page)
+  await answer(page, `changes/${later.id}`, { json: later })
+  await stream.fulfill({ contentType: "text/event-stream", body: `event: change\ndata: ${JSON.stringify({ changeId: later.id, action: "cloudflare.record.create", state: lost.state })}\n\n` })
+  const toast = page.locator(".dr-toast", { hasText: "Failed: Add A record vpn.example.com" })
+  await expect(toast).toContainText("Cloudflare did not say whether it stored the change. Open the change to check.")
+  await expect(toast.getByRole("button", { name: "View change" })).toBeVisible()
+  await expect(toast, "the whole toast is in sight").toBeInViewport({ ratio: 1 })
 })

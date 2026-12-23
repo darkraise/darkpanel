@@ -5,9 +5,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { errorMessage } from "@/api/client"
+import { Refusal } from "@/components/refusal"
 import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, ReadState } from "@/components/section"
 import { SectionHeader } from "@/components/visual/section-header"
+import { failureText } from "@/lib/dns-refusal"
 import { downloadText } from "@/lib/download"
 import { useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { useReviews } from "@/lib/reviews"
@@ -60,6 +62,7 @@ export function ZonePage({ id }: { id: string }) {
       else if (input.newName !== undefined) setAwaited({ id: record?.id, name: String(input.newName) })
       return false
     },
+    explain: (failure) => <Refusal text={failureText(failure)} />,
   })
   const { review } = reviews
   const { trigger: addButton, pick: open } = useMenuDialogFocus(setDialogue)

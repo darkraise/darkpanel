@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from "react"
+import { useNavigate } from "react-router"
 import { useQueryClient, type QueryKey } from "@tanstack/react-query"
 import { toast } from "darkraise-ui/components/sonner"
 import { changeError, changeInProgress, changeQueryKey } from "@/api/client"
 import { isNewEnd } from "@/api/events"
 import type { Change, Plan } from "@/api/types"
+import type { Failure } from "./change-failure"
 
 // Review is a change a page shows in ChangeDialog, and what it says of it.
 export interface Review {
@@ -35,12 +37,16 @@ export interface ReviewsOptions<R> {
   onEnded?: (review: R) => void
   // What to expect of a change whose dialog closes while it runs.
   later?: (review: R) => string | undefined
+  // What a toast says of one that failed after that, unless it is nothing: words in
+  // place of the error's own.
+  explain?: (failure: Failure) => ReactNode
 }
 
 // useReviews holds the change a page reviews and follows each one it applied
 // until it ends, also after its dialog was closed. ReviewDialog renders it.
-export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, onEnded, later }: ReviewsOptions<R>) {
+export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, onEnded, later, explain }: ReviewsOptions<R>) {
   const client = useQueryClient()
+  const navigate = useNavigate()
   const [review, setReview] = useState<R | null>(null)
   // The change the open dialog applied, and all that still run. One that ended within its
   // apply has its output in the answer to that alone.
@@ -61,9 +67,16 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, o
     setRunning((all) => all.filter((a) => a.id !== change.id))
     if (isNewEnd(client, change, queryKey)) void client.invalidateQueries({ queryKey })
     onEnded?.(of)
-    const failure = changeError(change)
-    if (failure !== null) {
-      if (shown !== change.id) toast.error(`Failed: ${of.title}`, { description: failure })
+    const message = changeError(change)
+    if (message !== null) {
+      if (shown === change.id) return
+      toast.error(`Failed: ${of.title}`, {
+        description: explain?.({ code: "", message, ...change.error, fields: [], hostId: change.hostId, state: change.state }) ?? message,
+        action: { label: "View change", onClick: () => void navigate(`/changes/${encodeURIComponent(change.id)}`) },
+        // Nothing else on the page says it.
+        duration: Infinity,
+        closeButton: true,
+      })
       return
     }
     if (change.state !== "completed") return
