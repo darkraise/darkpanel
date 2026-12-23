@@ -686,6 +686,7 @@ func (r *m12Run) databases(t *testing.T) {
 		{"runbook", false, func(t *testing.T) { r.runbook(t, users) }},
 		{"restore-postgres", false, func(t *testing.T) { r.dbRestore(t, m12PG, pg) }},
 		{"restore-mysql", false, func(t *testing.T) { r.dbRestore(t, m12My84, my) }},
+		{"restore-mysql97", false, func(t *testing.T) { r.dbRestore(t, m12My97, users[m12My97.name]) }},
 		{"new-instance-postgres", false, func(t *testing.T) { r.dbNewPostgres(t, pg) }},
 		{"new-instance-mysql", false, func(t *testing.T) { r.dbNewInstance(t, my) }},
 		{"update", false, func(t *testing.T) { r.dbUpdate(t, pg) }},

@@ -205,7 +205,7 @@ func TestDumpCommands(t *testing.T) {
 			t.Errorf("PostgreSQL dump of %q is %+v, want %q as postgres without input", db, pg, want)
 		}
 		my := DumpCmd(dumpMy, db)
-		want := []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", db}
+		want := []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--set-gtid-purged=OFF", "--", db}
 		if !slices.Equal(my.Cmd, want) || !slices.Equal(my.Env, []string{"MYSQL_PWD=s3cretPW"}) || my.AttachStdin {
 			t.Errorf("MySQL dump of %q is %+v, want %q with the password in the environment", db, my, want)
 		}

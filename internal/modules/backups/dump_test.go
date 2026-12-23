@@ -293,7 +293,7 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 	}
 	my := d.ran("mysqldump")
 	if len(my) != 1 || my[0].container != "darkpanel-db-my1" || !slices.Equal(my[0].env, []string{"MYSQL_PWD=" + dumpSuperPassword}) ||
-		!slices.Equal(my[0].cmd, []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--", "shop"}) {
+		!slices.Equal(my[0].cmd, []string{"mysqldump", "--single-transaction", "--routines", "--triggers", "--events", "--set-gtid-purged=OFF", "--", "shop"}) {
 		t.Errorf("mysqldump ran as %+v", my)
 	}
 	if len(d.ran("pg_dumpall")) != 1 {
