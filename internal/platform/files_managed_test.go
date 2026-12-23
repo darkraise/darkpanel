@@ -228,6 +228,73 @@ func TestManagedRefusals(t *testing.T) {
 	}
 }
 
+// A caller that writes inside a transaction of its own makes the directory
+// before it, because the first use records it in another.
+func TestRegistryMakeManagedDir(t *testing.T) {
+	f, own, root := mgdFiles(t)
+	ctx := context.Background()
+	dir := filepath.Join(root, "tokens")
+	old := syscall.Umask(0o277)
+	defer syscall.Umask(old)
+	own.onRecord = func(core.OwnedEntry) {
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the directory exists when it is recorded (%v)", err)
+		}
+	}
+	if err := f.MakeDir(ctx, "mgd", dir); err != nil {
+		t.Fatal(err)
+	}
+	own.onRecord = func(core.OwnedEntry) { t.Error("a directory that is there was recorded again") }
+	if err := f.MakeDir(ctx, "mgd", dir); err != nil {
+		t.Errorf("MakeDir of a directory that is there: %v", err)
+	}
+	if info, err := os.Lstat(dir); err != nil || info.Mode() != os.ModeDir|0o700 {
+		t.Errorf("made %v, %v; want a directory 0700", info, err)
+	}
+	if got, _ := own.List(ctx); len(got) != 1 || got[0].Path != dir || got[0].Kind != core.OwnedManagedDir {
+		t.Errorf("ownership = %+v, want the directory", got)
+	}
+	if err := f.WriteManaged(ctx, "mgd", dir, "a.token", []byte("x"), 0o600, os.Geteuid(), os.Getegid()); err != nil {
+		t.Errorf("WriteManaged after MakeDir: %v", err)
+	}
+	if err := f.MakeDir(ctx, "other", dir); err == nil {
+		t.Error("MakeDir took another module's directory")
+	}
+
+	foreign := filepath.Join(root, "debs")
+	own.onRecord = nil
+	syscall.Umask(0o022)
+	if err := os.Mkdir(foreign, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.MakeDir(ctx, "mgd", foreign); err == nil || !strings.Contains(err.Error(), "is not Darkpanel's") {
+		t.Errorf("MakeDir of somebody else's directory = %v, want a refusal", err)
+	}
+}
+
+// The agent and a task of it may find the directory missing at the same time.
+func TestRegistryManagedDirMadeMeanwhile(t *testing.T) {
+	for name, use := range map[string]func(f *Files, dir string) error{
+		"MakeDir": func(f *Files, dir string) error { return f.MakeDir(context.Background(), "mgd", dir) },
+		"WriteManaged": func(f *Files, dir string) error {
+			return f.WriteManaged(context.Background(), "mgd", dir, "a.token", []byte("x"), 0o600, os.Geteuid(), os.Getegid())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, own, root := mgdFiles(t)
+			dir := filepath.Join(root, "tokens")
+			own.onRecord = func(core.OwnedEntry) {
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					t.Error(err)
+				}
+			}
+			if err := use(f, dir); err != nil {
+				t.Errorf("%s = %v, want the other's directory used", name, err)
+			}
+		})
+	}
+}
+
 // mgdRecord records dir as module mgd's managed directory.
 func mgdRecord(t *testing.T, own *fakeOwnership, dir string) {
 	t.Helper()

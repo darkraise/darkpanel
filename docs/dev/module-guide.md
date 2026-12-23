@@ -156,7 +156,7 @@ The function you pass takes the context and the `core.Env` and returns the outpu
 | `core.OwnedUser` | A system user; `Path` is the user name | |
 | `core.OwnedUnit` | A systemd unit file | A module other than the core must use `/etc/systemd/system/darkpanel-<name>.service` |
 | `core.OwnedRestore` | A regular file a snapshot may rewrite or remove | `Path` is absolute and clean |
-| `core.OwnedManagedDir` | A root-owned directory of flat module files | `Path` is absolute and clean; optional `Pattern` for file names |
+| `core.OwnedManagedDir` | A root-owned directory of flat module files | `Path` is absolute and clean; optional `Pattern` for file names. The first write makes the directory and records it in a database transaction of its own, so code that writes a file inside a transaction calls `core.DirMaker` before it |
 | `core.OwnedSysctl` | A kernel parameter; `Path` is the key relative to `/proc/sys` | `Pattern` is required; a key has at most one `<iface>` segment |
 | `core.OwnedServiceDir` | A directory owned by the module's service user | `User` names an owned user of the module; optional `Subdirs` and `Pattern` |
 | `core.OwnedUnitSet` | Unit files whose names match a pattern, written through `core.UnitSetWriter` and recorded one by one as units | `Path` is `/etc/systemd/system`; `Pattern` is required, anchored, and names only units that start `darkpanel-<segment>-`, a segment no other module's unit set or unit shares and none of `task`, `update`, `rollback`, `agent` or `controller` |

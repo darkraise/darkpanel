@@ -1057,7 +1057,9 @@ type TreeFiles interface {
 
 // DirMaker is implemented by the agent's FileWriter. MakeDir creates a
 // directory the module declares as kind dir, root-owned with mode 0755,
-// when it is absent, and records nothing.
+// when it is absent, and records nothing. One of kind managed-dir it makes as
+// the first WriteManaged would, recorded and with mode 0700, for a caller that
+// writes inside a database transaction: recording needs one of its own.
 type DirMaker interface {
 	MakeDir(ctx context.Context, module, dir string) error
 }

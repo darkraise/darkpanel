@@ -54,12 +54,21 @@ func (f *Files) Restore(ctx context.Context, module string, e core.RestoreEntry)
 // MakeDir creates dir, which module declares as kind dir, root-owned with
 // mode 0755 when it is absent; its parent must exist. Nothing is recorded:
 // the directory is the package's that later installs into it, so uninstall
-// leaves it.
+// leaves it. A dir of kind managed-dir it makes and checks as WriteManaged
+// does.
 func (f *Files) MakeDir(ctx context.Context, module, dir string) error {
-	if _, err := f.declaredKind(module, dir, core.OwnedDir); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	if _, err := f.declaredKind(module, dir, core.OwnedManagedDir); err == nil {
+		defer f.lock(dir)()
+		fd, err := f.openManaged(ctx, module, dir, true)
+		if err != nil {
+			return err
+		}
+		return unix.Close(fd)
+	}
+	if _, err := f.declaredKind(module, dir, core.OwnedDir); err != nil {
 		return err
 	}
 	parentDir, name := filepath.Split(dir)

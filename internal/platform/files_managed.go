@@ -177,6 +177,7 @@ func (f *Files) openRecorded(ctx context.Context, module, dir string, rd recorde
 }
 
 // createRecorded records dir as module's, makes it in pfd as name and opens it.
+// One that a task of the agent made in between is opened instead.
 func (f *Files) createRecorded(ctx context.Context, module, dir string, pfd int, name string, rd recordedDir) (int, error) {
 	// Recorded before the directory exists, so a crash after the mkdir still
 	// leaves it for uninstall to find.
@@ -184,7 +185,7 @@ func (f *Files) createRecorded(ctx context.Context, module, dir string, pfd int,
 	if err := f.cfg.Ownership.Record(ctx, entry); err != nil {
 		return -1, err
 	}
-	if err := unix.Mkdirat(pfd, name, rd.mode); err != nil {
+	if err := unix.Mkdirat(pfd, name, rd.mode); err != nil && !errors.Is(err, unix.EEXIST) {
 		return -1, fmt.Errorf("platform: create directory %s: %w", dir, err)
 	}
 	if err := unix.Fsync(pfd); err != nil {
