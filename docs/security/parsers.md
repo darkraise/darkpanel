@@ -18,6 +18,9 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `netstat.parseRule` | an rtnetlink policy rule message | `./internal/platform/netstat` | `FuzzParseMessage` | - |
 | `netlink.parse` | netlink messages | `./internal/platform/netlink` | `FuzzParse` | - |
 | `netlink.Walk` | the attributes of a netlink message | `./internal/platform/netlink` | `FuzzParse` | - |
+| `wg.parseLink` | the kernel's answer about a network interface | `./internal/platform/wg` | `FuzzParseDevice` | - |
+| `wg.parseDevice` | the kernel's answer about a WireGuard interface | `./internal/platform/wg` | `FuzzParseDevice` | - |
+| `wg.ParseKey` | a WireGuard key, as a person typed it | `./internal/platform/wg` | `FuzzParseKey` | - |
 | `platform.scanMarkers` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.replaceBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.removeBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
