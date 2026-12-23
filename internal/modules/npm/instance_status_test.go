@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/npm/fake"
 	"github.com/darkraise/darkpanel/internal/modules/npm/npmapi"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -184,6 +185,19 @@ func TestStStatus(t *testing.T) {
 		h.docker.Fail("InspectContainer", dockerapi.ErrUnavailable)
 		if got := stRead(t, h, h.nm()); !got.Deployed || got.Running || got.APIReady {
 			t.Errorf("status %+v, want the read to answer with deployed only", got)
+		}
+	})
+	t.Run("a Docker that somebody has stopped", func(t *testing.T) {
+		h := newTHHost(t)
+		h.deployed()
+		env := h.env("")
+		env.Units = platform.ScopeUnits(&stoppedUnits{}, module{n: h.nm()}.Manifest())
+		raw, err := h.nm().instanceStatus().Handler.Read(context.Background(), env, json.RawMessage(`{}`))
+		if err != nil || !strings.Contains(string(raw), `"running":false`) {
+			t.Errorf("status %s, %v, want a container that does not run", raw, err)
+		}
+		if calls := h.docker.calls(); len(calls) != 0 {
+			t.Errorf("Engine calls %v, which start Docker again", calls)
 		}
 	})
 	t.Run("NPM does not answer", func(t *testing.T) {

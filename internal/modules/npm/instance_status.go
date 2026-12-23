@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // statusProbeTimeout bounds the status read's probe of NPM's API, so an NPM that hangs reads as not ready.
@@ -26,8 +28,8 @@ func (n nm) instanceStatus() core.ActionDef {
 // statusReader is the handler of npm.instance.status.
 type statusReader struct{ n nm }
 
-// Read never fails because the instance is unhealthy: an Engine that does not answer reads as a container that does
-// not run, and an NPM that does not answer as an API that is not ready. A database error fails it, and so does a
+// Read never fails because the instance is unhealthy: an Engine that does not answer, or that somebody has stopped and
+// is not asked, reads as a container that does not run, and an NPM that does not answer as an API that is not ready. A database error fails it, and so does a
 // cancelled request, which is the read's error rather than an unhealthy instance.
 func (r statusReader) Read(ctx context.Context, env core.Env, _ StatusInput) (InstanceStatus, error) {
 	row, ok, exposure, err := statusStored(ctx, env)
@@ -47,7 +49,10 @@ func (r statusReader) Read(ctx context.Context, env core.Env, _ StatusInput) (In
 		UpgradeAvailable: row.Image != Image,
 		AdminExposure:    exposure,
 	}
-	c, err := r.n.d.docker.InspectContainer(ctx, row.ContainerID)
+	var c dockerapi.ContainerJSON
+	if err = firewall.MayAskDocker(ctx, env.Units); err == nil {
+		c, err = r.n.d.docker.InspectContainer(ctx, row.ContainerID)
+	}
 	switch {
 	case err == nil:
 		st.Running = c.State.Running
