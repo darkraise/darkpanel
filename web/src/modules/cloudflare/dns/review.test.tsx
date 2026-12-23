@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, test } from "vitest"
 import { actionPath, dnsHosts, inputsOf, refusedWith, stubDns } from "@/test/dns-stubs"
 import { makeChange, renderWithProviders, type StubHandler } from "@/test/utils"
+import { npProxyHost } from "@/modules/npm/fixtures"
 import * as fx from "./fixtures"
 import { ZonePage } from "./zone-page"
 
@@ -85,9 +86,10 @@ test("a change whose answer was lost says so, and leads to its page", async () =
 test("the hosts that serve the name are named beside the plan, which does not wait for them", async () => {
   const proxyHosts = (id: string) => actionPath("npm.proxyhost.list", "read", id)
   const { user, calls } = show({
-    [actionPath("core.host.list", "read")]: { body: { output: { hosts: [...dnsHosts, { ...dnsHosts[0], id: "h-slow", name: "slow-1" }] } } },
+    [actionPath("core.host.list", "read")]: { body: { output: { hosts: [...dnsHosts, { ...dnsHosts[0], id: "h-off", name: "off-1" }, { ...dnsHosts[0], id: "h-slow", name: "slow-1" }] } } },
     [proxyHosts("h-db-1")]: refusedWith(502, "npm.unhealthy", "the Nginx Proxy Manager API is not available"),
     [proxyHosts("h-web-1")]: refusedWith(404, "not_found", "no Nginx Proxy Manager instance is deployed on this host"),
+    [proxyHosts("h-off")]: { body: { output: { items: [npProxyHost({ domains: ["blog.example.com"], enabled: false })] } } },
     [proxyHosts("h-slow")]: () => new Promise(() => undefined),
   })
   const lines = ["Nginx Proxy Manager on vps-1 serves this name.", "db-1 could not be asked whether it serves this name."]

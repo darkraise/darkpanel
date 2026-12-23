@@ -35,6 +35,7 @@ function isProxyHostView(v: unknown): v is ProxyHostView {
     typeof v.sslForced === "boolean" &&
     typeof v.hsts === "boolean" &&
     typeof v.websockets === "boolean" &&
+    (v.enabled === undefined || typeof v.enabled === "boolean") &&
     typeof v.reserved === "string" &&
     typeof v.unclaimed === "boolean"
   )

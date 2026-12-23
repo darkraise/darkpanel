@@ -20,7 +20,7 @@ export function useServers(name: string | null): { serving: string[]; unasked: s
   })
   const namesOf = (is: (answer: UseQueryResult<ProxyHostList>) => boolean) => asked.filter((_, i) => is(answers[i]!)).map((h) => h.name)
   return {
-    serving: namesOf(({ data, isError }) => !isError && data?.items.some((item) => serves(item.domains, name!)) === true),
+    serving: namesOf(({ data, isError }) => !isError && data?.items.some((item) => item.enabled !== false && serves(item.domains, name!)) === true),
     unasked: namesOf(({ isError, error }) => isError && !notDeployed(error)),
   }
 }

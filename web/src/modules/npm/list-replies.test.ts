@@ -44,6 +44,7 @@ test.each<[string, Json]>([
   ["an sslForced that is a string", { sslForced: "yes" }],
   ["a missing hsts", { hsts: undefined }],
   ["a websockets that is a number", { websockets: 1 }],
+  ["an enabled that is a string", { enabled: "yes" }],
   ["a reserved that is null", { reserved: null }],
   ["a missing unclaimed", { unclaimed: undefined }],
 ])("isProxyHostList refuses an item with %s", (_, over) => {

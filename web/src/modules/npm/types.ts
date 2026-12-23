@@ -54,6 +54,8 @@ export interface ProxyHostView {
   sslForced: boolean
   hsts: boolean
   websockets: boolean
+  // Missing in the answer of an older agent.
+  enabled?: boolean
   reserved: string
   unclaimed: boolean
 }
