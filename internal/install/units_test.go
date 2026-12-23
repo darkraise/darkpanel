@@ -117,6 +117,17 @@ func TestControllerUnits(t *testing.T) {
 	}
 }
 
+// TestControllerMayAskForTheClock: the monitors module asks the kernel whether the clock is synchronised and takes a
+// refusal for a no, so nobody would notice a unit that forbids the question.
+func TestControllerMayAskForTheClock(t *testing.T) {
+	text := unitsByPath(t, RoleController, nil, "")["/etc/systemd/system/darkpanel-controller.service"]
+	for _, key := range []string{"ProtectClock=", "SystemCallFilter="} {
+		if strings.Contains(text, key) {
+			t.Errorf("the controller unit sets %s, which can forbid adjtimex:\n%s", key, text)
+		}
+	}
+}
+
 func TestControllerDropInWithoutFlags(t *testing.T) {
 	units := unitsByPath(t, RoleController, nil, "")
 	wantLines(t, "drop-in", units["/etc/systemd/system/darkpanel-controller.service.d/10-agent.conf"],
