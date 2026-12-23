@@ -536,8 +536,9 @@ func TestHostGet(t *testing.T) {
 	const other = "01KDHMZ8N0Q6M5R2V7T9X3W4YZ"
 	address := netip.MustParsePrefix("10.83.7.9/24")
 	e.hosts["web-1"].status = mesh.HostStatus{
-		Networks:  []mesh.NetworkStatus{{Network: id, Name: "office", Address: address}, {Network: other, Name: "office", Address: address}, {Network: "x", Name: "no id"}},
-		Unmanaged: []mesh.Unmanaged{{Interface: "wg0", Port: 51821, Peers: 3}}}
+		Networks: []mesh.NetworkStatus{{Network: id, Name: "office", Address: address}, {Network: other, Name: "office", Address: address}, {Network: "x", Name: "no id"},
+			{Network: "01KDHMZ8N0Q6M5R2V7T9X3W4YX", Name: "nowhere"}},
+		Unmanaged: []mesh.Unmanaged{{Interface: "wg0", Port: 51821, Peers: 3}, {Interface: strings.Repeat("x", 1000)}, {Interface: ""}}}
 	in := mesh.HostGetInput{HostID: "web-1"}
 	got := get[mesh.HostDetails](e, "host.get", in)
 	if len(got.Networks) != 1 || got.Networks[0].Network != id || got.Networks[0].Range != "10.83.7.0/24" || got.Networks[0].State != "current" || len(got.Networks[0].Peers) != 1 ||

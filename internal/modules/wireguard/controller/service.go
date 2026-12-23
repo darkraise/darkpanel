@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -259,6 +260,9 @@ const (
 	mostPeers     = mesh.MaxHosts - 1 + mesh.MaxDevices
 	mostAddresses = 64
 	mostStrays    = 200
+	mostPorts     = 64
+	mostTaken     = 1000
+	mostProblems  = 8
 )
 
 func atMost[T any](most int, all []T) []T { return all[:min(len(all), most)] }
@@ -271,21 +275,36 @@ func oneOf(s string, known ...string) string {
 	return ""
 }
 
+func validInterface(name string) bool { return name != "" && len(name) < 16 } // the kernel has no longer names
+
+func acceptedAddresses(all []mesh.HostAddress) []mesh.HostAddress {
+	return slices.DeleteFunc(slices.Clone(atMost(mostAddresses, all)), func(a mesh.HostAddress) bool { return !a.Address.IsValid() || !validInterface(a.Interface) })
+}
+
+func acceptedFamilies(all []string) []string {
+	return slices.DeleteFunc([]string{"ipv4", "ipv6"}, func(family string) bool { return !slices.Contains(all, family) })
+}
+
+func acceptedDocker(is string) string {
+	return oneOf(is, mesh.DockerAbsent, mesh.DockerPresent, mesh.DockerSilent)
+}
+
+// acceptedCheck is what is taken of an answer about joining a network.
+func acceptedCheck(c mesh.HostCheck) mesh.HostCheck {
+	return mesh.HostCheck{Kernel: c.Kernel, Addresses: acceptedAddresses(c.Addresses), Families: acceptedFamilies(c.Families), UDPPorts: atMost(mostPorts, c.UDPPorts),
+		Docker: acceptedDocker(c.Docker), Firewall: c.Firewall, Problems: atMost(mostProblems, c.Problems),
+		Taken: slices.DeleteFunc(slices.Clone(atMost(mostTaken, c.Taken)), func(p netip.Prefix) bool { return !p.IsValid() }),
+		Networks: slices.DeleteFunc(slices.Clone(atMost(mesh.MaxHostNetworks, c.Networks)), func(h mesh.HeldNetwork) bool {
+			return !mesh.ValidName(h.Name)
+		})}
+}
+
 // observe keeps what r, the answer of the host of m, says about n. Whatever
 // makes no sense is left out.
 func (n *network) observe(m *member, r reading) {
 	was := m.observed
-	o := observation{Docker: oneOf(r.Docker, mesh.DockerAbsent, mesh.DockerPresent, mesh.DockerSilent), Firewall: r.Firewall, ControllerPath: m.online && m.agent == m.address}
-	for _, family := range []string{"ipv4", "ipv6"} {
-		if slices.Contains(r.Families, family) {
-			o.Families = append(o.Families, family)
-		}
-	}
-	for _, a := range atMost(mostAddresses, r.Addresses) {
-		if a.Address.IsValid() && len(a.Interface) < 16 { // the kernel has no longer names
-			o.Addresses = append(o.Addresses, a)
-		}
-	}
+	o := observation{Addresses: acceptedAddresses(r.Addresses), Families: acceptedFamilies(r.Families), Docker: acceptedDocker(r.Docker), Firewall: r.Firewall,
+		ControllerPath: m.online && m.agent == m.address}
 	for _, s := range atMost(mostStrays, r.StrayRules) {
 		if s.Label == mesh.RuleLabel(n.name) && strings.HasPrefix(s.ID, mesh.RulePrefix) && networkID.MatchString(s.ID) {
 			o.Strays = append(o.Strays, s.ID)

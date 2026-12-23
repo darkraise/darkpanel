@@ -170,6 +170,43 @@ func TestMemberPort(t *testing.T) {
 	e.says(e.planned("network.create", in), "  web-1 listens on 51821/udp: 51820/udp is in use there by the network office")
 }
 
+// TestHostileCheck: a host may say anything, and what it says about joining is
+// cut like the rest.
+func TestHostileCheck(t *testing.T) {
+	e := newEnv(t)
+	c := &e.hosts["web-2"].check
+	long := strings.Repeat("x", 1000)
+	c.Addresses = append(c.Addresses, mesh.HostAddress{Interface: long, Address: netip.MustParsePrefix("20.9.9.9/24"), MTU: 1500, Default: true})
+	for i := range 3000 {
+		c.Addresses = append(c.Addresses, mesh.HostAddress{Interface: "eth0", Address: netip.MustParsePrefix(fmt.Sprintf("20.0.%d.%d/24", i/250, i%250+1)), MTU: 1500})
+		c.Taken = append(c.Taken, netip.MustParsePrefix(fmt.Sprintf("30.0.%d.%d/32", i/250, i%250+1)))
+		c.UDPPorts = append(c.UDPPorts, uint16(51820+i))
+		c.Problems = append(c.Problems, mesh.Problem{Code: "wireguard.port_in_use", Detail: "51820/udp is in use " + long})
+		c.Networks = append(c.Networks, mesh.HeldNetwork{Network: "x", Name: long, SSHSessions: 1 << 40})
+	}
+	c.Docker = long
+	for _, h := range get[mesh.HostList](e, "host.list", mesh.HostListInput{}).Hosts {
+		if h.Name != "web-2" {
+			continue
+		}
+		if h.State != "ready" || len(h.Endpoints) > 64 || h.Endpoints[0].Value != "203.0.113.2" {
+			t.Errorf("web-2 is %s and has %d places, %s first", h.State, len(h.Endpoints), h.Endpoints[0].Value)
+		}
+	}
+	p := e.planned("network.create", office("web-1", "web-2"))
+	for _, l := range p.Diff {
+		if len(l.Text) > 400 {
+			t.Errorf("the plan has a line of %d bytes: %s…", len(l.Text), l.Text[:80])
+		}
+	}
+	if v, err := e.apply(p); err != nil || v.State != core.StateCompleted {
+		t.Fatalf("%v, %+v", err, v.Error)
+	}
+	if got := e.member("web-2").Port; got != 51820+64 {
+		t.Errorf("web-2 listens on %d", got)
+	}
+}
+
 func TestHostAddMTU(t *testing.T) {
 	e := newEnv(t)
 	e.create("web-1", "web-2")

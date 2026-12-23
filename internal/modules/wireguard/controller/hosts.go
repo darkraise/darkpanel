@@ -166,6 +166,7 @@ func askOne(ctx context.Context, env core.Env, h host, anew bool, in mesh.HostCh
 		env.Log.Warn("wireguard: a host did not say whether it can join a network", "host", h.id, "error", err)
 		return no(hostSilent, "No answer")
 	}
+	check = acceptedCheck(check)
 	r := judged(check)
 	if r.state == hostReady {
 		g.remember(q, check, env.Clock.Now())
@@ -309,12 +310,16 @@ func (hostGet) Read(ctx context.Context, env core.Env, in mesh.HostGetInput) (me
 		out.Offline = true
 		return out, ctx.Err()
 	}
-	for _, s := range status.Networks[:min(len(status.Networks), mesh.MaxHostNetworks)] {
-		if !known[s.Network] && networkID.MatchString(s.Network) && mesh.ValidName(s.Name) {
+	for _, s := range atMost(mesh.MaxHostNetworks, status.Networks) {
+		if !known[s.Network] && networkID.MatchString(s.Network) && mesh.ValidName(s.Name) && s.Address.IsValid() {
 			out.Others = append(out.Others, mesh.UnknownNetwork{Network: s.Network, Name: s.Name, Range: s.Address.Masked().String(), Foreign: s.Foreign})
 		}
 	}
-	out.Unmanaged = append(out.Unmanaged, status.Unmanaged[:min(len(status.Unmanaged), maxUnmanaged)]...)
+	for _, u := range atMost(maxUnmanaged, status.Unmanaged) {
+		if validInterface(u.Interface) {
+			out.Unmanaged = append(out.Unmanaged, u)
+		}
+	}
 	return out, nil
 }
 
