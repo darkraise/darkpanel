@@ -1,20 +1,25 @@
 package firewall
 
 import (
-	"fmt"
-	"net/netip"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/predict"
 )
 
 // TestManyRules: when a change of Docker's backend adds or deletes many rules for
-// containers, they go into UFW's files at once and are loaded once for each family,
-// and the undo keeps a rule that somebody adds meanwhile. Few go through ufw.
+// containers, they go into UFW's files at once and are loaded once for each family.
+// ufw waits meanwhile, so a rule that somebody adds then is kept, as is one that comes
+// in the time to confirm. Few go through ufw.
 func TestManyRules(t *testing.T) {
 	raws := func(ts []model.Tuple) []string {
 		var out []string
@@ -25,18 +30,42 @@ func TestManyRules(t *testing.T) {
 	}
 	for _, n := range []int{20, 500} {
 		h := gnOnIPTables(t)
-		var rows []dockerfw.ContainerRule
-		for i := range n {
-			rows = append(rows, dockerfw.ContainerRule{ID: fmt.Sprintf("01J%023d", i), Kind: dockerfw.Allow,
-				Binding: dockerfw.Binding{Selector: "web", HostPort: 8080, Proto: "tcp"}, From: netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, byte(i >> 8), byte(i)}), 32)})
+		h.deePublishV6(t)
+		h.store(t, dockerConfig{Enabled: true, Settings: dockerfw.DefaultSettings()}, usMany(n)...)
+		// Somebody closes a port with ufw at the very moment at which UFW's files are
+		// written. What the lock keeps from running runs as soon as it can.
+		const mine = "insert 1 deny in proto tcp from 203.0.113.66 to any port 443"
+		var waits []string
+		h.hook = func(path string) {
+			if !slices.Contains(userRuleFiles, path) || waits != nil {
+				return
+			}
+			if waits = []string{}; ufwLocked(t, h.root) {
+				waits = []string{mine}
+			} else {
+				h.byHand(t, mine)
+			}
 		}
-		h.store(t, dockerConfig{Enabled: true, Settings: dockerfw.DefaultSettings()}, rows...)
+		someone := func(when string) {
+			t.Helper()
+			if ufwLocked(t, h.root) {
+				t.Errorf("%d rules, %s: ufw's lock is still held", n, when)
+			}
+			for _, args := range waits {
+				h.byHand(t, args)
+			}
+			if in, loaded := strings.Contains(h.read(t, userRuleFiles[0]), "203.0.113.66"), strings.Contains(strings.Join(deeTexts(h.deeHost, fwstate.V4, "ufw-user-input"), " "), "203.0.113.66"); n > maxSingleRules && !(in && loaded) {
+				t.Errorf("%d rules, %s: the rule added meanwhile is in the file: %t, in the kernel: %t", n, when, in, loaded)
+			}
+			h.byHand(t, "delete deny in proto tcp from 203.0.113.66 to any port 443")
+			waits = nil
+		}
 		made := func(when, verb string) {
 			t.Helper()
 			single, loads := 0, 0
 			for _, l := range h.log {
 				switch {
-				case strings.HasPrefix(l, "ufw route "+verb):
+				case strings.HasPrefix(l, "ufw route "+verb), strings.HasPrefix(l, "ufw "+verb+" "):
 					single++
 				case l == "rules":
 					loads++
@@ -60,14 +89,18 @@ func TestManyRules(t *testing.T) {
 		}
 		h.log = nil
 		deeConfirm(t, h.engine(t), gnApply, gnNoOps)
+		someone("added")
 		made("added", "allow")
 		if got := len(deeContainerRules(h.config())); got != n {
 			t.Fatalf("UFW holds %d rules for containers, want %d", got, n)
 		}
 
 		h.toNFT(t)
+		// docker-proxy serves IPv6 for this container, and that needs its rules still.
+		h.deeContainer(t, "web").NetworkSettings.Ports["80/tcp"] = h.deeContainer(t, "web").NetworkSettings.Ports["80/tcp"][:1]
 		want := raws(h.config().Rules4)
 		h.expire(t, gnApply, gnNoOps, func() {
+			someone("deleted")
 			made("deleted", "delete")
 			if got := deeContainerRules(h.config()); len(got) > 0 {
 				t.Errorf("%d rules for containers are left", len(got))
@@ -76,8 +109,26 @@ func TestManyRules(t *testing.T) {
 			rules := h.config().Rules4
 			want = append(want, rules[len(rules)-1].Raw)
 		})
+		someone("undone")
 		if got := raws(h.config().Rules4); !slices.Equal(got, want) {
 			t.Errorf("%d rules: undone, UFW holds %d rules, want the %d from before in their order with the new one behind", n, len(got), len(want))
 		}
 	}
+}
+
+// ufwLocked reports whether ufw would wait now: it takes a record lock of its process.
+func ufwLocked(t *testing.T, root string) bool {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(root, "/run/ufw.lock"), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	switch err := unix.FcntlFlock(f.Fd(), unix.F_SETLK, &unix.Flock_t{Type: unix.F_WRLCK}); {
+	case errors.Is(err, unix.EAGAIN), errors.Is(err, unix.EACCES):
+		return true
+	case err != nil:
+		t.Fatal(err)
+	}
+	return false
 }

@@ -74,8 +74,14 @@ func (f fw) runOps(ctx context.Context, env core.Env, ops []ufwOp) error {
 	return nil
 }
 
-// realizeAtOnce does what the ufw commands ops would do, as one journaled effect.
+// realizeAtOnce does what the ufw commands ops would do, as one journaled effect. No
+// ufw command runs meanwhile.
 func (f fw) realizeAtOnce(ctx context.Context, env core.Env, ops []ufwOp) error {
+	release, err := f.lockUFW(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	cfg, err := f.d.readConfig(f.d.root)
 	if err != nil {
 		return fmt.Errorf("firewall: %s: %w", resourceRealized, err)
@@ -143,6 +149,11 @@ func (f fw) undoRealized(ctx context.Context, env core.Env, snap snapshot, e cor
 	if err := json.Unmarshal(e.Post.State, &after); err != nil {
 		return err
 	}
+	release, err := f.lockUFW(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	cfg, err := f.d.readConfig(f.d.root)
 	if err != nil {
 		return err

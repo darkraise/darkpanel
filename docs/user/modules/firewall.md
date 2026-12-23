@@ -459,7 +459,8 @@ is a tagged `ufw allow in` rule.
 A change that adds or removes more than 20 rules for containers, such as after a
 restart of many projects, does not call `ufw` for each. It writes them into
 `/etc/ufw/user.rules` and `user6.rules` at once and loads these files as `ufw`
-does. Your own rules in them stay as they are.
+does. Your own rules in them stay as they are, and a `ufw` command that you type
+meanwhile waits until this is done.
 
 ### Docker's firewall backend
 

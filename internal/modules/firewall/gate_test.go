@@ -54,6 +54,7 @@ type gnHost struct {
 	refuses string              // what nft says instead of taking a text
 	locked  bool                // the lockout guard finds the admin shut out, for an undo
 	more    []netstat.Interface // further interfaces, or others of the same name
+	hook    func(path string)   // runs before a file is written back whole
 }
 
 // gnNewHost is the recorded host on nftables with the integration off: nothing of
@@ -223,6 +224,9 @@ func (h *gnHost) Remove(_ context.Context, _, path string) error {
 
 func (h *gnHost) Restore(ctx context.Context, module string, e core.RestoreEntry) error {
 	h.log = append(h.log, "restore "+filepath.Base(e.Path))
+	if h.hook != nil {
+		h.hook(e.Path)
+	}
 	return h.nbHost.Restore(ctx, module, e)
 }
 
