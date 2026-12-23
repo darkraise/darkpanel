@@ -223,6 +223,24 @@ describe("the filters", () => {
   })
 })
 
+describe("a button that goes hands its focus on", () => {
+  const paused: MonitorList = { ...fx.lists.default, monitors: fx.lists.default.monitors.map((m) => ({ ...m, state: "paused" })) }
+  test.each<[string, string, MonitorList, MonitorList, () => HTMLElement]>([
+    ["Pause these 3", "?host=h-web-1&state=up", fx.lists.default, paused, () => screen.getByRole("region", { name: "Monitor list" })],
+    ["Enable monitors on web-2", "", fx.lists.problems, fx.lists.default, () => screen.getByRole("heading", { level: 1 })],
+    ["Add monitor", "", fx.lists.empty, fx.lists.default, () => screen.getByRole("button", { name: "Add monitor" })],
+  ])("%s", async (name, search, before, after, holder) => {
+    let list = before
+    const { client } = show({ search, routes: { [action("monitors.monitor.list")]: () => ok(list) } })
+    if (before.monitors.length === 0) await screen.findByText("No monitors yet")
+    const button = await screen.findByRole("button", { name })
+    button.focus()
+    list = after
+    await act(() => client.invalidateQueries({ queryKey: MONITORS_QUERY_KEY }))
+    await waitFor(() => expect([button.isConnected, document.activeElement === holder()]).toEqual([false, true]))
+  })
+})
+
 describe("what the page says", () => {
   test("of a place that has just gone offline agrees with its rows", async () => {
     show({ list: fx.lists.problems })

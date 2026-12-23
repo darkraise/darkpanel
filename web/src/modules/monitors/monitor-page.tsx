@@ -2,7 +2,6 @@ import { useId, useMemo, useState, type ReactNode } from "react"
 import { Link, useParams } from "react-router"
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { Clock, SearchX } from "lucide-react"
-import { Button } from "darkraise-ui/components/button"
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise-ui/components/segment-group"
 import { Skeleton } from "darkraise-ui/components/skeleton"
@@ -107,14 +106,10 @@ function Header({ monitor: m, admin, busy, said, onCheck, onAsk }: HeaderProps) 
         <StatePill live monitor={m} />
         {m.certificate !== null && <StatusPill status={LEVELS[m.certificate.level]} label={`Certificate ${endText(m.certificate).toLowerCase()}`} />}
         <div className="ms-auto flex items-center gap-2">
-          {admin && paused && (
-            <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => onAsk({ kind: "resume", monitors: [m] })}>
-              Resume
-            </Button>
-          )}
-          {m.mayCheck && !paused && (
-            <BusyButton {...{ [FALLBACK_FOCUS]: "" }} busy={busy} onClick={() => onCheck(m)}>
-              Check now
+          {/* One button for both, so that the focus stays on it when the page is read again. */}
+          {(paused ? admin : m.mayCheck) && (
+            <BusyButton {...{ [FALLBACK_FOCUS]: "" }} busy={busy && !paused} onClick={() => (paused ? onAsk({ kind: "resume", monitors: [m] }) : onCheck(m))}>
+              {paused ? "Resume" : "Check now"}
             </BusyButton>
           )}
           {admin && <MonitorMenu monitor={m} items={paused ? ["edit", "delete"] : ["edit", "pause", "delete"]} busy={false} onCheck={onCheck} onAsk={onAsk} />}

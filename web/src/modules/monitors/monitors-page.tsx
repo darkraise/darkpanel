@@ -11,6 +11,7 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
 import type { Host } from "@/api/types"
+import { LeavingButton } from "@/components/busy-button"
 import { Picker } from "@/components/form-dialog"
 import { NoHosts } from "@/components/no-hosts"
 import { ReadState, ShowMore, Truncated } from "@/components/section"
@@ -234,17 +235,18 @@ function MonitorsTable({ monitors, menu, checking, ...row }: Omit<RowProps, "mon
 }
 
 // Bulk pauses and resumes the monitors the filters leave. Paused ones stand last,
-// so of too many each button takes those it changes something for.
+// so of too many each button takes those it changes something for. Both go when no
+// monitor has the chosen state any more.
 function Bulk({ monitors, onAsk }: { monitors: Monitor[]; onAsk: (a: Ask) => void }) {
   const these = monitors.length === 1 ? "this one" : `these ${Math.min(monitors.length, MOST)}`
   return (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" onClick={() => onAsk({ kind: "pause", monitors: monitors.slice(0, MOST) })}>
+      <LeavingButton busy={false} size="sm" variant="outline" onClick={() => onAsk({ kind: "pause", monitors: monitors.slice(0, MOST) })}>
         {`Pause ${these}`}
-      </Button>
-      <Button size="sm" variant="outline" onClick={() => onAsk({ kind: "resume", monitors: monitors.slice(-MOST) })}>
+      </LeavingButton>
+      <LeavingButton busy={false} size="sm" variant="outline" onClick={() => onAsk({ kind: "resume", monitors: monitors.slice(-MOST) })}>
         {`Resume ${these}`}
-      </Button>
+      </LeavingButton>
     </div>
   )
 }
@@ -324,11 +326,9 @@ export function MonitorsPage() {
   const asked = useAsk()
   const empty = list.data?.monitors.length === 0
 
-  const add = (
-    <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => asked.ask({ kind: "add" })}>
-      Add monitor
-    </Button>
-  )
+  // The first monitor takes the button from the middle of the page to its top.
+  const button = useRef<HTMLButtonElement>(null)
+  const add = { [FALLBACK_FOCUS]: "", onClick: () => asked.ask({ kind: "add" }), children: "Add monitor" }
   let body
   if (none) body = <NoHosts />
   else {
@@ -342,7 +342,7 @@ export function MonitorsPage() {
               icon={<Activity aria-hidden />}
               title={admin ? "No monitors yet" : "No monitors on your hosts"}
               description={admin ? "Add a website, a port, a certificate or a ping." : undefined}
-              action={admin ? add : undefined}
+              action={admin ? <LeavingButton busy={false} next={button} {...add} /> : undefined}
             />
           </>
         )}
@@ -362,7 +362,7 @@ export function MonitorsPage() {
               <Button variant="outline" onClick={() => asked.ask({ kind: "suggest" })}>
                 Suggest monitors
               </Button>
-              {!empty && add}
+              {!empty && <Button ref={button} {...add} />}
             </>
           ) : undefined
         }

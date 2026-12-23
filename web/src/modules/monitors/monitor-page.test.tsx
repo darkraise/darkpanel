@@ -76,6 +76,17 @@ test.each<[string, keyof typeof fx.pages, Session, string[]]>([
   expect(screen.queryAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(buttons)
 })
 
+test("the button keeps the focus when the monitor was resumed", async () => {
+  const { details } = fx.pages.paused
+  let answer = ok(details)
+  const { client } = show("paused", { get: () => answer })
+  await title("printer")
+  screen.getByRole("button", { name: "Resume" }).focus()
+  answer = ok({ ...details, monitor: { ...details.monitor, state: "waiting", pausedUntil: null } })
+  await act(() => client.invalidateQueries({ queryKey: MONITORS_QUERY_KEY }))
+  expect(document.activeElement).toBe(await screen.findByRole("button", { name: "Check now" }))
+})
+
 test("an unknown monitor leads back to the list", async () => {
   show("up", { get: { status: 404, body: { type: "about:blank", title: "Not found", status: 404, detail: "there is no such monitor", code: "not_found" } } })
   expect(await screen.findByText("No such monitor")).toBeTruthy()

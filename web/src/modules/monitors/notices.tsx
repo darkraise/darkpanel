@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router"
 import { TriangleAlert } from "lucide-react"
-import { Button } from "darkraise-ui/components/button"
+import { LeavingButton } from "@/components/busy-button"
 import type { Ask } from "./ask"
 import { placePath } from "./links"
 import { momentText, sentence } from "./monitors"
@@ -87,9 +87,9 @@ export function Notices({ list: { places, running, untold, unwarned }, admin, on
         let action
         if (admin && p.problem === "module_off") {
           action = (
-            <Button size="sm" variant="outline" aria-label={`Enable monitors on ${p.name}`} onClick={() => onAsk({ kind: "enable", place: p })}>
+            <LeavingButton busy={false} size="sm" variant="outline" aria-label={`Enable monitors on ${p.name}`} onClick={() => onAsk({ kind: "enable", place: p })}>
               Enable
-            </Button>
+            </LeavingButton>
           )
         } else if (admin) {
           action = (
