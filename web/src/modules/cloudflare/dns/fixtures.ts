@@ -59,8 +59,8 @@ function domainOf(list: DnsRecord[], over: Partial<Zone> = {}, total = list.leng
   const unknown = zone.reason === "large" || zone.reason === "names"
   return {
     details: { ...example, zone: unknown ? example.zone : zone, records: total },
-    // A paused domain proxies nothing.
-    list: { zone, records: list.map((r) => ({ ...r, throughProxy: r.throughProxy && !zone.paused })), total, truncated: total > list.length, readAt: dnsNow },
+    // A domain that is paused or not active proxies nothing.
+    list: { zone, records: list.map((r) => ({ ...r, throughProxy: r.throughProxy && !zone.paused && zone.status === "active" })), total, truncated: total > list.length, readAt: dnsNow },
   }
 }
 

@@ -136,10 +136,14 @@ export function namesIn(records: DnsRecord[]): (record: DnsRecord) => string {
 
 // proxyText says whether visitors of a record's name pass the proxy, null for a kind
 // that cannot be proxied.
-export function proxyText({ type, proxied, throughProxy }: DnsRecord, { paused }: Zone): string | null {
+export function proxyText({ type, proxied, throughProxy, hiddenBy }: DnsRecord, { status, paused }: Zone): string | null {
   if (!["A", "AAAA", "CNAME"].includes(type)) return null
-  if (proxied) return paused ? "DNS only while paused" : "Proxied"
-  return throughProxy ? "Proxied with another record" : "DNS only"
+  if (throughProxy) return proxied ? "Proxied" : "Proxied with another record"
+  if (!proxied) return "DNS only"
+  // It asks for the proxy, but nobody passes it now, so its address is no secret.
+  if (hiddenBy !== "") return "Not answered here"
+  if (status !== "active") return "Proxied once active"
+  return paused ? "DNS only while paused" : "DNS only"
 }
 
 const UNITS: [size: number, name: string][] = [[86400, "day"], [3600, "hour"], [60, "minute"], [1, "second"]]

@@ -140,7 +140,11 @@ describe("a record", () => {
       "DNS only",
       "Proxied with another record",
     ])
-    expect([proxied!, { ...beside!, throughProxy: false }].map((r) => proxyText(r, paused))).toEqual(["DNS only while paused", "DNS only"])
+    const bare = { ...proxied!, throughProxy: false }
+    expect([bare, { ...beside!, throughProxy: false }].map((r) => proxyText(r, paused))).toEqual(["DNS only while paused", "DNS only"])
+    // Its address is no secret, whatever the record asks for.
+    expect(["pending", "initializing", "moved", "read only"].map((status) => proxyText(bare, { ...paused, status }))).toEqual(Array.from({ length: 4 }, () => "Proxied once active"))
+    expect([proxyText({ ...bare, hiddenBy: "sub.example.com" }, zone), proxyText(bare, zone)]).toEqual(["Not answered here", "DNS only"])
     // The others on a proxied name are answered beside the proxy.
     expect(fx.domains.default.list.records.filter((r) => proxyText(r, zone) === null).map((r) => r.type)).toEqual(
       fx.domains.default.list.records.map((r) => r.type).filter((t) => !["A", "AAAA", "CNAME"].includes(t)),

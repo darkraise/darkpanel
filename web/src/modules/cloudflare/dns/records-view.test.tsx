@@ -67,6 +67,16 @@ describe("the records of a domain", () => {
     expect([row("A", "blog.example.com").cells[3]!.textContent, icon("A", "blog.example.com")]).toEqual(["DNS only while paused", "cloud-off"])
   })
 
+  test("have no cloud where nobody passes the proxy, whatever they ask for", () => {
+    const proxy = (type: string, name: string) => [row(type, name).cells[3]!.textContent, /lucide-(cloud[a-z-]*)/.exec(row(type, name).cells[3]!.querySelector("svg")!.getAttribute("class")!)![1]]
+    const { unmount } = show(fx.domains.pending.list)
+    expect([proxy("A", "blog.example.com"), proxy("CNAME", "shop.example.com")]).toEqual([["Proxied once active", "cloud-off"], ["DNS only", "cloud-off"]])
+    unmount()
+    const { records } = fx.domains.default.list
+    show({ ...fx.domains.default.list, records: records.map((r) => (r.hiddenBy === "" ? r : { ...r, proxied: true })) })
+    expect(proxy("A", "a.sub.example.com")).toEqual(["Not answered here", "cloud-off"])
+  })
+
   test("say why they are locked, or who answers instead", async () => {
     show(fx.domains.default.list)
     const user = userEvent.setup()

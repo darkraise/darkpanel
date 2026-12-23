@@ -43,7 +43,7 @@ function written(input: Input, before: DnsRecord): DnsRecord {
   if (r.type === "SRV") r.content = `${r.weight} ${r.port} ${r.target}`
   if (r.type === "CAA") r.content = `${r.flags} ${r.tag} "${r.value}"`
   if (r.type === "TXT" && !r.content.startsWith('"')) r.content = `"${r.content}"`
-  return { ...r, ttl: r.proxied ? 1 : r.ttl, throughProxy: r.proxied }
+  return { ...r, ttl: r.proxied ? 1 : r.ttl }
 }
 
 const line = (r: DnsRecord) => `${r.type} ${r.name} -> ${valueText(r)}${r.proxied ? ", proxied" : ""}`
@@ -129,7 +129,7 @@ export function dnsMock(state: DnsState) {
     const { kind, before, after } = plans.get(planId)!
     const n = String(changes.size)
     const id = `01MDNS${n.padStart(20, "0")}`
-    const record = after && { ...after, id: before?.id ?? n.padStart(32, "0"), changeId: before?.changeId ?? id }
+    const record = after && { ...after, id: before?.id ?? n.padStart(32, "0"), changeId: before?.changeId ?? id, throughProxy: after.proxied && !zone.paused }
     const { type, name, id: recordId } = (record ?? before)!
     records = [...records.filter((r) => r.id !== before?.id), ...(record === undefined ? [] : [record])]
     recent = [{ changeId: id, kind, type, name, state: "completed", at: fx.dnsNow }, ...recent]

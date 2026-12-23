@@ -91,12 +91,12 @@ function Name({ record, zone, called }: Pick<RowProps, "zone" | "called"> & { re
 function Proxy({ record, zone }: { record: DnsRecord; zone: Zone }) {
   const text = proxyText(record, zone)
   if (text === null) return "—"
-  const Icon = text.startsWith("Proxied") ? Cloud : CloudOff
+  const Icon = record.throughProxy ? Cloud : CloudOff
   return (
     <span className="flex items-center gap-1.5">
       <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       {/* The name needs the room more, so the longest text stands on two lines. */}
-      <span className={zone.paused ? "whitespace-nowrap" : "@3xl:min-w-26"}>{text}</span>
+      <span className={zone.paused || zone.status !== "active" ? "whitespace-nowrap" : "@3xl:min-w-26"}>{text}</span>
     </span>
   )
 }

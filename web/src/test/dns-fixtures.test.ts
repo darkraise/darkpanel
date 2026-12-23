@@ -58,7 +58,7 @@ describe("the DNS pages' fixtures", () => {
     expect(new Set(records.map((r) => r.id)).size).toBe(records.length)
     for (const r of records) {
       if (r.proxied) expect([r.ttl, r.proxiable, ["A", "AAAA", "CNAME"].includes(r.type)], r.name).toEqual([1, true, true])
-      if (zone.paused) expect(r.throughProxy, r.name).toBe(false)
+      if (zone.paused || zone.status !== "active") expect(r.throughProxy, r.name).toBe(false)
       else if (r.proxied && r.hiddenBy === "") expect(r.throughProxy, r.name).toBe(true)
     }
   })
