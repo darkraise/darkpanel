@@ -92,8 +92,9 @@ func refusal(t *testing.T, name string, z Zone, c Change, code errcode.Code, pat
 var final = []string{
 	// A name in use needs what the change left.
 	"the first address", "the first name servers", "its name server comes out of the proxy", "a tunnel host name comes back",
+	"agents get their first address", "they get it from a wildcard", "they get out of the proxy",
 	// Cloudflare would not take the old record again.
-	"an address goes from beside NS", "a circle goes", "one of eleven name servers goes",
+	"an address goes from beside NS", "it moves away from there", "a circle goes", "one of eleven name servers goes",
 }
 
 // permitted gives what Examine reports of a change that it must not refuse. Nor may it refuse the undo right after it:
@@ -709,8 +710,8 @@ func otherwise(z Zone, r Record) map[string]Record {
 }
 
 // TestExamineRandom tries what no table thinks of, in small zones whose records meet. No change makes Examine panic. A
-// record is locked when its deletion is refused, and then what its lock holds off does not pass unseen. And what is said
-// of a delegation is about names below it.
+// record is locked when its deletion is refused, and then what its lock holds off does not pass unseen. The undo right
+// after a change is refused only when the plan said so. And what is said of a delegation is about names below it.
 func TestExamineRandom(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: a fixed seed makes the cases reproducible
 	pick := func(list ...string) string { return list[r.IntN(len(list))] }
@@ -747,7 +748,10 @@ func TestExamineRandom(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, _ = Examine(z.With(c), z.Reverse(c))
+		said := slices.ContainsFunc(got.Notes, func(n string) bool { return strings.HasPrefix(n, "an undo would be refused") })
+		if _, undo := Examine(z.With(c), z.Reverse(c)); said != (undo != nil) {
+			fail(z, c, "the plan says %q, its undo gives %v", got.Notes, undo)
+		}
 		for _, f := range got.Findings {
 			if strings.Contains(f.Keys[0], "/delegation/") {
 				_, by, _ := strings.Cut(f.Message, "at or below ")

@@ -192,6 +192,7 @@ func getsProxied(before, after *Resolver, name string) bool {
 // Report is what a change that is not refused would do besides.
 type Report struct {
 	Findings []Finding // each fails its guard
+	Notes    []string  // lines of the plan
 }
 
 // Examine compares what the names of z answer before and after c. It refuses a
@@ -211,6 +212,7 @@ func Examine(z Zone, c Change) (Report, error) {
 	e.usedNames()
 	e.certificates()
 	e.origin()
+	e.notes()
 	return e.report, nil
 }
 
