@@ -477,7 +477,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## backups.plan.update v1
 
-Change a backup plan's sources, schedule, retention or limits.
+Change a backup plan's sources, schedule, retention or limits; what is left out stays as it is.
 
 | Operation | Request |
 |---|---|
@@ -492,25 +492,25 @@ Sent in the `input` field of the request body.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `excludes` | array of string | no | restic exclude patterns, at most 50. |
-| `randomDelaySeconds` | integer | no | Delay each run by up to this many seconds, at most 6 hours; 1 hour when omitted. |
-| `repo` | string | yes | The destination id of the host's repository the plan backs up into. |
-| `retention` | object | no | Snapshots to keep; daily 7, weekly 4 and monthly 6 when omitted. |
+| `excludes` | array of string | no | All its restic exclude patterns from now on, at most 50. |
+| `randomDelaySeconds` | integer | no | Delay each run by up to this many seconds, at most 6 hours. |
+| `repo` | string | no | The destination id of the host's repository the plan backs up into from now on. Its snapshots so far stay in the one before. |
+| `retention` | object | no | All the snapshots to keep from now on; a period left out here keeps none. The next run removes what this no longer keeps. |
 | `retention.daily` | integer | no |  |
 | `retention.hourly` | integer | no |  |
 | `retention.last` | integer | no |  |
 | `retention.monthly` | integer | no |  |
 | `retention.weekly` | integer | no |  |
 | `retention.yearly` | integer | no |  |
-| `schedule` | string | no | A systemd calendar expression; daily when omitted. |
-| `slug` | string | yes | The plan's name: lower case letters, digits and hyphens. |
-| `sources` | object | yes |  |
+| `schedule` | string | no | A systemd calendar expression. |
+| `slug` | string | yes | The plan to change. |
+| `sources` | object | no | All that the plan backs up from now on. The snapshots of what it no longer backs up together stay in the repository. |
 | `sources.instances` | array of string | no | Managed database instances; every database of each is dumped. |
 | `sources.paths` | array of string | no | Absolute, clean paths on the host. |
 | `sources.volumes` | array of object | no | Docker volumes, by name. |
 | `sources.volumes[].name` | string | yes |  |
 | `sources.volumes[].stopContainers` | boolean | no | Stop the containers that mount the volume while it is read. |
-| `timeoutSeconds` | integer | no | How long a run may take, 10 minutes to 24 hours; 6 hours when omitted. |
+| `timeoutSeconds` | integer | no | How long a run may take, 10 minutes to 24 hours. |
 
 ### Output
 

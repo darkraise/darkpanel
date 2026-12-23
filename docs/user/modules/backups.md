@@ -408,6 +408,14 @@ random delay but does not set it; the API and the CLI do. Its settings:
   more, starts again the containers it stopped and ends `partial`, or
   `failed` when it had stored nothing, with `core.deadline_exceeded`.
 
+An edit changes the settings you give and leaves the others as they are, so the
+API and the CLI need only the name and what is to change. The plan of the change
+lists each setting that differs, as it is and as it will be. Look at the
+retention there: when a period keeps fewer than before, the next run removes the
+snapshots beyond it, and the undo of the edit does not bring those back. The
+plan also names the snapshots that no run removes any more, because the plan no
+longer backs up the same sources together or uses another repository.
+
 Each plan is two systemd units: `darkpanel-backup-<plan>.service`, which runs
 `darkpanel agent backup run <plan>` at low CPU and I/O priority, and
 `darkpanel-backup-<plan>.timer`, which starts it on the schedule and catches
@@ -793,8 +801,8 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | `backups.repo.list` | Read | `read` on the host | Lists the host's repositories: destination name and kind, credentials version, size, snapshots and last check; the location for an admin of the host only. It also says which repositories the host forgot, for the controller. |
 | `backups.repo.credentials` | Compensable, never undone | `admin` on the host | Replaces the credentials a host's repository uses with a newer version; the controller applies it. |
 | `backups.plan.create` | Compensable | `admin` on the host | Adds a plan and its units and starts its timer. The undo deletes it. |
-| `backups.plan.update` | Compensable | `admin` on the host | Changes a plan. The undo restores the previous settings and units. |
-| `backups.plan.delete` | Compensable | `admin` on the host | Deletes a plan and its units; refused while it runs. Its snapshots stay. The undo puts it back. |
+| `backups.plan.update` | Compensable | `admin` on the host | Changes the settings of a plan that it is given. The undo restores the previous settings and units, but no snapshot that a run removed meanwhile. |
+| `backups.plan.delete` | Compensable | `admin` on the host | Deletes a plan and its units; refused while it runs. Its snapshots stay, and no run removes them any more. The undo puts the plan back, and its retention counts them again. |
 | `backups.plan.enable`, `backups.plan.disable` | Compensable | `admin` on the host | Starts or stops a plan's timer; each is the other's undo. |
 | `backups.plan.run` | Compensable, never undone | `operate` on the host | Runs a plan now; refused with `backups.running` while it runs. |
 | `backups.plan.list` | Read | `read` on the host | Lists the plans: schedule in words, next run, last run's state and whether one runs now. |

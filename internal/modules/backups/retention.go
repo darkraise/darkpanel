@@ -34,18 +34,22 @@ func due(last string, now time.Time, every time.Duration) bool {
 	return err != nil || at.After(now) || !now.Before(at.Add(every))
 }
 
+// keepRule is how many snapshots of a period, by restic's name for it, stay.
+type keepRule struct {
+	period string
+	n      int
+}
+
+func (k Retention) rules() []keepRule {
+	return []keepRule{{"last", k.Last}, {"hourly", k.Hourly}, {"daily", k.Daily}, {"weekly", k.Weekly}, {"monthly", k.Monthly}, {"yearly", k.Yearly}}
+}
+
 // keepArgs are restic forget's keep options for k.
 func keepArgs(k Retention) []string {
 	var out []string
-	for _, f := range []struct {
-		flag string
-		n    int
-	}{
-		{"--keep-last", k.Last}, {"--keep-hourly", k.Hourly}, {"--keep-daily", k.Daily},
-		{"--keep-weekly", k.Weekly}, {"--keep-monthly", k.Monthly}, {"--keep-yearly", k.Yearly},
-	} {
-		if f.n > 0 {
-			out = append(out, f.flag, strconv.Itoa(f.n))
+	for _, r := range k.rules() {
+		if r.n > 0 {
+			out = append(out, "--keep-"+r.period, strconv.Itoa(r.n))
 		}
 	}
 	return out
