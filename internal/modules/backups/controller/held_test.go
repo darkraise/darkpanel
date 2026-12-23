@@ -1096,6 +1096,25 @@ func TestForgottenWhileItIsSetUp(t *testing.T) {
 	}
 }
 
+// updateMeanwhile updates the rig's destination while another change runs:
+// whoever awaits that one advances the clock, so the update may be answered
+// before it is done.
+func (r *repoRig) updateMeanwhile(in controller.DestinationUpdateInput) core.PlanView {
+	r.t.Helper()
+	pv, err := r.env.plan("update", in)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	cv, err := r.env.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if cv = r.await(cv.ID); cv.State != core.StateCompleted {
+		r.t.Errorf("update: state %s, error %+v", cv.State, cv.Error)
+	}
+	return pv
+}
+
 // A host can leave its setup unfinished until the credentials were changed. The
 // plan of that change names it, and can leave it out.
 func TestUpdateDuringASetup(t *testing.T) {
@@ -1108,16 +1127,8 @@ func TestUpdateDuringASetup(t *testing.T) {
 					if withhold {
 						in, says = r.withholding("S3CRET-new"), "- sent to web-1 no more"
 					}
-					pv, err := r.env.plan("update", in)
-					if err != nil || !strings.Contains(diffText(pv), says) || strings.Count(diffText(pv), "sent to web-1") != 1 {
-						t.Errorf("update: %v, plan\n%s\nwant only %q", err, diffText(pv), says)
-					}
-					cv, err := r.env.engine.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
-					if err != nil {
-						t.Fatal(err)
-					}
-					if cv = r.await(cv.ID); cv.State != core.StateCompleted {
-						t.Errorf("update: state %s, error %+v", cv.State, cv.Error)
+					if pv := r.updateMeanwhile(in); !strings.Contains(diffText(pv), says) || strings.Count(diffText(pv), "sent to web-1") != 1 {
+						t.Errorf("update: plan\n%s\nwant only %q", diffText(pv), says)
 					}
 				})
 				r.watch(&hostReads{})
@@ -1389,6 +1400,72 @@ func TestWithheldByAnUpdate(t *testing.T) {
 	if got := r.hostSecret(repoHost); got != "S3CRET-fourth" {
 		t.Errorf("set up again the host holds %q, want the new credentials", got)
 	}
+}
+
+// An update can leave a host out while a setup of its repository has yet to
+// reach it. The setup then hands the host no secret, least of all the new one.
+func TestWithheldBeforeASetupReachesItsHost(t *testing.T) {
+	for name, begin := range map[string]func(r *repoRig, withhold func()) core.ChangeView{
+		"while its secret step waits for the host": func(r *repoRig, withhold func()) core.ChangeView {
+			// The controller keeps two passwords, so it asks the host first which
+			// one opens the repository, and with that hands it the secret.
+			if _, cv, err := r.adopt(repoHost, "of-another-kit"); err != nil || cv.State != core.StateCompleted {
+				r.t.Fatalf("adopt: %v, state %s, error %+v", err, cv.State, cv.Error)
+			}
+			r.disp.setOffline(repoHost, true)
+			_, cv, err := r.apply(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination, Existing: true})
+			if err != nil || cv.State != core.StateRecovering {
+				r.t.Fatalf("a setup without its host: %v, state %s, error %+v; want it waiting", err, cv.State, cv.Error)
+			}
+			withhold()
+			r.disp.setOffline(repoHost, false)
+			return r.awaitWhile(cv.ID, core.StateRecovering, core.StateApplying)
+		},
+		"once its secret step has read the old one": func(r *repoRig, withhold func()) core.ChangeView {
+			plain := kids{reg: r.reg, ctrl: r.ctrl, agents: r.agents}
+			r.ctrl.SetChildren(childHook{kids: plain, step: "keep", before: withhold})
+			defer r.ctrl.SetChildren(plain)
+			_, cv := r.init(true)
+			return cv
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepoRig(t)
+			r.setUp(repoHost, false)
+			r.forget(repoHost)
+			r.run.set(map[string]core.CmdResult{"cat config": opened})
+			cv := begin(r, func() {
+				r.updateMeanwhile(r.withholding("S3CRET-new"))
+				r.run.set(map[string]core.CmdResult{"cat config": opened})
+			})
+			if cv.State != core.StateFailed || cv.Error == nil || !strings.Contains(cv.Error.Message, string(errcode.PlanStateChanged)) {
+				t.Errorf("the setup ends %s, error %+v; want it refused", cv.State, cv.Error)
+			}
+			if len(r.run.envs) != 0 || r.agentRows() != 0 {
+				t.Errorf("after the update the host opened the repository with %v, and has %d; want it asked for nothing", r.run.envs, r.agentRows())
+			}
+			// The next setup is an admin's word again.
+			r.setUp(repoHost, true)
+			if got := r.hostSecret(repoHost); got != "S3CRET-new" || len(r.listed().CredentialsWithheld) != 0 {
+				t.Errorf("set up again the host holds %q, withheld from %v; want the credentials of now", got, r.listed().CredentialsWithheld)
+			}
+		})
+	}
+}
+
+// An adoption is planned for a host as it was then. An update that leaves the
+// host out is a later word of an admin.
+func TestAdoptionPlannedBeforeItsHostIsWithheld(t *testing.T) {
+	r := newRepoRig(t)
+	r.claim(r.destination, r.here())
+	r.watch(&hostReads{})
+	pv, err := r.plan(admin, "adopt", controller.AdoptInput{HostID: repoHost, Destination: r.destination, Password: "made-up-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.env.run("update", r.withholding("S3CRET-new"))
+	_, err = r.ctrl.Apply(context.Background(), admin, pv.PlanID, core.ApplyOptions{})
+	wantCode(t, "an adoption planned before the update", err, errcode.PlanStateChanged)
 }
 
 func TestOnlyTheNamedHostIsWithheld(t *testing.T) {

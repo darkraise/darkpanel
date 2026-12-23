@@ -155,7 +155,9 @@ update the destination:
 darkpanel backups destination update --id <id> --withhold <host> --input offsite.json
 ```
 
-An undo of that update does not send the host anything either.
+An undo of that update does not send the host anything either, and a setup of
+the host that was running then hands it nothing more: set it up anew if you want
+it back.
 
 The plan of an update says which hosts at the destination are not sent the
 credentials. It also names a host with a setup that has not ended: that host is

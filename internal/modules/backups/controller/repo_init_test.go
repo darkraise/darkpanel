@@ -376,12 +376,17 @@ func (r *repoRig) apply(p core.Principal, name string, in any) (core.PlanView, c
 	return pv, r.await(cv.ID), nil
 }
 
-// await advances the controller clock until change id is no longer applying,
-// undoing or releasing, and puts it back: how often that takes depends on the
-// machine, and no plan made before may expire by it. Each advance waits twice
-// as long as the one before: a setup's steps deadline is some 80 polls away,
-// which would pass within the time a busy machine needs for one step.
 func (r *repoRig) await(id string) core.ChangeView {
+	r.t.Helper()
+	return r.awaitWhile(id, core.StateApplying, core.StateUndoing, core.StateReleasing)
+}
+
+// awaitWhile advances the controller clock while change id is in one of states,
+// and puts it back: how often that takes depends on the machine, and no plan
+// made before may expire by it. Each advance waits twice as long as the one
+// before: a setup's steps deadline is some 80 polls away, which would pass
+// within the time a busy machine needs for one step.
+func (r *repoRig) awaitWhile(id string, states ...string) core.ChangeView {
 	r.t.Helper()
 	start, pause := r.clock.Now(), time.Millisecond
 	defer func() { r.clock.StepBack(r.clock.Now().Sub(start)) }()
@@ -390,7 +395,7 @@ func (r *repoRig) await(id string) core.ChangeView {
 		if err != nil {
 			r.t.Fatal(err)
 		}
-		if v.State != core.StateApplying && v.State != core.StateUndoing && v.State != core.StateReleasing {
+		if !slices.Contains(states, v.State) {
 			return v
 		}
 		if time.Now().After(deadline) {
@@ -1316,12 +1321,6 @@ func TestReplacedPasswordIsKept(t *testing.T) {
 		t.Error("the kit of the setup shows a password that was held before")
 	}
 
-	r.disp.setOffline(repoHost, true)
-	_, err := r.ctrl.ReadInternal(context.Background(), admin, repoRef("secret"),
-		json.RawMessage(`{"hostId":"`+repoHost+`","destination":"`+r.destination+`","existing":true}`))
-	wantCode(t, "the passwords of a host that is offline", err, errcode.HostOffline)
-	r.disp.setOffline(repoHost, false)
-
 	r.forget(repoHost)
 	r.watch(&hostReads{})
 	pv, err := r.planDelete()
@@ -1502,13 +1501,15 @@ func TestAttachmentOfAnotherHost(t *testing.T) {
 	}
 }
 
-func TestRepoStoreOnlyAsInitStep(t *testing.T) {
+func TestSecretAndStoreOnlyAsInitSteps(t *testing.T) {
 	r := newRepoRig(t)
 	_, err := r.plan(admin, "store", controller.StoreInput{HostID: repoHost, Destination: r.destination,
 		Location: "s3:https://minio:9000/b/p/web-1", CredentialsVersion: 1, Password: "planted"})
 	wantCode(t, "store outside init", err, errcode.Forbidden)
-	if _, err := r.ctrl.Read(context.Background(), admin, repoRef("secret"),
-		json.RawMessage(`{"hostId":"`+repoHost+`","destination":"`+r.destination+`"}`)); errcode.From(err).Code != errcode.ActionUnknown {
+	in := json.RawMessage(`{"hostId":"` + repoHost + `","destination":"` + r.destination + `"}`)
+	_, err = r.ctrl.ReadInternal(context.Background(), admin, repoRef("secret"), in)
+	wantCode(t, "secret outside init", err, errcode.Forbidden)
+	if _, err := r.ctrl.Read(context.Background(), admin, repoRef("secret"), in); errcode.From(err).Code != errcode.ActionUnknown {
 		t.Errorf("backups.repo.secret through the public read: %v, want %s", err, errcode.ActionUnknown)
 	}
 }

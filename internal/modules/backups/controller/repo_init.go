@@ -234,6 +234,22 @@ func loadHostRepo(ctx context.Context, q querier, hostID, destID string) (hostRe
 	return hr, nil
 }
 
+// goesOn refuses the next step of change, a setup of hr on host hostID, when the
+// repository was given up after it began. The setup would not stand, and until
+// it ends each step may hand the host a secret.
+func (hr hostRepo) goesOn(ctx context.Context, q querier, change, hostID string) error {
+	var over bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM backups_given_up WHERE host_id = ? AND destination_id = ? AND at >= ?)`,
+		hostID, hr.dest.ID, change).Scan(&over); err != nil {
+		return fmt.Errorf("backups: read whether %s gave its repository up: %w", hostID, err)
+	}
+	if over {
+		return errcode.New(errcode.PlanStateChanged, "after this setup began, "+hr.hostName+" was asked to forget its repository at destination "+hr.dest.Name+
+			", or an update of the destination left the host out; if it is to back up there, set the repository up again")
+	}
+	return nil
+}
+
 func passwordAD(hostID, destID string) string {
 	return "backups_repo_passwords.password_ct." + hostID + "." + destID
 }
@@ -469,6 +485,18 @@ func repoSecret(ctx context.Context, env core.Env, in SecretInput) (core.Reveale
 	if err != nil {
 		return core.Revealed[RepoSecrets]{}, err
 	}
+	setup, err := unfinished(ctx, env.DB.Read())
+	switch {
+	case err != nil:
+		return core.Revealed[RepoSecrets]{}, err
+	case !setup.at(in.HostID, hr.dest.ID):
+		return core.Revealed[RepoSecrets]{}, errcode.New(errcode.Forbidden, refSecret.Name+" runs only as a step of "+refInit.Name)
+	}
+	// Asked once the secret is read: an update that left the host out by then is
+	// seen, and one that is stored later has another secret.
+	if err := hr.goesOn(ctx, env.DB.Read(), setup.Change, in.HostID); err != nil {
+		return core.Revealed[RepoSecrets]{}, err
+	}
 	pw, err := setupPassword(ctx, env, in, hr, secret)
 	if err != nil {
 		return core.Revealed[RepoSecrets]{}, err
@@ -596,6 +624,10 @@ func (repoStore) Apply(ctx context.Context, env core.Env, in StoreInput) (Stored
 			return core.Definite(errcode.New(errcode.PlanStateChanged, "destination "+hr.dest.Name+" moved since the repository was planned"))
 		}
 		if in.Keep {
+			// The next step hands the host the secret.
+			if err := hr.goesOn(ctx, tx, env.Call.ParentChangeID, in.HostID); err != nil {
+				return core.Definite(err)
+			}
 			return keepForSetup(ctx, tx, env.Sealer, in)
 		}
 		fresh, err = holdPassword(ctx, tx, env.Sealer, in.HostID, in.Destination, in.Password, in.CredentialsVersion, false)
