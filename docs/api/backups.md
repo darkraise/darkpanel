@@ -61,6 +61,7 @@ Returned in the `output` field of the change that apply returns.
 | `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
+| `settingUp` | array of string | no | Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts. |
 | `sftp` | object or null | no |  |
 | `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups. |
 
@@ -104,6 +105,7 @@ Returned in the `output` field of the change that apply returns.
 | `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
+| `settingUp` | array of string | no | Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts. |
 | `sftp` | object or null | no |  |
 | `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups. |
 
@@ -144,6 +146,7 @@ Returned in the `output` field of the response.
 | `destinations[].newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold. |
 | `destinations[].outOfDate` | array of string | yes |  |
 | `destinations[].s3` | object or null | no |  |
+| `destinations[].settingUp` | array of string | no | Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts. |
 | `destinations[].sftp` | object or null | no |  |
 | `destinations[].withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups. |
 
@@ -265,6 +268,7 @@ Returned in the `output` field of the change that apply returns.
 | `newerCredentials` | array of string | no | Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold. |
 | `outOfDate` | array of string | yes |  |
 | `s3` | object or null | no |  |
+| `settingUp` | array of string | no | Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts. |
 | `sftp` | object or null | no |  |
 | `withoutPassword` | array of string | no | Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups. |
 

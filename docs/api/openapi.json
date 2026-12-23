@@ -1027,6 +1027,13 @@
               }
             ]
           },
+          "settingUp": {
+            "description": "Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "sftp": {
             "oneOf": [
               {
@@ -1254,6 +1261,13 @@
               }
             ]
           },
+          "settingUp": {
+            "description": "Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "sftp": {
             "oneOf": [
               {
@@ -1464,6 +1478,13 @@
                 "type": "null"
               }
             ]
+          },
+          "settingUp": {
+            "description": "Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "sftp": {
             "oneOf": [
@@ -1947,6 +1968,13 @@
                 "type": "null"
               }
             ]
+          },
+          "settingUp": {
+            "description": "Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "sftp": {
             "oneOf": [

@@ -608,8 +608,13 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 	if err != nil {
 		return Destination{}, err
 	}
+	sent, err := recipients(ctx, q, r.ID)
+	if err != nil {
+		return Destination{}, err
+	}
 	d := view(r)
 	d.Hosts = userNames(hosts)
+	d.SettingUp = userNamesOf(sent, func(u user) bool { return u.SettingUp != "" })
 	for _, u := range hosts {
 		switch {
 		case u.newer(r):
@@ -1655,6 +1660,7 @@ type Destination struct {
 	CredentialsVersion  int       `json:"credentialsVersion"`
 	Hosts               []string  `json:"hosts"`
 	OutOfDate           []string  `json:"outOfDate"`
+	SettingUp           []string  `json:"settingUp,omitempty" jsonschema_description:"Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts."`
 	NewerCredentials    []string  `json:"newerCredentials,omitempty" jsonschema_description:"Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold."`
 	CredentialsWithheld []string  `json:"credentialsWithheld,omitempty" jsonschema_description:"Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, give the controller the password of its recovery kit with backups.repo.adopt: the host keeps its backup plans and is sent the credentials from then on. backups.destination.delete takes these hosts in giveUp."`
 	WithoutPassword     []string  `json:"withoutPassword,omitempty" jsonschema_description:"Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups."`

@@ -397,7 +397,7 @@ func TestRestoreLooksAtTheBackupDestinations(t *testing.T) {
 		"**Set up again**", "names the hosts that are sent its credentials", "given up", "--withhold", "added since", unknown, "add the destination again",
 		"**Use the existing repository**", "backup plans", "forget the old one")
 	for _, page := range []string{"docs/user/modules/backups.md", "schemas/backups.destination.list/v1.json"} {
-		dcMentions(t, page, "withoutPassword", "newerCredentials", "outOfDate", "cannotForget", "credentialsWithheld", "elsewhere")
+		dcMentions(t, page, "withoutPassword", "newerCredentials", "outOfDate", "cannotForget", "credentialsWithheld", "elsewhere", "settingUp")
 	}
 	dcMentions(t, "docs/user/modules/backups.md", "darkpanel change release", "`withhold`")
 	// What brings a host under credentialsWithheld its credentials back.

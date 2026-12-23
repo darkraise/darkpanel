@@ -1124,13 +1124,25 @@ func TestUpdateDuringASetup(t *testing.T) {
 				r := newRepoRig(t)
 				begin(r, func() {
 					in, says := updateOf(r.destination, rotated("AKIA2", "S3CRET-new")), "sent to web-1 too once change "
+					var after []string
 					if withhold {
 						in, says = r.withholding("S3CRET-new"), "- sent to web-1 no more"
+					} else {
+						after = []string{"web-1"}
+					}
+					if got := r.listed().SettingUp; !slices.Equal(got, []string{"web-1"}) {
+						t.Errorf("setting up %v, want web-1, which the plan names", got)
 					}
 					if pv := r.updateMeanwhile(in); !strings.Contains(diffText(pv), says) || strings.Count(diffText(pv), "sent to web-1") != 1 {
 						t.Errorf("update: plan\n%s\nwant only %q", diffText(pv), says)
 					}
+					if got := r.listed().SettingUp; !slices.Equal(got, after) {
+						t.Errorf("after the update setting up %v, want %v", got, after)
+					}
 				})
+				if got := r.listed().SettingUp; len(got) != 0 {
+					t.Errorf("setting up %v once the setup has ended, want none", got)
+				}
 				r.watch(&hostReads{})
 				if withhold {
 					r.wantWithheld("withheld meanwhile", "S3CRET-third")
