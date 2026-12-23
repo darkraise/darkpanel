@@ -142,7 +142,8 @@ UTC with today as the last one, and none begins before the monitor was added.
   programs use a proxy.
 - **Sign-ins.** A check sends no password, cookie or header of yours. Where a
   page asks for a sign-in, watch a health page, or accept the status that a
-  stranger gets, such as `401`.
+  stranger gets, such as `401`. When a proxy in front of the page asks for it,
+  that status says nothing about the page.
 
 ### Watch the panel from outside
 
@@ -262,8 +263,13 @@ place is named only to those who may read that host.
 DERP and [Headscale](headscale.md) servers, of Cloudflare tunnels, and those that
 Nginx Proxy Manager serves on any host. A name that several of them know is
 offered once, with the address that the first of these has for it. It belongs to
-the host they name, or to none when they name two. Behind an access list the proxy
-answers 401 or 403 to a check, so both are accepted there.
+the host they name, or to none when they name two.
+
+Behind an access list the proxy answers 401 or 403 to a check, so both are
+accepted there. The proxy does so before it asks the site. Such a monitor
+therefore watches the proxy alone, and stays `up` when the site behind it is dead.
+Add a second one for the inner address of the site, such as
+`http://192.168.1.20:8080`, checked from a host that reaches it.
 
 Names that begin with `*.` are left out. So are names that an `http` monitor
 watches already and proxy hosts that are turned off, which the answer counts. A

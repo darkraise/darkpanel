@@ -29504,7 +29504,7 @@
             "type": "boolean"
           },
           "expectStatus": {
-            "description": "The accepted codes and ranges; empty for the default.",
+            "description": "The accepted codes and ranges; empty for the default. Behind an access list they include 401 and 403, which the proxy answers without asking the site: such a monitor tells whether the proxy works, and nothing about the site.",
             "type": "string"
           },
           "hostId": {

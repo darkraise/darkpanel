@@ -277,7 +277,7 @@ type Suggestion struct {
 	Target          string   `json:"target" jsonschema_description:"The URL to check."`
 	HostID          string   `json:"hostId" jsonschema_description:"The host it belongs to; empty when that is none or not certain."`
 	HostName        string   `json:"hostName"`
-	ExpectStatus    string   `json:"expectStatus" jsonschema_description:"The accepted codes and ranges; empty for the default."`
+	ExpectStatus    string   `json:"expectStatus" jsonschema_description:"The accepted codes and ranges; empty for the default. Behind an access list they include 401 and 403, which the proxy answers without asking the site: such a monitor tells whether the proxy works, and nothing about the site."`
 	AcceptUntrusted bool     `json:"acceptUntrusted" jsonschema_description:"Whether its certificate is self-signed on purpose."`
 	Sources         []string `json:"sources" jsonschema_description:"Where Darkpanel knows it from, in words, such as: Nginx Proxy Manager on web-1."`
 }

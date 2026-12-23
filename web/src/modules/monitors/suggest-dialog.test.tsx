@@ -36,6 +36,9 @@ test("tests and adds the ticked names only", async () => {
     "3 names are monitored already.", "2 proxy hosts are turned off.", "web-3 did not answer, so its names are missing.",
     "Nginx Proxy Manager on web-1 knows more names than fit here. They follow once some of these are monitored.",
   ])
+  // Behind an access list the proxy answers a check itself.
+  const warned = within(screen.getByRole("table", { name: "Suggestions" })).getAllByRole("row").filter((r) => /tells whether the proxy answers, not whether the site does/.test(r.textContent))
+  expect(warned.map((r) => within(r).getByRole("checkbox"))).toEqual([await tick("admin.example.com")])
   await user.click(screen.getByRole("button", { name: "Add monitors" }))
   expect((await screen.findByRole("alert")).textContent).toBe("Tick the names you want first.")
 

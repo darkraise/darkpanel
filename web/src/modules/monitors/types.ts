@@ -189,7 +189,8 @@ export interface Suggestion {
   // Empty for none, or when several hosts have it.
   hostId: string
   hostName: string
-  // Empty for the default.
+  // Empty for the default. Only a site behind an access list has another: there the
+  // proxy answers a check itself.
   expectStatus: string
   acceptUntrusted: boolean
   // Where it is known from, in words.

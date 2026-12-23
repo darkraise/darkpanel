@@ -565,7 +565,7 @@ Returned in the `output` field of the response.
 | `monitored` | integer | yes | How many names are left out because an http monitor watches them already. |
 | `suggestions` | array of object | yes | By name. |
 | `suggestions[].acceptUntrusted` | boolean | yes | Whether its certificate is self-signed on purpose. |
-| `suggestions[].expectStatus` | string | yes | The accepted codes and ranges; empty for the default. |
+| `suggestions[].expectStatus` | string | yes | The accepted codes and ranges; empty for the default. Behind an access list they include 401 and 403, which the proxy answers without asking the site: such a monitor tells whether the proxy works, and nothing about the site. |
 | `suggestions[].hostId` | string | yes | The host it belongs to; empty when that is none or not certain. |
 | `suggestions[].hostName` | string | yes |  |
 | `suggestions[].name` | string | yes | A free name for the monitor. |

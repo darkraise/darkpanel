@@ -173,7 +173,10 @@ function Row({ id, suggestion: s, ticked, full, testing, tested, error, onTick }
         </div>
       </TableCell>
       <TableCell data-label="Address" className={STACKED_CELL}>
-        <div className={`max-w-[20cqi] font-mono text-xs ${WRAPPED}`}>{s.target}</div>
+        <div className={`flex max-w-[20cqi] flex-col gap-1 @max-3xl:items-end ${WRAPPED}`}>
+          <span className="font-mono text-xs">{s.target}</span>
+          {s.expectStatus !== "" && <span className="text-xs text-muted-foreground">Behind an access list: this tells whether the proxy answers, not whether the site does.</span>}
+        </div>
       </TableCell>
       <TableCell data-label="Found in" className={STACKED_CELL}>
         <div className={`max-w-[16cqi] ${WRAPPED}`}>{s.sources.join(", ")}</div>
