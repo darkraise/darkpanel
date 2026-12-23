@@ -18,7 +18,11 @@ func Check(ctx context.Context, deps ext.Deps, host string) (why string, err err
 // rules of ruleSet and had no finding.
 func Told(j rules.Judgement, ruleSet int) *core.NotifyFacts {
 	now := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
-	return (&history{}).settle(j, stamp(now.Add(-day)), ruleSet, now).facts(false)
+	var h history
+	for _, o := range j.Outcomes {
+		h.outcomes = append(h.outcomes, outcome{Outcome: rules.Outcome{ID: o.ID}, Rules: ruleSet})
+	}
+	return h.settle(j, stamp(now.Add(-day)), now).facts(false)
 }
 
 // Slot is the last moment up to now at which a host was due.

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,7 +17,8 @@ const (
 	// remembered is how long a finding that comes and goes is no news when it
 	// returns, and how long one stands that nobody could look at again.
 	remembered = 7 * day
-	// kept is how long an acceptance outlives its end, or its finding.
+	// kept is how long an acceptance outlives its finding, or its end and the
+	// check that told it.
 	kept = 90 * day
 	// maxCounted is the highest number a message can name.
 	maxCounted = 9999
@@ -38,11 +40,11 @@ func unsure(outcome, reason string) bool {
 // and how many of all are new or were accepted until now.
 type news struct{ critical, high, fresh, reopened int }
 
-func (n *news) add(severity string, count int) {
+func (n *news) add(severity string) {
 	if severity == report.SeverityCritical {
-		n.critical += count
+		n.critical++
 	} else {
-		n.high += count
+		n.high++
 	}
 }
 
@@ -69,35 +71,47 @@ func (n news) facts(first bool) *core.NotifyFacts {
 }
 
 // settle brings h up to a check made now, and returns what of it is news.
-// before is when the check before was made, "" for the first one, and by
-// which rules.
-func (h *history) settle(j rules.Judgement, before string, ruleSet int, now time.Time) news {
+// before is when the check before was made, "" for the first one.
+func (h *history) settle(j rules.Judgement, before string, now time.Time) news {
 	at, lately, long := stamp(now), stamp(now.Add(-remembered)), stamp(now.Add(-kept))
-	first := before == ""
 	var out news
 	was := map[key]finding{}
 	for _, f := range h.findings {
 		was[f.key] = f
 	}
-	crowded := map[string]bool{} // the checks that had more findings than are stored
+	outcomes := map[string]outcome{}
 	for _, o := range h.outcomes {
-		crowded[o.ID] = o.More != nil
+		outcomes[o.ID] = o
 	}
 	blurred := map[string]bool{} // the checks that could not see everything now
-	h.findings = nil
+	h.findings, h.outcomes = nil, nil
 	for _, o := range j.Outcomes {
+		last, next := outcomes[o.ID], outcome{Outcome: o, Rules: rules.RuleSet}
 		blurred[o.ID] = unsure(o.Outcome, o.Reason)
-		otherRules := !first && o.Since > ruleSet
+		if before != "" && o.Outcome == report.OutcomeUnknown {
+			next.Rules = last.Rules
+		}
+		otherRules := before != "" && o.Since > last.Rules
+
+		var open []finding
+		var beyond report.Severities // how many are open and not listed
+		counted := at
+		if blurred[o.ID] && last.Counted > lately {
+			beyond, counted = *last.More, last.Counted // nobody may have looked at them since
+		}
 		for _, g := range o.Findings {
 			id := key{o.ID, g.Object}
 			f, known := was[id]
 			delete(was, id)
+			if n := beyond.Of(g.Severity); *n > 0 && (!known || f.goneAt != "") {
+				*n-- // it can be one of those
+			}
 			if !known {
 				f = finding{key: id, firstSeen: at}
 			}
 			f.severity, f.fingerprint, f.data, f.seenAt, f.goneAt = g.Severity, g.Fingerprint, g.Data, at, ""
 			worse := f.rate(g.Sure, g.Severity, before, at, lately)
-			h.findings = append(h.findings, f)
+			open = append(open, f)
 
 			a := h.acceptance(id)
 			ended := a != nil && a.review(g, at)
@@ -111,16 +125,13 @@ func (h *history) settle(j rules.Judgement, before string, ruleSet int, now time
 			case a != nil && !a.told:
 				// While the severity is only feared, the end is still to be told.
 				if a.told = severe || g.Sure == g.Severity; severe {
-					out.add(g.Sure, 1)
+					out.add(g.Sure)
 					out.reopened++
 				}
-			case worse && (known || !crowded[o.ID]):
-				out.add(g.Sure, 1)
+			case worse && (known || last.More == nil):
+				out.add(g.Sure)
 				out.fresh++
 			}
-		}
-		if n := len(o.Findings); first && o.More != nil && o.Findings[n-1].Sure == o.Findings[n-1].Severity {
-			out.critical, out.high = out.critical+o.More.Critical, out.high+o.More.High
 		}
 		for _, object := range o.Unconfirmed {
 			id := key{o.ID, object}
@@ -128,27 +139,40 @@ func (h *history) settle(j rules.Judgement, before string, ruleSet int, now time
 			delete(was, id)
 			if f.seenAt > lately {
 				f.rate("", report.SeverityCritical, before, at, lately)
-				h.findings = append(h.findings, f)
+				open = append(open, f)
 			}
+		}
+
+		slices.SortFunc(open, worstFirst)
+		listed := open[:min(len(open), report.MaxFindings)]
+		h.findings = append(h.findings, listed...)
+		if len(listed) == 0 || beyond == (report.Severities{}) {
+			beyond, counted = report.Severities{}, at
+		}
+		for _, f := range open[len(listed):] {
+			*beyond.Of(f.severity)++
+			was[f.key] = f // remembered like one that is gone
 		}
 		if comesAndGoes(o.ID) {
 			h.findings = append(h.findings, gone(was, o.ID, at, lately)...)
 		}
+		if beyond != (report.Severities{}) {
+			next.More, next.Counted = &beyond, counted
+		}
+		h.outcomes = append(h.outcomes, next)
 	}
 	h.accepted = slices.DeleteFunc(h.accepted, func(a *acceptance) bool {
-		if a.holds() {
-			return a.seenAt < long && !blurred[a.check]
-		}
-		return a.endedAt < long
+		return max(a.seenAt, a.endedAt) < long && (a.told || !blurred[a.check])
 	})
-	h.outcomes = j.Outcomes
 	return out
 }
 
 // review holds an acceptance against what a check found at a moment, and
 // reports whether that ends it. A severity that is only feared does not.
 func (a *acceptance) review(g rules.Finding, at string) (ended bool) {
-	a.seenAt = at
+	if !a.told {
+		a.seenAt = at
+	}
 	switch {
 	case !a.holds():
 		return false
@@ -182,8 +206,9 @@ func (f *finding) rate(sure, feared, before, at, lately string) (worse bool) {
 	return worse
 }
 
-// gone are the findings of a check that were not found again and are
-// remembered, the last to go first.
+// gone are the findings of a check that were not found again, or are not
+// listed any more, and are remembered: the last to go first, and of those the
+// worst.
 func gone(was map[key]finding, check, at, lately string) []finding {
 	var out []finding
 	for id, f := range was {
@@ -197,6 +222,6 @@ func gone(was map[key]finding, check, at, lately string) []finding {
 			out = append(out, f)
 		}
 	}
-	slices.SortFunc(out, func(a, b finding) int { return strings.Compare(b.goneAt, a.goneAt) })
+	slices.SortFunc(out, func(a, b finding) int { return cmp.Or(strings.Compare(b.goneAt, a.goneAt), worstFirst(a, b)) })
 	return out[:min(len(out), report.MaxFindings)]
 }

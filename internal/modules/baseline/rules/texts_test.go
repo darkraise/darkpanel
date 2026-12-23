@@ -44,9 +44,6 @@ func sound(t testing.TB, j Judgement) {
 		if !whole[o.Outcome] {
 			t.Errorf("%s: %s with %d findings, reason %q and read %q", o.ID, o.Outcome, len(o.Findings), got.Reason, got.Read)
 		}
-		if len(o.Findings) > report.MaxFindings || o.More != nil && len(o.Findings) < report.MaxFindings {
-			t.Errorf("%s: %d findings and %+v more", o.ID, len(o.Findings), o.More)
-		}
 		seen := map[string]bool{}
 		for _, f := range o.Findings {
 			at := o.ID + " " + f.Object

@@ -257,14 +257,34 @@ func TestAcceptRefusals(t *testing.T) {
 
 	// Nor is one accepted as critical that is only high by then.
 	r.world("root")
-	r.days("root", 1, map[int]step{0: is(rootSignsIn("open"))})
-	if p, err = r.plan(admin, accept, r.shown("root", "ssh.root-password", "")); err != nil {
+	r.days("root", 1, map[int]step{0: is(jailed, rootSignsIn("open"))})
+	seen := r.shown("root", "ssh.root-password", "")
+	if p, err = r.plan(admin, accept, seen); err != nil {
 		t.Fatal(err)
 	}
 	r.change("root", rootSignsIn("refused"))
 	r.check("root")
 	if _, err = r.engine.Apply(ctx, admin, p.PlanID, core.ApplyOptions{}); errcode.From(err).Code != errcode.PlanStateChanged {
 		t.Errorf("a plan about a more severe finding answers %v", err)
+	}
+	// Whoever still sees it as critical accepts what it is now, high, and so
+	// not that it becomes critical again.
+	if got, want := r.planned(accept, seen), `+ Accept "Root can sign in over SSH with a password" on web-root (high)
+  value: password
+  without an end date
+  ends earlier when this changes or becomes more severe
+  reason: It is fine here`; seen.Severity != "critical" || got != want {
+		t.Errorf("the plan of one that was %s says\n%s\nwant\n%s", seen.Severity, got, want)
+	}
+	if got, stored := r.decide(accept, seen), r.number(`SELECT count(*) FROM baseline_acceptances WHERE host_id = 'root' AND severity = 'high'`); got.Severity != "high" || stored != 1 {
+		t.Errorf("a high finding is accepted as %s, and %d rows say high", got.Severity, stored)
+	}
+	r.fake.Advance(day)
+	if told, want := r.days("root", 2, map[int]step{1: is(rootSignsIn("open"))}), []string{"1: Accepted findings on web-root are open again: 1 critical"}; !slices.Equal(told, want) {
+		t.Errorf("when it is critical again it told %q, want %q", told, want)
+	}
+	if a := r.accepted("root", "ssh.root-password"); a.Ended != report.EndedWorse {
+		t.Errorf("a finding accepted as high is critical, and its acceptance %+v", a)
 	}
 
 	// One that is gone and only remembered cannot be accepted, but an
@@ -273,7 +293,7 @@ func TestAcceptRefusals(t *testing.T) {
 	r.days("h", 1, map[int]step{0: is(stops("vpn"))})
 	_, err = r.plan(admin, accept, good)
 	wantCode(t, err, errcode.NotFound, "No open finding docker.privileged on web-h")
-	if got, want := r.planned(reopen, good.FindingInput), `- Accept "docker.privileged" on web-h (high)
+	if got, want := r.planned(reopen, good.FindingInput), `- Accept "docker.privileged, container:vpn" on web-h (high)
   value: pid: host, privileged
   without an end date
   reason: It is fine here`; got != want {
@@ -294,8 +314,8 @@ func (r *rig) acceptedAsShown(host, check, object string) controller.AcceptInput
 func TestWhoAccepted(t *testing.T) {
 	r := newRig(t)
 	r.world("h")
-	r.days("h", 1, map[int]step{0: is(toor)})
-	in := r.shown("h", "accounts.uid0", "account:toor")
+	r.days("h", 1, map[int]step{0: is(unlocked("guest"))})
+	in := r.shown("h", "accounts.empty-password", "account:guest")
 	token := r.env(core.Principal{Actor: "token:t1", UserID: "u1", TokenID: "t1", Scope: core.ScopeAdmin})
 	apply := func() {
 		t.Helper()
@@ -307,7 +327,7 @@ func TestWhoAccepted(t *testing.T) {
 		return action(t, name).Handler.Verify(context.Background(), token, json.RawMessage(mustJSON(t, in)), json.RawMessage(`null`))
 	}
 	apply()
-	if got := r.accepted("h", "accounts.uid0"); got.By != "mia" {
+	if got := r.accepted("h", "accounts.empty-password"); got.By != "mia" {
 		t.Errorf("what mia accepted with a token is accepted by %q", got.By)
 	}
 	// After a restart in the middle of a change its own input is all that is
@@ -318,7 +338,11 @@ func TestWhoAccepted(t *testing.T) {
 	if err := verify(reopen, in.FindingInput); err == nil || !strings.HasSuffix(err.Error(), "is still accepted") {
 		t.Errorf("an acceptance that holds is taken for a withdrawn one: %v", err)
 	}
-	for _, other := range []string{"reason = 'x'", "until = '2027-01-31'", "severity = 'high'", "fingerprint = 'x'"} {
+	r.exec(`UPDATE baseline_acceptances SET severity = 'medium'`) // which the finding was by then
+	if err := verify(accept, in); err != nil {
+		t.Error(err)
+	}
+	for _, other := range []string{"reason = 'x'", "until = '2027-01-31'", "severity = 'critical'", "fingerprint = 'x'"} {
 		apply()
 		r.exec(`UPDATE baseline_acceptances SET ` + other)
 		if err := verify(accept, in); err == nil || !strings.HasSuffix(err.Error(), "was not accepted as the change says") {

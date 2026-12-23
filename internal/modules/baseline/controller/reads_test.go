@@ -29,6 +29,7 @@ func TestReportStates(t *testing.T) {
 	r.host("f-revoked", "revoked", "baseline")
 	r.host("g-checked", "enrolled", "baseline")
 	r.host("h-failed", "enrolled", "baseline")
+	r.host("h-waited", "enrolled", "baseline")
 	r.host("i-offline", "enrolled", "baseline")
 	// The agent was put back to a version without the module.
 	r.host("j-back", "enrolled", "hostinfo", "baseline")
@@ -43,7 +44,8 @@ func TestReportStates(t *testing.T) {
 	r.turnOff("m-old-off", "baseline")
 	r.exec(`INSERT INTO baseline_reports (host_id, rule_set, checked_at) VALUES ('g-checked', 1, '2026-12-22T04:12:00Z')`)
 	r.exec(`INSERT INTO baseline_reports (host_id, attempt_at, attempt_code, attempt_text) VALUES
-		('h-failed', '2026-12-22T04:12:00Z', 'internal', 'The host did not answer in time.')`)
+		('h-failed', '2026-12-22T11:12:00Z', 'internal', 'The host did not answer in time.'),
+		('h-waited', '2026-12-22T04:12:00Z', 'internal', 'The host did not answer in time.')`)
 	r.exec(`INSERT INTO baseline_reports (host_id, rule_set, checked_at, attempt_at, attempt_code, attempt_text) VALUES
 		('d-off', 1, '2026-12-21T04:12:00Z', '2026-12-22T04:12:00Z', 'internal', 'The host did not answer in time.'),
 		('f-revoked', 1, '2026-12-21T04:12:00Z', '2026-12-22T04:12:00Z', 'internal', 'The host did not answer in time.'),
@@ -51,21 +53,23 @@ func TestReportStates(t *testing.T) {
 		('j-back', 1, '2026-12-21T04:12:00Z', '2026-12-22T04:12:00Z', 'internal', 'The host did not answer in time.')`)
 
 	const seen, before, last = "2026-12-22T11:59:30Z", "2026-12-21T04:12:00Z", "2026-12-22T04:12:00Z"
-	late := func(nextAt string) *report.Attempt {
-		return &report.Attempt{At: last, Reason: "The host did not answer in time.", NextAt: nextAt}
+	late := func(at, nextAt string) *report.Attempt {
+		return &report.Attempt{At: at, Reason: "The host did not answer in time.", NextAt: nextAt}
 	}
 	want := []report.Row{
 		{HostID: "a-new", State: report.StateNever},
 		{HostID: "b-never", State: report.StateNever, LastSeenAt: seen},
 		{HostID: "c-old", State: report.StateOldAgent, LastSeenAt: seen},
-		{HostID: "d-off", State: report.StateOff, LastSeenAt: seen, CheckedAt: before, Failed: late("")},
+		{HostID: "d-off", State: report.StateOff, LastSeenAt: seen, CheckedAt: before, Failed: late(last, "")},
 		{HostID: "e-pending", State: report.StatePending},
-		{HostID: "f-revoked", State: report.StateRevoked, LastSeenAt: seen, CheckedAt: before, Failed: late("")},
+		{HostID: "f-revoked", State: report.StateRevoked, LastSeenAt: seen, CheckedAt: before, Failed: late(last, "")},
 		{HostID: "g-checked", State: report.StateChecked, LastSeenAt: seen, CheckedAt: last},
-		{HostID: "h-failed", State: report.StateFailed, LastSeenAt: seen, Failed: late("2026-12-22T05:12:00Z")},
+		{HostID: "h-failed", State: report.StateFailed, LastSeenAt: seen, Failed: late("2026-12-22T11:12:00Z", "2026-12-22T12:12:00Z")},
+		// The next try was due hours ago, so the host has not been there since.
+		{HostID: "h-waited", State: report.StateFailed, LastSeenAt: seen, Failed: late(last, "")},
 		{HostID: "i-offline", State: report.StateChecked, LastSeenAt: seen, CheckedAt: before,
 			Failed: &report.Attempt{At: last, Reason: "The host is offline."}},
-		{HostID: "j-back", State: report.StateOldAgent, LastSeenAt: seen, CheckedAt: before, Failed: late("")},
+		{HostID: "j-back", State: report.StateOldAgent, LastSeenAt: seen, CheckedAt: before, Failed: late(last, "")},
 		{HostID: "k-new", State: report.StateNever},
 		{HostID: "l-new-off", State: report.StateOff},
 		{HostID: "m-old-off", State: report.StateOff, LastSeenAt: seen},
@@ -276,10 +280,15 @@ func TestTheListAgreesWithTheReports(t *testing.T) {
 	}
 	// The worst one can be one that the last check could not look at again.
 	r.change("a", loses(facts.PartAccounts))
+	r.change("c", loses(facts.PartDocker))
 	r.fake.Advance(time.Hour)
 	r.check("a")
+	r.check("c")
 	if w := r.row("a").Worst; w == nil || !w.Unconfirmed || w.Severity != "critical" {
 		t.Errorf("the worst finding is %+v, want an unconfirmed one", w)
+	}
+	if w := r.row("c").Worst; w == nil || !w.Unconfirmed || w.Title != "Containers with the host's rights" {
+		t.Errorf("the worst finding is %+v, want one that is not listed and unconfirmed", w)
 	}
 	// Of each check the worst findings come first, and of the worst ones the
 	// list names that of the first check.

@@ -84,7 +84,7 @@ func (s *service) look(ctx context.Context, host string) (rules.Answers, error) 
 func (s *service) record(ctx context.Context, hostID string, a rules.Answers, began time.Time) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		now := s.clock.Now().UTC().Truncate(time.Second)
-		h, checked, err := stillChecked(ctx, tx, hostID)
+		h, checked, err := stillChecked(ctx, tx, hostID, now)
 		if err != nil || !checked {
 			return err
 		}
@@ -102,7 +102,7 @@ func (s *service) record(ctx context.Context, hostID string, a rules.Answers, be
 			}
 		}
 		j := rules.Judge(a, rows, moment(h.joined), now)
-		tell := past.settle(j, h.checkedAt, h.ruleSet, now)
+		tell := past.settle(j, h.checkedAt, now)
 		if j.UpdatesRead {
 			past.updatesAt = stamp(now)
 			if err := saveUpdates(ctx, tx, hostID, j.Updates); err != nil {
@@ -134,8 +134,8 @@ func (s *service) record(ctx context.Context, hostID string, a rules.Answers, be
 }
 
 // stillChecked reads a host, and reports whether it is one that is checked.
-func stillChecked(ctx context.Context, tx *sql.Tx, hostID string) (h host, checked bool, err error) {
-	h, err = loadHost(ctx, tx, hostID)
+func stillChecked(ctx context.Context, tx *sql.Tx, hostID string, now time.Time) (h host, checked bool, err error) {
+	h, err = loadHost(ctx, tx, hostID, now)
 	if errcode.From(err).Code == errcode.NotFound {
 		return h, false, nil
 	}
@@ -148,7 +148,8 @@ func stillChecked(ctx context.Context, tx *sql.Tx, hostID string) (h host, check
 func (s *service) fail(ctx context.Context, hostID, why string, cause error) {
 	code := errcode.From(cause).Code
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		if _, checked, err := stillChecked(ctx, tx, hostID); err != nil || !checked {
+		now := s.clock.Now()
+		if _, checked, err := stillChecked(ctx, tx, hostID, now); err != nil || !checked {
 			return err
 		}
 		if code != errcode.HostOffline {
@@ -156,7 +157,7 @@ func (s *service) fail(ctx context.Context, hostID, why string, cause error) {
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO baseline_reports (host_id, attempt_at, attempt_code, attempt_text) VALUES (?, ?, ?, ?)
 			ON CONFLICT (host_id) DO UPDATE SET attempt_at = excluded.attempt_at, attempt_code = excluded.attempt_code, attempt_text = excluded.attempt_text`,
-			hostID, stamp(s.clock.Now()), string(code), why)
+			hostID, stamp(now), string(code), why)
 		return err
 	}); err != nil && ctx.Err() == nil {
 		s.log.Warn("baseline: store that a check failed", "host", hostID, "error", err)

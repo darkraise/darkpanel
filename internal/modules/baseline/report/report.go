@@ -110,6 +110,19 @@ type Severities struct {
 	Low      int `json:"low"`
 }
 
+// Of is the number for a severity.
+func (s *Severities) Of(severity string) *int {
+	switch severity {
+	case SeverityCritical:
+		return &s.Critical
+	case SeverityHigh:
+		return &s.High
+	case SeverityMedium:
+		return &s.Medium
+	}
+	return &s.Low
+}
+
 // Finding is one object that fails a check.
 type Finding struct {
 	Object      string      `json:"object" jsonschema_description:"What it is about, such as port:tcp/6379 or account:deploy; empty for the host as a whole."`

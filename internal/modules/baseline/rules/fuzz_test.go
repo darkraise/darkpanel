@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/modules/baseline/report"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
 )
 
@@ -60,7 +61,7 @@ func FuzzJudge(f *testing.F) {
 		sound(t, first)
 		rows := Rows{Updates: first.Updates, UpdatesAt: now}
 		for _, o := range first.Outcomes {
-			for _, g := range o.Findings {
+			for _, g := range o.Findings[:min(len(o.Findings), report.MaxFindings)] {
 				rows.Findings = append(rows.Findings, Known{Check: o.ID, Object: g.Object, Severity: g.Severity, Value: g.Data.Value, FirstSeen: now})
 			}
 		}

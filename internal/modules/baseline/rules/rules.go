@@ -132,15 +132,14 @@ type Judgement struct {
 
 // Outcome is what one check came to.
 type Outcome struct {
-	ID      string             `json:"id"`
-	Since   int                `json:"-"` // as in Check
-	Outcome string             `json:"outcome"`
-	Reason  string             `json:"reason,omitempty"`
-	Private string             `json:"private,omitempty"` // for admins, in place of Reason
-	Read    string             `json:"read,omitempty"`
-	More    *report.Severities `json:"more,omitempty"` // the findings beyond Findings
+	ID      string `json:"id"`
+	Since   int    `json:"-"` // as in Check
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason,omitempty"`
+	Private string `json:"private,omitempty"` // for admins, in place of Reason
+	Read    string `json:"read,omitempty"`
 
-	Findings []Finding `json:"-"` // at most report.MaxFindings, the most severe first, each object once
+	Findings []Finding `json:"-"` // all of them, the most severe first, each object once
 	// Unconfirmed are the objects of the earlier findings that could not be
 	// looked at again, or not at all of them. They stand as they were. Any other
 	// one that is not in Findings is gone.
@@ -211,10 +210,6 @@ func (c Check) outcome(v verdict, earlier []Known) Outcome {
 			continue // what is missing can be all the difference
 		}
 		seen[f.Object] = true
-		if len(out.Findings) == report.MaxFindings {
-			out.more(f.Severity)
-			continue
-		}
 		out.Findings = append(out.Findings, f)
 	}
 	switch {
@@ -242,23 +237,6 @@ func (f Finding) worse(k Known) bool {
 		!f.guess && slices.ContainsFunc(strings.Split(f.Data.Value, ", "), func(one string) bool { return !slices.Contains(before, one) })
 }
 
-// more counts a finding that is not listed.
-func (o *Outcome) more(severity string) {
-	if o.More == nil {
-		o.More = &report.Severities{}
-	}
-	switch severity {
-	case report.SeverityCritical:
-		o.More.Critical++
-	case report.SeverityHigh:
-		o.More.High++
-	case report.SeverityMedium:
-		o.More.Medium++
-	default:
-		o.More.Low++
-	}
-}
-
 // Host is what the texts of a report depend on besides its findings: the
 // host, and who reads them.
 type Host struct {
@@ -276,7 +254,7 @@ func (o Outcome) Show(on Host) (report.Check, bool) {
 	}
 	c, ok := find(o.ID)
 	return report.Check{ID: o.ID, Title: c.Title, Group: c.Group, Outcome: o.Outcome, Reason: reason, Read: o.Read,
-		Expected: c.Expected, Why: c.Why, Findings: []report.Finding{}, More: o.More}, ok
+		Expected: c.Expected, Why: c.Why, Findings: []report.Finding{}}, ok
 }
 
 // Show is a finding of the check id as the report shows it. When it was seen,

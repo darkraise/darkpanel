@@ -338,6 +338,34 @@ func TestTroubledHostsDelayNobody(t *testing.T) {
 	})
 }
 
+// The next try of a check that failed waits for a host that is offline by
+// then, and the report does not name an hour that has passed.
+func TestAFailedCheckWaitsForTheHost(t *testing.T) {
+	inFleet(t, func(f *fleet) {
+		f.world("h1")
+		f.change("h1", fails("baseline.host.facts", errcode.New(errcode.DeadlineExceeded, "x")))
+		f.begin()
+		nextAt := func(want string) {
+			t.Helper()
+			if r := f.report(admin, "h1").Failed; r == nil || r.At != stamped(t0) || r.NextAt != want {
+				t.Errorf("at %v the failed check is %+v, want the next try at %q", f.wall.Now(), r, want)
+			}
+		}
+		again := stamped(t0.Add(time.Hour))
+		nextAt(again)
+		f.change("h1", func(w *world) { w.offline = true })
+		f.until(t0.Add(59 * time.Minute))
+		nextAt(again)
+		f.until(t0.Add(5 * time.Hour))
+		nextAt("")
+		f.change("h1", func(w *world) { w.offline = false }, fails("baseline.host.facts", nil))
+		f.pass(time.Minute)
+		if r := f.report(admin, "h1"); r.State != report.StateChecked || r.Failed != nil {
+			t.Errorf("a minute after it is back the host is %s, %+v", r.State, r.Failed)
+		}
+	})
+}
+
 // panics is an error that breaks whoever looks at it.
 type panics struct{}
 
@@ -355,6 +383,9 @@ func TestTheClockIsSetBack(t *testing.T) {
 		f.wall.set(30 * day)
 		f.begin()
 		f.wall.set(-30 * day)
+		if r := f.report(admin, "bad").Failed; r == nil || r.NextAt != "" {
+			t.Errorf("the next try of a check that failed in a month is said to be at %+v", r)
+		}
 		f.pass(time.Minute)
 		for _, h := range []string{"good", "bad"} {
 			if c := f.checks(h); len(c) != 2 {

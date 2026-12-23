@@ -64,13 +64,22 @@ func worstFirst(a, b finding) int {
 	return cmp.Or(report.Rank(b.severity)-report.Rank(a.severity), cmp.Compare(a.object, b.object))
 }
 
+// outcome is what a check came to, as it is stored: without its findings, and
+// with what the next check has to know.
+type outcome struct {
+	rules.Outcome
+	More    *report.Severities `json:"more,omitempty"`    // the findings beyond those stored
+	Counted string             `json:"counted,omitempty"` // the last check that counted them
+	Rules   int                `json:"rules"`             // the rule set by which it was last made
+}
+
 // acceptance is a row of baseline_acceptances.
 type acceptance struct {
 	key
 	fingerprint, severity, value string // of the finding when it was accepted
 	reason, until                string
 	by, actor, at                string
-	seenAt                       string // when a check last saw the finding
+	seenAt                       string // when a check last saw the finding, up to the one that told the end
 	ended, endedAt               string
 	told                         bool // the end was
 }
@@ -94,10 +103,10 @@ func (a *acceptance) show() report.Acceptance {
 
 // history is what the checks of a host left.
 type history struct {
-	outcomes  []rules.Outcome // of the last one, without their findings
-	updatesAt string          // when the waiting updates were last read
-	findings  []finding       // also those that are gone and remembered
-	accepted  []*acceptance   // also those that ended
+	outcomes  []outcome     // of the last one
+	updatesAt string        // when the waiting updates were last read
+	findings  []finding     // also those that are gone and remembered
+	accepted  []*acceptance // also those that ended
 }
 
 // acceptance is the one of a finding, nil without one.

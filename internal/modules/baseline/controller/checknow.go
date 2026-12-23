@@ -38,7 +38,7 @@ func (checkNow) Read(ctx context.Context, env core.Env, in HostInput) (CheckResu
 	if err := core.RequireScope(env, core.ScopeOperate); err != nil {
 		return CheckResult{}, err
 	}
-	h, err := loadHost(ctx, env.DB.Read(), in.HostID)
+	h, err := loadHost(ctx, env.DB.Read(), in.HostID, env.Clock.Now())
 	if err != nil {
 		return CheckResult{}, err
 	}

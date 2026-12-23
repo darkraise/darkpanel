@@ -90,7 +90,7 @@ type subject struct {
 }
 
 func loadSubject(ctx context.Context, q querier, in FindingInput, now time.Time) (subject, error) {
-	h, err := loadHost(ctx, q, in.HostID)
+	h, err := loadHost(ctx, q, in.HostID, now)
 	if err != nil {
 		return subject{}, err
 	}
@@ -155,7 +155,7 @@ func (in AcceptInput) weigh(ctx context.Context, q querier, now time.Time) (subj
 	case f.fingerprint != in.Fingerprint || report.Rank(f.severity) > report.Rank(in.Severity):
 		return subject{}, nil, errcode.New(errcode.BaselineFindingChanged, "The finding has changed since you opened it. Look at it again before you accept it.")
 	}
-	return s, &acceptance{key: s.finding.key, fingerprint: in.Fingerprint, severity: in.Severity, value: s.finding.data.Value,
+	return s, &acceptance{key: s.finding.key, fingerprint: in.Fingerprint, severity: s.finding.severity, value: s.finding.data.Value,
 		reason: reason, until: in.Until, at: stamp(now), seenAt: s.finding.seenAt}, nil
 }
 
@@ -207,7 +207,8 @@ func (accept) Apply(ctx context.Context, env core.Env, in AcceptInput) (Decision
 }
 
 // Verify leaves out whether the acceptance holds: after a restart that cut
-// the change off, a check may have ended it already.
+// the change off, a check may have ended it already. The severity is the one
+// that the finding had, which the input only limits.
 func (accept) Verify(ctx context.Context, env core.Env, in AcceptInput, _ Decision) error {
 	s, err := loadSubject(ctx, env.DB.Read(), in.FindingInput, env.Clock.Now())
 	if err != nil {
@@ -217,7 +218,7 @@ func (accept) Verify(ctx context.Context, env core.Env, in AcceptInput, _ Decisi
 	if err != nil {
 		return err
 	}
-	if a := s.accepted; a == nil || a.fingerprint != in.Fingerprint || a.severity != in.Severity || a.reason != reason || a.until != in.Until {
+	if a := s.accepted; a == nil || a.fingerprint != in.Fingerprint || report.Rank(a.severity) > report.Rank(in.Severity) || a.reason != reason || a.until != in.Until {
 		return fmt.Errorf("baseline: the finding %s of host %s was not accepted as the change says", in.Check, in.HostID)
 	}
 	return nil
@@ -238,11 +239,11 @@ func (reopen) Plan(ctx context.Context, env core.Env, in FindingInput) (core.Pla
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	title := in.Check
+	a := s.accepted
+	title := strings.TrimSuffix(a.check+", "+a.object, ", ")
 	if s.finding != nil { // else it is gone, and would be accepted when it returns
 		title = s.finding.data.Title
 	}
-	a := s.accepted
 	return core.PlanOutcome{Diff: []core.DiffLine{s.line("-", title, a.severity), {Op: " ", Text: "value: " + a.value},
 		{Op: " ", Text: untilText(a.until)}, {Op: " ", Text: "reason: " + a.reason}}, Guards: []core.Guard{}, StateHash: s.hash()}, nil
 }

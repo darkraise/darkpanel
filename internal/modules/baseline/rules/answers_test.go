@@ -14,7 +14,6 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/facts"
-	"github.com/darkraise/darkpanel/internal/modules/baseline/report"
 	"github.com/darkraise/darkpanel/internal/modules/fail2ban"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/exposure"
@@ -281,19 +280,24 @@ func TestAHostileAnswerIsCut(t *testing.T) {
 	got := f.judge()
 	sound(t, got)
 	for id, want := range map[string]struct {
-		found  int
-		reason string
-		more   report.Severities
+		found            int
+		severity, reason string
 	}{
-		"accounts.uid0":            {495, moreAccounts, report.Severities{Critical: 445}},
-		"files.root-runs-writable": {200, moreFiles, report.Severities{High: 150}},
-		"files.setuid-unowned":     {498, "The host has more than 500 such files; the rest was not looked at.", report.Severities{High: 448}},
-		"packages.unsupported":     {1200, "", report.Severities{Medium: 1150}},
-		"docker.privileged":        {299, moreContainers, report.Severities{High: 249}},
+		"accounts.uid0":            {495, critical, moreAccounts},
+		"files.root-runs-writable": {200, high, moreFiles},
+		"files.setuid-unowned":     {498, high, "The host has more than 500 such files; the rest was not looked at."},
+		"packages.unsupported":     {1200, medium, ""},
+		"docker.privileged":        {299, high, moreContainers},
 	} {
 		o := got.Outcomes[slices.IndexFunc(got.Outcomes, func(o Outcome) bool { return o.ID == id })]
-		if len(o.Findings) != report.MaxFindings || o.More == nil || *o.More != want.more || o.Reason != want.reason {
-			t.Errorf("%s: %d findings, %+v more, %q; want %d, %+v, %q", id, len(o.Findings), o.More, o.Reason, report.MaxFindings, want.more, want.reason)
+		found := 0
+		for _, g := range o.Findings {
+			if g.Severity == want.severity {
+				found++
+			}
+		}
+		if found != want.found || len(o.Findings) != found || o.Reason != want.reason {
+			t.Errorf("%s: %d findings, %d of them %s, %q; want %d, %q", id, len(o.Findings), found, want.severity, o.Reason, want.found, want.reason)
 		}
 	}
 	if len(got.Updates) != maxUpdates || !got.UpdatesRead {

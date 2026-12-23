@@ -39,10 +39,11 @@ const hostQuery = `WITH reported AS (SELECT host_id, module_id FROM core_module_
 	FROM core_hosts h LEFT JOIN core_module_state s ON s.host_id = h.id AND s.module_id = '` + moduleID + `'
 	LEFT JOIN baseline_reports r ON r.host_id = h.id`
 
-// scanHost reads one row of hostQuery. A check that found the host offline
-// is made again as soon as the host is connected, any other after a while,
-// and none on a host that is not checked any more.
-func scanHost(row interface{ Scan(...any) error }) (host, error) {
+// scanHost reads one row of hostQuery as it stands now. A check that failed
+// is made again after a while, or as soon as the host is connected: once that
+// time has passed, when the host was offline, and when the check is dated
+// ahead of the clock. None is made on a host that is not checked any more.
+func scanHost(row interface{ Scan(...any) error }, now time.Time) (host, error) {
 	var h host
 	var at, code, text string
 	if err := row.Scan(&h.id, &h.name, &h.enrollment, &h.lastSeenAt, &h.joined, &h.on, &h.oldAgent, &h.ruleSet, &h.checkedAt, &at, &code, &text); err != nil {
@@ -52,14 +53,15 @@ func scanHost(row interface{ Scan(...any) error }) (host, error) {
 		return h, nil
 	}
 	h.failed = &report.Attempt{At: at, Reason: text}
-	if _, ok := notChecked[h.state()]; !ok && code != string(errcode.HostOffline) {
-		h.failed.NextAt = stamp(moment(at).Add(retryAfter))
+	next := moment(at).Add(retryAfter)
+	if _, no := notChecked[h.state()]; !no && code != string(errcode.HostOffline) && next.After(now) && !ahead(at, now) {
+		h.failed.NextAt = stamp(next)
 	}
 	return h, nil
 }
 
-func loadHost(ctx context.Context, q querier, id string) (host, error) {
-	h, err := scanHost(q.QueryRowContext(ctx, hostQuery+` WHERE h.id = ?`, id))
+func loadHost(ctx context.Context, q querier, id string, now time.Time) (host, error) {
+	h, err := scanHost(q.QueryRowContext(ctx, hostQuery+` WHERE h.id = ?`, id), now)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return host{}, errcode.New(errcode.NotFound, "no host "+id)
@@ -69,9 +71,9 @@ func loadHost(ctx context.Context, q querier, id string) (host, error) {
 	return h, nil
 }
 
-func loadHosts(ctx context.Context, q querier, order string) (out []host, err error) {
+func loadHosts(ctx context.Context, q querier, now time.Time, order string) (out []host, err error) {
 	if err = each(ctx, q, func(rows *sql.Rows) error {
-		h, err := scanHost(rows)
+		h, err := scanHost(rows, now)
 		out = append(out, h)
 		return err
 	}, hostQuery+order); err != nil {
@@ -123,6 +125,7 @@ func (h *history) show(on rules.Host, checkedAt string) []report.Check {
 		if !ok {
 			continue
 		}
+		c.More = o.More
 		slices.SortFunc(found[o.ID], worstFirst)
 		for _, f := range found[o.ID] {
 			g := rules.Finding{Object: f.object, Severity: f.severity, Fingerprint: f.fingerprint, Data: f.data}.Show(f.check, on)
@@ -159,10 +162,9 @@ func total(checks []report.Check) (counts report.Counts, worst *report.Worst) {
 			}
 		}
 		more := cmp.Or(c.More, &report.Severities{})
-		add(more.Critical, report.Worst{Title: c.Title, Severity: report.SeverityCritical})
-		add(more.High, report.Worst{Title: c.Title, Severity: report.SeverityHigh})
-		add(more.Medium, report.Worst{Title: c.Title, Severity: report.SeverityMedium})
-		add(more.Low, report.Worst{Title: c.Title, Severity: report.SeverityLow})
+		for _, severity := range []string{report.SeverityCritical, report.SeverityHigh, report.SeverityMedium, report.SeverityLow} {
+			add(*more.Of(severity), report.Worst{Title: c.Title, Severity: severity, Unconfirmed: c.Outcome == report.OutcomeUnknown})
+		}
 		switch {
 		case unsure(c.Outcome, c.Reason):
 			counts.Unknown++
@@ -194,13 +196,13 @@ type reportList struct{}
 // host that is checked counts.
 func (reportList) Read(ctx context.Context, env core.Env, _ NoInput) (report.List, error) {
 	out := report.List{Hosts: []report.Row{}}
-	access, checking := env.Principal.HostAccess(), checking()
+	access, now, checking := env.Principal.HostAccess(), env.Clock.Now(), checking()
 	err := snapshot(ctx, env, func(q querier) error {
-		hosts, err := loadHosts(ctx, q, ` ORDER BY h.name, h.id`)
+		hosts, err := loadHosts(ctx, q, now, ` ORDER BY h.name, h.id`)
 		if err != nil {
 			return err
 		}
-		histories, err := loadHistories(ctx, q, env.Clock.Now(), "")
+		histories, err := loadHistories(ctx, q, now, "")
 		if err != nil {
 			return err
 		}
@@ -225,7 +227,7 @@ type reportGet struct{}
 func (reportGet) Read(ctx context.Context, env core.Env, in HostInput) (out report.Report, err error) {
 	now, checking := env.Clock.Now(), checking()
 	err = snapshot(ctx, env, func(q querier) error {
-		h, err := loadHost(ctx, q, in.HostID)
+		h, err := loadHost(ctx, q, in.HostID, now)
 		if err != nil {
 			return err
 		}

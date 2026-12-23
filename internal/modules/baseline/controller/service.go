@@ -120,11 +120,11 @@ func (s *service) nudge() {
 // time first. A host that is offline answers so at once, and the next one gets
 // its place.
 func (s *service) fill(ctx context.Context) error {
-	hosts, err := loadHosts(ctx, s.db.Read(), ` ORDER BY coalesce(r.checked_at, ''), h.id`)
+	now := s.clock.Now()
+	hosts, err := loadHosts(ctx, s.db.Read(), now, ` ORDER BY coalesce(r.checked_at, ''), h.id`)
 	if err != nil {
 		return err
 	}
-	now := s.clock.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	taken := 0
@@ -226,16 +226,18 @@ func slot(host string, now time.Time) time.Time {
 	return at
 }
 
-// due reports whether the daily check of h is to be made, which also is when
-// the last one is dated ahead of the clock. A check that failed is made again
-// at the time that the report names.
+// ahead reports whether the time of a check lies ahead of the clock, which
+// was set back since then.
+func ahead(at string, now time.Time) bool { return at > stamp(now.Add(time.Minute)) }
+
+// due reports whether h, as it was read at now, is to be checked. A check that
+// failed is made again at the time that the report names.
 func (h host) due(now time.Time) bool {
 	if _, no := notChecked[h.state()]; no {
 		return false
 	}
-	at, ahead := stamp(now), stamp(now.Add(time.Minute))
 	if h.failed != nil {
-		return h.failed.NextAt <= at || h.failed.At > ahead
+		return h.failed.NextAt == ""
 	}
-	return h.checkedAt < stamp(slot(h.id, now)) || h.checkedAt > ahead
+	return h.checkedAt < stamp(slot(h.id, now)) || ahead(h.checkedAt, now)
 }

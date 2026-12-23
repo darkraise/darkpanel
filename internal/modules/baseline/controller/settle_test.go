@@ -3,6 +3,7 @@ package controller_test
 import (
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -72,6 +73,8 @@ func noFirewall(w *world) { w.firewall("off", "open", "refused") }
 func app(w *world)        { w.listens(8080, "python3", "open", "policy") }
 func noApp(w *world)      { w.closes(8080) }
 
+func noRedis(w *world) { w.closes(6379) }
+
 // jailed keeps the brake on password guessing out of the way.
 func jailed(w *world) { w.fail2ban.Installed, w.fail2ban.Jails = true, []rules.Jail{{Name: "sshd"}} }
 
@@ -79,6 +82,11 @@ func TestTelling(t *testing.T) {
 	late := errcode.New(errcode.DeadlineExceeded, "x")
 	const fresh, again = "New security findings on web-h: ", "Accepted findings on web-h are open again: "
 	const uid0, empty, privileged, root = "accounts.uid0", "accounts.empty-password", "docker.privileged", "ssh.root-password"
+	many := []func(*world){stops("vpn")}
+	for i := range 50 {
+		many = append(many, runs(fmt.Sprintf("a%02d", i)))
+	}
+	many = append(many, runs("vpn"))
 	for _, c := range []struct {
 		name  string
 		days  int
@@ -98,7 +106,10 @@ func TestTelling(t *testing.T) {
 		{"a container is away for two days", 8, map[int]step{1: is(runs("vpn")), 3: is(stops("vpn")), 5: is(runs("vpn"))}, []string{"1: " + fresh + "1 high"}},
 		{"a container is away for nine days", 15, map[int]step{1: is(runs("vpn")), 3: is(stops("vpn")), 12: is(runs("vpn"))},
 			[]string{"1: " + fresh + "1 high", "12: " + fresh + "1 high"}},
+		{"a container that others push out of the list is away for a day", 6, map[int]step{1: is(runs("vpn")), 2: is(many...), 3: is(stops("vpn"), func(w *world) { w.facts.Docker.Containers = w.facts.Docker.Containers[:5] }), 4: is(runs("vpn"))},
+			[]string{"1: " + fresh + "1 high", "2: " + fresh + "50 high"}},
 		{"a check is unknown for four days", 8, map[int]step{1: is(toor), 2: is(loses(facts.PartAccounts)), 6: is(finds(facts.PartAccounts))}, []string{"1: " + fresh + "1 critical"}},
+		{"nobody can look at the first check", 5, map[int]step{0: is(toor, loses(facts.PartAccounts)), 2: is(finds(facts.PartAccounts))}, []string{"2: " + fresh + "1 critical"}},
 		{"it is gone when the check works again, and comes back", 9, map[int]step{1: is(toor), 2: is(loses(facts.PartAccounts)), 4: is(finds(facts.PartAccounts), noToor), 6: is(toor)},
 			[]string{"1: " + fresh + "1 critical", "6: " + fresh + "1 critical"}},
 		{"nobody can look for eight days", 12, map[int]step{1: is(toor), 2: is(loses(facts.PartAccounts)), 10: is(finds(facts.PartAccounts))},
@@ -108,6 +119,8 @@ func TestTelling(t *testing.T) {
 		{"a port comes and goes without a firewall", 8, map[int]step{1: is(noFirewall, app), 2: is(noApp), 3: is(app), 5: is(noApp), 6: is(app)}, []string{"1: " + fresh + "1 high"}},
 		{"a port opens for the first time in days without a firewall", 12, map[int]step{1: is(noFirewall, app), 2: is(noApp), 10: is(app)},
 			[]string{"1: " + fresh + "1 high", "10: " + fresh + "1 high"}},
+		{"a service that anybody can use comes and goes", 15, map[int]step{1: is(redis), 2: is(noRedis), 4: is(redis), 5: is(noRedis), 13: is(redis)},
+			[]string{"1: " + fresh + "1 critical", "13: " + fresh + "1 critical"}},
 		{"it becomes critical", 5, map[int]step{1: is(jailed, rootSignsIn("refused")), 3: is(rootSignsIn("open"))}, []string{"1: " + fresh + "1 high", "3: " + fresh + "1 critical"}},
 		{"it becomes less severe and critical again", 6, map[int]step{1: is(jailed, rootSignsIn("open")), 3: is(rootSignsIn("refused")), 4: is(rootSignsIn("open"))},
 			[]string{"1: " + fresh + "1 critical", "4: " + fresh + "1 critical"}},
@@ -144,6 +157,8 @@ func TestTelling(t *testing.T) {
 		{"an accepted one of medium severity ends", 7, map[int]step{1: is(outdated("old")), 2: accepts("accounts.weak-hash", "account:old", "2026-12-26")}, nil},
 		{"the last day passes while the check is unknown", 9, map[int]step{1: is(toor), 2: accepts(uid0, "account:toor", "2026-12-25"), 3: is(loses(facts.PartAccounts)), 6: is(finds(facts.PartAccounts))},
 			[]string{"1: " + fresh + "1 critical", "6: " + again + "1 critical"}},
+		{"the last day passes, and nobody can look for months", 112, map[int]step{1: is(toor), 2: accepts(uid0, "account:toor", "2026-12-25"), 3: is(loses(facts.PartAccounts)), 110: is(finds(facts.PartAccounts))},
+			[]string{"1: " + fresh + "1 critical", "110: " + again + "1 critical"}},
 		{"it is withdrawn while the container is away", 9, map[int]step{1: is(runs("vpn")), 2: accepts(privileged, "container:vpn", ""), 3: is(stops("vpn")), 4: withdraws(privileged, "container:vpn"), 6: is(runs("vpn"))},
 			[]string{"1: " + fresh + "1 high", "6: " + again + "1 high"}},
 		{"a failed read ends no acceptance", 8, map[int]step{1: is(jailed, rootSignsIn("refused")), 2: accepts(root, "", ""), 3: is(fails("firewall.exposure", late)), 5: is(fails("firewall.exposure", nil))},
@@ -241,7 +256,7 @@ func TestNewRuleSetIsSilent(t *testing.T) {
 	r := newRig(t)
 	r.world("h")
 	r.days("h", 1, nil)
-	r.exec(`UPDATE baseline_reports SET rule_set = 0`)
+	r.byOlderRules()
 	if told := r.days("h", 3, map[int]step{0: is(toor, redis)}); told != nil {
 		t.Errorf("the first run of new rules tells %q", told)
 	}
@@ -253,13 +268,23 @@ func TestNewRuleSetIsSilent(t *testing.T) {
 	}
 	// An acceptance that new rules ended is not told either.
 	r.accept("h", "accounts.uid0", "account:toor", nil)
-	r.exec(`UPDATE baseline_reports SET rule_set = 0`)
+	r.byOlderRules()
 	r.exec(`UPDATE baseline_acceptances SET fingerprint = 'of the old rules'`)
 	if told := r.days("h", 3, nil); told != nil {
 		t.Errorf("the end of an acceptance by new rules tells %q", told)
 	}
 	if a := r.accepted("h", "accounts.uid0"); a == nil || a.Ended != report.EndedChanged {
 		t.Errorf("the acceptance is %+v, want it ended", a)
+	}
+
+	// New rules can need what the host's agent learns to read only with its own
+	// update. The first run is then the first that could make the check.
+	r.world("late")
+	r.days("late", 1, nil)
+	r.byOlderRules()
+	told := r.days("late", 5, map[int]step{0: is(toor, loses(facts.PartAccounts)), 2: is(finds(facts.PartAccounts)), 3: is(unlocked("a"))})
+	if want := []string{"3: New security findings on web-late: 1 high"}; !slices.Equal(told, want) {
+		t.Errorf("where the agent was updated after the controller it told %q, want %q", told, want)
 	}
 
 	// Of two checks only the older one tells.
@@ -272,6 +297,12 @@ func TestNewRuleSetIsSilent(t *testing.T) {
 			t.Errorf("after a report of rule set %d the message counts %q, want %q", ruleSet, got, want)
 		}
 	}
+}
+
+// byOlderRules makes every report one of the rules before.
+func (r *rig) byOlderRules() {
+	r.t.Helper()
+	r.exec(`UPDATE baseline_reports SET rule_set = 0, outcomes_json = replace(outcomes_json, '"rules":1', '"rules":0')`)
 }
 
 // A check with more findings than are stored cannot tell which of them are
@@ -310,6 +341,225 @@ func TestMoreFindingsThanAreStored(t *testing.T) {
 	}
 }
 
+// accountsWithoutPassword adds n accounts whose names begin with prefix.
+func accountsWithoutPassword(prefix string, n int) step {
+	return is(func(w *world) {
+		for i := range n {
+			unlocked(fmt.Sprintf("%s%02d", prefix, i))(w)
+		}
+	})
+}
+
+// A message counts every finding that is new, also those that the report does
+// not list, and none that is only pushed out of the list by others.
+func TestManyNewFindings(t *testing.T) {
+	r := newRig(t)
+	for host, c := range map[string]struct {
+		steps map[int]step
+		told  []string
+	}{
+		"at once":     {map[int]step{1: accountsWithoutPassword("u", 60)}, []string{"1: New security findings on web-at once: 60 high"}},
+		"beside some": {map[int]step{1: accountsWithoutPassword("u", 45), 2: accountsWithoutPassword("a", 30), 4: accountsWithoutPassword("b", 5)}, []string{"1: New security findings on web-beside some: 45 high", "2: New security findings on web-beside some: 30 high"}},
+	} {
+		r.world(host)
+		if told := r.days(host, 6, c.steps); !slices.Equal(told, c.told) {
+			t.Errorf("told\n%s\nwant\n%s", strings.Join(told, "\n"), strings.Join(c.told, "\n"))
+		}
+	}
+}
+
+// Findings beyond those that are listed stay open and counted as well while
+// nobody can look again, for a week, and are no news when the check works
+// again.
+func TestNobodyCanLookAtManyFindings(t *testing.T) {
+	r := newRig(t)
+	r.world("h")
+	const check = "accounts.empty-password"
+	// secured locks those accounts whose names lie between two. partly lets the
+	// host say that it did not read every account.
+	secured := func(from, to string) func(*world) {
+		return func(w *world) {
+			for i, a := range w.facts.Accounts {
+				if a.Password == "none" && a.Name >= from && a.Name < to {
+					w.facts.Accounts[i].Password = "locked"
+				}
+			}
+		}
+	}
+	partly := func(w *world) {
+		w.facts.Failed = append(w.facts.Failed, facts.Gap{Part: facts.PartAccounts, Reason: "/etc/passwd line 90", Partly: true})
+	}
+	for d, c := range []struct {
+		step         step
+		high, listed int
+		told         string
+	}{
+		{accountsWithoutPassword("u", 70), 70, 50, "Security check of web-h: 70 high"},
+		{is(loses(facts.PartAccounts)), 70, 50, ""},
+		{nil, 70, 50, ""},
+		{is(finds(facts.PartAccounts), secured("u00", "u05")), 65, 50, ""},
+		// Those that move up into the list do not count twice.
+		{is(partly, secured("u05", "u15")), 55, 50, ""},
+		{is(secured("u15", "u40")), 30, 30, ""},
+		{is(finds(facts.PartAccounts), secured("u40", "u41")), 29, 29, ""},
+		{accountsWithoutPassword("v", 41), 70, 50, "New security findings on web-h: 41 high"},
+		{is(loses(facts.PartAccounts)), 70, 50, ""},
+		{nil, 70, 50, ""}, {nil, 70, 50, ""}, {nil, 70, 50, ""}, {nil, 70, 50, ""}, {nil, 70, 50, ""},
+		{nil, 0, 0, ""},
+		{is(finds(facts.PartAccounts)), 70, 50, "New security findings on web-h: 70 high"},
+		// Nothing is left of what could be looked at.
+		{is(partly, secured("a", "z")), 0, 0, ""},
+	} {
+		told := r.days("h", 1, map[int]step{0: c.step})
+		if got := strings.TrimPrefix(strings.Join(told, "\n"), "0: "); got != c.told {
+			t.Errorf("on day %d it told %q, want %q", d, got, c.told)
+		}
+		high, row, listed := r.report(admin, "h").Counts.High, r.row("h"), len(r.outcome("h", check).Findings)
+		if high != c.high || high != row.Counts.High || listed != c.listed {
+			t.Errorf("on day %d the report counts %d high and lists %d, the list counts %d; want %d and %d", d, high, listed, row.Counts.High, c.high, c.listed)
+		}
+	}
+}
+
+// The week counts from the last check that found as many. After it, findings
+// that are not listed are forgotten like any other.
+func TestHowLongFindingsBeyondTheListCount(t *testing.T) {
+	r := newRig(t)
+	r.world("h")
+	// Of 60 files the last ten are in /srv, and not listed.
+	search := func(srv bool, unfinished ...string) step {
+		return is(func(w *world) {
+			w.facts.Setuid = &facts.Setuid{Unfinished: unfinished}
+			for i := range 50 {
+				w.facts.Setuid.Files = append(w.facts.Setuid.Files, facts.SetuidFile{Path: fmt.Sprintf("/opt/%02d", i)})
+			}
+			for i := 0; srv && i < 10; i++ {
+				w.facts.Setuid.Files = append(w.facts.Setuid.Files, facts.SetuidFile{Path: fmt.Sprintf("/srv/%02d", i)})
+			}
+		})
+	}
+	told := map[int]string{0: "0: Security check of web-h: 60 high", 13: "0: New security findings on web-h: 10 high"}
+	for d := range 14 {
+		see, want := search(false, "/srv"), 60
+		switch d {
+		case 0, 13:
+			see = search(true)
+		case 5:
+			see = search(true, "/home")
+		case 12:
+			want = 50
+		}
+		if got := strings.Join(r.days("h", 1, map[int]step{0: see}), ", "); got != told[d] {
+			t.Errorf("on day %d it told %q, want %q", d, got, told[d])
+		}
+		if high := r.report(admin, "h").Counts.High; high != want {
+			t.Errorf("on day %d the report counts %d high, want %d", d, high, want)
+		}
+	}
+}
+
+// The worst findings are listed, also when the last check could not look at
+// them again.
+func TestTheWorstFindingsAreListed(t *testing.T) {
+	r := newRig(t)
+	r.world("h")
+	owned := func(path, by string) facts.File {
+		return facts.File{Path: path, Owner: by, Group: "root", Mode: "0644"}
+	}
+	r.days("h", 2, map[int]step{
+		0: is(func(w *world) { w.facts.Files = []facts.File{owned("/opt/z", "deploy")} }),
+		1: is(func(w *world) {
+			w.facts.Files, w.facts.Failed = nil, []facts.Gap{{Part: facts.PartFiles, Reason: "x", Partly: true}}
+			for i := range 55 {
+				w.facts.Files = append(w.facts.Files, owned(fmt.Sprintf("/opt/a%02d", i), "4711")) // an id that no account has: low
+			}
+		}),
+	})
+	o := r.outcome("h", "files.root-runs-writable")
+	if len(o.Findings) != 50 || o.Findings[0].Object != "file:/opt/z" || o.Findings[0].Severity != "high" || o.Findings[1].Object != "file:/opt/a00" || o.More == nil || *o.More != (report.Severities{Low: 6}) {
+		t.Errorf("%d findings are listed, and %+v more: %+v", len(o.Findings), o.More, o.Findings)
+	}
+}
+
+// Whatever part of a host the checks can see from day to day, one that stays
+// as it is keeps its number of findings, stores no more of them than a report
+// lists, and brings no message after the first.
+func TestAHostThatStaysAsItIs(t *testing.T) {
+	random := rand.New(rand.NewPCG(7, 2026)) //nolint:gosec // G404: the same histories at every run
+	r := newRig(t)
+	for i := range 12 {
+		host := fmt.Sprintf("h%02d", i)
+		r.world(host)
+		n := 1 + random.IntN(90)
+		var all []facts.Account
+		var running []facts.Container
+		r.change(host, func(w *world) {
+			for i := range n {
+				unlocked(fmt.Sprintf("u%02d", i))(w)
+				runs(fmt.Sprintf("c%02d", i))(w)
+			}
+			all, running = w.facts.Accounts, w.facts.Docker.Containers
+		})
+		sights := []string{"all"}
+		for d := range 14 {
+			sight := []string{"all", "nothing", "a part", "a part"}[random.IntN(4)]
+			if d == 0 || !slices.Contains(sights[max(0, d-5):], "all") {
+				sight = "all" // what nobody can look at for a week is forgotten
+			}
+			sights = append(sights, sight)
+			share := random.Float64()
+			told := r.days(host, 1, map[int]step{0: is(func(w *world) {
+				w.facts.Failed, w.facts.Accounts, w.facts.Docker.Containers = nil, all, running
+				if sight == "all" {
+					return
+				}
+				for _, part := range []string{facts.PartAccounts, facts.PartDocker} {
+					w.facts.Failed = append(w.facts.Failed, facts.Gap{Part: part, Reason: "x", Partly: sight == "a part"})
+				}
+				w.facts.Accounts = slices.DeleteFunc(slices.Clone(all), func(facts.Account) bool { return random.Float64() < share })
+				w.facts.Docker.Containers = slices.DeleteFunc(slices.Clone(running), func(facts.Container) bool { return random.Float64() < share })
+			})})
+			if high := r.report(admin, host).Counts.High; high != 2*n || (len(told) > 0) != (d == 0) {
+				t.Fatalf("a host with %d accounts and containers, of which the checks saw %q: %d high, told %q", n, sights[1:], high, told)
+			}
+			if most := r.number(`SELECT max(n) FROM (SELECT count(*) AS n FROM baseline_findings GROUP BY host_id, check_id, gone_at <> '')`); most > report.MaxFindings {
+				t.Fatalf("%d findings of one check are stored", most)
+			}
+		}
+	}
+}
+
+// What nobody could look at again takes its places among the same number of
+// findings. A host that has other names at every check, and says each time that
+// there are more, does not fill the database.
+func TestAHostWithOtherNamesEveryDay(t *testing.T) {
+	r := newRig(t)
+	r.world("h")
+	r.change("h", func(w *world) {
+		w.facts.Failed = append(w.facts.Failed, facts.Gap{Part: facts.PartDocker, Reason: "x", Partly: true})
+	})
+	for d := range 10 {
+		r.days("h", 1, map[int]step{0: is(func(w *world) {
+			w.facts.Docker = nil
+			for i := range 60 {
+				runs(fmt.Sprintf("d%d-%02d", d, i))(w)
+			}
+		})})
+		open, gone := r.number(`SELECT count(*) FROM baseline_findings WHERE gone_at = ''`), r.number(`SELECT count(*) FROM baseline_findings WHERE gone_at <> ''`)
+		if o, first := r.outcome("h", "docker.privileged"), fmt.Sprintf("container:d%d-00", d/7*7); open != 50 || gone > 50 || len(o.Findings) != 50 || o.Findings[0].Object != first {
+			t.Errorf("on day %d %d findings are open, %d remembered and %d listed, %s first; want 50, 50 at most and 50, %s first", d, open, gone, len(o.Findings), o.Findings[0].Object, first)
+		}
+		// Those of the day, and the ones that were listed before, for a week.
+		want := 110
+		if d%7 == 0 {
+			want = 60
+		}
+		if high := r.report(admin, "h").Counts.High; high != want {
+			t.Errorf("on day %d the report counts %d high, want %d", d, high, want)
+		}
+	}
+}
+
 // Those that are not listed count as severe as they surely are, and those that
 // are listed can become more severe like any other.
 func TestManyFindingsBecomeMoreSevere(t *testing.T) {
@@ -321,7 +571,7 @@ func TestManyFindingsBecomeMoreSevere(t *testing.T) {
 	}
 	emptyAllowed := func(w *world) { w.facts.SSH.Settings["permitemptypasswords"] = []string{"yes"} }
 	told := r.days("h", 4, map[int]step{0: is(all...), 1: is(finds(facts.PartSSH)), 2: is(emptyAllowed)})
-	if want := []string{"0: Security check of web-h: 50 high", "2: New security findings on web-h: 50 critical"}; !slices.Equal(told, want) {
+	if want := []string{"0: Security check of web-h: 60 high", "2: New security findings on web-h: 50 critical"}; !slices.Equal(told, want) {
 		t.Errorf("told %q, want %q", told, want)
 	}
 }
@@ -406,6 +656,9 @@ func TestAHostThatInventsFindings(t *testing.T) {
 	}
 	if stored, waiting := r.number(`SELECT count(*) FROM baseline_findings WHERE check_id = 'apt.unsigned'`), r.number(`SELECT count(*) FROM baseline_updates`); stored != 50 || waiting != 1000 {
 		t.Errorf("%d findings and %d updates are stored, want 50 and 1000", stored, waiting)
+	}
+	if o := r.outcome("h", "apt.unsigned"); len(o.Findings) != 50 || o.More == nil || *o.More != (report.Severities{High: 9950}) {
+		t.Errorf("%d findings are listed, and %+v more", len(o.Findings), o.More)
 	}
 }
 
@@ -495,8 +748,8 @@ func TestTheRulesKnowTheLastCheck(t *testing.T) {
 	}
 }
 
-// An acceptance outlives its end by 90 days, and its finding too, unless
-// nobody could look.
+// An acceptance outlives the check that told its end by 90 days, and its
+// finding too, unless nobody could look.
 func TestHowLongAcceptancesAreKept(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -504,10 +757,10 @@ func TestHowLongAcceptancesAreKept(t *testing.T) {
 		gone  map[string]int
 	}{
 		// toor is seen for the last time on day 0 and late on day 20. The one of b
-		// ends at midnight after day 2.
-		{"every check is made", map[int]step{1: is(noToor), 21: is(func(w *world) { w.without("late") })}, map[string]int{"toor": 91, "late": 111, "b": 93}},
+		// ends at midnight after day 2, which day 3 tells.
+		{"every check is made", map[int]step{1: is(noToor), 21: is(func(w *world) { w.without("late") })}, map[string]int{"toor": 91, "late": 111, "b": 94}},
 		{"nobody can look for some days", map[int]step{1: is(noToor), 21: is(func(w *world) { w.without("late") }), 85: is(loses(facts.PartAccounts)), 115: is(finds(facts.PartAccounts))},
-			map[string]int{"toor": 115, "late": 115, "b": 93}},
+			map[string]int{"toor": 115, "late": 115, "b": 94}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t)
@@ -529,5 +782,26 @@ func TestHowLongAcceptancesAreKept(t *testing.T) {
 				t.Errorf("the acceptances went on the days %v, want %v", gone, c.gone)
 			}
 		})
+	}
+}
+
+// An end that is told late can be read in the report for as long as any other.
+func TestAnEndThatIsToldLate(t *testing.T) {
+	r := newRig(t)
+	r.world("h")
+	r.days("h", 1, map[int]step{0: is(toor)})
+	r.accept("h", "accounts.uid0", "account:toor", func(in *controller.AcceptInput) { in.Until = "2026-12-28" })
+	r.fake.Advance(100 * day) // the host is offline
+	if told, want := r.days("h", 1, nil), []string{"0: Accepted findings on web-h are open again: 1 critical"}; !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
+	}
+	for d := 1; d <= 91; d++ {
+		if a := r.accepted("h", "accounts.uid0"); a == nil || a.Ended != report.EndedExpired || a.EndedAt != "2026-12-29T00:00:00Z" {
+			t.Fatalf("%d days after its end was told the acceptance is %+v", d-1, a)
+		}
+		r.days("h", 1, nil)
+	}
+	if a := r.accepted("h", "accounts.uid0"); a != nil {
+		t.Errorf("91 days after its end was told the acceptance is %+v", a)
 	}
 }
