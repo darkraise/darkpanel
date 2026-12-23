@@ -43,6 +43,9 @@ func (f fw) reconcile(ctx context.Context, tc core.TaskContext) error {
 	// interrupted, so this runs whatever the integration flag says.
 	unlock := f.lockWrite()
 	err := f.finishCleanups(ctx, env)
+	if pinErr := f.forgetPin(ctx, env); pinErr != nil {
+		env.Log.Warn("reconcile: cannot tell whether Docker is still kept on iptables", "error", pinErr)
+	}
 	unlock()
 	if err != nil {
 		return fmt.Errorf("firewall: reconcile: finish the owned-chain cleanups: %w", err)

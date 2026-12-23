@@ -309,9 +309,29 @@ func (f fw) pin(ctx context.Context, env core.Env) error {
 	}
 	ctx = context.WithoutCancel(ctx)
 	if undo := env.Files.Restore(ctx, ID, old); undo != nil {
-		return errors.Join(err, fmt.Errorf("firewall: write %s back: %w", dockerfw.DaemonFile, undo))
+		err = errors.Join(err, fmt.Errorf("firewall: write %s back: %w", dockerfw.DaemonFile, undo))
+		// The row stays with a line that stands in the file, so that the undo takes it out.
+		if now, nowErr := f.pinNow(ctx, env); nowErr != nil || now.Darkpanel {
+			return errors.Join(err, nowErr)
+		}
 	}
 	return errors.Join(err, writeDockerHost(ctx, env.DB, before))
+}
+
+// forgetPin drops the row of a pin whose line is not in Docker's file: an agent that
+// was killed right before the write leaves one, and so does an admin who takes the
+// line out. Whoever writes that line himself later would lose it with the integration.
+func (f fw) forgetPin(ctx context.Context, env core.Env) error {
+	host, err := readDockerHost(ctx, env.DB)
+	if err != nil || !host.Pinned {
+		return err
+	}
+	now, err := f.pinNow(ctx, env)
+	if err != nil || now.Darkpanel || now.Value == pinUnreadable {
+		return err
+	}
+	host.Pinned, host.PinCreated = false, false
+	return writeDockerHost(ctx, env.DB, host)
 }
 
 // unpin takes the setting out again, and the file with it when Darkpanel made it

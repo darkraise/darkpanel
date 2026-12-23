@@ -375,10 +375,11 @@ func TestPinRefused(t *testing.T) {
 }
 
 // TestPinNotWritten: a host that does not take Docker's file costs the integration
-// nothing but the setting, and the repair that asks for it alone fails.
+// nothing but the setting, and the repair that asks for it alone fails. The row never
+// claims a line that is not in the file.
 func TestPinNotWritten(t *testing.T) {
 	for _, before := range []string{pkBefore, ""} {
-		for _, fail := range []int{1} {
+		for _, fail := range []int{1, 2} { // the write, and the one that puts the old file back
 			h := pkNewHost(t, before)
 			h.fail = fail
 			deeConfirm(t, h.engine(t), pkOn, pkEnable)
@@ -396,6 +397,51 @@ func TestPinNotWritten(t *testing.T) {
 			}
 			h.is(t, fmt.Sprintf("the repair, %d writes fail", fail), before, false)
 		}
+
+		// Docker refuses the file, and the old one cannot be put back at once: the undo does it.
+		h := pkNewHost(t, before)
+		h.refuses, h.let, h.fail = "firewall-backend", 1, 1
+		if _, cv, err := deePlanApply(t, h.engine(t), pkOn, pkEnable); err != nil || cv.State != core.StateReverted {
+			t.Errorf("refused, and the old file not put back: %+v, %v; want the change undone", cv, err)
+		}
+		h.is(t, "refused, and undone", before, false)
+	}
+}
+
+// TestPinForgotten: a row whose line is not in Docker's file goes with the next pass,
+// whether an agent was killed before the write or an admin took the line out. A line
+// that an admin writes later is his, also when the integration is turned off.
+func TestPinForgotten(t *testing.T) {
+	for name, tt := range map[string]struct {
+		file string
+		kept bool
+	}{
+		"the line is not there": {pkBefore, false},
+		"nor is the file":       {"", false},
+		"another value":         {`{"firewall-backend": "nftables"}`, false},
+		"the line":              {pkAfter, true},
+		"nobody can tell":       {"{", true},
+	} {
+		h := pkNewHost(t, tt.file)
+		if err := writeDockerHost(t.Context(), h.db, dockerHost{Pinned: true, PinCreated: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.fw().reconcile(t.Context(), core.TaskContext{Env: h.env()}); err != nil {
+			t.Fatal(err)
+		}
+		if row, err := readDockerHost(t.Context(), h.db); err != nil || row.Pinned != tt.kept || row.PinCreated != tt.kept {
+			t.Errorf("%s: the row is %+v, %v; want it kept: %t", name, row, err, tt.kept)
+		}
+		if name != "nor is the file" {
+			continue
+		}
+		h.write(pkFile, []byte(pkAlone))
+		if b := deeRead[DockerStatus](t, h.deeHost, "firewall.docker").Backend; b.Pin != pinOther {
+			t.Errorf("the admin's own line: the status says %q", b.Pin)
+		}
+		deeConfirm(t, h.engine(t), pkOn, pkEnable)
+		deeConfirm(t, h.engine(t), "firewall.docker.disable", `{}`)
+		h.is(t, "the admin's own line, disabled", pkAlone, false)
 	}
 }
 
