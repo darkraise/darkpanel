@@ -105,7 +105,7 @@ function HostHeader({ host, tabs, open }: { host: Host; tabs: Tab[]; open: strin
     const box = strip.current.getBoundingClientRect()
     const at = tab.getBoundingClientRect()
     strip.current.scrollLeft += at.left + at.width / 2 - (box.left + box.width / 2)
-  }, [open])
+  }, [host.id, open])
   return (
     <div className="dr-page-header">
       <Breadcrumb>
