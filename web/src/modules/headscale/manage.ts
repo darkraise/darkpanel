@@ -1,9 +1,10 @@
 import { formatAgo, formatDay } from "@/lib/format"
-import type { ServerReview } from "./headscale"
+import type { DerpServerView } from "@/modules/derp/types"
+import { RESTARTS, type ServerReview } from "./headscale"
 import type { State } from "./states"
-import type { Device, HostOption, JoinKey, Registered, Server, User } from "./types"
+import type { Device, HostOption, JoinKey, Registered, Relay, RelayChoice, Server, User } from "./types"
 
-// The words of a server's devices, users and keys, and the changes of them.
+// The words of a server's devices, users, keys and relays, and the changes of them.
 
 type Pill = Pick<State, "status" | "label">
 type On = Pick<Server, "hostId">
@@ -101,3 +102,27 @@ export const revokeOf = (on: On, { id, prefix }: JoinKey) => change(on, "headsca
 
 // loginCommand signs a laptop in at a server, with a key when there is one.
 export const loginCommand = ({ url }: Pick<Server, "url">, key?: string) => `tailscale login --login-server ${url}${key === undefined ? "" : ` --auth-key ${key}`}`
+
+// ---- Relays
+
+const FIRST_REGION = 900
+const REGION_CODE = /^[A-Za-z0-9][A-Za-z0-9-]{0,31}$/
+
+// relayChoices is the list with these DERP servers. One that is in it keeps its region, and a
+// new one gets that of the tailnet, or the first that is free under its host's name.
+export function relayChoices(chosen: Pick<DerpServerView, "hostId" | "host" | "regionId" | "regionCode">[], present: Relay[]): RelayChoice[] {
+  const list = present.filter((r) => chosen.some((c) => c.hostId === r.hostId)).map(({ hostId, regionId, code, name }): RelayChoice => ({ hostId, regionId, code, name }))
+  for (const { hostId, host, regionId: published, regionCode } of chosen) {
+    if (list.some((r) => r.hostId === hostId)) continue
+    const taken = (id: number) => list.some((r) => r.regionId === id)
+    let regionId = published === 0 || taken(published) ? FIRST_REGION : published
+    while (taken(regionId)) regionId++
+    const code = [regionCode, host.toLowerCase().replace(/[^a-z0-9-]/g, "-")].find((c) => REGION_CODE.test(c) && list.every((r) => r.code !== c)) ?? `relay-${regionId}`
+    list.push({ hostId, regionId, code, name: host.slice(0, 64) })
+  }
+  return list
+}
+
+export const relaysOf = ({ hostId, domain }: Pick<Server, "hostId" | "domain">, tailscale: boolean, relays: RelayChoice[]): ServerReview => ({
+  hostId, action: "headscale.relays.set", title: `Change the relays of ${domain}`, input: { hostId, tailscale, relays }, note: RESTARTS, done: `The relays of ${domain} are changed`, unchanged: "The relays are as they were before.",
+})

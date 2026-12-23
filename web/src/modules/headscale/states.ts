@@ -15,7 +15,7 @@ export interface Around {
 
 // Offer is what can be done about a trouble: a change, a page to go to, or something that
 // the page of the server opens.
-export type Offer = { label: string } & ({ review: ServerReview } | { to: string } | { open: "remove" | "add-line" })
+export type Offer = { label: string } & ({ review: ServerReview } | { to: string } | { open: "remove" | "add-line" | "relays" })
 
 // Trouble is something about a server that is not as it should be.
 export interface Trouble {
@@ -138,11 +138,13 @@ const publicName: TroubleOf = (server, { cloudflare }) => {
 const missingLine: TroubleOf = ({ cacheLine }) =>
   cacheLine !== false ? null : { id: "line", status: "warn", lines: ["Devices that restart while this server is down lose their addresses."], offers: [{ label: "Add the line", open: "add-line" }] }
 
-const changedRelays = ({ relayDrift }: Seen): Trouble[] =>
+const changedRelays = ({ relayDrift, relaysFrom }: Seen): Trouble[] =>
   relayDrift.map(({ name, state }) => ({
     id: `relay-${name}`,
     status: "warn",
     lines: state === "changed" ? [`Relay ${name} changed.`, "Devices refuse it until the list is updated."] : [`Relay ${name} no longer exists.`, "Take it out of the list."],
+    // The list can be changed once the server's host has said what is in it.
+    offers: relaysFrom === undefined ? [] : [{ label: "Update the relay list", open: "relays" }],
   }))
 
 // blockedBy is what keeps a server from being read and changed, or nothing.

@@ -18,12 +18,13 @@ import { AddDevice } from "./add-device"
 import { AddHost } from "./add-host"
 import { DevicesPage } from "./devices-page"
 import {
-  addLineOf, CONTAINER, devicesText, dockerAnswers, GUIDE, hostPath, moduleOf, PORT, publishOf, readPolicy, restartOf, serverPath, unpublishOf, useCheck, useCloudflare, useHosts, useServerReviews, useServers, useStatus, VOLUME, type ServerReview,
+  addLineOf, CONTAINER, devicesText, dockerAnswers, GUIDE, hostPath, moduleOf, PORT, publishOf, readPolicy, renewKeyOf, restartOf, serverPath, unpublishOf, updateOf, useCheck, useCloudflare, useHosts, useServerReviews, useServers, useStatus, VOLUME, type ServerReview,
 } from "./headscale"
 import { KeysPage } from "./keys-page"
 import { inNetwork } from "./manage"
 import { AsOf, DialogMenu, News, ReviewServer, Troubles, type Opened } from "./parts"
 import { PolicyPage } from "./policy-page"
+import { RelaysDialog } from "./relays-dialog"
 import { RemoveDialog } from "./remove-dialog"
 import { blockedBy, frozen, PROXY_SECTION, stateOf, troublesOf, type Seen } from "./states"
 import type { Facts, Registered, Server, ServerStatus } from "./types"
@@ -143,9 +144,9 @@ function Pages({ hostId }: { hostId: string }) {
   )
 }
 
-// What is open on the page: a dialog that adds a host or another device, or the one that
-// removes the server, as the second step when it was published before.
-type Open = { kind: "join" | "device" } | { kind: "remove"; second: boolean }
+// What is open on the page: a dialog that adds a host or another device, the one with the
+// relays, or the one that removes the server, as the second step when it was published before.
+type Open = { kind: "join" | "device" } | { kind: "relays"; outdated: boolean } | { kind: "remove"; second: boolean }
 
 function RunningServer({ server, docker, page }: { server: Seen; docker: boolean; page: Page }) {
   usePageTitle(page === "" ? `${server.domain} · Headscale` : `${PAGES[page]} · ${server.domain}`)
@@ -178,9 +179,18 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
   }
   function show(what: Opened) {
     if (what === "remove") remove()
+    else if (what === "relays") setOpen({ kind: "relays", outdated: true })
     else addLine.mutate()
   }
   const List = page === "" ? null : LISTS[page]
+  const items: [string, () => void][] = [["Restart", () => reviews.open(restartOf(server))]]
+  if (blocked === null) {
+    if (server.updateAvailable !== "") items.push([`Update to ${server.updateAvailable}`, () => reviews.open(updateOf(server))])
+    // The list can be changed once the server's host has said what is in it.
+    if (server.relaysFrom !== undefined) items.push(["Relays", () => setOpen({ kind: "relays", outdated: false })])
+    items.push(["Renew key", () => reviews.open(renewKeyOf(server, true))])
+  }
+  items.push(["Remove", remove])
 
   return (
     <>
@@ -197,14 +207,7 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
             <Button variant="outline" disabled={blocked !== null} onClick={() => setOpen({ kind: "device" })}>
               Add device
             </Button>
-            <DialogMenu
-              of={server.domain}
-              disabled={still}
-              items={[
-                ["Restart", () => reviews.open(restartOf(server))],
-                ["Remove", remove],
-              ]}
-            />
+            <DialogMenu of={server.domain} disabled={still} items={items} />
           </>
         }
       />
@@ -245,6 +248,7 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
           }
         />
       )}
+      {open?.kind === "relays" && <RelaysDialog server={server} outdated={open.outdated} hidden={reviews.review !== null} onCancel={close} onReview={reviews.open} />}
       {open?.kind === "remove" && (
         <RemoveDialog
           server={server}

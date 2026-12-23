@@ -147,11 +147,12 @@ export function useServerReviews(onLeave: () => void, more: Pick<ReviewsOptions<
 type Of = Pick<Server, "hostId" | "host" | "domain">
 
 const RESTART = "headscale.server.restart"
+export const RESTARTS = "The server restarts. That takes about two seconds."
 
 export const startOf = ({ hostId, domain }: Of): ServerReview => ({ hostId, agent: true, action: RESTART, title: `Start ${domain}`, input: {}, done: `${domain} runs again` })
 
 export const restartOf = ({ hostId, domain }: Of): ServerReview => ({
-  hostId, agent: true, action: RESTART, title: `Restart ${domain}`, input: {}, note: "The server restarts. That takes about two seconds.", done: `${domain} was restarted`,
+  hostId, agent: true, action: RESTART, title: `Restart ${domain}`, input: {}, note: RESTARTS, done: `${domain} was restarted`,
 })
 
 export const enableOf = ({ hostId, host }: Of): ServerReview => ({
@@ -171,8 +172,15 @@ export const websocketsOf = ({ hostId, domain }: Of): ServerReview => ({
   hostId, agent: true, action: "npm.proxyhost.websockets", title: `Turn on WebSockets for ${domain}`, input: { domain, websockets: true }, done: `WebSockets are on for ${domain}`,
 })
 
-export const renewKeyOf = ({ hostId, domain }: Of): ServerReview => ({
-  hostId, agent: true, action: "headscale.apikey.renew", title: `Renew the API key of ${domain}`, input: {}, done: `Darkpanel has a new API key of ${domain}`,
+// updateOf brings the release that this one of Darkpanel runs.
+export const updateOf = ({ hostId, domain, version, updateAvailable }: Of & Pick<Server, "version" | "updateAvailable">): ServerReview => ({
+  hostId, agent: true, action: "headscale.server.update", title: `Update ${domain} to ${updateAvailable}`, input: {}, note: "The data is copied first.", doing: "Copying the data, then starting the new release.",
+  done: `${domain} runs Headscale ${updateAvailable}`, unchanged: `${domain} runs Headscale ${version}, as before.`,
+})
+
+// renewKeyOf gives Darkpanel another key. Without force a key that is good stays.
+export const renewKeyOf = ({ hostId, domain }: Of, force = false): ServerReview => ({
+  hostId, agent: true, action: "headscale.apikey.renew", title: `Renew the API key of ${domain}`, input: force ? { force } : {}, done: `Darkpanel has a new API key of ${domain}`,
 })
 
 export const addLineOf = ({ hostId, domain }: Of, base: string): ServerReview => ({
