@@ -263,6 +263,18 @@ describe("in place", () => {
   }, 20_000)
 })
 
+test("a plan of other paths than those that stand there is not shown", async () => {
+  let answer: (r: StubResponse) => void = () => {}
+  const { user } = setup({ [`${HOST}/backups.restore.copy/v1/plan`]: () => new Promise<StubResponse>((resolve) => (answer = resolve)) })
+  await restore(user, "a81d33e0")
+  await review(user)
+  await waitFor(() => expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("true"))
+  await user.type(screen.getByLabelText("Paths to restore"), "/srv/www")
+  await act(async () => answer({ body: makePlan("backups.restore.copy", { hostId: "h1" }) }))
+  expect(screen.queryByRole("button", { name: "Apply" })).toBeNull()
+  expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("false")
+})
+
 describe("an unconfirmed dump", () => {
   const rebuilt = { [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsRebuilt }) }
 
@@ -459,6 +471,25 @@ describe("superuser rights", () => {
     await screen.findByRole("dialog", { name: "Restore a snapshot" })
     expect([box(), refused()]).toEqual([null, null])
     expect(asked).toEqual([ofShop, { ...ofShop, newName: "shop_copy" }])
+  }, 20_000)
+
+  test("given up while the plan is made are not in the review", async () => {
+    let answer: (r: StubResponse) => void = () => {}
+    const { asked, routes } = inTurn(refusal(restoreRefusals.superuser), () => new Promise<StubResponse>((resolve) => (answer = resolve)), planned())
+    const { user } = setup(routes)
+    await restore(user, SHOP)
+    await refuse(user)
+    await user.click(box()!)
+    await review(user)
+    await waitFor(() => expect(asked).toHaveLength(2))
+    await user.click(box()!)
+    await notBusy()
+    expect([ticked(), objects()?.querySelectorAll("li").length]).toEqual(["false", 2])
+    await act(async () => answer(planned()))
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull()
+    await review(user)
+    await screen.findByRole("button", { name: "Apply" })
+    expect(asked).toEqual([ofShop, { ...ofShop, superuser: true }, ofShop])
   }, 20_000)
 
   test.each([true, false])("stay as they were chosen, ticked %s, whatever is answered", async (on) => {

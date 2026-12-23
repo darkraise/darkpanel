@@ -225,12 +225,17 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
   })
   const slow = useSlow(plan.isPending && !asking)
 
-  // startOver is for a change of the mode or of the name, which make it another
-  // restore: nothing that was said or chosen about the one before holds for it,
-  // nor will what a plan of it still answers.
-  function startOver() {
+  // changed is for whatever makes it another restore than the one that a plan was
+  // asked for: what that said, or still answers, does not hold for this one.
+  function changed() {
     plan.reset()
     setRefused({})
+  }
+
+  // startOver is for another mode or name, for which nobody has said or chosen
+  // anything about superuser rights yet.
+  function startOver() {
+    changed()
     setNeeds(null)
     setSuperuser(false)
   }
@@ -313,7 +318,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
                 value={pathsText}
                 onChange={(e) => {
                   setPathsText(e.target.value)
-                  setRefused({})
+                  changed()
                 }}
                 className="font-mono text-xs"
                 spellCheck={false}
@@ -350,7 +355,16 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
           {mode === "inplace" && full !== null && kind !== null && <Overwritten snapshot={full} kind={kind} paths={paths} folder={kind === "volume" ? distinct(pathsText)[0] : undefined} />}
           {mode !== "copy" && <p className="text-xs text-muted-foreground">{`${WORDS[mode].doing} asks for your authenticator code first.`}</p>}
           {offered && full !== null && (
-            <SuperuserChoice instance={full.source.slice(0, full.source.indexOf("/"))} needs={needs} before={snapshot.superuserNeeded} checked={superuser} onChange={setSuperuser} />
+            <SuperuserChoice
+              instance={full.source.slice(0, full.source.indexOf("/"))}
+              needs={needs}
+              before={snapshot.superuserNeeded}
+              checked={superuser}
+              onChange={(on) => {
+                setSuperuser(on)
+                changed()
+              }}
+            />
           )}
           {refused[""] !== undefined && (
             <Alert variant="destructive" role="alert">
