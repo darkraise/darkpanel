@@ -49,13 +49,10 @@ func (h removeHandler) prepare(ctx context.Context, env core.Env) (*row, objects
 		return nil, objects{}, refuse(errcode.HeadscaleInUse, "%s is still published through Nginx Proxy Manager; stop publishing it first", r.Domain)
 	}
 	o, err := h.m.objects(ctx)
-	if err != nil {
-		return nil, objects{}, err
+	if err == nil {
+		err = h.m.alone(ctx, r)
 	}
-	if names := others(o.network); len(names) > 0 {
-		return nil, objects{}, inNetwork(r, names)
-	}
-	return r, o, nil
+	return r, o, err
 }
 
 func (h removeHandler) Plan(ctx context.Context, env core.Env, in wire.RemoveInput) (core.PlanOutcome, error) {
@@ -91,22 +88,22 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in wire.RemoveInp
 // lost names the devices that lose their network.
 func (h removeHandler) lost(ctx context.Context, env core.Env, r *row) []core.DiffLine {
 	const how = "log them out while the server still runs, or afterwards on each host's Tailscale tab"
-	var names []string
+	var devices []string
 	api, err := h.m.client(env, r)
 	if err == nil {
 		nodes, nerr := api.Nodes(ctx)
 		for _, n := range nodes {
-			names = append(names, n.Name)
+			devices = append(devices, n.Name)
 		}
 		err = nerr
 	}
 	switch {
 	case err != nil:
 		return []core.DiffLine{line(" ", "the server does not say which devices are in its network; they lose it; %s", how)}
-	case len(names) == 0:
+	case len(devices) == 0:
 		return []core.DiffLine{line(" ", "no device is in its network")}
 	}
-	return []core.DiffLine{line("-", "the network of %s", some(names, namedDevices)), line(" ", "%s", how)}
+	return []core.DiffLine{line("-", "the network of %s", some(devices, namedDevices)), line(" ", "%s", how)}
 }
 
 // lastBackup says when the data was last backed up on this host.
@@ -186,11 +183,7 @@ func (h dataHandler) prepare(ctx context.Context, env core.Env) (*dockerapi.Volu
 		return nil, dockerError("list the containers with the volume "+volumeName, err)
 	}
 	if len(users) > 0 {
-		names := make([]string, len(users))
-		for i, c := range users {
-			names[i] = strings.TrimPrefix(strings.Join(c.Names, " "), "/")
-		}
-		return nil, refuse(errcode.HeadscaleInUse, "the volume %s is still used by the container %s; remove that first", volumeName, strings.Join(names, ", "))
+		return nil, refuse(errcode.HeadscaleInUse, "the volume %s is still used by the container %s; remove that first", volumeName, strings.Join(names(users), ", "))
 	}
 	return &v, nil
 }

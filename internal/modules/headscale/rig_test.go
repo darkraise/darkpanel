@@ -145,7 +145,7 @@ func (d *fakeDocker) CreateNetwork(_ context.Context, n dockerapi.NetworkCreate)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	made := &dockerapi.Network{Name: n.Name, ID: d.id("network"), Driver: n.Driver, Labels: n.Labels, IPAM: *n.IPAM, Containers: map[string]dockerapi.NetworkContainer{}}
+	made := &dockerapi.Network{Name: n.Name, ID: d.id("network"), Driver: n.Driver, Labels: n.Labels, IPAM: *n.IPAM}
 	d.networks[n.Name] = made
 	return made.ID, nil
 }
@@ -153,12 +153,13 @@ func (d *fakeDocker) CreateNetwork(_ context.Context, n dockerapi.NetworkCreate)
 func (d *fakeDocker) RemoveNetwork(_ context.Context, id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	n := d.networks[id]
-	if n == nil {
+	if d.networks[id] == nil {
 		return errNone
 	}
-	if len(n.Containers) > 0 {
-		return &dockerapi.APIError{StatusCode: http.StatusForbidden, Message: "network " + id + " has active endpoints"}
+	for _, c := range d.containers {
+		if c.State.Running && c.NetworkSettings.Networks[id] != nil {
+			return &dockerapi.APIError{StatusCode: http.StatusForbidden, Message: "network " + id + " has active endpoints"}
+		}
 	}
 	delete(d.networks, id)
 	return nil
@@ -198,21 +199,37 @@ func (d *fakeDocker) RemoveVolume(_ context.Context, name string, _ bool) error 
 	if d.volumes[name] == nil {
 		return errNone
 	}
-	if len(d.containers) > 0 {
-		return &dockerapi.APIError{StatusCode: http.StatusConflict, Message: "volume is in use"}
+	for _, c := range d.containers {
+		if mounts(c, name) {
+			return &dockerapi.APIError{StatusCode: http.StatusConflict, Message: "volume is in use"}
+		}
 	}
 	delete(d.volumes, name)
 	return nil
 }
 
-func (d *fakeDocker) ListContainers(context.Context, dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
+func (d *fakeDocker) ListContainers(_ context.Context, o dockerapi.ListContainersOptions) ([]dockerapi.ContainerSummary, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []dockerapi.ContainerSummary
 	for name, c := range d.containers {
-		out = append(out, dockerapi.ContainerSummary{ID: c.ID, Names: []string{"/" + name}})
+		networked := len(o.Filters["network"]) == 0 || c.NetworkSettings.Networks[o.Filters["network"][0]] != nil
+		if networked && (len(o.Filters["volume"]) == 0 || mounts(c, o.Filters["volume"][0])) && (o.All || c.State.Running) {
+			out = append(out, dockerapi.ContainerSummary{ID: c.ID, Names: []string{"/" + name}})
+		}
 	}
 	return out, nil
+}
+
+func mounts(c *dockerapi.ContainerJSON, volume string) bool {
+	return slices.ContainsFunc(c.HostConfig.Mounts, func(m dockerapi.Mount) bool { return m.Source == volume })
+}
+
+// proxy puts a stopped container of the admin's on the server's network.
+func (d *fakeDocker) proxy(name string) {
+	c := &dockerapi.ContainerJSON{ID: d.id("container"), Name: "/" + name}
+	c.NetworkSettings.Networks = map[string]*dockerapi.EndpointSettings{networkName: {}}
+	d.containers[name] = c
 }
 
 func (d *fakeDocker) InspectContainer(_ context.Context, name string) (dockerapi.ContainerJSON, error) {

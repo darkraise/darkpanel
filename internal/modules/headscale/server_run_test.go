@@ -243,17 +243,31 @@ func TestTakeOver(t *testing.T) {
 	stolen := old.NewAPIKey(time.Hour)
 	in := wire.RunInput{Domain: rigDomain, UseExisting: true}
 
-	r.setStep(func(step string) error {
-		if step == "make key" {
-			return errors.New("no more room")
+	running := r.docker.containers[containerName].ID
+	for _, tt := range []struct {
+		step string
+		left []string
+	}{{"pull image", []string{"container", "network", "volume"}}, {"make key", []string{"network", "volume"}}} {
+		r.setStep(func(step string) error {
+			if step == tt.step {
+				return errors.New("no more room")
+			}
+			return nil
+		})
+		if tt.step == "pull image" {
+			r.docker.change(func() { clear(r.docker.images) })
+		} else {
+			r.docker.images[Image] = true
 		}
-		return nil
-	})
-	if c := r.apply("server.run", in); c.State != core.StateFailed {
-		t.Fatalf("the deployment ended %s: %+v, want failed", c.State, c.Error)
-	}
-	if left := r.docker.left(); !slices.Equal(left, []string{"network", "volume"}) || r.docker.server() != old {
-		t.Fatalf("the failed deployment left %q, want the network and the volume of the earlier installation", left)
+		if c := r.apply("server.run", in); c.State != core.StateFailed {
+			t.Fatalf("the deployment ended %s: %+v, want failed", c.State, c.Error)
+		}
+		if left := r.docker.left(); !slices.Equal(left, tt.left) || r.docker.server() != old || r.count("SELECT count(*) FROM headscale_server") != 0 {
+			t.Fatalf("the deployment that failed at %q left %q, want %q of the earlier installation", tt.step, left, tt.left)
+		}
+		if c := r.docker.containers[containerName]; c != nil && (c.ID != running || !c.State.Running) {
+			t.Fatal("the server of the earlier installation no longer runs, though nothing took its place")
+		}
 	}
 	r.setStep(nil)
 

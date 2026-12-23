@@ -110,7 +110,7 @@ func (h runHandler) prepare(ctx context.Context, env core.Env, in wire.RunInput)
 
 // keptOn is what a volume says of the server whose data it holds, and why that data cannot be used, "" when it can.
 func keptOn(v *dockerapi.Volume) (m marker, fault string) {
-	text, _, err := kept(v, markerFile, maxMarker)
+	text, err := kept(v, markerFile, maxMarker)
 	if err == nil {
 		m, err = readMarker(text)
 	}
@@ -235,6 +235,9 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in wire.RunInput) (
 	now := env.Clock.Now()
 	r := &row{Domain: d.domain, BaseDomain: d.baseDomain, Subnet: d.subnet, Address: addressIn(d.subnet), Image: Image, Phase: wire.PhaseCreating,
 		MadeNetwork: d.found.network == nil, MadeVolume: d.found.volume == nil, ChangeID: env.ChangeID, CreatedAt: now}
+	if d.found.container != nil {
+		r.ContainerID = d.found.container.ID
+	}
 	if err := saveRow(ctx, env.DB, now, r); err != nil {
 		return wire.Run{}, err
 	}
@@ -276,7 +279,8 @@ func (h runHandler) deploy(ctx context.Context, env core.Env, r *row, d deployme
 			return dockerError("create the volume "+volumeName, err)
 		}
 	}
-	if r.ContainerID, err = docker.CreateContainer(ctx, containerOf(r)); err != nil {
+	id, err := docker.CreateContainer(ctx, containerOf(r))
+	if err != nil {
 		return dockerError("create the container "+containerName, err)
 	}
 	files, err := configFiles(r, relays)
@@ -304,7 +308,7 @@ func (h runHandler) deploy(ctx context.Context, env core.Env, r *row, d deployme
 	if err := h.ensurePolicy(ctx, env, r); err != nil {
 		return err
 	}
-	r.Phase = wire.PhaseReady
+	r.Phase, r.ContainerID = wire.PhaseReady, id
 	return saveRow(ctx, env.DB, env.Clock.Now(), r)
 }
 
@@ -324,16 +328,12 @@ func (h runHandler) ensurePolicy(ctx context.Context, env core.Env, r *row) erro
 
 // explain records why the deployment failed for Recover, which ends the change. An agent that is stopped says nothing.
 func (h runHandler) explain(ctx context.Context, env core.Env, cause error) {
-	reason := errcode.From(cause)
+	text := said(cause)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		reason = errcode.New(errcode.DeadlineExceeded, "the server was not ready within "+strconv.Itoa(int(runTime.Minutes()))+" minutes")
+		text = "the server was not ready within " + strconv.Itoa(int(runTime.Minutes())) + " minutes"
 	case ctx.Err() != nil:
 		return
-	}
-	text := reason.Detail
-	if text == "" {
-		text = reason.Code.Title()
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -458,9 +458,18 @@ func (h runHandler) Recover(ctx context.Context, env core.Env) (core.RecoveryOut
 	return core.RecoveryOutcome{State: core.RecoveryFailed, Reason: reason}, nil
 }
 
-// takeBack removes what the deployment of r made. A network or a volume that was there before stays.
+// takeBack removes what the deployment of r made. A network or a volume that was there before stays, and so does the
+// server of an earlier installation while the deployment has not replaced it: the record names its container until then.
 func (m module) takeBack(ctx context.Context, env core.Env, r *row) error {
-	err := m.dropContainer(ctx)
+	c, err := m.d.docker.InspectContainer(ctx, containerName)
+	switch {
+	case dockerapi.IsNotFound(err):
+		err = nil
+	case err != nil:
+		return dockerError("look for the container "+containerName, err)
+	case c.ID != r.ContainerID:
+		err = m.dropContainer(ctx)
+	}
 	if err == nil && r.MadeNetwork {
 		err = m.dropNetwork(ctx)
 	}
@@ -479,6 +488,9 @@ func (h runHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.
 	if err != nil {
 		return err
 	}
+	if r.ChangeID != env.ChangeID {
+		return nil // another server runs since, and the engine refuses for that
+	}
 	for _, e := range effects {
 		if e.State == core.EffectMade && e.Post != nil {
 			if err := h.undoable(ctx, env, r, e.Post.Version); err != nil {
@@ -490,12 +502,10 @@ func (h runHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.
 }
 
 func (h runHandler) undoable(ctx context.Context, env core.Env, r *row, version json.RawMessage) error {
-	o, err := h.m.objects(ctx)
-	if err != nil {
-		return err
-	}
-	if names := others(o.network); r.MadeNetwork && len(names) > 0 {
-		return inNetwork(r, names)
+	if r.MadeNetwork {
+		if err := h.m.alone(ctx, r); err != nil {
+			return err
+		}
 	}
 	var then newest
 	if len(version) > 0 {
@@ -528,9 +538,13 @@ func (h runHandler) undoable(ctx context.Context, env core.Env, r *row, version 
 	return nil
 }
 
-// inNetwork refuses to remove the server's network from under other containers.
-func inNetwork(r *row, names []string) error {
-	return refuse(errcode.HeadscaleInUse, "the network of %s is still used by %s; take that off it first", r.Domain, strings.Join(names, ", "))
+// alone refuses to remove the server's network from under other containers.
+func (m module) alone(ctx context.Context, r *row) error {
+	names, err := m.others(ctx)
+	if err == nil && len(names) > 0 {
+		err = refuse(errcode.HeadscaleInUse, "the Docker network of %s is still used by %s; take that off it first", r.Domain, strings.Join(names, ", "))
+	}
+	return err
 }
 
 // some names the first of many and counts the rest.
@@ -556,7 +570,7 @@ func (h runHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (c
 		if err := h.undoable(ctx, env, r, version); err != nil {
 			return core.InverseResult{}, core.Definite(err)
 		}
-		r.Phase = wire.PhaseCreating
+		r.Phase, r.ContainerID = wire.PhaseCreating, ""
 		if err := saveRow(ctx, env.DB, env.Clock.Now(), r); err != nil {
 			return core.InverseResult{}, core.Definite(err)
 		}

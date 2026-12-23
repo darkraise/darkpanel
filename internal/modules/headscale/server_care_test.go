@@ -26,13 +26,11 @@ func TestServerRemove(t *testing.T) {
 	for i := range 23 {
 		r.docker.server().Join(fmt.Sprintf("web-%02d", i), false, "tag:server")
 	}
-	r.docker.change(func() {
-		r.docker.networks[networkName].Containers["p"] = dockerapi.NetworkContainer{Name: "caddy"}
-	})
+	r.docker.change(func() { r.docker.proxy("caddy") })
 	if _, err := r.plan("server.remove", wire.RemoveInput{}); errcode.From(err).Code != errcode.HeadscaleInUse || !strings.Contains(err.Error(), "caddy") {
 		t.Errorf("with a proxy on its network: %v, want %s that names it", err, errcode.HeadscaleInUse)
 	}
-	r.docker.change(func() { clear(r.docker.networks[networkName].Containers) })
+	r.docker.change(func() { delete(r.docker.containers, "caddy") })
 
 	p, err := r.plan("server.remove", wire.RemoveInput{})
 	if err != nil {

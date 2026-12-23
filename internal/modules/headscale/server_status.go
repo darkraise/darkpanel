@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
-	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
@@ -114,7 +113,7 @@ func (m module) status(ctx context.Context, env core.Env, r *row) (wire.Status, 
 	if err := count(ctx, api, &out); errors.Is(err, hsapi.ErrKeyRefused) {
 		out.Key = wire.KeyRefused
 	} else if err != nil {
-		out.LastError = errcode.From(m.answer(ctx, env, r, err)).Detail
+		out.LastError = said(m.answer(ctx, env, r, err))
 	} else if out.Key = wire.KeyOK; r.APIKeyExpires.Sub(env.Clock.Now()) < keySpare {
 		out.Key = wire.KeyExpiring
 	}

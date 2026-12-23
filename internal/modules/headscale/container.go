@@ -6,11 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -19,9 +18,19 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/subnets"
 )
+
+// said is what a person reads of an error.
+func said(err error) string {
+	e := errcode.From(err)
+	if e.Detail == "" {
+		return e.Code.Title()
+	}
+	return e.Detail
+}
 
 func refuse(code errcode.Code, format string, args ...any) error {
 	return errcode.New(code, fmt.Sprintf(format, args...))
@@ -40,9 +49,9 @@ func dockerError(what string, err error) error {
 		return fmt.Errorf("headscale: %s: %w", what, err)
 	}
 	code, reason := errcode.Unavailable, err.Error()
-	var said *dockerapi.APIError
-	if errors.As(err, &said) {
-		reason = said.Message
+	var refused *dockerapi.APIError
+	if errors.As(err, &refused) {
+		reason = refused.Message
 	}
 	if dockerapi.IsConflict(err) {
 		code = errcode.DockerInUse
@@ -105,7 +114,7 @@ func subnetOf(n *dockerapi.Network) (netip.Prefix, bool) {
 func (m module) freeSubnet(ctx context.Context) (netip.Prefix, error) {
 	taken, err := subnets.Taken(ctx, m.d.docker, m.d.routes, m.d.interfaces)
 	if err != nil {
-		return netip.Prefix{}, dockerError("list the ranges of addresses in use", err)
+		return netip.Prefix{}, errcode.Wrap(errcode.Unavailable, err, "the ranges of addresses that this host uses cannot be read")
 	}
 	subnet, ok := subnets.Free(networkPools, networkBits, taken)
 	if !ok {
@@ -114,18 +123,26 @@ func (m module) freeSubnet(ctx context.Context) (netip.Prefix, error) {
 	return subnet, nil
 }
 
-// others are the containers beside the server's that are on its network, by name.
-func others(n *dockerapi.Network) []string {
-	var names []string
-	if n != nil {
-		for _, c := range n.Containers {
-			if c.Name != containerName {
-				names = append(names, c.Name)
-			}
+// others are the containers beside the server's that are on its network, by name. A stopped one counts: it would not
+// start again without the network.
+func (m module) others(ctx context.Context) ([]string, error) {
+	list, err := m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"network": {networkName}}})
+	if err != nil {
+		return nil, dockerError("list the containers on the network "+networkName, err)
+	}
+	return slices.DeleteFunc(names(list), func(name string) bool { return name == containerName }), nil
+}
+
+// names are those of containers, in order.
+func names(list []dockerapi.ContainerSummary) []string {
+	out := make([]string, len(list))
+	for i, c := range list {
+		if out[i] = c.ID; len(c.Names) > 0 {
+			out[i] = strings.TrimPrefix(c.Names[0], "/")
 		}
 	}
-	slices.Sort(names)
-	return names
+	slices.Sort(out)
+	return out
 }
 
 // ensureImage pulls an image that the host does not have.
@@ -180,22 +197,23 @@ func (m module) put(ctx context.Context, env core.Env, files []file) error {
 	return nil
 }
 
-// kept reads a file of the volume v without following a link out of it.
-func kept(v *dockerapi.Volume, name string, most int64) (text []byte, written time.Time, err error) {
-	f, err := os.OpenInRoot(v.Mountpoint, name)
+// kept reads a file of the volume v, which may hold what anybody put into a backup: a link or a pipe in its place is
+// refused.
+func kept(v *dockerapi.Volume, name string, most int64) ([]byte, error) {
+	return platform.ReadRegularFileBeneath(v.Mountpoint, name, most)
+}
+
+// keptRelays reports whether the volume v has a file with Tailscale's relays, and when that was written.
+func keptRelays(v *dockerapi.Volume) (written time.Time, ok bool) {
+	text, err := kept(v, relaysFile, maxRelayFile)
+	if err != nil || len(text) <= len(noRelays) {
+		return time.Time{}, false
+	}
+	info, err := os.Stat(filepath.Join(v.Mountpoint, relaysFile))
 	if err != nil {
-		return nil, time.Time{}, err
+		return time.Time{}, false
 	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fs.ErrInvalid
-	}
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	text, err = io.ReadAll(io.LimitReader(f, most))
-	return text, info.ModTime(), err
+	return info.ModTime(), true
 }
 
 // relays returns the file with Tailscale's relays, read anew, and when. When the list cannot be read and the volume v
@@ -212,7 +230,7 @@ func (m module) relays(ctx context.Context, env core.Env, v *dockerapi.Volume) (
 		}
 	}
 	if v != nil {
-		if text, written, kerr := kept(v, relaysFile, maxRelayFile); kerr == nil && len(text) > len(noRelays) {
+		if written, ok := keptRelays(v); ok {
 			return "", written, nil
 		}
 	}
@@ -277,8 +295,11 @@ func (m module) open(ctx context.Context, env core.Env) (*row, hsapi.API, error)
 
 // answer is a failed call of the server as a person reads it: the server's own refusal, or what keeps it from answering.
 func (m module) answer(ctx context.Context, env core.Env, r *row, err error) error {
-	if err == nil || hsapi.Answered(err) || ctx.Err() != nil {
+	switch {
+	case err == nil, hsapi.Answered(err), errors.Is(ctx.Err(), context.Canceled):
 		return err
+	case ctx.Err() != nil:
+		return errcode.Wrap(errcode.HeadscaleNotReady, err, "the server did not answer in time")
 	}
 	return errcode.Wrap(errcode.HeadscaleNotReady, err, m.trouble(ctx, env, r))
 }
@@ -352,9 +373,9 @@ func (m module) lastLine(ctx context.Context) string {
 // when it gives up.
 func lastErrorLine(log []byte) string {
 	for _, line := range slices.Backward(strings.Split(string(log), "\n")) {
-		var said struct{ Message, Error string }
-		if json.Unmarshal([]byte(line), &said) == nil && said.Message+said.Error != "" {
-			line = strings.Trim(said.Message+": "+said.Error, ": ")
+		var entry struct{ Message, Error string }
+		if json.Unmarshal([]byte(line), &entry) == nil && entry.Message+entry.Error != "" {
+			line = strings.Trim(entry.Message+": "+entry.Error, ": ")
 		}
 		if line = hsapi.Line(line); line != "" {
 			return line
@@ -374,7 +395,7 @@ func (m module) trouble(ctx context.Context, env core.Env, r *row) string {
 	s, err := m.standing(ctx, env)
 	switch {
 	case err != nil:
-		return errcode.From(err).Detail
+		return said(err)
 	case s.busy != "":
 		return "the container is stopped for a " + s.busy
 	case s.container == wire.ContainerRestarting:
