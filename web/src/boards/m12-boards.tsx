@@ -14,12 +14,16 @@ import { Switch } from "darkraise-ui/components/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Tabs, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { Textarea } from "darkraise-ui/components/textarea"
+import type { DiffLine } from "@/api/types"
+import { BusyButton } from "@/components/busy-button"
 import { Ticks } from "@/components/form-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
 import { formatBytes } from "@/lib/format"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 import { sourceName } from "@/modules/backups/backups"
+import { SuperuserChoice, type Needs } from "@/modules/backups/superuser-choice"
+import { ROLE_STATUS } from "@/modules/databases/databases"
 import * as fx from "@/modules/m12-fixtures"
 import { DestinationHosts } from "@/pages/destination-hosts"
 
@@ -297,7 +301,7 @@ function DestinationsTable({ destinations }: { destinations: fx.M12Destination[]
 }
 
 // Planned draws the plan a change dialog shows before Apply.
-function Planned({ lines }: { lines: [op: "+" | "-" | " ", text: string][] }) {
+function Planned({ lines }: { lines: [op: string, text: string][] }) {
   return (
     <ul aria-label="Planned changes" className="flex flex-col gap-0.5 rounded-md bg-muted p-3 font-mono text-xs wrap-anywhere">
       {lines.map(([op, text]) => (
@@ -1234,6 +1238,80 @@ function ModeChoice({ inplace, newDatabase = false }: { inplace: boolean; newDat
   )
 }
 
+const nothing = () => undefined
+
+const needsOf = (refusal: { errors: { message: string }[] }): Needs => ({ objects: refusal.errors.map((e) => e.message), times: 1 })
+
+function Overwritten({ s }: { s: fx.M12Snapshot }) {
+  const [instance, database] = s.source.split("/")
+  return (
+    <Alert variant="warning">
+      <AlertTitle className="wrap-anywhere">{`Database ${database} on ${instance} is overwritten`}</AlertTitle>
+      <AlertDescription>
+        <span className="block">Tables in the dump lose what was added to them since, such as indexes and triggers.</span>
+        <span className="block">Tables and other objects that are not in the dump stay.</span>
+        <span className="block">The review names partitions that do not.</span>
+        <span className="block">Darkpanel first dumps the current database into a pre-restore snapshot.</span>
+        <span className="block">It cannot be undone: that snapshot is the way back.</span>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+// DatabaseForm draws the form for a dump, which goes into a new database when
+// that has a name; children stand above its buttons.
+function DatabaseForm({ s, id, newName = "", busy = false, children }: { s: fx.M12Snapshot; id: string; newName?: string; busy?: boolean; children: ReactNode }) {
+  return (
+    <DialogFrame title="Restore a snapshot">
+      <SnapshotSummary s={s} />
+      <ModeChoice inplace />
+      <Field id={id} label="New database name (optional)" value={newName} mono />
+      {newName === "" && <Overwritten s={s} />}
+      <StepUpNote what={newName === "" ? "Restoring in place" : "Restoring into a new database"} />
+      {children}
+      <Actions>
+        <Button variant="outline">Cancel</Button>
+        <BusyButton busy={busy}>Review change</BusyButton>
+      </Actions>
+    </DialogFrame>
+  )
+}
+
+function Refused({ children }: { children: string }) {
+  return (
+    <Alert variant="destructive">
+      <AlertDescription className="wrap-anywhere">{children}</AlertDescription>
+    </Alert>
+  )
+}
+
+function Review({ title, lines, id }: { title: string; lines: DiffLine[]; id: string }) {
+  return (
+    <DialogFrame title={title} description="backups.restore.inplace/v1">
+      <Planned lines={lines.map((l) => [l.op, l.text])} />
+      <Phrase id={id} phrase="databases" value="" />
+      <Actions>
+        <Button disabled>Apply</Button>
+      </Actions>
+    </DialogFrame>
+  )
+}
+
+function Failed({ s, title = "The restore failed", of }: { s: fx.M12Snapshot; title?: string; of: { message: string } }) {
+  return (
+    <DialogFrame title="Restore a snapshot">
+      <SnapshotSummary s={s} />
+      <Alert variant="destructive">
+        <AlertTitle>{title}</AlertTitle>
+        <AlertDescription className="wrap-anywhere">{of.message}</AlertDescription>
+      </Alert>
+      <Actions>
+        <Button variant="outline">Close</Button>
+      </Actions>
+    </DialogFrame>
+  )
+}
+
 function RestoreBoard() {
   const files = fx.snapshotsDefault[0]!
   const db = fx.snapshotsDefault[2]!
@@ -1284,14 +1362,7 @@ function RestoreBoard() {
           <Field id="rs-db-new" label="New database name (optional)" mono>
             <p className="text-xs text-muted-foreground">With a name, the dump goes into a new database and shop stays as it is.</p>
           </Field>
-          <Alert variant="warning">
-            <AlertTitle>Database shop on shop-db is overwritten</AlertTitle>
-            <AlertDescription>
-              <span className="block">Tables and other objects that are not in the dump stay.</span>
-              <span className="block">Darkpanel first dumps the current database into a pre-restore snapshot.</span>
-              <span className="block">It cannot be undone: that snapshot is the way back.</span>
-            </AlertDescription>
-          </Alert>
+          <Overwritten s={db} />
           <div className="flex flex-col gap-2">
             <Label htmlFor="rs-db-phrase">Type databases to confirm</Label>
             <Input id="rs-db-phrase" readOnly value="databa" className="font-mono" />
@@ -1310,7 +1381,11 @@ function RestoreBoard() {
           <SnapshotSummary s={fx.snapshotsRebuilt[1]!} />
           <Alert variant="warning">
             <AlertTitle>Not confirmed complete</AlertTitle>
-            <AlertDescription>This host has no record that the dump finished, so it never replaces an existing database. Check the data before you use it.</AlertDescription>
+            <AlertDescription>
+              <span className="block">This host has no record that the dump finished, so it never replaces an existing database.</span>
+              <span className="block">If it was cut short, the new database lacks data.</span>
+              <span className="block">PostgreSQL's restore then says so, MySQL's may not.</span>
+            </AlertDescription>
           </Alert>
           <ModeChoice inplace newDatabase />
           <div className="flex flex-col gap-2">
@@ -1325,6 +1400,95 @@ function RestoreBoard() {
             <Button disabled>Restore into a new database</Button>
           </Actions>
         </DialogFrame>
+      </State>
+      <State id="m12-rs-reading" heading="UI-4 Restore: reading the snapshot">
+        <DatabaseForm s={db} id="rs-reading" busy>
+          <p role="status" className="text-sm">
+            Reading the snapshot. This can take a minute or two.
+          </p>
+        </DatabaseForm>
+      </State>
+      <State id="m12-rs-superuser" heading="UI-4 Restore: superuser rights">
+        <Frames>
+          <Frame label="refused, the box is empty">
+            <DatabaseForm s={db} id="rs-su-refused">
+              <SuperuserChoice instance="shop-db" needs={needsOf(fx.restoreRefusals.superuser)} checked={false} onChange={nothing} />
+            </DatabaseForm>
+          </Frame>
+          <Frame label="the box is ticked, for a new database">
+            <DatabaseForm s={db} id="rs-su-ticked" newName="shop_copy">
+              <SuperuserChoice instance="shop-db" needs={needsOf(fx.restoreRefusals.superuser)} checked onChange={nothing} />
+            </DatabaseForm>
+          </Frame>
+          <Frame label="opened again after a load that failed">
+            <DatabaseForm s={db} id="rs-su-before">
+              <SuperuserChoice instance="shop-db" needs={null} before={fx.restoreFailures.superuser.superuserNeeded} checked={false} onChange={nothing} />
+            </DatabaseForm>
+          </Frame>
+          <Frame label="worst case">
+            <DatabaseForm s={fx.snapshotsWorst[2]!} id="rs-su-worst">
+              <SuperuserChoice instance="shop-db" needs={needsOf(fx.restoreRefusals.superuserWorst)} checked={false} onChange={nothing} />
+            </DatabaseForm>
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-rs-load-refused" heading="UI-4 Restore: dump refused">
+        <Frames>
+          <Frame label="users are missing">
+            <DatabaseForm s={db} id="rs-no-users">
+              <Refused>{fx.restoreRefusals.users.detail}</Refused>
+            </DatabaseForm>
+          </Frame>
+          <Frame label="a dump of a newer release">
+            <DatabaseForm s={db} id="rs-newer">
+              <Refused>{fx.restoreRefusals.newerRelease.detail}</Refused>
+            </DatabaseForm>
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-rs-owners" heading="UI-4 Restore: review of a database">
+        <Frames>
+          <Frame label="in place, partitions go">
+            <Review title="Restore in place" lines={fx.restorePlans.inPlace} id="rs-plan-in" />
+          </Frame>
+          <Frame label="into a new database">
+            <Review title="Restore into a new database" lines={fx.restorePlans.newDatabase} id="rs-plan-new" />
+          </Frame>
+          <Frame label="with superuser rights">
+            <Review title="Restore in place" lines={fx.restorePlans.superuser} id="rs-plan-su" />
+          </Frame>
+          <Frame label="worst case">
+            <Review title="Restore in place" lines={fx.restorePlans.worst} id="rs-plan-worst" />
+          </Frame>
+        </Frames>
+      </State>
+      <State id="m12-rs-load-failed" heading="UI-4 Restore: failed load">
+        <Frames>
+          <Frame label="superuser rights are missing">
+            <Failed s={db} title="This dump needs superuser rights" of={fx.restoreFailures.superuser} />
+          </Frame>
+          <Frame label="a statement failed, in place">
+            <Failed s={db} of={fx.restoreFailures.asItWas} />
+          </Frame>
+          <Frame label="a new database lacks two statements">
+            <Failed s={db} of={fx.restoreFailures.newDatabase} />
+          </Frame>
+          <Frame label="an application held the load up">
+            <Failed s={db} of={fx.restoreFailures.heldUp} />
+          </Frame>
+          <Frame label="the restore was cut off">
+            <Failed s={db} of={fx.restoreFailures.cutOff} />
+          </Frame>
+          <Frame label="the disk had too little room left">
+            <Failed s={db} title="Not enough space" of={fx.restoreFailures.noRoom} />
+          </Frame>
+          <Frame label="a user gained rights meanwhile">
+            <Failed s={db} of={fx.restoreFailures.gained} />
+          </Frame>
+          <Frame label="worst case">
+            <Failed s={fx.snapshotsWorst[2]!} of={fx.restoreFailures.worst} />
+          </Frame>
+        </Frames>
       </State>
       <State id="m12-rs-nospace" heading="UI-4 Restore: no space">
         <DialogFrame title="Restore a snapshot">
@@ -1380,6 +1544,23 @@ function RestoreBoard() {
               <p className="text-sm">The dump was loaded into:</p>
               <p className="break-all font-mono text-xs">{fx.restoreNewDatabaseResult.targets[0]}</p>
               <p className="text-sm">Check who can open it in the Databases tab.</p>
+              <Actions>
+                <Button>Done</Button>
+              </Actions>
+            </DialogFrame>
+          </Frame>
+          <Frame label="views without rows">
+            <DialogFrame title="Restored in place">
+              <div>
+                <StatusPill status="ok" label="Restored" />
+              </div>
+              <p className="text-sm">{`Pre-restore snapshot ${fx.restoreEmptyViewsResult.preRestoreSnapshot.slice(0, 8)} holds the database as it was.`}</p>
+              <Alert variant="warning">
+                <AlertDescription>
+                  <span className="block">{`These materialized views are empty, because their query failed: ${fx.restoreEmptyViewsResult.viewsNotFilled.join(", ")}.`}</span>
+                  <span className="block">Their owner may lack a right on a table they read.</span>
+                </AlertDescription>
+              </Alert>
               <Actions>
                 <Button>Done</Button>
               </Actions>
@@ -1484,7 +1665,7 @@ function KeptVolumes() {
 }
 
 function DatabasesBoard() {
-  const d = fx.instanceDetail
+  const d = fx.instanceDetailMarked
   return (
     <>
       <State id="m12-db-docker" heading="UI-5 Databases: Docker missing">
@@ -1593,17 +1774,26 @@ function DatabasesBoard() {
               <TableBody>
                 {d.users.map((u) => (
                   <TableRow key={u.name}>
-                    <TableCell className="font-mono text-xs">{u.name}</TableCell>
+                    <TableCell className="h-auto py-1">
+                      <div className="flex flex-col items-start gap-1">
+                        <span className="font-mono text-xs">
+                          <Truncated text={u.name} width="18ch" />
+                        </span>
+                        {u.role !== undefined && <StatusPill status={ROLE_STATUS[u.role]![0]} label={ROLE_STATUS[u.role]![1]} />}
+                      </div>
+                    </TableCell>
                     <TableCell>{u.grants.map((g) => `${g.database} (${g.access})`).join(", ")}</TableCell>
                     <TableCell>
-                      <div className="flex justify-end gap-1">
-                        <Button size="sm" variant="ghost">
-                          Reset password
-                        </Button>
-                        <Button size="sm" variant="ghost">
-                          Drop
-                        </Button>
-                      </div>
+                      {u.role === undefined && (
+                        <div className="flex justify-end gap-1">
+                          <Button size="sm" variant="ghost">
+                            Reset password
+                          </Button>
+                          <Button size="sm" variant="ghost">
+                            Drop
+                          </Button>
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
