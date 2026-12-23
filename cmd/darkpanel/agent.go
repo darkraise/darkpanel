@@ -200,7 +200,7 @@ func newAgentCmd() *cobra.Command {
 		Short: "Run, enroll and check this host's agent",
 		RunE:  runGroup,
 	}
-	cmd.AddCommand(newAgentRunCmd(), newAgentEnrollCmd(), newAgentCheckCmd(), newAgentTaskCmd(), newAgentBackupCmd(),
+	cmd.AddCommand(newAgentRunCmd(), newAgentEnrollCmd(), newAgentCheckCmd(), newAgentTaskCmd(), newAgentBackupCmd(), newAgentWireGuardCmd(),
 		cli.NewAgentPolicyCommand(cli.AgentPolicyConfig{
 			Path: runtime.PolicyPath, Socket: paths.Production().AgentSocket, Geteuid: func() int { return geteuid() },
 		}))
