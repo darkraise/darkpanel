@@ -95,7 +95,7 @@ export const moduleRegistry: ModuleEntry[] = [
     routes: lazy(() => import("./wireguard/routes")),
     global: { path: "wireguard", label: "WireGuard", routes: lazy(() => import("./wireguard/global")) },
     scope: "admin",
-    off: { allows: "Turning it on lets admins connect this host to others through encrypted tunnels." },
+    off: { allows: "Turning it on lets Darkpanel keep this host's networks. Tunnels that are up go on." },
   },
   {
     id: "npm",
