@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -28,14 +30,46 @@ var (
 	refRules  = core.ActionRef{Name: "firewall.rules.apply", Version: 1}
 )
 
-// waits reports whether m is not to be told the revision again yet.
-func (m *member) waits(revision string, now time.Time) bool {
-	return m.tried == revision && now.Before(m.retryAt)
+// waits reports whether the interface of m is not to be told t yet. A refusal
+// holds until something else is wanted. That m has to make a key once more holds
+// for whatever is wanted: its new key changes what the others shall hold, so two
+// such hosts would end each other's wait again and again.
+func (m *member) waits(t task, now time.Time) bool {
+	return t.newKey && m.keyError.waits(now) || m.tried == t.want.Revision && m.pushError.waits(now)
 }
 
-// retryAfter is when a host is told again after so many failures.
-func retryAfter(failures int, now time.Time) time.Time {
-	return now.Add(min(firstWait<<min(failures-1, 5), longestWait))
+func (f failure) waits(now time.Time) bool { return now.Before(f.RetryAt) }
+
+// again counts one more time that a host has to be told, and has it wait longer
+// each time.
+func (f *failure) again(now time.Time) {
+	f.Count++
+	f.RetryAt = now.Add(min(firstWait<<min(f.Count-1, 5), longestWait))
+}
+
+// refused is again, with the reason that the host gave.
+func (f *failure) refused(err error, now time.Time) {
+	why := failureOf(err)
+	f.Code, f.Detail = why.Code, why.Detail
+	f.again(now)
+}
+
+// told ends the wait of what is told now, or was about something else (anew).
+func (f *failure) told(anew, now bool) {
+	if anew {
+		f.Count = 0
+	}
+	if anew || now {
+		f.RetryAt = time.Time{}
+	}
+}
+
+// taken forgets the reason, and not how often there was one.
+func (f *failure) taken() { f.Code, f.Detail = "", "" }
+
+// forgive ends every wait of m, and counts anew.
+func (m *member) forgive() {
+	m.pushError, m.rulesError, m.keyError, m.cutError = failure{}, failure{}, failure{}, failure{}
 }
 
 // transient reports whether err says nothing against the change itself: the host
@@ -52,6 +86,10 @@ func transient(err error) bool {
 	return false
 }
 
+// overdue reports whether the host let a change run into its deadline. Nobody
+// waits for it a second time in one pass.
+func overdue(err error) bool { return err != nil && errcode.From(err).Code == errcode.DeadlineExceeded }
+
 func failureOf(err error) failure {
 	e := errcode.From(err)
 	return failure{Code: e.Code, Detail: cmp.Or(brief(e.Detail), e.Code.Title())}
@@ -59,9 +97,15 @@ func failureOf(err error) failure {
 
 // change plans an action on a host and applies the plan, confirmed at once:
 // nobody is there to do it. It overrides no guard.
-func (p *pass) change(ctx context.Context, hostID string, ref core.ActionRef, in, out any) error {
+func (p *pass) change(ctx context.Context, hostID string, ref core.ActionRef, in, out any) (err error) {
+	service := ctx
 	ctx, cancel := context.WithTimeout(ctx, changeTime)
 	defer cancel()
+	defer func() {
+		if err != nil && ctx.Err() != nil && service.Err() == nil {
+			err = errcode.Wrap(errcode.DeadlineExceeded, err, "it did not answer within a minute")
+		}
+	}()
 	raw, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("wireguard: encode the input of %s: %w", ref, err)
@@ -101,9 +145,34 @@ type step struct {
 // job is what one host is told of one network.
 type job struct {
 	seat
-	name  string // of the network
-	task  task
-	waits bool // it refused this lately
+	name     string // of the network
+	task     task
+	repeated bool // it has taken this before, so somebody else changes it too
+	cut      bool // only to let go of somebody, because it refused the whole lately
+}
+
+// job is what a step has to tell m, if anything.
+func (p *pass) job(step step, n *network, m *member) (j job, ok bool) {
+	r, there := p.said[m.id]
+	j = job{seat: seat{n.id, m.id}, name: n.name, task: n.task(m)}
+	revision := j.task.want.Revision
+	j.repeated = m.confirmed == revision
+	if !there || p.told[j.seat].want.Revision == revision || !step.takes(n, m, &j.task) {
+		return j, false
+	}
+	if m.tried == revision && m.rulesError.waits(r.at) {
+		j.task.rules = nil
+	}
+	switch waits := m.waits(j.task, r.at); {
+	case waits && step.cuts:
+		// Whoever was removed is let go of at once, and also when a host has him
+		// again, as from an older image. Only one that goes on so waits.
+		j.cut = true
+		return j, !j.repeated || !m.cutError.waits(r.at)
+	case waits:
+		j.task.iface, j.task.newKey = false, false
+	}
+	return j, j.task.iface || j.task.rules != nil
 }
 
 // tell has the hosts of a step told what they lack, and asks those anew that
@@ -116,42 +185,61 @@ func (p *pass) tell(ctx context.Context, step step) error {
 	jobs := map[string][]job{}
 	for _, n := range f.networks {
 		for _, m := range n.members {
-			r, there := p.said[m.id]
-			j := job{seat: seat{n.id, m.id}, name: n.name, task: n.task(m)}
-			j.waits = m.waits(j.task.want.Revision, r.at)
-			if there && p.told[j.seat].want.Revision != j.task.want.Revision && step.takes(n, m, &j.task) && (step.cuts || !j.waits) {
+			if j, ok := p.job(step, n, m); ok && !p.occupied(m.id) {
 				jobs[m.id] = append(jobs[m.id], j)
+				p.told[j.seat] = j.task
 			}
 		}
 	}
-	hosts := slices.DeleteFunc(f.hosts, func(h host) bool { return jobs[h.id] == nil })
-	unsure := make([]bool, len(hosts))
-	sideBySide(hostsAtOnce, hosts, func(i int, h host) {
+	unsure := p.onHosts(slices.DeleteFunc(f.hosts, func(h host) bool { return jobs[h.id] == nil }), func(h host) (sure bool) {
+		sure = true
 		for _, j := range jobs[h.id] {
-			if ctx.Err() != nil {
-				return
+			if p.over() {
+				break
 			}
 			if err := p.push(ctx, j, step.cuts); err != nil {
-				unsure[i] = true
+				sure = false
 				p.Log.Warn("wireguard: a host did not take its part of a network", "host", h.id, "network", j.name, "error", err)
+				if overdue(err) {
+					break
+				}
 			}
 		}
+		return sure
 	})
-	for _, all := range jobs {
-		for _, j := range all {
-			p.told[j.seat] = j.task
-		}
-	}
-	again := make([]host, 0, len(hosts))
-	for i, h := range hosts {
-		if unsure[i] {
-			again = append(again, h)
-		}
-	}
-	if len(again) == 0 {
+	if len(unsure) == 0 {
 		return nil
 	}
-	return p.look(ctx, again)
+	return p.look(ctx, unsure, statusPatience, nil)
+}
+
+// onHosts has do change hosts side by side, and answers those that it was not
+// sure of. Nobody waits long for a slow host: it goes on by itself, is left
+// alone until it is through, and wakes the service then if it took the change,
+// because others may wait for that.
+func (p *pass) onHosts(hosts []host, do func(h host) (sure bool)) (unsure []host) {
+	var mu sync.Mutex
+	sideBySide(hostsAtOnce, hosts, func(_ int, h host) {
+		if p.over() || !p.occupy(h.id) {
+			return
+		}
+		var sure, alone atomic.Bool
+		ended := p.patiently(changePatience, func() {
+			sure.Store(do(h))
+			p.leave(h.id)
+			if alone.Load() && sure.Load() {
+				p.wake()
+			}
+		})
+		if !ended {
+			alone.Store(true)
+		} else if !sure.Load() {
+			mu.Lock()
+			unsure = append(unsure, h)
+			mu.Unlock()
+		}
+	})
+	return unsure
 }
 
 // result is what became of a push.
@@ -166,7 +254,7 @@ type result struct {
 // interface. A host that has to let go of somebody does that first, and when it
 // does not take the rest, that alone.
 func (p *pass) push(ctx context.Context, j job, cuts bool) error {
-	if cuts && j.waits {
+	if j.cut {
 		return p.cut(ctx, j)
 	}
 	if there, err := p.begin(ctx, j); err != nil || !there {
@@ -181,34 +269,45 @@ func (p *pass) push(ctx context.Context, j job, cuts bool) error {
 	if !cuts {
 		rules()
 	}
-	if j.task.iface {
+	if j.task.iface = j.task.iface && !overdue(r.rules); j.task.iface {
 		r.iface = p.change(ctx, j.host, refApply, j.task.want, &r.holds)
 	}
 	var cut error
-	if cuts {
+	switch {
+	case !cuts:
+	case overdue(r.iface):
+		j.task.rules = nil
+	default:
 		if r.iface != nil && !transient(r.iface) {
 			cut = p.cut(ctx, j)
 		}
 		rules()
 	}
-	return errors.Join(r.rules, r.iface, cut, p.update(ctx, j.seat, func(n *network, m *member, now time.Time) []keyNote { return n.settle(m, j.task, r, now) }))
+	return errors.Join(r.rules, r.iface, cut, p.update(ctx, j.seat, func(n *network, m *member, now time.Time) []keyNote { return n.settle(m, j, r, now) }))
 }
 
 // begin notes what j sends before it is sent, so that the host is not taken for
 // a restored one when it answers that and the controller stopped meanwhile. It
-// ends a wait, and counts failures anew when something else is wanted by now.
-// begin reports whether the host is still in the network.
+// ends a wait, and counts anew when something else is wanted by now. begin
+// reports whether the host is still in the network.
 func (p *pass) begin(ctx context.Context, j job) (there bool, err error) {
 	err = p.DB.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE wireguard_members SET failures = iif(tried = ?1, failures, 0), tried = ?1, pushed_at = ?2, retry_at = 0
-			WHERE network_id = ?3 AND host_id = ?4`,
-			j.task.want.Revision, p.Clock.Now().Unix(), j.network, j.host)
-		if err != nil {
-			return fmt.Errorf("wireguard: note a change: %w", err)
+		var tried string
+		var iface, rules failure
+		err := tx.QueryRowContext(ctx, `SELECT tried, push_error, rules_error FROM wireguard_members WHERE network_id = ? AND host_id = ?`, j.network, j.host).
+			Scan(&tried, document{&iface}, document{&rules})
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
 		}
-		n, err := res.RowsAffected()
-		there = n > 0
-		return err
+		if err != nil {
+			return fmt.Errorf("wireguard: read how far a host is: %w", err)
+		}
+		there = true
+		anew := tried != j.task.want.Revision
+		iface.told(anew, j.task.iface)
+		rules.told(anew, j.task.rules != nil)
+		return exec(ctx, tx, "note a change", `UPDATE wireguard_members SET tried = ?, pushed_at = ?, push_error = ?, rules_error = ? WHERE network_id = ? AND host_id = ?`,
+			j.task.want.Revision, p.Clock.Now().Unix(), iface.text(), rules.text(), j.network, j.host)
 	})
 	return there, err
 }
@@ -220,9 +319,15 @@ func (p *pass) cut(ctx context.Context, j job) error {
 	if err := p.change(ctx, j.host, refApply, in, &out); err != nil {
 		return err
 	}
-	return p.update(ctx, j.seat, func(_ *network, m *member, _ time.Time) []keyNote {
-		if m.observed.Status != nil && out.Revision == "" {
-			m.observed.Status.Revision = ""
+	return p.update(ctx, j.seat, func(_ *network, m *member, now time.Time) []keyNote {
+		if j.repeated {
+			m.cutError.again(now)
+		}
+		if out.Revision == "" { // it let go of somebody, and the peers that are left are of what is wanted
+			m.confirmed = j.task.want.Revision
+			if m.observed.Status != nil {
+				m.observed.Status.Revision = ""
+			}
 		}
 		m.observed.Peers = slices.DeleteFunc(m.observed.Peers, func(p observedPeer) bool { return !j.task.keeps(p.PublicKey) })
 		return nil
@@ -250,19 +355,22 @@ func (p *pass) update(ctx context.Context, at seat, change func(n *network, m *m
 	return err
 }
 
-// settle keeps what became of telling m the task t.
-func (n *network) settle(m *member, t task, r result, now time.Time) (notes []keyNote) {
-	rules, failed, lost := n.held(m), false, false
+// settle keeps what became of telling m the job j. That somebody else changes
+// what m has taken may go on, so it counts for the wait like a refusal.
+func (n *network) settle(m *member, j job, r result, now time.Time) (notes []keyNote) {
+	t, rules := j.task, n.held(m)
 	switch {
 	case t.rules == nil:
 	case r.rules == nil:
-		m.rulesError, rules = failure{}, n.placed(m, t.rules, r.placed.Rules)
+		if j.repeated && m.rulesError.Code == "" {
+			m.rulesError.again(now)
+		}
+		m.rulesError.taken()
+		rules = n.placed(m, t.rules, r.placed.Rules)
 	case failureOf(r.rules).noFirewall():
 		m.rulesError = failureOf(r.rules)
-	case transient(r.rules):
-		lost = true
-	default:
-		m.rulesError, failed = failureOf(r.rules), true
+	case !transient(r.rules):
+		m.rulesError.refused(r.rules, now)
 	}
 	if m.observed.Status != nil {
 		m.observed.Status.Rules = rules
@@ -270,21 +378,18 @@ func (n *network) settle(m *member, t task, r result, now time.Time) (notes []ke
 	switch {
 	case !t.iface:
 	case r.iface == nil:
-		// One that was like this before is changed by somebody else too. That
-		// may go on, so it counts for the wait.
-		failed = failed || m.confirmed == t.want.Revision
-		m.confirmed, m.pushError = t.want.Revision, failure{}
 		m.took(t.want, r.holds.PublicKey, rules)
-		notes = n.settleKey(m, t.newKey, now)
-		failed = failed || m.observed.Status.PublicKey == m.renewFrom
-	case transient(r.iface):
-		lost = true
-	default:
-		m.pushError, failed = failureOf(r.iface), true
-	}
-	if failed && !lost {
-		m.failures++
-		m.retryAt = retryAfter(m.failures, now)
+		notes = n.settleKey(m, t.newKey, m.pushedAt)
+		if m.observed.Status.PublicKey == m.renewFrom { // it goes on with a key that it must not use
+			m.keyError.again(now)
+		}
+		if j.repeated && !t.newKey && m.pushError.Code == "" {
+			m.pushError.again(now)
+		}
+		m.confirmed = t.want.Revision
+		m.pushError.taken()
+	case !transient(r.iface):
+		m.pushError.refused(r.iface, now)
 	}
 	return notes
 }
@@ -335,24 +440,30 @@ func (p *pass) takeDown(ctx context.Context) error {
 	}
 	removals := map[string][]removal{}
 	for _, r := range f.removals {
-		if said, there := p.said[r.id]; there && !said.at.Before(r.retryAt) {
+		if said, there := p.said[r.id]; there && !r.failure.waits(said.at) {
+			r.noFirewall = r.noFirewall || !said.Firewall.Installed
 			removals[r.id] = append(removals[r.id], r)
 		}
 	}
-	hosts := slices.DeleteFunc(f.hosts, func(h host) bool { return removals[h.id] == nil })
-	sideBySide(hostsAtOnce, hosts, func(_ int, h host) {
+	p.onHosts(slices.DeleteFunc(f.hosts, func(h host) bool { return removals[h.id] == nil }), func(h host) (sure bool) {
+		sure = true
 		for _, r := range removals[h.id] {
-			if ctx.Err() != nil {
-				return
+			if p.over() {
+				break
 			}
-			err := p.drop(ctx, r)
-			if err != nil {
-				p.Log.Warn("wireguard: a host did not drop a network", "host", h.id, "network", r.name, "error", err)
+			failed := p.drop(ctx, r)
+			if failed != nil {
+				sure = false
+				p.Log.Warn("wireguard: a host did not drop a network", "host", h.id, "network", r.name, "error", failed)
 			}
-			if err := p.dropped(ctx, r, err); err != nil {
+			if err := p.endRemoval(ctx, r, failed); err != nil {
 				p.Log.Error("wireguard: store what became of a removal", "host", h.id, "network", r.name, "error", err)
 			}
+			if overdue(failed) {
+				break
+			}
 		}
+		return sure
 	})
 	return nil
 }
@@ -361,7 +472,7 @@ func (p *pass) drop(ctx context.Context, r removal) error {
 	if err := p.change(ctx, r.id, refRemove, mesh.InterfaceRemoveInput{Network: r.network, Name: r.name}, &mesh.InterfaceRemoved{}); err != nil {
 		return err
 	}
-	if r.noFirewall || !p.said[r.id].Firewall.Installed {
+	if r.noFirewall {
 		return nil
 	}
 	in := firewall.RulesApplyInput{Label: mesh.RuleLabel(r.name)}
@@ -375,19 +486,20 @@ func (p *pass) drop(ctx context.Context, r removal) error {
 	return err
 }
 
-// dropped stores what became of the removal r.
-func (p *pass) dropped(ctx context.Context, r removal, err error) error {
+// endRemoval stores what became of the removal r.
+func (p *pass) endRemoval(ctx context.Context, r removal, err error) error {
 	ctx = context.WithoutCancel(ctx)
 	switch {
 	case err == nil:
+		p.dropped(seat{r.network, r.id}, p.Clock.Now())
 		return p.DB.Write(ctx, func(tx *sql.Tx) error {
 			return exec(ctx, tx, "end a removal", `DELETE FROM wireguard_removals WHERE host_id = ? AND network_id = ?`, r.id, r.network)
 		})
 	case transient(err):
 		return nil
 	}
+	r.failure.refused(err, p.Clock.Now())
 	return p.DB.Write(ctx, func(tx *sql.Tx) error {
-		return exec(ctx, tx, "store why a removal failed", `UPDATE wireguard_removals SET error = ?, failures = ?, retry_at = ? WHERE host_id = ? AND network_id = ?`,
-			failureOf(err).text(), r.failures+1, unix(retryAfter(r.failures+1, p.Clock.Now())), r.id, r.network)
+		return exec(ctx, tx, "store why a removal failed", `UPDATE wireguard_removals SET error = ? WHERE host_id = ? AND network_id = ?`, r.failure.text(), r.id, r.network)
 	})
 }

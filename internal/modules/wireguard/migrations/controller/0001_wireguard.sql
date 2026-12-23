@@ -16,8 +16,11 @@ CREATE TABLE wireguard_networks (
     updated_at   INTEGER NOT NULL
 ) STRICT;
 
--- push_error and rules_error are {"code", "detail"}, '' for none. observed is what the host said about this network when
--- it last answered, at observed_at.
+-- What a host did not take is {"code", "detail", "count", "retryAt"}, '' for nothing: why, how often in a row, and when it
+-- is told again. push_error is about its interface and rules_error about its firewall rules. key_error counts the keys that
+-- it had to make although the others knew a good one, and cut_error the peers that it had again after it had let go of them.
+-- Without a code it took the change, and somebody undid it.
+-- observed is what the host said about this network when it last answered, at observed_at.
 CREATE TABLE wireguard_members (
     network_id     TEXT NOT NULL REFERENCES wireguard_networks (id) ON DELETE CASCADE,
     host_id        TEXT NOT NULL REFERENCES core_hosts (id) ON DELETE CASCADE,
@@ -34,8 +37,8 @@ CREATE TABLE wireguard_members (
     rules_placed   TEXT NOT NULL DEFAULT '[]', -- the kinds of firewall rules that have been in place
     push_error     TEXT NOT NULL DEFAULT '',
     rules_error    TEXT NOT NULL DEFAULT '',
-    retry_at       INTEGER NOT NULL DEFAULT 0,
-    failures       INTEGER NOT NULL DEFAULT 0,
+    key_error      TEXT NOT NULL DEFAULT '',
+    cut_error      TEXT NOT NULL DEFAULT '',
     pushed_at      INTEGER NOT NULL DEFAULT 0,
     observed       TEXT NOT NULL DEFAULT '' CHECK (length(observed) <= 65536),
     observed_at    INTEGER NOT NULL DEFAULT 0,
@@ -84,8 +87,6 @@ CREATE TABLE wireguard_removals (
     network_id TEXT NOT NULL,
     name       TEXT NOT NULL,
     error      TEXT NOT NULL DEFAULT '', -- as push_error
-    retry_at   INTEGER NOT NULL DEFAULT 0,
-    failures   INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (host_id, network_id)
 ) STRICT;

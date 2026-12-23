@@ -30,6 +30,7 @@ type host struct {
 	noFirewall bool   // the firewall module is off there
 	agent      netip.Addr
 	online     bool
+	silence    error // why it did not say what it holds when it was asked last, though it is online
 }
 
 // revoked reports whether the networks drop h. The controller's own host is
@@ -66,20 +67,24 @@ type member struct {
 	confirmed     string
 	tried         string
 	rulesPlaced   []string
-	pushError     failure
-	rulesError    failure
-	retryAt       time.Time
-	failures      int
+	pushError     failure // of its interface
+	rulesError    failure // of its firewall rules
+	keyError      failure // counts the keys that it had to make although the others knew a good one
+	cutError      failure // counts how often it had a peer again that it had let go of
 	pushedAt      time.Time
 	observed      observation
 	observedAt    time.Time
 	createdAt     time.Time
 }
 
-// failure is why a host did not take a change; without a code there is none.
+// failure is why a host did not take a change, how often in a row, and when it
+// is told again. Without a code it took the change and had to be told again all
+// the same.
 type failure struct {
-	Code   errcode.Code `json:"code"`
-	Detail string       `json:"detail"`
+	Code    errcode.Code `json:"code"`
+	Detail  string       `json:"detail"`
+	Count   int          `json:"count"`
+	RetryAt time.Time    `json:"retryAt,omitzero"`
 }
 
 // observation is what a host said about a network, with the times of the
@@ -144,8 +149,6 @@ type removal struct {
 	network   string // its id
 	name      string
 	failure   failure
-	retryAt   time.Time
-	failures  int
 	createdAt time.Time
 }
 
@@ -187,7 +190,7 @@ func read(ctx context.Context, q querier, condition string, args ...any) (*fleet
 				h.module = mesh.MemberOff
 			}
 			h.noFirewall = !firewall
-			h.agent, h.online = sessionOf(h.id)
+			h.agent, h.online, h.silence = sessionOf(h.id)
 			f.hosts = append(f.hosts, h)
 			return err
 		}},
@@ -199,14 +202,14 @@ func read(ctx context.Context, q querier, condition string, args ...any) (*fleet
 			return err
 		}},
 		{"the hosts of the networks", `SELECT m.network_id, m.host_id, m.address, m.port, m.endpoint, m.endpoint_since, coalesce(m.public_key, ''), m.key_since,
-				coalesce(m.renew_from, ''), m.retired, m.confirmed, m.tried, m.rules_placed, m.push_error, m.rules_error, m.retry_at, m.failures,
+				coalesce(m.renew_from, ''), m.retired, m.confirmed, m.tried, m.rules_placed, m.push_error, m.rules_error, m.key_error, m.cut_error,
 				m.pushed_at, m.observed, m.observed_at, m.created_at
 			FROM wireguard_members m JOIN core_hosts h ON h.id = m.host_id WHERE m.network_id` + chosen + ` ORDER BY h.name`, args, func(row *sql.Rows) error {
 			m := &member{}
 			var in, id string
 			err := row.Scan(&in, &id, text{&m.address}, &m.port, text{&m.endpoint}, seconds{&m.endpointSince}, &m.publicKey, seconds{&m.keySince},
 				&m.renewFrom, document{&m.retired}, &m.confirmed, &m.tried, document{&m.rulesPlaced}, document{&m.pushError}, document{&m.rulesError},
-				seconds{&m.retryAt}, &m.failures, seconds{&m.pushedAt}, document{&m.observed}, seconds{&m.observedAt}, seconds{&m.createdAt})
+				document{&m.keyError}, document{&m.cutError}, seconds{&m.pushedAt}, document{&m.observed}, seconds{&m.observedAt}, seconds{&m.createdAt})
 			// A network or host that was added between two of these reads is left out.
 			h, known := f.host(id)
 			if n := byID[in]; n != nil && known {
@@ -236,11 +239,11 @@ func read(ctx context.Context, q querier, condition string, args ...any) (*fleet
 			}
 			return err
 		}},
-		{"what hosts still have to take down", `SELECT r.host_id, r.network_id, r.name, r.error, r.retry_at, r.failures, r.created_at
+		{"what hosts still have to take down", `SELECT r.host_id, r.network_id, r.name, r.error, r.created_at
 			FROM wireguard_removals r JOIN core_hosts h ON h.id = r.host_id ORDER BY r.name, h.name`, nil, func(row *sql.Rows) error {
 			var r removal
 			var id string
-			err := row.Scan(&id, &r.network, &r.name, document{&r.failure}, seconds{&r.retryAt}, &r.failures, seconds{&r.createdAt})
+			err := row.Scan(&id, &r.network, &r.name, document{&r.failure}, seconds{&r.createdAt})
 			if h, ok := f.host(id); ok {
 				r.host = h
 				f.removals = append(f.removals, r)

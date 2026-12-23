@@ -477,7 +477,8 @@ func TestTwice(t *testing.T) {
 	nothing("host.update", mesh.HostUpdateInput{Network: "office", HostID: "web-1", Endpoint: "203.0.113.1"})
 	sync := mesh.HostSyncInput{Network: "office", HostID: "web-1"}
 	e.settle(func(_ string, o *controller.Observation) { o.Status = nil })
-	e.sql(`UPDATE wireguard_members SET push_error = '{"code":"wireguard.port_in_use","detail":"51820/udp is in use by dnsmasq"}', retry_at = ?`, t0.Add(time.Hour).Unix())
+	e.sql(`UPDATE wireguard_members SET push_error = json_object('code', 'wireguard.port_in_use', 'detail', '51820/udp is in use by dnsmasq', 'count', 1, 'retryAt', ?)`,
+		t0.Add(time.Hour).Format(time.RFC3339))
 	if m := e.member("web-1"); m.State != "refused" || m.Detail != "51820/udp is in use by dnsmasq" || !m.RetryAt.Equal(t0.Add(time.Hour)) {
 		t.Errorf("a host that refused is %+v", m)
 	}

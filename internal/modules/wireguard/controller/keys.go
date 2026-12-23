@@ -43,7 +43,8 @@ func (n *network) renew(m *member) []keyNote {
 		return nil
 	}
 	// Its next change is asked for, and no repair of what it had taken before.
-	m.renewFrom, m.confirmed, m.retryAt, m.failures = m.publicKey, "", time.Time{}, 0
+	m.renewFrom, m.confirmed = m.publicKey, ""
+	m.forgive()
 	return []keyNote{{n.name, m.name, m.publicKey, keyReplaced, "the host was revoked since it got this key"}}
 }
 
@@ -76,8 +77,14 @@ func (n *network) settleKey(m *member, asked bool, now time.Time) []keyNote {
 			m.takeKey("", now) // neither of the two may come back
 		}
 		m.renewFrom = uses
+		if m.keyError.waits(now) { // nobody tells it to yet
+			return nil
+		}
 		return []keyNote{{n.name, m.name, uses, keyReplaced, reason}}
 	case unusable || asked:
+		if !unusable { // the others knew a good one, and have to learn this one now
+			m.keyError.again(now)
+		}
 		m.takeKey(uses, now)
 	case now.Sub(m.keySince) >= mesh.Takeover:
 		m.takeKey(uses, now)

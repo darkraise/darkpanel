@@ -184,6 +184,98 @@ func TestKeyRefused(t *testing.T) {
 	}
 }
 
+// TestTwoLiars: hosts that say again and again that they use a key which they
+// must not use do not keep the others busy, also when there are two of them.
+func TestTwoLiars(t *testing.T) {
+	e := newEnv(t)
+	e.up("web-1", "web-2", "web-3")
+	lie := map[string]string{"web-1": e.held("web-2").key, "web-2": e.held("web-1").key}
+	told := map[string]int{}
+	for range 120 {
+		for host, key := range lie {
+			e.held(host).key = key
+		}
+		for _, what := range e.passNow() {
+			told[what]++
+		}
+		e.clock.Advance(time.Minute)
+	}
+	if told["web-3 apply"] > 4 || told["web-1 apply"] > 4 || told["web-2 apply"] > 4 {
+		t.Errorf("in two hours the hosts were changed %v", told)
+	}
+	if got := strings.Count(e.notes(), "\n"); got > 6 {
+		t.Errorf("the audit log has %d keys", got+1)
+	}
+	if m := e.member("web-1"); m.State != "key" || m.RetryAt == nil {
+		t.Errorf("web-1 is %+v", m)
+	}
+	// Whoever repaired it does not wait.
+	delete(lie, "web-1")
+	e.run("host.sync", mesh.HostSyncInput{Network: "office", HostID: "web-1"})
+	e.held("web-1").key = lie["web-2"]
+	e.pass()
+	if e.held("web-1").key == lie["web-2"] {
+		t.Error("after host.sync web-1 is not told")
+	}
+}
+
+// TestLyingHost: what a host says again right after it was put right is put
+// right less and less often.
+func TestLyingHost(t *testing.T) {
+	for what, says := range map[string]func(e *env) (host string){
+		"a network that is no part of it": func(e *env) string {
+			e.hosts["web-3"].status = mesh.HostStatus{Firewall: mesh.FirewallState{Installed: true, Active: true},
+				Networks: []mesh.NetworkStatus{{Network: e.held("web-1").Network, Name: "office", Foreign: true}}}
+			return "web-3"
+		},
+		"a peer that nobody gave it": func(e *env) string {
+			s := e.holds("web-1")
+			s.Networks[0].Peers = append(s.Networks[0].Peers, mesh.PeerStatus{PublicKey: controller.Key("stranger")})
+			e.hosts["web-1"].status = s
+			return "web-1"
+		},
+		"a rule that nobody made": func(e *env) string {
+			s := e.holds("web-1")
+			s.StrayRules = []mesh.StrayRule{{ID: mesh.RuleID("old", mesh.KindHosts), Label: "WireGuard office"}}
+			e.hosts["web-1"].status = s
+			return "web-1"
+		},
+	} {
+		e := newEnv(t)
+		e.up("web-1", "web-2")
+		host, changes := says(e), 0
+		for range 60 {
+			for _, change := range e.passNow() {
+				if strings.HasPrefix(change, host) {
+					changes++
+				}
+			}
+			e.clock.Advance(time.Minute)
+		}
+		if changes == 0 || changes > 2 {
+			t.Errorf("a host that says it has %s is changed %d times in an hour", what, changes)
+		}
+	}
+
+	// Whom a person removes goes at once, whatever the host has done before.
+	e := newEnv(t)
+	e.up("web-1", "web-2")
+	e.run("device.add", phone("web-1"))
+	e.pass()
+	h := e.held("web-1")
+	stranger := mesh.InterfacePeer{PublicKey: controller.Key("stranger"), Address: netip.MustParseAddr("10.83.7.200")}
+	h.Peers = append(h.Peers, stranger)
+	e.changed("with a stranger", e.pass(), "web-1 apply")
+	for i, want := range [][]string{{"web-1 cut"}, nil, nil} { // once more at once, because it could be somebody who was removed
+		h = e.held("web-1")
+		h.Peers = append(slices.DeleteFunc(h.Peers, func(p mesh.InterfacePeer) bool { return p.PublicKey == stranger.PublicKey }), stranger)
+		e.changed(fmt.Sprint("with him again, time ", i+1), e.pass(), want...)
+	}
+	e.run("device.remove", mesh.DeviceRemoveInput{Network: "office", Name: "phone"})
+	e.pass()
+	e.knows("web-1", "web-2")
+}
+
 func TestLocalHostKeepsKey(t *testing.T) {
 	e := newEnv(t)
 	e.up("ctl", "web-1", "web-2")
@@ -330,6 +422,27 @@ func TestRepairBound(t *testing.T) {
 			t.Errorf("after a quiet day the pass changed %q, want %q", got, want)
 		}
 		e.clock.Advance(30 * time.Minute)
+	}
+}
+
+// TestWaitsApart: a firewall that keeps refusing a rule keeps nobody from
+// putting an interface back.
+func TestWaitsApart(t *testing.T) {
+	e := newEnv(t)
+	const text = "the change would cut ssh from 203.0.113.7"
+	e.hosts["web-2"].guard = text
+	e.create("web-1", "web-2")
+	for range 40 {
+		e.passNow()
+		e.clock.Advance(time.Hour)
+	}
+	e.held("web-2").state = mesh.InterfaceMissing
+	if got := e.passNow(); !slices.Contains(got, "web-2 apply") {
+		t.Errorf("the pass changed %q", got)
+	}
+	e.pass()
+	if m := e.member("web-2"); m.State != "firewall" || m.Detail != text || m.Peers[0].State != "connected" {
+		t.Errorf("web-2 is %+v", m)
 	}
 }
 

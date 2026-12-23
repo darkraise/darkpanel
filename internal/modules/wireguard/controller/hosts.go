@@ -40,13 +40,19 @@ var (
 	refStatus = core.ActionRef{Name: moduleID + ".host.status", Version: 1}
 )
 
-// given is what the controller gave the module, with what its hosts answered
-// lately. The handlers of the actions belong to another module value than the
-// contribution, so they find it in current.
+// given is what the controller gave the module, with what it remembers of the
+// hosts until the controller stops. The handlers of the actions belong to
+// another module value than the contribution, so they find it in current.
 type given struct {
 	ext.Deps
+	changed chan struct{}  // wakes the service
+	work    sync.WaitGroup // what the service has hosts do
+
 	mu      sync.Mutex
 	answers map[question]answer
+	silence map[string]error // why a host that is online did not say what it holds, by its id
+	busy    map[string]bool  // the hosts that the service changes now
+	copies  map[seat]failure // how often a host has dropped a network lately, and until when it is not told again
 }
 
 var current atomic.Pointer[given]
@@ -62,14 +68,72 @@ type answer struct {
 	check mesh.HostCheck
 }
 
-// sessionOf is where the live session of a host comes from.
-func sessionOf(hostID string) (netip.Addr, bool) {
+// sessionOf is where the live session of a host comes from, and why the host
+// did not answer the last time.
+func sessionOf(hostID string) (from netip.Addr, online bool, silence error) {
 	g := current.Load()
 	if g == nil || g.AgentAddr == nil {
-		return netip.Addr{}, false
+		return netip.Addr{}, false, nil
 	}
-	a, ok := g.AgentAddr(hostID)
-	return a.Unmap(), ok
+	if from, online = g.AgentAddr(hostID); online {
+		g.mu.Lock()
+		silence = g.silence[hostID]
+		g.mu.Unlock()
+	}
+	return from.Unmap(), online, silence
+}
+
+// answered notes whether a host said what it holds.
+func (g *given) answered(hostID string, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.silence[hostID] = err; err == nil {
+		delete(g.silence, hostID)
+	}
+}
+
+// occupy takes a host for a change, and reports false when another one runs
+// there. It is free again after leave.
+func (g *given) occupy(hostID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.busy[hostID] {
+		return false
+	}
+	g.busy[hostID] = true
+	return true
+}
+
+func (g *given) leave(hostID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.busy, hostID)
+}
+
+func (g *given) occupied(hostID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.busy[hostID]
+}
+
+// dropped counts that a host has dropped a network.
+func (g *given) dropped(at seat, now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	f := g.copies[at]
+	if now.Sub(f.RetryAt) >= longestWait {
+		f.Count = 0
+	}
+	f.again(now)
+	g.copies[at] = f
+}
+
+// droppedLately reports whether a host has to wait until it is told again to
+// drop the network that it says it has.
+func (g *given) droppedLately(at seat, now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.copies[at].waits(now)
 }
 
 // remembered is the good answer that a host gave to the same question lately.

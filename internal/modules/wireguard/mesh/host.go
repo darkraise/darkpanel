@@ -32,8 +32,9 @@ type Host struct {
 	Behind        bool      // it is not as it should be
 	PushedAt      time.Time // when it was last told
 	PushError     string    // what it said when it refused that
+	RetryAt       time.Time // when it is told again then
 	RulesError    string    // what its firewall said when it refused a rule
-	RetryAt       time.Time // when it is told again after one of the two
+	RulesRetryAt  time.Time // when that is told again
 
 	Revoked    bool
 	Online     bool // its agent is connected

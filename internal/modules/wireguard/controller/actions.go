@@ -104,18 +104,23 @@ func spec(name, prefix, summary string, more func(*core.ActionSpec)) core.Action
 // Services hands the module what the controller gives it, and answers its
 // services.
 func Services(deps ext.Deps) []ext.Service {
-	g := &given{Deps: deps}
+	g := &given{Deps: deps, changed: make(chan struct{}, 1),
+		answers: map[question]answer{}, silence: map[string]error{}, busy: map[string]bool{}, copies: map[seat]failure{}}
 	current.Store(g)
 	coreactions.RegisterHostReferrer(moduleID, leaving)
 	return []ext.Service{{Name: serviceName, Run: keeper{g}.run}}
 }
 
-// changed tells the service that the networks are to be different.
-var changed = make(chan struct{}, 1)
-
+// wake tells the service that the networks are to be different.
 func wake() {
+	if g := current.Load(); g != nil {
+		g.wake()
+	}
+}
+
+func (g *given) wake() {
 	select {
-	case changed <- struct{}{}:
+	case g.changed <- struct{}{}:
 	default:
 	}
 }

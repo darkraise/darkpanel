@@ -26,6 +26,11 @@ const (
 	statusTime  = 15 * time.Second
 	changeTime  = time.Minute
 	hostsAtOnce = 8
+
+	// How long the others wait for a host that is slow. It goes on by itself
+	// then.
+	statusPatience = 3 * time.Second
+	changePatience = 10 * time.Second
 )
 
 var syncPrincipal = core.Principal{Actor: "system:" + serviceName, Scope: core.ScopeAdmin, Source: "service"}
@@ -36,13 +41,18 @@ var syncPrincipal = core.Principal{Actor: "system:" + serviceName, Scope: core.S
 type keeper struct{ *given }
 
 func (k keeper) run(ctx context.Context) error {
+	defer k.work.Wait()
 	for soon := 0; ; {
-		changedHost, err := k.pass(ctx)
+		changedHost, woken, err := k.round(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}
 		if err != nil {
 			k.Log.Error("wireguard: bring the hosts in line with their networks", "error", err)
+		}
+		if woken {
+			soon = 0
+			continue
 		}
 		wait := passEvery
 		if soon++; changedHost && soon <= soonInARow {
@@ -56,12 +66,32 @@ func (k keeper) run(ctx context.Context) error {
 		case <-ctx.Done():
 			timer.Stop()
 			return nil
-		case <-changed:
+		case <-k.changed:
 			timer.Stop()
 			soon = 0
 		case <-due:
 		}
 	}
+}
+
+// round is a pass that ends early when an action wakes the service: whoever was
+// removed is cut off first in the next one.
+func (k keeper) round(ctx context.Context) (changedHost, woken bool, err error) {
+	until, stop := context.WithTimeout(ctx, passTime)
+	defer stop()
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		changedHost, err = k.pass(ctx, until)
+	}()
+	select {
+	case <-over:
+	case <-k.changed:
+		woken = true
+		stop()
+		<-over
+	}
+	return changedHost, woken, err
 }
 
 // seat is the place of a host in a network, both by their ids.
@@ -70,6 +100,7 @@ type seat struct{ network, host string }
 // pass is one round of the service.
 type pass struct {
 	keeper
+	until   context.Context    // when it ends nothing more is begun
 	said    map[string]reading // the hosts that answered in it, by id
 	told    map[seat]task      // what they were told in it
 	touched atomic.Bool        // a host was changed, or may have been
@@ -81,9 +112,11 @@ type reading struct {
 	at time.Time
 }
 
-func (k keeper) pass(ctx context.Context) (changedHost bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, passTime)
-	defer cancel()
+func (p *pass) over() bool { return p.until.Err() != nil }
+
+// pass begins no change once until has ended. Those that run then go on until
+// ctx ends.
+func (k keeper) pass(ctx, until context.Context) (changedHost bool, err error) {
 	var work bool
 	err = k.DB.Read().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM wireguard_networks) OR EXISTS (SELECT 1 FROM wireguard_removals)`).Scan(&work)
 	if err != nil {
@@ -96,12 +129,15 @@ func (k keeper) pass(ctx context.Context) (changedHost bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	p := &pass{keeper: k, said: map[string]reading{}, told: map[seat]task{}}
-	if err := p.look(ctx, f.hosts); err != nil {
-		return false, err
-	}
-	// First everybody lets go of those who left, then the hosts whose keys the
-	// others wait for are set up, then comes the rest.
+	p := &pass{keeper: k, until: until, said: map[string]reading{}, told: map[seat]task{}}
+	err = p.look(ctx, f.hosts, statusTime, p.bring)
+	return p.touched.Load(), err
+}
+
+// bring has the hosts that answered brought in line. First everybody lets go of
+// those who left, then the hosts whose keys the others wait for are set up,
+// then comes the rest.
+func (p *pass) bring(ctx context.Context) error {
 	for _, step := range []step{
 		{cuts: true, takes: func(_ *network, m *member, t *task) bool {
 			t.iface = true
@@ -116,36 +152,91 @@ func (k keeper) pass(ctx context.Context) (changedHost bool, err error) {
 			return t.due(m)
 		}},
 	} {
-		if err := p.tell(ctx, step); err != nil {
-			return p.touched.Load(), err
+		if err := p.tell(ctx, step); err != nil || p.over() {
+			return err
 		}
 	}
-	err = p.takeDown(ctx)
-	return p.touched.Load(), err
+	return p.takeDown(ctx)
 }
 
-// look asks hosts what they hold, and stores it.
-func (p *pass) look(ctx context.Context, hosts []host) error {
-	hosts = slices.DeleteFunc(slices.Clone(hosts), func(h host) bool { return h.state != core.HostEnrolled || !h.online || h.module != "" })
-	readings := make([]reading, len(hosts))
-	sideBySide(hostsAtOnce, hosts, func(i int, h host) {
-		at := p.Clock.Now()
-		status, err := statusOf(ctx, syncPrincipal, h, statusTime)
-		switch {
-		case err == nil:
-			readings[i] = reading{status, at}
-		case ctx.Err() == nil && errcode.From(err).Code != errcode.HostOffline:
-			p.Log.Warn("wireguard: a host does not say what it holds", "host", h.id, "error", err)
-		}
+// look asks hosts what they hold, each for limit at most, and stores it. A slow
+// one keeps nobody waiting: then follows on the answers that are there, and once
+// more on the rest.
+func (p *pass) look(ctx context.Context, hosts []host, limit time.Duration, then func(context.Context) error) error {
+	hosts = slices.DeleteFunc(slices.Clone(hosts), func(h host) bool {
+		return h.state != core.HostEnrolled || !h.online || h.module != "" || p.occupied(h.id)
 	})
-	now := map[string]reading{}
-	for i, h := range hosts {
+	type heard struct {
+		host string
+		reading
+		err error
+	}
+	answers := make(chan heard, len(hosts))
+	asking, stop := context.WithCancel(ctx)
+	defer stop()
+	for _, h := range hosts {
 		delete(p.said, h.id)
-		if !readings[i].at.IsZero() {
-			p.said[h.id], now[h.id] = readings[i], readings[i]
+	}
+	p.work.Go(func() {
+		sideBySide(hostsAtOnce, hosts, func(_ int, h host) {
+			p.patiently(statusPatience, func() {
+				at := p.Clock.Now()
+				status, err := statusOf(asking, syncPrincipal, h, limit)
+				answers <- heard{h.id, reading{status, at}, err}
+			})
+		})
+	})
+	for left, first := len(hosts), true; first || left > 0; first = false {
+		now, slow := map[string]reading{}, time.After(statusPatience)
+		for waiting := true; waiting && left > 0; {
+			select {
+			case a := <-answers:
+				left--
+				if errcode.From(a.err).Code == errcode.HostOffline {
+					continue
+				}
+				if p.answered(a.host, a.err); a.err != nil {
+					p.Log.Warn("wireguard: a host does not say what it holds", "host", a.host, "error", a.err)
+					continue
+				}
+				p.said[a.host], now[a.host] = a.reading, a.reading
+			case <-slow:
+				waiting = false
+			case <-p.until.Done():
+				return nil
+			}
+		}
+		if len(now) == 0 && !first {
+			continue
+		}
+		if err := p.store(ctx, now); err != nil {
+			return err
+		}
+		if then == nil {
+			continue
+		}
+		if err := then(ctx); err != nil || p.over() {
+			return err
 		}
 	}
-	return p.store(ctx, now)
+	return nil
+}
+
+// patiently has do run, and waits for its end no longer than limit or until the
+// pass is over. It reports whether do has ended.
+func (p *pass) patiently(limit time.Duration, do func()) bool {
+	ended := make(chan struct{})
+	p.work.Go(func() {
+		defer close(ended)
+		do()
+	})
+	select {
+	case <-ended:
+		return true
+	case <-time.After(limit):
+	case <-p.until.Done():
+	}
+	return false
 }
 
 // store keeps what hosts said, settles their keys with it, and takes away what
@@ -186,7 +277,7 @@ func (p *pass) store(ctx context.Context, said map[string]reading) error {
 		for id, r := range said {
 			for _, held := range atMost(mesh.MaxHostNetworks, r.Networks) {
 				i := slices.IndexFunc(f.networks, func(n *network) bool { return n.id == held.Network })
-				if held.Foreign && i >= 0 && f.networks[i].member(id) == nil {
+				if held.Foreign && i >= 0 && f.networks[i].member(id) == nil && !p.droppedLately(seat{held.Network, id}, r.at) {
 					if err := insertRemoval(ctx, tx, id, held.Network, f.networks[i].name, r.at); err != nil {
 						return err
 					}
@@ -207,13 +298,14 @@ func (p *pass) store(ctx context.Context, said map[string]reading) error {
 func (n *network) judge(m *member, now time.Time) {
 	t := n.task(m)
 	if !t.iface {
-		m.confirmed, m.pushError = t.want.Revision, failure{}
+		m.confirmed = t.want.Revision
+		m.pushError.taken()
 	}
 	if t.rules == nil {
-		m.rulesError = failure{}
+		m.rulesError.taken()
 	}
 	if !t.due(m) && now.Sub(m.pushedAt) >= longestWait {
-		m.failures, m.retryAt = 0, time.Time{}
+		m.forgive()
 	}
 }
 

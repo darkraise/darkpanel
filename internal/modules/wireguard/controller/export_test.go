@@ -71,8 +71,19 @@ func Settle(ctx context.Context, db *store.DB, name string, now time.Time, says 
 	})
 }
 
+// Run is the service until ctx ends.
+func Run(ctx context.Context) error { return keeper{current.Load()}.run(ctx) }
+
 // Pass is one pass of the service, and reports whether it changed a host.
-func Pass(ctx context.Context) (bool, error) { return keeper{current.Load()}.pass(ctx) }
+func Pass(ctx context.Context) (bool, error) {
+	k := keeper{current.Load()}
+	select {
+	case <-k.changed: // it does what woke the service
+	default:
+	}
+	changedHost, _, err := k.round(ctx)
+	return changedHost, err
+}
 
 // Wanted is what the host shall hold of the network, and the kinds of its
 // firewall rules.

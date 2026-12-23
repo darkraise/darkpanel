@@ -85,7 +85,7 @@ func MemberState(h Host, now time.Time) Standing {
 	case h.PushError != "":
 		return Standing{State: MemberRefused, Detail: h.PushError, RetryAt: orNil(h.RetryAt)}
 	case h.RulesError != "":
-		return Standing{State: MemberFirewall, Detail: h.RulesError, RetryAt: orNil(h.RetryAt)}
+		return Standing{State: MemberFirewall, Detail: h.RulesError, RetryAt: orNil(h.RulesRetryAt)}
 	case h.Behind || h.ReadAt.IsZero():
 		return Standing{State: MemberWorking, Detail: "Setting up"}
 	}

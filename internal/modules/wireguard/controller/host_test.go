@@ -32,6 +32,8 @@ type kept struct {
 	made     int                   // its keys
 
 	refuses func(what string) error // the plan of a change, which what names as e.changes does
+	takes   time.Duration           // that each plan of a change takes
+	begun   int                     // how many of these it began
 	guard   string                  // the text of a guard that fails for the firewall's rules
 	loses   string                  // the answer of this change
 }
@@ -134,8 +136,18 @@ func (e *env) connected(network string, h *held, p mesh.InterfacePeer) bool {
 
 // hostPlan is a host's side of the plan of a change. The input has to be one
 // that a real host takes.
-func (e *env) hostPlan(_ context.Context, p core.Principal, host string, a core.ActionRef, input json.RawMessage, _ core.PlanOptions) (core.PlanView, error) {
+func (e *env) hostPlan(ctx context.Context, p core.Principal, host string, a core.ActionRef, input json.RawMessage, _ core.PlanOptions) (core.PlanView, error) {
 	what := host + " " + strings.TrimPrefix(a.Name, "wireguard.interface.")
+	if h := e.hosts[host]; h.takes > 0 {
+		e.mu.Lock()
+		h.begun++
+		e.mu.Unlock()
+		select {
+		case <-time.After(h.takes):
+		case <-ctx.Done():
+			return core.PlanView{}, ctx.Err()
+		}
+	}
 	for _, m := range []core.Module{wireguard.Module(), firewall.Module()} {
 		for _, def := range m.Manifest().Actions {
 			if def.Ref() == a {

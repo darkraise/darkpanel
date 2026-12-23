@@ -287,7 +287,7 @@ func (hostSync) begin(ctx context.Context, q querier, in mesh.HostSyncInput) (*n
 		return nil, nil, again{}, err
 	}
 	h := n.view(m)
-	do := again{wait: !m.retryAt.IsZero()}
+	do := again{wait: h.Behind && !later(later(m.pushError.RetryAt, m.rulesError.RetryAt), m.keyError.RetryAt).IsZero()}
 	for _, kind := range mesh.Kinds {
 		if h.RuleState(kind) == mesh.RuleDeleted {
 			do.rules = append(do.rules, kind)
@@ -340,7 +340,7 @@ func (h hostSync) Apply(ctx context.Context, env core.Env, in mesh.HostSyncInput
 		if do.key != "" {
 			m.takeKey(do.key, env.Clock.Now())
 		}
-		m.pushError, m.rulesError, m.retryAt, m.failures = failure{}, failure{}, time.Time{}, 0
+		m.forgive()
 		return m.write(ctx, tx, n.id)
 	})
 	if err != nil {
@@ -373,9 +373,9 @@ func (m *member) write(ctx context.Context, tx *sql.Tx, networkID string) error 
 		return fmt.Errorf("wireguard: store what %s said: %w", m.name, err)
 	}
 	return exec(ctx, tx, "store the state of "+m.name, `UPDATE wireguard_members SET public_key = nullif(?, ''), key_since = ?, renew_from = nullif(?, ''), retired = ?,
-		confirmed = ?, tried = ?, rules_placed = ?, push_error = ?, rules_error = ?, retry_at = ?, failures = ?, pushed_at = ?, observed = ?, observed_at = ?
+		confirmed = ?, tried = ?, rules_placed = ?, push_error = ?, rules_error = ?, key_error = ?, cut_error = ?, pushed_at = ?, observed = ?, observed_at = ?
 		WHERE network_id = ? AND host_id = ?`, m.publicKey, unix(m.keySince), m.renewFrom, list(m.retired), m.confirmed, m.tried, list(m.rulesPlaced),
-		m.pushError.text(), m.rulesError.text(), unix(m.retryAt), m.failures, unix(m.pushedAt), string(observed), unix(m.observedAt), networkID, m.id)
+		m.pushError.text(), m.rulesError.text(), m.keyError.text(), m.cutError.text(), unix(m.pushedAt), string(observed), unix(m.observedAt), networkID, m.id)
 }
 
 func list(texts []string) string {
@@ -385,10 +385,10 @@ func list(texts []string) string {
 
 // text is f as the tables have it.
 func (f failure) text() string {
-	if f.Code == "" {
+	if f == (failure{}) {
 		return ""
 	}
-	raw, _ := json.Marshal(f) // texts always marshal
+	raw, _ := json.Marshal(f) // texts, numbers and times always marshal
 	return string(raw)
 }
 
@@ -453,14 +453,14 @@ func (h hostClear) Plan(ctx context.Context, env core.Env, in mesh.HostClearInpu
 		if why := r.keeps(keepsInterface); why != "" {
 			lines = append(lines, line(" ", "%s", why))
 		}
-	case !r.retryAt.IsZero():
+	case !r.failure.RetryAt.IsZero():
 		lines = append(lines, line("+", "%s is told to drop the network %s again now, not only at the next try", r.host.name, r.name))
 	}
 	return outcome(r.hash(isNew), lines), nil
 }
 
 func (r removal) hash(isNew bool) string {
-	return fingerprint(r.id, r.network, isNew, !r.retryAt.IsZero())
+	return fingerprint(r.id, r.network, isNew, !r.failure.RetryAt.IsZero())
 }
 
 func (h hostClear) Apply(ctx context.Context, env core.Env, in mesh.HostClearInput) (mesh.Removal, error) {
@@ -481,7 +481,7 @@ func (h hostClear) Apply(ctx context.Context, env core.Env, in mesh.HostClearInp
 		if isNew {
 			return insertRemoval(ctx, tx, r.id, r.network, planned.name, env.Clock.Now())
 		}
-		return exec(ctx, tx, "end the wait of a removal", `UPDATE wireguard_removals SET error = '', retry_at = 0, failures = 0 WHERE host_id = ? AND network_id = ?`, r.id, r.network)
+		return exec(ctx, tx, "end the wait of a removal", `UPDATE wireguard_removals SET error = '' WHERE host_id = ? AND network_id = ?`, r.id, r.network)
 	})
 }
 
