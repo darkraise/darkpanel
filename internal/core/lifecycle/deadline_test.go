@@ -75,6 +75,36 @@ func TestSynchronousApplyAnswersAtSyncAnswer(t *testing.T) {
 	f.waitState(v.ID, core.StateCompleted)
 }
 
+// An asker that leaves, or whose own server is stopping, must not be held for a
+// result, and must not stop the change either.
+func TestSynchronousApplyAnswersAnAskerThatLeaves(t *testing.T) {
+	f := newJFixture(t, jfxOptions{})
+	planID := f.plan(alice, refJModify, `{"name":"a","value":"1","local":true,"hangApply":true}`).PlanID
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	answer := make(chan core.ChangeView, 1)
+	go func() {
+		v, err := f.eng.Apply(ctx, alice, planID, core.ApplyOptions{})
+		if err != nil {
+			t.Error(err)
+		}
+		answer <- v
+	}()
+	f.store.waitEntered(t, "a")
+	leave()
+	select {
+	case v := <-answer:
+		if v.State != core.StateApplying {
+			t.Fatalf("answer = %+v, want the applying change", v)
+		}
+		f.store.open("a")
+		f.waitState(v.ID, core.StateCompleted)
+	case <-time.After(5 * time.Second):
+		f.store.open("a")
+		t.Fatal("Apply kept an asker that had left")
+	}
+}
+
 func TestSynchronousApplyRunErrorAfterTheAnswerIsLogged(t *testing.T) {
 	f := newJFixture(t, jfxOptions{})
 	f.eng.Close()
