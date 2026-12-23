@@ -690,6 +690,9 @@ Those plan `firewall.container.allow` and `firewall.container.deny` directly
 for the container, with the firewall's own diff, guards and revert countdown.
 They are disabled with the reason when the firewall module or its Docker
 integration is not available. The firewall page describes the integration.
+It lets private addresses in to every published port unless you change its
+private sources, and those of a [WireGuard
+network](wireguard.md#what-is-open-inside-a-network) are private too.
 
 ## Troubleshooting
 

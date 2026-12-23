@@ -114,6 +114,12 @@ it with the comment `darkpanel:<id>`, followed by your comment. A rule without
 the tag is a manual rule. The rules table shows each rule's origin as a badge,
 `darkpanel` or `manual`.
 
+Rules with the comment `WireGuard <network>` belong to a [WireGuard
+network](wireguard.md#what-it-changes-on-the-host). Darkpanel adds and deletes
+them with the network, without waiting for a confirmation. One that you delete
+stays deleted, and the page of the network offers to put it back. A manual rule
+that allows the same is left alone.
+
 To add a rule, put it in a file:
 
 ```json
@@ -174,10 +180,18 @@ It then checks each flow you depend on against that state:
   links.
 - On an agent's host, the agent's outbound connection to the controller.
 - Tailscale's own outbound traffic, when tailscaled runs.
+- The UDP port of a WireGuard interface, when one of these sessions comes or
+  leaves through its tunnel.
 
 A flow passes only if it passes on every interface it could arrive on. When a
 flow would be dropped, rejected or cannot be decided, the plan fails the guard
 `firewall.lockout` with the code `plan.guard_failed` and names the flow.
+
+On a WireGuard interface, whoever made it, only the addresses that its peers may
+use can arrive. The guard asks about no others there, and checks a session that
+comes through the tunnel on that interface alone. A session whose tunnel or
+address is gone protects nothing any more. When the guard cannot read the peers,
+it takes every address for one that could arrive.
 
 You can override the guard when you know better, for example when you reach
 the host another way. On the command line, add `--override firewall.lockout`.
@@ -265,7 +279,9 @@ makes the integration `degraded`.
 - Established traffic, and traffic that enters from a Docker bridge, passes.
 - Traffic from the `privateSources` ranges passes. The defaults are the
   private IPv4 ranges, `100.64.0.0/10` for Tailscale, `fc00::/7` and
-  `fe80::/10`. You can change the list, with at most 32 entries.
+  `fe80::/10`. You can change the list, with at most 32 entries. The hosts and
+  devices of a [WireGuard network](wireguard.md#what-is-open-inside-a-network)
+  have private addresses too, so they reach every published port.
 - Any other new connection to a published port passes only if a binding allows
   it, and only for the sources that binding allows. A published port with no
   binding is closed.
@@ -391,6 +407,11 @@ line of a framework file, a Docker or tailscaled chain, a line of the block, or
 "bound to loopback". The exposure page can show only TCP or UDP, only IPv4 or
 IPv6, and only the ports the internet can reach. A host with an unsupported
 configuration has no rows, and the page says why.
+
+On a WireGuard interface only the addresses that its peers may use count. So a
+port that is open to everyone stays `open` when a network comes up. One that
+only the hosts of a network may reach is `partial` in the class `private`, with
+their half of the range and the interface, such as `10.83.7.0/25 on wg-office`.
 
 A verdict covers the whole class, so one banned address already makes an open
 port `partial`, and a rate limit makes it `unknown`. The exposure page then adds
