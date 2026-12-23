@@ -96,8 +96,9 @@ func (d *Dispatcher) changeOn(ctx context.Context, hostID, changeID string) (cor
 	return c, v, err
 }
 
-// hostAnswer is how long a host has to answer when every host is asked. Tests
-// shorten it.
+// hostAnswer is how long one host may keep whoever does not wait for it alone:
+// the reader of every host's changes, and the caller of a change that is done.
+// Tests shorten it.
 var hostAnswer = 5 * time.Second
 
 // askHost runs ask on hostID's client, both within hostAnswer.

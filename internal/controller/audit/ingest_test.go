@@ -369,6 +369,58 @@ func TestIngesterRunsEveryIntervalUntilStopped(t *testing.T) {
 	}
 }
 
+// A host decides when it answers for its journal. That is read at every tick
+// for the other hosts, and at once after a change of theirs.
+func TestAMuteHostHoldsUpNoOther(t *testing.T) {
+	e := newIngestEnv(t)
+	mute, other := e.host(t, "h1"), e.host(t, "h2")
+	mute.entered, mute.release = make(chan struct{}), make(chan struct{})
+	e.ingester.Start()
+	t.Cleanup(e.ingester.Stop)
+	release := sync.OnceFunc(func() { close(mute.release) })
+	t.Cleanup(release)
+	stored := func(want int, when string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			n := count(t, e.db, "SELECT count(*) FROM core_audit WHERE host_id = 'h2'")
+			if n == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s h2 has %d audit rows, want %d", when, n, want)
+			}
+		}
+	}
+	other.add(1)
+	go e.clock.Advance(IngestInterval)
+	select {
+	case <-mute.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the journal of h1 was never asked for")
+	}
+	stored(1, "beside the mute host")
+	other.add(1)
+	go e.clock.Advance(IngestInterval)
+	stored(2, "at the next tick")
+	other.add(1)
+	done := make(chan error, 1)
+	go func() { done <- e.ingester.IngestHost(context.Background(), "h2") }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the journal of h2 waits for h1")
+	}
+	stored(3, "after a change")
+	release()
+	e.ingester.Stop()
+	if _, reads := mute.state(); len(reads) != 1 {
+		t.Errorf("h1 was asked for its journal %d times at once, want once", len(reads))
+	}
+}
+
 func TestStopWaitsForARunningIngestion(t *testing.T) {
 	e := newIngestEnv(t)
 	m := e.host(t, "h1")

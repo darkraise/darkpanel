@@ -25,25 +25,25 @@ type hostNotices struct {
 	sent  map[string]int
 }
 
-// notices is a copy of what hostID has left, to emit one page of its journal
-// with; keep stores it once the page is.
-func (in *Ingester) notices(hostID string) *hostNotices {
-	now, h := in.cfg.Clock.Now(), in.sent[hostID]
+// notices is a copy of what j has left, to emit one page of it with; keep
+// stores it once the page is.
+func (in *Ingester) notices(j *hostJournal) *hostNotices {
+	now := in.cfg.Clock.Now()
 	n := &hostNotices{Notifier: core.NotifierOrNop(in.cfg.Notifier), start: now, sent: map[string]int{}}
-	if !h.start.IsZero() && now.Sub(h.start) < noticeWindow {
-		n.start, n.sent = h.start, maps.Clone(h.sent)
+	if !j.sent.start.IsZero() && now.Sub(j.sent.start) < noticeWindow {
+		n.start, n.sent = j.sent.start, maps.Clone(j.sent.sent)
 	}
 	return n
 }
 
-func (in *Ingester) keep(hostID string, n *hostNotices) {
+func (in *Ingester) keep(hostID string, j *hostJournal, n *hostNotices) {
 	for kind, count := range n.sent {
-		if count == maxNotices && in.sent[hostID].sent[kind] < count {
+		if count == maxNotices && j.sent.sent[kind] < count {
 			in.cfg.Log.Warn("audit: a host's journal used up its notifications of a kind; the change history has the rest",
 				"host", hostID, "kind", kind, "limit", maxNotices, "until", n.start.Add(noticeWindow))
 		}
 	}
-	in.sent[hostID] = *n
+	j.sent = *n
 }
 
 // Emit sends e, or nothing once its kind is used up, which is no error: the

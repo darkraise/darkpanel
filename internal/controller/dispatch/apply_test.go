@@ -400,6 +400,62 @@ func (c *ingestCalls) IngestHost(_ context.Context, hostID string) error {
 	return nil
 }
 
+// hangingIngest never ends an ingestion before the test does.
+type hangingIngest struct{ begun, end chan struct{} }
+
+func (h hangingIngest) IngestHost(ctx context.Context, _ string) error {
+	h.begun <- struct{}{}
+	<-h.end
+	return ctx.Err()
+}
+
+// A change is done when its host says so. Its caller is told although the host
+// does not answer for its journal, and at once when he stopped waiting, as the
+// runner of a composite does that is released.
+func TestNobodyWaitsForAJournal(t *testing.T) {
+	h, d := newDispatcher(t)
+	hanging := hangingIngest{begun: make(chan struct{}, 8), end: make(chan struct{})}
+	defer close(hanging.end)
+	d.cfg.Ingest = hanging
+	within := func(limit time.Duration, what string, call func() error) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { done <- call() }()
+		<-hanging.begun
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		case <-time.After(limit):
+			t.Errorf("%s waits for the journal", what)
+		}
+	}
+	ctx := context.Background()
+	pl := h.plan(d, testHost, refSet, `{"name":"a","value":"1"}`)
+	var v core.ChangeView
+	func() {
+		defer func(d time.Duration) { hostAnswer = d }(hostAnswer)
+		hostAnswer = 20 * time.Millisecond
+		within(5*time.Second, "an apply", func() (err error) {
+			v, err = d.Apply(ctx, alice, testHost, refSet, pl.PlanID, core.ApplyOptions{})
+			return err
+		})
+	}()
+	defer func(d time.Duration) { hostAnswer = d }(hostAnswer)
+	hostAnswer = time.Hour
+	hungUp, hangUp := context.WithCancel(ctx)
+	h.clients.Add(testHost, &coretest.FakeAgent{HelloFunc: h.rt.Hello, ChangeFunc: h.rt.Change,
+		RevertFunc: func(ctx context.Context, p core.Principal, id string) (core.ChangeView, error) {
+			defer hangUp()
+			return h.rt.Revert(ctx, p, id)
+		}})
+	within(5*time.Second, "a revert whose caller hung up", func() error {
+		_, err := d.Revert(hungUp, alice, v.ID)
+		return err
+	})
+}
+
 func TestApplyRefusesAViewOfAnotherHostOrAction(t *testing.T) {
 	cases := []struct {
 		name string

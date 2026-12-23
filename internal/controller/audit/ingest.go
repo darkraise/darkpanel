@@ -46,9 +46,6 @@ type Epochs interface {
 	JournalEpoch(hostID string) string
 }
 
-// ackKey names one journal: a host's sequence starts again in a new epoch.
-type ackKey struct{ host, epoch string }
-
 // ingestState is the result of a host's last ingestion: failing with
 // message, or succeeding. cause is the full error text, which the log shows
 // and core_ingest_status does not.
@@ -81,8 +78,8 @@ type IngesterConfig struct {
 	Clock  core.Clock
 	Log    *slog.Logger
 	// OnEntries, when set, receives each page of a host's journal entries
-	// once they are stored; it runs under the ingestion lock, so it must
-	// return quickly.
+	// once they are stored. It runs under the host's ingestion lock, so it must
+	// return quickly, and for several hosts at once.
 	OnEntries func(hostID string, entries []core.JournalEntry)
 	// Notifier records the notifications of the stored entries in their
 	// write transaction (M10 spec section 4); nil records nothing.
@@ -97,25 +94,32 @@ type IngesterConfig struct {
 // host.offline is skipped, and each host's ingestion ends after
 // IngestTimeout on the configured clock. Each host's result is reported, in
 // core_ingest_status and the log, whichever method ran it. Its methods are
-// safe for concurrent use; ingestion runs one at a time.
+// safe for concurrent use; the ingestions of one host run one at a time, and
+// no host waits for another.
 type Ingester struct {
 	cfg IngesterConfig
 
-	// mu is held for a whole ingestion run, so runs never overlap and Stop
-	// waits for a running one.
-	mu      sync.Mutex
-	acked   map[ackKey]int64       // the last sequence acknowledged per journal by this process
-	states  map[string]ingestState // each host's last result stored by this process
-	sent    map[string]hostNotices // what each host's journal sent since this process started
+	mu      sync.Mutex // guards the fields below; never held while a host is asked
+	hosts   map[string]*hostJournal
 	timer   core.Timer
 	started bool
 	stopped bool
+	runs    sync.WaitGroup // the ingestions Stop waits for
+}
+
+// hostJournal is what this process knows of one host's journal. mu is held for
+// a whole ingestion.
+type hostJournal struct {
+	mu    sync.Mutex
+	acked map[string]int64 // the last sequence acknowledged, by epoch: a sequence starts again in a new one
+	state *ingestState     // the last result stored; nil before the first
+	sent  hostNotices      // what the journal sent
 }
 
 // NewIngester returns an ingester for cfg. Call Start to ingest every
 // IngestInterval.
 func NewIngester(cfg IngesterConfig) *Ingester {
-	return &Ingester{cfg: cfg, acked: map[ackKey]int64{}, states: map[string]ingestState{}, sent: map[string]hostNotices{}}
+	return &Ingester{cfg: cfg, hosts: map[string]*hostJournal{}}
 }
 
 // Notifier is the notifier the ingester records change notifications with.
@@ -125,24 +129,33 @@ func (in *Ingester) Notifier() core.Notifier { return in.cfg.Notifier }
 // agent apply, confirm and revert. It returns nil: a failure is reported as
 // the loop reports it, and the loop retries it. After Stop it does nothing.
 func (in *Ingester) IngestHost(ctx context.Context, hostID string) error {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	if !in.stopped {
-		in.ingestHost(ctx, hostID)
-	}
+	j := in.journal(hostID)
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	in.ingestHost(ctx, hostID, j)
 	return nil
 }
 
-// IngestAll ingests the journal of every host in core_hosts. A host that
-// fails does not stop the others, and its failure is reported, not returned;
-// the error is a failure to list the hosts. After Stop it does nothing.
+// IngestAll ingests the journal of every host in core_hosts, all at once, but
+// for those whose last ingestion is still running. A host that fails does not
+// stop the others, and its failure is reported, not returned; the error is a
+// failure to list the hosts. After Stop it does nothing.
 func (in *Ingester) IngestAll(ctx context.Context) error {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	if in.stopped {
-		return nil
+	hosts, err := in.hostIDs(ctx)
+	if err != nil {
+		return err
 	}
-	return in.ingestAll(ctx)
+	var wg sync.WaitGroup
+	for _, id := range hosts {
+		wg.Go(func() {
+			if j := in.journal(id); j.mu.TryLock() {
+				defer j.mu.Unlock()
+				in.ingestHost(ctx, id, j)
+			}
+		})
+	}
+	wg.Wait()
+	return nil
 }
 
 // Start ingests every host each IngestInterval until Stop. A second Start
@@ -157,60 +170,86 @@ func (in *Ingester) Start() {
 	in.timer = in.cfg.Clock.AfterFunc(IngestInterval, in.tick)
 }
 
-// Stop ends the loop and waits for a running ingestion to finish. Later
+// Stop ends the loop and waits for the running ingestions to finish. Later
 // calls ingest nothing.
 func (in *Ingester) Stop() {
 	in.mu.Lock()
-	defer in.mu.Unlock()
 	in.stopped = true
 	if in.timer != nil {
 		in.timer.Stop()
 	}
+	in.mu.Unlock()
+	in.runs.Wait()
 }
 
+// tick arms the next one first: a host that does not answer must not hold it up.
 func (in *Ingester) tick() {
 	in.mu.Lock()
-	defer in.mu.Unlock()
 	if in.stopped {
+		in.mu.Unlock()
 		return
 	}
-	if err := in.ingestAll(context.Background()); err != nil {
+	in.timer = in.cfg.Clock.AfterFunc(IngestInterval, in.tick)
+	in.mu.Unlock()
+	if err := in.IngestAll(context.Background()); err != nil {
 		in.cfg.Log.Warn("audit: journal ingestion", "error", err)
 	}
-	in.timer = in.cfg.Clock.AfterFunc(IngestInterval, in.tick)
 }
 
-func (in *Ingester) ingestAll(ctx context.Context) error {
+func (in *Ingester) journal(hostID string) *hostJournal {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	j := in.hosts[hostID]
+	if j == nil {
+		j = &hostJournal{acked: map[string]int64{}}
+		in.hosts[hostID] = j
+	}
+	return j
+}
+
+// begin reports whether an ingestion may still run, and has Stop wait for it
+// until runs.Done.
+func (in *Ingester) begin() bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if !in.stopped {
+		in.runs.Add(1)
+	}
+	return !in.stopped
+}
+
+func (in *Ingester) hostIDs(ctx context.Context) ([]string, error) {
 	rows, err := in.cfg.Store.db.Read().QueryContext(ctx, "SELECT id FROM core_hosts ORDER BY id")
 	if err != nil {
-		return fmt.Errorf("audit: list hosts: %w", err)
+		return nil, fmt.Errorf("audit: list hosts: %w", err)
 	}
 	var hosts []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			_ = rows.Close()
-			return fmt.Errorf("audit: list hosts: %w", err)
+			return nil, fmt.Errorf("audit: list hosts: %w", err)
 		}
 		hosts = append(hosts, id)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return fmt.Errorf("audit: list hosts: %w", err)
+		return nil, fmt.Errorf("audit: list hosts: %w", err)
 	}
-	for _, id := range hosts {
-		in.ingestHost(ctx, id)
-	}
-	return nil
+	return hosts, nil
 }
 
-// ingestHost runs under mu and reports the result. The deadline runs on the
-// configured clock, so tests reach it without waiting.
-func (in *Ingester) ingestHost(ctx context.Context, hostID string) {
+// ingestHost runs under j's lock and reports the result. The deadline runs on
+// the configured clock, so tests reach it without waiting.
+func (in *Ingester) ingestHost(ctx context.Context, hostID string, j *hostJournal) {
+	if !in.begin() {
+		return
+	}
+	defer in.runs.Done()
 	run, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	timer := in.cfg.Clock.AfterFunc(IngestTimeout, func() { cancel(errIngestTimeout) })
 	defer timer.Stop()
-	err := in.ingest(run, hostID)
+	err := in.ingest(run, hostID, j)
 	if errors.Is(err, errOffline) {
 		return
 	}
@@ -220,7 +259,7 @@ func (in *Ingester) ingestHost(ctx context.Context, hostID string) {
 		}
 		err = fmt.Errorf("audit: ingest host %s: %w", hostID, err)
 	}
-	in.report(context.WithoutCancel(ctx), hostID, err)
+	in.report(context.WithoutCancel(ctx), hostID, j, err)
 }
 
 // report records hostID's ingestion result, err nil for a success. The log
@@ -229,31 +268,30 @@ func (in *Ingester) ingestHost(ctx context.Context, hostID string) {
 // IngestInterval. core_ingest_status is written only when the result differs
 // from the last one this process stored; a write that fails is tried again
 // with the next result.
-func (in *Ingester) report(ctx context.Context, hostID string, err error) {
+func (in *Ingester) report(ctx context.Context, hostID string, j *hostJournal, err error) {
 	next := ingestState{}
 	if err != nil {
 		next = ingestState{failing: true, cause: err.Error(), message: clientMessage(err)}
 	}
-	prev, seen := in.states[hostID]
 	switch {
-	case seen && next == prev:
+	case j.state != nil && next == *j.state:
 		if next.failing {
 			in.cfg.Log.Debug("audit: journal ingestion still failing", "host", hostID, "error", err)
 		}
 		return
 	case next.failing:
 		in.cfg.Log.Warn("audit: journal ingestion failing", "host", hostID, "error", err)
-	case seen:
+	case j.state != nil:
 		in.cfg.Log.Info("audit: journal ingestion recovered", "host", hostID)
 	}
 	if werr := in.cfg.Store.recordIngestion(ctx, hostID, next, in.cfg.Clock.Now()); werr != nil {
 		in.cfg.Log.Error("audit: record the journal ingestion state", "host", hostID, "error", werr)
 		return
 	}
-	in.states[hostID] = next
+	j.state = &next
 }
 
-func (in *Ingester) ingest(ctx context.Context, hostID string) error {
+func (in *Ingester) ingest(ctx context.Context, hostID string, j *hostJournal) error {
 	agent, err := in.cfg.Agents.Agent(ctx, hostID)
 	if errcode.From(err).Code == errcode.HostOffline {
 		in.cfg.Log.Debug("audit: offline host skipped", "host", hostID)
@@ -291,11 +329,11 @@ func (in *Ingester) ingest(ctx context.Context, hostID string) error {
 			}
 			prev = e.Seq
 		}
-		n := in.notices(hostID)
+		n := in.notices(j)
 		if err := in.cfg.Store.advance(ctx, hostID, epoch, entries, prev, n); err != nil {
 			return err
 		}
-		in.keep(hostID, n)
+		in.keep(hostID, j, n)
 		if in.cfg.OnEntries != nil {
 			in.cfg.OnEntries(hostID, entries)
 		}
@@ -306,12 +344,11 @@ func (in *Ingester) ingest(ctx context.Context, hostID string) error {
 	}
 	// A previous process may have stored entries and stopped before its Ack,
 	// so the first run of this process acknowledges the stored cursor too.
-	key := ackKey{host: hostID, epoch: epoch}
-	if cursor > in.acked[key] {
+	if cursor > j.acked[epoch] {
 		if err := agent.Ack(ctx, cursor); err != nil {
 			return fmt.Errorf("audit: acknowledge the journal of %s: %w", hostID, err)
 		}
-		in.acked[key] = cursor
+		j.acked[epoch] = cursor
 	}
 	return nil
 }

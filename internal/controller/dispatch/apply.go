@@ -222,14 +222,20 @@ func (d *Dispatcher) index(ctx context.Context, hostID string, v core.ChangeView
 }
 
 // ingest copies hostID's journal into the audit log now; the ingester's loop
-// retries what fails here.
+// retries what fails here. The change it follows is done, so its caller waits
+// for the copy no longer than hostAnswer or his own ctx; it goes on without him.
 func (d *Dispatcher) ingest(ctx context.Context, hostID string) {
 	if d.cfg.Ingest == nil {
 		return
 	}
-	if err := d.cfg.Ingest.IngestHost(context.WithoutCancel(ctx), hostID); err != nil {
-		d.cfg.Log.Warn("dispatch: journal ingestion", "host", hostID, "error", err)
-	}
+	copied, done := context.WithTimeout(ctx, hostAnswer)
+	go func() {
+		defer done()
+		if err := d.cfg.Ingest.IngestHost(context.WithoutCancel(ctx), hostID); err != nil {
+			d.cfg.Log.Warn("dispatch: journal ingestion", "host", hostID, "error", err)
+		}
+	}()
+	<-copied.Done()
 }
 
 // planLocks are per-plan locks of this process. One process is enough: the
