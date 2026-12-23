@@ -764,7 +764,8 @@ func writeRow(ctx context.Context, tx *sql.Tx, r row) error {
 
 // The effect of a destination change: its whole record but the secrets,
 // which count by their tag and travel as the effect's sealed secret. The
-// credentials version is Version: an undo raises it rather than restore it.
+// versions are Version: an undo raises the one of the credentials rather than
+// restore it, and a restore of the controller sets the other.
 const effectPrefix = moduleID + ".destination:"
 
 type stateDoc struct {
@@ -775,12 +776,17 @@ type stateDoc struct {
 	PublicKey  string `json:"publicKey,omitempty"`
 }
 
+type versionDoc struct {
+	Credentials int `json:"credentialsVersion"`
+	Restored    int `json:"restoredVersion,omitempty"`
+}
+
 func doc(r *row) core.StateDoc {
 	if r == nil {
 		return core.StateDoc{State: json.RawMessage("null")}
 	}
 	b, _ := json.Marshal(stateDoc{Name: r.Name, Kind: r.Kind, Fields: r.Fields, SecretsTag: r.SecretsTag, PublicKey: r.PublicKey}) // always marshals
-	v, _ := json.Marshal(map[string]int{"credentialsVersion": r.Version})                                                          // always marshals
+	v, _ := json.Marshal(versionDoc{Credentials: r.Version, Restored: r.Restored})                                                 // always marshals
 	return core.StateDoc{State: b, Version: v}
 }
 
@@ -1217,13 +1223,19 @@ func observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation
 	return obs, nil
 }
 
+// prior is a destination as an effect found it.
+type prior struct {
+	stateDoc
+	versionDoc
+}
+
 // before is the destination e found, nil when there was none.
-func before(e core.Effect) (*stateDoc, error) {
+func before(e core.Effect) (*prior, error) {
 	if string(e.Before.State) == "null" {
 		return nil, nil
 	}
-	was := &stateDoc{}
-	if err := json.Unmarshal(e.Before.State, was); err != nil {
+	was := &prior{}
+	if err := errors.Join(json.Unmarshal(e.Before.State, &was.stateDoc), json.Unmarshal(e.Before.Version, &was.versionDoc)); err != nil {
 		return nil, fmt.Errorf("backups: read the effect's prior state: %w", err)
 	}
 	return was, nil
@@ -1233,8 +1245,8 @@ func before(e core.Effect) (*stateDoc, error) {
 // was is nil, while the controller holds a repository password for its
 // location: only backups.destination.delete takes passwords, after a plan that
 // names their hosts. Nor does an undo replace credentials that a restored
-// controller does not have.
-func undoRefusal(ctx context.Context, q querier, r row, was *stateDoc) error {
+// controller does not have, or the ones an admin entered because of that.
+func undoRefusal(ctx context.Context, q querier, r row, was *prior) error {
 	if was == nil {
 		held, err := holders(ctx, q, r.ID)
 		if err != nil {
@@ -1248,6 +1260,10 @@ func undoRefusal(ctx context.Context, q querier, r row, was *stateDoc) error {
 	}
 	if err := pinned(ctx, q, r, was.Kind, was.Fields); err != nil {
 		return err
+	}
+	if was.Restored > 0 && r.Restored == 0 {
+		return errcode.New(errcode.BackupsDestinationInUse, fmt.Sprintf("the credentials that destination %s had before this change are those of "+
+			"the backup the controller was restored from, which may have been out of date; change the destination and enter the ones to use instead", r.Name))
 	}
 	hosts, err := users(ctx, q, r.ID)
 	if err != nil {

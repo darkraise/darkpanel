@@ -2355,6 +2355,33 @@ func TestUpdateAfterARestoreThatLostNothing(t *testing.T) {
 	}
 }
 
+// The credentials an admin enters after a restore take the place of those of the
+// backup. An undo would bring these back and send them to every host, none of
+// which says any more that it holds newer ones.
+func TestUndoOfTheUpdateAfterARestore(t *testing.T) {
+	r := newRepoRig(t)
+	r.setUp(repoHost, false)
+	r.watch(&hostReads{})
+	r.mark()
+	in := rotated("AKIA1", "")
+	in.Name = "renamed"
+	_, kept := r.env.run("update", updateOf(r.destination, in))
+	if v := r.env.undo(kept.ID); v.State != core.StateReverted {
+		t.Errorf("undo of an update that kept the secret: %s, error %+v", v.State, v.Error)
+	}
+	_, entered := r.env.run("update", updateOf(r.destination, rotated("AKIA2", "S3CRET-now")))
+	r.watch(&hostReads{})
+	_, err := r.env.engine.Undo(context.Background(), admin, entered.ID, nil)
+	wantCode(t, "undo of the update that brought the secret", err, errcode.BackupsDestinationInUse)
+	if err == nil || !strings.Contains(err.Error(), "the backup") || strings.Contains(err.Error(), "S3CRET") {
+		t.Errorf("undo of the update that brought the secret: %v; want the backup named", err)
+	}
+	_, next := r.env.run("update", updateOf(r.destination, rotated("AKIA3", "S3CRET-next")))
+	if v := r.env.undo(next.ID); v.State != core.StateReverted {
+		t.Errorf("undo of the update after that: %s, error %+v", v.State, v.Error)
+	}
+}
+
 // Darkpanel makes the key of an sftp server itself, so there is none to enter
 // after a restore: a new pair takes the place of the one only the hosts have.
 func TestKeyPairAfterAControllerRestore(t *testing.T) {

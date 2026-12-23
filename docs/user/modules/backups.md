@@ -91,7 +91,8 @@ credentials than the controller. They keep these, and
 `backups.destination.list` names them under `newerCredentials`. The next update
 of the destination has to bring the current credentials, or it would send the
 hosts the old ones: it is refused without the secret key or the application
-key, and so is an undo. Only a host that is sent them holds a change up like
+key, and so is an undo, also a later one of the first update that brought a
+secret. Only a host that is sent them holds a change up like
 this, not one that is revoked, under `credentialsWithheld` or named in
 `withhold`: the update's plan merely says that it claims newer credentials. The
 key of an SFTP destination cannot be entered, since Darkpanel makes it. Make a
@@ -736,7 +737,7 @@ the undo of an earlier one.
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore holds the host's backup lock, or a project or instance was locked by a change for 10 minutes. The run is partial; it retries at the next run. |
 | `backups.no_space` | The disk lacks room for a restored copy, or for what a restore in place adds. Free space or restore fewer paths. |
-| `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot, or release the setup. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller. See [Destinations](#destinations). |
+| `backups.destination_in_use` | A host uses the destination, or a repository is being set up there: forget the repositories on the hosts it names first, or give up a host that cannot, or release the setup. A new location is refused as long as the controller holds the password of a repository there: add another destination instead. An undo is refused while a host that is sent the credentials holds newer ones than the controller, and when it would bring back those of the backup the controller was restored from. See [Destinations](#destinations). |
 | `backups.withheld` | The host is sent no credentials of the destination since its repository there was given up, and a test would give it the current ones. Test from another host, or set the repository up again. |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
