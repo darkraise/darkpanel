@@ -99,6 +99,27 @@ test("a refused undo stays open with the reason", async () => {
   expect((await within(dialog).findByRole("alert")).textContent).toBe("lock firewall was taken by a later change")
 })
 
+const LOCKED = "panel.example.com is in use by the panel; managed on the page "
+test.each<[what: string, action: string, code: string, detail: string, said: string, page?: string]>([
+  ["leads to the page that a refusal names", "cloudflare.record.create", "cloudflare.record_locked", `${LOCKED}"Panel exposure" (/hosts/h1/panel)`, `${LOCKED}Panel exposure`, "/hosts/h1/panel"],
+  ["says of a DNS record who did not answer", "cloudflare.record.update", "cloud.unavailable", "Provider unavailable", "Cloudflare did not answer. Try again."],
+  ["says no more of another provider than its answer", "tailnet.device.delete", "cloud.unavailable", "Provider unavailable", "Provider unavailable"],
+])("the undo and the repair of a change %s", async (_, action, code, detail, said, page) => {
+  const refused = problem(502, code, detail)
+  const user = userEvent.setup()
+  const { unmount } = cacRender(cacChange({ action }), { "POST /api/v1/changes/c1/undo": refused })
+  await user.click(screen.getByRole("button", { name: "Undo" }))
+  const dialog = screen.getByRole("dialog", { name: "Undo this change?" })
+  expect(within(dialog).getByText("Darkpanel runs the change's inverse. It refuses when something since then stands in the way.")).toBeTruthy()
+  await user.click(within(dialog).getByRole("button", { name: "Undo" }))
+  const told = (alert: HTMLElement) => [alert.textContent, within(alert).queryByRole("link")?.getAttribute("href")]
+  expect(told(await within(dialog).findByRole("alert"))).toEqual([said, page])
+  unmount()
+  cacRender(cacChange({ action, state: "needs_repair" }), { "POST /api/v1/changes/c1/repair": refused })
+  await user.click(screen.getByRole("button", { name: "Repair" }))
+  expect(told(await screen.findByRole("alert"))).toEqual([said, page])
+})
+
 test("a change that needs no repair and cannot be undone offers nothing", () => {
   cacRender(cacChange({ class: "revertible", state: "confirmed" }))
   expect(screen.queryByRole("region", { name: "Actions" })).toBeNull()

@@ -1,4 +1,3 @@
-import { ApiError } from "@/api/client"
 import type { Host } from "@/api/types"
 import type { Review } from "@/lib/reviews"
 import { visible } from "@/lib/visible"
@@ -231,13 +230,6 @@ export function rowItems({ type, lock }: DnsRecord, { editable }: Zone): RowItem
   return items
 }
 
-// pageOf splits a refusal of the controller from the page that it ends with, null when
-// it names none.
-export function pageOf(refusal: string): { text: string; page: string; pageTitle: string } | null {
-  const [, text = "", pageTitle = "", page] = /^(.*); managed on the page "([^"]+)" \((\/[a-z][^\s()]*)\)$/s.exec(refusal) ?? []
-  return page === undefined ? null : { text, page, pageTitle }
-}
-
 // ---- Changes
 
 const VERBS: Record<ChangeKind, [done: string, wanted: string]> = { create: ["Added", "Add"], update: ["Changed", "Change"], delete: ["Deleted", "Delete"] }
@@ -304,21 +296,4 @@ export function serves(domains: string[], name: string): boolean {
 export function serverLines(name: string, serving: string[], unasked: string[]): string[] {
   const what = name.startsWith("*.") ? `names below ${name.slice(2)}` : "this name"
   return [...serving.map((host) => `Nginx Proxy Manager on ${host} serves ${what}.`), ...unasked.map((host) => `${host} could not be asked whether it serves ${what}.`)]
-}
-
-// The API hides what is behind an answer of 500 and above, so these have words here.
-const PROVIDER: Record<string, string> = {
-  "cloud.auth_failed": "Cloudflare rejected the stored token. Connect the account again.",
-  "cloud.permission_missing": "The stored token may not do this. It needs Zone Read and DNS: Edit for this domain.",
-  "cloud.rate_limited": "Cloudflare was asked too often. Try again in 5 minutes.",
-  "cloud.unavailable": "Cloudflare did not answer. Try again.",
-  "cloud.uncertain_outcome": "Cloudflare did not say whether it stored the change. Open the change to check.",
-}
-
-export const providerText = (code: string | undefined): string | undefined => PROVIDER[code ?? ""]
-
-// inWords is err with the words for what the provider answered, or as it came.
-export function inWords(err: unknown): unknown {
-  const text = err instanceof ApiError ? providerText(err.code) : undefined
-  return text === undefined ? err : Object.assign(new ApiError(0, "", text), err, { message: text })
 }

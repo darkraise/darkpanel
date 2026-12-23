@@ -21,6 +21,8 @@ import {
 import type { Change, Plan } from "@/api/types"
 import { BusyButton, LeavingButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
+import { Refusal } from "@/components/refusal"
+import { inWordsFor } from "@/lib/refusal"
 import { undoOffered } from "@/lib/undo"
 import { canOnHost, isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
@@ -42,7 +44,7 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
       onDone(`Undo started. The change is now ${next.state}.`)
       onClose()
     } catch (err) {
-      setError(errorMessage(err))
+      setError(errorMessage(await inWordsFor(change.action, err)))
     } finally {
       setBusy(false)
     }
@@ -54,12 +56,14 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
         <DialogHeader>
           <DialogTitle>Undo this change?</DialogTitle>
           <DialogDescription>
-            Darkpanel runs the change's inverse. It refuses when a later change has taken the same locks.
+            Darkpanel runs the change's inverse. It refuses when something since then stands in the way.
           </DialogDescription>
         </DialogHeader>
         {error !== null && (
           <Alert variant="destructive" role="alert">
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription className="wrap-anywhere">
+              <Refusal text={error} />
+            </AlertDescription>
           </Alert>
         )}
         <DialogFooter>
@@ -239,7 +243,7 @@ export function ChangeActions({ change }: { change: Change }) {
       if (res.change !== undefined) client.setQueryData(changeQueryKey(res.change.id), res.change)
       void client.invalidateQueries({ queryKey: changeQueryKey(change.id) })
     } catch (err) {
-      setError(errorMessage(err))
+      setError(errorMessage(await inWordsFor(change.action, err)))
     } finally {
       setRepairing(false)
     }
@@ -270,7 +274,9 @@ export function ChangeActions({ change }: { change: Change }) {
       {needsRepair && change.class === "composite" && <StepDecision change={change} onError={setError} />}
       {error !== null && (
         <Alert variant="destructive" role="alert">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription className="wrap-anywhere">
+            <Refusal text={error} />
+          </AlertDescription>
         </Alert>
       )}
       {notice !== null && (

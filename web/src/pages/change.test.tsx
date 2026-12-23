@@ -120,6 +120,16 @@ test("a preview writes out the characters that nobody sees", async () => {
   expect(within(dialog).getByLabelText("Intended").textContent).toBe(['{', String.raw`  "comment": "a\u202eb"`, '}'].join("\n"))
 })
 
+test("a DNS record that cannot be looked at says so in the words of the DNS pages", async () => {
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange({ action: "cloudflare.record.create" }) },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [cpgEffect()] } },
+    "GET /api/v1/changes/c1/effects/1/observe": { status: 502, body: { type: "about:blank", title: "Provider rate limit", status: 502, detail: "Provider rate limit", code: "cloud.rate_limited" } },
+  })
+  await userEvent.click(await screen.findByRole("button", { name: "Preview effect 1" }))
+  expect((await within(await screen.findByRole("dialog")).findByRole("alert")).textContent).toBe("Cloudflare was asked too often. Try again in 5 minutes.")
+})
+
 test("several matching objects need a choice before reconcile, and allowed limits the resolutions", async () => {
   const calls = cpgRender({
     "GET /api/v1/changes/c1": { body: cpgChange() },

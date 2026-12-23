@@ -32,6 +32,7 @@ import { statusText, type Status } from "@/components/visual/status"
 import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
+import { inWordsFor } from "@/lib/refusal"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { visible } from "@/lib/visible"
 import { isAdmin } from "@/session/can"
@@ -196,11 +197,14 @@ function Steps({ changeId }: { changeId: string }) {
 // ResolveDialog shows what an unresolved effect's resource looks like now,
 // read without changing anything, and only then offers the resolutions the
 // module allows.
-function ResolveDialog({ effect, onClose }: { effect: Effect; onClose: () => void }) {
+function ResolveDialog({ action, effect, onClose }: { action: string; effect: Effect; onClose: () => void }) {
   const client = useQueryClient()
   const observed = useQuery({
     queryKey: ["observe", effect.changeId, effect.seq],
-    queryFn: () => observeEffect(effect.changeId, effect.seq),
+    queryFn: () =>
+      observeEffect(effect.changeId, effect.seq).catch(async (err: unknown) => {
+        throw await inWordsFor(action, err)
+      }),
     staleTime: 0,
     gcTime: 0,
   })
@@ -220,7 +224,7 @@ function ResolveDialog({ effect, onClose }: { effect: Effect; onClose: () => voi
       void client.invalidateQueries({ queryKey: changeQueryKey(effect.changeId) })
       onClose()
     } catch (err) {
-      setError(errorMessage(err))
+      setError(errorMessage(await inWordsFor(action, err)))
     } finally {
       setBusy(false)
     }
@@ -369,7 +373,7 @@ function Effects({ change }: { change: Change }) {
           </Table>
         </div>
       )}
-      {resolving !== null && <ResolveDialog effect={resolving} onClose={() => setResolving(null)} />}
+      {resolving !== null && <ResolveDialog action={change.action} effect={resolving} onClose={() => setResolving(null)} />}
     </section>
   )
 }

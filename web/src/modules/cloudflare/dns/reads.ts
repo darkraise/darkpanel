@@ -1,6 +1,6 @@
 import { ApiError, readAction } from "@/api/client"
+import { inWords } from "@/lib/dns-refusal"
 import { CLOUDFLARE_ACTION_VERSION } from "../types"
-import { inWords } from "./dns"
 import type { RecordList, ZoneDetails, ZoneExport, ZoneList } from "./types"
 
 async function read<O>(action: string, input: object = {}): Promise<O> {

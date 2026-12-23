@@ -1,8 +1,9 @@
 import { screen } from "@testing-library/react"
 import { expect, test } from "vitest"
+import { Refusal } from "@/components/refusal"
 import { renderWithProviders } from "@/test/utils"
 import * as fx from "./fixtures"
-import { Refusal, ReviewFailure } from "./refusal"
+import { ReviewFailure } from "./refusal"
 
 test("the page that a refusal ends with is a link", () => {
   const { container, unmount } = renderWithProviders(<p><Refusal text={fx.refused.proxiedInUse.message} /></p>)
