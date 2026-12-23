@@ -475,6 +475,17 @@ func TestPolicySetUndo(t *testing.T) {
 		t.Errorf("the undo left the policy %q, want the text before", got)
 	}
 	c = r.done("policy.set", set(next))
+	later := r.done("policy.set", set(`{}`))
+	if err := r.engine.Purge(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r.undone(later)
+	r.undone(c)
+	if got := read[wire.Policy](r, "policy.get").Text; got != firstPolicy {
+		t.Errorf("two undos in turn left the policy %q, want the text before both changes", got)
+	}
+
+	c = r.done("policy.set", set(next))
 	if _, err := r.somebody().SetPolicy(t.Context(), `{}`); err != nil {
 		t.Fatal(err)
 	}

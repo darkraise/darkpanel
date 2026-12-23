@@ -175,36 +175,43 @@ type publicRelays struct {
 	From time.Time `json:"from"`
 }
 
-// keepRelays records what a change of the relays replaces, for the way back. An effect of the journal cannot hold it:
-// what a change that failed had sealed there is gone before Recover asks for it.
-func keepRelays(ctx context.Context, db *store.DB, l publicRelays) error {
-	text, err := json.Marshal(l)
-	if err != nil {
-		return fmt.Errorf("headscale: encode the relay list: %w", err)
-	}
-	err = db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE headscale_server SET relays_before = ? WHERE id = 1", string(text))
+// keepReplaced records what a change replaces, for its way back. An effect of the journal cannot hold it: what is sealed
+// there is erased when the change fails, and also some minutes after a later change, which can be undone itself.
+func keepReplaced(ctx context.Context, db *store.DB, changeID, content string) error {
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO headscale_replaced (change_id, content) VALUES (?, ?)", changeID, content)
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("headscale: record the relay list: %w", err)
+		return fmt.Errorf("headscale: record what the change replaces: %w", err)
 	}
 	return nil
 }
 
-// relaysBefore returns what the last change of the relays replaced.
-func relaysBefore(ctx context.Context, db *store.DB) (l publicRelays, err error) {
-	var text string
-	if err = db.Read().QueryRowContext(ctx, "SELECT relays_before FROM headscale_server WHERE id = 1").Scan(&text); err == nil {
+// replacedBy returns what a change replaced.
+func replacedBy(ctx context.Context, db *store.DB, changeID string) (content string, err error) {
+	if err = db.Read().QueryRowContext(ctx, "SELECT content FROM headscale_replaced WHERE change_id = ?", changeID).Scan(&content); err != nil {
+		err = fmt.Errorf("headscale: read what the change replaced: %w", err)
+	}
+	return content, err
+}
+
+// keepRelays is keepReplaced for a change of the relays.
+func keepRelays(ctx context.Context, db *store.DB, changeID string, l publicRelays) error {
+	text, err := json.Marshal(l)
+	if err != nil {
+		return fmt.Errorf("headscale: encode the relay list: %w", err)
+	}
+	return keepReplaced(ctx, db, changeID, string(text))
+}
+
+// relaysBefore returns what a change of the relays replaced.
+func relaysBefore(ctx context.Context, db *store.DB, changeID string) (l publicRelays, err error) {
+	text, err := replacedBy(ctx, db, changeID)
+	if err == nil {
 		err = json.Unmarshal([]byte(text), &l)
 	}
-	if err == nil && l.Text == "" {
-		err = errors.New("there is none")
-	}
-	if err != nil {
-		return l, fmt.Errorf("headscale: read the relay list from before the last change: %w", err)
-	}
-	return l, nil
+	return l, err
 }
 
 // How far an update has got. Each phase is recorded before what it covers is done, but copied, which says that the copy

@@ -218,6 +218,10 @@ For Headscale:
   again and records what it finds. A key whose answer is lost is deleted,
   because nobody knows it. A policy whose answer is lost is taken back before
   the change ends as failed. This amends ADR 0014.
+- **What a change replaced stays with the change.** The undo of a change of the
+  relays or the policy needs the text from before. The journal of effects erases
+  what is sealed there minutes after a later change of the same thing, which can
+  be undone too. So the module keeps that text in a table of its own.
 - **A lock for each object.** A change holds the user, the device or the key
   that it changes. Only what stops the server holds
   `container:darkpanel-headscale`, and a backup run that stops it holds the same

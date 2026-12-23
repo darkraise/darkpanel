@@ -232,6 +232,9 @@ func (h policySet) Apply(ctx context.Context, env core.Env, in wire.PolicySetInp
 		return wire.Policy{}, err
 	}
 	if c.after != c.before {
+		if err := keepReplaced(ctx, env.DB, env.ChangeID, c.before); err != nil {
+			return wire.Policy{}, err
+		}
 		after := policyState(c.after)
 		e := core.Effect{Kind: core.EffectModify, Resource: policyResource, Before: policyState(c.before), After: &after}
 		if _, err := h.m.perform(ctx, env, c.r, h, e, []byte(c.before), func() (entry, error) {
@@ -269,7 +272,7 @@ func (h policySet) Inverse(ctx context.Context, env core.Env, e core.Effect) (co
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
-	before, err := env.Effects.Secret(ctx, e.Seq)
+	before, err := replacedBy(ctx, env.DB, env.ChangeID)
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}

@@ -5,8 +5,6 @@
 -- The one Headscale server of this host. relays is a JSON array of the DERP
 -- servers of the fleet that its devices use, and relays_from when the list of
 -- Tailscale's public relays was read, null when they use none of those.
--- relays_before is that list as it was before the last change of the relays,
--- as a JSON object, for the way back.
 -- api_key_ct is the key to the server's API, sealed with associated data
 -- "headscale_server.api_key_ct.1"; old_key_prefix names the key before it while
 -- that is not deleted. failure is why the last deployment, update or change of
@@ -22,7 +20,6 @@ CREATE TABLE headscale_server (
     container_id       TEXT NOT NULL,
     relays             TEXT NOT NULL,
     relays_from        TEXT,
-    relays_before      TEXT NOT NULL DEFAULT '{}',
     api_key_ct         BLOB,
     api_key_prefix     TEXT NOT NULL,
     api_key_expires_at TEXT NOT NULL,
@@ -50,4 +47,14 @@ CREATE TABLE headscale_updates (
     users      INTEGER NOT NULL DEFAULT 0,
     phase      TEXT NOT NULL CHECK (phase IN ('recorded', 'stopped', 'copied', 'starting', 'done', 'rolled_back', 'failed')),
     updated_at TEXT NOT NULL
+) STRICT;
+
+-- What a change of the relays or of the access policy replaced, for its undo:
+-- the file with Tailscale's relays and when its list was read, as a JSON
+-- object, or the text of the policy. The journal of the effects cannot hold
+-- it: it erases what is sealed there when the change fails, and also some
+-- minutes after a later change of the same thing, which can be undone itself.
+CREATE TABLE headscale_replaced (
+    change_id TEXT PRIMARY KEY,
+    content   TEXT NOT NULL
 ) STRICT;

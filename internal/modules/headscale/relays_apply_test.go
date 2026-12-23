@@ -113,6 +113,52 @@ func TestRelaysApply(t *testing.T) {
 	}
 }
 
+// TestRelaysUndoneInTurn: each undo brings back the list from before its own change, also when a later change failed or was
+// undone itself, some time after it began, and whichever of the two turned Tailscale's relays on or off.
+func TestRelaysUndoneInTurn(t *testing.T) {
+	with := func(tailscale bool, relays ...wire.Relay) wire.RelaysInput {
+		return wire.RelaysInput{Tailscale: tailscale, Relays: append([]wire.Relay{}, relays...)}
+	}
+	for name, tt := range map[string]struct{ had, first, later wire.RelaysInput }{
+		"off, then another relay": {with(true), with(false, office), with(false, home, office)},
+		"off beside own relays":   {with(true, home), with(false, home), with(false, home, office)},
+		"on, then another relay":  {with(false, office), with(true, office), with(true, home, office)},
+		"off, then on again":      {with(true, home), with(false, home), with(true, home)},
+	} {
+		for _, end := range []string{"undone", "failed"} {
+			t.Run(name+", "+end, func(t *testing.T) {
+				r := newRig(t)
+				r.deploy(wire.RunInput{Domain: rigDomain})
+				r.done("relays.apply", tt.had)
+				first := r.done("relays.apply", tt.first)
+				if end == "failed" {
+					asked := false
+					r.setStep(func(step string) error {
+						if step == "start container" && !asked {
+							asked = true
+							return errors.New("no more room")
+						}
+						return nil
+					})
+				}
+				later := r.apply("relays.apply", tt.later)
+				if err := r.engine.Purge(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if end == "undone" {
+					r.undone(later)
+				} else if later.State != core.StateFailed {
+					t.Fatalf("the later change ended %s: %+v", later.State, later.Error)
+				}
+				r.goesBy(tt.first.Tailscale, tt.first.Relays...)
+				r.relays = func() ([]byte, error) { return nil, errors.New("no route") }
+				r.undone(first)
+				r.goesBy(tt.had.Tailscale, tt.had.Relays...)
+			})
+		}
+	}
+}
+
 // TestRelaysTakenBack: relays with which the server does not answer are taken back, also when the agent is killed in
 // between, and so is an undo that brings back such ones.
 func TestRelaysTakenBack(t *testing.T) {

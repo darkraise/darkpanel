@@ -174,7 +174,7 @@ func (h relaysHandler) apply(ctx context.Context, env core.Env, in wire.RelaysIn
 			return wire.Relays{}, err
 		}
 	}
-	if err := keepRelays(ctx, env.DB, present); err != nil {
+	if err := keepRelays(ctx, env.DB, env.ChangeID, present); err != nil {
 		return wire.Relays{}, err
 	}
 	resource := relaysResource + c.r.Domain
@@ -251,7 +251,7 @@ func (h relaysHandler) Recover(ctx context.Context, env core.Env) (core.Recovery
 		out, err := json.Marshal(relaysOf(r))
 		return core.RecoveryOutcome{State: core.RecoveryCompleted, Output: out}, err
 	}
-	public, err := relaysBefore(ctx, env.DB)
+	public, err := relaysBefore(ctx, env.DB, env.ChangeID)
 	if err != nil {
 		return core.RecoveryOutcome{}, err
 	}
@@ -274,7 +274,7 @@ func (h relaysHandler) Inverse(ctx context.Context, env core.Env, e core.Effect)
 	if err := json.Unmarshal(e.Before.State, &before); err != nil {
 		return core.InverseResult{}, core.Definite(fmt.Errorf("headscale: read the relays from before the change: %w", err))
 	}
-	to, err := relaysBefore(ctx, env.DB)
+	to, err := relaysBefore(ctx, env.DB, env.ChangeID)
 	if err != nil {
 		return core.InverseResult{}, core.Definite(err)
 	}
