@@ -162,7 +162,8 @@ type Env struct {
 	Listeners Listeners // controller-side actions only; nil on the agent
 	Names     Names     // the public names in use; controller-side actions only; nil on the agent
 	// ControllerAddrs are the addresses the agent's configured controller
-	// endpoint resolves to, resolved per call; set for module fail2ban.
+	// endpoint resolves to, resolved per call; set for modules fail2ban and
+	// wireguard.
 	ControllerAddrs []string
 	// ControllerAddrsErr is why the controller endpoint did not resolve;
 	// ControllerAddrs then lacks its addresses.

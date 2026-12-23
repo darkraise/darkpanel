@@ -350,9 +350,10 @@ func (r *Runtime) moduleEnv(module string) core.Env {
 	return r.withProviders(module, env)
 }
 
-// controllerAddrsModule is the one module whose Env carries the
-// controller's addresses: fail2ban never bans them.
-const controllerAddrsModule = "fail2ban"
+// controllerAddrsModules are the modules whose Env carries the controller's
+// addresses: fail2ban never bans them, and wireguard gives no network a range
+// that holds one.
+var controllerAddrsModules = []string{"fail2ban", "wireguard"}
 
 // lookupHost resolves a controller host name; tests replace it.
 var lookupHost = net.DefaultResolver.LookupHost
@@ -626,14 +627,14 @@ const toolsModule = "backups"
 var agentTools = platform.NewTools()
 
 // ModuleProviders is the lifecycle ModuleEnv of an agent engine: it sets
-// Env.ControllerAddrs for the fail2ban module from controllerAddress, the
-// enrolled controller's host:port (nil or "" gives none), resolved on each
-// call, Env.Home for the users module and Env.Tools for the backups module.
+// Env.ControllerAddrs for the fail2ban and wireguard modules from
+// controllerAddress, the enrolled controller's host:port (nil or "" gives
+// none), resolved on each call, Env.Home for the users module and Env.Tools for the backups module.
 // A name that does not resolve within 2 s gives none and sets
 // Env.ControllerAddrsErr; log records why.
 func ModuleProviders(controllerAddress func() string, log *slog.Logger) func(module string, env core.Env) core.Env {
 	return func(module string, env core.Env) core.Env {
-		if module == controllerAddrsModule && controllerAddress != nil {
+		if slices.Contains(controllerAddrsModules, module) && controllerAddress != nil {
 			env.ControllerAddrs, env.ControllerAddrsErr = resolveController(controllerAddress(), log)
 		}
 		if module == homeModule {

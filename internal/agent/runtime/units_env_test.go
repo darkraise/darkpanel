@@ -157,8 +157,10 @@ func TestModuleProviders(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	addr := "192.0.2.5:8443"
 	providers := ModuleProviders(func() string { return addr }, log)
-	if got := providers("fail2ban", core.Env{}).ControllerAddrs; !slices.Equal(got, []string{"192.0.2.5"}) {
-		t.Errorf("an address literal resolves to %v", got)
+	for _, module := range []string{"fail2ban", "wireguard"} {
+		if got := providers(module, core.Env{}).ControllerAddrs; !slices.Equal(got, []string{"192.0.2.5"}) {
+			t.Errorf("an address literal resolves to %v for %s", got, module)
+		}
 	}
 	if providers("users", core.Env{}).Home == nil || providers("services", core.Env{}).Home != nil {
 		t.Error("Env.Home is set for a module other than users, or not for users")
