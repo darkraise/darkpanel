@@ -25542,6 +25542,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "stack": {
+            "description": "The Git stack the container belongs to; empty for one of another module.",
+            "type": "string"
           }
         },
         "required": [

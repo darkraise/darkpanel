@@ -53,7 +53,7 @@ func (k dk) containerRevealEnv() core.ActionDef {
 		name := containerName(c)
 		// A module's container holds the secrets that module manages, which
 		// it alone may hand out.
-		if owner := containerOwner(c.Config.Labels); owner != "" {
+		if owner, _ := ContainerOwner(c.Config.Labels); owner != "" {
 			return core.Revealed[RevealedEnv]{}, core.Definite(errcode.New(errcode.DockerOwned, "container "+name+" belongs to module "+owner))
 		}
 		return core.Revealed[RevealedEnv]{

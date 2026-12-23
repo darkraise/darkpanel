@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -159,6 +160,36 @@ func TestDockerUninstallNamesEveryLabelledContainer(t *testing.T) {
 			t.Fatalf("err = %v, want %s", err, want)
 		}
 	}
+}
+
+// Compose labels the containers of a Git stack from the stack's own files, so
+// their label names no module and that of a trusted stack may be missing. The
+// folder of their project tells whose they are.
+func TestDockerUninstallSeesStacks(t *testing.T) {
+	const tree = "/var/lib/darkpanel-data/stacks/shop/repo"
+	of := func(dir string, more map[string]string) map[string]string {
+		labels := map[string]string{"com.docker.compose.project": "shop", "com.docker.compose.project.working_dir": dir}
+		maps.Copy(labels, more)
+		return labels
+	}
+	h := dockerUninstallHost(t)
+	h.run("/usr/bin/apt-cache policy -- docker-ce", "docker-ce:\n  Installed: 1.0-1\n  Candidate: 1.0-1\n", 0)
+	h.docker.labels = map[string]map[string]string{
+		"untrusted": of(tree+"/deploy", map[string]string{core.LabelModule: ""}), "trusted": of(tree, nil), "own": of("/srv/shop", nil), "none": nil,
+	}
+	for _, input := range []string{`{"purge":false}`, `{"purge":true}`} {
+		_, err := h.planErr("system.docker.uninstall", input)
+		if e := errcode.From(err); e.Code != errcode.SystemDockerLabelled || !strings.HasSuffix(e.Detail, ": trusted (stack shop), untrusted (stack shop)") {
+			t.Errorf("%s: err = %v, want a refusal that names both containers and their stack", input, err)
+		}
+	}
+	if got := h.readResource(t, "docker"); !strings.Contains(got,
+		`"labelled":[{"name":"trusted","module":"stacks","stack":"shop"},{"name":"untrusted","module":"stacks","stack":"shop"}]`) {
+		t.Errorf("the resource answers %s, want the containers of the stack", got)
+	}
+	delete(h.docker.labels, "untrusted")
+	delete(h.docker.labels, "trusted")
+	h.plan(t, "system.docker.uninstall", `{"purge":true}`)
 }
 
 func TestDockerUninstallIntegrationOnWithTheFirewallDisabled(t *testing.T) {

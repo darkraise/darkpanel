@@ -60,7 +60,8 @@ export interface DockerState {
   containers?: number
   images?: number
   volumes?: number
-  labelled?: { name: string; module: string }[]
+  // The containers of Darkpanel modules, with the stack of a Git stack's.
+  labelled?: { name: string; module: string; stack?: string }[]
 }
 
 // The output of a completed system.host.reboot change.

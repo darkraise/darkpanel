@@ -7,6 +7,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -56,6 +57,14 @@ type DockerState struct {
 type Labelled struct {
 	Name   string `json:"name"`
 	Module string `json:"module"`
+	Stack  string `json:"stack,omitempty" jsonschema_description:"The Git stack the container belongs to; empty for one of another module."`
+}
+
+func (l Labelled) String() string {
+	if l.Stack != "" {
+		return l.Name + " (stack " + l.Stack + ")"
+	}
+	return l.Name + " (" + l.Module + ")"
 }
 
 func (m module) dockerResource() core.ResourceDef {
@@ -109,20 +118,19 @@ func (m module) dockerState(ctx context.Context, env core.Env) (DockerState, err
 	return out, nil
 }
 
-// labelledContainers lists the containers, running or not, that carry a
-// Darkpanel module label, sorted by name.
+// labelledContainers lists the containers, running or not, that belong to a
+// Darkpanel module, sorted by name. Those of a Git stack carry no module in
+// their label, so the docker module tells the owner.
 func (m module) labelledContainers(ctx context.Context) ([]Labelled, error) {
-	list, err := m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"label": {core.LabelModule}}})
+	list, err := m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true})
 	if err != nil {
 		return nil, err
 	}
 	var out []Labelled
 	for _, c := range list {
-		mod := c.Labels[core.LabelModule]
-		if mod == "" || len(c.Names) == 0 {
-			continue
+		if module, stack := docker.ContainerOwner(c.Labels); module != "" && len(c.Names) > 0 {
+			out = append(out, Labelled{Name: strings.TrimPrefix(c.Names[0], "/"), Module: module, Stack: stack})
 		}
-		out = append(out, Labelled{Name: strings.TrimPrefix(c.Names[0], "/"), Module: mod})
 	}
 	slices.SortFunc(out, func(a, b Labelled) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil

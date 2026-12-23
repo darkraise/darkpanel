@@ -71,6 +71,7 @@ Returned in the `output` field of the response.
 | `labelled` | array of object | no |  |
 | `labelled[].module` | string | yes |  |
 | `labelled[].name` | string | yes |  |
+| `labelled[].stack` | string | no | The Git stack the container belongs to; empty for one of another module. |
 | `running` | boolean or null | no |  |
 | `state` | string | yes |  |
 | `updateAvailable` | boolean or null | no |  |

@@ -60,7 +60,7 @@ type dockerInventory struct {
 }
 
 // inventory refuses, in this order, while the firewall's Docker integration is on, while something on the host has
-// not ended, when Docker Engine is not installed, while a container carries a Darkpanel module label, and for a
+// not ended, when Docker Engine is not installed, while a container belongs to a Darkpanel module, and for a
 // purge the daemon cannot inventory or a data path the purge would refuse.
 func (h dockerUninstallHandler) inventory(ctx context.Context, env core.Env, in DockerUninstallInput) (dockerInventory, error) {
 	var inv dockerInventory
@@ -100,7 +100,7 @@ func (h dockerUninstallHandler) inventory(ctx context.Context, env core.Env, in 
 		case len(labelled) > 0:
 			names := make([]string, len(labelled))
 			for i, l := range labelled {
-				names[i] = l.Name + " (" + l.Module + ")"
+				names[i] = l.String()
 			}
 			return inv, errcode.New(errcode.SystemDockerLabelled,
 				"remove these containers through their Darkpanel pages first: "+strings.Join(names, ", "))

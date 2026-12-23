@@ -91,7 +91,8 @@ The uninstall is refused with:
   as the deploy of a stack, or a backup run has containers stopped or dumps a
   database: wait for it, and settle a change that waits for you;
 - `system.docker_labelled` while a container belongs to another Darkpanel
-  module, such as Nginx Proxy Manager: remove it on that module's page first;
+  module, such as Nginx Proxy Manager, a Git stack or a database instance:
+  remove it on that module's page first. The message names a container's stack;
 - `system.purge_refused` for a purge when the Docker daemon does not answer,
   so nothing can be counted, or when a data directory is a symbolic link or a
   mount point.
