@@ -458,7 +458,8 @@ minutes, and so does the undo of its create.
 A stack's commits are in its repository. Its data is not: [back
 up](backups.md#plans) its data directory,
 `/var/lib/darkpanel-data/stacks/<name>/data`, and its volumes. Darkpanel keeps
-its settings, env values and deploy key on the host alone. On a host that you
+its settings, env values and deploy key on the host alone, and so it does the
+host's [registry sign-ins](docker.md#registry-sign-ins). On a host that you
 rebuilt, or after you deleted the stack, go in this order:
 
 1. [Create](#creating-a-stack) the stack again under its old name, with its env
@@ -466,8 +467,10 @@ rebuilt, or after you deleted the stack, go in this order:
    repository. Do not deploy it yet: leave the dialog with **Later**.
 2. [Restore the snapshot](backups.md#restoring-in-place) of its data directory
    in place.
-3. Deploy the stack. Its containers start with the data they had.
-4. Restore the snapshots of its volumes in place. The first deploy made the
+3. On a rebuilt host, [sign in](docker.md#signing-in) again to the registries of
+   the stack's private images. Without that the deploy fails.
+4. Deploy the stack. Its containers start with the data they had.
+5. Restore the snapshots of its volumes in place. The first deploy made the
    volumes, and the restore stops the containers that use them and replaces
    what is in them.
 

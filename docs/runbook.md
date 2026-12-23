@@ -503,7 +503,11 @@ sudo sh install.sh --role agent --token-file <token-file>
    existing repository**. The controller sends the password it holds, so
    nothing is pasted. Do this at each destination that the **Backup
    destinations** page shows this host at.
-5. Restore the snapshots you need, as a copy or in place. [Restoring a
+5. Sign the host in again to the registries of its private images, on the
+   **Registries** tab of its **Docker** page: no backup holds the
+   [sign-ins](user/modules/docker.md#registry-sign-ins), and without them no
+   stack or Compose project with such an image starts.
+6. Restore the snapshots you need, as a copy or in place. [Restoring a
    snapshot](user/modules/backups.md#restoring-a-snapshot) explains both. Two
    kinds need something first:
    - A database needs its managed instance, with the users that own its tables.
@@ -511,7 +515,7 @@ sudo sh install.sh --role agent --token-file <token-file>
      the directory, then deploy the stack, and restore its volumes last.
      Restored first, the directory holds the stack's name. [Bringing a stack
      back](user/modules/stacks.md#bringing-a-stack-back) has the steps.
-6. Create the backup plans again: they were on the old machine only. Their runs
+7. Create the backup plans again: they were on the old machine only. Their runs
    leave the snapshots from before alone, also those of a plan that had the same
    name. These stay until you
    [remove them yourself](user/modules/backups.md#snapshots-that-no-run-removes).
@@ -542,7 +546,7 @@ darkpanel host create --name <old-name>
    and would make a new one: choose
    **Use an existing repository with its recovery kit** in the dialog instead,
    and enter the kit's location beside the password.
-5. Go on with steps 5 and 6 above.
+5. Go on with steps 5 to 7 above.
 
 ### Without Darkpanel
 

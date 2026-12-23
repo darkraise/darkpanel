@@ -1,6 +1,9 @@
 package docs_test
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestRegistryDocuments: beside the page of the docker module, these say what a
 // host's sign-ins to container registries mean for their readers.
@@ -9,6 +12,16 @@ func TestRegistryDocuments(t *testing.T) {
 	dcSays(t, "docs/user/uninstall.md",
 		"the passwords of the host's sign-ins to container registries, which root can read in `/var/lib/darkpanel/agent/docker-config/config.json`",
 		"remove the sign-ins in its **Docker** tab before you uninstall, and revoke the tokens at their registries")
+	// No backup holds the sign-ins, so a rebuilt host needs them before its stacks.
+	for page, steps := range map[string][2]string{
+		"docs/runbook.md":             {"Sign the host in again to the registries of its private images", "Restore the snapshots you need"},
+		"docs/user/modules/stacks.md": {"On a rebuilt host, [sign in](docker.md#signing-in) again to the registries", "Deploy the stack. Its containers start with the data they had"},
+	} {
+		text := strings.Join(strings.Fields(dcRead(t, page)), " ")
+		if first, then := strings.Index(text, steps[0]), strings.Index(text, steps[1]); first < 0 || then < first {
+			t.Errorf("%s does not say %q before %q", page, steps[0], steps[1])
+		}
+	}
 	dcMentions(t, "docs/security/parsers.md",
 		"| `dockerapi.ClassifyRegistry` |", "| `dockerapi.RegistryDenied` |",
 		"| `registryauth.Normalize` |", "| `registryauth.Of` |", "| `registryauth.refusedServices` |")
