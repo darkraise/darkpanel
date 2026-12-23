@@ -35,6 +35,8 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `docker.redactArgs` | the command line of a container inspect document | `./internal/modules/docker` | `FuzzContainerDetail` | - |
 | `docker.redactLabels` | the labels of a container inspect document | `./internal/modules/docker` | `FuzzContainerDetail` | - |
 | `engine.ParseAPIVersion` | the Docker Engine API version string | `./internal/modules/docker/engine` | `FuzzParseAPIVersion` | - |
+| `registryauth.Normalize` | the name an admin types for a container registry | `./internal/modules/docker/registryauth` | `FuzzReference` | - |
+| `registryauth.Of` | an image reference of a container, a Compose project or an action | `./internal/modules/docker/registryauth` | `FuzzReference` | - |
 | `logfilter.(*Filter).Push` | container log bytes | `./internal/modules/docker/logfilter` | `FuzzFilterChunking` | - |
 | `logfilter.(*Filter).Flush` | container log bytes | `./internal/modules/docker/logfilter` | `FuzzFilterChunking` | - |
 | `model.ParseTuple` | `### tuple ###` lines of UFW rule files | `./internal/modules/firewall/model` | `FuzzParseTuple` | - |

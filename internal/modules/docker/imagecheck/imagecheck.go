@@ -105,15 +105,16 @@ func localDigest(local dockerapi.ImageInspect, ref, store string) string {
 }
 
 // The grammar of a reference, as Docker's own parser has it: names are
-// lowercase, tags are not.
+// lowercase, tags are not. Host is that of a registry's host.
 const (
 	domainPart    = `[a-z0-9](?:[a-z0-9-]*[a-z0-9])?`
+	Host          = domainPart + `(?:\.` + domainPart + `)*`
 	nameComponent = `[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*`
 	maxName       = 255
 )
 
 var (
-	namePattern = lazyregexp.New(`^(?:` + domainPart + `(?:\.` + domainPart + `)*(?::[0-9]+)?/)?` +
+	namePattern = lazyregexp.New(`^(?:` + Host + `(?::[0-9]+)?/)?` +
 		nameComponent + `(?:/` + nameComponent + `)*$`)
 	tagPattern    = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 	digestPattern = lazyregexp.New(`^[a-z0-9]+:[0-9a-f]{32,}$`)
