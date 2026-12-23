@@ -72,7 +72,7 @@ func (exposeContainerComposer) Steps(ctx context.Context, env core.Env, in Expos
 	case in.Hostname == "":
 		return nil, hostnameInvalid("/hostname", "the hostname is required")
 	case headscaleName(in.Container):
-		return nil, headscaleRefused()
+		return nil, headscaleRefused("")
 	}
 	tunnel, found, err := loadTunnel(ctx, env.DB.Read(), in.Tunnel)
 	if err != nil {

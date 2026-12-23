@@ -97,10 +97,11 @@ func (c cf) serviceAddrs(ctx context.Context, service string) ([]netip.Addr, err
 }
 
 // headscaleRefused refuses to route a hostname to a Headscale server of the
-// fleet: a tunnel drops the upgrade that a device signs in with.
-func headscaleRefused() error {
+// fleet: a tunnel drops the upgrade that a device signs in with. leads says that
+// the target is one, in case it does not show; it is "" otherwise.
+func headscaleRefused(leads string) error {
 	return core.Definite(errcode.New(errcode.CloudflareUnsupportedTarget,
-		"a Cloudflare tunnel removes the upgrade a device signs in with, so nothing could join; publish Headscale through Nginx Proxy Manager"))
+		leads+"a Cloudflare tunnel removes the upgrade a device signs in with, so nothing could join; publish Headscale through Nginx Proxy Manager"))
 }
 
 // headscaleName reports whether a container's or a service's host name is that
@@ -115,15 +116,15 @@ func headscaleName(host string) bool {
 // name of its container or by addrs, the addresses that the service leads to.
 func refuseHeadscale(ctx context.Context, env core.Env, service string, addrs []netip.Addr) error {
 	if host, _, _ := serviceHost(service); headscaleName(host) {
-		return headscaleRefused()
+		return headscaleRefused("")
 	}
 	servers, err := known.Servers(ctx, env.DB)
 	if err != nil {
 		return err
 	}
 	for _, s := range servers {
-		if a, err := netip.ParseAddr(s.Address); err == nil && slices.Contains(addrs, a) {
-			return headscaleRefused()
+		if s.Address.IsValid() && slices.Contains(addrs, s.Address) {
+			return headscaleRefused(fmt.Sprintf("%s says that its Headscale server listens at %s; ", s.Host, s.Address))
 		}
 	}
 	return nil

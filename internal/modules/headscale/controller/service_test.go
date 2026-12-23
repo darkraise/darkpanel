@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -312,8 +313,9 @@ func TestServerList(t *testing.T) {
 		t.Errorf("web-3 is %+v, want one that this controller did not deploy", got["web-3"])
 	}
 	servers, err := known.Servers(t.Context(), e.db)
-	if err != nil || !reflect.DeepEqual(servers, []known.Server{{HostID: "h-web-1", Domain: domain, Address: "172.31.254.242", Relays: []string{"h-web-3"}},
-		{HostID: "h-web-3", Domain: "three.example.com", Address: "172.31.254.242"}}) {
+	at := netip.MustParseAddr("172.31.254.242")
+	if err != nil || !reflect.DeepEqual(servers, []known.Server{{HostID: "h-web-1", Host: "web-1", Domain: domain, Address: at, Relays: []string{"h-web-3"}},
+		{HostID: "h-web-3", Host: "web-3", Domain: "three.example.com", Address: at}}) {
 		t.Errorf("other modules know %+v, %v", servers, err)
 	}
 

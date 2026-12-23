@@ -15,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/known"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale/control"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -50,7 +51,7 @@ const (
 )
 
 // networkPools are the ranges that the server's network is taken from.
-var networkPools = []netip.Prefix{netip.MustParsePrefix("172.31.254.0/24"), netip.MustParsePrefix("192.168.254.0/24")}
+var networkPools = known.Networks
 
 // configText is the server's configuration. It has no trusted_proxies, with which this release believes a header that
 // anybody can send. The update_frequency is that of the relays: with each update every connected device also stores the
