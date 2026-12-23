@@ -168,6 +168,8 @@ func TestPublish(t *testing.T) {
 		func(st *wire.Status) { st.Domain = "${steps.cert.output.id}" },
 		func(st *wire.Status) { st.Domain = "hs.example.com:8443" },
 		func(st *wire.Status) { st.Address = "${steps.cert.output.id}" },
+		func(st *wire.Status) { st.Address = "fe80::1%${steps.cert.output.id}" },
+		func(st *wire.Status) { st.Address = "fd00::1" },
 	} {
 		e.says("web-1", status, server(lie))
 		if steps, err := e.steps("server.publish", in); errcode.From(err).Code != errcode.HeadscaleNotReady {

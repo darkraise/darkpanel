@@ -206,7 +206,7 @@ func (publishComposer) Steps(ctx context.Context, env core.Env, in wire.HostInpu
 		return nil, err
 	}
 	address, err := netip.ParseAddr(st.Address)
-	if err != nil {
+	if err != nil || !address.Is4() { // the zone of an IPv6 address can be any text
 		return nil, refuse(errcode.HeadscaleNotReady, "%s does not say where its server listens", h.name)
 	}
 	certificate, taken, err := proxyReady(ctx, env, h, st.Domain)
