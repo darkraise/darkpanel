@@ -374,7 +374,7 @@ details ask for something to be done:
 | "web-1 may not send pings" | The agent may not open a raw socket, for instance since its unit was changed. Allow it, or choose another place. |
 | "web-1 itself refuses to open the connection" | The system of the place forbids the connection, or has no file, port or memory left for it. |
 | "web-1 was too busy for the check, or its clock jumped" | When this comes often, choose another place for some monitors or a longer interval. |
-| "the agent of web-1 is too old to check", "the agent of web-1 does not know a setting of this monitor" | Update Darkpanel on the place. |
+| "the agent of web-1 is too old to check", "the agent of web-1 does not know one of the settings" | Update Darkpanel on the place. |
 | "web-1 was revoked", "the host it was checked from was deleted" | Choose another place, or enroll the revoked host again. |
 | "the name leads to an address no monitor may check" | Correct the name's DNS record, or its line in `/etc/hosts` on the place. |
 | "a redirect leads from a public address to a private one or to the checking host's network" | Watch the address behind the redirect with a monitor of its own. Or set `noRedirects` and accept the status of the redirect, such as `302`. |

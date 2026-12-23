@@ -615,13 +615,14 @@ func TestNoResultAlert(t *testing.T) {
 
 	t.Run("deleted", func(t *testing.T) {
 		inFleet(t, func(f *fleet) {
-			ids := []string{f.at("a", "", "web-1"), f.at("b", "", "web-1"), f.at("c", "", "web-1")}
+			f.env.host("web-3")
+			ids := []string{f.at("a", "", "web-1"), f.at("b", "", "web-1"), f.at("c", "", "web-3")}
 			f.pass(5 * time.Minute)
-			f.sql(`DELETE FROM core_hosts WHERE id = 'web-1'`)
+			f.sql(`DELETE FROM core_hosts WHERE id IN ('web-1', 'web-3')`)
 			f.pass(15 * time.Minute)
 			const title = " | Monitors have no host that checks them | "
-			f.wantHeard("once their host was deleted", "firing critical -"+title+"The host that checked 3 monitors was deleted. Choose another one for each.")
-			f.wantAlerts("once their host was deleted", "firing critical - (3): Monitors have no host that checks them | The host it was checked from was deleted")
+			f.wantHeard("once their hosts were deleted", "firing critical -"+title+"3 monitors have lost the host that checked them. Choose another one for each.")
+			f.wantAlerts("once their hosts were deleted", "firing critical - (3): Monitors have no host that checks them | Each has lost the host that checked it")
 			for _, id := range ids {
 				f.wantHeard("while one is left without a host")
 				d := f.details(admin, id).Definition

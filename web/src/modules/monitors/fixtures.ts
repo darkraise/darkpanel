@@ -380,9 +380,9 @@ export const alerts = {
       alertOf(portal, { title: "portal has no valid certificate", detail: "The certificate has expired", since: at(5 * HOUR) }),
       alertOf(mail, { kind: "certificate", title: "The certificate of mail ends in 13 days", detail: "Valid until 2027-01-04 14:33 UTC", severity: "warning", since: at(12 * HOUR) }),
       placeAlert({ id: "", name: "" }, "Monitors have no host that checks them", {
-        kind: "no_result", detail: "The host they were checked from was deleted", since: at(2 * DAY), monitors: 1,
+        kind: "no_result", detail: "Each has lost the host that checked it", since: at(2 * DAY), monitors: 1,
       }),
-      alertOf(shop, { title: "shop is up again", detail: "It lasted 12 minutes", state: "resolved", since: at(HOUR) }),
+      alertOf(shop, { title: "shop is up again", detail: "Lasted 12 minutes", state: "resolved", since: at(HOUR) }),
       alertOf(docs, { kind: "certificate", title: "The certificate of docs was renewed", detail: "Valid until 2027-03-22 09:00 UTC", severity: "warning", state: "resolved", since: at(3 * HOUR) }),
     ],
   },

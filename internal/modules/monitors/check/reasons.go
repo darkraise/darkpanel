@@ -110,7 +110,7 @@ var reasons = [...]struct {
 	{15, CannotPing, Unmeasured, "{place} may not send pings"},
 	{16, NoTrustStore, Unmeasured, "{place} has no list of trusted authorities"},
 	{17, PlaceRefused, Unmeasured, "{place} itself refuses to open the connection"},
-	{18, NotSupported, Unmeasured, "the agent of {place} does not know a setting of this monitor"},
+	{18, NotSupported, Unmeasured, "the agent of {place} does not know one of the settings"},
 	{19, PlaceBusy, Skipped, "{place} was too busy for the check, or its clock jumped"},
 	{20, PlaceOffline, "", "{place} is offline"},
 	{21, PlaceRevoked, "", "{place} was revoked"},

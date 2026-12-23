@@ -1,7 +1,15 @@
 import { describe, expect, test } from "vitest"
 import * as fx from "@/modules/monitors/fixtures"
 import type { MonitorDetails } from "@/modules/monitors/types"
+import words from "@/modules/monitors/words.json"
 import { problems, schemaOf } from "./schema-check"
+
+// unsaid are those of texts that are none of what the controller says, as words.json has it.
+function unsaid(said: string[], texts: string[]): string[] {
+  const parts: Record<string, string> = { "{name}": ".+", "{n}": "\\d+", "{time}": "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC", "{span}": "(\\d+ \\w+ ?)+" }
+  const patterns = said.map((t) => new RegExp(`^${t.split(/(\{\w+\})/).map((p) => parts[p] ?? p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("")}$`))
+  return [...new Set(texts)].filter((text) => text !== "" && !patterns.some((p) => p.test(text)))
+}
 
 const answers = (action: string, value: unknown) => expect(problems(schemaOf(action, "output"), value)).toEqual([])
 
@@ -42,6 +50,23 @@ describe("the fixtures of the monitors", () => {
       expect(Math.min(up, down, unmeasured, paused), day).toBeGreaterThanOrEqual(0)
       expect(up + down + unmeasured + paused, day).toBeLessThanOrEqual(86_400)
     }
+  })
+
+  test("what is said of monitors and alerts is what the controller can say", () => {
+    const [lists, pages, checks] = [Object.values(fx.lists), Object.values(fx.pages), Object.values(fx.checks)]
+    const monitors = [...lists.flatMap((l) => l.monitors), ...pages.map((p) => p.details.monitor), ...checks.map((c) => c.monitor)]
+    expect(
+      unsaid(words.details, [
+        ...monitors.flatMap((m) => [m.detail, m.last?.detail ?? "", ...(m.certificate?.faults ?? [])]),
+        ...[...pages.flatMap((p) => p.events.events), ...fx.eventsWorst().events].map((e) => e.detail),
+        ...lists.flatMap((l) => l.places).map((p) => p.detail),
+        ...checks.map((c) => c.problem),
+        ...Object.values(fx.tests).flatMap((t) => [t.problem, ...t.results.map((r) => r.detail)]),
+      ]),
+    ).toEqual([])
+    const alerts = Object.values(fx.alerts).flatMap((a) => a.alerts)
+    expect(unsaid(words.titles, alerts.map((a) => a.title))).toEqual([])
+    expect(unsaid(words.alertDetails, alerts.map((a) => a.detail))).toEqual([])
   })
 
   test("the worst cases are as long as it gets", () => {

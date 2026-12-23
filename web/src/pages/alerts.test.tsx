@@ -282,7 +282,7 @@ test("the alerts of rules and of monitors stand in one table, the newest first, 
     ["Warning", "web-2", "Monitors checked from web-2 get no result", "The monitors module is off on web-2", "/hosts/h-web-2"],
     ["Critical", "—", "portal has no valid certificate", "The certificate has expired", "/monitors/m-portal"],
     ["Warning", "—", "The certificate of mail ends in 13 days", "Valid until 2027-01-04 14:33 UTC", "/monitors/m-mail"],
-    ["Critical", "—", "Monitors have no host that checks them1 monitor", "The host they were checked from was deleted", "/monitors?place=deleted"],
+    ["Critical", "—", "Monitors have no host that checks them1 monitor", "Each has lost the host that checked it", "/monitors?place=deleted"],
   ])
   expect(rows(screen.getByRole("table", { name: "Resolved alerts" })).map((r) => cells(r)[2])).toEqual(["shop is up again", "The certificate of docs was renewed"])
 })

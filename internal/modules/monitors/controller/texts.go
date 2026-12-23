@@ -92,8 +92,12 @@ func cutBody(scope, name string, n int) string {
 		number, t.targets, name, t.fail, t.cause)
 }
 
-// cause says why the monitors that the host name checks have no result. A long name is cut so that it fits in a detail.
+// cause says why the monitors that the host name checks have no result, or those that lost such a host, of which there
+// can be several. A long name is cut so that it fits in a detail.
 func cause(reason, name string) string {
+	if reason == check.PlaceGone {
+		return "each has lost the host that checked it"
+	}
 	text := check.Sentence(reason, check.Words{Place: name})
 	if over := utf8.RuneCountInString(text) - maxDetail; over > 0 {
 		short := []rune(name)
@@ -102,7 +106,7 @@ func cause(reason, name string) string {
 	return text
 }
 
-// silentBody says that n monitors of the host name, "" for those of none, have had no result for long, and why.
+// silentBody says that n monitors of the host name, "" for those that lost theirs, have had no result for long, and why.
 func silentBody(name, why string, n int) string {
 	switch {
 	case name != "" && n == 1:
@@ -110,9 +114,9 @@ func silentBody(name, why string, n int) string {
 	case name != "":
 		return fmt.Sprintf("%d monitors have had none for %s: %s.", n, span(noResultAfter), why)
 	case n == 1:
-		return "The host that checked 1 monitor was deleted. Choose another one for it."
+		return "1 monitor has lost the host that checked it. Choose another one for it."
 	}
-	return fmt.Sprintf("The host that checked %d monitors was deleted. Choose another one for each.", n)
+	return fmt.Sprintf("%d monitors have lost the host that checked them. Choose another one for each.", n)
 }
 
 // upBody says since when a monitor passes again.
