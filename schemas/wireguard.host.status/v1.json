@@ -1,0 +1,331 @@
+{
+  "name": "wireguard.host.status",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostStatus",
+    "$defs": {
+      "FirewallState": {
+        "properties": {
+          "installed": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "installed",
+          "active"
+        ]
+      },
+      "HostAddress": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "format": "ip-prefix",
+            "description": "With the length of its network."
+          },
+          "mtu": {
+            "type": "integer",
+            "description": "Of the interface."
+          },
+          "default": {
+            "type": "boolean",
+            "description": "Whether the default route leaves through the interface."
+          }
+        },
+        "type": "object",
+        "required": [
+          "interface",
+          "address",
+          "mtu",
+          "default"
+        ]
+      },
+      "HostStatus": {
+        "properties": {
+          "addresses": {
+            "items": {
+              "$ref": "#/$defs/HostAddress"
+            },
+            "type": "array",
+            "description": "As wireguard.host.check lists them; none from a host without a network and without a WireGuard interface."
+          },
+          "families": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "ipv4",
+                "ipv6"
+              ]
+            },
+            "type": "array",
+            "description": "The address families it has a default route for."
+          },
+          "docker": {
+            "type": "string",
+            "enum": [
+              "absent",
+              "present",
+              "silent"
+            ]
+          },
+          "firewall": {
+            "$ref": "#/$defs/FirewallState"
+          },
+          "networks": {
+            "items": {
+              "$ref": "#/$defs/NetworkStatus"
+            },
+            "type": "array",
+            "description": "The networks it holds."
+          },
+          "strayRules": {
+            "items": {
+              "$ref": "#/$defs/StrayRule"
+            },
+            "type": "array",
+            "description": "Darkpanel's firewall rules of WireGuard networks that it does not hold."
+          },
+          "unmanaged": {
+            "items": {
+              "$ref": "#/$defs/Unmanaged"
+            },
+            "type": "array",
+            "description": "WireGuard interfaces made outside Darkpanel."
+          }
+        },
+        "type": "object",
+        "required": [
+          "addresses",
+          "families",
+          "docker",
+          "firewall",
+          "networks",
+          "strayRules",
+          "unmanaged"
+        ]
+      },
+      "NetworkStatus": {
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "The network's id."
+          },
+          "name": {
+            "type": "string"
+          },
+          "foreign": {
+            "type": "boolean",
+            "description": "Whether the host's record of it was made for another host, of which this one is a copy."
+          },
+          "revision": {
+            "type": "string",
+            "description": "The revision it was last given; empty after a cut."
+          },
+          "publicKey": {
+            "type": "string",
+            "description": "The public key it uses."
+          },
+          "address": {
+            "type": "string",
+            "format": "ip-prefix"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "up",
+              "missing",
+              "different"
+            ],
+            "description": "Whether the interface is as the record has it."
+          },
+          "difference": {
+            "type": "string",
+            "description": "In what it differs, in words."
+          },
+          "bootUnit": {
+            "type": "boolean",
+            "description": "Whether the unit that brings it back at boot is in place and turned on."
+          },
+          "pathMtu": {
+            "type": "integer",
+            "description": "The smallest MTU of the interfaces through which it reaches its peers; 0 without a peer that has an address."
+          },
+          "portOpen": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "description": "Whether the firewall lets the peers in to the port."
+          },
+          "rules": {
+            "$ref": "#/$defs/RuleStates"
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/$defs/PeerStatus"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "network",
+          "name",
+          "foreign",
+          "revision",
+          "publicKey",
+          "address",
+          "port",
+          "mtu",
+          "state",
+          "difference",
+          "bootUnit",
+          "pathMtu",
+          "portOpen",
+          "rules",
+          "peers"
+        ]
+      },
+      "PeerStatus": {
+        "properties": {
+          "publicKey": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string",
+            "format": "ip-address-port",
+            "description": "Where the kernel reaches it; left out when it does not know."
+          },
+          "handshakeAge": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "Seconds since the last session began; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rx": {
+            "type": "integer",
+            "description": "The bytes received from it since the interface was made."
+          },
+          "tx": {
+            "type": "integer",
+            "description": "The bytes sent to it since the interface was made."
+          }
+        },
+        "type": "object",
+        "required": [
+          "publicKey",
+          "handshakeAge",
+          "rx",
+          "tx"
+        ]
+      },
+      "RuleStates": {
+        "properties": {
+          "port": {
+            "type": "string",
+            "enum": [
+              "held",
+              "other",
+              "missing"
+            ],
+            "description": "The rule for the UDP port. other: another rule of the host has the same content."
+          },
+          "hosts": {
+            "type": "string",
+            "enum": [
+              "held",
+              "other",
+              "missing"
+            ],
+            "description": "The rule that lets hosts in to every port."
+          },
+          "devices": {
+            "type": "string",
+            "enum": [
+              "held",
+              "other",
+              "missing"
+            ],
+            "description": "The rule that lets devices in to every port."
+          }
+        },
+        "type": "object",
+        "required": [
+          "port",
+          "hosts",
+          "devices"
+        ]
+      },
+      "StrayRule": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "Unmanaged": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "description": "Its UDP port."
+          },
+          "peers": {
+            "type": "integer",
+            "description": "How many peers it has."
+          }
+        },
+        "type": "object",
+        "required": [
+          "interface",
+          "port",
+          "peers"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "name": "wireguard.host.check",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostCheckInput",
+    "$defs": {
+      "HostCheckInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z]([a-z0-9-]{0,10}[a-z0-9])?$"
+          },
+          "range": {
+            "type": "string",
+            "format": "ip-prefix"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1024
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostCheck",
+    "$defs": {
+      "FirewallState": {
+        "properties": {
+          "installed": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "installed",
+          "active"
+        ]
+      },
+      "HeldNetwork": {
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "The network's id."
+          },
+          "name": {
+            "type": "string"
+          },
+          "sshSessions": {
+            "type": "integer",
+            "description": "How many SSH sessions to the host run through it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "network",
+          "name",
+          "sshSessions"
+        ]
+      },
+      "HostAddress": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "format": "ip-prefix",
+            "description": "With the length of its network."
+          },
+          "mtu": {
+            "type": "integer",
+            "description": "Of the interface."
+          },
+          "default": {
+            "type": "boolean",
+            "description": "Whether the default route leaves through the interface."
+          }
+        },
+        "type": "object",
+        "required": [
+          "interface",
+          "address",
+          "mtu",
+          "default"
+        ]
+      },
+      "HostCheck": {
+        "properties": {
+          "kernel": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "container",
+              "no"
+            ],
+            "description": "Whether the kernel has WireGuard. container: this host is a container, and the machine it runs on has not loaded it."
+          },
+          "addresses": {
+            "items": {
+              "$ref": "#/$defs/HostAddress"
+            },
+            "type": "array",
+            "description": "Its addresses, without those of loopback, WireGuard, Tailscale and Docker's networks."
+          },
+          "families": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "ipv4",
+                "ipv6"
+              ]
+            },
+            "type": "array",
+            "description": "The address families it has a default route for."
+          },
+          "udpPorts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "description": "The UDP ports in use from the asked one on."
+          },
+          "docker": {
+            "type": "string",
+            "enum": [
+              "absent",
+              "present",
+              "silent"
+            ]
+          },
+          "firewall": {
+            "$ref": "#/$defs/FirewallState"
+          },
+          "taken": {
+            "items": {
+              "type": "string",
+              "format": "ip-prefix"
+            },
+            "type": "array",
+            "description": "The networks it uses, and as /32 the addresses it has to go on reaching."
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/$defs/Problem"
+            },
+            "type": "array",
+            "description": "What keeps it from joining the asked network."
+          },
+          "networks": {
+            "items": {
+              "$ref": "#/$defs/HeldNetwork"
+            },
+            "type": "array",
+            "description": "The networks it holds."
+          }
+        },
+        "type": "object",
+        "required": [
+          "kernel",
+          "addresses",
+          "families",
+          "udpPorts",
+          "docker",
+          "firewall",
+          "taken",
+          "problems",
+          "networks"
+        ]
+      },
+      "Problem": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Such as wireguard.range_in_use."
+          },
+          "detail": {
+            "type": "string",
+            "description": "In words."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "detail"
+        ]
+      }
+    }
+  }
+}

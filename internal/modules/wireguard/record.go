@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -62,6 +66,37 @@ func readRecord(name string, b []byte) (record, error) {
 		return record{}, fmt.Errorf("wireguard: the record of the network %s is damaged", name)
 	}
 	return r, nil
+}
+
+// records are the networks this host holds, by name. One that is damaged is left
+// out: nobody can tell whose it is, and the next change of the network of that
+// name writes it anew.
+func (h host) records(env core.Env) ([]record, error) {
+	entries, err := os.ReadDir(h.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("wireguard: %w", err)
+	}
+	var out []record
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok || !mesh.ValidName(name) { // such as the saved addresses
+			continue
+		}
+		file, err := os.ReadFile(filepath.Join(h.dir, recordFile(name)))
+		if err != nil {
+			return nil, fmt.Errorf("wireguard: %w", err)
+		}
+		r, err := readRecord(name, file)
+		if err != nil {
+			env.Log.Warn("wireguard: a network is left out", "network", name, "error", err)
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 // keyAD binds a sealed private key to its network.

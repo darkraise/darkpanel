@@ -45,6 +45,7 @@ func (module) Manifest() core.Manifest {
 			{Path: recordDir, Kind: core.OwnedManagedDir, Pattern: recordPattern},
 			{Path: core.UnitSetDir, Kind: core.OwnedUnitSet, Pattern: unitPattern},
 		},
+		ExternalUnits: []core.ExternalUnit{{Name: controllerUnit, Ops: []string{core.UnitOpState}}},
 	}
 }
 

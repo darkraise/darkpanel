@@ -24,6 +24,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `mesh.ParseEndpoint` | the address of a host for its WireGuard network, as a person typed it | `./internal/modules/wireguard/mesh` | `FuzzParseEndpoint` | - |
 | `wireguard.readRecord` | the record of a WireGuard network on its host | `./internal/modules/wireguard` | `FuzzRecord` | - |
 | `wireguard.readSeen` | the saved addresses of a WireGuard network's peers | `./internal/modules/wireguard` | `FuzzRecord` | - |
+| `wireguard.nameservers` | the DNS servers in a `resolv.conf` | `./internal/modules/wireguard` | `FuzzNameservers` | - |
 | `platform.scanMarkers` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.replaceBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |
 | `platform.removeBlock` | marked blocks in a file Darkpanel edits | `./internal/platform` | `FuzzMarkedBlocks` | - |

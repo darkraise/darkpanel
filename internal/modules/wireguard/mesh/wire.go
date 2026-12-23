@@ -405,7 +405,7 @@ type HeldNetwork struct {
 
 // HostStatus is the output of wireguard.host.status.
 type HostStatus struct {
-	Addresses  []HostAddress   `json:"addresses" jsonschema_description:"As wireguard.host.check lists them."`
+	Addresses  []HostAddress   `json:"addresses" jsonschema_description:"As wireguard.host.check lists them; none from a host without a network and without a WireGuard interface."`
 	Families   []string        `json:"families" jsonschema:"enum=ipv4,enum=ipv6" jsonschema_description:"The address families it has a default route for."`
 	Docker     string          `json:"docker" jsonschema:"enum=absent,enum=present,enum=silent"`
 	Firewall   FirewallState   `json:"firewall"`

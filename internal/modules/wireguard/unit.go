@@ -1,8 +1,15 @@
 package wireguard
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/paths"
 )
 
@@ -49,4 +56,140 @@ func unitText(name string) string {
 		"WantedBy=multi-user.target",
 		"",
 	}, "\n")
+}
+
+// unit is the boot unit of a network as the host has it.
+type unit struct {
+	text   string // of its file, empty without one
+	atBoot bool   // systemd starts it at boot
+	active bool
+}
+
+// placed reports whether u brings the interface of the network name back after
+// a restart, and saves where its peers are before one.
+func (u unit) placed(name string) bool { return u.text == unitText(name) && u.atBoot && u.active }
+
+func (h host) unit(ctx context.Context, env core.Env, name string) (unit, error) {
+	st, err := env.Units.State(ctx, unitName(name))
+	if err != nil {
+		return unit{}, fmt.Errorf("wireguard: read the state of %s: %w", unitName(name), err)
+	}
+	return unit{
+		text:   h.text(filepath.Join(core.UnitSetDir, unitName(name))),
+		atBoot: h.has(filepath.Join(core.UnitSetDir, "multi-user.target.wants", unitName(name))),
+		active: st.ActiveState == "active",
+	}, nil
+}
+
+const (
+	unitTime = 10 * time.Second // that a unit may take to start or to stop
+	unitPoll = 100 * time.Millisecond
+)
+
+// settled waits until systemd has done what it was asked of the unit name.
+func settled(ctx context.Context, env core.Env, name string) (core.UnitState, error) {
+	ctx, cancel := context.WithTimeout(ctx, unitTime)
+	defer cancel()
+	for {
+		st, err := env.Units.State(ctx, name)
+		if err != nil || st.PendingJob == "" {
+			return st, err
+		}
+		select {
+		case <-ctx.Done():
+			return st, errcode.Wrap(errcode.Unavailable, ctx.Err(), fmt.Sprintf("systemd did not finish the %s of %s within %s", st.PendingJob, name, unitTime))
+		case <-time.After(unitPoll):
+		}
+	}
+}
+
+func unitFiles(env core.Env) (core.UnitSetWriter, error) {
+	w, ok := env.Files.(core.UnitSetWriter)
+	if !ok {
+		return nil, errors.New("wireguard: the file writer cannot write unit sets")
+	}
+	return w, nil
+}
+
+// startAtBoot puts the unit of the network name in place, which is u now, and
+// starts it. The start finds an interface that is up and changes nothing, but
+// only a unit that runs takes the interface down again at a stop.
+func (h host) startAtBoot(ctx context.Context, env core.Env, name string, u unit) error {
+	service := unitName(name)
+	if u.placed(name) {
+		return nil
+	}
+	if u.text != unitText(name) {
+		w, err := unitFiles(env)
+		if err != nil {
+			return err
+		}
+		if err := w.WriteUnitInSet(ctx, ID, service, []byte(unitText(name))); err != nil {
+			return err
+		}
+	}
+	// Also for a file that is as it should be: the agent may have stopped
+	// before systemd was told of it.
+	if err := env.Units.Reload(ctx); err != nil {
+		return err
+	}
+	if !u.atBoot {
+		if err := env.Units.Enable(ctx, service); err != nil {
+			return err
+		}
+	}
+	if u.active {
+		return nil
+	}
+	if err := env.Units.Start(ctx, service); err != nil {
+		return err
+	}
+	st, err := settled(ctx, env, service)
+	if err == nil && st.ActiveState != "active" {
+		err = errcode.New(errcode.Unavailable, fmt.Sprintf("the network works, but %s did not start and is %s (%s). Its journal says why: journalctl -u %[1]s",
+			service, st.ActiveState, st.SubState))
+	}
+	return err
+}
+
+// stop ends the unit of the network name, which is u now, and with it the
+// interface, and keeps it off at boot. A unit without a file has nothing that
+// systemd could turn off.
+func stop(ctx context.Context, env core.Env, name string, u unit) error {
+	service := unitName(name)
+	st, err := env.Units.State(ctx, service)
+	if err != nil {
+		return fmt.Errorf("wireguard: read the state of %s: %w", service, err)
+	}
+	if st.ActiveState != "inactive" {
+		if err := env.Units.Stop(ctx, service); err != nil {
+			return err
+		}
+		// Its command saves the addresses of the peers, which are removed next.
+		if _, err := settled(ctx, env, service); err != nil {
+			return err
+		}
+	}
+	if u.text == "" {
+		return nil
+	}
+	return env.Units.Disable(ctx, service)
+}
+
+// dropUnit deletes the unit of the network name, which has stopped.
+func dropUnit(ctx context.Context, env core.Env, name string) error {
+	w, err := unitFiles(env)
+	if err != nil {
+		return err
+	}
+	if err := w.RemoveUnitInSet(ctx, ID, unitName(name)); err != nil {
+		return err
+	}
+	// systemd goes on listing a failed unit after its file is gone.
+	if st, err := env.Units.State(ctx, unitName(name)); err == nil && st.ActiveState == "failed" {
+		if err := env.Units.ResetFailed(ctx, unitName(name)); err != nil {
+			env.Log.Warn("wireguard: clear the failed state of a removed unit", "network", name, "error", err)
+		}
+	}
+	return env.Units.Reload(ctx)
 }

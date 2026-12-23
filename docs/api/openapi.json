@@ -36928,6 +36928,195 @@
         ],
         "type": "object"
       },
+      "wireguard.host.check.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.check.v1.input.HostCheckInput"
+      },
+      "wireguard.host.check.v1.input.HostCheckInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "pattern": "^[a-z]([a-z0-9-]{0,10}[a-z0-9])?$",
+            "type": "string"
+          },
+          "port": {
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
+          "range": {
+            "format": "ip-prefix",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.host.check.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.check.v1.output.HostCheck"
+      },
+      "wireguard.host.check.v1.output.FirewallState": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "installed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "installed",
+          "active"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.check.v1.output.HeldNetwork": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's id.",
+            "type": "string"
+          },
+          "sshSessions": {
+            "description": "How many SSH sessions to the host run through it.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "sshSessions"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.check.v1.output.HostAddress": {
+        "properties": {
+          "address": {
+            "description": "With the length of its network.",
+            "format": "ip-prefix",
+            "type": "string"
+          },
+          "default": {
+            "description": "Whether the default route leaves through the interface.",
+            "type": "boolean"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "mtu": {
+            "description": "Of the interface.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interface",
+          "address",
+          "mtu",
+          "default"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.check.v1.output.HostCheck": {
+        "properties": {
+          "addresses": {
+            "description": "Its addresses, without those of loopback, WireGuard, Tailscale and Docker's networks.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.check.v1.output.HostAddress"
+            },
+            "type": "array"
+          },
+          "docker": {
+            "enum": [
+              "absent",
+              "present",
+              "silent"
+            ],
+            "type": "string"
+          },
+          "families": {
+            "description": "The address families it has a default route for.",
+            "items": {
+              "enum": [
+                "ipv4",
+                "ipv6"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "firewall": {
+            "$ref": "#/components/schemas/wireguard.host.check.v1.output.FirewallState"
+          },
+          "kernel": {
+            "description": "Whether the kernel has WireGuard. container: this host is a container, and the machine it runs on has not loaded it.",
+            "enum": [
+              "yes",
+              "container",
+              "no"
+            ],
+            "type": "string"
+          },
+          "networks": {
+            "description": "The networks it holds.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.check.v1.output.HeldNetwork"
+            },
+            "type": "array"
+          },
+          "problems": {
+            "description": "What keeps it from joining the asked network.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.check.v1.output.Problem"
+            },
+            "type": "array"
+          },
+          "taken": {
+            "description": "The networks it uses, and as /32 the addresses it has to go on reaching.",
+            "items": {
+              "format": "ip-prefix",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "udpPorts": {
+            "description": "The UDP ports in use from the asked one on.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 64,
+            "type": "array"
+          }
+        },
+        "required": [
+          "kernel",
+          "addresses",
+          "families",
+          "udpPorts",
+          "docker",
+          "firewall",
+          "taken",
+          "problems",
+          "networks"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.check.v1.output.Problem": {
+        "properties": {
+          "code": {
+            "description": "Such as wireguard.range_in_use.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "In words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
       "wireguard.host.clear.v1.input": {
         "$ref": "#/components/schemas/wireguard.host.clear.v1.input.HostClearInput"
       },
@@ -37934,6 +38123,324 @@
         ],
         "type": "object"
       },
+      "wireguard.host.status.v1.input": {
+        "$ref": "#/components/schemas/wireguard.host.status.v1.input.NoInput"
+      },
+      "wireguard.host.status.v1.input.NoInput": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "wireguard.host.status.v1.output": {
+        "$ref": "#/components/schemas/wireguard.host.status.v1.output.HostStatus"
+      },
+      "wireguard.host.status.v1.output.FirewallState": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "installed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "installed",
+          "active"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.status.v1.output.HostAddress": {
+        "properties": {
+          "address": {
+            "description": "With the length of its network.",
+            "format": "ip-prefix",
+            "type": "string"
+          },
+          "default": {
+            "description": "Whether the default route leaves through the interface.",
+            "type": "boolean"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "mtu": {
+            "description": "Of the interface.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interface",
+          "address",
+          "mtu",
+          "default"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.status.v1.output.HostStatus": {
+        "properties": {
+          "addresses": {
+            "description": "As wireguard.host.check lists them; none from a host without a network and without a WireGuard interface.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.status.v1.output.HostAddress"
+            },
+            "type": "array"
+          },
+          "docker": {
+            "enum": [
+              "absent",
+              "present",
+              "silent"
+            ],
+            "type": "string"
+          },
+          "families": {
+            "description": "The address families it has a default route for.",
+            "items": {
+              "enum": [
+                "ipv4",
+                "ipv6"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "firewall": {
+            "$ref": "#/components/schemas/wireguard.host.status.v1.output.FirewallState"
+          },
+          "networks": {
+            "description": "The networks it holds.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.status.v1.output.NetworkStatus"
+            },
+            "type": "array"
+          },
+          "strayRules": {
+            "description": "Darkpanel's firewall rules of WireGuard networks that it does not hold.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.status.v1.output.StrayRule"
+            },
+            "type": "array"
+          },
+          "unmanaged": {
+            "description": "WireGuard interfaces made outside Darkpanel.",
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.status.v1.output.Unmanaged"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "addresses",
+          "families",
+          "docker",
+          "firewall",
+          "networks",
+          "strayRules",
+          "unmanaged"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.status.v1.output.NetworkStatus": {
+        "properties": {
+          "address": {
+            "format": "ip-prefix",
+            "type": "string"
+          },
+          "bootUnit": {
+            "description": "Whether the unit that brings it back at boot is in place and turned on.",
+            "type": "boolean"
+          },
+          "difference": {
+            "description": "In what it differs, in words.",
+            "type": "string"
+          },
+          "foreign": {
+            "description": "Whether the host's record of it was made for another host, of which this one is a copy.",
+            "type": "boolean"
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's id.",
+            "type": "string"
+          },
+          "pathMtu": {
+            "description": "The smallest MTU of the interfaces through which it reaches its peers; 0 without a peer that has an address.",
+            "type": "integer"
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/wireguard.host.status.v1.output.PeerStatus"
+            },
+            "type": "array"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "portOpen": {
+            "description": "Whether the firewall lets the peers in to the port.",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "The public key it uses.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision it was last given; empty after a cut.",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/wireguard.host.status.v1.output.RuleStates"
+          },
+          "state": {
+            "description": "Whether the interface is as the record has it.",
+            "enum": [
+              "up",
+              "missing",
+              "different"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "foreign",
+          "revision",
+          "publicKey",
+          "address",
+          "port",
+          "mtu",
+          "state",
+          "difference",
+          "bootUnit",
+          "pathMtu",
+          "portOpen",
+          "rules",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.status.v1.output.PeerStatus": {
+        "properties": {
+          "endpoint": {
+            "description": "Where the kernel reaches it; left out when it does not know.",
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "handshakeAge": {
+            "oneOf": [
+              {
+                "description": "Seconds since the last session began; null without one.",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "rx": {
+            "description": "The bytes received from it since the interface was made.",
+            "type": "integer"
+          },
+          "tx": {
+            "description": "The bytes sent to it since the interface was made.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "publicKey",
+          "handshakeAge",
+          "rx",
+          "tx"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.status.v1.output.RuleStates": {
+        "properties": {
+          "devices": {
+            "description": "The rule that lets devices in to every port.",
+            "enum": [
+              "held",
+              "other",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "hosts": {
+            "description": "The rule that lets hosts in to every port.",
+            "enum": [
+              "held",
+              "other",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "port": {
+            "description": "The rule for the UDP port. other: another rule of the host has the same content.",
+            "enum": [
+              "held",
+              "other",
+              "missing"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "port",
+          "hosts",
+          "devices"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.status.v1.output.StrayRule": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "type": "object"
+      },
+      "wireguard.host.status.v1.output.Unmanaged": {
+        "properties": {
+          "interface": {
+            "type": "string"
+          },
+          "peers": {
+            "description": "How many peers it has.",
+            "type": "integer"
+          },
+          "port": {
+            "description": "Its UDP port.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interface",
+          "port",
+          "peers"
+        ],
+        "type": "object"
+      },
       "wireguard.host.sync.v1.input": {
         "$ref": "#/components/schemas/wireguard.host.sync.v1.input.HostSyncInput"
       },
@@ -38511,6 +39018,352 @@
           "suggestMtu",
           "readAt",
           "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.apply.v1.input": {
+        "$ref": "#/components/schemas/wireguard.interface.apply.v1.input.InterfaceApplyInput"
+      },
+      "wireguard.interface.apply.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/wireguard.interface.apply.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/wireguard.interface.apply.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.interface.apply.v1.input.InterfaceApplyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The host's address in the network, with the length of the range.",
+            "format": "ip-prefix",
+            "type": "string"
+          },
+          "cut": {
+            "description": "Only take away the peers that are not in the list.",
+            "type": "boolean"
+          },
+          "guard": {
+            "$ref": "#/components/schemas/wireguard.interface.apply.v1.input.GuardContext"
+          },
+          "mtu": {
+            "maximum": 1420,
+            "minimum": 1280,
+            "type": "integer"
+          },
+          "name": {
+            "description": "The network's name. The interface is called wg-\u003cname\u003e.",
+            "pattern": "^[a-z]([a-z0-9-]{0,10}[a-z0-9])?$",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network's id.",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/wireguard.interface.apply.v1.input.InterfacePeer"
+            },
+            "maxItems": 163,
+            "type": "array"
+          },
+          "port": {
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
+          "retireKey": {
+            "description": "A public key the host must not use any more. If it does, it makes a new pair.",
+            "pattern": "^[A-Za-z0-9+/]{43}=$",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Stands for these settings. The host keeps it and answers it, without a meaning for itself.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "revision",
+          "address",
+          "port",
+          "mtu",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.apply.v1.input.InterfacePeer": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Its address in the network, the only one it may use.",
+            "format": "ip-address",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where it is reached; left out when it has to connect by itself.",
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "keepalive": {
+            "description": "Seconds between two packets that keep firewalls on the way open; none when left out.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The name of the host or device, for people.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "publicKey": {
+            "pattern": "^[A-Za-z0-9+/]{43}=$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "publicKey",
+          "address"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.apply.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.apply.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.apply.v1.output": {
+        "$ref": "#/components/schemas/wireguard.interface.apply.v1.output.InterfaceApplied"
+      },
+      "wireguard.interface.apply.v1.output.InterfaceApplied": {
+        "properties": {
+          "network": {
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "The host's public key. The private one stays on the host.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision the host holds now; empty after a cut.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "publicKey",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.remove.v1.input": {
+        "$ref": "#/components/schemas/wireguard.interface.remove.v1.input.InterfaceRemoveInput"
+      },
+      "wireguard.interface.remove.v1.input.GuardContext": {
+        "additionalProperties": false,
+        "properties": {
+          "agentListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "format": "ip-address",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client": {
+            "$ref": "#/components/schemas/wireguard.interface.remove.v1.input.Peer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "panelListen": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "via": {
+            "$ref": "#/components/schemas/wireguard.interface.remove.v1.input.ProxyPath"
+          }
+        },
+        "type": "object"
+      },
+      "wireguard.interface.remove.v1.input.InterfaceRemoveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "guard": {
+            "$ref": "#/components/schemas/wireguard.interface.remove.v1.input.GuardContext"
+          },
+          "network": {
+            "description": "The network's id.",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "network"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.remove.v1.input.Peer": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr",
+          "port"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.remove.v1.input.ProxyPath": {
+        "additionalProperties": false,
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "listenerAddr": {
+            "format": "ip-address-port",
+            "type": "string"
+          },
+          "proxyAddr": {
+            "format": "ip-address",
+            "type": "string"
+          },
+          "public": {
+            "items": {
+              "format": "ip-address-port",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ],
+        "type": "object"
+      },
+      "wireguard.interface.remove.v1.output": {
+        "$ref": "#/components/schemas/wireguard.interface.remove.v1.output.InterfaceRemoved"
+      },
+      "wireguard.interface.remove.v1.output.InterfaceRemoved": {
+        "properties": {
+          "network": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "network"
         ],
         "type": "object"
       },
@@ -70905,6 +71758,352 @@
           }
         ],
         "summary": "Unlock an account, restoring the expiry it had."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/wireguard.host.check/v1/read": {
+      "post": {
+        "operationId": "wireguard.host.check.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.check.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/wireguard.host.check.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Whether this host can join a WireGuard network, and where others may reach it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/wireguard.host.status/v1/read": {
+      "post": {
+        "operationId": "wireguard.host.status.v1.read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.host.status.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "output": {
+                      "$ref": "#/components/schemas/wireguard.host.status.v1.output"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "The WireGuard networks this host holds, with their peers and firewall rules."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/wireguard.interface.apply/v1/apply": {
+      "post": {
+        "operationId": "wireguard.interface.apply.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set up this host's end of a WireGuard network, or change it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/wireguard.interface.apply/v1/plan": {
+      "post": {
+        "operationId": "wireguard.interface.apply.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.interface.apply.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set up this host's end of a WireGuard network, or change it."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/wireguard.interface.remove/v1/apply": {
+      "post": {
+        "operationId": "wireguard.interface.remove.v1.apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take down this host's end of a WireGuard network."
+      }
+    },
+    "/api/v1/hosts/{host}/actions/wireguard.interface.remove/v1/plan": {
+      "post": {
+        "operationId": "wireguard.interface.remove.v1.plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/wireguard.interface.remove.v1.input"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take down this host's end of a WireGuard network."
       }
     },
     "/api/v1/hosts/{host}/channels/console/terminal/ticket": {

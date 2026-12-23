@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/modules/wireguard/mesh"
 	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
@@ -25,6 +27,7 @@ type fakeKernel struct {
 	dir       string // whoever asks for something holds its lock
 	devices   map[string]wg.Device
 	foreign   string // an interface of another kind
+	taken     uint16 // a port that something else has
 	applied   []wg.Config
 	during    func() // runs within apply
 	readErr   error
@@ -46,7 +49,6 @@ func (k *fakeKernel) locked(what string) {
 }
 
 func (k *fakeKernel) read(name string) (wg.Device, error) {
-	k.locked("read")
 	if name == k.foreign {
 		return wg.Device{}, wg.ErrForeign
 	}
@@ -60,8 +62,8 @@ func (k *fakeKernel) read(name string) (wg.Device, error) {
 	return d, nil
 }
 
-// apply makes the interface, down when it is to fail, and tells it where its
-// new peers are.
+// apply makes of the interface what the kernel would. When it is to fail it
+// leaves it down, with the new key and peers.
 func (k *fakeKernel) apply(c wg.Config) (bool, error) {
 	k.locked("apply")
 	k.applied = append(k.applied, c)
@@ -70,12 +72,47 @@ func (k *fakeKernel) apply(c wg.Config) (bool, error) {
 	}
 	d, ok := k.devices[c.Name]
 	if !ok {
-		d = wg.Device{Name: c.Name, Peers: slices.Clone(c.Peers)}
+		d = wg.Device{Name: c.Name}
 	}
-	d.Up = k.applyErr == nil
+	var err error
+	if d.PublicKey, err = c.PrivateKey.Public(); err != nil {
+		k.t.Fatal(err)
+	}
+	peers := slices.Clone(c.Peers)
+	for i, p := range peers {
+		if j := slices.IndexFunc(d.Peers, func(o wg.Peer) bool { return o.PublicKey == p.PublicKey }); j >= 0 {
+			have := d.Peers[j]
+			peers[i].Handshake = have.Handshake
+			if !p.Endpoint.IsValid() || !c.Changed[p.PublicKey] && !have.Silent(k.now) {
+				peers[i].Endpoint = have.Endpoint
+			}
+		}
+	}
+	d.Peers = peers
+	fail := k.applyErr
+	if fail == nil && c.Port == k.taken {
+		fail = unix.EADDRINUSE
+	}
+	d.Up = fail == nil
+	if fail == nil {
+		d.Port, d.MTU, d.Addresses = c.Port, c.MTU, []netip.Prefix{c.Address}
+	}
 	k.devices[c.Name] = d
-	return true, k.applyErr
+	return true, fail
 }
+
+func (k *fakeKernel) cut(name string, gone []wg.Key) error {
+	k.locked("cut")
+	d, err := k.read(name)
+	if err != nil {
+		return err
+	}
+	d.Peers = slices.DeleteFunc(slices.Clone(d.Peers), func(p wg.Peer) bool { return slices.Contains(gone, p.PublicKey) })
+	k.devices[name] = d
+	return nil
+}
+
+func (k *fakeKernel) list() ([]string, error) { return slices.Sorted(maps.Keys(k.devices)), nil }
 
 func (k *fakeKernel) remove(name string) error {
 	k.locked("remove")
@@ -159,13 +196,30 @@ func TestUpRefuses(t *testing.T) {
 }
 
 // TestForeignRecord: a copy of a host has the record of the host it was made
-// from, and does not bring the network up beside it.
+// from. It does not bring the network up beside it, says whose the record is,
+// and gets a key of its own when it is given the network itself.
 func TestForeignRecord(t *testing.T) {
 	r, _ := office(t)
 	b, k, h, _ := bootHost(t, r)
 	h.ID = "01JFR9B3T5Y6K7M8N9P0QRSTVB"
 	if err := b.up(t.Context(), "office", h); err == nil || !strings.Contains(err.Error(), "another host") || len(k.applied) != 0 {
 		t.Errorf("up on a copy of the host: %v after %d changes, want it refused", err, len(k.applied))
+	}
+
+	m, in := member(t)
+	copied := m.record().PublicKey
+	if err := m.Stop(t.Context(), unitName("office")); err != nil {
+		t.Fatal(err)
+	}
+	m.env.HostID = h.ID
+	if s := m.status().Networks; len(s) != 1 || !s[0].Foreign || s[0].State != mesh.InterfaceMissing || s[0].PublicKey != copied {
+		t.Errorf("the copy says %+v, want the record of another host without its interface", s)
+	}
+	if diff, err := m.set(in); err != nil || !strings.Contains(diff, "+ a new key\n") {
+		t.Errorf("the network on the copy: %q, %v; want a new key", diff, err)
+	}
+	if s := m.status().Networks[0]; s.Foreign || s.State != mesh.InterfaceUp || s.PublicKey == copied || m.record().Host != h.ID {
+		t.Errorf("the copy says %+v at last, want a network of its own", s)
 	}
 }
 

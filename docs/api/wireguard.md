@@ -170,6 +170,53 @@ Returned in the `output` field of the change that apply returns.
 | `suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
 
+## wireguard.host.check v1
+
+Whether this host can join a WireGuard network, and where others may reach it.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/wireguard.host.check/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | no |  |
+| `port` | integer | no |  |
+| `range` | string (ip-prefix) | no |  |
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of object | yes | Its addresses, without those of loopback, WireGuard, Tailscale and Docker's networks. |
+| `addresses[].address` | string (ip-prefix) | yes | With the length of its network. |
+| `addresses[].default` | boolean | yes | Whether the default route leaves through the interface. |
+| `addresses[].interface` | string | yes |  |
+| `addresses[].mtu` | integer | yes | Of the interface. |
+| `docker` | string | yes | Values: absent, present, silent. |
+| `families` | array of string | yes | The address families it has a default route for. |
+| `firewall` | object | yes |  |
+| `firewall.active` | boolean | yes |  |
+| `firewall.installed` | boolean | yes |  |
+| `kernel` | string | yes | Whether the kernel has WireGuard. container: this host is a container, and the machine it runs on has not loaded it. Values: yes, container, no. |
+| `networks` | array of object | yes | The networks it holds. |
+| `networks[].name` | string | yes |  |
+| `networks[].network` | string | yes | The network's id. |
+| `networks[].sshSessions` | integer | yes | How many SSH sessions to the host run through it. |
+| `problems` | array of object | yes | What keeps it from joining the asked network. |
+| `problems[].code` | string | yes | Such as wireguard.range_in_use. |
+| `problems[].detail` | string | yes | In words. |
+| `taken` | array of string (ip-prefix) | yes | The networks it uses, and as /32 the addresses it has to go on reaching. |
+| `udpPorts` | array of integer | yes | The UDP ports in use from the asked one on. |
+
 ## wireguard.host.clear v1
 
 Take a network off a host that is no part of it here.
@@ -388,6 +435,70 @@ Returned in the `output` field of the change that apply returns.
 | `suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
 
+## wireguard.host.status v1
+
+The WireGuard networks this host holds, with their peers and firewall rules.
+
+| Operation | Request |
+|---|---|
+| read | `POST /api/v1/hosts/{host}/actions/wireguard.host.status/v1/read` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+This action takes no input fields.
+
+### Output
+
+Returned in the `output` field of the response.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses` | array of object | yes | As wireguard.host.check lists them; none from a host without a network and without a WireGuard interface. |
+| `addresses[].address` | string (ip-prefix) | yes | With the length of its network. |
+| `addresses[].default` | boolean | yes | Whether the default route leaves through the interface. |
+| `addresses[].interface` | string | yes |  |
+| `addresses[].mtu` | integer | yes | Of the interface. |
+| `docker` | string | yes | Values: absent, present, silent. |
+| `families` | array of string | yes | The address families it has a default route for. |
+| `firewall` | object | yes |  |
+| `firewall.active` | boolean | yes |  |
+| `firewall.installed` | boolean | yes |  |
+| `networks` | array of object | yes | The networks it holds. |
+| `networks[].address` | string (ip-prefix) | yes |  |
+| `networks[].bootUnit` | boolean | yes | Whether the unit that brings it back at boot is in place and turned on. |
+| `networks[].difference` | string | yes | In what it differs, in words. |
+| `networks[].foreign` | boolean | yes | Whether the host's record of it was made for another host, of which this one is a copy. |
+| `networks[].mtu` | integer | yes |  |
+| `networks[].name` | string | yes |  |
+| `networks[].network` | string | yes | The network's id. |
+| `networks[].pathMtu` | integer | yes | The smallest MTU of the interfaces through which it reaches its peers; 0 without a peer that has an address. |
+| `networks[].peers` | array of object | yes |  |
+| `networks[].peers[].endpoint` | string (ip-address-port) | no | Where the kernel reaches it; left out when it does not know. |
+| `networks[].peers[].handshakeAge` | integer or null | yes |  |
+| `networks[].peers[].publicKey` | string | yes |  |
+| `networks[].peers[].rx` | integer | yes | The bytes received from it since the interface was made. |
+| `networks[].peers[].tx` | integer | yes | The bytes sent to it since the interface was made. |
+| `networks[].port` | integer | yes |  |
+| `networks[].portOpen` | string | yes | Whether the firewall lets the peers in to the port. Values: yes, no, unknown. |
+| `networks[].publicKey` | string | yes | The public key it uses. |
+| `networks[].revision` | string | yes | The revision it was last given; empty after a cut. |
+| `networks[].rules` | object | yes |  |
+| `networks[].rules.devices` | string | yes | The rule that lets devices in to every port. Values: held, other, missing. |
+| `networks[].rules.hosts` | string | yes | The rule that lets hosts in to every port. Values: held, other, missing. |
+| `networks[].rules.port` | string | yes | The rule for the UDP port. other: another rule of the host has the same content. Values: held, other, missing. |
+| `networks[].state` | string | yes | Whether the interface is as the record has it. Values: up, missing, different. |
+| `strayRules` | array of object | yes | Darkpanel's firewall rules of WireGuard networks that it does not hold. |
+| `strayRules[].id` | string | yes |  |
+| `strayRules[].label` | string | yes |  |
+| `unmanaged` | array of object | yes | WireGuard interfaces made outside Darkpanel. |
+| `unmanaged[].interface` | string | yes |  |
+| `unmanaged[].peers` | integer | yes | How many peers it has. |
+| `unmanaged[].port` | integer | yes | Its UDP port. |
+
 ## wireguard.host.sync v1
 
 Set a host of a network up again now: end the wait after a refusal, put its firewall rules back and accept the key it uses.
@@ -504,6 +615,105 @@ Returned in the `output` field of the change that apply returns.
 | `state` | string | yes | offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, old, off, key, refused, firewall, working, current. |
 | `suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
+
+## wireguard.interface.apply v1
+
+Set up this host's end of a WireGuard network, or change it.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/wireguard.interface.apply/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/wireguard.interface.apply/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `address` | string (ip-prefix) | yes | The host's address in the network, with the length of the range. |
+| `cut` | boolean | no | Only take away the peers that are not in the list. |
+| `guard` | object | no |  |
+| `guard.agentListen` | array of string (ip-address-port) | no |  |
+| `guard.agentPeers` | array of string (ip-address) | no |  |
+| `guard.client` | object | no |  |
+| `guard.client.addr` | string (ip-address) | yes |  |
+| `guard.client.port` | integer | yes |  |
+| `guard.complete` | boolean | no |  |
+| `guard.panelListen` | array of string (ip-address-port) | no |  |
+| `guard.via` | object | no |  |
+| `guard.via.exposureId` | string | yes |  |
+| `guard.via.kind` | string | yes |  |
+| `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
+| `guard.via.proxyAddr` | string (ip-address) | yes |  |
+| `guard.via.public` | array of string (ip-address-port) | yes |  |
+| `mtu` | integer | yes |  |
+| `name` | string | yes | The network's name. The interface is called wg-\<name\>. |
+| `network` | string | yes | The network's id. |
+| `overrides` | array of string | no |  |
+| `peers` | array of object | yes |  |
+| `peers[].address` | string (ip-address) | yes | Its address in the network, the only one it may use. |
+| `peers[].endpoint` | string (ip-address-port) | no | Where it is reached; left out when it has to connect by itself. |
+| `peers[].keepalive` | integer | no | Seconds between two packets that keep firewalls on the way open; none when left out. |
+| `peers[].name` | string | yes | The name of the host or device, for people. |
+| `peers[].publicKey` | string | yes |  |
+| `port` | integer | yes |  |
+| `retireKey` | string | no | A public key the host must not use any more. If it does, it makes a new pair. |
+| `revision` | string | yes | Stands for these settings. The host keeps it and answers it, without a meaning for itself. |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `network` | string | yes |  |
+| `publicKey` | string | yes | The host's public key. The private one stays on the host. |
+| `revision` | string | yes | The revision the host holds now; empty after a cut. |
+
+## wireguard.interface.remove v1
+
+Take down this host's end of a WireGuard network.
+
+| Operation | Request |
+|---|---|
+| plan | `POST /api/v1/hosts/{host}/actions/wireguard.interface.remove/v1/plan` |
+| apply | `POST /api/v1/hosts/{host}/actions/wireguard.interface.remove/v1/apply` |
+
+Minimum scope: `admin`.
+
+### Input
+
+Sent in the `input` field of the request body.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `guard` | object | no |  |
+| `guard.agentListen` | array of string (ip-address-port) | no |  |
+| `guard.agentPeers` | array of string (ip-address) | no |  |
+| `guard.client` | object | no |  |
+| `guard.client.addr` | string (ip-address) | yes |  |
+| `guard.client.port` | integer | yes |  |
+| `guard.complete` | boolean | no |  |
+| `guard.panelListen` | array of string (ip-address-port) | no |  |
+| `guard.via` | object | no |  |
+| `guard.via.exposureId` | string | yes |  |
+| `guard.via.kind` | string | yes |  |
+| `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
+| `guard.via.proxyAddr` | string (ip-address) | yes |  |
+| `guard.via.public` | array of string (ip-address-port) | yes |  |
+| `network` | string | yes | The network's id. |
+| `overrides` | array of string | no |  |
+
+### Output
+
+Returned in the `output` field of the change that apply returns.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `network` | string | yes |  |
 
 ## wireguard.network.create v1
 

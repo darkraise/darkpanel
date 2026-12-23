@@ -17,8 +17,9 @@ while it is away.
 The agent sets the interfaces up itself, so the host needs no package. It leaves
 a WireGuard interface that you made yourself alone.
 
-In this version the module has no action. It is on for every host, and it
-changes nothing there.
+This version has only the host's part of it, and nothing in Darkpanel makes a
+network yet. The module is on for every host, and it changes nothing there until
+the host is in one.
 
 ## What it changes on the host
 
