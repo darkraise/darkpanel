@@ -14,7 +14,7 @@ import { StatusPill } from "@/components/visual/status-pill"
 import { FALLBACK_FOCUS, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { visible } from "@/lib/visible"
-import { beforeZone, findRecords, FIRST_VIEW, namesIn, PAGE_SIZE, proxyText, rowItems, ttlText, valueText, whyLocked, type Filter, type RecordPick, type RowItem, type View } from "./dns"
+import { beforeZone, count, findRecords, FIRST_VIEW, namesIn, PAGE_SIZE, proxyText, rowItems, ttlText, valueText, whyLocked, type Filter, type RecordPick, type RowItem, type View } from "./dns"
 import type { DnsRecord, RecordList, Zone } from "./types"
 
 type OnPick = (record: DnsRecord, pick: RecordPick) => void
@@ -159,7 +159,7 @@ export interface RecordsViewProps {
 }
 
 // RecordsView lists the records of a domain, the first hundred of those that match.
-export function RecordsView({ list: { zone, records, total }, view, onView, onPick, onAdd }: RecordsViewProps) {
+export function RecordsView({ list: { zone, records, total, truncated }, view, onView, onPick, onAdd }: RecordsViewProps) {
   const id = useId()
   const field = useRef<HTMLInputElement>(null)
   if (records.length === 0) {
@@ -195,6 +195,7 @@ export function RecordsView({ list: { zone, records, total }, view, onView, onPi
         <EmptyState
           icon={<SearchX aria-hidden />}
           title="No record matches"
+          description={truncated ? `Only the first ${count(records.length)} records of this domain were searched.` : undefined}
           action={
             <Button
               variant="outline"

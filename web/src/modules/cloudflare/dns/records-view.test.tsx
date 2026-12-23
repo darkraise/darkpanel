@@ -157,6 +157,14 @@ describe("the list", () => {
     expect(focusedName()).toBe("Find records")
   })
 
+  test("without a match in a part of the domain says that the rest was not searched", () => {
+    const { unmount } = show(fx.domains.large.list, { text: "intranet" })
+    expect(screen.getByRole("heading", { level: 3 }).parentElement!.textContent).toContain("No record matchesOnly the first 5,000 records of this domain were searched.")
+    unmount()
+    show(fx.domains.default.list, { text: "intranet" })
+    expect(screen.queryByText(/were searched/)).toBeNull()
+  }, 20_000)
+
   test("shows a hundred at a time, and begins again when the filter changes", async () => {
     show(fx.domains.many.list)
     const user = userEvent.setup()

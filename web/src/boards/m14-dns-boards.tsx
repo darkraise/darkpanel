@@ -308,7 +308,14 @@ const BOARDS: Record<string, Views> = {
     stale: ["Domain: a later read failed", <Domain domain={fx.domains.default} read={stale} find={{ kind: "MX" }} />],
     empty: ["Domain: no records", <Domain domain={fx.domains.empty} />],
     filtered: ["Domain: a filter", <Domain domain={fx.domains.default} find={{ text: "bücher" }} />],
-    "no-match": ["Domain: no record matches", <Domain domain={fx.domains.default} find={{ text: "intranet" }} />],
+    "no-match": [
+      "Domain: no record matches",
+      <>
+        <Domain domain={fx.domains.default} find={{ text: "intranet" }} />
+        <Tag>not all records were searched</Tag>
+        <Domain domain={fx.domains.large} find={{ text: "intranet" }} />
+      </>,
+    ],
     pending: ["Domain: waiting for name servers", <Domain domain={fx.domains.pending} find={{ text: "www" }} />],
     initializing: ["Domain: not set up", <Domain domain={fx.domains.initializing} find={{ text: "www" }} />],
     moved: ["Domain: moved away", <Domain domain={fx.domains.moved} find={{ text: "www" }} />],
