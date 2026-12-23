@@ -36,8 +36,8 @@ type Change struct {
 	Name          string // the name that Before has according to whoever asks for the change
 	Before, After *Record
 	// Undo says that After is put back as it stood before another change. Beside
-	// are then the ids of the records that shared its name there: what stood
-	// together may stand together again.
+	// are then the ids of the records that shared its name there: kinds that
+	// exclude each other and stood together may do so again.
 	Undo   bool
 	Beside []string
 }

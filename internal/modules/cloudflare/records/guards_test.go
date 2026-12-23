@@ -348,7 +348,7 @@ func TestReverse(t *testing.T) {
 		"name servers":                   {`sub TXT "text"`, `- sub TXT "text"`, "+ sub NS ns1.example.org.", "sub.example.com has an NS record; delete it or change it first"},
 		"a tenth name server":            {nine + "sub NS ns0.example.org.", "- sub NS ns0.example.org.", "+ sub NS ns10.example.org.", "sub.example.com has 10 NS records already, and Cloudflare takes no more"},
 		"the same record, made anew":     {"www A 203.0.113.10", "- www A 203.0.113.10", "+ www A 203.0.113.10", "the same record exists already"},
-		"the same beside one that stood": {`www TXT "text"` + "\n" + `www TXT "te\xt"`, `- www TXT "text"`, `+ www TXT "t\ext"`, "the same record exists already"},
+		"a neighbour that has its value": {"www A 203.0.113.10\nwww A 203.0.113.11", "- www A 203.0.113.10", "www A 203.0.113.11 > www A 203.0.113.10", "the same record exists already"},
 	} {
 		z := zone(t, tc.zone)
 		c := change(t, z, tc.change)

@@ -95,6 +95,7 @@ var final = []string{
 	"agents get their first address", "they get it from a wildcard", "they get out of the proxy",
 	// Cloudflare would not take the old record again.
 	"an address goes from beside NS", "it moves away from there", "a circle goes", "one of eleven name servers goes",
+	"a twin goes", "a twin gets another value",
 }
 
 // permitted gives what Examine reports of a change that it must not refuse. Nor may it refuse the undo right after it:

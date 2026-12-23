@@ -358,7 +358,7 @@ func (e *examination) excluded(path string) error {
 		// An NS record can come over what stands there, but no address beside it.
 		case e.arrives() && (!stood || isAddress(e.to.Type)) && excludes(r.Type, e.to.Type, e.to.Name == e.zone.Name):
 			return invalid(path, fmt.Sprintf("%s has %s record; delete it or change it first", e.to.Name, withArticle(r.Type)))
-		case !stood && r.Type == e.to.Type && r.sameValue(*e.to):
+		case r.Type == e.to.Type && r.sameValue(*e.to):
 			if !e.arrives() {
 				path = changedField(*e.from, *e.to)
 			}
