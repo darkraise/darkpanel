@@ -711,7 +711,7 @@ GRANT CREATE,CONNECT ON DATABASE shop TO dba; GRANT SELECT ON TABLE public.a TO 
 		{"open again", closed + `GRANT CONNECT ON DATABASE shop TO PUBLIC; GRANT CONNECT ON DATABASE shop TO "PUBLIC"; GRANT SELECT ON TABLE public.a TO clerk;`, false, false,
 			nil, nil, []string{"clerk", "worker"}, 1},
 		{"in place", closed + "GRANT ALL ON DATABASE shop TO worker; GRANT CONNECT ON DATABASE shop TO reader; GRANT CONNECT ON DATABASE shop TO boss;" + later, true, false,
-			nil, nil, []string{"worker"}, 1},
+			[]string{"worker"}, []string{repeats}, []string{"worker"}, 1},
 		{"as the superuser", closed + "GRANT ALL ON DATABASE shop TO worker; GRANT CONNECT ON DATABASE shop TO reader;" + later, false, true, []string{"worker"}, nil, []string{"reader"}, 0},
 	} {
 		f := shopFacts()

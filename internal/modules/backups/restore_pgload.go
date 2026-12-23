@@ -230,9 +230,9 @@ func (u *tidyUp) drop(ctx context.Context, db string) (dropped bool) {
 
 // giveBack gives the users of database db the rights that they had on its tables
 // before a load made those anew.
-func (u *tidyUp) giveBack(ctx context.Context, db, rights string) error {
+func (u *tidyUp) giveBack(ctx context.Context, db, rights string, later []string) error {
 	return u.try(ctx, func(ctx context.Context) error {
-		return databases.RepeatRights(ctx, u.api, u.inst, db, u.loader, rights)
+		return databases.RepeatRights(ctx, u.api, u.inst, db, u.loader, rights, later)
 	})
 }
 
@@ -516,7 +516,7 @@ func (l *pgRestore) loadDump(ctx context.Context) *pgFailure {
 // giveBack follows a load that is committed, or may be: the applications go on
 // at once, so it comes before all else.
 func (l *pgRestore) giveBack(ctx context.Context) {
-	if l.noRights = l.tidy.giveBack(ctx, l.t.db, l.rights); l.noRights == nil {
+	if l.noRights = l.tidy.giveBack(ctx, l.t.db, l.rights, l.load.choice.Later); l.noRights == nil {
 		l.settled(ctx)
 	}
 }

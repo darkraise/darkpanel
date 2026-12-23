@@ -304,10 +304,11 @@ type LoadChoice struct {
 	// first and then by name.
 	Users []string
 	// Makers are the other users who could create in the database that was
-	// dumped, for a new one. They are to create in it too, but none of them
-	// loads: the owner of a database gives that right to whom he likes, and code
-	// in a dump can act as each of Users. Later are the statements that repeat,
-	// after the load, the rights that they give on what they make later.
+	// dumped. They are to create in a new one too, but none of them loads: the
+	// owner of a database gives that right to whom he likes, and code in a dump
+	// can act as each of Users. Later are the statements that repeat, after the
+	// load into one that a restore has made, the rights that they give on what
+	// they make later.
 	Makers, Later []string
 	// Guests are the other users of whom the dump tells that they could open its
 	// database. They may not open the one it is loaded into: the one that is
@@ -437,11 +438,14 @@ func ChooseLoad(list, rights []byte, f LoadFacts, inPlace, superuser bool) (Load
 		if u.Name == dumpOwner {
 			creates, could = true, true
 		}
+		loads := slices.Contains(c.Users, u.Name)
 		switch {
-		case u.Opens, serverRole(u.Name), !could && !(opened.all && slices.Contains(c.Known, u.Name)), !inPlace && slices.Contains(c.Users, u.Name):
-		case creates && !inPlace:
+		case serverRole(u.Name), !u.Plain && u.Opens, !could && !(opened.all && slices.Contains(c.Known, u.Name)):
+			continue
+		case creates && !loads:
 			c.Makers = append(c.Makers, u.Name)
-		default:
+		}
+		if inPlace && !u.Opens || !inPlace && !creates && !loads {
 			c.Guests = append(c.Guests, u.Name)
 		}
 	}
@@ -478,7 +482,7 @@ func ChooseLoad(list, rights []byte, f LoadFacts, inPlace, superuser bool) (Load
 		ofLoader = ofLoader && e.lacks
 		left, need := false, ""
 		switch {
-		case e.kind.name == "DEFAULT ACL" && (ofLoader || !superuser && slices.Contains(c.Makers, e.owner) && (e.schema == "-" || e.schema == publicSchema)):
+		case e.kind.name == "DEFAULT ACL" && (ofLoader || !inPlace && !superuser && slices.Contains(c.Makers, e.owner) && (e.schema == "-" || e.schema == publicSchema)):
 			continue
 		case ofLoader:
 			c.Loaders = append(c.Loaders, loader)

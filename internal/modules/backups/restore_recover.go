@@ -142,7 +142,7 @@ func (h restoreInplace) cutOffLoad(ctx context.Context, env core.Env, r *inplace
 	case state == "aborted" && !r.superuser:
 		r.rights = ""
 	default:
-		if noRights = tidy.giveBack(ctx, db, r.rights); noRights == nil {
+		if noRights = tidy.giveBack(ctx, db, r.rights, nil); noRights == nil {
 			r.rights = ""
 			forgetRights(ctx, env, r.target)
 		}

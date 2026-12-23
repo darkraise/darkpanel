@@ -237,21 +237,26 @@ func SetRightsAside(ctx context.Context, api Execer, inst Instance, db string) e
 	return err
 }
 
-// RepeatLater runs the statements later of a LoadChoice in db, a database that a
-// restore has made, after loader's load into it.
+// RepeatLater runs LoadChoice.Later in db, a database that the restore has made,
+// after loader's load into it.
 func RepeatLater(ctx context.Context, api Execer, inst Instance, db, loader string, later []string) error {
 	if len(later) == 0 {
 		return nil
 	}
-	_, err := execSQL(ctx, api, inst, db, pgAsLoader+"BEGIN;\n"+strings.Join(later, ";\n")+";\nCOMMIT;\n", map[string]string{"loader": loader})
+	_, err := execSQL(ctx, api, inst, db, pgAsLoader+laterScript(later), map[string]string{"loader": loader})
 	return err
+}
+
+func laterScript(later []string) string {
+	return "BEGIN;\n" + strings.Join(later, ";\n") + ";\nCOMMIT;\n"
 }
 
 // RepeatRights gives the users of db, after loader's load into it, what rights,
 // the answer of TableRights before it, says that they had. It is one
 // transaction, which another try can repeat, and does not wait for long behind
-// somebody else's. EndLoad and RemoveLoader end one whose caller has gone.
-func RepeatRights(ctx context.Context, api Execer, inst Instance, db, loader, rights string) error {
+// somebody else's. EndLoad and RemoveLoader end one whose caller has gone. later
+// is LoadChoice.Later, for a database that a restore made before.
+func RepeatRights(ctx context.Context, api Execer, inst Instance, db, loader, rights string, later []string) error {
 	if rights == "" {
 		return nil
 	}
@@ -260,6 +265,10 @@ func RepeatRights(ctx context.Context, api Execer, inst Instance, db, loader, ri
 		return fmt.Errorf("databases: repeat the rights on the tables of %s: %w", db, err)
 	}
 	const limits = "SET application_name = :'loader';\nSET lock_timeout = '10s';\n"
-	_, err = execSQL(ctx, api, inst, db, limits+pgRecordIn+rows+pgRecordEnd+pgRepeatRights, map[string]string{"loader": loader})
+	text := limits + pgRecordIn + rows + pgRecordEnd + pgRepeatRights
+	if len(later) > 0 && (strings.HasPrefix(rows, itsOwnRights) || strings.Contains(rows, "\n"+itsOwnRights)) {
+		text += laterScript(later)
+	}
+	_, err = execSQL(ctx, api, inst, db, text, map[string]string{"loader": loader})
 	return err
 }
