@@ -17,6 +17,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
@@ -429,7 +430,11 @@ type standing struct {
 func (m module) standing(ctx context.Context, env core.Env) (standing, error) {
 	c, err := m.d.docker.InspectContainer(ctx, containerName)
 	if dockerapi.IsNotFound(err) {
-		s := standing{container: wire.ContainerMissing, line: "the container is gone; the data is still there"}
+		s := standing{container: wire.ContainerMissing}
+		if s.busy, err = m.busy(ctx, env); err != nil || s.busy != "" {
+			return s, err
+		}
+		s.line = "the container is gone; the data is still there"
 		if _, err := m.d.docker.InspectVolume(ctx, volumeName); dockerapi.IsNotFound(err) {
 			s.dataMissing, s.line = true, "the data is gone"
 		} else if err != nil {
@@ -448,29 +453,37 @@ func (m module) standing(ctx context.Context, env core.Env) (standing, error) {
 		s.container = wire.ContainerRunning
 		return s, nil
 	}
-	if s.busy, err = busy(ctx, env); err != nil || s.busy != "" {
+	if s.busy, err = m.busy(ctx, env); err != nil || s.busy != "" {
 		return s, err
 	}
 	s.line = m.lastLine(ctx)
 	return s, nil
 }
 
-// busy says whether a backup or a restore has the server stopped: it holds the container's lock key then.
-func busy(ctx context.Context, env core.Env) (string, error) {
+// busy says whether a backup or a restore has the server stopped. It holds the container's lock key then, or works on the
+// data of a server whose container is gone.
+func (m module) busy(ctx context.Context, env core.Env) (string, error) {
 	var owner, action string
 	err := env.DB.Read().QueryRowContext(ctx,
 		"SELECT l.owner, coalesce(c.action, '') FROM core_locks l LEFT JOIN core_changes c ON c.id = l.owner WHERE l.key = ?", lockKey).Scan(&owner, &action)
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return "", nil
-	case err != nil:
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return "", fmt.Errorf("headscale: read the lock of the container: %w", err)
 	case strings.HasPrefix(owner, "backup-run:"):
 		return wire.BusyBackup, nil
 	case action == "backups.restore.inplace":
 		return wire.BusyRestore, nil
 	}
-	return "", nil
+	switch err := m.refuseHeld(ctx); {
+	case err == nil:
+		return "", nil
+	case errors.Is(err, backups.ErrRestoring):
+		return wire.BusyRestore, nil
+	case errcode.From(err).Code == errcode.BackupsBusy:
+		return wire.BusyBackup, nil
+	default:
+		return "", err
+	}
 }
 
 // lastLine is the end of the log of the server's container, "" when there is none.

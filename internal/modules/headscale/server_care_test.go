@@ -320,7 +320,8 @@ func TestStatusBusy(t *testing.T) {
 }
 
 // TestHeldWithoutContainer: a backup run or a restore on the data of a server whose container is gone holds no key of it.
-// Nothing makes the container anew meanwhile, deploys a server on the data or deletes the data.
+// The status says so all the same, and nothing makes the container anew meanwhile, deploys a server on the data or
+// deletes the data.
 func TestHeldWithoutContainer(t *testing.T) {
 	r := newRig(t)
 	r.deploy(wire.RunInput{Domain: rigDomain})
@@ -336,6 +337,9 @@ func TestHeldWithoutContainer(t *testing.T) {
 		return err
 	}
 	r.held.Store(true)
+	if s := r.status(); s.Container != wire.ContainerMissing || s.Busy != wire.BusyRestore || s.LastError != "" {
+		t.Errorf("during a restore the server is %+v", s)
+	}
 	_, err := r.undo(update.ID)
 	refused("the undo of an update", err)
 	refused("a restart", planned("server.restart", wire.RestartInput{}))

@@ -428,6 +428,9 @@ func TestHeld(t *testing.T) {
 		if err == nil {
 			return ""
 		}
+		if by := errcode.From(err).Detail; errors.Is(err, ErrRestoring) != strings.HasPrefix(by, "the restore") {
+			t.Errorf("%q is marked as a restore: %v", by, errors.Is(err, ErrRestoring))
+		}
 		return errcode.From(err).Detail
 	}
 	check := func(t *testing.T, by string) {

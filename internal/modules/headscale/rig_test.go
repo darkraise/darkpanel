@@ -638,7 +638,7 @@ func newRig(t *testing.T) *rig {
 		linkViaTailnet: func() (bool, error) { return r.viaTailnet, nil },
 		held: func(_ context.Context, _ string, volumes ...string) error {
 			if r.held.Load() && slices.Contains(volumes, volumeName) {
-				return errcode.New(errcode.BackupsBusy, "the restore of change r1 keeps the containers of volume "+volumeName+" stopped until it ends")
+				return errcode.Wrap(errcode.BackupsBusy, backups.ErrRestoring, "the restore of change r1 keeps the containers of volume "+volumeName+" stopped until it ends")
 			}
 			return nil
 		},

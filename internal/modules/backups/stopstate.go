@@ -427,6 +427,9 @@ func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 	return gone, nil
 }
 
+// ErrRestoring marks a refusal of Held that a restore is the reason of.
+var ErrRestoring = errors.New("backups: a restore is under way")
+
 // Held refuses with backups.busy while a run or a restore keeps container
 // stopped, or works on one of volumes, and names it. Only the process that has
 // the host's backup lock does: the stop-state file of one that was killed is
@@ -450,10 +453,11 @@ func Held(ctx context.Context, container string, volumes ...string) error {
 	}
 	for _, e := range entries {
 		var by string
+		var kind error
 		if m := runStopFile.FindStringSubmatch(e.Name()); m != nil {
 			by = "the run of backup plan " + m[1]
 		} else if m := restoreStopFile.FindStringSubmatch(e.Name()); m != nil {
-			by = "the restore of change " + m[1]
+			by, kind = "the restore of change "+m[1], ErrRestoring
 		} else {
 			continue
 		}
@@ -462,7 +466,7 @@ func Held(ctx context.Context, container string, volumes ...string) error {
 			return err
 		}
 		if st.Volume != "" && (slices.Contains(st.Containers, container) || slices.Contains(volumes, st.Volume)) {
-			return errcode.New(errcode.BackupsBusy, by+" keeps the containers of volume "+st.Volume+" stopped until it ends")
+			return errcode.Wrap(errcode.BackupsBusy, kind, by+" keeps the containers of volume "+st.Volume+" stopped until it ends")
 		}
 	}
 	return nil
