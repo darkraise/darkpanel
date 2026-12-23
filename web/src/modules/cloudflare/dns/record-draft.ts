@@ -41,6 +41,12 @@ export function draftOf(record: DnsRecord, zone: Zone): RecordDraft {
   }
 }
 
+// nameOf is the full name that a draft asks for. As long as the field holds what it
+// opened with, that is the name the record has: of one that repeats the domain, such as
+// www.example.com.example.com, the part before the domain would read as another name.
+export const nameOf = (draft: RecordDraft, zone: Zone, record?: DnsRecord) =>
+  record !== undefined && draft.name === beforeZone(record.name, zone) ? record.name : fullName(draft.name, zone)
+
 const TTLS = [1, 60, 120, 300, 600, 900, 1800, 3600, 7200, 18000, 43200, 86400]
 
 // ttlOptions are the times to choose from, and the one that the record has.
@@ -55,9 +61,9 @@ export type RecordErrors = Partial<Record<RecordField, string>>
 type Fields = Record<string, string | number | boolean>
 
 // fieldsOf are the input fields of a draft: what its kind has, its TTL and its comment.
-// flags are those that the record has.
-function fieldsOf(draft: RecordDraft, zone: Zone, flags: number): Fields {
+function fieldsOf(draft: RecordDraft, zone: Zone, record?: DnsRecord): Fields {
   const { type, proxied, comment, tag } = draft
+  const flags = record?.flags ?? 0
   const [priority, weight, port, ttl] = [draft.priority, draft.weight, draft.port, draft.ttl].map(Number) as [number, number, number, number]
   // Spaces at the ends of a text belong to it.
   const content = type === "TXT" ? draft.content : ascii(draft.content.trim())
@@ -71,17 +77,16 @@ function fieldsOf(draft: RecordDraft, zone: Zone, flags: number): Fields {
     CAA: { flags: draft.strict ? flags | STRICT : flags & ~STRICT, tag, value: draft.value.trim() },
     NS: { content },
   }
-  return { name: fullName(draft.name, zone), ...value[type], ttl, comment }
+  return { name: nameOf(draft, zone, record), ...value[type], ttl, comment }
 }
 
 // inputOf is the input of the change that a draft asks for, null when it differs in
 // nothing from the record it was opened with. A proxied record has no TTL of its own.
 export function inputOf(draft: RecordDraft, zone: Zone, record?: DnsRecord): Fields | null {
-  const flags = record?.flags ?? 0
-  const { ttl, ...rest } = fieldsOf(draft, zone, flags)
+  const { ttl, ...rest } = fieldsOf(draft, zone, record)
   const fields = rest.proxied === true ? rest : { ...rest, ttl: ttl! }
   if (record === undefined) return { zone: zone.id, type: draft.type, ...fields }
-  const opened = fieldsOf(draftOf(record, zone), zone, flags)
+  const opened = fieldsOf(draftOf(record, zone), zone, record)
   const { name, ...changed } = Object.fromEntries(Object.entries(fields).filter(([field, value]) => value !== opened[field]))
   if (name !== undefined) changed.newName = name
   return Object.keys(changed).length === 0 ? null : { zone: zone.id, record: record.id, name: record.name, ...changed }
@@ -95,5 +100,5 @@ export const wrongNumbers = (draft: RecordDraft): RecordErrors =>
 
 // shownFields are the input fields that the form of a draft shows.
 export function shownFields(draft: RecordDraft, zone: Zone, record?: DnsRecord): string[] {
-  return (record?.lock ?? null) === null ? ["newName", ...Object.keys(fieldsOf(draft, zone, 0))] : ["ttl", "comment"]
+  return (record?.lock ?? null) === null ? ["newName", ...Object.keys(fieldsOf(draft, zone))] : ["ttl", "comment"]
 }

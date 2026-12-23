@@ -107,6 +107,18 @@ describe("a record that is changed", () => {
     expect(screen.getByRole("button", { name: "Review change" }).getAttribute("aria-busy")).toBe("false")
   })
 
+  test("and whose own name repeats the domain is called by it, and can get the name that was meant", async () => {
+    const doubled = { ...recordOf("A", "mail.example.com"), name: "www.example.com.example.com" }
+    const { user, calls } = show(doubled)
+    expect([field("Name").value, noteOf(field("Name"))]).toEqual(["www.example.com", "Full name: www.example.com.example.com"])
+    await send(user)
+    expect(screen.getByRole("alert").textContent).toBe("Nothing to change.")
+    await fill(user, "Name", "www")
+    expect(noteOf(field("Name"))).toBe("Full name: www.example.com")
+    await send(user)
+    await waitFor(() => expect(inputsOf(calls, UPDATE)).toEqual([{ zone: zone.id, record: doubled.id, name: doubled.name, newName: "www.example.com" }]))
+  })
+
   test("and that is in use holds its TTL and its comment only", async () => {
     const agents = recordOf("A", "agents.example.com")
     const renamed = "the record is named api.example.com now"

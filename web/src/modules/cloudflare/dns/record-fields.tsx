@@ -1,8 +1,8 @@
 import type { ReactNode } from "react"
 import { CheckField, Picker, TextField } from "@/components/form-dialog"
 import { hiddenIn, visible } from "@/lib/visible"
-import { FORM_KINDS, fullName, ownValue, type FormKind } from "./dns"
-import { LETS_ENCRYPT, ttlOptions, type RecordDraft, type RecordErrors, type RecordField } from "./record-draft"
+import { FORM_KINDS, ownValue, type FormKind } from "./dns"
+import { LETS_ENCRYPT, nameOf, ttlOptions, type RecordDraft, type RecordErrors, type RecordField } from "./record-draft"
 import { LockNote } from "./refusal"
 import type { DnsRecord, Zone } from "./types"
 
@@ -59,7 +59,7 @@ export function RecordFields({ id, zone, draft, record, errors, onChange, below 
               <p className="text-xs text-muted-foreground">To change the type, delete this record and add a new one.</p>
             </div>
           )}
-          <TextField label="Name" {...field("name", `Full name: ${visible(fullName(draft.name, zone))}`)} />
+          <TextField label="Name" {...field("name", `Full name: ${visible(nameOf(draft, zone, record))}`)} />
           {content !== undefined && <TextField label={content} rows={type === "TXT" ? 3 : undefined} {...field("content", type === "TXT" ? "Text in quotation marks is read as quoted strings." : undefined)} />}
           {(type === "A" || type === "AAAA") && below}
           {type === "MX" && <TextField label="Priority" numeric {...field("priority")} />}
