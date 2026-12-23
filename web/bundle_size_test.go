@@ -26,7 +26,7 @@ var (
 	// staticImport finds the chunks a chunk imports. A lazy chunk is import("./x.js"), which it leaves out.
 	staticImport = regexp.MustCompile(`\b(?:import|from)\s*"\./([^"]+\.js)"`)
 	// lazyTexts name one text each of pages that load only when they are opened.
-	lazyTexts = []string{"About the security check", "Hosts with critical or high findings"}
+	lazyTexts = []string{"About the security check", "Hosts with critical or high findings", "This domain does not use Cloudflare name servers yet"}
 )
 
 // TestMainBundleSize keeps the scripts a browser loads at start, the main
