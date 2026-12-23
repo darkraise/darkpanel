@@ -374,12 +374,13 @@ helps:
   of the panel's own tunnel with the [panel exposure](panel.md).
 - Something in Darkpanel needs the name: the panel is exposed at it, connected
   agents dial it, a DERP server has a Let's Encrypt certificate for it, or it
-  leads to a [Headscale](headscale.md) server that this controller made. A change that would leave such a
-  name none of its addresses is refused, also when they come from a wildcard or
-  a CNAME. So is one that puts a name of agents, of a DERP server or of a
-  Headscale server behind the proxy, which passes neither the traffic of the
-  first two nor the upgrade that devices of the last sign in with. The TTL and
-  the comment of such a record can be changed.
+  leads to a [Headscale](headscale.md) server that this controller made. A
+  change that would leave such a name none of its addresses is refused, also
+  when they come from a wildcard or a CNAME. So is one that puts a name of
+  agents, of a DERP server or of a Headscale server behind the proxy, which
+  passes neither the traffic of the first two nor the upgrade that devices of
+  the last sign in with. The TTL and the comment of such a record can be
+  changed.
 
 When all the hosts that dial a name are offline, or a Headscale server's name
 does not lead to it, nobody can be cut off, and the guard `cloudflare.names`
