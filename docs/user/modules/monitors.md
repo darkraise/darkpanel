@@ -63,6 +63,27 @@ undecided:
 - A line that drops for a few seconds again and again, or a target that fails
   now and then, can count as `down`. Raise `downAfter` for it.
 
+### Certificates
+
+A monitor of an `https` address or of the kind `tls` judges the certificate at
+each check: its dates, its name, and whether the place trusts who issued it.
+When it is not valid the monitor goes `down`, because browsers refuse such a
+site too, and the check ends before it asks for the page.
+
+- **Self-signed ones.** Make the place trust your own authority with
+  `update-ca-certificates`, which counts from the next check on. Or set
+  `acceptUntrusted` for a service inside your network. The check then passes
+  with any certificate and still watches its end, but anybody in between could
+  answer for the service.
+- **Several servers behind one name.** A check reaches one of them, and the
+  certificate that ends first counts. So the alert stays while only one of two
+  servers has the new one. It ends when the address that showed the old one
+  shows the new one in two checks in a row, or when the old one has not been
+  shown for an hour.
+- **Redirects.** The certificate of a host that a redirect leads to has to be
+  valid too, but its end is not watched. Add a monitor for that host.
+- **Revoked ones.** Nobody is asked whether a certificate was revoked.
+
 ### Alerts and messages
 
 | Alert | When | Severity |
@@ -99,6 +120,27 @@ UTC with today as the last one, and none begins before the monitor was added.
 | How long the monitor was in each state on each day | 400 days |
 | The changes of its state | 400 days; of those before the last 3 days the newest 1,000 |
 
+### What a check leaves out
+
+- **HTTP/2 and HTTP/3.** A website is asked over HTTP/1.1. Watch a server that
+  does not speak it with `tls` or `tcp`.
+- **STARTTLS.** Mail servers begin in clear text on the ports 25, 143 and 587.
+  `tcp` tells whether these answer. For the certificate use `tls` on a port that
+  begins with TLS, such as 465 or 993.
+- **Proxies.** A check goes straight to its target, also on a host whose other
+  programs use a proxy.
+- **Sign-ins.** A check sends no password, cookie or header of yours. Where a
+  page asks for a sign-in, watch a health page, or accept the status that a
+  stranger gets, such as `401`.
+
+### Watch the panel from outside
+
+While the controller is down nothing is checked and nobody is told. Something
+else has to tell you that, best a service outside your fleet. Let it ask the
+panel for `/healthz`, at its [public name](panel.md) or over the tailnet, which
+answers 200 without a sign-in while the controller runs. A monitor of the
+panel's own name tells only that the way to it is broken.
+
 ## Before you start
 
 - **Roles.** Only an admin adds, changes, pauses and deletes monitors. A
@@ -107,7 +149,10 @@ UTC with today as the last one, and none begins before the monitor was added.
   admins alone.
 - **The place.** It is an enrolled host with the `monitors` module on, and the
   controller's own when you name none. Let another host check what runs on a
-  host: when that host is down, a monitor it checks itself is silent.
+  host: when that host is down, a monitor it checks itself is silent. Many
+  systems also name themselves in `/etc/hosts` with a loopback address. A host
+  that checks this name asks itself, and tests neither the DNS record nor its
+  firewall.
 - **The address.** A target may be public, on your own network, on your tailnet
   or the place itself. Link-local, multicast and cloud metadata addresses, such
   as `169.254.169.254`, are refused, also when a name or a redirect leads to
@@ -139,7 +184,7 @@ create. Each action below has a generated command,
 | `monitors.monitor.delete` | `darkpanel monitors monitor delete` | Irreversible | `admin` | Deletes a monitor with its history, after you typed its name. |
 | `monitors.suggestion.add` | `darkpanel monitors suggestion add` | Compensable | `admin` | Adds up to 100 websites as monitors in one change. |
 | `monitors.suggestion.list` | `darkpanel monitors suggestion list` | Read | `admin` | Lists the websites Darkpanel knows and no monitor watches. |
-| `monitors.monitor.test` | `darkpanel monitors monitor test` | Read | `admin` | Takes checks from a host once, without a monitor. |
+| `monitors.monitor.test` | `darkpanel monitors monitor test` | Read | `admin` | Takes up to 100 checks from a host once, without a monitor. |
 | `monitors.monitor.check` | `darkpanel monitors monitor check` | Read | `operate` on the host of each monitor | Checks up to 50 monitors now and waits for the results. |
 | `monitors.monitor.list` | `darkpanel monitors monitor list` | Read | `read` | Lists the monitors with their states, and the hosts that check them. |
 | `monitors.monitor.get` | `darkpanel monitors monitor get` | Read | `read` | Shows one monitor with its settings, its uptime and its days. |
@@ -278,3 +323,18 @@ place. An admin turns it off for a host with
 | `core.undo_conflict` | A later change was about the same monitor or its former name. Undo that one first, or edit the monitor instead. |
 | `request.invalid_input` | A setting is not allowed, or its kind does not use it. The answer names every such setting at once. |
 | `not_found` | There is no such monitor, or it belongs to a host you may not read. |
+| `auth.forbidden` | `monitor check` needs the `operate` scope on the host of each monitor, and on the whole fleet for one of no host. |
+
+The detail of a monitor says in words why it is `down` or `unmeasured`. Some
+details ask for something to be done:
+
+| Detail | What to do |
+|---|---|
+| "web-1 has no list of trusted authorities" | Install the package `ca-certificates` on the place. |
+| "web-1 may not send pings" | The agent may not open a raw socket, for instance since its unit was changed. Allow it, or choose another place. |
+| "web-1 itself refuses to open the connection" | The system of the place forbids the connection, or has no file, port or memory left for it. |
+| "web-1 was too busy for the check, or its clock jumped" | When this comes often, choose another place for some monitors or a longer interval. |
+| "the agent of web-1 is too old to check", "the agent of web-1 does not know a setting of this monitor" | Update Darkpanel on the place. |
+| "web-1 was revoked", "the host it was checked from was deleted" | Choose another place, or enroll the revoked host again. |
+| "the name leads to an address no monitor may check" | Correct the name's DNS record, or its line in `/etc/hosts` on the place. |
+| "a redirect leads from a public address to a private one or to the checking host's network" | Watch the address behind the redirect with a monitor of its own. Or set `noRedirects` and accept the status of the redirect, such as `302`. |

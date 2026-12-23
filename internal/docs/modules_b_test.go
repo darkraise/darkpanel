@@ -97,6 +97,9 @@ var dnPages = []dnPage{
 	{"monitors", "docs/user/modules/monitors.md", []string{
 		"monitors.limit", "monitors.not_running", "monitors.undo_refused", "169.254.169.254", "500 monitors", "after 24 hours",
 		"/etc/ssl/certs/ca-certificates.crt", "Darkpanel-Monitor", "--input -", "former place checks 200 monitors", "cut off", "10 messages an hour", "60, and after that one every 10 minutes", "rounded down", "400 days", "begin with `*.`",
+		"one host checks 200 at most", "up to 200 monitors", "up to 50 monitors", "up to 100 checks", "at most 10 messages an hour",
+		"Self-signed ones", "Several servers behind one name", "certificate that ends first counts", "STARTTLS", "HTTP/2", "Proxies",
+		"`/etc/hosts`", "`/healthz`", "without a sign-in", "auth.forbidden", "has no list of trusted authorities",
 	}},
 	{"baseline", "docs/user/modules/baseline.md", []string{
 		"baseline.not_running", "baseline.finding_changed", "module.unavailable", "New security findings", "once a day", "It changes nothing",
