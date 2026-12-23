@@ -358,6 +358,12 @@ export function RepoSetup({ hostId, hostName, taken, again, onClose, onKit }: Re
 
   async function ended(change: Change) {
     const failure = changeError(change)
+    // A change that an operator gave up has no failure, and no kit either.
+    if (failure === null && change.state !== "completed") {
+      toast("The setup was given up", { description: `${again === undefined ? "There is no recovery kit. " : ""}Set the repository up again once the host answers.` })
+      onClose()
+      return
+    }
     if (failure === null && op === "adopt" && again === undefined) {
       setTyped({ ...typed, password: "" })
       go({ at: "change", op: "existing" })

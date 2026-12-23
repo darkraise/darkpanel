@@ -31,9 +31,10 @@ const SAID: Partial<Record<string, string>> = {
 }
 const described = (field: HTMLElement) => document.getElementById(field.getAttribute("aria-describedby")!)?.textContent
 
-// Ends says how each change the page applies ends: "done", "running", or the
-// error code its host step or, for adopt, the change itself fails with.
-type Ends = "done" | "running" | (string & {})
+// Ends says how each change the page applies ends: "done", "running",
+// "released", or the error code its host step or, for adopt, the change itself
+// fails with.
+type Ends = "done" | "running" | "released" | (string & {})
 
 interface Rig {
   calls: FetchCall[]
@@ -56,6 +57,7 @@ function setup(ends: Ends[], routes: Record<string, StubHandler> = {}, repos: un
     const { change, how } = changes.get(id)!
     if (how === "done") return { ...change, state: "completed" }
     if (how === "running") return change
+    if (how === "released") return { ...change, state: "abandoned" }
     const composite = change.class === "composite"
     return { ...change, state: "failed", error: { code: composite ? "core.child_failed" : how, message: composite ? `step attach: ${how}` : (SAID[how] ?? `refused: ${how}`) } }
   }
@@ -209,6 +211,23 @@ describe("a new repository", () => {
     expect(taken(calls)).toBe(1)
   })
 
+  test.each([["open", false], ["closed", true]])("one that was given up with Release has no kit, with its dialog %s", async (_, closed) => {
+    const { calls, finish } = setup(["running", "done"])
+    const user = userEvent.setup()
+    await openSetup(user)
+    await review(user)
+    await screen.findByRole("link", { name: "View change" })
+    if (closed) await user.keyboard("{Escape}")
+    await finish("c1", "released")
+    await waitFor(() => expect([...document.querySelectorAll(".dr-toast-title")].map((t) => t.textContent)).toContain("The setup was given up"))
+    expect(screen.getByText("There is no recovery kit. Set the repository up again once the host answers.")).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(taken(calls)).toBe(0)
+    await openSetup(user)
+    await review(user)
+    expect((within(await kitDialog()).getByLabelText("Password") as HTMLInputElement).value).toBe(recoveryKit.password)
+  }, 20_000)
+
   test("a failure after the dialog was closed is told", async () => {
     const { finish } = setup(["running"])
     const user = userEvent.setup()
@@ -355,6 +374,23 @@ describe("a repository that is already there", () => {
     ])
     expect(document.body.innerHTML).not.toContain(PASTED)
   })
+
+  test("a check of the password that was given up leads no further", async () => {
+    const { planned, finish } = setup(["backups.repo_exists", "backups.wrong_password", "running"])
+    const user = userEvent.setup()
+    await openSetup(user)
+    await review(user)
+    await user.click(await screen.findByRole("button", { name: "Use the existing repository" }))
+    await apply(user)
+    await user.type(await screen.findByLabelText("Repository password"), PASTED)
+    await user.click(screen.getByRole("button", { name: "Use the existing repository" }))
+    await apply(user)
+    await screen.findByRole("link", { name: "View change" })
+    await finish("c3", "released")
+    await waitFor(() => expect([...document.querySelectorAll(".dr-toast-title")].map((t) => t.textContent)).toContain("The setup was given up"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(planned.map((p) => p.action)).toEqual(["backups.repo.init", "backups.repo.init", "backups.repo.adopt"])
+  }, 20_000)
 
   test("does not keep a pasted password that Darkpanel has taken", async () => {
     setup(["backups.repo_exists", "backups.wrong_password", "done", "backups.wrong_password"])
