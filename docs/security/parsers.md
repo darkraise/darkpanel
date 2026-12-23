@@ -175,6 +175,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `facts.installedPackages` | `dpkg-query -W` output | `./internal/modules/baseline/facts` | `FuzzHostFiles` | - |
 | `facts.uncheckedSettings` | `apt-config dump` output | `./internal/modules/baseline/facts` | `FuzzHostFiles` | - |
 | `facts.mayMatch` | `/etc/ssh/sshd_config` and the files of `/etc/ssh/sshd_config.d`, for a `Match` block | `./internal/modules/baseline/facts` | `FuzzHostFiles` | - |
+| `backups.loadErrors` | what `pg_restore` writes to stderr, with the words of code in the database | `./internal/modules/backups` | `FuzzLoadErrors` | - |
 
 ## Not fuzzed
 
