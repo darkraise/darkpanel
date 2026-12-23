@@ -2,12 +2,14 @@ package system
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -101,6 +103,10 @@ func (m module) dockerState(ctx context.Context, env core.Env) (DockerState, err
 	out.UpdateAvailable = &update
 	running := false
 	out.Running = &running
+	// Asking a Docker that somebody has stopped would start it.
+	if errors.Is(firewall.MayAskDocker(ctx, env.Units), firewall.ErrDockerStopped) {
+		return out, nil
+	}
 	info, err := m.d.docker.Info(ctx)
 	if err != nil {
 		return out, nil

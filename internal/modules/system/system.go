@@ -170,6 +170,7 @@ func (m module) Manifest() core.Manifest {
 			{Path: dockerKeyringPath, Kind: core.OwnedFile},
 			{Path: dockerListPath, Kind: core.OwnedFile},
 		},
+		ExternalUnits: firewall.DockerUnits(),
 	}
 }
 

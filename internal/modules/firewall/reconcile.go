@@ -214,14 +214,22 @@ func (f fw) leavesUFW(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) (w
 
 // reconcileWatch wakes the task for each Docker event reconcileEvent
 // accepts, until ctx ends (nil) or the stream fails. The stream's end is an
-// error too, so the runtime restarts the watch and wakes a full pass.
-func (f fw) reconcileWatch(ctx context.Context, _ core.Env, wake func()) error {
-	stream, err := f.d.docker.Events(ctx, dockerapi.EventsOptions{Filters: dockerapi.Filters{
-		"type":  {"container", "network"},
-		"event": {"start", "die", "destroy", "connect", "disconnect", "create"},
-	}})
+// error too, so the runtime restarts the watch and wakes a full pass. It waits for a
+// Docker that somebody has stopped, and wakes the pass once it is back.
+func (f fw) reconcileWatch(ctx context.Context, env core.Env, wake func()) error {
+	waited, err := AwaitDocker(ctx, env)
+	var stream dockerEvents
+	if err == nil {
+		stream, err = f.d.docker.Events(ctx, dockerapi.EventsOptions{Filters: dockerapi.Filters{
+			"type":  {"container", "network"},
+			"event": {"start", "die", "destroy", "connect", "disconnect", "create"},
+		}})
+	}
 	if err == nil {
 		defer func() { _ = stream.Close() }()
+		if waited {
+			wake()
+		}
 		for {
 			var ev dockerapi.Event
 			if ev, err = stream.Next(); err != nil {

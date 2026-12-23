@@ -939,7 +939,8 @@ func TestExposureLeavesAStoppedDockerAlone(t *testing.T) {
 	for _, tt := range []struct {
 		units mfUnits
 		want  string // why Docker is not asked
-	}{{mfUnits{sub: "running"}, ""}, {mfUnits{sub: "dead"}, ""}, {mfUnits{sub: "listening"}, "Docker is stopped"}, {mfUnits{err: errors.New("no bus")}, "no bus"}} {
+	}{{mfUnits{sub: "running"}, ""}, {mfUnits{sub: "dead"}, ""}, {mfUnits{sub: "listening"}, "Docker is stopped"}, {mfUnits{sub: "running", active: "deactivating"}, "Docker is stopped"},
+		{mfUnits{err: errors.New("no bus")}, "no bus"}} {
 		for name, read := range map[string]func(units core.Units, d *fakeDocker) ExposureView{
 			"the module's": func(units core.Units, d *fakeDocker) ExposureView {
 				h := xvHost(t)
@@ -957,7 +958,7 @@ func TestExposureLeavesAStoppedDockerAlone(t *testing.T) {
 			if v.DockerUnavailable != tt.want || len(v.Rows) == 0 || (d.calls != nil) != (tt.want == "") {
 				t.Errorf("%s, of a socket that is %q, %v: dockerUnavailable %q with %d rows, and Docker was asked %q; want %q", name, tt.units.sub, tt.units.err, v.DockerUnavailable, len(v.Rows), d.calls, tt.want)
 			}
-			if !slices.Equal(units.asked, []string{"docker.socket"}) {
+			if want := []string{"docker.socket", "docker.service"}; !slices.Equal(units.asked, want[:len(units.asked)]) || tt.units.err == nil && len(units.asked) != 2 {
 				t.Errorf("%s asked for the state of %q", name, units.asked)
 			}
 		}

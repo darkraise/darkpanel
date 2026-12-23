@@ -57,7 +57,7 @@ func TestManifest(t *testing.T) {
 	if !m.DefaultEnabled || len(m.OwnedPaths) != 0 || len(m.Preflight) != 0 || m.Migrations[core.SideAgent] != nil {
 		t.Errorf("manifest %+v, want a module that is on, owns nothing on the host and keeps nothing on the agent", m)
 	}
-	units := []core.ExternalUnit{{Name: "ssh.socket", Ops: []string{core.UnitOpState}}, {Name: "docker.socket", Ops: []string{core.UnitOpState}}}
+	units := []core.ExternalUnit{{Name: "docker.socket", Ops: []string{core.UnitOpState}}, {Name: "docker.service", Ops: []string{core.UnitOpState}}, {Name: "ssh.socket", Ops: []string{core.UnitOpState}}}
 	if !reflect.DeepEqual(m.ExternalUnits, units) {
 		t.Errorf("external units %+v, want %+v", m.ExternalUnits, units)
 	}

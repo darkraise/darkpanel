@@ -20,14 +20,14 @@ import (
 // that reach it.
 type mfUnits struct {
 	core.Units
-	sub   string
-	err   error
-	asked []string
+	sub, active string
+	err         error
+	asked       []string
 }
 
 func (u *mfUnits) State(_ context.Context, unit string) (core.UnitState, error) {
 	u.asked = append(u.asked, unit)
-	return core.UnitState{SubState: u.sub}, u.err
+	return core.UnitState{SubState: u.sub, ActiveState: u.active}, u.err
 }
 
 func (u *mfUnits) Start(_ context.Context, unit string) error {
@@ -39,7 +39,7 @@ func (u *mfUnits) Start(_ context.Context, unit string) error {
 // default, migrates its snapshot tables, runs its preflight, and declares
 // UFW's state files and sysctl file and Docker's own file (kind restore) with
 // its directory, the file and the unit of its own table for Docker, the sysctl
-// keys of spec 2.1 (kind sysctl) and three units of others (state only).
+// keys of spec 2.1 (kind sysctl) and four units of others (state only).
 func TestManifestDeclaresTheHost(t *testing.T) {
 	m := Module().Manifest()
 	if m.ID != ID || m.Version != 1 || !m.DefaultEnabled {
@@ -80,8 +80,8 @@ func TestManifestDeclaresTheHost(t *testing.T) {
 	if !reflect.DeepEqual(m.OwnedPaths, want) {
 		t.Errorf("owned paths\n%+v\nwant\n%+v", m.OwnedPaths, want)
 	}
-	units := []core.ExternalUnit{{Name: "darkpanel-controller.service", Ops: []string{core.UnitOpState}}, {Name: "docker.socket", Ops: []string{core.UnitOpState}},
-		{Name: "nftables.service", Ops: []string{core.UnitOpState}}}
+	units := []core.ExternalUnit{{Name: "docker.socket", Ops: []string{core.UnitOpState}}, {Name: "docker.service", Ops: []string{core.UnitOpState}},
+		{Name: "darkpanel-controller.service", Ops: []string{core.UnitOpState}}, {Name: "nftables.service", Ops: []string{core.UnitOpState}}}
 	if !reflect.DeepEqual(m.ExternalUnits, units) {
 		t.Errorf("external units %+v, want %+v", m.ExternalUnits, units)
 	}
@@ -139,7 +139,7 @@ func TestManifestScopesTheHostClients(t *testing.T) {
 
 	u := &mfUnits{}
 	scoped := platform.ScopeUnits(u, m)
-	declared := []string{"darkpanel-controller.service", "docker.socket", "nftables.service"}
+	declared := []string{"darkpanel-controller.service", "docker.socket", "docker.service", "nftables.service"}
 	for _, unit := range declared {
 		if _, err := scoped.State(ctx, unit); err != nil {
 			t.Errorf("State of %s: %v", unit, err)

@@ -244,6 +244,60 @@ func TestW12gReconcileWatchWakesOnStartAndConnect(t *testing.T) {
 	}
 }
 
+// stoppedUnits are Docker's units after somebody has stopped it.
+type stoppedUnits struct {
+	core.Units
+	runs atomic.Bool
+}
+
+func (u *stoppedUnits) State(_ context.Context, name string) (core.UnitState, error) {
+	if name == "docker.socket" && !u.runs.Load() {
+		return core.UnitState{LoadState: "loaded", ActiveState: "active", SubState: "listening"}, nil
+	}
+	return core.UnitState{LoadState: "loaded", ActiveState: "active", SubState: "running"}, nil
+}
+
+// TestReconcileLeavesAStoppedDockerAlone: a connection would start a Docker that somebody has stopped, so neither a pass
+// nor the watch makes one. The watch goes on once Docker runs again, with a pass for what it has missed.
+func TestReconcileLeavesAStoppedDockerAlone(t *testing.T) {
+	h, _ := w12gHit(t)
+	h.docker.events = make(chan dockerapi.Event)
+	n, asked := w12gNM(h), len(h.docker.calls())
+	units := &stoppedUnits{}
+	env := h.env("")
+	env.Units = units
+	tc := core.TaskContext{Env: env, Apply: func(context.Context, string, any) (core.ChangeView, error) {
+		t.Error("a pass applied something")
+		return core.ChangeView{}, nil
+	}}
+	if err := n.reconcileTask().Run(t.Context(), tc); err != nil || len(h.docker.calls()) != asked {
+		t.Errorf("a pass while Docker is stopped: %v, and it asked %q", err, h.docker.calls()[asked:])
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	woke, done := make(chan struct{}, 1), make(chan error, 1)
+	go func() { done <- n.reconcileTask().Watch(ctx, env, func() { woke <- struct{}{} }) }()
+	for h.clock.Pending() == 0 && len(done) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case h.docker.events <- dockerapi.Event{}:
+		t.Error("the watch listens to a Docker that is stopped")
+	case <-woke:
+		t.Error("the watch wakes a pass while Docker is stopped")
+	case err := <-done:
+		t.Fatalf("the watch ended: %v", err)
+	default:
+	}
+	units.runs.Store(true)
+	h.clock.Advance(time.Minute)
+	<-woke
+	h.docker.events <- dockerapi.Event{}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("the watch ended with %v", err)
+	}
+}
+
 // TestW12gReconcileRetriesAnExternalHitWhoseLookupFailed: a pass whose Apply could not resolve the name of a hit fails
 // with npm.forward_unresolved; the next pass applies again at once instead of skipping it as a remembered failure.
 func TestW12gReconcileRetriesAnExternalHitWhoseLookupFailed(t *testing.T) {

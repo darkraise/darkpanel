@@ -458,9 +458,11 @@ func (f fw) updateNotice(ctx context.Context, env core.Env) (string, error) {
 		return "", nil
 	}
 	// Without an answer nobody knows better than that Docker uses iptables.
-	info, err := f.d.docker.Info(ctx)
-	if err == nil && (dockerread.Driver(info) != string(dockerfw.BackendIPTables) || !dockerfw.PinnedFrom(info.ServerVersion)) {
-		return "", nil
+	if MayAskDocker(ctx, env.Units) == nil {
+		info, err := f.d.docker.Info(ctx)
+		if err == nil && (dockerread.Driver(info) != string(dockerfw.BackendIPTables) || !dockerfw.PinnedFrom(info.ServerVersion)) {
+			return "", nil
+		}
 	}
 	const notice = "Docker may change its firewall backend with this update. "
 	if reason := f.pinObstacle(env, start, startErr); reason != "" {

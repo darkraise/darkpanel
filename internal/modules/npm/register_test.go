@@ -204,9 +204,12 @@ func TestRegManifestDeclaresTheActions(t *testing.T) {
 // the agent's migrations.
 func TestRegManifestDeclaresTheRest(t *testing.T) {
 	man := regModule(t).Manifest()
-	if len(man.Resources) != 0 || len(man.Preflight) != 0 || len(man.ExternalUnits) != 0 {
-		t.Errorf("manifest declares %d resources, %d preflight checks and %d external units, want none: availability is per action and the fleet read is npm.instance.list",
-			len(man.Resources), len(man.Preflight), len(man.ExternalUnits))
+	if len(man.Resources) != 0 || len(man.Preflight) != 0 {
+		t.Errorf("manifest declares %d resources and %d preflight checks, want none: availability is per action and the fleet read is npm.instance.list",
+			len(man.Resources), len(man.Preflight))
+	}
+	if !reflect.DeepEqual(man.ExternalUnits, firewall.DockerUnits()) {
+		t.Errorf("external units %+v, want those of Docker", man.ExternalUnits)
 	}
 	if len(man.OwnedPaths) != 1 || man.OwnedPaths[0].Path != backupDir || man.OwnedPaths[0].Kind != core.OwnedManagedDir {
 		t.Errorf("owned paths %+v, want the one managed directory %s", man.OwnedPaths, backupDir)

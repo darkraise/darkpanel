@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/netip"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -311,6 +312,76 @@ func TestRcGates(t *testing.T) {
 				t.Errorf("Docker was asked %q, want no call", d.calls)
 			}
 		})
+	}
+}
+
+// rcUnits are the states of units, which a test changes while something reads them.
+type rcUnits struct {
+	core.Units
+	mu     sync.Mutex
+	states map[string]core.UnitState
+}
+
+func (u *rcUnits) State(_ context.Context, name string) (core.UnitState, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.states[name], nil
+}
+
+func (u *rcUnits) set(states map[string]core.UnitState) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.states = states
+}
+
+// TestStoppedDocker: neither what runs by itself nor what a page repeats connects to a
+// Docker that somebody has stopped, or is stopping, because that would start it. The
+// watch goes on once Docker runs again, with a pass for what it has missed.
+func TestStoppedDocker(t *testing.T) {
+	stopped := map[string]core.UnitState{"docker.socket": {ActiveState: "active", SubState: "listening"}, "docker.service": {ActiveState: "inactive"}}
+	stopping := map[string]core.UnitState{"docker.socket": {ActiveState: "active", SubState: "running"}, "docker.service": {ActiveState: "deactivating"}}
+	runs := map[string]core.UnitState{"docker.socket": {ActiveState: "active", SubState: "running"}, "docker.service": {ActiveState: "active"}}
+	h, d, f := rcHost(t, true)
+	units := &rcUnits{}
+	env := h.env()
+	env.Units = units
+	for name, states := range map[string]map[string]core.UnitState{"stopped": stopped, "being stopped": stopping} {
+		units.set(states)
+		var calls []rcApplied
+		tc := rcTask(h, &calls, nil)
+		tc.Env.Units = units
+		if err := f.reconcile(t.Context(), tc); err != nil || len(calls) > 0 {
+			t.Errorf("%s: the pass applied %v, %v; want nothing", name, calls, err)
+		}
+		if ds, err := f.dockerStatus(t.Context(), env); err != nil || ds.Available || ds.Reason != "Docker is stopped" {
+			t.Errorf("%s: the status is %+v, %v", name, ds, err)
+		}
+		if notice, err := f.updateNotice(t.Context(), env); err != nil || notice == "" {
+			t.Errorf("%s: the notice for an update is %q, %v", name, notice, err)
+		}
+	}
+
+	var woke atomic.Int32
+	done := make(chan error, 1)
+	go func() { done <- f.reconcileWatch(t.Context(), env, func() { woke.Add(1) }) }()
+	look := func() {
+		for h.clock.Pending() == 0 && len(done) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		if len(done) > 0 || len(d.calls) > 0 || woke.Load() > 0 {
+			t.Fatalf("the watch asked Docker %q and woke %d times, want it to wait", d.calls, woke.Load())
+		}
+	}
+	for range 3 {
+		look()
+		h.clock.Advance(awaitDockerEvery)
+	}
+	look()
+	units.set(runs)
+	h.clock.Advance(awaitDockerEvery)
+	close(d.events)
+	if err := <-done; !errors.Is(err, io.EOF) || !slices.Equal(d.calls, []string{"Events"}) || woke.Load() != 1 {
+		t.Errorf("once Docker runs: %v, calls %q, woke %d times; want its events and one pass", err, d.calls, woke.Load())
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -270,7 +271,7 @@ const (
 // failed twice in a row with npm.forward_unresolved are applied again at most once per reconcileEvery: a pass in
 // between returns nil, so the runner's failure count does not hold back wakes. Any other failure is returned
 // unremembered, so the runner's backoff retries it. The engine reports a change that failed in its handler through
-// the returned view, not through the error.
+// the returned view, not through the error. A Docker that somebody has stopped is left alone, and runs no NPM.
 func (n nm) reconcileTask() core.BackgroundTask {
 	var mu sync.Mutex
 	var failedKey string
@@ -280,6 +281,12 @@ func (n nm) reconcileTask() core.BackgroundTask {
 		at    time.Time
 	}
 	run := func(ctx context.Context, tc core.TaskContext) error {
+		switch err := firewall.MayAskDocker(ctx, tc.Env.Units); {
+		case errors.Is(err, firewall.ErrDockerStopped):
+			return nil
+		case err != nil:
+			return fmt.Errorf("npm: reconcile: %w", err)
+		}
 		hits, err := n.reconcileHits(ctx, tc.Env)
 		if err != nil {
 			return err
@@ -346,14 +353,22 @@ func onOwnNetwork(hits []reconcileHit) bool {
 }
 
 // reconcileWatch wakes the task on a start of NPM's container and on a join of it to a network, until ctx ends (nil)
-// or the stream fails. NPM's container id is read when an event arrives, since an upgrade changes it.
-func (n nm) reconcileWatch(ctx context.Context, _ core.Env, wake func()) error {
-	stream, err := n.d.docker.Events(ctx, dockerapi.EventsOptions{Filters: dockerapi.Filters{
-		"type":  {"container", "network"},
-		"event": {"start", "connect"},
-	}})
+// or the stream fails. NPM's container id is read when an event arrives, since an upgrade changes it. It waits for a
+// Docker that somebody has stopped and wakes the task once it is back.
+func (n nm) reconcileWatch(ctx context.Context, env core.Env, wake func()) error {
+	waited, err := firewall.AwaitDocker(ctx, env)
+	var stream dockerEvents
+	if err == nil {
+		stream, err = n.d.docker.Events(ctx, dockerapi.EventsOptions{Filters: dockerapi.Filters{
+			"type":  {"container", "network"},
+			"event": {"start", "connect"},
+		}})
+	}
 	if err == nil {
 		defer func() { _ = stream.Close() }()
+		if waited {
+			wake()
+		}
 		for {
 			var ev dockerapi.Event
 			if ev, err = stream.Next(); err != nil {

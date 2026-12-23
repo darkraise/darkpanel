@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -24,21 +25,60 @@ const dfUnreachable = "the Docker daemon is not reachable"
 // gatePath is Darkpanel's nftables table as text, which a unit loads at boot.
 const gatePath = "/etc/ufw/darkpanel-docker.nft"
 
-// DockerSocket is the unit that waits at Docker's socket while Docker does not
-// run. The manifest of a module that calls MayAskDocker declares it.
-const DockerSocket = "docker.socket"
+const (
+	// DockerSocket waits at Docker's socket while dockerService does not run.
+	DockerSocket  = "docker.socket"
+	dockerService = "docker.service"
+)
 
-// MayAskDocker returns why Docker is to be left alone: while it is stopped and
-// systemd waits at its socket, a connection would start it.
+// DockerUnits are the units whose state MayAskDocker reads: the manifest of a module
+// that calls it declares them.
+func DockerUnits() []core.ExternalUnit {
+	return []core.ExternalUnit{{Name: DockerSocket, Ops: []string{core.UnitOpState}}, {Name: dockerService, Ops: []string{core.UnitOpState}}}
+}
+
+// ErrDockerStopped is MayAskDocker's error for a Docker that somebody has stopped.
+var ErrDockerStopped = errors.New("Docker is stopped")
+
+// MayAskDocker returns why Docker is to be left alone. While it is stopped and
+// systemd waits at its socket, a connection would start it, and one that comes
+// while Docker stops stays in line there and starts it again right afterwards.
 func MayAskDocker(ctx context.Context, units core.Units) error {
 	if units == nil {
 		return nil
 	}
-	state, err := units.State(ctx, DockerSocket)
-	if err == nil && state.SubState == "listening" {
-		err = errors.New("Docker is stopped")
+	socket, err := units.State(ctx, DockerSocket)
+	if err != nil {
+		return err
+	}
+	service, err := units.State(ctx, dockerService)
+	if err == nil && (socket.SubState == "listening" || service.ActiveState == "deactivating") {
+		err = ErrDockerStopped
 	}
 	return err
+}
+
+// awaitDockerEvery is how often AwaitDocker looks whether Docker runs again.
+const awaitDockerEvery = 10 * time.Second
+
+// AwaitDocker returns once Docker may be asked, and whether that took a while, in
+// which case the caller has missed events. A watch that failed on a stopped Docker
+// instead would be tried again ever more seldom, and miss its start by minutes.
+func AwaitDocker(ctx context.Context, env core.Env) (waited bool, err error) {
+	for {
+		if err = MayAskDocker(ctx, env.Units); !errors.Is(err, ErrDockerStopped) {
+			return waited, err
+		}
+		waited = true
+		look := make(chan struct{})
+		timer := env.Clock.AfterFunc(awaitDockerEvery, func() { close(look) })
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return waited, ctx.Err()
+		case <-look:
+		}
+	}
 }
 
 // dockerState is everything the Docker integration reads before it decides
@@ -143,7 +183,7 @@ func (f fw) dockerStored(ctx context.Context, env core.Env, cur fwstate.Loaded) 
 
 // dockerState reads the Docker state of the host whose loaded firewall is
 // cur. An unreachable daemon is not an error, so the integration can still be
-// turned off; every other failure is. The interfaces are read before the
+// turned off, and a stopped one is not started; every other failure is an error. The interfaces are read before the
 // networks, so that a network made in between is not taken for a bridge of
 // somebody else's.
 func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (dockerState, error) {
@@ -155,6 +195,9 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 		return dockerState{}, fmt.Errorf("firewall: list the interfaces: %w", err)
 	}
 
+	if err := MayAskDocker(ctx, env.Units); err != nil {
+		return dfUnavailable(st, err.Error()), nil
+	}
 	info, err := f.d.docker.Info(ctx)
 	if err != nil {
 		return dfDaemonFailed(st, err)
@@ -201,9 +244,13 @@ func dfDaemonFailed(st dockerState, err error) (dockerState, error) {
 	if !errors.Is(err, dockerapi.ErrUnavailable) {
 		return dockerState{}, fmt.Errorf("firewall: docker: %w", err)
 	}
-	st.reason = dfUnreachable
+	return dfUnavailable(st, dfUnreachable), nil
+}
+
+func dfUnavailable(st dockerState, reason string) dockerState {
+	st.reason = reason
 	st.realized = dockerfw.Realize(st.rows, dockerfw.Facts{}, st.cfg.Settings)
-	return st, nil
+	return st
 }
 
 // dfDetection is the detection but for Docker's own rules.

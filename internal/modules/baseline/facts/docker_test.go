@@ -73,12 +73,16 @@ func TestAStoppedDockerStaysStopped(t *testing.T) {
 	h := dockerHost(t)
 	// running: Docker runs; dead: somebody started Docker without its units;
 	// listening: systemd waits for a connection.
-	for state, reads := range map[string]bool{"running": true, "dead": true, "listening": false} {
-		asked := false
+	// "stopping" is a socket that is still running while the service ends.
+	for state, reads := range map[string]bool{"running": true, "dead": true, "listening": false, "stopping": false} {
+		asked, all := false, units{sub: map[string]string{firewall.DockerSocket: state}}
+		if state == "stopping" {
+			all = units{sub: map[string]string{firewall.DockerSocket: "running"}, active: map[string]string{"docker.service": "deactivating"}}
+		}
 		d := h.deps()
 		d.docker = func() engine { asked = true; return h.engine }
 		env := testEnv(t)
-		env.Units = units{sub: map[string]string{firewall.DockerSocket: state}}
+		env.Units = all
 		_, err := d.readDocker(t.Context(), env, Input{})
 		if asked != reads || reads != (err == nil) || !reads && reason(err) != "Docker is stopped" {
 			t.Errorf("a socket that is %s: asked %t, %v; want %t", state, asked, err, reads)
