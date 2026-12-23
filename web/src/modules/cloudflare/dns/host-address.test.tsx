@@ -2,7 +2,7 @@ import { useState } from "react"
 import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
-import { expectNoAxeViolations } from "@/test/a11y"
+import { expectNoAxeViolations, focusedName } from "@/test/a11y"
 import { renderWithProviders } from "@/test/utils"
 import { noAddressText, type NoAddress } from "./dns"
 import * as fx from "./fixtures"
@@ -49,6 +49,22 @@ test("a host with several addresses lets choose", async () => {
   await expectNoAxeViolations(container)
   next({ value: "203.0.113.7", answered: { host: "vps-1", addresses: ["203.0.113.7"] } })
   expect(screen.queryByRole("combobox")).toBeNull()
+})
+
+test("the keyboard opens the hosts with the first of them marked, but not while one is asked", async () => {
+  const { next } = show()
+  const user = userEvent.setup()
+  for (const key of ["{ArrowDown}", "{Enter}"]) {
+    screen.getByRole("button", { name: "Use a host's address" }).focus()
+    await user.keyboard(key)
+    await waitFor(() => expect(focusedName(), key).toBe("db-1"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+  }
+  next({ asking: "vps-1" })
+  screen.getByRole("button", { name: "Asking vps-1" }).focus()
+  await user.keyboard("{ArrowDown}{Enter}")
+  expect(screen.queryByRole("menu")).toBeNull()
 })
 
 test("why there is no address is read out, in a place that was there before", () => {

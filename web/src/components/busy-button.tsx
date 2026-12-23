@@ -3,14 +3,14 @@ import { LoaderCircle } from "lucide-react"
 import { Button, type ButtonProps } from "darkraise-ui/components/button"
 import { useHandOver } from "@/lib/return-focus"
 
-export interface BusyButtonProps extends Omit<ButtonProps, "asChild" | "loading" | "onKeyDown"> {
+export interface BusyButtonProps extends Omit<ButtonProps, "asChild" | "loading"> {
   busy: boolean
 }
 
 // BusyButton is a button that does its work itself and shows it. It stands in
 // for the kit's loading, which disables the button: a disabled button drops the
 // keyboard focus, and the focus does not come back when the work has ended.
-export function BusyButton({ busy, onClick, children, ...props }: BusyButtonProps) {
+export function BusyButton({ busy, onClick, onKeyDown, children, ...props }: BusyButtonProps) {
   return (
     <Button
       {...props}
@@ -25,6 +25,8 @@ export function BusyButton({ busy, onClick, children, ...props }: BusyButtonProp
       onKeyDown={(event) => {
         // Enter that is held down would press again as soon as the work ends.
         if (event.key === "Enter" && event.repeat) event.preventDefault()
+        // A menu that it opens hears them too, but stays closed while it works.
+        if (!busy) onKeyDown?.(event)
       }}
     >
       {busy && <LoaderCircle aria-hidden className="animate-spin" />}

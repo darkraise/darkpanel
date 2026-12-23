@@ -38,6 +38,28 @@ test("a button that works says so, is not disabled and sends its form no second 
   expect(onSubmit).toHaveBeenCalledTimes(1)
 })
 
+test("what opens with it hears its keys, but not while it works or while Enter is held down", async () => {
+  const heard: string[] = []
+  const menu = (busy: boolean) => (
+    <BusyButton
+      busy={busy}
+      onKeyDown={(event) => {
+        if (!event.defaultPrevented) heard.push(event.key)
+      }}
+    >
+      Add
+    </BusyButton>
+  )
+  const { rerender } = render(menu(false))
+  screen.getByRole("button", { name: "Add" }).focus()
+  const user = userEvent.setup()
+  await user.keyboard("{ArrowDown}{Enter>3/}")
+  expect(heard).toEqual(["ArrowDown", "Enter"])
+  rerender(menu(true))
+  await user.keyboard("{ArrowDown}{Enter}")
+  expect(heard).toHaveLength(2)
+})
+
 test("Enter that is held down presses it once", async () => {
   const onClick = vi.fn()
   render(
