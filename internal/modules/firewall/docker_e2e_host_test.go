@@ -251,6 +251,7 @@ func (h *deeHost) fw() fw {
 	f.d.readVariant = h.readVariant
 	f.d.sockets = h.sockets
 	f.d.interfaces = h.interfaces
+	f.d.routes = e2eNet{}.Routes
 	f.d.routeGet = h.routeGet
 	f.d.shieldsUp = func(context.Context) (bool, bool, error) { return false, false, nil }
 	f.d.cleanChains = func(ctx context.Context, env core.Env, owner string) error {

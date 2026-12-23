@@ -9,12 +9,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/exposure"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netfilter"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
@@ -52,15 +55,39 @@ type ExposureContainer struct {
 	Proxied       bool             `json:"proxied"`
 }
 
-// exposureInput is everything exposureRows reads.
+// exposureInput is everything an exposure is computed from.
 type exposureInput struct {
 	cfg       fwstate.Config
 	cur       fwstate.Loaded
 	st        dockerState
 	sockets   []netstat.Socket
 	ifaces    []netstat.Interface
+	routes    []netstat.Route // of both families
 	routeGet  func(netstat.RouteQuery) (netstat.Route, error)
 	shieldsUp bool
+}
+
+// What ExposureView.UFW says.
+const (
+	ufwMissing   = "missing"
+	ufwOff       = "off"
+	ufwNotLoaded = "not loaded"
+	ufwOn        = "on"
+)
+
+// ufwWord says whether UFW filters, on a host that has it. A filter table of
+// which iptables prints no chain, because nft put a rule into it that iptables
+// does not know, may hold UFW's.
+func ufwWord(cfg fwstate.Config, cur fwstate.Loaded) string {
+	filter := cur.V4.Table("filter")
+	unprinted := filter != nil && filter.Chains == nil
+	switch {
+	case !cfg.Enabled:
+		return ufwOff
+	case !ufwRunning(cur) && !unprinted:
+		return ufwNotLoaded
+	}
+	return ufwOn
 }
 
 // exposureResource is resource firewall.exposure.
@@ -68,62 +95,162 @@ func (f fw) exposureResource() core.ResourceDef {
 	return core.DefineResource(ID+".exposure", readLocked(f, f.exposureView))
 }
 
-// exposureView reads resource firewall.exposure. A host that is an
-// unsupported configuration has no rows, since no verdict can be trusted;
-// every other shortcoming of the inputs is a note beside the rows.
+// exposureView reads resource firewall.exposure.
 func (f fw) exposureView(ctx context.Context, env core.Env) (ExposureView, error) {
 	cfg, err := f.d.readConfig(f.d.root)
+	var cur fwstate.Loaded
+	if err == nil {
+		cur, err = f.d.readLoaded(ctx, env)
+	}
+	if err != nil || !ufwRunning(cur) {
+		// The agent learns that UFW was removed only when it connects again.
+		if gone := f.checkUFW(ctx, env); gone != nil {
+			return ExposureView{}, errcode.New(errcode.ModuleUnavailable, gone.Error())
+		}
+	}
 	if err != nil {
 		return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)
 	}
-	cur, err := f.d.readLoaded(ctx, env)
+	docker, err := readDockerConfig(ctx, env.DB)
 	if err != nil {
 		return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)
 	}
-	view := ExposureView{Rows: []ExposureRow{}, Defaults: []exposure.Default{}}
-	if reasons := hostUnsupported(cfg, cur); len(reasons) > 0 {
-		view.Notes = []string{"the host is an unsupported configuration, so no verdict is computed: " + strings.Join(reasons, "; ")}
-		return view, nil
-	}
-	st, err := f.dockerState(ctx, env, cur)
-	if err != nil {
-		return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)
-	}
-	socks, err := f.d.sockets()
-	if err != nil {
-		return ExposureView{}, fmt.Errorf("firewall: exposure: read the sockets: %w", err)
-	}
-	ifaces, err := f.d.interfaces()
-	if err != nil {
+	return f.exposureOf(ctx, exposureInput{cfg: cfg, cur: cur, st: dockerState{cfg: docker}}, ufwWord(cfg, cur))
+}
+
+// exposureDaemon is how long Docker and how long Tailscale has to answer, so
+// that one that hangs takes nothing else along.
+const exposureDaemon = 8 * time.Second
+
+// exposureOf is the exposure of the host with the configuration, the loaded
+// rules and the Docker settings of in. A host that is an unsupported
+// configuration has no rows, since no verdict can be trusted; every other
+// shortcoming of the inputs is a note beside the rows.
+func (f fw) exposureOf(ctx context.Context, in exposureInput, ufw string) (ExposureView, error) {
+	var err error
+	if in.ifaces, err = f.d.interfaces(); err != nil {
 		return ExposureView{}, fmt.Errorf("firewall: exposure: read the interfaces: %w", err)
 	}
+	for _, family := range []netstat.Family{netstat.IPv4, netstat.IPv6} {
+		routes, err := f.d.routes(family)
+		if err != nil {
+			return ExposureView{}, fmt.Errorf("firewall: exposure: read the routes: %w", err)
+		}
+		in.routes = append(in.routes, routes...)
+	}
+	in.routeGet = f.d.routeGet
+	view := ExposureView{Rows: []ExposureRow{}, UFW: ufw}
+	if reasons := hostUnsupported(in.cfg, in.cur); len(reasons) > 0 {
+		view.Unsupported = reasons
+		view.Notes = []string{"the host is an unsupported configuration, so no verdict is computed: " + strings.Join(reasons, "; ")}
+		view.Defaults = exposureDefaults(in, true)
+		return view, nil
+	}
+	in.st = f.exposureDocker(ctx, in.st.cfg)
+	if in.sockets, err = f.d.sockets(); err != nil {
+		return ExposureView{}, fmt.Errorf("firewall: exposure: read the sockets: %w", err)
+	}
 
-	on, known, err := f.d.shieldsUp(ctx)
+	tailscale, cancel := context.WithTimeout(ctx, exposureDaemon)
+	defer cancel()
+	on, known, err := f.d.shieldsUp(tailscale)
 	if err != nil {
 		on, known = false, false
 		view.Notes = append(view.Notes, "tailscaled's shields-up state could not be read, so the tailnet class assumes it is off: "+err.Error())
 	}
+	in.shieldsUp = on && known
+	if ufw != ufwMissing {
+		view.Notes = append(view.Notes, f.exposureSyncNotes(in.cfg, in.cur)...)
+	}
+	if !in.st.available {
+		view.DockerUnavailable = in.st.reason
+		view.Notes = append(view.Notes, "Docker is unavailable ("+in.st.reason+"): published ports are not listed")
+	}
+	view.Notes = append(view.Notes, exposureManualNotes(in.cfg, in.st.facts)...)
+
+	view.Rows, view.Defaults = exposureRows(in), exposureDefaults(in, false)
+	return view, nil
+}
+
+// exposureDocker is Docker's containers and networks beside the settings of
+// cfg. A daemon that does not answer costs its published ports alone.
+func (f fw) exposureDocker(ctx context.Context, cfg dockerConfig) dockerState {
+	st := dockerState{cfg: cfg}
+	ctx, cancel := context.WithTimeout(ctx, exposureDaemon)
+	defer cancel()
+	facts, _, err := f.dfReadFacts(ctx)
+	switch {
+	case errors.Is(err, dockerapi.ErrUnavailable):
+		st.reason = dfUnreachable
+	case errors.Is(err, context.DeadlineExceeded):
+		st.reason = "Docker did not answer in time"
+	case err != nil:
+		st.reason = err.Error()
+	default:
+		st.available, st.facts = true, facts
+	}
+	return st
+}
+
+// exposureSyncNotes says where the loaded rules are not those of UFW's
+// configuration.
+func (f fw) exposureSyncNotes(cfg fwstate.Config, cur fwstate.Loaded) []string {
 	diffs, err := f.syncDiffs(cfg, cur)
 	switch {
 	case err != nil:
-		view.Notes = append(view.Notes, "the comparison with UFW's configuration failed: "+err.Error())
-	case len(diffs) > 0:
-		names := make([]string, len(diffs))
-		for i, d := range diffs {
-			names[i] = string(d.Family) + " " + d.Table + "/" + d.Chain
-		}
-		view.Notes = append(view.Notes, "out of sync with UFW's configuration ("+strings.Join(names, ", ")+"): verdicts describe the loaded state")
+		return []string{"the comparison with UFW's configuration failed: " + err.Error()}
+	case len(diffs) == 0:
+		return nil
 	}
-	if !st.available {
-		view.Notes = append(view.Notes, "Docker is unavailable ("+st.reason+"): published ports are not listed")
+	names := make([]string, len(diffs))
+	for i, d := range diffs {
+		names[i] = string(d.Family) + " " + d.Table + "/" + d.Chain
 	}
-	view.Notes = append(view.Notes, exposureManualNotes(cfg, st.facts)...)
+	return []string{"out of sync with UFW's configuration (" + strings.Join(names, ", ") + "): verdicts describe the loaded state"}
+}
 
-	view.Rows = exposureRows(exposureInput{
-		cfg: cfg, cur: cur, st: st, sockets: socks, ifaces: ifaces,
-		routeGet: f.d.routeGet, shieldsUp: on && known,
+// exposureDefaults is what happens to a packet that no rule names, for IPv4
+// and IPv6. While some of the host's rules cannot be read, a refusal is
+// certain, since a packet has to pass every base chain of a hook, and so is a
+// missing address; everything else is unknown.
+func exposureDefaults(in exposureInput, unread bool) []exposure.Default {
+	inputs, _ := exposureInputs(in)
+	out := make([]exposure.Default, len(inputs))
+	for i, nft := range [2]string{"ip", "ip6"} {
+		d := exposure.Defaults(inputs[i])
+		if unread {
+			d.In = exposureCertain(d.In, exposureDrops(in.cur.Refuses, nft+" input", inputs[i].Ifaces))
+			d.Forward = exposureCertain(d.Forward, exposureDrops(in.cur.Refuses, nft+" forward", inputs[i].Ifaces))
+		}
+		out[i] = d
+	}
+	return out
+}
+
+// exposureDrops reports whether one of refuses drops at hook what no rule
+// names, whichever of the interfaces a stranger comes in by.
+func exposureDrops(refuses []fwstate.Refusal, hook string, ifaces []exposure.Iface) bool {
+	outside := exposure.Outside(ifaces)
+	return slices.ContainsFunc(refuses, func(r fwstate.Refusal) bool {
+		return r.Hook == hook && !slices.ContainsFunc(outside, func(i exposure.Iface) bool {
+			return slices.ContainsFunc(r.Trusts, func(name string) bool {
+				prefix, wild := strings.CutSuffix(name, "*")
+				return name == i.Name || wild && strings.HasPrefix(i.Name, prefix)
+			})
+		})
 	})
-	return view, nil
+}
+
+// exposureCertain is what still holds of word beside rules nobody has read;
+// drops says that they refuse by default.
+func exposureCertain(word string, drops bool) string {
+	switch {
+	case word == exposure.StrangerUnreachable:
+		return word
+	case word == exposure.StrangerRefused || drops:
+		return exposure.StrangerRefused
+	}
+	return exposure.StrangerUnknown
 }
 
 // xvRowKey identifies a row: the family is that of the address.
@@ -201,29 +328,24 @@ func exposureRows(in exposureInput) []ExposureRow {
 		}
 	}
 
-	inputs := map[bool]exposure.Input{}
-	route := exposureRoute(in.routeGet, in.ifaces, in.st.facts.Networks, in.cur.Sysctl)
-	ifaces := xvEvalIfaces(in.ifaces, in.st.facts.Networks)
-	for _, is4 := range []bool{true, false} {
-		x := exposure.Input{
-			Rules: in.cur.V6, Family: fwstate.V6, Route: route, Ifaces: ifaces,
-			Private: in.st.cfg.Settings.PrivateSources, ShieldsUp: in.shieldsUp,
-		}
-		rules := model.Merge(nil, in.cfg.Rules6)
-		if is4 {
-			x.Rules, x.Family = in.cur.V4, fwstate.V4
-			rules = model.Merge(in.cfg.Rules4, nil)
-		}
-		x.Describe = exposureDescribe(x.Rules, rules)
-		inputs[is4] = x
-	}
-
+	inputs, rules := exposureInputs(in)
 	out := make([]ExposureRow, 0, len(rows))
 	for k, r := range rows {
 		r.Process = strings.Join(procs[k], ", ")
-		r.Classes = exposure.Evaluate(inputs[k.addr.Is4()], exposure.Target{Proto: k.proto, Addr: k.addr, Port: k.port})
+		f := 1
+		if k.addr.Is4() {
+			f = 0
+		}
+		r.Classes = exposure.Evaluate(inputs[f], exposure.Target{Proto: k.proto, Addr: k.addr, Port: k.port})
 		if r.Classes == nil {
 			r.Classes = []exposure.Verdict{}
+		}
+		if r.Container != nil && r.Container.Proxied && xvContainerRule(rules[f], k) {
+			for i := range r.Classes {
+				if r.Classes[i].Origin == exposure.OriginUFW {
+					r.Classes[i].Origin = exposure.OriginDarkpanel
+				}
+			}
 		}
 		out = append(out, *r)
 	}
@@ -231,6 +353,31 @@ func exposureRows(in exposureInput) []ExposureRow {
 		return cmp.Or(cmp.Compare(a.Port, b.Port), strings.Compare(a.Proto+" "+a.Family+" "+a.Addr, b.Proto+" "+b.Family+" "+b.Addr))
 	})
 	return out
+}
+
+// exposureInputs are the inputs of the evaluation for IPv4 and IPv6, and the
+// configured UFW rules of each.
+func exposureInputs(in exposureInput) (inputs [2]exposure.Input, rules [2][]model.Rule) {
+	route := exposureRoute(in.routeGet, in.ifaces, in.st.facts.Networks, in.cur.Sysctl)
+	ifaces := xvEvalIfaces(in.ifaces, in.st.facts.Networks)
+	rules = [2][]model.Rule{model.Merge(in.cfg.Rules4, nil), model.Merge(nil, in.cfg.Rules6)}
+	for i, rs := range [2]*netfilter.Ruleset{in.cur.V4, in.cur.V6} {
+		family := [2]fwstate.Family{fwstate.V4, fwstate.V6}[i]
+		inputs[i] = exposure.Input{
+			Rules: rs, Family: family, Route: route, Ifaces: xvWithDefaults(ifaces, in.routes, family),
+			Private: in.st.cfg.Settings.PrivateSources, ShieldsUp: in.shieldsUp, Describe: exposureDescribe(rs, rules[i]),
+		}
+	}
+	return inputs, rules
+}
+
+// xvContainerRule reports whether rules hold the one that opens the port k,
+// which docker-proxy serves, to everybody for the container behind it.
+func xvContainerRule(rules []model.Rule, k xvRowKey) bool {
+	return slices.ContainsFunc(rules, func(r model.Rule) bool {
+		return r.Origin == model.OriginDarkpanel && strings.HasPrefix(r.Comment, dockerfw.LabelPrefix) && r.Direction == model.DirIn &&
+			r.Action == model.ActionAllow && r.From == model.Any && string(r.Proto) == k.proto && r.ToPort == strconv.Itoa(int(k.port))
+	})
 }
 
 // xvHasAddress reports whether any endpoint of c has an address of the
@@ -262,6 +409,23 @@ func xvEvalIfaces(ifaces []netstat.Interface, nets []dockerfw.Network) []exposur
 			}
 		}
 		out = append(out, e)
+	}
+	return out
+}
+
+// xvWithDefaults copies ifaces and marks those that a default route of the
+// family f leaves through, whichever table it is in.
+func xvWithDefaults(ifaces []exposure.Iface, routes []netstat.Route, f fwstate.Family) []exposure.Iface {
+	out := slices.Clone(ifaces)
+	for _, r := range routes {
+		if r.Type != "unicast" || r.Dst.Bits() != 0 || r.Dst.Addr().Is4() != (f == fwstate.V4) {
+			continue
+		}
+		for i := range out {
+			if out[i].Name == r.OutIface {
+				out[i].Default = true
+			}
+		}
 	}
 	return out
 }
@@ -369,7 +533,11 @@ func xvOrigin(table string, chain *netfilter.Chain, i int, rules []model.Rule) s
 		return " [ufw " + ruleText(ofDir[i]) + "]"
 	}
 	switch {
-	case name == dockerfw.ChainDockerUser, strings.HasPrefix(name, "darkpanel-docker-"), strings.HasPrefix(name, "dp-b-"):
+	case name == dockerfw.ChainDockerUser:
+		// The block's rules here only return or jump, so one that decides was
+		// put there by hand.
+		return ""
+	case strings.HasPrefix(name, "darkpanel-docker-"), strings.HasPrefix(name, "dp-b-"):
 		return " [Darkpanel Docker block]"
 	case name == "DOCKER", strings.HasPrefix(name, "DOCKER-"):
 		return " [Docker]"

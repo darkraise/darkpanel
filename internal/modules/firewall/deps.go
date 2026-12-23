@@ -32,6 +32,7 @@ type deps struct {
 	readVariant func(ctx context.Context, env core.Env, f fwstate.Family, variant string, tables []string) (*netfilter.Ruleset, error)
 	sockets     func() ([]netstat.Socket, error)
 	interfaces  func() ([]netstat.Interface, error)
+	routes      func(netstat.Family) ([]netstat.Route, error)
 	routeGet    func(q netstat.RouteQuery) (netstat.Route, error)
 	// shieldsUp reads Tailscale's shields-up preference; known is false
 	// when tailscaled cannot be reached.

@@ -279,6 +279,7 @@ func TestFdProductionDocker(t *testing.T) {
 	wrSameFunc(t, "readVariant", f.d.readVariant, loaded.Reader{}.ReadVariant)
 	wrSameFunc(t, "sockets", f.d.sockets, netstat.Sockets)
 	wrSameFunc(t, "interfaces", f.d.interfaces, netstat.Interfaces)
+	wrSameFunc(t, "routes", f.d.routes, netstat.Routes)
 	wrSameFunc(t, "routeGet", f.d.routeGet, netstat.RouteGet)
 	if f.d.shieldsUp == nil {
 		t.Error("shieldsUp is nil")

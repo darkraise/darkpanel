@@ -52,6 +52,7 @@ func productionFW() fw {
 			readVariant: loaded.Reader{}.ReadVariant,
 			sockets:     netstat.Sockets,
 			interfaces:  netstat.Interfaces,
+			routes:      netstat.Routes,
 			routeGet:    netstat.RouteGet,
 			shieldsUp:   shieldsUpVia(tslocal.New(tslocal.DefaultSocket).Prefs),
 		},

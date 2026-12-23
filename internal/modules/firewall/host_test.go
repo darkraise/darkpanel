@@ -368,6 +368,7 @@ func (h *fakeHost) deps() deps {
 		sysctl: func(_ fwstate.Config, cur map[string]string, _ fwstate.Transition) (map[string]string, error) {
 			return cur, nil
 		},
+		routes: func(netstat.Family) ([]netstat.Route, error) { return nil, nil },
 		lockout: func(context.Context, core.Env, fwstate.Loaded, *core.GuardContext) (bool, string, error) {
 			h.guardCalls++
 			return h.guardOK, h.guardDetail, h.guardErr

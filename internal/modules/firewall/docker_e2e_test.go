@@ -353,6 +353,35 @@ func TestDeeContainerAllowAndRemove(t *testing.T) {
 	}
 }
 
+// TestDeeOriginOfAContainersPort: whose rule decides about a stranger at
+// web's published port follows the integration, in the family Docker forwards
+// and in the one docker-proxy serves.
+func TestDeeOriginOfAContainersPort(t *testing.T) {
+	h := deeNewHost(t)
+	h.deePublishV6(t)
+	eng := deeEngine(t, h)
+	want := func(when, v4, v6 string) {
+		t.Helper()
+		for _, row := range deeRead[ExposureView](t, h, "firewall.exposure").Rows {
+			if row.Port != 8080 {
+				continue
+			}
+			v, w := xvClass(row, "internet"), v4
+			if row.Family == "v6" {
+				w = v6
+			}
+			if got := v.Stranger + " " + v.Origin; got != w {
+				t.Errorf("%s: a stranger at %s is %s, want %s", when, row.Addr, got, w)
+			}
+		}
+	}
+	want("Docker alone", "open docker", "refused policy")
+	deeConfirm(t, eng, "firewall.docker.enable", `{}`)
+	want("the integration on", "refused darkpanel", "refused policy")
+	deeConfirm(t, eng, "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+	want("allowed", "open darkpanel", "open darkpanel")
+}
+
 // TestDeeDisableCleansTheChains: disabling the integration removes the block,
 // the tagged container rules and every loaded Darkpanel chain, leaves
 // DOCKER-USER with Docker's -j RETURN and keeps the stored policy; the revert

@@ -2,15 +2,21 @@ package firewall
 
 import (
 	"context"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/exposure"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
@@ -43,6 +49,19 @@ func xvIfaces() []netstat.Interface {
 			netip.MustParsePrefix("fe80::1/64"), netip.MustParsePrefix("192.0.2.10/24"), netip.MustParsePrefix("2001:db8::10/64")}},
 		{Index: 3, Name: "docker0", Up: true, Running: true, Addrs: []netip.Prefix{netip.MustParsePrefix("172.17.0.1/16")}},
 	}
+}
+
+// xvRoute is an entry of the main table through iface.
+func xvRoute(dst, iface string) netstat.Route {
+	return netstat.Route{Type: "unicast", Table: 254, Dst: netip.MustParsePrefix(dst), OutIface: iface}
+}
+
+// xvRoutes are the host's routes: the default ones leave through eth0.
+func xvRoutes(f netstat.Family) ([]netstat.Route, error) {
+	if f == netstat.IPv4 {
+		return []netstat.Route{xvRoute("0.0.0.0/0", "eth0"), xvRoute("192.0.2.0/24", "eth0"), xvRoute("172.17.0.0/16", "docker0")}, nil
+	}
+	return []netstat.Route{xvRoute("::/0", "eth0"), xvRoute("2001:db8::/64", "eth0")}, nil
 }
 
 const (
@@ -306,7 +325,7 @@ COMMIT
 -A ufw-user-forward -p tcp -m tcp --dport 81 -j ACCEPT
 -A ufw-user-forward -p tcp -m tcp --dport 82 -j ACCEPT
 -A DOCKER -d 172.17.0.2/32 -j ACCEPT
--A DOCKER-USER -i docker0 -j RETURN
+-A DOCKER-USER ! -s 198.51.100.0/24 -i eth0 -j DROP
 -A dp-b-0123456789ab -j DROP
 -A ts-input -i tailscale0 -j ACCEPT
 COMMIT
@@ -322,7 +341,7 @@ COMMIT
 		{"filter/ufw-user-forward#1", "filter/ufw-user-forward#1: -A ufw-user-forward -p tcp -m tcp --dport 80 -j ACCEPT"},
 		{"filter/ufw-before-input#1", "filter/ufw-before-input#1: -A ufw-before-input -i lo -j ACCEPT [UFW framework]"},
 		{"filter/DOCKER#1", "filter/DOCKER#1: -A DOCKER -d 172.17.0.2/32 -j ACCEPT [Docker]"},
-		{"filter/DOCKER-USER#1", "filter/DOCKER-USER#1: -A DOCKER-USER -i docker0 -j RETURN [Darkpanel Docker block]"},
+		{"filter/DOCKER-USER#1", "filter/DOCKER-USER#1: -A DOCKER-USER ! -s 198.51.100.0/24 -i eth0 -j DROP"},
 		{"filter/dp-b-0123456789ab#1", "filter/dp-b-0123456789ab#1: -A dp-b-0123456789ab -j DROP [Darkpanel Docker block]"},
 		{"filter/ts-input#1", "filter/ts-input#1: -A ts-input -i tailscale0 -j ACCEPT [tailscaled]"},
 		{"raw/PREROUTING#1", "raw/PREROUTING#1: -A PREROUTING -d 172.17.0.2/32 ! -i docker0 -j DROP [Docker raw-table protection]"},
@@ -371,6 +390,7 @@ func xvDeps(h *fakeHost, d *fakeDocker, socks []netstat.Socket) deps {
 	}
 	out.sockets = func() ([]netstat.Socket, error) { return socks, nil }
 	out.interfaces = func() ([]netstat.Interface, error) { return xvIfaces(), nil }
+	out.routes = xvRoutes
 	out.routeGet = func(q netstat.RouteQuery) (netstat.Route, error) {
 		return netstat.Route{}, fmt.Errorf("route to %s asked for", q.Dst)
 	}
@@ -383,6 +403,7 @@ func xvDeps(h *fakeHost, d *fakeDocker, socks []netstat.Socket) deps {
 func xvHost(t *testing.T) *fakeHost {
 	t.Helper()
 	h := newFakeHost(t)
+	h.writeFile(ufwPath, nil)
 	h.loaded.V4 = fhParse(t, "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n:ufw-user-input - [0:0]\n"+
 		"-A INPUT -j ufw-user-input\n-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT\n"+
 		"-A ufw-user-input -s 10.0.0.0/8 -p tcp -m tcp --dport 3000 -j ACCEPT\nCOMMIT\n")
@@ -530,5 +551,391 @@ func TestW12dEvalIfacesKeepBridgePorts(t *testing.T) {
 	}, nil)
 	if len(got) != 2 || got[0].BridgePort || !got[1].BridgePort {
 		t.Errorf("xvEvalIfaces = %+v, want only veth1a2b3c a bridge port", got)
+	}
+}
+
+// xvWithRoutes is xvInput with the host's routes.
+func xvWithRoutes(t *testing.T) exposureInput {
+	t.Helper()
+	in := xvInput(t)
+	for _, f := range []netstat.Family{netstat.IPv4, netstat.IPv6} {
+		routes, _ := xvRoutes(f)
+		in.routes = append(in.routes, routes...)
+	}
+	return in
+}
+
+// xvStrangers lists the stranger and the origin of each row.
+func xvStrangers(rows []ExposureRow) []string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		v := xvClass(r, "internet")
+		out[i] = strings.TrimSpace(fmt.Sprintf("%s %s:%d %s %s", r.Proto, r.Addr, r.Port, v.Stranger, v.Origin))
+	}
+	return out
+}
+
+func xvWantLines(t *testing.T, got, want []string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestExposureStranger(t *testing.T) {
+	xvWantLines(t, xvStrangers(exposureRows(xvWithRoutes(t))), []string{
+		"tcp 0.0.0.0:22 open other", "tcp :::22 open other", "udp 0.0.0.0:123 refused policy", "tcp 0.0.0.0:3000 refused policy", "tcp :::3000 refused policy",
+		"tcp 192.0.2.10:3306 refused policy", "tcp 127.0.0.1:5432 unreachable", "tcp 0.0.0.0:7777 refused policy", "tcp 0.0.0.0:8080 open other",
+		"tcp :::8080 refused policy", "tcp 127.0.0.1:8081 unreachable", "tcp 0.0.0.0:9090 refused policy",
+	})
+
+	home := func(t *testing.T, routes ...netstat.Route) []string {
+		in := xvInput(t)
+		in.cur.V4 = fhParse(t, "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n")
+		in.sockets, in.st.facts.Containers = []netstat.Socket{xvSocket(netstat.ProtoTCP, "0.0.0.0:6379", "redis")}, nil
+		in.ifaces = []netstat.Interface{{Name: "eth0", Up: true, Addrs: []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24"), netip.MustParsePrefix("fe80::1/64")}},
+			{Name: "docker0", Up: true, Addrs: []netip.Prefix{netip.MustParsePrefix("172.17.0.1/16")}}}
+		in.routes = routes
+		return xvStrangers(exposureRows(in))
+	}
+	inside, outside := []string{"tcp 0.0.0.0:6379 inside policy"}, []string{"tcp 0.0.0.0:6379 unreachable"}
+	other := xvRoute("0.0.0.0/0", "eth0")
+	other.Table = 100
+	dead := xvRoute("0.0.0.0/0", "eth0")
+	dead.Type = "blackhole"
+	for _, tt := range []struct {
+		name   string
+		routes []netstat.Route
+		want   []string
+	}{
+		{"a default route", []netstat.Route{xvRoute("0.0.0.0/0", "eth0")}, inside},
+		{"one of another table", []netstat.Route{other}, inside},
+		{"one that names no interface", []netstat.Route{xvRoute("0.0.0.0/0", "")}, outside},
+		{"none", []netstat.Route{xvRoute("192.168.1.0/24", "eth0"), xvRoute("0.0.0.0/1", "eth0")}, outside},
+		{"one of the other family", []netstat.Route{xvRoute("::/0", "eth0")}, outside},
+		{"one that leads nowhere", []netstat.Route{dead}, outside},
+		{"one through another interface", []netstat.Route{xvRoute("0.0.0.0/0", "wg0")}, outside},
+	} {
+		t.Run(tt.name, func(t *testing.T) { xvWantLines(t, home(t, tt.routes...), tt.want) })
+	}
+}
+
+// TestExposureWithSeveralGateways: a default route with several gateways,
+// which netstat lists once for each, leaves through their interfaces alone. A
+// trusted VPN beside them stays inside, and so do the ports bound to it, and
+// an address of lo is reached through them.
+func TestExposureWithSeveralGateways(t *testing.T) {
+	via := func(ifaces ...string) (out []netstat.Route) {
+		for _, i := range ifaces {
+			out = append(out, xvRoute("0.0.0.0/0", i))
+		}
+		return append(out, xvRoute("10.8.0.0/24", "wg0"))
+	}
+	iface := func(name string, addrs ...string) netstat.Interface {
+		i := netstat.Interface{Name: name, Up: true, Loopback: name == "lo"}
+		for _, a := range addrs {
+			i.Addrs = append(i.Addrs, netip.MustParsePrefix(a))
+		}
+		return i
+	}
+	for name, routes := range map[string][]netstat.Route{
+		"one gateway": via("eth0"), "two on one interface": via("eth0", "eth0"), "two on two interfaces": via("eth0", "eth1"),
+	} {
+		in := xvInput(t)
+		in.st.facts.Containers, in.routes = nil, routes
+		in.cur.V4 = fhParse(t, "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A INPUT -i wg0 -j ACCEPT\n"+
+			"-A INPUT -p tcp -m tcp --dport 6380 -j ACCEPT\n-A FORWARD -i wg0 -j ACCEPT\nCOMMIT\n")
+		in.sockets = []netstat.Socket{xvSocket(netstat.ProtoTCP, "10.8.0.1:5432", "postgres"), xvSocket(netstat.ProtoTCP, "0.0.0.0:6379", "redis"),
+			xvSocket(netstat.ProtoTCP, "203.0.113.80:6380", "redis")}
+		in.ifaces = []netstat.Interface{{}, iface("eth0", "10.0.0.2/24"), iface("eth1", "10.0.1.2/24"), iface("wg0", "10.8.0.1/24")}
+		for _, lo := range []struct {
+			addrs []string
+			bound string
+		}{{[]string{"127.0.0.1/8"}, "unreachable"}, {[]string{"127.0.0.1/8", "203.0.113.80/32"}, "open other"}} {
+			in.ifaces[0] = iface("lo", lo.addrs...)
+			got := append(xvStrangers(exposureRows(in)), fmt.Sprint(exposureDefaults(in, false)[0]))
+			want := []string{"tcp 10.8.0.1:5432 unreachable", "tcp 0.0.0.0:6379 refused policy", "tcp 203.0.113.80:6380 " + lo.bound, "{v4 refused refused}"}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s, lo with %s:\n got %q\nwant %q", name, lo.addrs, got, want)
+			}
+		}
+	}
+}
+
+// TestExposureOverIPv6: the way in over IPv6 follows IPv6's own default
+// routes, for an address on lo as for unique-local ones.
+func TestExposureOverIPv6(t *testing.T) {
+	for _, tt := range []struct{ name, lo, eth0, want string }{
+		{"an address on lo beside a trusted VPN", "2001:db8:80::1/128", "fd00::2/64", "tcp :::6379 refused policy"},
+		{"unique-local addresses only", "::1/128", "fd00::2/64", "tcp :::6379 refused policy"},
+		{"no address to come in at", "::1/128", "fe80::2/64", "tcp :::6379 unreachable"},
+	} {
+		h := xvHost(t)
+		h.loaded.V6 = fhParse(t, "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A INPUT -i wg0 -j ACCEPT\nCOMMIT\n")
+		d := xvDeps(h, newFakeDocker(), []netstat.Socket{xvSocket(netstat.ProtoTCP, "[::]:6379", "redis")})
+		d.interfaces = func() ([]netstat.Interface, error) {
+			return []netstat.Interface{{Name: "lo", Up: true, Loopback: true, Addrs: []netip.Prefix{netip.MustParsePrefix(tt.lo)}},
+				{Name: "eth0", Up: true, Addrs: []netip.Prefix{netip.MustParsePrefix(tt.eth0)}}, {Name: "wg0", Up: true}}, nil
+		}
+		got := slices.DeleteFunc(xvStrangers(xvView(t, h, d).Rows), func(l string) bool { return strings.HasPrefix(l, "tcp 0.0.0.0") })
+		if !slices.Equal(got, []string{tt.want}) {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestExposureOriginOfAContainersRule: docker-proxy serves a port in the
+// family the container has no address of, so the rule that opens it for the
+// container is an incoming one of UFW's. It is Darkpanel's all the same,
+// and an admin's own rule for that port is not.
+func TestExposureOriginOfAContainersRule(t *testing.T) {
+	v6 := func(tuples ...string) []ExposureRow {
+		in := xvWithRoutes(t)
+		in.sockets = nil
+		in.cur.V6 = fhParse(t, "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n:ufw6-user-input - [0:0]\n-A INPUT -j ufw6-user-input\n"+
+			"-A ufw6-user-input -p tcp -m tcp --dport 8080 -j ACCEPT\nCOMMIT\n")
+		for _, line := range tuples {
+			tuple, err := model.ParseTuple(line, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in.cfg.Rules6 = append(in.cfg.Rules6, tuple)
+		}
+		return slices.DeleteFunc(exposureRows(in), func(r ExposureRow) bool { return r.Family != "v6" })
+	}
+	comment := func(text string) string { return " comment=" + hex.EncodeToString([]byte(text)) }
+	const rule = "### tuple ### allow tcp 8080 ::/0 any ::/0 in"
+	const tag = "darkpanel:01J00000000000000000000001 "
+	ctr := comment(tag + "ctr 01J00000000000000000000002")
+	for _, tt := range []struct {
+		name   string
+		tuples []string
+		want   string
+	}{
+		{"the container's rule", []string{rule + ctr}, "open darkpanel"},
+		{"a rule from the firewall page", []string{rule + comment(tag+"web")}, "open ufw"},
+		{"a rule made by hand", []string{rule}, "open ufw"},
+		{"a rule made by hand beside the container's for one network", []string{strings.Replace(rule, "any ::/0 in", "any 2001:db8:5::/48 in", 1) + ctr, rule}, "open ufw"},
+		{"the container's rule for another port", []string{strings.Replace(rule, "8080", "8081", 1) + ctr}, "open ufw"},
+		{"the container's rule for the other protocol", []string{strings.Replace(rule, "tcp", "udp", 1) + ctr, rule}, "open ufw"},
+	} {
+		if got := xvStrangers(v6(tt.tuples...)); !slices.Equal(got, []string{"tcp :::8080 " + tt.want}) {
+			t.Errorf("%s: %q, want %s", tt.name, got, tt.want)
+		}
+	}
+}
+
+func xvDefaults(v ExposureView) string {
+	var out []string
+	for _, d := range v.Defaults {
+		out = append(out, d.Family+" "+d.In+" "+d.Forward)
+	}
+	return strings.Join(out, ", ")
+}
+
+// TestExposureDefaults: both families say what happens to a packet that no
+// rule names. On a host whose rules cannot all be read, only a refusal and a
+// missing address are certain.
+func TestExposureDefaults(t *testing.T) {
+	const foreign = "a foreign nftables hook"
+	accept := "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n"
+	only4 := []netstat.Interface{{Name: "eth0", Up: true, Addrs: []netip.Prefix{netip.MustParsePrefix("192.0.2.10/24")}}}
+	for _, tt := range []struct {
+		name string
+		edit func(h *fakeHost, d *deps)
+		want string
+	}{
+		{"UFW's policies", func(*fakeHost, *deps) {}, "v4 refused refused, v6 refused refused"},
+		{"nothing filters IPv6", func(h *fakeHost, _ *deps) { h.loaded.V6 = fhParse(t, accept) }, "v4 refused refused, v6 open open"},
+		{"no ip6tables", func(h *fakeHost, _ *deps) { h.loaded.V6 = nil }, "v4 refused refused, v6 unknown unknown"},
+		{"no IPv6 address", func(_ *fakeHost, d *deps) { d.interfaces = func() ([]netstat.Interface, error) { return only4, nil } }, "v4 refused refused, v6 unreachable refused"},
+		{"unread rules beside UFW", func(h *fakeHost, _ *deps) { h.loaded.Unsupported = []string{foreign} }, "v4 refused refused, v6 refused refused"},
+		{"unread rules alone", func(h *fakeHost, _ *deps) {
+			h.loaded.V4, h.loaded.V6, h.loaded.Unsupported = fhParse(t, accept), fhParse(t, accept), []string{foreign}
+		}, "v4 unknown unknown, v6 unknown unknown"},
+		{"unread rules that drop by default", func(h *fakeHost, _ *deps) {
+			h.loaded.V4, h.loaded.V6, h.loaded.Unsupported = fhParse(t, accept), fhParse(t, accept), []string{foreign}
+			h.loaded.Refuses = []fwstate.Refusal{{Hook: "ip input"}, {Hook: "ip6 forward"}}
+		}, "v4 refused unknown, v6 unknown refused"},
+		{"unread rules that drop by default, some interfaces trusted", func(h *fakeHost, _ *deps) {
+			h.loaded.V4, h.loaded.V6, h.loaded.Unsupported = fhParse(t, accept), fhParse(t, accept), []string{foreign}
+			h.loaded.Refuses = []fwstate.Refusal{{Hook: "ip input", Trusts: []string{"lo", "docker0", "wg*"}}, {Hook: "ip forward", Trusts: []string{"lo", "eth0"}},
+				{Hook: "ip6 input", Trusts: []string{"et*"}}, {Hook: "ip6 forward", Trusts: []string{"eth"}}}
+		}, "v4 refused unknown, v6 unknown refused"},
+		{"unread rules, the second chain trusts nobody", func(h *fakeHost, _ *deps) {
+			h.loaded.V4, h.loaded.V6, h.loaded.Unsupported = fhParse(t, accept), fhParse(t, accept), []string{foreign}
+			h.loaded.Refuses = []fwstate.Refusal{{Hook: "ip input", Trusts: []string{"eth0"}}, {Hook: "ip input"}}
+		}, "v4 refused unknown, v6 unknown unknown"},
+		{"unread rules that trust an interface, no default route", func(h *fakeHost, d *deps) {
+			h.loaded.V4, h.loaded.V6, h.loaded.Unsupported = fhParse(t, accept), fhParse(t, accept), []string{foreign}
+			h.loaded.Refuses = []fwstate.Refusal{{Hook: "ip input", Trusts: []string{"eth0"}}, {Hook: "ip6 input", Trusts: []string{"lo"}}}
+			d.routes = func(netstat.Family) ([]netstat.Route, error) { return nil, nil }
+		}, "v4 unknown unknown, v6 refused unknown"},
+		{"unread rules, no IPv6 address", func(h *fakeHost, d *deps) {
+			h.loaded.V4, h.loaded.V6, h.loaded.Unsupported = fhParse(t, accept), fhParse(t, accept), []string{foreign}
+			d.interfaces = func() ([]netstat.Interface, error) { return only4, nil }
+		}, "v4 unknown unknown, v6 unreachable unknown"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := xvHost(t)
+			d := xvDeps(h, newFakeDocker(), []netstat.Socket{xvSocket(netstat.ProtoTCP, "0.0.0.0:22", "sshd")})
+			tt.edit(h, &d)
+			v := xvView(t, h, d)
+			if got := xvDefaults(v); got != tt.want {
+				t.Errorf("defaults %q, want %q", got, tt.want)
+			}
+			if unread := h.loaded.Unsupported; !slices.Equal(v.Unsupported, unread) || (len(v.Rows) == 0) != (len(unread) > 0) {
+				t.Errorf("unsupported %q with %d rows, want %q and rows only without one", v.Unsupported, len(v.Rows), unread)
+			}
+		})
+	}
+	h := xvHost(t)
+	d := xvDeps(h, newFakeDocker(), nil)
+	d.routes = func(netstat.Family) ([]netstat.Route, error) { return nil, errors.New("no netlink") }
+	if _, err := (fw{d: d}).exposureView(context.Background(), h.env()); err == nil || !strings.Contains(err.Error(), "read the routes: no netlink") {
+		t.Errorf("err = %v, want the read failure", err)
+	}
+}
+
+func TestExposureUFW(t *testing.T) {
+	const (
+		unprinted = "# Table `filter' is incompatible, use 'nft' tool.\n"
+		more      = "# Table `filter' contains incompatible base-chains, use 'nft' tool to list them.\n"
+	)
+	for _, tt := range []struct {
+		name    string
+		enabled bool
+		loaded  string
+		want    string
+	}{
+		{"on", true, fhSave, "on"},
+		{"turned on, its table not printed", true, unprinted, "on"},
+		{"turned on, its chains gone from a table with others", true, more + "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n", "not loaded"},
+		{"off, its table not printed", false, unprinted, "off"},
+		{"turned on, its chains gone", true, "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n", "not loaded"},
+		{"off", false, "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n", "off"},
+	} {
+		h := xvHost(t)
+		s := h.state()
+		s.Enabled = tt.enabled
+		h.setState(s)
+		h.loaded.V4 = fhParse(t, tt.loaded)
+		if v := xvView(t, h, xvDeps(h, newFakeDocker(), nil)); v.UFW != tt.want {
+			t.Errorf("%s: ufw %q, want %q", tt.name, v.UFW, tt.want)
+		}
+		h.loaded.Unsupported = []string{"a foreign nftables hook"}
+		if v := xvView(t, h, xvDeps(h, newFakeDocker(), nil)); v.UFW != tt.want {
+			t.Errorf("%s, with unread rules: ufw %q, want %q", tt.name, v.UFW, tt.want)
+		}
+	}
+}
+
+// TestExposureAfterUFWIsGone: the agent learns that UFW was removed only when
+// it connects again. Until then the read says so itself, with the code of a
+// module that is not available.
+func TestExposureAfterUFWIsGone(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		edit func(h *fakeHost)
+	}{
+		{"purged", func(h *fakeHost) {
+			if err := os.RemoveAll(filepath.Join(h.root, "etc")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"removed, its files left", func(h *fakeHost) {
+			h.loaded.V4 = fhParse(t, "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n")
+		}},
+	} {
+		h := xvHost(t)
+		tt.edit(h)
+		if err := os.Remove(filepath.Join(h.root, ufwPath)); err != nil {
+			t.Fatal(err)
+		}
+		_, err := fw{d: xvDeps(h, newFakeDocker(), nil)}.exposureView(context.Background(), h.env())
+		var e *errcode.Error
+		if !errors.As(err, &e) || e.Code != errcode.ModuleUnavailable || !strings.Contains(e.Detail, "/usr/sbin/ufw is missing") {
+			t.Errorf("%s: err = %v, want %s", tt.name, err, errcode.ModuleUnavailable)
+		}
+	}
+	h := xvHost(t)
+	if err := os.Remove(filepath.Join(h.root, "/etc/ufw/ufw.conf")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (fw{d: xvDeps(h, newFakeDocker(), nil)}).exposureView(context.Background(), h.env()); err == nil || !strings.Contains(err.Error(), "ufw.conf is missing") {
+		t.Errorf("err = %v, want the missing file of a UFW that is there", err)
+	}
+}
+
+// TestExposureDockerUnavailable: Docker costs its published ports alone, also
+// when it fails or hangs: it has a time of its own, and so has Tailscale.
+func TestExposureDockerUnavailable(t *testing.T) {
+	socks := []netstat.Socket{xvSocket(netstat.ProtoTCP, "0.0.0.0:22", "sshd")}
+	unreachable, broken := newFakeDocker(), newFakeDocker()
+	unreachable.err, broken.err = dockerapi.ErrUnavailable, errors.New("dockerapi: GET /networks: 500")
+	slow := &xvSlowDocker{fakeDocker: newFakeDocker()}
+	for _, tt := range []struct {
+		d    dockerAPI
+		want string
+	}{{newFakeDocker(), ""}, {unreachable, dfUnreachable}, {broken, "dockerapi: GET /networks: 500"}, {slow, "Docker did not answer in time"}} {
+		h := xvHost(t)
+		d := xvDeps(h, nil, socks)
+		d.docker = tt.d
+		d.shieldsUp = func(ctx context.Context) (bool, bool, error) {
+			if given := xvGiven(ctx); given <= 0 || given > exposureDaemon {
+				t.Errorf("Tailscale has %s to answer, want at most %s", given, exposureDaemon)
+			}
+			if tt.d == slow && slow.over() == nil {
+				t.Error("Tailscale shares Docker's time")
+			}
+			return false, false, nil
+		}
+		v := xvView(t, h, d)
+		if v.DockerUnavailable != tt.want {
+			t.Errorf("dockerUnavailable %q, want %q", v.DockerUnavailable, tt.want)
+		}
+		xvWantLines(t, xvStrangers(v.Rows), []string{"tcp 0.0.0.0:22 open ufw"})
+	}
+	if slow.given <= 0 || slow.given > exposureDaemon {
+		t.Errorf("Docker had %s to answer, want at most %s", slow.given, exposureDaemon)
+	}
+}
+
+// xvGiven is the time that is left of ctx, 0 without an end.
+func xvGiven(ctx context.Context) time.Duration {
+	until, ok := ctx.Deadline()
+	if !ok {
+		return 0
+	}
+	return time.Until(until)
+}
+
+// xvSlowDocker is a daemon that would never answer: it keeps how long it was
+// given, and over says whether that time has ended.
+type xvSlowDocker struct {
+	*fakeDocker
+	given time.Duration
+	over  func() error
+}
+
+func (d *xvSlowDocker) ListNetworks(ctx context.Context, _ dockerapi.Filters) ([]dockerapi.Network, error) {
+	d.given, d.over = xvGiven(ctx), ctx.Err
+	return nil, context.DeadlineExceeded
+}
+
+// TestExposurePrivateSources: the module's own settings decide what counts as
+// private.
+func TestExposurePrivateSources(t *testing.T) {
+	h := xvHost(t)
+	settings := dockerfw.DefaultSettings()
+	settings.PrivateSources = []netip.Prefix{netip.MustParsePrefix("10.9.0.0/16")}
+	if err := h.db.Write(context.Background(), func(tx *sql.Tx) error {
+		return writeDockerConfig(context.Background(), tx, dockerConfig{Settings: settings})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v := xvView(t, h, xvDeps(h, newFakeDocker(), []netstat.Socket{xvSocket(netstat.ProtoTCP, "0.0.0.0:22", "sshd")}))
+	if got := xvClass(v.Rows[0], "private").Range; got != "10.9.0.0/16" {
+		t.Errorf("private range %q, want the one of the settings", got)
 	}
 }
