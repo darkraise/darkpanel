@@ -54,6 +54,7 @@ type Snapshot struct {
 	// PreRestoreOf is the plan whose restore took this snapshot of the
 	// target before overwriting it.
 	PreRestoreOf string `json:"preRestoreOf,omitempty"`
+	OtherHost    bool   `json:"otherHost,omitempty" jsonschema_description:"Taken by another host that uses the repository, or by this one before it was enrolled anew."`
 	Incomplete   bool   `json:"incomplete,omitempty" jsonschema_description:"restic could not read every file when the snapshot was taken, so it lacks some."`
 	Unconfirmed  bool   `json:"unconfirmed,omitempty" jsonschema_description:"A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."`
 }
@@ -417,7 +418,7 @@ func (snapshotList) Read(ctx context.Context, env core.Env, in SnapshotListInput
 			continue
 		}
 		s := Snapshot{ID: rs.ID, Time: rs.Time.UTC(), Plan: tagValue(rs.Tags, "plan:"), Kind: tagValue(rs.Tags, "kind:"),
-			Size: rs.Summary.TotalBytesProcessed}
+			Size: rs.Summary.TotalBytesProcessed, OtherHost: rs.Host != env.HostID}
 		if slices.Contains(rs.Tags, "pre-restore") {
 			s.Plan, s.PreRestoreOf = "", tagValue(rs.Tags, "restore-of:")
 		}

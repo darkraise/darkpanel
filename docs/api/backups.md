@@ -1080,6 +1080,7 @@ Returned in the `output` field of the response.
 | `snapshots[].id` | string | yes |  |
 | `snapshots[].incomplete` | boolean | no | restic could not read every file when the snapshot was taken, so it lacks some. |
 | `snapshots[].kind` | string | yes | Values: files, volume, db. |
+| `snapshots[].otherHost` | boolean | no | Taken by another host that uses the repository, or by this one before it was enrolled anew. |
 | `snapshots[].plan` | string | no |  |
 | `snapshots[].preRestoreOf` | string | no |  |
 | `snapshots[].size` | integer | yes | The bytes the snapshot holds. |

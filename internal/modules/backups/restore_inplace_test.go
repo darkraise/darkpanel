@@ -1485,6 +1485,32 @@ func TestInplacePlanNamesTheOwner(t *testing.T) {
 	}
 }
 
+// The snapshot of another host at the repository can have this host's plan and
+// paths, so the plan of a restore in place says whose it is.
+func TestInplacePlanTellsAnotherHostsSnapshot(t *testing.T) {
+	r := newInplaceRig(t)
+	line := func() string {
+		t.Helper()
+		pv, err := r.planRestore("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: restoreKindFiles})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range pv.Diff {
+			if strings.Contains(l.Text, "host id") {
+				return l.Op + " " + l.Text
+			}
+		}
+		return ""
+	}
+	if got := line(); got != "" {
+		t.Errorf("of this host's own snapshot the plan says %q", got)
+	}
+	r.fake.snap["hostname"] = otherHost
+	if got, want := line(), "~ snapshot "+snapID(0)[:8]+" is of another host, or of this one before it was enrolled anew: its host id is "+otherHost; got != want {
+		t.Errorf("the plan says %q\nwant %q", got, want)
+	}
+}
+
 // TestPlansTellOfAnIncompleteSnapshot: a snapshot that lacks files restores
 // what it has, and the plan says before what becomes of the rest.
 func TestPlansTellOfAnIncompleteSnapshot(t *testing.T) {

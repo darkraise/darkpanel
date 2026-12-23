@@ -64,6 +64,10 @@
           "preRestoreOf": {
             "type": "string"
           },
+          "otherHost": {
+            "type": "boolean",
+            "description": "Taken by another host that uses the repository, or by this one before it was enrolled anew."
+          },
           "incomplete": {
             "type": "boolean",
             "description": "restic could not read every file when the snapshot was taken, so it lacks some."

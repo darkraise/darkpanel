@@ -336,7 +336,7 @@ hosts that have the repository already. The backup plans of the two leave each
 other's snapshots alone, also when they have the same name. Both hosts hold the
 password, though, so whoever controls one of them can read and delete the
 backups of the other, and whoever may read one in Darkpanel sees the snapshots
-of both. The one-line command of the recovery kit restores the newest files of
+of both, those of the other host marked. The one-line command of the recovery kit restores the newest files of
 either host: list the snapshots and pick one by its host. To move files from one
 host to another without that, restore a copy and copy it over.
 `backups.repo.reveal` shows the recovery kit again, under a step-up, while
@@ -600,7 +600,10 @@ The snapshot list of a repository shows what restic holds there, newest
 first: when each snapshot was taken, the plan that took it, whether
 it holds files, a volume or a database, its source and its size. A snapshot
 a restore took of its target before overwriting it is marked with the plan
-it belongs to.
+it belongs to. Those that another host at the same repository took are marked
+"Other host". So are this host's own from before it was enrolled under a new
+record, since a snapshot has the id of its host's record. The plan of a restore
+in place names that id.
 
 A snapshot that lacks files, because restic could not read them, is listed as
 "Incomplete". It restores what it has. The plan of the restore says so, with the

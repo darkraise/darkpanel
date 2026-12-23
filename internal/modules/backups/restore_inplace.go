@@ -359,7 +359,11 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		return core.PlanOutcome{}, err
 	}
 	from := "snapshot " + shortID(snap.ID) + " of " + snap.Time.UTC().Format(time.RFC3339)
-	var diff []core.DiffLine
+	var diff, whose []core.DiffLine
+	if snap.Host != env.HostID {
+		whose = append(whose, core.DiffLine{Op: "~", Text: "snapshot " + shortID(snap.ID) +
+			" is of another host, or of this one before it was enrolled anew: its host id is " + snap.Host})
+	}
 	var keys, running []string
 	pre, state := true, ""
 	switch in.Kind {
@@ -414,7 +418,7 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 			"backup plan %s is running; the restore waits up to %s for it and fails when it has not ended by then", slug, h.m.d.lockWait)})
 	}
 	return core.PlanOutcome{
-		Diff: diff, Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
+		Diff: append(whose, diff...), Guards: []core.Guard{}, Confirmation: t.slug, LockKeys: keys,
 		StateHash: digest("restore in place", repo.Location, snap.ID, in.Kind, strings.Join(in.Paths, "\n"), t.mount,
 			strings.Join(keys, "\n"), strings.Join(running, "\n"), in.NewName, state),
 	}, nil

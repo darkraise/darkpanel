@@ -232,6 +232,23 @@ func TestSnapshotListPages(t *testing.T) {
 	}
 }
 
+// Two hosts can use one repository, and their plans can have the same name and
+// sources, so the list tells the snapshots of the other one.
+func TestSnapshotListTellsAnotherHostsSnapshots(t *testing.T) {
+	r := newSnapRig(t)
+	mine := resticSnap(1, agentT0.Add(-time.Hour), "darkpanel", "plan:nightly", "kind:files")
+	theirs := resticSnap(0, agentT0.Add(-2*time.Hour), "darkpanel", "plan:nightly", "kind:files")
+	theirs["hostname"] = otherHost
+	raw, err := json.Marshal([]map[string]any{mine, theirs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.fake.out = func(core.Cmd) (string, error) { return string(raw) + "\n", nil }
+	if l := r.list("").Snapshots; len(l) != 2 || l[0].OtherHost || !l[1].OtherHost {
+		t.Errorf("listed %+v, want the second marked as another host's", l)
+	}
+}
+
 // The list says which snapshots lack files: the tag tells it on every host, and
 // the run's record when the tag could not be set.
 func TestSnapshotListSaysWhatIsIncomplete(t *testing.T) {

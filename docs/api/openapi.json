@@ -3923,6 +3923,10 @@
             ],
             "type": "string"
           },
+          "otherHost": {
+            "description": "Taken by another host that uses the repository, or by this one before it was enrolled anew.",
+            "type": "boolean"
+          },
           "plan": {
             "type": "string"
           },
