@@ -400,7 +400,7 @@ func TestW12cCheckComparesFirewallAndIPv6(t *testing.T) {
 }
 
 // TestCheckOnNFT: while Docker uses nftables and the integration is off, UFW's
-// incoming rules reach no container port, so a deployment that asks for them is
+// incoming rules open no container port over IPv4, so a deployment that asks for them is
 // refused; one without adds no rule of UFW's and says that it opened no port.
 func TestCheckOnNFT(t *testing.T) {
 	yes, no := true, false
@@ -425,7 +425,7 @@ func TestCheckOnNFT(t *testing.T) {
 		if ckCode(err) != tc.want || tc.want == "" && err != nil {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
 		}
-		if tc.want == errcode.ModuleUnavailable && !strings.Contains(ckDetail(err), "turn the Docker integration on, or deploy without opening ports") {
+		if tc.want == errcode.ModuleUnavailable && !strings.Contains(ckDetail(err), "open no container port over IPv4 while Docker uses its nftables backend: turn the Docker integration on, or deploy without opening ports") {
 			t.Errorf("%s: %q", tc.name, ckDetail(err))
 		}
 	}

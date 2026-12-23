@@ -240,7 +240,7 @@ walk("Nginx Proxy Manager", async (page, shot) => {
   await load(page, `/hosts/${HOST_ID}/npm`, page.getByRole("link", { name: "Open the firewall" }))
   await shot("npm-closed")
   host.docker = dockerStates.nftablesOpen
-  await load(page, `/hosts/${HOST_ID}/npm`, page.getByText("Ports 80 and 443 will be open to everyone."))
+  await load(page, `/hosts/${HOST_ID}/npm`, page.getByText("Ports 80 and 443 will be open to everyone over IPv4."))
   await shot("npm-open")
 })
 

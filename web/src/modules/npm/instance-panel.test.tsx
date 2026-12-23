@@ -143,13 +143,16 @@ test.each([
 test.each([
   ["closes them", dockerStates.nftablesOff, "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host.", true],
   ["closes them unless a rule opens them", dockerStates.nftablesSome, "Turn the integration on before you deploy: UFW opens 80 and 443 only where a rule says so.", true],
-  ["leaves them open", dockerStates.nftablesOpen, "Ports 80 and 443 will be open to everyone.", false],
-])("asks for no UFW rule while Docker uses nftables without the integration, which %s", async (_, docker, text, link) => {
-  const { calls } = ipRender(ipNotDeployed(), { [IP_DOCKER]: { body: docker } })
+  ["leaves them open", dockerStates.nftablesOpen, "Ports 80 and 443 will be open to everyone over IPv4.", false],
+  ["leaves them open while UFW is off", dockerStates.nftablesOpen, "Ports 80 and 443 will be open to everyone.", false, false],
+])("asks for no UFW rule while Docker uses nftables without the integration, which %s", async (_, docker, text, link, active = true) => {
+  const { calls } = ipRender(ipNotDeployed(), { [IP_DOCKER]: { body: docker }, [IP_FWSTATUS]: { body: fwStatus({ active }) } })
   const user = userEvent.setup()
   const form = within(await screen.findByRole("form", { name: "Deploy" }))
   expect(await form.findByText(text)).toBeTruthy()
   expect(form.queryByText("The deploy allows ports 80 and 443 in the firewall as its last step.")).toBeNull()
+  const six = form.queryByRole("group", { name: "Open them over IPv6" })
+  expect(six?.textContent.includes("sudo ufw allow proto tcp from ::/0 to any port 80,443")).toBe(docker === dockerStates.nftablesOpen && active ? true : undefined)
   expect(form.queryByRole("link", { name: "Open the firewall" })?.getAttribute("href")).toBe(link ? "/hosts/h1/firewall" : undefined)
   await user.type(form.getByLabelText("Let's Encrypt email"), "ops@example.com")
   await user.click(form.getByRole("button", { name: "Plan" }))

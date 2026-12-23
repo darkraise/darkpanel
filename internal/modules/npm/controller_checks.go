@@ -67,10 +67,11 @@ func (n nm) instanceCheckRead(ctx context.Context, env core.Env, in CheckInput) 
 		if err != nil {
 			return core.Revealed[CheckResult]{}, err
 		}
-		// Docker's nftables rules forward a container's port past UFW's incoming rules.
+		// Docker's nftables rules forward a container's port past UFW's incoming rules,
+		// but for what docker-proxy serves: IPv6, on a network without it.
 		beside := d.Backend != nil && d.Backend.Strategy == dockerfw.BackendNFTables && !in.Integration
 		if beside && in.Firewall != nil && *in.Firewall {
-			return refuse(errcode.ModuleUnavailable, "UFW's incoming rules do not reach container ports while Docker uses its nftables backend: "+
+			return refuse(errcode.ModuleUnavailable, "UFW's incoming rules open no container port over IPv4 while Docker uses its nftables backend: "+
 				"turn the Docker integration on, or deploy without opening ports")
 		}
 		if !beside && in.Firewall != nil && st.Supported != *in.Firewall {

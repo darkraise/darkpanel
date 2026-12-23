@@ -57,10 +57,12 @@ and refuse with `npm.not_public` otherwise.
     allows ports 80 and 443 as UFW rules in its last step, for IPv6 too when
     UFW's IPv6 setting is on. That step waits for your confirmation too.
   - With the integration off where Docker uses nftables, such rules do not reach
-    a container, so the deploy opens nothing. Turn the integration on before you
-    deploy: otherwise UFW's default for routed traffic decides, which closes
-    ports 80 and 443 unless a `ufw route allow` of yours fits them or, if it is
-    `ACCEPT`, opens them to everyone.
+    a container over IPv4, so the deploy opens nothing. Turn the integration on
+    before you deploy. Otherwise UFW's default for routed traffic decides over
+    IPv4: it closes ports 80 and 443 unless a `ufw route allow` of yours fits
+    them or, if it is `ACCEPT`, opens them to everyone. Over IPv6 they stay
+    closed, because NPM's network is IPv4 only and UFW's incoming rules decide
+    there. Open them with `sudo ufw allow proto tcp from ::/0 to any port 80,443`.
   - With the integration off on a host whose firewall Darkpanel cannot manage,
     open the ports yourself.
 
@@ -81,7 +83,8 @@ The page has four tabs.
   status of the host and says how the ports will be opened: by the integration,
   by UFW rules the deploy adds, or by you. Where Docker uses nftables and the
   integration is off, it says that UFW closes the ports, with a link to the
-  firewall page, or that they will be open to everyone. **Plan** shows the plan
+  firewall page, or that they will be open to everyone, over IPv6 with a command
+  of its own. **Plan** shows the plan
   of `npm.instance.deploy-public` version 2 with what the form read. Once an
   instance exists, the tab lists its status, whether its API answers, its image
   and the image this release pins, the admin email, whether it is public, and
@@ -448,7 +451,7 @@ an object of those names lacks the module's label.
 | `npm.unhealthy` | The instance does not answer as expected. Among other causes: its container is missing or stopped, its API is unreachable, NPM refused the stored administrator's login, an upgrade's new container did not answer, NPM's API could not list the proxy hosts that an attach, an undone detach, an upgrade or the undo of a finished upgrade checks first, or nginx could not be reloaded for a reason other than its configuration test. | Read the message. Run `npm instance status`, start the container with the docker module if it stopped, and for a failed upgrade check that the original was restored. For a refused upgrade or undo, start NPM and retry, or remove and redeploy the instance. |
 | `derp.port_in_use` | A program listens on port 80 or 443, or a DERP server is installed on the host. | Stop the program, remove the DERP server, or use another host. |
 | `module.unavailable` | The host runs Docker older than 28.0, or the raw-table protection is not loaded. | Update Docker or load its protection, then plan again. |
-| `module.unavailable` with `UFW's incoming rules do not reach container ports while Docker uses its nftables backend: turn the Docker integration on, or deploy without opening ports` | `--firewall` was given although Docker uses nftables and the integration is off. | Turn the integration on, then plan with `--integration`. Or plan without `--firewall` and see to the ports yourself. |
+| `module.unavailable` with `UFW's incoming rules open no container port over IPv4 while Docker uses its nftables backend: turn the Docker integration on, or deploy without opening ports` | `--firewall` was given although Docker uses nftables and the integration is off. | Turn the integration on, then plan with `--integration`. Or plan without `--firewall` and see to the ports yourself, over IPv6 with a rule of UFW's. |
 | `docker.in_use` | A Docker object of the module's names exists before a deploy, or another container uses the network or a volume you remove. | Remove or rename the object, or disconnect the container the message names. |
 | `backups.busy` | A [backup run or a restore in place](backups.md#runs) works on a volume of the instance, whose container it keeps stopped: the instance is not removed or upgraded meanwhile, and its deploy or upgrade not undone. | Wait until the backup plan or the restore that the message names has ended, then retry. |
 | `request.invalid_input` | An input is wrong: for example the `acmeEmail`, a domain, a rule of an access list, an instance that already exists, or an object that proxy hosts still use. | The message names the field. Correct it. |

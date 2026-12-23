@@ -10,6 +10,7 @@ import { Spinner } from "darkraise-ui/components/spinner"
 import { CircleArrowUp, Globe, ShieldAlert } from "lucide-react"
 import { readResource, request } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
+import { CommandBlock } from "@/components/command-block"
 import { Fact } from "@/components/visual/fact"
 import { ResourceCard } from "@/components/visual/resource-card"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -29,11 +30,66 @@ function isAdminPassword(v: unknown): v is AdminPassword {
   return typeof v === "object" && v !== null && typeof (v as AdminPassword).email === "string" && typeof (v as AdminPassword).password === "string"
 }
 
+interface PortsNoteProps {
+  hostId: string
+  integration: boolean
+  firewall: boolean
+  docker: DockerStatus
+  status: FirewallStatus
+}
+
+// PortsNote says who opens the instance's ports 80 and 443.
+export function PortsNote({ hostId, integration, firewall, docker, status }: PortsNoteProps) {
+  return (
+    <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+      {integration ? (
+        <p>The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container.</p>
+      ) : (
+        <>
+          <p>The Docker firewall integration is off.</p>
+          {docker.backend?.strategy === "nftables" ? (
+            docker.backend.published === "open" ? (
+              status.active ? (
+                <>
+                  <p>Ports 80 and 443 will be open to everyone over IPv4.</p>
+                  <p>Over IPv6 UFW closes them, unless a rule of its own allows them.</p>
+                  {status.configured.ipv6 && <CommandBlock label="Open them over IPv6" text="sudo ufw allow proto tcp from ::/0 to any port 80,443" />}
+                </>
+              ) : (
+                <p>Ports 80 and 443 will be open to everyone.</p>
+              )
+            ) : (
+              <>
+                <p>
+                  {docker.backend.published === "some"
+                    ? "Turn the integration on before you deploy: UFW opens 80 and 443 only where a rule says so."
+                    : "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host."}
+                </p>
+                <Link to={`/hosts/${encodeURIComponent(hostId)}/firewall`} className="self-start underline underline-offset-4">
+                  Open the firewall
+                </Link>
+              </>
+            )
+          ) : firewall ? (
+            <>
+              <p>The deploy allows ports 80 and 443 in the firewall as its last step.</p>
+              <p>Then check them from outside and confirm that the instance is public.</p>
+            </>
+          ) : (
+            <p>Open ports 80 and 443 to the internet yourself, then confirm that the instance is public.</p>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
 // DeployForm deploys NPM through npm.instance.deploy-public v2. The composite
 // opens ports 80 and 443 for the NPM container when the host's Docker firewall
 // integration is on, and otherwise as UFW rules when Darkpanel can manage the
-// host's firewall, for IPv6 too when UFW's IPv6 setting is on. UFW's rules do
-// not reach a container while Docker uses nftables. So the form reads
+// host's firewall, for IPv6 too when UFW's IPv6 setting is on. While Docker
+// uses nftables, UFW's incoming rules decide over IPv6 alone, where docker-proxy
+// serves a container of a network without it. So the form reads
 // firewall.docker and firewall.status first and sends what it read.
 function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) {
   const base = useId()
@@ -81,40 +137,7 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
                 </Alert>
               ),
           )}
-          {docker.isSuccess && status.isSuccess && (
-            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-              {integration ? (
-                <p>The Docker firewall integration is on: ports 80 and 443 are opened for the NPM container.</p>
-              ) : (
-                <>
-                  <p>The Docker firewall integration is off.</p>
-                  {nftables ? (
-                    docker.data.backend?.published === "open" ? (
-                      <p>Ports 80 and 443 will be open to everyone.</p>
-                    ) : (
-                      <>
-                        <p>
-                          {docker.data.backend?.published === "some"
-                            ? "Turn the integration on before you deploy: UFW opens 80 and 443 only where a rule says so."
-                            : "Turn the integration on before you deploy: UFW closes ports 80 and 443 on this host."}
-                        </p>
-                        <Link to={`/hosts/${encodeURIComponent(hostId)}/firewall`} className="self-start underline underline-offset-4">
-                          Open the firewall
-                        </Link>
-                      </>
-                    )
-                  ) : firewall ? (
-                    <>
-                      <p>The deploy allows ports 80 and 443 in the firewall as its last step.</p>
-                      <p>Then check them from outside and confirm that the instance is public.</p>
-                    </>
-                  ) : (
-                    <p>Open ports 80 and 443 to the internet yourself, then confirm that the instance is public.</p>
-                  )}
-                </>
-              )}
-            </div>
-          )}
+          {docker.isSuccess && status.isSuccess && <PortsNote hostId={hostId} integration={integration} firewall={firewall} docker={docker.data} status={status.data} />}
         </div>
         <div>
           <Button type="submit" disabled={!ready}>
