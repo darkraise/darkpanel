@@ -88,7 +88,7 @@ test("a record that is added, or gets another name, is shown whatever was search
   await user.type(screen.getByLabelText("Name"), "zebra")
   await user.type(screen.getByLabelText("IPv4 address"), "203.0.113.7")
   await apply(user)
-  await waitFor(() => expect(names().at(-1)).toBe("zebra.example.com"))
+  await waitFor(() => expect(names().pop()).toBe("zebra.example.com"))
   expect([find().value, count()]).toEqual(["", "Showing 172 of 172 records"])
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add record" })))
 
@@ -98,7 +98,7 @@ test("a record that is added, or gets another name, is shown whatever was search
   await user.clear(screen.getByLabelText("Name"))
   await user.type(screen.getByLabelText("Name"), "zulu")
   await apply(user)
-  await waitFor(() => expect(names().at(-1)).toBe("zulu.example.com"))
+  await waitFor(() => expect(names().pop()).toBe("zulu.example.com"))
   expect([find().value, count()]).toEqual(["", "Showing 172 of 172 records"])
 }, 20_000)
 
@@ -112,11 +112,11 @@ test("the changes made here lead to their page, and the copy is a file with the 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 
   const files: Blob[] = []
+  const saves: string[][] = []
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (file: Blob) => `blob:${files.push(file)}`, revokeObjectURL: () => undefined }))
   const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
     saves.push([this.download, this.href])
   })
-  const saves: string[][] = []
   await press(user, "Download a copy")
   await waitFor(() => expect(saved).toHaveBeenCalledOnce())
   expect(saves).toEqual([["example.com-2026-12-22.txt", "blob:1"]])
