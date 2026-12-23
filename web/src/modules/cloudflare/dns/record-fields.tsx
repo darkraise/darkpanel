@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { CheckField, Picker, TextField } from "@/components/form-dialog"
-import { FORM_KINDS, fullName, hiddenIn, ownValue, visible, type FormKind } from "./dns"
+import { hiddenIn, visible } from "@/lib/visible"
+import { FORM_KINDS, fullName, ownValue, type FormKind } from "./dns"
 import { LETS_ENCRYPT, ttlOptions, type RecordDraft, type RecordErrors, type RecordField } from "./record-draft"
 import { LockNote } from "./refusal"
 import type { DnsRecord, Zone } from "./types"

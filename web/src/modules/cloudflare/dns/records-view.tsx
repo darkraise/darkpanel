@@ -13,7 +13,8 @@ import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import { FALLBACK_FOCUS, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
-import { beforeZone, findRecords, FIRST_VIEW, PAGE_SIZE, proxyText, rowItems, ttlText, valueText, visible, whyLocked, type Filter, type RecordPick, type RowItem, type View } from "./dns"
+import { visible } from "@/lib/visible"
+import { beforeZone, findRecords, FIRST_VIEW, PAGE_SIZE, proxyText, rowItems, ttlText, valueText, whyLocked, type Filter, type RecordPick, type RowItem, type View } from "./dns"
 import type { DnsRecord, RecordList, Zone } from "./types"
 
 type OnPick = (record: DnsRecord, pick: RecordPick) => void

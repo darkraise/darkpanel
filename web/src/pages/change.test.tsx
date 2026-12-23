@@ -108,6 +108,18 @@ test("an unresolved effect is previewed before it is accepted", async () => {
   expect((await screen.findByText("accept by user:u1")).textContent).toBe("accept by user:u1")
 })
 
+test("a preview writes out the characters that nobody sees", async () => {
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange() },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [cpgEffect({ after: { state: { comment: "a\u202eb" } } })] } },
+    "GET /api/v1/changes/c1/effects/1/observe": { body: cpgObserve({ current: { state: { comment: "Ask Mia first\u202e", text: "one\ntwo" } } }) },
+  })
+  await userEvent.click(await screen.findByRole("button", { name: "Preview effect 1" }))
+  const dialog = await screen.findByRole("dialog", { name: "Resolve effect 1" })
+  expect((await within(dialog).findByLabelText("Now")).textContent).toBe(['{', String.raw`  "comment": "Ask Mia first\u202e",`, String.raw`  "text": "one\ntwo"`, '}'].join("\n"))
+  expect(within(dialog).getByLabelText("Intended").textContent).toBe(['{', String.raw`  "comment": "a\u202eb"`, '}'].join("\n"))
+})
+
 test("several matching objects need a choice before reconcile, and allowed limits the resolutions", async () => {
   const calls = cpgRender({
     "GET /api/v1/changes/c1": { body: cpgChange() },

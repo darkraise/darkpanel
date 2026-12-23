@@ -33,6 +33,7 @@ import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
+import { visible } from "@/lib/visible"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { ChangeActions } from "./change-actions"
@@ -79,7 +80,8 @@ function Doc({ label, doc }: { label: string; doc: StateDoc | null }) {
     <div className="flex flex-col gap-1">
       <span className="text-sm font-medium">{label}</span>
       <pre aria-label={label} className="overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs">
-        {doc === null ? "—" : JSON.stringify(doc.state, null, 2)}
+        {/* Its values can come from others, such as the comment of a DNS record. */}
+        {doc === null ? "—" : JSON.stringify(doc.state, null, 2).split("\n").map(visible).join("\n")}
       </pre>
     </div>
   )

@@ -1,6 +1,7 @@
 import { ApiError } from "@/api/client"
 import type { Host } from "@/api/types"
 import type { Review } from "@/lib/reviews"
+import { visible } from "@/lib/visible"
 import type { StateView } from "../types"
 import type { ChangeKind, DnsRecord, RecordChange, RecordLock, Zone } from "./types"
 
@@ -120,19 +121,6 @@ export function showText(content: string): string {
 export const ownValue = ({ type, content }: DnsRecord) => (type === "TXT" ? showText(content) : content)
 
 export const valueText = (record: DnsRecord) => `${record.priority === null ? "" : `${record.priority} `}${ownValue(record)}`
-
-const HIDDEN = /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/gu
-const escaped = (char: string) => {
-  const code = char.codePointAt(0)!.toString(16)
-  return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, "0")}`
-}
-
-// visible writes the characters that a reader does not see, or that turn the direction
-// of a text, as \u202e. Whoever may edit a domain can put them there.
-export const visible = (text: string) => text.replace(HIDDEN, escaped)
-
-// hiddenIn lists these characters of text, each once.
-export const hiddenIn = (text: string) => [...new Set(text.match(HIDDEN) ?? [])].map(escaped)
 
 // proxyText says whether visitors of a record's name pass the proxy, null for a kind
 // that cannot be proxied.

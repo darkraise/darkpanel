@@ -317,7 +317,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A change that takes the address away from a name in use, or that puts a name of agents or of a DERP server behind the proxy, is refused without an override. A guard stops one that hits mail, certificates or other names, or that makes a hidden address public, until an admin overrides it (`internal/modules/cloudflare/records`, `internal/controller/server/names.go`).
 - One change of a record at a time checks the domain and writes, so that two changes which are harmless alone cannot take a name away together (`internal/modules/cloudflare/dns_gate.go`).
 - An agent can claim one name, which is checked as a name. That can only refuse a change, and only while the agent is connected. The refusal and the host's page name the host, and revoking the host ends the claim (`internal/controller/server/names.go`).
-- Characters that nobody sees, or that turn the direction of a text, are shown as codes in plans and on the pages, and no text of an error from Cloudflare is shown (`internal/modules/cloudflare`, `web/src/modules/cloudflare/dns`).
+- Characters that nobody sees, or that turn the direction of a text, are shown as codes in plans, on the pages and in the effects of a change, and no text of an error from Cloudflare is shown (`internal/modules/cloudflare`, `web/src/modules/cloudflare/dns`, `web/src/lib/visible.ts`).
 - The address of the API is a constant, ids are checked and escaped, and a domain has to belong to the connected account (`internal/modules/cloudflare/dns_client.go`).
 
 #### Residual risk

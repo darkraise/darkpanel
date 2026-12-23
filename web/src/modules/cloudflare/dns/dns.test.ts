@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, test } from "vitest"
 import { ApiError } from "@/api/client"
+import { hiddenIn, visible } from "@/lib/visible"
 import {
   answeredBy,
   beforeZone,
@@ -9,7 +10,6 @@ import {
   dnssecText,
   findRecords,
   fullName,
-  hiddenIn,
   inWords,
   lockText,
   lockWords,
@@ -21,7 +21,6 @@ import {
   showText,
   ttlText,
   valueText,
-  visible,
   whyLocked,
   zoneState,
 } from "./dns"
