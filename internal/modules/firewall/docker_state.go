@@ -210,6 +210,17 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 	if dockerread.OnNFTables(st.det.Driver) {
 		st.backend = dockerfw.BackendNFTables
 		st.nftMissing, st.det.RawProtection = dockerread.NFTables(cur.NFT, facts, internal, st.start)
+		if len(st.nftMissing) > 0 {
+			// cur is older than the facts. What a container started in between lacks
+			// there is no fault of Docker's tables.
+			now, err := f.d.readLoaded(ctx, env)
+			if err != nil {
+				return dockerState{}, fmt.Errorf("firewall: read Docker's tables again: %w", err)
+			}
+			missing, protected := dockerread.NFTables(now.NFT, facts, internal, st.start)
+			st.nftMissing = slices.DeleteFunc(st.nftMissing, func(part string) bool { return !slices.Contains(missing, part) })
+			st.det.RawProtection = st.det.RawProtection || protected
+		}
 	} else if st.det.DockerVariant, st.det.RawProtection, err = dockerread.IPTables(ctx, env, f.d.readVariant, facts, internal); err != nil {
 		return dockerState{}, err
 	}

@@ -640,6 +640,32 @@ func TestNFTUnsupported(t *testing.T) {
 	}
 }
 
+// TestDockerStartsMeanwhile: the tables are listed before Docker tells its containers.
+// One that starts in between is no fault of Docker's rules, unless a second listing
+// lacks its rules as well.
+func TestDockerStartsMeanwhile(t *testing.T) {
+	for _, late := range []bool{true, false} {
+		h := nbNewHost(t)
+		whole := h.loaded
+		h.load(t, strings.Replace(h.ip, "chain filter-forward-out__docker0 {", "chain other {", 1), h.ip6, h.gate(t))
+		f, reads := h.fw(), 0
+		older := h.loaded
+		f.d.readLoaded = func(context.Context, core.Env) (fwstate.Loaded, error) {
+			if reads++; reads > 1 && late {
+				return whole, nil
+			}
+			return older, nil
+		}
+		ds, err := f.dockerStatus(t.Context(), h.env())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if broken := slices.ContainsFunc(ds.Issues, func(is dockerfw.Issue) bool { return is.Reason == "Docker's nftables rules are incomplete." }); broken == late || reads != 2 {
+			t.Errorf("a rule that comes late: %t, but called incomplete: %t, after %d listings", late, broken, reads)
+		}
+	}
+}
+
 // TestDockerStatusIPTables: the status of a host whose Docker uses iptables is
 // what it was, beside the part about the backend, a row while UFW is off, and
 // networks that are called protected only while something protects them.
