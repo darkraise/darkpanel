@@ -341,6 +341,29 @@ func TestRegistryRequest(t *testing.T) {
 	}
 }
 
+// A sign-in that is made while a request is on its way is used for the same
+// request.
+func TestRegistryRequestSignInMeanwhile(t *testing.T) {
+	for name, before := range map[string][]Login{"none before": nil, "a refused one before": {login("ghcr.io", Refused)}} {
+		r := newRig(t)
+		p := r.process()
+		p.put(t, before...)
+		var requests []string
+		if err := p.Ask(t.Context(), "ghcr.io/acme/app:1", func(auth dockerapi.RegistryAuth) error {
+			requests = append(requests, auth.Password)
+			if auth.Password == "newer" {
+				return nil
+			}
+			l := login("ghcr.io", Accepted)
+			l.Password, l.Tag = "newer", "t2"
+			r.process().put(t, l)
+			return &dockerapi.APIError{StatusCode: 403, Message: "denied"}
+		}); err != nil || !slices.Equal(requests, []string{"", "newer"}) || len(p.engine.asked) != 0 {
+			t.Errorf("%s: %v after requests with %q and %d questions, want one more request with the new sign-in", name, err, requests, len(p.engine.asked))
+		}
+	}
+}
+
 // An action makes many requests: it notes one use, and asks about a sign-in once
 // however many images the registry refuses.
 func TestRegistryRequestMany(t *testing.T) {

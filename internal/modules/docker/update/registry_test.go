@@ -269,6 +269,60 @@ func TestRegistryComposeOnceMore(t *testing.T) {
 	}
 }
 
+// While a run is under way somebody else may change the sign-in that it had: an
+// update beside it that finds the token expired, an admin, an image check. The run
+// is made once more with what is stored then, and a good sign-in is not blamed.
+func TestRegistryComposeSignInMeanwhile(t *testing.T) {
+	for name, c := range map[string]struct {
+		stored, state string
+		private       bool
+		meanwhile     func(t *testing.T, r *signInRig, deps func() Deps)
+		runs          string
+	}{
+		"another update sets it aside": {"old", registryauth.Accepted, false, func(t *testing.T, _ *signInRig, deps func() Deps) {
+			if _, err := Run(t.Context(), deps(), shop, time.Second); err != nil {
+				t.Errorf("the other update: %v", err)
+			}
+		}, "pull pull config pull up config pull up"},
+		"a first sign-in": {"", "", true, func(t *testing.T, r *signInRig, _ func() Deps) {
+			registryauthtest.SignIn(t, r.env, shopRegistry, "right")
+		}, "pull config pull up"},
+		"a new password": {"old", registryauth.Accepted, true, func(t *testing.T, r *signInRig, _ func() Deps) {
+			registryauthtest.SignIn(t, r.env, shopRegistry, "right")
+		}, "pull config pull up"},
+		"a check takes it back": {"right", registryauth.Refused, true, func(t *testing.T, _ *signInRig, deps func() Deps) {
+			if err := deps().Registries.(*registryauth.Host).Recheck(t.Context(), true); err != nil {
+				t.Fatal(err)
+			}
+		}, "pull config pull up"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, deps := newSignInRig(t)
+			if c.stored != "" {
+				registryauthtest.SignIn(t, r.env, shopRegistry, c.stored)
+				r.exec("UPDATE docker_registry_logins SET state = ?", c.state)
+			}
+			r.clock.Advance(time.Hour)
+			r.takes("right", c.private, registryauthtest.WrongPassword(shopDB))
+			plain, first := r.run.answer, true
+			r.run.answer = func(ctx context.Context, cmd core.Cmd, verb string) *core.CmdResult {
+				res := plain(ctx, cmd, verb)
+				if first {
+					first = false
+					c.meanwhile(t, r, deps)
+				}
+				return res
+			}
+			if _, err := Run(t.Context(), deps(), shop, time.Second); err != nil {
+				t.Errorf("Run = %v, want it made once more with the sign-in of now", err)
+			}
+			if got := r.verbs(); got != c.runs {
+				t.Errorf("commands %q, want %q", got, c.runs)
+			}
+		})
+	}
+}
+
 // An update of some services asks and speaks of their registries alone, and its
 // second run is for the same services as its first.
 func TestRegistryComposeOfSomeServices(t *testing.T) {

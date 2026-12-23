@@ -61,6 +61,7 @@ type Host struct {
 	wait time.Duration // between two questions about a refused sign-in
 
 	mu     sync.Mutex
+	given  map[string]string  // the tags of the sign-ins that a Compose run finds since the last Sync, by registry
 	judged map[string]verdict // of each sign-in that a registry was sent and asked about in this call, by tag
 	used   map[string]bool    // the tags of the sign-ins that a registry took in this call
 }

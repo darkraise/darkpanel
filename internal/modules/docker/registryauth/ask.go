@@ -60,7 +60,11 @@ func (h *Host) Ask(ctx context.Context, ref string, use func(dockerapi.RegistryA
 		default:
 			return h.unanswered(registry, auth, err)
 		}
-		v := h.judge(ctx, l)
+		now, getErr := h.Get(ctx, registry)
+		if getErr != nil {
+			return getErr
+		}
+		v := h.judge(ctx, request{tagSent(l), now})
 		switch {
 		case ctx.Err() != nil:
 			return fmt.Errorf("registryauth: request %s: %w", ref, ctx.Err())
@@ -78,10 +82,19 @@ func (h *Host) Ask(ctx context.Context, ref string, use func(dockerapi.RegistryA
 
 // sent is what a request is made with when l is stored.
 func sent(l *Login) dockerapi.RegistryAuth {
-	if l == nil || l.State != Accepted && l.State != Unchecked {
+	if tagSent(l) == "" {
 		return dockerapi.RegistryAuth{}
 	}
 	return l.auth()
+}
+
+// tagSent is the tag of the sign-in that a request is made with when l is
+// stored, "" for none.
+func tagSent(l *Login) string {
+	if l == nil || l.State != Accepted && l.State != Unchecked {
+		return ""
+	}
+	return l.Tag
 }
 
 func (l Login) auth() dockerapi.RegistryAuth {
@@ -125,10 +138,10 @@ func (h *Host) Recheck(ctx context.Context, force bool) error {
 	if err != nil {
 		return err
 	}
-	var refused []*Login
+	var refused []request
 	for i := range logins {
 		if logins[i].State == Refused {
-			refused = append(refused, &logins[i])
+			refused = append(refused, request{now: &logins[i]})
 		}
 	}
 	h.judgeAll(ctx, refused)
@@ -144,6 +157,7 @@ const (
 	unreadable                       // nor could the one that is stored be sent
 	setAside                         // the registry does not take the stored one
 	takenBack                        // it was asked without the stored one, which it takes again
+	changed                          // it was asked with another one than is stored now, or without one
 	noAccess                         // it takes the stored one
 	noAccessUnchecked                // it may take any
 )
@@ -152,7 +166,7 @@ func (r refusal) reason() imagecheck.Reason {
 	switch r {
 	case noneStored, unreadable:
 		return imagecheck.ReasonSignIn
-	case setAside, takenBack:
+	case setAside, takenBack, changed:
 		return imagecheck.ReasonSignInRefused
 	}
 	return imagecheck.ReasonNoAccess
@@ -174,6 +188,8 @@ func (h *Host) words(ctx context.Context, who, registry string, r refusal) strin
 		why, step = "it no longer accepts the sign-in stored on this host", "an admin can replace it"+tab+", and Check now there asks "+Name(registry)+" again"
 	case takenBack:
 		return who + ": it was asked without the sign-in stored on this host, which it accepts again; try again"
+	case changed:
+		return who + ": the sign-in stored on this host changed while it was asked; try again"
 	case noAccess:
 		why, step = "the stored sign-in may not read it, or there is no such image; a token may lack the permission", "an admin can replace the sign-in"+tab
 	case noAccessUnchecked:
@@ -201,11 +217,22 @@ type verdict struct {
 	open  *errcode.Error // set when the registry did not say whether it takes the sign-in it was sent
 }
 
-// judge says what the refusal of a request comes down to that was made while l
-// was stored. It asks l's registry about l: about one that it was sent once in a
-// call of an action, and about one set aside when its wait is over.
-func (h *Host) judge(ctx context.Context, l *Login) verdict {
+// request is one that a registry refused: the tag of the sign-in that it was
+// made with, "" for none, and what is stored for the registry now.
+type request struct {
+	sent string
+	now  *Login
+}
+
+// judge says what the refusal of r comes down to. It asks the registry about the
+// stored sign-in: about one that it was sent once in a call of an action, and
+// about one set aside when its wait is over. A refusal says nothing about another
+// one than r was made with: it was replaced, set aside or taken back meanwhile.
+func (h *Host) judge(ctx context.Context, r request) verdict {
+	l := r.now
 	switch {
+	case r.sent != tagSent(l):
+		return verdict{refusal: changed, again: true}
 	case l == nil:
 		return verdict{refusal: noneStored}
 	case l.State == Unreadable:
@@ -252,14 +279,14 @@ func (h *Host) open(l *Login, err error) *errcode.Error {
 	return h.unanswered(l.Registry, l.auth(), err)
 }
 
-// judgeAll is judge of several sign-ins at once.
-func (h *Host) judgeAll(ctx context.Context, logins []*Login) []verdict {
+// judgeAll is judge of several requests at once.
+func (h *Host) judgeAll(ctx context.Context, refused []request) []verdict {
 	ctx, cancel := context.WithTimeout(ctx, askTogether)
 	defer cancel()
-	out := make([]verdict, len(logins))
+	out := make([]verdict, len(refused))
 	var wg sync.WaitGroup
-	for i, l := range logins {
-		wg.Go(func() { out[i] = h.judge(ctx, l) })
+	for i, r := range refused {
+		wg.Go(func() { out[i] = h.judge(ctx, r) })
 	}
 	wg.Wait()
 	return out

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -45,7 +44,7 @@ type StackRow struct {
 	PollMinutes       int      `json:"pollMinutes"`
 	HealthWaitMinutes int      `json:"healthWaitMinutes"`
 	AutoDeploy        bool     `json:"autoDeploy"`
-	AutoDue           bool     `json:"autoDue" jsonschema_description:"The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it."`
+	AutoDue           bool     `json:"autoDue" jsonschema_description:"The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it began."`
 	Trusted           bool     `json:"trusted" jsonschema_description:"The untrusted stack policy is off for the stack: its containers can hold root on the host."`
 	HostKey           string   `json:"hostKey,omitempty" jsonschema_description:"How an SSH repository's host key is trusted: pinned, or on first use."`
 	CreatedAt         string   `json:"createdAt"`
@@ -165,11 +164,9 @@ func stackRow(ctx context.Context, q querier, r row, n map[string]counts) (Stack
 	if err != nil {
 		return StackRow{}, err
 	}
-	usable, err := registryauth.UsableSince(ctx, q)
-	if err != nil {
+	if s.AutoDue, err = autoDue(ctx, q, r, f, s.Deployed, last); err != nil {
 		return StackRow{}, err
 	}
-	s.AutoDue = autoDue(r, f, s.Deployed, last, usable)
 	if last != nil && last.Result != autoSeen && last.Result != autoCutShort {
 		s.Auto = last
 	}
@@ -181,11 +178,16 @@ func stackRow(ctx context.Context, q querier, r row, n map[string]counts) (Stack
 // what the stack runs nor the commit of last, which an automatic deploy
 // tried or a person knew when they deployed. When the plan of last was cut
 // short, a fetch since then makes its commit due again, and when a registry
-// refused last, a sign-in that became usable since then, at usable. Without a
-// last nobody has deployed the stack yet, and its secrets may still be missing.
-func autoDue(r row, f FetchOutput, deployed string, last *AutoAttempt, usable time.Time) bool {
-	return r.AutoDeploy && last != nil && f.Head != "" && f.Head != deployed &&
-		(f.Head != last.Commit || last.Result == autoCutShort && f.FetchedAt > last.At || registryauth.TryAgain(last.Code, last.At, usable))
+// refused last, a sign-in that became usable since it began. Without a last
+// nobody has deployed the stack yet, and its secrets may still be missing.
+func autoDue(ctx context.Context, q querier, r row, f FetchOutput, deployed string, last *AutoAttempt) (bool, error) {
+	switch {
+	case !r.AutoDeploy || last == nil || f.Head == "" || f.Head == deployed:
+		return false, nil
+	case f.Head != last.Commit || last.Result == autoCutShort && f.FetchedAt > last.At:
+		return true, nil
+	}
+	return registryauth.TryAgain(ctx, q, last.Code, last.ChangeID)
 }
 
 // deployedAt is when stack name started running its deployed commit: the

@@ -182,6 +182,7 @@ func TestRegistryExplain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := newRig(t).process()
 			p.put(t, c.stored...)
+			ok(t, p.Sync(t.Context()))
 			p.engine.answer = func(context.Context, dockerapi.RegistryAuth) error {
 				return &dockerapi.APIError{StatusCode: 401, Message: "unauthorized: incorrect username or password"}
 			}
@@ -228,6 +229,7 @@ func TestRegistryExplainAgain(t *testing.T) {
 			l.AskedAt = rigStart.Add(-c.asked)
 			// Of the two others, one is in the project and one is not.
 			p.put(t, l, login("r1.example", Accepted), login("ghcr.io", Accepted))
+			ok(t, p.Sync(t.Context()))
 			p.engine.answer = func(_ context.Context, auth dockerapi.RegistryAuth) error {
 				if auth.ServerAddress == "r3.example" {
 					return c.answer
@@ -254,6 +256,7 @@ func TestRegistryExplainAgain(t *testing.T) {
 	p := newRig(t).process()
 	ctx, cancel := context.WithCancel(t.Context())
 	p.put(t, login("r3.example", Accepted))
+	ok(t, p.Sync(ctx))
 	p.engine.answer = func(context.Context, dockerapi.RegistryAuth) error { cancel(); return context.Canceled }
 	if again, err := p.Explain(ctx, "project shop", composeImages, []byte(compose5Wrong)); again || !errors.Is(err, context.Canceled) {
 		t.Errorf("when the action ends: again %t, %v; want its end", again, err)
@@ -277,40 +280,74 @@ func TestRegistryExplainModuleOff(t *testing.T) {
 	}
 }
 
-func TestRegistryTryAgain(t *testing.T) {
-	r := newRig(t)
-	p := r.process()
-	since := func() time.Time {
-		t.Helper()
-		at, err := UsableSince(t.Context(), p.env.DB.Read())
-		ok(t, err)
-		return at
+// What a run was refused with says nothing about the sign-in that is stored when
+// it ends. Whoever changed that meanwhile, the next run is made with another one,
+// and nobody is asked about it.
+func TestRegistryExplainChangedMeanwhile(t *testing.T) {
+	newer := login("r3.example", Accepted)
+	newer.Password, newer.Tag = "newer", "t2"
+	for name, c := range map[string]struct {
+		before    []Login
+		meanwhile func(t *testing.T, other *process)
+	}{
+		"a first sign-in": {nil, func(t *testing.T, other *process) { other.put(t, newer) }},
+		"a new password":  {[]Login{login("r3.example", Accepted)}, func(t *testing.T, other *process) { other.put(t, newer) }},
+		"set aside": {[]Login{login("r3.example", Accepted)}, func(t *testing.T, other *process) {
+			other.exec(t, "UPDATE docker_registry_logins SET state = 'refused', asked_at = ?", stamp(rigStart))
+		}},
+		"taken back": {[]Login{login("r3.example", Refused)}, func(t *testing.T, other *process) {
+			other.exec(t, "UPDATE docker_registry_logins SET state = 'accepted', asked_at = ?", stamp(rigStart))
+		}},
+		"a sign-out": {[]Login{login("r3.example", Accepted)}, func(t *testing.T, other *process) { ok(t, other.Remove(t.Context(), "r3.example")) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			p := r.process()
+			p.put(t, c.before...)
+			ok(t, p.Sync(t.Context()))
+			c.meanwhile(t, r.process())
+			explain := func() (bool, string) {
+				again, err := p.Explain(t.Context(), "project shop", composeImages, []byte(compose5Wrong))
+				return again, errcode.From(err).Detail
+			}
+			const text = "r3.example refused the image of service cache in project shop: the sign-in stored on this host changed while it was asked; try again"
+			if again, got := explain(); !again || got != text || len(p.engine.asked) != 0 {
+				t.Errorf("again %t, %q after %d questions; want another run and %q", again, got, len(p.engine.asked), text)
+			}
+			ok(t, p.Sync(t.Context()))
+			if _, got := explain(); got == text {
+				t.Errorf("after the other run: %q", got)
+			}
+		})
 	}
-	ended := rigStart.Add(-time.Hour)
+}
+
+func TestRegistryTryAgain(t *testing.T) {
+	p := newRig(t).process()
 	const refused = string(errcode.DockerRegistryRefused)
-	if at := since(); !at.IsZero() || TryAgain(refused, ended.Format(time.RFC3339), at) {
-		t.Errorf("without a sign-in: usable since %v, want never", at)
+	began := rigStart.Add(-time.Hour)
+	p.exec(t, `INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash, diff_json, guards_json, confirmation, created_at, expires_at)
+		VALUES ('p1', 'h1', 'docker.compose.update', 1, 'system:auto-update', '', '', '[]', '[]', '', ?, ?)`, stamp(began), stamp(began))
+	p.exec(t, `INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by, actor, state, input_json, created_at, updated_at)
+		VALUES ('c1', 'p1', 'h1', 'docker.compose.update', 1, 'compensable', '', 'system:auto-update', 'failed', '{}', ?, ?)`, stamp(began), stamp(rigStart))
+	again := func(code, changeID string) bool {
+		t.Helper()
+		again, err := TryAgain(t.Context(), p.env.DB.Read(), code, changeID)
+		ok(t, err)
+		return again
+	}
+	if again(refused, "c1") {
+		t.Error("without a sign-in an attempt is worth another")
 	}
 	old, late := login("ghcr.io", Accepted), login("quay.io", Accepted)
-	old.UsableSince, late.UsableSince = ended.Add(-time.Hour), ended.Add(time.Second)
-	p.put(t, late, old)
-	at := since()
-	if !at.Equal(late.UsableSince) {
-		t.Fatalf("usable since %v, want %v", at, late.UsableSince)
-	}
-	for _, c := range []struct {
-		code  string
-		ended time.Time
-		want  bool
-	}{
-		{refused, ended, true}, {refused, late.UsableSince, false}, {refused, late.UsableSince.Add(time.Second), false},
-		{string(errcode.DockerComposeUnavailable), ended, false}, {"", ended, false},
-	} {
-		if got := TryAgain(c.code, c.ended.Format(time.RFC3339), at); got != c.want {
-			t.Errorf("an attempt that ended with %q at %v is worth another: %t, want %t", c.code, c.ended, got, c.want)
+	for since, want := range map[time.Time]bool{began: false, began.Add(time.Nanosecond): true, rigStart.Add(time.Second): true} {
+		late.UsableSince = since
+		p.put(t, late, old)
+		if got := again(refused, "c1"); got != want {
+			t.Errorf("an attempt that began at %v is worth another with a sign-in that can be used since %v: %t, want %t", began, since, got, want)
 		}
 	}
-	if TryAgain(refused, "", at) {
-		t.Error("an attempt without a time is worth another")
+	if again(string(errcode.DockerComposeUnavailable), "c1") || again("", "c1") || again(refused, "") {
+		t.Error("an attempt that no registry refused is worth another")
 	}
 }

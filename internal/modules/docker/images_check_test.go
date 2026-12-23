@@ -1266,9 +1266,26 @@ func TestRegistryAttemptAgain(t *testing.T) {
 	if err := autoupdate.SetWindow(ctx, r.h.db, "shop", autoupdate.Window{Start: "11:00", End: "13:00"}); err != nil {
 		t.Fatal(err)
 	}
-	attempt := func(result, code string) {
+	attempts := 0
+	attempt := func(result, code string, during ...func()) {
 		t.Helper()
-		if err := autoupdate.RecordAttempt(ctx, r.h.db, autoupdate.Attempt{Project: "shop", Digest: icDigest('2'), ChangeID: "c1", Result: result, Code: code,
+		attempts++
+		id, at := fmt.Sprintf("c%d", attempts), r.h.clock.Now().Format(projectTimeFormat)
+		for _, row := range []string{
+			`INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash, diff_json, guards_json, confirmation, created_at, expires_at)
+				VALUES (?1, 'h1', 'docker.compose.update', 1, 'system:auto-update', '', '', '[]', '[]', '', ?2, ?2)`,
+			`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by, actor, state, input_json, created_at, updated_at)
+				VALUES (?1, ?1, 'h1', 'docker.compose.update', 1, 'compensable', '', 'system:auto-update', 'failed', '{}', ?2, ?2)`,
+		} {
+			if _, err := r.h.db.Writer().Exec(row, id, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.h.clock.Advance(time.Minute)
+		for _, do := range during {
+			do()
+		}
+		if err := autoupdate.RecordAttempt(ctx, r.h.db, autoupdate.Attempt{Project: "shop", Digest: icDigest('2'), ChangeID: id, Result: result, Code: code,
 			At: r.h.clock.Now().Format(time.RFC3339)}); err != nil {
 			t.Fatal(err)
 		}
@@ -1287,6 +1304,8 @@ func TestRegistryAttemptAgain(t *testing.T) {
 	want("after a sign-in", true)
 	attempt(autoupdate.Failed, refused)
 	want("refused again", false)
+	attempt(autoupdate.Failed, refused, func() { r.signIn(registryauth.Hub, "acme", "right") })
+	want("a sign-in while the attempt ran", true)
 	attempt(autoupdate.Failed, string(errcode.Unavailable))
 	r.signIn(registryauth.Hub, "acme", "right")
 	want("a sign-in after another failure", false)

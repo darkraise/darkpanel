@@ -110,11 +110,21 @@ func (h *Host) trySync(ctx context.Context) {
 }
 
 // outdated returns what the file has to hold for the rows, nil when it does or
-// when there is no row.
+// when there is no row, and notes which sign-ins those are.
 func (h *Host) outdated(ctx context.Context, q querier) ([]byte, error) {
 	logins, err := h.load(ctx, q)
-	if err != nil || len(logins) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	given := map[string]string{}
+	for _, l := range logins {
+		given[l.Registry] = tagSent(&l)
+	}
+	h.mu.Lock()
+	h.given = given
+	h.mu.Unlock()
+	if len(logins) == 0 {
+		return nil, nil
 	}
 	have, err := h.readFile(file)
 	if errors.Is(err, fs.ErrNotExist) {

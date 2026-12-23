@@ -85,7 +85,8 @@ type state struct {
 	planning  bool
 	// applied is the head whose deploy the host accepted, while the host
 	// still reports it due: it records the attempt only once the task runs.
-	applied string
+	// before is when the attempt was that it had on record until then.
+	applied, before string
 }
 
 // hostBudget counts the notices of refusals and the automatic deploys a host
@@ -309,11 +310,15 @@ func (p *poller) due(k key, s stack, now time.Time, free bool) (fetch, deploy bo
 	if fetch = !st.fetching && now.Sub(st.last) >= time.Duration(max(s.PollMinutes, 1))*time.Minute; fetch {
 		st.fetching, st.last = true, now
 	}
-	if !s.AutoDue || s.Head != st.applied {
+	recorded := ""
+	if s.Auto != nil {
+		recorded = s.Auto.At
+	}
+	if !s.AutoDue || s.Head != st.applied || recorded != st.before {
 		st.applied = ""
 	}
 	if deploy = free && s.AutoDue && commitHash.MatchString(s.Head) && st.applied == "" && !st.planning; deploy {
-		st.planning = true
+		st.planning, st.before = true, recorded
 		p.budget(k.host).flying++
 	}
 	return fetch, deploy

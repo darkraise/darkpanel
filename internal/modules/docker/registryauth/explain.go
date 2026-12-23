@@ -3,12 +3,10 @@ package registryauth
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
@@ -28,7 +26,8 @@ const (
 // Explain says what a failed run of Compose comes down to in whose stderr
 // dockerapi.RegistryDenied found a refusal. what names the project and images
 // are the references of its services. err is the answer to the reader, and again
-// says that a second run may go better: it is sent other sign-ins than this one.
+// says that a second run may go better: it is sent other sign-ins than this one,
+// which had those of the last Sync.
 //
 // Compose gives up at the first refusal, so another registry may be about to
 // refuse too. Each registry of the project that has a sign-in is asked about it,
@@ -48,9 +47,12 @@ func (h *Host) Explain(ctx context.Context, what string, images map[string]strin
 		}
 	}
 	registries := slices.Sorted(maps.Keys(stored))
-	asked := make([]*Login, len(registries))
+	h.mu.Lock()
+	given := h.given
+	h.mu.Unlock()
+	asked := make([]request, len(registries))
 	for i, r := range registries {
-		asked[i] = stored[r]
+		asked[i] = request{given[r], stored[r]}
 	}
 	verdicts := h.judgeAll(ctx, asked)
 	if ctx.Err() != nil {
@@ -175,27 +177,17 @@ func list(items []string, last string, limit int) string {
 	return items[0]
 }
 
-// UsableSince is the latest time at which a stored sign-in became usable: when it
-// was made, or when its registry took it again. It is zero without any.
-func UsableSince(ctx context.Context, q querier) (time.Time, error) {
-	var at sql.NullString
-	if err := q.QueryRowContext(ctx, "SELECT max(usable_since) FROM docker_registry_logins").Scan(&at); err != nil {
-		return time.Time{}, fmt.Errorf("registryauth: read since when the sign-ins can be used: %w", err)
+// TryAgain reports whether an automatic attempt that ended with code, as the
+// change changeID, is worth another for the same version: a registry refused it,
+// and a sign-in became usable since it began. One that did while it ran counts
+// too, since the attempt may have asked before.
+func TryAgain(ctx context.Context, q querier, code, changeID string) (again bool, err error) {
+	if code != string(errcode.DockerRegistryRefused) {
+		return false, nil
 	}
-	if !at.Valid {
-		return time.Time{}, nil
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM docker_registry_logins l JOIN core_changes c ON c.id = ?
+		WHERE l.usable_since > c.created_at)`, changeID).Scan(&again); err != nil {
+		return false, fmt.Errorf("registryauth: read since when the sign-ins can be used: %w", err)
 	}
-	usable, err := time.Parse(timeFormat, at.String)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("registryauth: read since when the sign-ins can be used: %w", err)
-	}
-	return usable, nil
-}
-
-// TryAgain reports whether an automatic attempt that ended at at with code is
-// worth another for the same version: a registry refused it, and a sign-in became
-// usable since.
-func TryAgain(code, at string, usable time.Time) bool {
-	ended, err := time.Parse(time.RFC3339, at)
-	return code == string(errcode.DockerRegistryRefused) && err == nil && ended.Before(usable)
+	return again, nil
 }

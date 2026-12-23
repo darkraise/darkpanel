@@ -78,7 +78,7 @@ type ProjectUpdate struct {
 	WindowEnd       string              `json:"windowEnd" jsonschema_description:"The end of that window, on the next day when before the start; empty when off."`
 	WindowOpen      bool                `json:"windowOpen" jsonschema_description:"The project's automatic update window is open now on the host's clock."`
 	Digest          string              `json:"digest" jsonschema_description:"The registry digests of the project's references with an update available, sorted and joined by commas; empty when none."`
-	UpdateDue       bool                `json:"updateDue" jsonschema_description:"An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it."`
+	UpdateDue       bool                `json:"updateDue" jsonschema_description:"An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it began."`
 	LastAttempt     *autoupdate.Attempt `json:"lastAttempt" jsonschema:"nullable" jsonschema_description:"The project's last automatic update; null when none."`
 }
 
@@ -493,10 +493,6 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 	if err != nil {
 		return ImageUpdates{}, err
 	}
-	usable, err := registryauth.UsableSince(ctx, env.DB.Read())
-	if err != nil {
-		return ImageUpdates{}, err
-	}
 	for _, row := range rows {
 		owner, window := projectOwnerOf(row.Name, row.Directory), windows[row.Name]
 		pu := ProjectUpdate{
@@ -515,7 +511,11 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 			pu.LastAttempt = &a
 		}
 		held := slices.ContainsFunc(updateLocks(owner, row.Name), func(key string) bool { return locks[key] })
-		tried := a.Covers(pu.Digest) && !registryauth.TryAgain(a.Code, a.At, usable)
+		again, err := registryauth.TryAgain(ctx, env.DB.Read(), a.Code, a.ChangeID)
+		if err != nil {
+			return ImageUpdates{}, err
+		}
+		tried := a.Covers(pu.Digest) && !again
 		pu.UpdateDue = pu.WindowOpen && pu.Digest != "" && projectUpdatable(row.Name, row.Directory) && !tried && !held &&
 			(owner != ownerDocker || len(acts[row.Name]) > 0)
 		out.Projects = append(out.Projects, pu)

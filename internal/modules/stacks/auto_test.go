@@ -709,15 +709,13 @@ func TestAutoDeployRefusedOnce(t *testing.T) {
 	r.is("after the next push", c3, "c3")
 }
 
-// A busy host cuts a plan short as a greedy repository does, and only the next
-// one tells which it was.
 // A deploy that a registry refused is tried again once somebody signed in, and
 // not before.
 func TestRegistryAttemptAgain(t *testing.T) {
 	const interval = 6 * time.Minute
 	r := newAutoRig(t)
 	r.w.refused = func(c composeCall) []byte {
-		if c.verb == "pull" {
+		if c.verb == "pull" && r.signIns.Entries()["ghcr.io"] != "right" {
 			return registryauthtest.Denied("ghcr.io/acme/web:1")
 		}
 		return nil
@@ -736,16 +734,28 @@ func TestRegistryAttemptAgain(t *testing.T) {
 	r.pass(2 * interval)
 	r.is("two polls later", c1, "c2")
 
-	r.w.refused = nil
-	r.clock.Advance(time.Second)
-	registryauthtest.SignIn(t, r.env, "ghcr.io", "right")
+	// The next one is refused too, and while the stack is put back somebody signs
+	// in once more. That one is used at the next tick.
+	signIn := func(password string) {
+		r.clock.Advance(time.Second)
+		registryauthtest.SignIn(t, r.env, "ghcr.io", password)
+	}
+	signIn("lacks access")
+	r.w.onCheckout = func() {
+		if r.w.at[r.repo("shop")] == c1 {
+			r.w.onCheckout = nil
+			signIn("right")
+		}
+	}
 	if !r.list()[0].AutoDue {
 		t.Error("the deploy is not due after the sign-in")
 	}
 	r.pass(interval)
-	r.is("after the sign-in", c2, "c2", "c2")
+	r.is("after both sign-ins", c2, "c2", "c2", "c2")
 }
 
+// A busy host cuts a plan short as a greedy repository does, and only the next
+// one tells which it was.
 func TestAutoDeployAfterAPlanCutShort(t *testing.T) {
 	const poll = 5 * time.Minute
 	// slow is a rig whose branch moved to c2 and whose plan of that ran out of
