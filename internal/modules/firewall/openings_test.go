@@ -109,3 +109,32 @@ func TestManualRouteAllowance(t *testing.T) {
 		t.Errorf("the card on iptables: opens %q, no effect %q, %s once the integration is off", ds.ManualAllowances, ds.ManualRoutes, ds.Backend.WhenOff)
 	}
 }
+
+// TestManualRouteDenialOfSome: a routed rule that denies a container's port to one
+// address, or to what comes in by one interface, closes it for them alone, and the
+// exposure page and the plan of an allowance say for whom.
+func TestManualRouteDenialOfSome(t *testing.T) {
+	for rule, whom := range map[string]string{
+		"route deny proto tcp from any to 172.30.0.2 port 80":           "",
+		"route deny proto tcp from 198.51.100.99 to 172.30.0.2 port 80": " for 198.51.100.99",
+		"route reject in on eth0 out on dpcustom":                       " for everybody on eth0",
+		"route deny in on wg0 from 198.51.100.0/24 to 172.30.0.0/16":    " for 198.51.100.0/24 on wg0",
+	} {
+		h := gnOn(t)
+		h.byHand(t, rule)
+		h.reload(t)
+		ds := h.status(t)
+		if len(ds.ManualDenials) != 1 || len(ds.ManualRoutes)+len(ds.ManualAllowances) > 0 {
+			t.Errorf("%s: the card has denials %q, without effect %q, opens %q", rule, ds.ManualDenials, ds.ManualRoutes, ds.ManualAllowances)
+			continue
+		}
+		note := ds.ManualDenials[0] + ": closes a container's port" + whom + ", whatever Darkpanel allows"
+		if view, err := h.fw().exposureView(t.Context(), h.env()); err != nil || !slices.Contains(view.Notes, note) {
+			t.Errorf("%s: notes %q, %v; want %q", rule, view.Notes, err, note)
+		}
+		pv, err := h.plan(t, "firewall.container.allow", `{"binding":{"selector":"app","hostPort":9090,"proto":"tcp"}}`)
+		if err != nil || !slices.Contains(pv.Diff, core.DiffLine{Op: " ", Text: "manual route rule " + note}) {
+			t.Errorf("%s: the plan of an allowance says %+v, %v", rule, pv.Diff, err)
+		}
+	}
+}
