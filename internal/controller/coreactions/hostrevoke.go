@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/fleet"
 	"github.com/darkraise/darkpanel/internal/core"
@@ -37,6 +38,26 @@ var hostReferrers referrers[HostReferrer]
 // and returns a function that removes it.
 func RegisterHostReferrer(id string, r HostReferrer) (remove func()) {
 	return hostReferrers.register(id, r)
+}
+
+// RestoreReferrer says, a sentence or two each, what somebody has to look at in
+// a module after a backup of the time at was restored: what its hosts did since
+// is unknown to the controller now. A module that keeps something on the hosts
+// registers one with RegisterRestoreReferrer.
+type RestoreReferrer func(ctx context.Context, q GroupQuerier, at time.Time) ([]string, error)
+
+var restoreReferrers referrers[RestoreReferrer]
+
+// RegisterRestoreReferrer adds r under id, replacing any referrer with that id,
+// and returns a function that removes it.
+func RegisterRestoreReferrer(id string, r RestoreReferrer) (remove func()) {
+	return restoreReferrers.register(id, r)
+}
+
+// RestoreReferences returns what every registered referrer says of the restore
+// of a backup of the time at, in referrer id order.
+func RestoreReferences(ctx context.Context, q GroupQuerier, at time.Time) ([]string, error) {
+	return restoreReferrers.collect("restore", func(r RestoreReferrer) ([]string, error) { return r(ctx, q, at) })
 }
 
 // hostReferences returns what every registered referrer says about hostID,

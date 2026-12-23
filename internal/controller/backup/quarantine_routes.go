@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/controller/quarantine"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -35,7 +36,8 @@ type Status struct {
 	Active     bool       `json:"active"`
 	Tx         string     `json:"tx,omitempty"`
 	RestoredAt *time.Time `json:"restoredAt,omitempty"`
-	Records    []Record   `json:"records"` // every record in state quarantined, by id; [] when none
+	Records    []Record   `json:"records"`          // every record in state quarantined, by id; [] when none
+	LookAt     []string   `json:"lookAt,omitempty"` // what the release leaves to look at, in words
 }
 
 // ResolveRequest is the body of POST /api/v1/controller/quarantine/{record}/resolve.
@@ -67,7 +69,8 @@ type HeldLock struct {
 
 // ReleaseResult answers POST /api/v1/controller/quarantine/release.
 type ReleaseResult struct {
-	HeldLocks []HeldLock `json:"heldLocks"` // sorted by key; [] when none
+	HeldLocks []HeldLock `json:"heldLocks"`        // sorted by key; [] when none
+	LookAt    []string   `json:"lookAt,omitempty"` // as in Status, when this ended the quarantine
 }
 
 // queryer is *sql.DB or *sql.Tx.
@@ -223,6 +226,7 @@ func (b *Backup) quarantineHandler(deps ext.Deps) http.Handler {
 		if active {
 			restoredAt := m.RestoredAt
 			st.Tx, st.RestoredAt = m.Tx, &restoredAt
+			st.LookAt = lookAt(ctx, deps, m)
 		}
 		if st.Records, err = listRecords(ctx, deps.DB.Read()); err != nil {
 			writeProblem(w, deps.Log, err)
@@ -230,6 +234,16 @@ func (b *Backup) quarantineHandler(deps ext.Deps) http.Handler {
 		}
 		writeJSON(w, deps.Log, http.StatusOK, st)
 	})
+}
+
+// lookAt is what the modules leave to look at after the restore m. No release
+// fails for want of it.
+func lookAt(ctx context.Context, deps ext.Deps, m quarantine.Marker) []string {
+	texts, err := coreactions.RestoreReferences(ctx, deps.DB.Read(), m.BackupCreatedAt)
+	if err != nil {
+		deps.Log.Error("backup: say what to look at after the restore", "err", err)
+	}
+	return texts
 }
 
 // enrollTokenHandler issues a fresh enrollment token for a remote host while
@@ -319,6 +333,8 @@ func (b *Backup) releaseHandler(deps ext.Deps) http.Handler {
 			writeProblem(w, deps.Log, err)
 			return
 		}
+		// A marker that cannot be read keeps nobody in the quarantine.
+		m, _, _ := quarantine.Read(ctx, deps.DB)
 		res := ReleaseResult{HeldLocks: []HeldLock{}}
 		released := false
 		// The flag, the records and the delete share one transaction so that
@@ -358,6 +374,7 @@ func (b *Backup) releaseHandler(deps ext.Deps) http.Handler {
 		}
 		if released {
 			recordAudit(ctx, deps, "controller.quarantine.release", "release", "", "")
+			res.LookAt = lookAt(ctx, deps, m)
 		}
 		writeJSON(w, deps.Log, http.StatusOK, res)
 	})

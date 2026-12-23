@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/audit"
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/controller/quarantine"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
@@ -546,6 +548,30 @@ func TestQlReleaseWithNothingToResolve(t *testing.T) {
 	}
 	if rows := e.auditRows(t); len(rows) != 1 {
 		t.Errorf("audit rows = %+v, want one", rows)
+	}
+}
+
+func TestQlSaysWhatTheRestoreLeavesToLookAt(t *testing.T) {
+	e := qlNew(t)
+	t.Cleanup(coreactions.RegisterRestoreReferrer("test", func(_ context.Context, _ coreactions.GroupQuerier, at time.Time) ([]string, error) {
+		return []string{"back to " + at.Format(time.TimeOnly)}, nil
+	}))
+	want := []string{"back to " + fxNow.Add(-time.Hour).Format(time.TimeOnly)}
+	status := func() []string {
+		return qlDecode[Status](t, qlCall(t, e.b.quarantineHandler(e.deps), http.MethodGet, "/api/v1/controller/quarantine", "")).LookAt
+	}
+	release := func() []string {
+		return qlDecode[ReleaseResult](t, qlCall(t, e.b.releaseHandler(e.deps), http.MethodPost, "/api/v1/controller/quarantine/release", `{}`)).LookAt
+	}
+	qlActivate(t, e.db)
+	if got := status(); !slices.Equal(got, want) {
+		t.Errorf("before the release: %q, want %q", got, want)
+	}
+	if got := release(); !slices.Equal(got, want) {
+		t.Errorf("with the release: %q, want %q", got, want)
+	}
+	if before, again := status(), release(); before != nil || again != nil {
+		t.Errorf("after it: %q and %q", before, again)
 	}
 }
 

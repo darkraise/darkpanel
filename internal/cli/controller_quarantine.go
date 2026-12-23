@@ -31,6 +31,7 @@ type quarantineStatus struct {
 	Tx         string             `json:"tx"`
 	RestoredAt *time.Time         `json:"restoredAt"`
 	Records    []quarantineRecord `json:"records"`
+	LookAt     []string           `json:"lookAt"`
 }
 
 // quarantineHeldLock is a lock that stays held after a release.
@@ -139,14 +140,32 @@ func (a *app) runQuarantineList(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if len(st.Records) == 0 {
-		_, err := fmt.Fprintln(w, "No records are quarantined.")
+		_, err = fmt.Fprintln(w, "No records are quarantined.")
+	} else {
+		rows := make([][]string, 0, len(st.Records))
+		for _, r := range st.Records {
+			rows = append(rows, []string{r.ID, r.Kind, r.Action, dashIfEmpty(r.HostID), r.QuarantinedFrom, dashIfEmpty(strings.Join(r.Locks, ","))})
+		}
+		err = writeTable(w, []string{"ID", "KIND", "ACTION", "HOST", "FROM", "LOCKS"}, rows)
+	}
+	if err != nil {
 		return err
 	}
-	rows := make([][]string, 0, len(st.Records))
-	for _, r := range st.Records {
-		rows = append(rows, []string{r.ID, r.Kind, r.Action, dashIfEmpty(r.HostID), r.QuarantinedFrom, dashIfEmpty(strings.Join(r.Locks, ","))})
+	return writeLookAt(w, "After the release look at this:", st.LookAt)
+}
+
+// writeLookAt lists what a restore leaves to look at, under head.
+func writeLookAt(w io.Writer, head string, texts []string) error {
+	if len(texts) == 0 {
+		return nil
 	}
-	return writeTable(w, []string{"ID", "KIND", "ACTION", "HOST", "FROM", "LOCKS"}, rows)
+	_, err := fmt.Fprintln(w, head)
+	for _, t := range texts {
+		if err == nil {
+			_, err = fmt.Fprintln(w, "- "+sanitize(t))
+		}
+	}
+	return err
 }
 
 func dashIfEmpty(s string) string {
@@ -222,11 +241,15 @@ func (a *app) runQuarantineRelease(cmd *cobra.Command, _ []string) error {
 	}
 	var res struct {
 		HeldLocks []quarantineHeldLock `json:"heldLocks"`
+		LookAt    []string             `json:"lookAt"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return fmt.Errorf("decode the release: %w", err)
 	}
-	return writeRelease(cmd.OutOrStdout(), res.HeldLocks)
+	if err := writeRelease(cmd.OutOrStdout(), res.HeldLocks); err != nil {
+		return err
+	}
+	return writeLookAt(cmd.OutOrStdout(), "Now look at this:", res.LookAt)
 }
 
 func writeRelease(w io.Writer, held []quarantineHeldLock) error {

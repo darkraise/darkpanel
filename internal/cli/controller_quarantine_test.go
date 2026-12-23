@@ -182,6 +182,23 @@ func TestCqRelease(t *testing.T) {
 	}
 }
 
+func TestCqSaysWhatToLookAt(t *testing.T) {
+	const texts = `"lookAt":["The network office\u001b goes back.","And another."]`
+	sock := newFakeSocket(t,
+		exchange{method: "GET", path: cqBase, reply: `{"active":true,"tx":"01TX","records":[],` + texts + `}`},
+		exchange{method: "POST", path: cqBase + "/release", body: `{"keepUnresolved":false}`, reply: `{"heldLocks":[],` + texts + `}`},
+	)
+	const said = "- The network office\\x1b goes back.\n- And another.\n"
+	out, _, code := cqRun(t, "quarantine", "list", "--socket", sock)
+	if want := "Restore quarantine is active: restore 01TX.\nNo records are quarantined.\nAfter the release look at this:\n" + said; code != 0 || out != want {
+		t.Errorf("list: exit %d\nout %q\nwant %q", code, out, want)
+	}
+	out, _, code = cqRun(t, "quarantine", "release", "--socket", sock)
+	if want := "Restore quarantine released. No locks stay held.\nNow look at this:\n" + said; code != 0 || out != want {
+		t.Errorf("release: exit %d\nout %q\nwant %q", code, out, want)
+	}
+}
+
 func TestCqArgumentsAreCheckedBeforeAnyRequest(t *testing.T) {
 	cases := []struct {
 		name string
