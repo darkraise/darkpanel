@@ -678,9 +678,12 @@ While a Cloudflare account is connected, the page also leads to the [DNS
 records](cloudflare.md#dns-records) of the name. While the name works, nobody
 can take its last address away there, or switch Cloudflare's proxy on for it.
 
-Two more things can stand on the page. "Devices that restart while this server
-is down lose their addresses": press **Add the line**. "Relay ... changed" or
-"no longer exists": press **Update the relay list**.
+More can stand on the page. "Devices that restart while this server is down lose
+their addresses": press **Add the line**. "Relay ... changed" or "no longer
+exists": press **Update the relay list**. "The API key was not renewed", "The
+controller could not read this server the last time" and "The server runs, but
+could not be read in full" come with the reason. The first has **Renew key**, the
+others have **Check now**, which says so when it finds nothing out either.
 
 ### Error codes
 

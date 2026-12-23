@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
-import { describe, expect, test } from "vitest"
+import { toast, Toaster } from "darkraise-ui/components/sonner"
+import { afterEach, describe, expect, test } from "vitest"
 import type { Host } from "@/api/types"
 import { makeChange, makePlan, renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
 import { behindOwn, hostIdOf, hostLists, hosts, policies, servers, type Found } from "./fixtures"
@@ -31,19 +32,26 @@ function show(state: keyof typeof servers, { server, status }: Found, more: Reco
     ...more,
   })
   renderWithProviders(
-    <Routes>
-      <Route path="/headscale/*" element={<HeadscaleGlobal />} />
-    </Routes>,
+    <>
+      <Routes>
+        <Route path="/headscale/*" element={<HeadscaleGlobal />} />
+      </Routes>
+      <Toaster />
+    </>,
     { path: `/headscale/${ID}` },
   )
   return calls
 }
+
+afterEach(() => void toast.dismiss())
 
 // What a state shows: its pill, its words, and its buttons and links in order. own is what is
 // other behind a proxy of the admin's.
 interface Shown {
   pill: string
   said: string
+  // Why, as the server, its host or the controller told it.
+  why?: string
   offers: string[]
   own?: Partial<Omit<Shown, "own">>
 }
@@ -66,6 +74,10 @@ const STATES: Record<Exclude<keyof typeof servers, "fine" | "updateAvailable">, 
   dataGone: { pill: "Data gone", said: "The data is gone. Every device must be signed in again, unless you restore a backup.", offers: ["Docker of web-1", "Backups of web-1", "Start", "Remove"] },
   silent: { pill: "Does not answer", said: "The server runs, but does not answer on its host.", offers: ["Restart"] },
   keyRefused: { pill: "Key not accepted", said: "Reading the server failed: its key is not accepted. Darkpanel renews it by itself.", offers: ["Renew key"] },
+  neitherKey: { pill: "Key not accepted", said: "Reading the server failed: its key is not accepted. Darkpanel renews it by itself.", why: "Another change is under way on web-1.", offers: ["Renew key"] },
+  notRenewed: { pill: "Running", said: "The API key was not renewed.", why: "The host did not answer in time.", offers: ["Renew key"] },
+  notRead: { pill: "Running", said: "The controller could not read this server the last time.", why: "web-1 did not answer in time.", offers: ["Check now"] },
+  halfRead: { pill: "Running", said: "The server runs, but could not be read in full.", why: "The server did not answer in time.", offers: ["Check now"] },
   lineMissing: { pill: "Running", said: LINE, offers: ["Add the line"] },
   relayChanged: { pill: "Running", said: "Relay edge-1 changed. Devices refuse it until the list is updated.", offers: ["Update the relay list"] },
   relayGone: { pill: "Running", said: "Relay edge-1 no longer exists. Take it out of the list.", offers: ["Update the relay list"] },
@@ -94,6 +106,7 @@ async function expectShown(shown: Shown) {
   const note = within(words.closest<HTMLElement>("[role=note]")!)
   // The account is read after the page is there.
   await waitFor(() => expect([...note.queryAllByRole("button"), ...note.queryAllByRole("link")].map((b) => b.textContent).sort()).toEqual([...shown.offers].sort()))
+  if (shown.why !== undefined) expect(note.getByText(shown.why)).toBeTruthy()
   expect(screen.getByText(shown.pill)).toBeTruthy()
   expect(screen.getAllByRole("note")).toHaveLength(1)
 }
@@ -112,6 +125,30 @@ describe("each state shows its words and its button", () => {
     await expectShown({ ...both, ...own })
     expect(within(screen.getByRole("region", { name: "Your proxy" })).getByText("Forward https://hs.example.com to http://172.31.254.242:8080 over HTTP/1.1.")).toBeTruthy()
   })
+})
+
+test("a key that is not renewed says so beside its last day", async () => {
+  show("notRenewed", servers.notRenewed)
+  expect(await screen.findByLabelText("API key, renewed by itself: until Dec 28, 2026, not renewed")).toBeTruthy()
+})
+
+test("a server in whose state several things are wrong offers one check of them all", async () => {
+  const { server, status } = servers.dns
+  show("dns", { server: { ...server, error: "web-1 did not answer in time" }, status: { ...status!, lastError: "the server did not answer in time" } })
+  await screen.findByText("The server runs, but could not be read in full.")
+  expect(screen.getByText("The controller could not read this server the last time.")).toBeTruthy()
+  expect(screen.getAllByRole("note")).toHaveLength(3)
+  expect(screen.getAllByRole("button", { name: "Check now" })).toHaveLength(1)
+})
+
+test.each([
+  ["the host does not answer", { body: { output: { ...servers.dns.server, error: "web-1 did not answer in time" } } }, "web-1 did not answer in time."],
+  ["the check itself fails", { status: 503, body: { code: "internal", detail: "the controller is stopping", status: 503 } }, "the controller is stopping"],
+])("a check that finds nothing out says why: %s", async (_, checked, why) => {
+  show("dns", servers.dns, { [onController("headscale.server.check")]: checked })
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Check now" }))
+  await waitFor(() => expect(document.querySelector(".dr-toast-title")?.textContent).toBe("The server could not be read"))
+  expect(screen.getAllByText(why).length).toBeGreaterThan(0)
 })
 
 test("a server whose host cannot change it shows the last facts, with their time, and changes nothing", async () => {

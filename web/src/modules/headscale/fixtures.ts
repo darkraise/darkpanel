@@ -71,6 +71,12 @@ export const servers = {
   dataGone: down({ container: "missing" }, "the data is gone", { dataMissing: true }),
   silent: down({}, "the container runs, but does not answer at 172.31.254.242:8080"),
   keyRefused: found({ key: "refused", nodes: null, nodesOnline: null, cacheLine: null }, {}, { users: null }),
+  // The controller did not get another key the last time, and the one that it has still works.
+  notRenewed: found({ key: "expiring", keyExpires: at(-6 * DAY) }, { error: "the API key was not renewed: the host did not answer in time" }),
+  neitherKey: found({ key: "refused", nodes: null, nodesOnline: null, cacheLine: null }, { error: "the API key was not renewed: another change is under way on web-1" }, { users: null }),
+  notRead: found({}, { checkedAt: at(4000), error: "web-1 did not answer in time" }),
+  // Its health answers, and its lists do not.
+  halfRead: found({ key: "unknown", nodes: null, nodesOnline: null, cacheLine: null }, {}, { users: null, lastError: "the server did not answer in time" }),
   lineMissing: found({ cacheLine: false }),
   relayChanged: found({ relays: [relay] }, { relayDrift: [{ name: relay.name, state: "changed" }] }),
   relayGone: found({ relays: [relay] }, { relayDrift: [{ name: relay.name, state: "gone" }] }),

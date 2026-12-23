@@ -27,7 +27,7 @@ import { PolicyPage } from "./policy-page"
 import { Unpublishing } from "./reach"
 import { RelaysDialog } from "./relays-dialog"
 import { RemoveDialog } from "./remove-dialog"
-import { blockedBy, frozen, PROXY_SECTION, stateOf, troublesOf, type Seen } from "./states"
+import { blockedBy, frozen, notRead, notRenewed, PROXY_SECTION, stateOf, troublesOf, type Seen } from "./states"
 import type { Facts, Registered, Server, ServerStatus } from "./types"
 import { useDraft } from "./use-draft"
 import { UsersPage } from "./users-page"
@@ -60,6 +60,7 @@ function relaysText({ relays, relaysFrom }: Seen): string {
 
 function ServerFacts({ server }: { server: Seen }) {
   const { hostId, host, url, version, updateAvailable, baseDomain, proxy, keyExpires } = server
+  const until = keyExpires === null ? "—" : `until ${formatDay(keyExpires, true)}`
   return (
     <div role="group" aria-label="About the server" className="flex flex-wrap items-center gap-2">
       <Fact label="Address" value={url} mono />
@@ -69,7 +70,7 @@ function ServerFacts({ server }: { server: Seen }) {
       <Fact label="Names end in" value={baseDomain} mono />
       <Fact label="Published through" value={proxy === "npm" ? "Nginx Proxy Manager" : "Your own proxy"} />
       <Fact label="Relays" value={relaysText(server)} />
-      <Fact label="API key, renewed by itself" value={keyExpires === null ? "—" : `until ${formatDay(keyExpires, true)}`} />
+      <Fact label="API key, renewed by itself" value={notRenewed(server) === undefined ? until : `${until}, not renewed`} />
     </div>
   )
 }
@@ -202,6 +203,16 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
     if (server.proxy !== "npm") setOpen({ kind: "remove", second: false })
     else reviews.open({ ...unpublishOf(server), note: <Unpublishing hostId={server.hostId} />, next: () => setOpen({ kind: "remove", second: true }) })
   }
+  function look() {
+    const failed = (description: string) => toast.error("The server could not be read", { description })
+    check.mutate(server.hostId, {
+      onSuccess: (read) => {
+        const why = notRead(read)
+        if (why !== undefined) failed(why)
+      },
+      onError: (err) => failed(errorMessage(err)),
+    })
+  }
   function show(what: Opened) {
     if (what === "remove") remove()
     else if (what === "relays") setOpen({ kind: "relays", outdated: true })
@@ -245,7 +256,7 @@ function RunningServer({ server, docker, page }: { server: Seen; docker: boolean
         opening={addLine.isPending ? "add-line" : undefined}
         onReview={reviews.open}
         onOpen={show}
-        onCheck={() => check.mutate(server.hostId, { onError: (err) => toast.error("Couldn't check the server", { description: errorMessage(err) }) })}
+        onCheck={look}
       />
       {List !== null ? (
         <List server={server} live={blocked === null} />

@@ -84,6 +84,16 @@ const standing: TroubleOf = (server, { docker }) => {
   return null
 }
 
+// How the controller begins to say why it did not give a server another key; every other error
+// of a server is why its host could not be read.
+const RENEWAL = "the API key was not renewed: "
+
+// notRenewed is why the key of a server was not renewed the last time, or nothing.
+export const notRenewed = ({ error }: Pick<Server, "error">) => (error.startsWith(RENEWAL) ? asSentences(error.slice(RENEWAL.length)) : undefined)
+
+// notRead is why the controller could not read a server the last time, or nothing.
+export const notRead = (server: Pick<Server, "error">) => (server.error === "" || notRenewed(server) !== undefined ? undefined : asSentences(server.error))
+
 const refusedKey: TroubleOf = (server) =>
   server.key !== "refused"
     ? null
@@ -92,8 +102,23 @@ const refusedKey: TroubleOf = (server) =>
         status: "error",
         label: "Key not accepted",
         lines: ["Reading the server failed: its key is not accepted.", "Darkpanel renews it by itself."],
+        said: notRenewed(server),
         offers: [{ label: "Renew key", review: renewKeyOf(server) }],
       }
+
+const oldKey: TroubleOf = (server) => {
+  const said = notRenewed(server)
+  return said === undefined || server.key === "refused" ? null : { id: "old-key", status: "warn", lines: ["The API key was not renewed."], said, offers: [{ label: "Renew key", review: renewKeyOf(server) }] }
+}
+
+const lastLook: TroubleOf = (server) => {
+  const said = notRead(server)
+  return said === undefined ? null : { id: "look", status: "warn", lines: ["The controller could not read this server the last time."], said, check: true }
+}
+
+// What a server that runs did not answer when its host asked it.
+const unread: TroubleOf = ({ lastError = "" }) =>
+  lastError === "" ? null : { id: "unread", status: "warn", lines: ["The server runs, but could not be read in full."], said: asSentences(lastError), check: true }
 
 // The place on the page of a server behind a proxy of the admin's that says what this has
 // to forward.
@@ -160,11 +185,12 @@ const changedRelays = ({ relayDrift, relaysFrom }: Seen): Trouble[] =>
 export const blockedBy: TroubleOf = (server, around) => standing(server, around) ?? refusedKey(server, around)
 
 // troublesOf is what is wrong with a server, the worst first. While its host or the server
-// itself does not answer, nothing is said of its name or its lists.
+// itself does not answer, nothing is said of its name or its lists, and where nobody can look
+// that says why the last look failed.
 export function troublesOf(server: Seen, around: Around): Trouble[] {
   const down = standing(server, around)
-  if (down !== null) return [down]
-  return [refusedKey, publicName, missingLine].flatMap((of) => of(server, around) ?? []).concat(changedRelays(server))
+  if (down !== null) return frozen(server, around) ? [down] : [down, lastLook(server, around)].filter((t) => t !== null)
+  return [refusedKey, publicName, oldKey, lastLook, unread, missingLine].flatMap((of) => of(server, around) ?? []).concat(changedRelays(server))
 }
 
 export interface State {

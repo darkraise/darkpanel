@@ -151,9 +151,11 @@ function OfferButton({ offer, opening, onReview, onOpen }: { offer: Offer } & Pi
   )
 }
 
-// Troubles says what is wrong with a server, each with what can be done about it.
+// Troubles says what is wrong with a server, each with what can be done about it. One check
+// looks at all of the server, so only the first trouble that it may settle offers it.
 export function Troubles({ troubles, checking, opening, onReview, onOpen, onCheck }: TroublesProps) {
-  return troubles.map(({ id, status, lines, said = "", steps = [], offers = [], check = false }) => (
+  const first = troubles.find((t) => t.check)?.id
+  return troubles.map(({ id, status, lines, said = "", steps = [], offers = [] }) => (
     <Alert key={id} variant={VARIANT[status]} role="note">
       <AlertDescription className="flex flex-col items-start gap-2">
         <p className="wrap-anywhere">{lines.join(" ")}</p>
@@ -167,12 +169,12 @@ export function Troubles({ troubles, checking, opening, onReview, onOpen, onChec
             ))}
           </ol>
         )}
-        {(offers.length > 0 || check) && (
+        {(offers.length > 0 || id === first) && (
           <div className="flex flex-wrap gap-2">
             {offers.map((offer) => (
               <OfferButton key={offer.label} offer={offer} opening={opening} onReview={onReview} onOpen={onOpen} />
             ))}
-            {check && (
+            {id === first && (
               <LeavingButton size="sm" variant="outline" busy={checking} onClick={onCheck}>
                 {checking ? "Checking" : "Check now"}
               </LeavingButton>
