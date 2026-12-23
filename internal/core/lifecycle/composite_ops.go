@@ -418,7 +418,9 @@ func (e *Engine) releaseComposite(ctx context.Context, p core.Principal, id, rea
 // releaseStep is one runner pass of a releasing composite: every child in
 // needs_repair is released as system:recovery with the composite as its
 // parent. A child that cannot answer now (its agent unreachable, an owner
-// such as a running repair, a live task unit) is retried at the next poll.
+// such as a running repair, a live task unit) is retried at the next poll, and
+// so is one that is pending: the revert at its deadline may leave it in
+// needs_repair.
 // Once every child is settled, the step rows are released and the composite
 // is abandoned, with its lock if it still has it: earlier versions kept it until
 // now.
@@ -443,7 +445,7 @@ func (e *Engine) releaseStep(ctx context.Context, c compositeRow, steps []stepRo
 			continue
 		case lk.Status == core.LookupRetired:
 			continue
-		case lk.Status != core.LookupTerminal:
+		case lk.Status != core.LookupTerminal, lk.State == core.StatePending:
 			pending = true
 			continue
 		case lk.State != core.StateNeedsRepair:

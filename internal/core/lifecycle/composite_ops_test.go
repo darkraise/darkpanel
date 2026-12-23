@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -628,6 +629,75 @@ func TestCompositeReleaseOfOneThatWaitsForItsHost(t *testing.T) {
 			t.Error("the refused release took the lock")
 		}
 	})
+}
+
+// failingGate is cstGate whose revert fails, as an iptables-restore can.
+type failingGate struct{ cstGate }
+
+func (failingGate) Revert(context.Context, core.Env, []byte) (core.RevertOutcome, error) {
+	return core.RevertOutcome{}, errors.New("failingGate: the revert failed")
+}
+
+var refCfgAdd = core.ActionRef{Name: "cfg.deploy.add", Version: 1} // reverse: revertible g, whose revert fails
+
+type cfgModule struct{ h *cstHost }
+
+func (m cfgModule) Manifest() core.Manifest {
+	gate := core.ActionRef{Name: "cfg.gate.set", Version: 1}
+	return core.Manifest{ID: "cfg", Version: 1, Actions: []core.ActionDef{
+		core.DefineRevertible(core.ActionSpec{Name: gate.Name, Version: 1, Side: core.SideAgent, LockKeys: []string{"cfg-gate"},
+			RepairedBy: "cfg.gate.fix", ApplyTimeout: 40 * time.Second}, failingGate{cstGate(m)}),
+		core.DefineMutating(core.ActionSpec{Name: "cfg.gate.fix", Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
+			LockKeys: []string{"cfg-gate"}, ForwardOnly: true, Converges: true}, cstFix{}),
+		core.DefineComposite(core.ActionSpec{Name: refCfgAdd.Name, Version: 1, Unwind: core.UnwindReverse}, cfxComposer{steps: func() []core.Step {
+			return []core.Step{cstStep("g", gate, `{"name":"${input.name}","value":"1"}`)}
+		}}),
+	}}
+}
+
+// A release can come while the host still applies a revertible step. That one is
+// then pending, and the host reverts it at its deadline or somebody confirms
+// it. The release follows it until then: when the revert fails, only the
+// release can free the lock the change keeps on its host.
+func TestCompositeReleaseWaitsForAPendingChild(t *testing.T) {
+	const confirm = 10 * time.Minute
+	ctx := context.Background()
+	host := newCstHost()
+	f := newCfxFixture(t, cfgModule{host})
+	started, block := make(chan struct{}), make(chan struct{})
+	host.setHooks(nil, func(string) { close(started); <-block })
+	v := f.applyC(refCfgAdd, `{"name":"web"}`, core.ApplyOptions{ConfirmTimeout: confirm})
+	<-started
+	for deadline := time.Now().Add(10 * time.Second); f.stepsOf(v.ID)["g"].ChildID == ""; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the host never answered that the step is at work")
+		}
+		if f.agentClock.Pending() > 1 {
+			f.agentClock.Advance(SyncAnswer)
+		}
+	}
+	child := f.stepsOf(v.ID)["g"].ChildID
+	if _, err := f.ctrl.Release(ctx, cfxRoot, v.ID, "takes too long", nil); err != nil {
+		t.Fatal(err)
+	}
+	close(block)
+	f.awaitAgent(child, core.StatePending)
+	for range 3 {
+		f.ctrlClock.Advance(ChildPoll)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got, _ := f.ctrl.Change(ctx, v.ID); got.State != core.StateReleasing {
+		t.Errorf("composite = %s while its child waits to be confirmed, want releasing", got.State)
+	}
+	f.agentClock.Advance(confirm)
+	f.await(v.ID, core.StateAbandoned)
+	var held string
+	if err := f.agentDB.Read().QueryRow("SELECT coalesce(max(owner), '') FROM core_locks").Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.agentChange(child); got.State != core.StateAbandoned || held != "" {
+		t.Errorf("the child is %s and its host's lock held by %q; want it abandoned and the lock free", got.State, held)
+	}
 }
 
 // A host that takes a call and never answers it does not hold the runner, and
