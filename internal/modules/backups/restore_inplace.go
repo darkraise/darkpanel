@@ -311,7 +311,7 @@ func preRestore(ctx context.Context, rc resticCtx, secrets []string, hostID, slu
 		return "", errcode.New(errcode.Unavailable, fmt.Sprintf(
 			"the pre-restore snapshot %s misses files restic could not read, so nothing was restored: %s", shortID(sum.SnapshotID), cause))
 	case err != nil:
-		e := errcode.From(restoreFailure("take the pre-restore snapshot, so nothing was restored", err, secrets))
+		e := errcode.From(resticFailure("take the pre-restore snapshot, so nothing was restored", err, secrets))
 		return "", errcode.New(shown(e.Code), e.Detail)
 	case !ok || !snapshotIDPattern.MatchString(sum.SnapshotID):
 		return "", errcode.New(errcode.Unavailable, "restic ended the pre-restore snapshot without a summary, so nothing was restored")
@@ -647,7 +647,7 @@ func giveDir(dir *os.File, n resticNode) error {
 func (r inplaceRun) resticRestore(args []string) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if err := resticPipe(ctx, r.rc, nil, io.Discard, args...); err != nil {
-			return restoreFailure("restore the snapshot", err, r.secrets)
+			return resticFailure("restore the snapshot", err, r.secrets)
 		}
 		return nil
 	}
@@ -707,7 +707,7 @@ func (r inplaceRun) refusedInSnapshot(ctx context.Context) error {
 		}}
 		// restic lists nothing, and exits 0, for a path the snapshot lacks.
 		if err := resticPipe(ctx, r.rc, nil, out, "ls", "--no-lock", "--json", r.snap.ID, root); err != nil {
-			return restoreFailure("look for "+root+" in the snapshot", err, r.secrets)
+			return resticFailure("look for "+root+" in the snapshot", err, r.secrets)
 		}
 		if err := out.end(); err != nil {
 			return err

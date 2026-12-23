@@ -282,6 +282,7 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 	if err != nil {
 		return Repo{}, err
 	}
+	secrets := []string{in.Password, in.Secret, rc.env["AWS_ACCESS_KEY_ID"]}
 	_, err = resticRun(ctx, rc, "cat", "config", "--no-lock")
 	switch {
 	case in.Existing && err == nil:
@@ -294,10 +295,10 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 		return Repo{}, core.Definite(errcode.New(errcode.BackupsRepoExists, "a repository of this host already exists at "+in.DestinationName))
 	case noRepository(err):
 		if _, err := resticRun(ctx, rc, "init"); err != nil {
-			return Repo{}, err
+			return Repo{}, resticFailure("make the repository", err, secrets)
 		}
 	default:
-		return Repo{}, err
+		return Repo{}, resticFailure("open the destination", err, secrets)
 	}
 	r := repoRow{Destination: in.Destination, DestinationName: in.DestinationName, Location: in.Location, Attachment: env.ChangeID,
 		Target: in.Target, CredentialsVersion: in.CredentialsVersion, CreatedAt: env.Clock.Now().UTC()}
@@ -311,7 +312,7 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 		return Repo{}, err
 	}
 	if in.Existing {
-		measure(ctx, env.DB, env.Clock, rc, r.Destination, []string{in.Password, in.Secret, rc.env["AWS_ACCESS_KEY_ID"]}, attachMeasureTimeout)
+		measure(ctx, env.DB, env.Clock, rc, r.Destination, secrets, attachMeasureTimeout)
 	}
 	return r.view(), nil
 }
@@ -440,7 +441,7 @@ func repoCheck(ctx context.Context, env core.Env, in CheckInput) (core.Revealed[
 	case noRepository(err):
 		return core.Revealed[CheckResult]{}, errcode.New(errcode.NotFound, "there is no repository named "+path.Base(in.Location)+" at the destination")
 	default:
-		return core.Revealed[CheckResult]{}, err
+		return core.Revealed[CheckResult]{}, resticFailure("open the destination", err, []string{in.Password, in.Secrets, rc.env["AWS_ACCESS_KEY_ID"]})
 	}
 	return core.Revealed[CheckResult]{Identity: "password check of the repository " + in.Location,
 		Value: CheckResult{Location: in.Location}}, nil

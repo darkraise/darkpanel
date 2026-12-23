@@ -194,6 +194,8 @@ const (
 	BackupsDestinationInUse Code = "backups.destination_in_use"
 	BackupsSourceRefused    Code = "backups.source_refused"
 	BackupsWithheld         Code = "backups.withheld"
+	// BackupsResticFailed carries restic's own words.
+	BackupsResticFailed Code = "backups.restic_failed"
 )
 
 // Action-level codes of the databases module.
@@ -375,6 +377,7 @@ var registry = map[Code]info{
 	BackupsDestinationInUse:          {http.StatusConflict, "Destination in use"},
 	BackupsSourceRefused:             {http.StatusUnprocessableEntity, "Backup source refused"},
 	BackupsWithheld:                  {http.StatusConflict, "Credentials withheld"},
+	BackupsResticFailed:              {http.StatusConflict, "restic failed"},
 	DatabasesVolumeExists:            {http.StatusConflict, "Data volume already exists"},
 	DatabasesUserOwnsObjects:         {http.StatusConflict, "Database user owns objects"},
 	DatabasesUserHasRights:           {http.StatusConflict, "Database user has other rights"},

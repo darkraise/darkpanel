@@ -210,7 +210,7 @@ func TestForgetKeepRules(t *testing.T) {
 	checks, prunes, lists := len(r.pipe.ran("check")), len(r.pipe.ran("prune")), listed()
 	r.pipe.run = resticFails("forget", "Fatal: unable to create lock in backend: "+repoSecret)
 	rec := r.mustRun("a")
-	if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || !strings.Contains(rec.Cause, "unable to create lock") ||
+	if rec.State != RunPartial || rec.ErrorCode != string(errcode.BackupsResticFailed) || !strings.Contains(rec.Cause, "unable to create lock") ||
 		strings.Contains(rec.Cause, repoSecret) || rec.Snapshots[0].State != RunSucceeded {
 		t.Errorf("record %+v, want partial with restic's message redacted and its snapshot succeeded", rec)
 	}
@@ -327,7 +327,11 @@ func TestForgetCutFailsClosed(t *testing.T) {
 			r := rig(t)
 			breakIt(r)
 			rec := r.mustRun("a")
-			if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || rec.Cause == "" || rec.Snapshots[0].State != RunSucceeded {
+			code := errcode.Internal
+			if name == "the listing fails" {
+				code = errcode.BackupsResticFailed
+			}
+			if rec.State != RunPartial || rec.ErrorCode != string(code) || rec.Cause == "" || rec.Snapshots[0].State != RunSucceeded {
 				t.Errorf("record %+v, want partial with the failure's code beside a succeeded snapshot", rec)
 			}
 			if got := r.pipe.forgotten(); len(got) != 0 {
@@ -414,7 +418,7 @@ func TestCheckWeekly(t *testing.T) {
 	r.clock.Advance(time.Second)
 	r.pipe.run = resticFails("check", "Fatal: repository contains errors")
 	rec := r.mustRun("a")
-	if rec.State != RunPartial || rec.ErrorCode != string(errcode.Internal) || !strings.Contains(rec.Cause, "repository contains errors") {
+	if rec.State != RunPartial || rec.ErrorCode != string(errcode.BackupsResticFailed) || !strings.Contains(rec.Cause, "repository contains errors") {
 		t.Errorf("record %+v, want partial with the check's message", rec)
 	}
 	if _, check := r.marks("D1"); checks() != 2 || check != start.Format(timeFormat) {

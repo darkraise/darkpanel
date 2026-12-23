@@ -707,6 +707,16 @@ func failure(err error, secrets []string) (code, cause string) {
 	return code, clip(redact(text, secrets))
 }
 
+// resticFailure is the error of a restic call that was to do what: restic's
+// last message with every secret redacted, under the code its exit maps to.
+func resticFailure(what string, err error, secrets []string) error {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return errcode.New(errcode.DeadlineExceeded, "restic did not "+what+" in time")
+	}
+	code, cause := failure(err, secrets)
+	return errcode.New(errcode.Code(code), "restic could not "+what+": "+cause)
+}
+
 // failureIn is failure for the error of a call made in ctx. One that only
 // says that ctx ended, as the database's and Docker's do, gives the reason
 // ctx ended for.
@@ -727,7 +737,7 @@ func resticCode(x *resticExit) string {
 	case strings.Contains(strings.ToLower(x.Stderr), "no space left on device"):
 		return string(errcode.BackupsNoSpace)
 	}
-	return string(errcode.Internal)
+	return string(errcode.BackupsResticFailed)
 }
 
 // lastMessage is the last line of restic's stderr that gives a reason: a

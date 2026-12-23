@@ -246,23 +246,13 @@ func runningPlans(ctx context.Context, env core.Env) ([]string, error) {
 	return out, nil
 }
 
-// restoreFailure is the error of a restic call of a restore: restic's last
-// message with every secret redacted, under the code its exit maps to.
-func restoreFailure(what string, err error, secrets []string) error {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return errcode.New(errcode.DeadlineExceeded, "restic did not "+what+" in time")
-	}
-	code, cause := failure(err, secrets)
-	return errcode.New(errcode.Code(code), "restic could not "+what+": "+cause)
-}
-
 // findSnapshot reads the Darkpanel snapshot id of the repository, which
 // must be one the snapshot list offers, as q's records tell, and says
 // whether it is an unconfirmed one.
 func findSnapshot(ctx context.Context, q querier, rc resticCtx, repo repoRow, secrets []string, id string) (resticSnapshot, error) {
 	out := &cappedOutput{limit: maxSnapshotsOutput}
 	if err := resticPipe(ctx, rc, nil, out, "snapshots", "--json", "--no-lock", id); err != nil {
-		return resticSnapshot{}, restoreFailure("read the snapshot", err, secrets)
+		return resticSnapshot{}, resticFailure("read the snapshot", err, secrets)
 	}
 	var all []resticSnapshot
 	if err := json.Unmarshal(out.buf.Bytes(), &all); err != nil {
@@ -280,7 +270,7 @@ func findSnapshot(ctx context.Context, q querier, rc resticCtx, repo repoRow, se
 				// snapshots of its plan tell.
 				peers, err := listSnapshots(ctx, rc, "plan:"+tagValue(s.Tags, "plan:"))
 				if err != nil {
-					return resticSnapshot{}, restoreFailure("read the snapshots of its plan", err, secrets)
+					return resticSnapshot{}, resticFailure("read the snapshots of its plan", err, secrets)
 				}
 				cut = recs.cut(repo.Destination, peers)
 			}
@@ -303,7 +293,7 @@ func restoreSize(ctx context.Context, rc resticCtx, secrets []string, in Restore
 	if len(in.Paths) == 0 {
 		out := &cappedOutput{limit: maxStatsOutput}
 		if err := resticPipe(ctx, rc, nil, out, "stats", "--no-lock", "--json", "--mode", "restore-size", in.Snapshot); err != nil {
-			return 0, restoreFailure("size the snapshot", err, secrets)
+			return 0, resticFailure("size the snapshot", err, secrets)
 		}
 		var st struct {
 			TotalSize *int64 `json:"total_size"`
@@ -347,7 +337,7 @@ func listNodes(ctx context.Context, rc resticCtx, secrets []string, id string, p
 	}}
 	args := append([]string{"ls", "--no-lock", "--json", "--recursive", id}, paths...)
 	if err := resticPipe(ctx, rc, nil, out, args...); err != nil {
-		return 0, restoreFailure("list the files to restore", err, secrets)
+		return 0, resticFailure("list the files to restore", err, secrets)
 	}
 	if err := out.end(); err != nil {
 		return 0, err
@@ -475,7 +465,7 @@ func (h restoreCopy) copy(ctx context.Context, env core.Env, rc resticCtx, repo 
 	if err := resticPipe(ctx, rc, nil, io.Discard, args...); err != nil {
 		// What stays behind when this fails too is what Observe reports.
 		_ = tree.RemoveAll(id)
-		return RestoredCopy{}, restoreFailure("restore the snapshot", err, secrets)
+		return RestoredCopy{}, resticFailure("restore the snapshot", err, secrets)
 	}
 	paths, err := json.Marshal(out.Paths)
 	if err != nil {

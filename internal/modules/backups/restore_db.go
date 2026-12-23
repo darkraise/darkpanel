@@ -262,7 +262,7 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 
 	out, parts := errcode.Unavailable, []string(nil)
 	if dumpErr != nil && !errors.Is(dumpErr, errLoadEnded) {
-		e := errcode.From(restoreFailure("read the dump out of the snapshot", dumpErr, secrets))
+		e := errcode.From(resticFailure("read the dump out of the snapshot", dumpErr, secrets))
 		out, parts = shown(e.Code), append(parts, e.Detail)
 	}
 	said, named := engineError(tail, secrets)
@@ -348,7 +348,7 @@ func (r inplaceRun) globals(ctx context.Context, api databases.Execer) (Restored
 	}
 	file := &cappedOutput{limit: maxGlobalsFile}
 	if err := resticPipe(ctx, r.rc, nil, file, "dump", r.snap.ID, t.file); err != nil {
-		e := errcode.From(restoreFailure("read the users and grants out of the snapshot, so nothing was restored", err, secrets))
+		e := errcode.From(resticFailure("read the users and grants out of the snapshot, so nothing was restored", err, secrets))
 		return RestoredInplace{}, core.Definite(errcode.New(shown(e.Code), e.Detail))
 	}
 	target := t.inst.Name + " globals"

@@ -355,6 +355,41 @@ func TestReattach(t *testing.T) {
 	}
 }
 
+// Why a destination takes no repository, only restic knows. An admin who sets
+// one up reads it, without the secrets and settings that restic repeats.
+func TestRepoAtADestinationThatRefuses(t *testing.T) {
+	refused := core.CmdResult{ExitCode: 1, Stderr: []byte("Fatal: unable to open config file: Stat: AKIA1 at https://minio:9000/b/p does not take " + repoSecret)}
+	const says = "Stat: [redacted] at [redacted] does not take [redacted]"
+	check := func(what string, err error) {
+		t.Helper()
+		if e := errcode.From(err); e.Code != errcode.BackupsResticFailed || e.Code.Status() >= 500 || !strings.Contains(e.Detail, says) {
+			t.Errorf("%s: %v; want %s with %q", what, err, errcode.BackupsResticFailed, says)
+		}
+	}
+	for what, c := range map[string]struct {
+		existing bool
+		restic   map[string]core.CmdResult
+	}{
+		"look for a repository": {false, map[string]core.CmdResult{"cat config": refused}},
+		"make a repository":     {false, map[string]core.CmdResult{"cat config": noRepo, "init": refused}},
+		"use a repository":      {true, map[string]core.CmdResult{"cat config": refused}},
+	} {
+		r := newAgentRig(t)
+		r.run.answer = answers(c.restic)
+		_, err := r.apply("attach", attachInput(c.existing))
+		check(what, err)
+		if r.rows() != 0 {
+			t.Errorf("%s: %d rows are left", what, r.rows())
+		}
+	}
+	r := newAgentRig(t)
+	r.run.answer = answers(map[string]core.CmdResult{"cat config": refused})
+	in := attachInput(true)
+	raw, _ := json.Marshal(CheckInput{Destination: in.Destination, Target: in.Target, Location: in.Location, Password: in.Password, Secrets: in.Secret}) //nolint:gosec // G117: made up
+	_, err := r.engine.ReadInternal(context.Background(), agentAdmin, core.ActionRef{Name: ID + ".repo.check", Version: 1}, raw)
+	check("check a password", err)
+}
+
 func (r *agentRig) engineAction(name string) (core.ActionDef, bool) {
 	for _, d := range Module().Manifest().Actions {
 		if d.Spec.Name == ID+".repo."+name {
