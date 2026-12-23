@@ -64,9 +64,12 @@ func TestCertificateFaults(t *testing.T) {
 		{InvalidChain, p.leaf(t, func(c *x509.Certificate) { c.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth} }, "shop.test"), []*holder{p.sub}},
 	} {
 		port := secureServer(t, count, holding(tt.by.forTLS(tt.sends...)))
-		want := []string{tt.fault}
-		if tt.fault == "" {
+		want, ends := []string{tt.fault}, tt.by.cert.NotAfter
+		switch tt.fault {
+		case "":
 			want = []string{}
+		case ExpiredIntermediate:
+			ends = old.cert.NotAfter
 		}
 		for _, c := range []Check{{Kind: KindHTTP, Target: "https://shop.test:" + port + "/"}, {Kind: KindTLS, Target: "shop.test:" + port}} {
 			for _, accept := range []bool{false, true} {
@@ -80,7 +83,7 @@ func TestCertificateFaults(t *testing.T) {
 				r := b.one(c)
 				b.want(what, r, reason)
 				if !slices.Equal(r.Faults, ended) || r.Certificate == nil || !slices.Equal(r.Certificate.Faults, want) ||
-					r.Certificate.NotAfter.Unix() != tt.by.cert.NotAfter.Unix() || r.Certificate.NotBefore.Unix() != tt.by.cert.NotBefore.Unix() ||
+					r.Certificate.NotAfter.Unix() != ends.Unix() || r.Certificate.NotBefore.Unix() != tt.by.cert.NotBefore.Unix() ||
 					r.Certificate.Address != inside1 || r.Certificate.Issuer == "" || r.Ms < 1 {
 					t.Errorf("%s, accept %v: %+v with %+v, want the fault %q", what, accept, r, r.Certificate, tt.fault)
 				}

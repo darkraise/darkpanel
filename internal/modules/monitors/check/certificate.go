@@ -82,8 +82,8 @@ var publicPolicies = [...]string{"2.23.140.1.1", "2.23.140.1.2.1", "2.23.140.1.2
 
 // judge names everything that is wrong at the time now with the certificate a server showed for name, where Go's own
 // verification stops at the first fault and has one error for three of them. It also says when the certificate ends:
-// with the first one of the chain of trust that lasts longest. shown holds the certificates the server sent, its own
-// first; roots is nil when the host has no trust store.
+// with the first one of the chain of trust that lasts longest, and still so once that one has ended. shown holds the
+// certificates the server sent, its own first; roots is nil when the host has no trust store.
 func judge(shown []*x509.Certificate, name string, roots *x509.CertPool, now time.Time) (faults []string, ends time.Time) {
 	leaf, at := shown[0], now // the chain is judged at a moment the leaf is valid, so that its own dates hide no other fault
 	switch {
@@ -104,7 +104,11 @@ func judge(shown []*x509.Certificate, name string, roots *x509.CertPool, now tim
 	}
 	chains, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: sent, CurrentTime: at})
 	if err != nil {
-		return append(faults, chainFault(shown, err)), leaf.NotAfter
+		ends = leaf.NotAfter
+		if e, ok := errors.AsType[x509.CertificateInvalidError](err); ok && e.Reason == x509.Expired && e.Cert.NotAfter.Before(ends) {
+			ends = e.Cert.NotAfter
+		}
+		return append(faults, chainFault(shown, err)), ends
 	}
 	for _, chain := range chains {
 		first := slices.MinFunc(chain, func(a, b *x509.Certificate) int { return a.NotAfter.Compare(b.NotAfter) })

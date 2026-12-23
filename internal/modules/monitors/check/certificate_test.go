@@ -70,7 +70,7 @@ func TestJudge(t *testing.T) {
 		{"a new public authority the host does not know", byNew.shown(newSub), name, []string{UnknownAuthority}, byNew.cert.NotAfter},
 		{"the same with its root", byNew.shown(newSub, newRoot), name, []string{UnknownAuthority}, byNew.cert.NotAfter},
 		{"the same behind ten others", byNew.shown(append(slices.Repeat([]*holder{oldSub}, 10), newSub)...), name, []string{IncompleteChain}, byNew.cert.NotAfter},
-		{"an expired intermediate", byOld.shown(oldSub), name, []string{ExpiredIntermediate}, byOld.cert.NotAfter},
+		{"an expired intermediate", byOld.shown(oldSub), name, []string{ExpiredIntermediate}, oldSub.cert.NotAfter},
 		{"one for clients", forClients.shown(p.sub), name, []string{InvalidChain}, forClients.cert.NotAfter},
 		{"three at once", twice.shown(), name, []string{Expired, WrongName, IncompleteChain}, twice.cert.NotAfter},
 	} {
