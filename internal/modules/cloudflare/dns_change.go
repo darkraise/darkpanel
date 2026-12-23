@@ -305,8 +305,8 @@ func visibleError(err error) error {
 
 // apply checks the change that q asks for once more and makes it, both behind
 // the gate. It answers the domain as it was and the change with the record that
-// Cloudflare stored; one that changes nothing writes nothing, and leaves the
-// changes before it as they can be undone.
+// Cloudflare stored; one that changes nothing writes nothing, and what came
+// before it can still be undone.
 func (h recordHandler) apply(ctx context.Context, env core.Env, q recordRequest) (domain, records.Change, error) {
 	// The engine ends a change that reaches changeTime with an error of its own,
 	// which does not say that an answer is missing.
