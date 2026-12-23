@@ -276,6 +276,19 @@ stops as well, but it stays "Draining" until the host says how the update ended.
 is updating". A host that cannot read the list of releases fails at once with
 `update.index_unavailable`, and its row says what is in the way.
 
+An update restarts the host's agent, and on the controller's host the
+controller too. Each ends within 10 seconds, whatever it waits for, so a host, a
+Git server, a registry or a backup destination that is slow or does not answer
+holds up no update and causes no rollback. A request to the controller has 2
+seconds to end. A page or a command that still waits then gets "Unavailable"
+(`unavailable`): ask again a moment later. A change goes on where it runs, and
+applying its plan again shows the change and does nothing twice. A change of
+several steps, such as the setup of a repository, is undone or waits for its
+repair if a step was still to come. A fetch of a stack that was due, and an
+automatic deploy or image update that had not started, follow within a minute,
+and an image check the next day or when you press "Check now". Terminals and file
+transfers end.
+
 - `core.update.apply`: `darkpanel update apply --host <host> --version <version> --channel <channel>`
   needs `operate`. It updates one host to a signed release. The change
   completes before the services restart, and `core.update.status` follows the

@@ -200,7 +200,9 @@ sudo darkpanel system install --role controller --agent-advertise <host>:<port>
    owned by root with mode 0600. Without `--passphrase-file`, the restore asks
    for the passphrase. Remove the passphrase file once the restore is done.
 3. Stop both services. A restore refuses while either runs. A stop you ask for
-   ends the unit cleanly and does not start `darkpanel-rollback.service`.
+   ends each unit cleanly within 10 seconds, whatever still runs, and does not
+   start `darkpanel-rollback.service`. What is cut off is taken up after the
+   next start, as after a power cut.
 
 ```sh
 sudo systemctl stop darkpanel-controller.service darkpanel-agent.service
