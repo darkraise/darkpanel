@@ -16,14 +16,14 @@ func thWireTypes() []any {
 		Status{}, Node{}, Peer{}, Latency{}, RegionLatency{}, Measurement{}, PrefsFields{}, PrefsSetInput{}, PrefsResult{},
 		PrefsRepairInput{}, PrefsRepaired{}, LoginInput{}, LoginResult{}, LogoutInput{}, LogoutResult{}, PackageInstallInput{},
 		PackageInstalled{}, PackageUpdateInput{}, PackageUpdated{}, PinInput{}, Pinned{}, UnpinInput{}, Unpinned{},
-		CertGetInput{}, CertPair{},
+		CertGetInput{}, CertPair{}, ControlCheckInput{}, ControlCheck{},
 	}
 }
 
 // TestTHWireTypesExist names every wire type, so a missing or renamed one fails the build.
 func TestTHWireTypesExist(t *testing.T) {
-	if n := len(thWireTypes()); n != 25 {
-		t.Errorf("%d wire types listed, want 25", n)
+	if n := len(thWireTypes()); n != 27 {
+		t.Errorf("%d wire types listed, want 27", n)
 	}
 }
 
@@ -36,19 +36,19 @@ func TestTHWireJSON(t *testing.T) {
 		v    any
 		want string
 	}{
-		{"status logged out", Status{Version: "1.104.1", BackendState: "NeedsLogin", Peers: []Peer{}, Health: []string{}},
-			`{"version":"1.104.1","backendState":"NeedsLogin","self":null,"tailnet":"","magicDNSSuffix":"","preferredDerp":"","runSSH":false,"prefs":{},"peers":[],"health":[]}`},
+		{"status logged out", Status{Version: "1.104.1", BackendState: "NeedsLogin", ControlServer: "https://hs.example.com", Peers: []Peer{}, Health: []string{}},
+			`{"version":"1.104.1","backendState":"NeedsLogin","controlServer":"https://hs.example.com","self":null,"tailnet":"","magicDNSSuffix":"","preferredDerp":"","runSSH":false,"prefs":{},"peers":[],"health":[]}`},
 		{"status running", Status{Version: "1.104.1", BackendState: "Running",
-			Self:    &Node{ID: "n1", HostName: "web", DNSName: "web.example.ts.net", OS: "linux", Addresses: []string{"100.64.0.1"}, Tags: []string{}},
+			Self:    &Node{ID: "n1", HostName: "web", DNSName: "web.example.ts.net", OS: "linux", Addresses: []string{"100.64.0.1"}, Tags: []string{}, NodeKey: "nodekey:aa"},
 			Tailnet: "example.com", MagicDNSSuffix: "example.ts.net", PreferredDERP: "nyc", RunSSH: true, Prefs: PrefsFields{RunSSH: &yes}, Peers: []Peer{}, Health: []string{"a warning"}},
-			`{"version":"1.104.1","backendState":"Running","self":{"id":"n1","hostName":"web","dnsName":"web.example.ts.net","os":"linux","addresses":["100.64.0.1"],"tags":[]},` +
+			`{"version":"1.104.1","backendState":"Running","controlServer":"","self":{"id":"n1","hostName":"web","dnsName":"web.example.ts.net","os":"linux","addresses":["100.64.0.1"],"tags":[],"nodeKey":"nodekey:aa"},` +
 				`"tailnet":"example.com","magicDNSSuffix":"example.ts.net","preferredDerp":"nyc","runSSH":true,"prefs":{"runSSH":true},"peers":[],"health":["a warning"]}`},
-		{"peer", Peer{Node: Node{ID: "n2", HostName: "db", DNSName: "db.example.ts.net", OS: "linux", Addresses: []string{"100.64.0.2"}, Tags: []string{"tag:db"}},
+		{"peer", Peer{Node: Node{ID: "n2", HostName: "db", DNSName: "db.example.ts.net", OS: "linux", Addresses: []string{"100.64.0.2"}, Tags: []string{"tag:db"}, NodeKey: "nodekey:bb"},
 			Online: true, Connection: "direct", Endpoint: "203.0.113.5:41641", ExitNodeOption: true, LastHandshake: &handshake},
-			`{"id":"n2","hostName":"db","dnsName":"db.example.ts.net","os":"linux","addresses":["100.64.0.2"],"tags":["tag:db"],` +
+			`{"id":"n2","hostName":"db","dnsName":"db.example.ts.net","os":"linux","addresses":["100.64.0.2"],"tags":["tag:db"],"nodeKey":"nodekey:bb",` +
 				`"online":true,"connection":"direct","endpoint":"203.0.113.5:41641","region":"","exitNode":false,"exitNodeOption":true,"lastHandshake":"2026-10-31T11:59:00Z"}`},
 		{"peer without a handshake", Peer{Node: Node{Addresses: []string{}, Tags: []string{}}, Connection: "none"},
-			`{"id":"","hostName":"","dnsName":"","os":"","addresses":[],"tags":[],"online":false,"connection":"none","endpoint":"","region":"","exitNode":false,"exitNodeOption":false,"lastHandshake":null}`},
+			`{"id":"","hostName":"","dnsName":"","os":"","addresses":[],"tags":[],"nodeKey":"","online":false,"connection":"none","endpoint":"","region":"","exitNode":false,"exitNodeOption":false,"lastHandshake":null}`},
 		{"latency", Latency{Regions: []RegionLatency{{RegionID: 1, Code: "nyc", Name: "New York City",
 			STUN: Measurement{Available: true, MedianMs: 12.5}, HTTPS: Measurement{Reason: "timeout"}}}},
 			`{"regions":[{"regionId":1,"code":"nyc","name":"New York City","stun":{"available":true,"medianMs":12.5,"reason":""},"https":{"available":false,"medianMs":0,"reason":"timeout"}}]}`},
@@ -67,8 +67,12 @@ func TestTHWireJSON(t *testing.T) {
 		{"login input", LoginInput{AuthKey: "tskey-auth-x", Hostname: "web", AdvertiseTags: []string{"tag:web"}, Relogin: true},
 			`{"authKey":"tskey-auth-x","hostname":"web","advertiseTags":["tag:web"],"relogin":true}`},
 		{"login input with only a key", LoginInput{AuthKey: "k"}, `{"authKey":"k"}`},
-		{"login result", LoginResult{BackendState: "Running", DNSName: "web.example.ts.net", Addresses: []string{"100.64.0.7"}},
-			`{"backendState":"Running","dnsName":"web.example.ts.net","addresses":["100.64.0.7"]}`},
+		{"login input with a server", LoginInput{AuthKey: "k", LoginServer: "https://hs.example.com"}, `{"authKey":"k","loginServer":"https://hs.example.com"}`},
+		{"login result", LoginResult{BackendState: "Running", DNSName: "web.example.ts.net", Addresses: []string{"100.64.0.7"}, ControlServer: "https://hs.example.com"},
+			`{"backendState":"Running","dnsName":"web.example.ts.net","addresses":["100.64.0.7"],"controlServer":"https://hs.example.com"}`},
+		{"control check input", ControlCheckInput{LoginServer: "https://hs.example.com"}, `{"loginServer":"https://hs.example.com"}`},
+		{"control check", ControlCheck{State: "dns", Detail: "the name does not resolve"},
+			`{"state":"dns","detail":"the name does not resolve","version":"","serverKey":"","cloudflare":false}`},
 		{"logout input", LogoutInput{}, `{}`},
 		{"logout result", LogoutResult{BackendState: "NeedsLogin"}, `{"backendState":"NeedsLogin"}`},
 		{"install input", PackageInstallInput{}, `{}`},
