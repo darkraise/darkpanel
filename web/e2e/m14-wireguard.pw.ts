@@ -172,6 +172,7 @@ const STEPS: [state: keyof typeof fx.networks, line: string | RegExp, step: stri
   ["refused", /^web-2 refused the change\. Next try at 15:02\.$/, "Try again: web-2", "Try again on web-2"],
   ["firewallRefused", /^The firewall of web-2 refused the rule for 51820\/udp\. Next try at 15:02\.$/, "Try again: web-2", "Try again on web-2"],
   ["anotherKey", /^web-2 uses another key than Darkpanel knows\. It is taken over in 19 h\.$/, "Try again: web-2", "Try again on web-2"],
+  ["undone", /^Something on web-2 undoes what Darkpanel sets up there\. Next try at 15:02\.$/, "Try again: web-2", "Try again on web-2"],
   ["ruleDeleted", "The rule for 51820/udp was deleted on web-2.", "Put it back: web-2", PUT_BACK],
   ["anotherAddress", "The others reach web-2 at 198.51.100.9:51820.", "Use it: web-2", "Change the address of web-2"],
   ["smallerMtu", "web-3 needs an MTU of 1370 or less.", "Change it: web-3", "Change the MTU of office"],
@@ -486,7 +487,7 @@ inEveryView("every state of the networks", async (page, here) => {
 })
 
 // The networks with a state of their own page; the others show in a sheet or a form.
-const PAGES = ["settingUp", "connected", "waiting", "refused", "firewallRefused", "anotherKey", "ruleDeleted", "anotherAddress", "smallerMtu", "exceptions", "down", "oneHost", "noDevices", "deviceStates"] as const
+const PAGES = ["settingUp", "connected", "waiting", "silent", "refused", "undone", "firewallRefused", "anotherKey", "ruleDeleted", "anotherAddress", "smallerMtu", "exceptions", "down", "oneHost", "noDevices", "deviceStates"] as const
 
 inEveryView("every state of a network", async (page, here) => {
   const shot = (state: string) => shoot(page, here, state)

@@ -51,7 +51,9 @@ export interface Pill {
 const nextTry = ({ retryAt }: Pick<Member, "retryAt">) => (retryAt === null ? "" : `Next try at ${when(retryAt)}.`)
 const sentences = (...parts: string[]) => parts.filter((p) => p !== "").join(" ")
 
-const ABSENT: MemberState[] = ["revoked", "offline", "old", "off"]
+// The hosts that cannot be told anything now.
+const UNREACHED: MemberState[] = ["offline", "silent", "old", "off"]
+const ABSENT: MemberState[] = ["revoked", ...UNREACHED]
 
 // networkPill is the state of a network in a word or two. Only its members tell which
 // hosts it waits for.
@@ -73,6 +75,7 @@ export function networkPill({ state, hosts }: Network, members: Member[] = []): 
 const MEMBER: Record<MemberState, Pill> = {
   revoked: { status: "warn", label: "Revoked" },
   offline: { status: "warn", label: "Offline" },
+  silent: { status: "warn", label: "No answer" },
   old: { status: "warn", label: "Update its agent" },
   off: { status: "warn", label: "Turned off on this host" },
   key: { status: "error", label: "Uses another key" },
@@ -84,7 +87,7 @@ const MEMBER: Record<MemberState, Pill> = {
 
 export function memberPill({ state, since }: Member): Pill {
   const pill = MEMBER[state]
-  return state === "offline" && since !== null ? { ...pill, label: `${pill.label} since ${when(since)}` } : pill
+  return since === null ? pill : { ...pill, label: `${pill.label} since ${when(since)}` }
 }
 
 const DEVICE: Record<DeviceState, Pill> = {
@@ -302,6 +305,7 @@ const STEPS: StepOf[] = [
       ? [{ status: "error", line: sentences(firewallLine(of, m), nextTry(m)), said: m.detail, change: tryAgain(of, m), link: { label: "Open its firewall", to: hostPath(m.hostId, "/firewall") } }]
       : [],
   keySteps,
+  (of, m) => (m.state === "working" && m.retryAt !== null ? [{ status: "warn", line: sentences(`${m.detail}.`, nextTry(m)), change: tryAgain(of, m) }] : []),
   (of, m) =>
     rulesOf(of, m)
       .filter((r) => r.state === "deleted")
@@ -326,8 +330,10 @@ const STEPS: StepOf[] = [
             change: { label: "Change it", review: { action: "wireguard.network.update", title: `Change the MTU of ${name}`, input: { network: name, mtu }, done: `The MTU of ${name} is ${mtu}` } },
           },
         ],
-  (_, { host, hostId, state }) => {
+  (_, { host, hostId, state, detail }) => {
     switch (state) {
+      case "silent":
+        return [{ status: "warn", line: `${host} is connected and does not answer.`, said: detail, link: { label: "Open the host", to: hostPath(hostId) } }]
       case "off":
         return [{ status: "warn", line: `WireGuard is turned off on ${host}.`, link: { label: "Turn it on", to: hostPath(hostId, "/wireguard") } }]
       case "old":

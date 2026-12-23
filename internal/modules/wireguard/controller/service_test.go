@@ -484,6 +484,11 @@ func TestRepairBound(t *testing.T) {
 		}
 		e.clock.Advance(10 * time.Minute)
 	}
+	e.held("web-1").state = mesh.InterfaceDifferent
+	e.changed("hours before the next try", e.passNow())
+	if m := e.member("web-1"); m.State != "working" || m.Detail != "Something on web-1 undoes what Darkpanel sets up there" || m.RetryAt == nil {
+		t.Errorf("meanwhile web-1 is %+v", m)
+	}
 	if want := []int{0, 60, 180, 420}; !slices.Equal(repaired, want) {
 		t.Errorf("web-1 is put right after %d minutes, want %d", repaired, want)
 	}

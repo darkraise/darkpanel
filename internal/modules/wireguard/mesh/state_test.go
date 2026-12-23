@@ -37,6 +37,8 @@ func TestMemberState(t *testing.T) {
 	}{
 		{func() {}, Standing{State: "current", Detail: "Up to date"}},
 		{func() { h.Behind = true }, Standing{State: "working", Detail: "Setting up"}},
+		{func() { h.RetryAt = ago(-3 * time.Hour) },
+			Standing{State: "working", Detail: "Something on web-2 undoes what Darkpanel sets up there", RetryAt: at(-3 * time.Hour)}},
 		{func() { h.RulesError, h.RulesRetryAt = "the change would cut ssh", ago(-time.Hour) },
 			Standing{State: "firewall", Detail: "the change would cut ssh", RetryAt: at(-time.Hour)}},
 		{func() { h.PushError, h.RetryAt = "51820/udp is in use by dnsmasq", ago(-2*time.Hour) },
@@ -46,6 +48,7 @@ func TestMemberState(t *testing.T) {
 		{func() { h.RetireKey = "another" },
 			Standing{State: "key", Detail: "web-2 uses a key it must not use: 51820/udp is in use by dnsmasq", RetryAt: at(-2 * time.Hour)}},
 		{func() { h.ReadAt = ago(4 * time.Minute) }, Standing{State: "offline", Detail: "Offline", Since: at(4 * time.Minute)}},
+		{func() { h.Silent = "Internal error" }, Standing{State: "silent", Detail: "It does not say what it holds: Internal error", Since: at(4 * time.Minute)}},
 		{func() { h.Module = MemberOff }, Standing{State: "off", Detail: "Turned off on this host"}},
 		{func() { h.Module = MemberOld }, Standing{State: "old", Detail: "Update its agent"}},
 		{func() { h.Online, h.LastSeen = false, ago(time.Hour) }, Standing{State: "offline", Detail: "Offline", Since: at(time.Hour)}},
@@ -129,6 +132,7 @@ func TestPairState(t *testing.T) {
 			"Give one of them an address, or use Tailscale, which can relay."}},
 		{func() { b.PushError = "no" }, Verdict{"waiting", "web-2 has not taken the last change yet", ""}},
 		{func() { a.Key = "another" }, Verdict{"waiting", "web-1 uses a key the others do not know", ""}},
+		{func() { b.ReadAt, b.Silent = ago(4*time.Minute), "no" }, Verdict{"unknown", "web-2 does not answer", ""}},
 		{func() { b.Module = MemberOff }, Verdict{"unknown", "WireGuard is turned off on web-2", ""}},
 		{func() { b.Module = MemberOld }, Verdict{"unknown", "The agent of web-2 is too old", ""}},
 		{func() { b.Online = false }, Verdict{"unknown", "web-2 is offline", ""}},
@@ -271,6 +275,7 @@ func TestNetworkState(t *testing.T) {
 	}{
 		{func() { h.Joined, h.ReadAt = time.Time{}, time.Time{} }, "working", "Being removed"},
 		{func() { h.PushError = "no" }, "refused", "no"},
+		{func() { h.Silent = "no" }, "silent", "When web-2 answers again"},
 		{func() { h.Module = MemberOff }, "off", "Turned off on this host"},
 		{func() { h.Module = MemberOld }, "old", "Update its agent"},
 		{func() { h.Online = false }, "offline", "When web-2 is back"},

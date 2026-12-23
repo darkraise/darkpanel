@@ -47,6 +47,7 @@ type Said = Pick<Connection, "state" | "why" | "hint">
 const ABSENT: Partial<Record<Member["state"], (host: string) => string>> = {
   revoked: (host) => `${host} is revoked`,
   offline: (host) => `${host} is offline`,
+  silent: (host) => `${host} does not answer`,
   old: (host) => `The agent of ${host} is too old`,
   off: (host) => `WireGuard is turned off on ${host}`,
 }
@@ -174,7 +175,11 @@ export const networks = {
     members: [web1(), web2({ state: "offline", detail: "Offline", since: at(hours(2)), readAt: at(hours(2)) }), web3({ state: "off", detail: "Turned off on this host" }), home1({ state: "old", detail: "Update its agent" }), home2({ state: "revoked", detail: "Revoked" })],
     devices: [deviceOf(130, "phone", attached("web-1", "connected", "Connected"), attached("web-2", "blocked", "web-2 is offline"))],
   }),
+  // Its agent is connected and does not say what the host holds.
+  silent: networkOf({ members: [web1(), web2({ state: "silent", detail: "It does not say what it holds: Internal error; the log of its agent says more", since: at(hours(2)), readAt: at(hours(2)) }), web3()] }),
   refused: networkOf({ members: [web1(), web2({ state: "refused", detail: OVERLAP, retryAt: at(-hours(2)) }), web3()] }),
+  // Something there takes away what it is told, so that it is told less and less often.
+  undone: networkOf({ members: [web1(), web2({ state: "working", detail: "Something on web-2 undoes what Darkpanel sets up there", retryAt: at(-hours(2)) }), web3()] }),
   firewallRefused: networkOf({
     members: [web1({ hostsRule: "none" }), web2({ state: "firewall", detail: GUARD, retryAt: at(-hours(2)), portRule: "refused", portState: "closed", hostsRule: "none" }), web3({ state: "firewall", detail: GUARD, retryAt: at(-hours(2)), hostsRule: "refused" })],
     over: { hostsOpen: false },
@@ -270,6 +275,7 @@ export const networks = {
 const REMOVAL: Record<Removal["state"], string> = {
   working: "Being removed",
   offline: "When db-1 is back",
+  silent: "When db-1 answers again",
   old: "Update its agent",
   off: "Turned off on this host",
   refused: "this host reaches the controller through the network lab, and this change would cut it off",
@@ -315,20 +321,20 @@ export const hostDetails = {
     removals: [removalOf(3, "test", "web-2", "working")],
     others: [unknown(4, "old-site"), unknown(5, "staging", true)],
     unmanaged: [{ interface: "wg0", port: 51821, peers: 3 }],
-    offline: false,
+    unread: "",
   },
   // Its firewall refused a rule, and the page does not know whether to add or to drop it.
-  refused: { networks: [heldAs(1, "office", networks.firewallRefused, "web-3")], removals: [], others: [], unmanaged: [], offline: false },
-  unknown: { networks: [], removals: [], others: [unknown(1, "office")], unmanaged: [], offline: false },
-  interfaces: { networks: [], removals: [], others: [], unmanaged: [{ interface: "wg0", port: 51820, peers: 1 }, { interface: "wg-home", port: 51900, peers: 12 }], offline: false },
-  empty: { networks: [], removals: [], others: [], unmanaged: [], offline: false },
-  offline: { networks: [heldAs(1, "office", networks.waiting, "web-2")], removals: [removalOf(2, "test", "web-2", "offline")], others: [], unmanaged: [], offline: true },
+  refused: { networks: [heldAs(1, "office", networks.firewallRefused, "web-3")], removals: [], others: [], unmanaged: [], unread: "" },
+  unknown: { networks: [], removals: [], others: [unknown(1, "office")], unmanaged: [], unread: "" },
+  interfaces: { networks: [], removals: [], others: [], unmanaged: [{ interface: "wg0", port: 51820, peers: 1 }, { interface: "wg-home", port: 51900, peers: 12 }], unread: "" },
+  empty: { networks: [], removals: [], others: [], unmanaged: [], unread: "" },
+  offline: { networks: [heldAs(1, "office", networks.waiting, "web-2")], removals: [removalOf(2, "test", "web-2", "offline")], others: [], unmanaged: [], unread: "web-2 is offline" },
   worst: {
     networks: Array.from({ length: 8 }, (_, i) => heldAs(i + 1, `datacenter${pad(i + 1, 2)}`, networks.allDown, worstHost(1))),
     removals: [{ ...removalOf(9, "datacenter09", worstHost(1), "refused"), detail: worstText }],
     others: [unknown(10, "datacenter-x", true)],
     unmanaged: Array.from({ length: 20 }, (_, i) => ({ interface: `wg-elsewhere${pad(i, 2)}`, port: 52000 + i, peers: 100 + i })),
-    offline: false,
+    unread: "",
   },
 } satisfies Record<string, HostDetails>
 

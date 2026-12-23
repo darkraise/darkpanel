@@ -22,7 +22,7 @@ export interface Removal {
   name: string
   hostId: string
   host: string
-  state: "working" | "offline" | "old" | "off" | "refused" | "revoked"
+  state: "working" | "offline" | "silent" | "old" | "off" | "refused" | "revoked"
   detail: string
   retryAt: string | null
 }
@@ -40,7 +40,7 @@ export interface NetworkDetails {
   asOf: string | null
 }
 
-export type MemberState = "revoked" | "offline" | "old" | "off" | "key" | "refused" | "firewall" | "working" | "current"
+export type MemberState = "revoked" | "offline" | "silent" | "old" | "off" | "key" | "refused" | "firewall" | "working" | "current"
 export type PortState = "open" | "other" | "closed" | "unknown" | "off" | "unmanaged" | "none"
 export type RuleState = "placed" | "other" | "deleted" | "refused" | "none"
 
@@ -138,7 +138,8 @@ export interface HostDetails {
   removals: Removal[]
   others: UnknownNetwork[]
   unmanaged: Unmanaged[]
-  offline: boolean
+  // Why the host did not answer, or nothing.
+  unread: string
 }
 
 // HostNetwork is a network of a host with the host's part in it; network is the id.

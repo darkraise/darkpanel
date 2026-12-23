@@ -130,7 +130,7 @@ func (n *network) view(m *member) mesh.Host {
 	t, status := n.task(m), m.observed.status()
 	h := mesh.Host{Name: m.name, Port: m.port, Endpoint: m.endpoint, EndpointSince: m.endpointSince, PublicKey: m.publicKey, KeySince: m.keySince,
 		RetireKey: m.renewFrom, Rules: t.kinds, Placed: m.rulesPlaced, Joined: m.createdAt, PushedAt: m.pushedAt, PushError: m.pushError.Detail,
-		RetryAt: m.pushError.RetryAt, Revoked: m.revoked(), Online: m.online, LastSeen: m.lastSeen, Agent: m.agent, Module: m.module,
+		RetryAt: m.pushError.RetryAt, Revoked: m.revoked(), Online: m.online, Silent: m.silent(), LastSeen: m.lastSeen, Agent: m.agent, Module: m.needs(),
 		NoFirewall: m.unmanaged(),
 		ReadAt:     m.observedAt, Key: status.PublicKey, Addresses: m.observed.Addresses, Families: m.observed.Families, Firewall: m.observed.Firewall,
 		PortOpen: status.PortOpen, Held: n.held(m), Peers: map[string]mesh.Peer{}, Behind: t.due(m)}

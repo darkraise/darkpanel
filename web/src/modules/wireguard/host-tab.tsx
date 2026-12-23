@@ -76,13 +76,13 @@ function OtherInterfaces({ interfaces }: { interfaces: Unmanaged[] }) {
 }
 
 function Held({ hostId, held, onReview }: { hostId: string; held: HostDetails; onReview: OnReview }) {
-  const { networks, removals, others, unmanaged, offline } = held
+  const { networks, removals, others, unmanaged, unread } = held
   return (
     <>
       <News lines={[...networks.map((n) => `${n.name}: ${memberPill(n).label}`), ...removals.map((r) => `${r.name}: ${removalPill(r).label}`)]} />
-      {offline && (
+      {unread !== "" && (
         <Alert variant="warning" role="status">
-          <AlertDescription>Offline: what else it holds cannot be read.</AlertDescription>
+          <AlertDescription className="wrap-anywhere">{`${unread}. What else it holds cannot be read.`}</AlertDescription>
         </Alert>
       )}
       {networks.length === 0 && (

@@ -11,7 +11,8 @@ import (
 // The states of a host in a network.
 const (
 	MemberRevoked  = "revoked"
-	MemberOffline  = "offline"  // its agent is not connected, or does not answer
+	MemberOffline  = "offline"  // its agent is not connected
+	MemberSilent   = "silent"   // its agent is connected and does not answer
 	MemberOld      = "old"      // its agent does not know this module
 	MemberOff      = "off"      // the module is turned off there
 	MemberKey      = "key"      // it uses a key that the others do not know
@@ -70,8 +71,10 @@ func MemberState(h Host, now time.Time) Standing {
 		return Standing{State: MemberOld, Detail: "Update its agent"}
 	case h.Module == MemberOff:
 		return Standing{State: MemberOff, Detail: "Turned off on this host"}
-	case now.Sub(later(h.ReadAt, h.Joined)) > fresh:
+	case now.Sub(later(h.ReadAt, h.Joined)) > fresh && h.Silent != "":
 		// Only here, because a host without the module is not asked.
+		return Standing{State: MemberSilent, Detail: "It does not say what it holds: " + h.Silent, Since: orNil(h.ReadAt)}
+	case now.Sub(later(h.ReadAt, h.Joined)) > fresh: // it has just come back, or so has the controller
 		return Standing{State: MemberOffline, Detail: "Offline", Since: orNil(h.ReadAt)}
 	case h.Key != "" && h.Key == h.RetireKey && !h.RetryAt.IsZero():
 		detail := h.Name + " uses a key it must not use"
@@ -86,6 +89,8 @@ func MemberState(h Host, now time.Time) Standing {
 		return Standing{State: MemberRefused, Detail: h.PushError, RetryAt: orNil(h.RetryAt)}
 	case h.RulesError != "":
 		return Standing{State: MemberFirewall, Detail: h.RulesError, RetryAt: orNil(h.RulesRetryAt)}
+	case h.Behind && later(h.RetryAt, h.RulesRetryAt).After(now): // it took the change, so nothing of it was refused
+		return Standing{State: MemberWorking, Detail: "Something on " + h.Name + " undoes what Darkpanel sets up there", RetryAt: orNil(later(h.RetryAt, h.RulesRetryAt))}
 	case h.Behind || h.ReadAt.IsZero():
 		return Standing{State: MemberWorking, Detail: "Setting up"}
 	}
@@ -110,10 +115,23 @@ func RemovalState(h Host) (state, detail string) {
 		return MemberOld, "Update its agent"
 	case h.Module == MemberOff:
 		return MemberOff, "Turned off on this host"
+	case h.Silent != "":
+		return MemberSilent, fmt.Sprintf("When %s answers again", h.Name)
 	case h.PushError != "":
 		return MemberRefused, h.PushError
 	}
 	return MemberWorking, "Being removed"
+}
+
+// Unread says why h, which did not answer just now, did not.
+func Unread(h Host) string {
+	switch {
+	case !h.Online:
+		return absent(h, MemberOffline)
+	case h.Module != "":
+		return absent(h, h.Module)
+	}
+	return absent(h, MemberSilent) + ": " + h.Silent
 }
 
 // absent says why nothing is known of h, whose state is that, or nothing.
@@ -123,6 +141,8 @@ func absent(h Host, state string) string {
 		return h.Name + " is revoked"
 	case MemberOffline:
 		return h.Name + " is offline"
+	case MemberSilent:
+		return h.Name + " does not answer"
 	case MemberOld:
 		return "The agent of " + h.Name + " is too old"
 	case MemberOff:

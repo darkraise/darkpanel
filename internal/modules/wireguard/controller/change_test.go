@@ -346,6 +346,44 @@ func TestDeviceNeverTold(t *testing.T) {
 	e.says(e.planned("device.remove", remove), "  web-1 is offline and lets phone in until it is back."+byHand("web-1"))
 }
 
+// TestSilentHost: a host that is connected and does not say what it holds is
+// not offline.
+func TestSilentHost(t *testing.T) {
+	e := newEnv(t)
+	e.up("web-1", "web-2")
+	e.run("device.add", phone("web-1", "web-2"))
+	e.pass()
+	fails := func(err error) {
+		e.hosts["web-1"].fails = err
+		for range 25 {
+			e.pass()
+		}
+	}
+	fails(errcode.New(errcode.HostVersionUnsupported, "agent version 0.1.0 is outside the support window"))
+	if m := e.member("web-1"); m.State != "old" || m.Detail != "Update its agent" {
+		t.Errorf("a host with an agent that is too old is %+v", m)
+	}
+	if n := e.office().Network; n.State != "waiting" || n.StateDetail != "The agent of web-1 is too old" {
+		t.Errorf("the network is %+v", n)
+	}
+	fails(errcode.New(errcode.Internal, "Internal error")) // which is all that an agent says of it
+	if m := e.member("web-1"); m.State != "silent" || m.Detail != "It does not say what it holds: Internal error; the log of its agent says more" || m.Since == nil {
+		t.Errorf("a host that fails is %+v", m)
+	}
+	if n := e.office().Network; n.State != "waiting" || n.StateDetail != "web-1 does not answer" {
+		t.Errorf("the network is %+v", n)
+	}
+	e.says(e.planned("device.remove", mesh.DeviceRemoveInput{Network: "office", Name: "phone"}), "  web-1 does not answer and lets phone in until it does."+byHand("web-1"))
+	e.run("host.remove", mesh.HostRemoveInput{Network: "office", HostID: "web-1"})
+	if r := get[mesh.NetworkList](e, "network.list", mesh.NoInput{}).Removals; len(r) != 1 || r[0].State != "silent" || r[0].Detail != "When web-1 answers again" {
+		t.Errorf("web-1 has to drop %+v", r)
+	}
+	fails(nil)
+	if got := len(e.hosts["web-1"].networks); got != 0 {
+		t.Errorf("once it answers web-1 keeps %d networks", got)
+	}
+}
+
 func TestDeviceState(t *testing.T) {
 	e := newEnv(t)
 	e.create("web-1", "web-2")
@@ -607,12 +645,18 @@ func TestHostGet(t *testing.T) {
 		got.Networks[0].Peers[0].State != "connected" {
 		t.Errorf("the networks of the host are %s", short(got.Networks))
 	}
-	if want := (mesh.UnknownNetwork{Network: other, Name: "office", Range: "10.83.7.0/24"}); !slices.Equal(got.Others, []mesh.UnknownNetwork{want}) || len(got.Unmanaged) != 1 || got.Offline {
+	if want := (mesh.UnknownNetwork{Network: other, Name: "office", Range: "10.83.7.0/24"}); !slices.Equal(got.Others, []mesh.UnknownNetwork{want}) || len(got.Unmanaged) != 1 || got.Unread != "" {
 		t.Errorf("beside them it holds %s", short(got))
 	}
-	e.hosts["web-1"].fails = errcode.New(errcode.HostOffline, "host is offline")
-	if got := get[mesh.HostDetails](e, "host.get", in); !got.Offline || len(got.Networks) != 1 || len(got.Others) != 0 {
-		t.Errorf("while it does not answer the host has %s", short(got))
+	for want, err := range map[string]error{
+		"web-1 is offline":                         errcode.New(errcode.HostOffline, "host is offline"),
+		"The agent of web-1 is too old":            errcode.New(errcode.HostVersionUnsupported, "agent version 0.1.0 is outside the support window"),
+		"web-1 does not answer: lock sync is held": errcode.New(errcode.LockHeld, "lock sync is held"),
+	} {
+		e.hosts["web-1"].fails = err
+		if got := get[mesh.HostDetails](e, "host.get", in); got.Unread != want || len(got.Networks) != 1 || len(got.Others) != 0 {
+			t.Errorf("after %v the tab of the host has %s, want %q", err, short(got), want)
+		}
 	}
 }
 

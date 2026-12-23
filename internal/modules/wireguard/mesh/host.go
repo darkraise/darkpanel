@@ -37,7 +37,8 @@ type Host struct {
 	RulesRetryAt  time.Time // when that is told again
 
 	Revoked    bool
-	Online     bool // its agent is connected
+	Online     bool   // its agent is connected
+	Silent     string // why it does not say what it holds although it is
 	LastSeen   time.Time
 	Agent      netip.Addr // where the connection of its agent comes from
 	Module     string     // MemberOld or MemberOff when the agent cannot be asked, else empty

@@ -267,7 +267,7 @@ describe("the tab of a host", () => {
     ["loading", hang, loading("Loading WireGuard")],
     ["error", broken, text("Couldn't load WireGuard: boom")],
     ["empty", ok(hostDetails.empty), text("Not in a network")],
-    ["offline", ok(hostDetails.offline), text("Offline: what else it holds cannot be read.")],
+    ["offline", ok(hostDetails.offline), text("web-2 is offline. What else it holds cannot be read.")],
     ["no part of a network here", ok(hostDetails.unknown), rows("Not part of a network here", 1)],
     ["other interfaces", ok(hostDetails.interfaces), text("wg0, port 51820, 1 peer")],
     ["a rule that its firewall refused", ok(hostDetails.refused), text(/^The firewall of web-3 refused a rule\. Next try at /)],
@@ -296,4 +296,15 @@ test.each([
   await act(() => client.invalidateQueries({ queryKey: wireguardKey() }))
   expect(await screen.findByText(`Couldn't load the ${what}: boom`)).toBeTruthy()
   expect(row()).not.toBeNull()
+})
+
+test("a failed refresh of the tab of a host keeps the old rows", async () => {
+  let answer: StubHandler = ok(hostDetails.default)
+  show("/hosts/h1/wireguard", { [HELD]: () => answer as StubResponse })
+  const table = () => screen.queryByRole("table", { name: "Connections in office" })
+  await waitFor(() => expect(table()).not.toBeNull())
+  answer = broken
+  await press("Check now")
+  expect(await screen.findByText("Couldn't load WireGuard: boom")).toBeTruthy()
+  expect(table()).not.toBeNull()
 })

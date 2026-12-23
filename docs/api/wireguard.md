@@ -166,7 +166,7 @@ Returned in the `output` field of the change that apply returns.
 | `readAt` | string (date-time) or null | yes |  |
 | `retryAt` | string (date-time) or null | yes |  |
 | `since` | string (date-time) or null | yes |  |
-| `state` | string | yes | offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, old, off, key, refused, firewall, working, current. |
+| `state` | string | yes | offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, silent, old, off, key, refused, firewall, working, current. |
 | `suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
 
@@ -249,7 +249,7 @@ Returned in the `output` field of the change that apply returns.
 | `name` | string | yes | The network's name. |
 | `network` | string | yes | The network's id. |
 | `retryAt` | string (date-time) or null | yes |  |
-| `state` | string | yes | working: the host is about to be told; the others as for a host of a network. Values: working, offline, old, off, refused, revoked. |
+| `state` | string | yes | working: the host is about to be told; the others as for a host of a network. Values: working, offline, silent, old, off, refused, revoked. |
 
 ## wireguard.host.get v1
 
@@ -307,10 +307,9 @@ Returned in the `output` field of the response.
 | `networks[].readAt` | string (date-time) or null | yes |  |
 | `networks[].retryAt` | string (date-time) or null | yes |  |
 | `networks[].since` | string (date-time) or null | yes |  |
-| `networks[].state` | string | yes | offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, old, off, key, refused, firewall, working, current. |
+| `networks[].state` | string | yes | offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, silent, old, off, key, refused, firewall, working, current. |
 | `networks[].suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `networks[].suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
-| `offline` | boolean | yes | Whether the host did not answer, so that others and unmanaged say nothing. |
 | `others` | array of object | yes | Networks it holds that are no part of this fleet, such as those of another controller. |
 | `others[].foreign` | boolean | yes | Whether it was set up for another host, of which this one is a copy. |
 | `others[].name` | string | yes | The network's name. |
@@ -323,11 +322,12 @@ Returned in the `output` field of the response.
 | `removals[].name` | string | yes | The network's name. |
 | `removals[].network` | string | yes | The network's id. |
 | `removals[].retryAt` | string (date-time) or null | yes |  |
-| `removals[].state` | string | yes | working: the host is about to be told; the others as for a host of a network. Values: working, offline, old, off, refused, revoked. |
+| `removals[].state` | string | yes | working: the host is about to be told; the others as for a host of a network. Values: working, offline, silent, old, off, refused, revoked. |
 | `unmanaged` | array of object | yes | WireGuard interfaces made outside Darkpanel, which it leaves alone. |
 | `unmanaged[].interface` | string | yes |  |
 | `unmanaged[].peers` | integer | yes | How many peers it has. |
 | `unmanaged[].port` | integer | yes | Its UDP port. |
+| `unread` | string | yes | Why the host did not answer, so that others and unmanaged say nothing; empty when it did. |
 
 ## wireguard.host.list v1
 
@@ -431,7 +431,7 @@ Returned in the `output` field of the change that apply returns.
 | `readAt` | string (date-time) or null | yes |  |
 | `retryAt` | string (date-time) or null | yes |  |
 | `since` | string (date-time) or null | yes |  |
-| `state` | string | yes | offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, old, off, key, refused, firewall, working, current. |
+| `state` | string | yes | offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, silent, old, off, key, refused, firewall, working, current. |
 | `suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
 
@@ -554,7 +554,7 @@ Returned in the `output` field of the change that apply returns.
 | `readAt` | string (date-time) or null | yes |  |
 | `retryAt` | string (date-time) or null | yes |  |
 | `since` | string (date-time) or null | yes |  |
-| `state` | string | yes | offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, old, off, key, refused, firewall, working, current. |
+| `state` | string | yes | offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, silent, old, off, key, refused, firewall, working, current. |
 | `suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
 
@@ -613,7 +613,7 @@ Returned in the `output` field of the change that apply returns.
 | `readAt` | string (date-time) or null | yes |  |
 | `retryAt` | string (date-time) or null | yes |  |
 | `since` | string (date-time) or null | yes |  |
-| `state` | string | yes | offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, old, off, key, refused, firewall, working, current. |
+| `state` | string | yes | offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, silent, old, off, key, refused, firewall, working, current. |
 | `suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
 
@@ -904,7 +904,7 @@ Returned in the `output` field of the response.
 | `members[].readAt` | string (date-time) or null | yes |  |
 | `members[].retryAt` | string (date-time) or null | yes |  |
 | `members[].since` | string (date-time) or null | yes |  |
-| `members[].state` | string | yes | offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, old, off, key, refused, firewall, working, current. |
+| `members[].state` | string | yes | offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up. Values: revoked, offline, silent, old, off, key, refused, firewall, working, current. |
 | `members[].suggestEndpoint` | string | yes | Where the others reach it instead of at its address; empty without such a place. |
 | `members[].suggestMtu` | integer | yes | The MTU the network would need for this host; 0 when the one it has will do. |
 | `network` | object | yes |  |
@@ -966,7 +966,7 @@ Returned in the `output` field of the response.
 | `removals[].name` | string | yes | The network's name. |
 | `removals[].network` | string | yes | The network's id. |
 | `removals[].retryAt` | string (date-time) or null | yes |  |
-| `removals[].state` | string | yes | working: the host is about to be told; the others as for a host of a network. Values: working, offline, old, off, refused, revoked. |
+| `removals[].state` | string | yes | working: the host is about to be told; the others as for a host of a network. Values: working, offline, silent, old, off, refused, revoked. |
 
 ## wireguard.network.update v1
 

@@ -139,6 +139,7 @@
             "enum": [
               "revoked",
               "offline",
+              "silent",
               "old",
               "off",
               "key",
@@ -147,14 +148,14 @@
               "working",
               "current"
             ],
-            "description": "offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up."
+            "description": "offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up."
           },
           "since": {
             "oneOf": [
               {
                 "type": "string",
                 "format": "date-time",
-                "description": "Since when it has been offline; null in every other state."
+                "description": "Since when it has been offline or silent; null in every other state."
               },
               {
                 "type": "null"
@@ -170,7 +171,7 @@
               {
                 "type": "string",
                 "format": "date-time",
-                "description": "When it is told again after it refused; null otherwise."
+                "description": "When it is told again after it refused, or after something on it undid the last change; null otherwise."
               },
               {
                 "type": "null"

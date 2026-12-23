@@ -169,10 +169,12 @@ func (h host) keeps(what string) string {
 		return fmt.Sprintf("%s is revoked and %s until Darkpanel is uninstalled there", h.name, what)
 	case !h.online:
 		return fmt.Sprintf("%s is offline and %s until it is back", h.name, what)
-	case h.module == mesh.MemberOld:
+	case h.needs() == mesh.MemberOld:
 		return fmt.Sprintf("%s has an old agent and %s until that is updated", h.name, what)
-	case h.module == mesh.MemberOff:
+	case h.needs() == mesh.MemberOff:
 		return fmt.Sprintf("%s has WireGuard turned off and %s until it is on again", h.name, what)
+	case h.silent() != "":
+		return fmt.Sprintf("%s does not answer and %s until it does", h.name, what)
 	}
 	return ""
 }

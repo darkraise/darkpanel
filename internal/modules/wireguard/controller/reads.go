@@ -195,7 +195,7 @@ func (n *network) showDevice(d *device, views []mesh.Host, now time.Time) mesh.D
 
 func (r removal) show() mesh.Removal {
 	out := mesh.Removal{Network: r.network, Name: r.name, HostID: r.id, Host: r.host.name}
-	out.State, out.Detail = mesh.RemovalState(mesh.Host{Name: r.host.name, Revoked: r.revoked(), Online: r.online, Module: r.module, PushError: r.failure.Detail})
+	out.State, out.Detail = mesh.RemovalState(mesh.Host{Name: r.host.name, Revoked: r.revoked(), Online: r.online, Module: r.needs(), Silent: r.silent(), PushError: r.failure.Detail})
 	if out.State == mesh.MemberRefused {
 		out.RetryAt = orNil(r.failure.RetryAt)
 	}

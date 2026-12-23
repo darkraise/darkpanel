@@ -176,7 +176,7 @@ type Removal struct {
 	Name    string     `json:"name" jsonschema_description:"The network's name."`
 	HostID  string     `json:"hostId"`
 	Host    string     `json:"host" jsonschema_description:"The host's name."`
-	State   string     `json:"state" jsonschema:"enum=working,enum=offline,enum=old,enum=off,enum=refused,enum=revoked" jsonschema_description:"working: the host is about to be told; the others as for a host of a network."`
+	State   string     `json:"state" jsonschema:"enum=working,enum=offline,enum=silent,enum=old,enum=off,enum=refused,enum=revoked" jsonschema_description:"working: the host is about to be told; the others as for a host of a network."`
 	Detail  string     `json:"detail" jsonschema_description:"The state in words."`
 	RetryAt *time.Time `json:"retryAt" jsonschema:"nullable" jsonschema_description:"When it is tried again after the host refused; null otherwise."`
 }
@@ -203,10 +203,10 @@ type Member struct {
 	Endpoint        string       `json:"endpoint" jsonschema_description:"Where the others reach it; empty for a host that only connects to them."`
 	EndpointKind    string       `json:"endpointKind" jsonschema:"enum=,enum=own,enum=private,enum=seen" jsonschema_description:"own: on an interface of the host; private: in a private network; seen: of the router or provider in front of it, which has to pass the port on."`
 	PublicKey       string       `json:"publicKey" jsonschema_description:"Empty until the host has made its key."`
-	State           string       `json:"state" jsonschema:"enum=revoked,enum=offline,enum=old,enum=off,enum=key,enum=refused,enum=firewall,enum=working,enum=current" jsonschema_description:"offline: the agent is not connected, or does not answer; old: it does not know this module; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up."`
-	Since           *time.Time   `json:"since" jsonschema:"nullable" jsonschema_description:"Since when it has been offline; null in every other state."`
+	State           string       `json:"state" jsonschema:"enum=revoked,enum=offline,enum=silent,enum=old,enum=off,enum=key,enum=refused,enum=firewall,enum=working,enum=current" jsonschema_description:"offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up."`
+	Since           *time.Time   `json:"since" jsonschema:"nullable" jsonschema_description:"Since when it has been offline or silent; null in every other state."`
 	Detail          string       `json:"detail" jsonschema_description:"The state in words, with what the host said."`
-	RetryAt         *time.Time   `json:"retryAt" jsonschema:"nullable" jsonschema_description:"When it is told again after it refused; null otherwise."`
+	RetryAt         *time.Time   `json:"retryAt" jsonschema:"nullable" jsonschema_description:"When it is told again after it refused, or after something on it undid the last change; null otherwise."`
 	Firewall        string       `json:"firewall" jsonschema:"enum=,enum=on,enum=off,enum=unmanaged" jsonschema_description:"What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered."`
 	PortState       string       `json:"portState" jsonschema:"enum=open,enum=other,enum=closed,enum=unknown,enum=off,enum=unmanaged,enum=none" jsonschema_description:"Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to."`
 	PortRule        string       `json:"portRule" jsonschema:"enum=placed,enum=other,enum=deleted,enum=refused,enum=none" jsonschema_description:"The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule."`
@@ -294,7 +294,7 @@ type HostDetails struct {
 	Removals  []Removal        `json:"removals" jsonschema_description:"What it still has to take down."`
 	Others    []UnknownNetwork `json:"others" jsonschema_description:"Networks it holds that are no part of this fleet, such as those of another controller."`
 	Unmanaged []Unmanaged      `json:"unmanaged" jsonschema_description:"WireGuard interfaces made outside Darkpanel, which it leaves alone."`
-	Offline   bool             `json:"offline" jsonschema_description:"Whether the host did not answer, so that others and unmanaged say nothing."`
+	Unread    string           `json:"unread" jsonschema_description:"Why the host did not answer, so that others and unmanaged say nothing; empty when it did."`
 }
 
 // HostNetwork is a network of a host, with the host's part in it.

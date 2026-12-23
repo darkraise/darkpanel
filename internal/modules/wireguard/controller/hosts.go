@@ -222,10 +222,10 @@ func askOne(ctx context.Context, env core.Env, h host, in mesh.HostCheckInput) r
 		}
 	}
 	if err != nil {
-		switch errcode.From(err).Code {
-		case errcode.HostOffline:
+		switch {
+		case errcode.From(err).Code == errcode.HostOffline:
 			return no(mesh.MemberOffline, "Offline")
-		case errcode.ModuleUnavailable, errcode.HostVersionUnsupported:
+		case tooOld(err):
 			return no(mesh.MemberOld, "Update its agent")
 		}
 		env.Log.Warn("wireguard: a host did not say whether it can join a network", "host", h.id, "error", err)
@@ -385,7 +385,9 @@ func (hostGet) Read(ctx context.Context, env core.Env, in mesh.HostGetInput) (me
 	}
 	status, err := statusOf(ctx, env.Principal, h, askTime)
 	if err != nil {
-		out.Offline = true
+		h.silence = err
+		online := errcode.From(err).Code != errcode.HostOffline
+		out.Unread = mesh.Unread(mesh.Host{Name: h.name, Online: online, Module: h.needs(), Silent: h.silent()})
 		return out, ctx.Err()
 	}
 	for _, s := range atMost(mesh.MaxHostNetworks, status.Networks) {
@@ -412,11 +414,14 @@ func statusOf(ctx context.Context, p core.Principal, h host, limit time.Duration
 	if g == nil || !h.online {
 		return out, errcode.New(errcode.HostOffline, h.name+" is offline")
 	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	cut, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	raw, err := g.Dispatch.Read(ctx, p, h.id, refStatus, json.RawMessage(`{}`))
+	raw, err := g.Dispatch.Read(cut, p, h.id, refStatus, json.RawMessage(`{}`))
 	if err == nil {
 		err = json.Unmarshal(raw, &out)
+	}
+	if err != nil && cut.Err() != nil && ctx.Err() == nil {
+		err = errcode.Wrap(errcode.DeadlineExceeded, err, fmt.Sprintf("no answer within %d seconds", limit/time.Second))
 	}
 	if err != nil {
 		return out, fmt.Errorf("wireguard: ask %s what it holds: %w", h.name, err)

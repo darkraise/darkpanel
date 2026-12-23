@@ -33,6 +33,35 @@ type host struct {
 	silence    error // why it did not say what it holds when it was asked last, though it is online
 }
 
+// needs is mesh.MemberOld or mesh.MemberOff for a host that knows or runs no
+// networks, else empty.
+func (h host) needs() string {
+	if tooOld(h.silence) {
+		return mesh.MemberOld
+	}
+	return h.module
+}
+
+// tooOld reports whether err is that of an agent which has to be updated. The
+// module of a host that is asked was on, so its agent lacks the question when
+// that is unavailable.
+func tooOld(err error) bool {
+	code := errcode.From(err).Code
+	return code == errcode.HostVersionUnsupported || code == errcode.ModuleUnavailable
+}
+
+// silent is why h, which is connected, does not say what it holds.
+func (h host) silent() string {
+	if h.silence == nil || h.needs() != "" {
+		return ""
+	}
+	why := failureOf(h.silence)
+	if why.Code == errcode.Internal { // an agent sends no more than that
+		return why.Detail + "; the log of its agent says more"
+	}
+	return why.Detail
+}
+
 // revoked reports whether the networks drop h. The controller's own host is
 // only revoked until its agent is enrolled again, and other agents may need its
 // networks meanwhile.
