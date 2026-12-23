@@ -71,7 +71,7 @@ function NewKeyPair({ checked, needed, errors, onChange }: { checked: boolean; n
   return (
     <div className="flex items-start gap-2">
       <Checkbox {...note(id, errors, "newKeyPair", true)} className="mt-0.5" checked={checked} onCheckedChange={(on) => onChange(on === true)} />
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-col gap-1">
         <Label htmlFor={id}>Make a new key pair</Label>
         {errors.newKeyPair !== undefined ? (
           <p id={`${id}-note`} className="text-sm wrap-anywhere text-destructive-text">
