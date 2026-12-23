@@ -211,6 +211,7 @@ describe("the filters", () => {
     expect(within(form).getAllByRole("radio").map((r) => [document.querySelector(`label[for="${r.id}"]`)!.textContent, r.getAttribute("aria-checked")])).toEqual([
       ["Until I resume it", "true"], ["1 hour", "false"], ["4 hours", "false"], ["1 day", "false"], ["7 days", "false"],
     ])
+    expect(document.activeElement).toBe(within(form).getByRole("radio", { name: "Until I resume it" }))
     await user.click(within(form).getByRole("radio", { name: "4 hours" }))
     await user.click(within(form).getByRole("button", { name: "Review change" }))
     await waitFor(() => expect(plans[1]).toEqual({ input: { ids, minutes: 240 } }))

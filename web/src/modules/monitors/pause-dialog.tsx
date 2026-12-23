@@ -31,7 +31,8 @@ export function PauseDialog({ monitors, hidden, onCancel, onReview }: PauseDialo
       <RadioGroup value={String(minutes)} onValueChange={(v) => setMinutes(Number(v))} aria-label="How long">
         {LENGTHS.map(([n, label]) => (
           <div key={n} className="flex items-center gap-2">
-            <RadioGroupItem id={`pause-${n}`} value={String(n)} />
+            {/* The kit sets the tab order after the dialog has given the first focus, which went to Cancel. */}
+            <RadioGroupItem id={`pause-${n}`} value={String(n)} tabIndex={n === minutes ? 0 : -1} />
             <Label htmlFor={`pause-${n}`}>{label}</Label>
           </div>
         ))}
