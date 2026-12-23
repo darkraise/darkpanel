@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/darkraise/darkpanel/internal/cli"
+	"github.com/darkraise/darkpanel/internal/modules/baseline/facts"
 	"github.com/darkraise/darkpanel/internal/modules/baseline/rules"
 	"github.com/darkraise/darkpanel/internal/registry"
 )
@@ -189,6 +190,30 @@ func TestDnSecurityCheckNamesEveryCheck(t *testing.T) {
 		fmt.Fprintf(&rows, "| %s | %s |\n", g, strings.Join(titles[g], ", "))
 	}
 	dcMentions(t, page, fmt.Sprintf("The rules are %d checks:", len(checks)), rows.String())
+}
+
+// TestDnSecurityCheckSaysWhatItSees: the page names every folder in which the
+// check looks for programs that start as root, and that it knows of none
+// elsewhere. What it says of a stopped Docker, of an old report and of the end
+// of an acceptance holds in every state, there and in the decision record and
+// the threat model.
+func TestDnSecurityCheckSaysWhatItSees(t *testing.T) {
+	const page = "docs/user/modules/baseline.md"
+	_, reads, _ := strings.Cut(dcRead(t, page), "### What it reads")
+	reads, _, _ = strings.Cut(reads, "\n### ")
+	for _, folder := range regexp.MustCompile(`/[a-z/]+`).FindAllString(facts.Searched, -1) {
+		if !strings.Contains(reads, "`"+folder+"`") {
+			t.Errorf("%s does not say that the check reads %s", page, folder)
+		}
+	}
+	dcSays(t, page, "programs that start as root in other folders",
+		"the check asks a stopped Docker nothing",
+		"On the tab of a host, the number of critical or high findings stands in its place while any is open.")
+	dcSays(t, "docs/adr/0022-monitoring-and-audit.md", "ends when what was found changes or becomes more severe")
+	threats := w10tmParse(dcRead(t, w10tmPage)).parts["Security check/Mitigations"]
+	for _, name := range dcMissing(strings.Join(threats, "\n"), []string{"A stopped Docker is asked nothing", "internal/modules/firewall/exposure_resource.go", "internal/modules/baseline/facts/walk.go"}) {
+		t.Errorf("the mitigations of the security check do not name %q", name)
+	}
 }
 
 func TestDnPagesHaveTheirSections(t *testing.T) {

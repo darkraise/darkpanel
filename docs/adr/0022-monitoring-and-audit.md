@@ -122,7 +122,8 @@ For the security check:
   facts and `read` for everything else.
 - **One report and no history.** Findings, acceptances and the first day of each
   are rows; older reports are not kept. An acceptance holds a fingerprint of
-  what was found and its severity, and ends when either is another.
+  what was found and its severity, and ends when what was found changes or
+  becomes more severe.
 - **Messages count and do not name.** `baseline.new_findings` carries the host's
   name and how many critical and high findings are new or no longer accepted.
 

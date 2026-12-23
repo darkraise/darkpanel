@@ -39,10 +39,14 @@ then once a day at a time of its own. A time that passed while the controller
 was down is made up. Four hosts are checked at the same time, and a check takes
 4 minutes at most.
 
-When a check fails as a whole, the last report stays and says so. The next try
-comes an hour later, or as soon as the host is connected when it was offline. A
-report older than 48 hours is marked **Old report** and never says that nothing
-is open.
+When a check fails as a whole, the last report stays and says so, and the next
+try comes an hour later. A host that is offline is checked as soon as it is
+connected. A restart of the controller cuts a check off and leaves nothing of
+it: a daily one is made up, and one that you asked for has to be started again.
+
+A report older than 48 hours is marked **Old report** and never says that nothing
+is open. On the tab of a host, the number of critical or high findings stands in
+its place while any is open.
 
 ### How long something may wait
 
@@ -219,12 +223,12 @@ other's memory, which is low.
 A check that passes says what it looked at. It cannot tell you about:
 
 - what a script or a line of a cron file starts in turn;
+- programs that start as root in other folders, such as `/var/www`, deeper in a
+  home, or on a disk that is mounted below one of the folders it searches;
 - sudo rules that come from LDAP;
 - the settings of a second SSH server;
 - a firewall of your provider in front of the host;
 - addresses that a router forwards. A host that has only private addresses does
-- programs that start as root in other folders, such as `/var/www`, deeper in a
-  home, or on a disk that is mounted below one of the folders it searches;
   not know who gets as far as it, so its open ports count one step less and read
   "to everyone who can reach this host";
 - files on network drives, and files inside images and containers;
