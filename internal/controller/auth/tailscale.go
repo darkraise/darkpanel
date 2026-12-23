@@ -221,13 +221,13 @@ func tailnetUser(ctx context.Context, q querier, w TailnetWhois) (rec userRecord
 	return rec, !pinned.Valid, rec.lastStep > 0, nil
 }
 
-// checkTicketNode refuses a Tailscale ticket's code step unless the last
-// control server seen, control, is still the one the ticket's node was looked
-// up at (control), it comes from one of that node's addresses (node), the user
-// is still linked to the ticket's login and tailnet user (link), and none of
-// the node's addresses has become a Darkpanel host's (host).
+// checkTicketNode refuses a Tailscale ticket's code step unless its node was
+// looked up at Tailscale's own control server, which is still the last one
+// seen, control (control), it comes from one of that node's addresses (node),
+// the user is still linked to the ticket's login and tailnet user (link), and
+// none of the node's addresses has become a Darkpanel host's (host).
 func (s *Service) checkTicketNode(ctx context.Context, tx *sql.Tx, t signInTicket, remote netip.Addr, control string) error {
-	if t.Control != control {
+	if t.Control != tailscaleControl || control != tailscaleControl {
 		return refuse(refusedControl, errSignInRefused())
 	}
 	var addrs []netip.Addr

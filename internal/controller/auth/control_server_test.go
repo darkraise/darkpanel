@@ -132,6 +132,36 @@ func TestControlServerChange(t *testing.T) {
 }
 
 // A database from an earlier release holds pins and names no server.
+// A ticket that names no server, as the release before sealed them, or another one than Tailscale's never went through the
+// gate, whatever server is on record.
+func TestControlServerOfTicket(t *testing.T) {
+	ctx := context.Background()
+	for _, named := range []string{"", headscaleServer} {
+		for _, stored := range []string{named, tailscaleControl} {
+			e := controlEnv(t, tailscaleControl)
+			exec(t, e.s, `DELETE FROM core_user_tailnet_devices`)
+			exec(t, e.s, `UPDATE core_users SET tailnet_user_id = NULL`)
+			var ticket signInTicket
+			if !e.s.openJSON(signInTicketAD, e.miaTicket(), &ticket) {
+				t.Fatal("the ticket does not open")
+			}
+			ticket.Control = named
+			sealed, err := e.s.sealJSON(signInTicketAD, ticket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec(t, e.s, `UPDATE auth_settings SET tailscale_control = ?`, stored)
+			_, err = e.s.FinishTOTPStep(ctx, stepReq(sealed, e.code("mia"), "100.64.0.5"))
+			if errcode.From(err).Code != errcode.InvalidCredentials || e.lastAudit()["refused"] != "control" {
+				t.Errorf("a ticket of %q with %q on record: %v, audit %v; want it refused for control", named, stored, err, e.lastAudit())
+			}
+			if users, devices := e.pins(); users != 0 || devices != 0 || e.sessions() != 0 {
+				t.Errorf("a ticket of %q with %q on record left %d linked users, %d devices and %d sessions", named, stored, users, devices, e.sessions())
+			}
+		}
+	}
+}
+
 func TestControlServerFirstSeen(t *testing.T) {
 	e := controlEnv(t, "")
 	res, err := e.s.SignInTailscale(context.Background(), whoisFrom(tailscaleControl))
