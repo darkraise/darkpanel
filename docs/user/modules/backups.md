@@ -373,9 +373,9 @@ schedule. **Add plan** and **Edit** in a plan's menu open its form, where a
 path or an exclude pattern takes a line of its own. The form shows the
 schedule's next three runs, or why the host cannot read it, and names the
 running containers that use a volume with the stop switch on; one that does not
-run is neither stopped nor started. The review names every container a run would
-stop now, or the one because of which it would not read the volume (see
-[Runs](#runs)). A plan's name cannot change. The form shows the
+run is neither stopped nor started. The review, and that of **Run now**, names
+every container a run would stop now, or the one that keeps it from reading the
+volume (see [Runs](#runs)). A plan's name cannot change. The form shows the
 random delay but does not set it; the API and the CLI do. Its settings:
 
 - **Sources:** absolute paths, Docker volumes by name (each with "Stop
@@ -475,13 +475,12 @@ IPC of one of them, as the clients of a VPN container do
 lock key of the volume's own Compose project and of each with a container that
 mounts the volume or goes down, so no change runs on those projects meanwhile; a
 key a change holds is asked for again for 10 minutes, after which that volume
-fails with `backups.busy`. Until the containers run again, Darkpanel refuses to
-start, stop, restart or remove one of them, or another container of the volume,
-and to remove the volume, with `backups.busy` as well. The run lists the
-containers in
+fails with `backups.busy`. The run lists the containers in
 `/var/lib/darkpanel/backups/<plan>.stopped`, stops them (60 s each), takes the
-snapshot and starts them again, those that others need first. A volume with a
-container that does not stop is not read. If the run is killed, or a container
+snapshot and starts them again, those that others need first. Until then
+Darkpanel refuses, with `backups.busy`, to start, stop, restart or remove one of
+them or another container of the volume, and to remove the volume. A volume with
+a container that does not stop is not read. If the run is killed, or a container
 does not go down or will not start again, the unit's stop step
 (`darkpanel agent backup finish <plan>`) starts the listed containers, one
 that Docker is still stopping once it is down, and frees the keys. The agent
@@ -497,14 +496,14 @@ would not start again. While such a container would have to go down, the volume
 is not read: it fails with `docker.in_use`, and the cause names the container.
 
 A container can still be started on the host itself, with Docker or Compose, and
-Docker may start one after a restart of its daemon. A run
-therefore looks at the containers of the volume once they have stopped, and
-again after the snapshot. When one of them runs or has run meanwhile, a volume
-that restic has not read yet is left out; a snapshot is kept, and the run ends
-`partial` with `docker.in_use`, naming the container. It is `partial` as well
-when a container the run stopped was removed before it could start it again. A
-container that was made, ran and was removed between two looks is not noticed,
-nor is one that reaches the volume's directory through a path of the host.
+Docker may start one when its daemon restarts. A run therefore looks at the
+volume's containers once they have stopped, and again after the snapshot. When
+one of them runs, or has run since, a volume that restic has not read yet is
+left out, and one that it has read is `partial` with `docker.in_use`; the cause
+names the container. The volume is `partial` as well when somebody removed a
+container that the run was to start again. A container that was made, ran and was
+removed between two looks is not noticed, nor is one that reaches the volume's
+directory through a path of the host.
 
 A managed database instance is dumped database by database, each dump
 streamed into a snapshot of its own tagged `kind:db`, `instance:<name>` and
@@ -522,9 +521,9 @@ the `mysql.*` accounts. The run holds the instance's lock key while it dumps
 it, so no update recreates the container meanwhile; a key a change holds is
 asked for again for 10 minutes, after which the instance fails with
 `backups.busy`. When the container was started a moment ago, as by a run that
-stopped it to read its volume, the dumps wait until its health check has
-passed, for 3 minutes at most. A dump that fails leaves no snapshot of that database, and
-the instance's "last dump" time moves only when every database and the
+stopped it to read its volume, the dumps wait until its health check has passed,
+for 3 minutes at most. A dump that fails leaves no snapshot of that database,
+and the instance's "last dump" time moves only when every database and the
 globals were stored.
 
 A volume that binds a host directory is read at that directory. A volume
@@ -765,26 +764,27 @@ link, the restore and its pre-restore snapshot go to where that leads.
   hold are deleted. The volume's own directory gets the owner, mode and time
   it had as well, so that a container which does not run as root can write to
   a volume that was made anew; an access control list of that one directory
-  is not restored. The running containers that use the volume, and those that
-  use the network, processes or IPC of one of them, are stopped for the restore
-  and started again afterwards, also when the restore
-  fails. One that reaches the volume's directory through a path of the host is
-  not stopped; the plan names it. When one does not stop, nothing is restored.
-  One that goes down late
-  or will not start is started by the agent later, as after a run, or by
-  `darkpanel uninstall` before it removes the agent's files. The
-  restore holds the lock of the volume's own Compose project and of each that
-  uses it, and Darkpanel leaves the containers and the volume alone meanwhile, as
-  during a run; when another project has begun to use it since the plan, the
-  restore fails with `plan.state_changed`, having changed nothing. While a
-  container that a run would not stop either (see [Runs](#runs)) would have to
-  go down, the restore is refused with `docker.in_use`. The restore looks at the
-  volume's containers as a run does, right before it replaces the first file and
-  once it has replaced the last: when one runs or has run by then, the change
-  fails with `docker.in_use`, naming it. Nothing was replaced in the first
-  case; in the second, keep that container down and restore again, or restore
-  the pre-restore snapshot the error names. A volume
-  that is a host directory holding Darkpanel's or the system's state is
+  is not restored.
+
+  The running containers that use the volume, and those that use the network,
+  processes or IPC of one of them, are stopped for the restore and started again
+  afterwards, also when the restore fails. When one does not stop, nothing is
+  restored. One that goes down late or will not start is started by the agent
+  later, as after a run, or by `darkpanel uninstall` before it removes the
+  agent's files. One that reaches the volume's directory through a path of the
+  host is not stopped; the plan names it. The restore is refused with
+  `docker.in_use` for a container that a run would not stop either (see
+  [Runs](#runs)), and it holds the Compose projects, the containers and the
+  volume as a run does. When another project has begun to use the volume since
+  the plan, the restore fails with `plan.state_changed`, having changed nothing.
+
+  The restore looks at the volume's containers right before it replaces the
+  first file, and once more after the last. When one runs, or has run since they
+  were stopped, the change fails with `docker.in_use` and names it. In the first
+  case nothing was replaced. In the second, keep that container down and restore
+  again, or restore the pre-restore snapshot that the error names.
+
+  A volume that is a host directory holding Darkpanel's or the system's state is
   refused. So is the data volume of a managed database instance when the
   instance was created after the snapshot was taken: the old data has the
   superuser password of the instance before it, which would lock Darkpanel
@@ -792,8 +792,8 @@ link, the restore and its pre-restore snapshot go to where that leads.
   snapshot.
 - **Database:** the dump of a database is loaded back into that database
   of its instance, which must be running, after a pre-restore dump of the
-  database as it is. For an instance that is starting, the restore waits like a
-  run. Tables and other objects of the dump replace those of
+  database as it is. The restore waits for an instance that is starting, as a run
+  does. Tables and other objects of the dump replace those of
   the same name; objects that the dump does not hold stay as they are. A
   database the instance no longer has is created and loaded, with no
   pre-restore dump. With a new name, the restore creates a database of that

@@ -930,8 +930,8 @@ func (h planRun) Plan(ctx context.Context, env core.Env, in SlugInput) (core.Pla
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	return core.PlanOutcome{Diff: []core.DiffLine{{Op: " ", Text: "Run backup plan " + in.Slug + " now (" + serviceName(in.Slug) + ")"}},
-		StateHash: digest(string(h.m.doc(p).State))}, nil
+	diff := []core.DiffLine{{Op: " ", Text: "Run backup plan " + in.Slug + " now (" + serviceName(in.Slug) + ")"}}
+	return core.PlanOutcome{Diff: append(diff, h.m.stopLines(ctx, p.Sources.Volumes)...), StateHash: digest(string(h.m.doc(p).State))}, nil
 }
 
 func (h planRun) Apply(ctx context.Context, env core.Env, in SlugInput) (PlanChanged, error) {

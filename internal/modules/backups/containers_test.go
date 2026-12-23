@@ -601,25 +601,33 @@ func TestPlanNamesTheContainersRunsStop(t *testing.T) {
 	defer delete(rigVolumes, "cache")
 	r.docker.stop("c5")
 	r.docker.has(append(r.docker.containers, sharing(dockerContainer("net", "web"), "network:c1"), dockerContainer("app", "web", "appdata"))...)
-	pv, err := r.planAs(agentAdmin, "create", in)
-	if err != nil {
-		t.Fatal(err)
+	says := func(verb string, in any) core.PlanView {
+		t.Helper()
+		pv, err := r.planAs(agentAdmin, verb, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := planText(pv)
+		if want := "a run now would stop these running containers while it reads volume pgdata, then start them again: c1, c2, net (uses the network of c1)"; !strings.Contains(text, want) {
+			t.Errorf("the plan to %s does not say %q:%s", verb, want, text)
+		}
+		if strings.Contains(text, "cache") || strings.Contains(text, "appdata") {
+			t.Errorf("the plan to %s names a volume whose containers no run stops:%s", verb, text)
+		}
+		return pv
 	}
-	text := planText(pv)
-	if want := "a run now would stop these running containers while it reads volume pgdata, then start them again: c1, c2, net (uses the network of c1)"; !strings.Contains(text, want) {
-		t.Errorf("the plan does not say %q:%s", want, text)
-	}
-	if strings.Contains(text, "cache") || strings.Contains(text, "appdata") {
-		t.Errorf("the plan names a volume whose containers no run stops:%s", text)
-	}
+	created, containers := says("create", in), r.docker.containers
 	r.docker.has()
-	if cv, err := r.engine.Apply(t.Context(), agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation}); err != nil || cv.State != core.StateCompleted {
+	if cv, err := r.engine.Apply(t.Context(), agentAdmin, created.PlanID, core.ApplyOptions{Confirmation: created.Confirmation}); err != nil || cv.State != core.StateCompleted {
 		t.Errorf("the plan's apply once the containers were gone: %s, %v", cv.State, err)
 	}
+	r.docker.has(containers...)
+	says("run", SlugInput{Slug: "a"})
 
 	r.m.d.users = func(context.Context, string) (volumeUse, error) { return volumeUse{}, errors.New("no answer") }
 	r.engine = r.newEngine()
-	if pv, err = r.planAs(agentAdmin, "create", stopPlan("b")); err != nil {
+	pv, err := r.planAs(agentAdmin, "create", stopPlan("b"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	if want := "Docker did not say which containers a run would stop while it reads volume pgdata"; !strings.Contains(planText(pv), want) {
