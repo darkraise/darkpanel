@@ -508,11 +508,12 @@ func m12xRefused(listing string) []string {
 	return out
 }
 
-// m12Certs makes a CA and a certificate it signed for 127.0.0.1, in PEM.
-func m12Certs(now time.Time) (ca, cert, key []byte, err error) {
+// m12Certs makes a CA and a certificate it signed for addr, both valid from
+// from until until, in PEM.
+func m12Certs(from, until time.Time, addr net.IP) (ca, cert, key []byte, err error) {
 	template := func(serial int64, name string) *x509.Certificate {
 		return &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: name},
-			NotBefore: now.Add(-time.Hour), NotAfter: now.Add(48 * time.Hour), BasicConstraintsValid: true}
+			NotBefore: from, NotAfter: until, BasicConstraintsValid: true}
 	}
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -529,7 +530,7 @@ func m12Certs(now time.Time) (ca, cert, key []byte, err error) {
 		return nil, nil, nil, err
 	}
 	leaf := template(2, "m12 minio")
-	leaf.IPAddresses, leaf.KeyUsage = []net.IP{net.IPv4(127, 0, 0, 1)}, x509.KeyUsageDigitalSignature
+	leaf.IPAddresses, leaf.KeyUsage = []net.IP{addr}, x509.KeyUsageDigitalSignature
 	leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, root, leafKey.Public(), caKey)
 	if err != nil {
@@ -744,7 +745,7 @@ var (
 
 func TestM12xCerts(t *testing.T) {
 	now := time.Now()
-	ca, cert, key, err := m12Certs(now)
+	ca, cert, key, err := m12Certs(now.Add(-time.Hour), now.Add(48*time.Hour), net.IPv4(127, 0, 0, 1))
 	if err != nil {
 		t.Fatal(err)
 	}

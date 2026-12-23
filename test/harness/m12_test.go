@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,7 +91,8 @@ func (r *m12Run) setup(t *testing.T) {
 	}
 	r.root(t, "docker tag "+m12PGOld+" "+m12PGTag+" && mkdir -p "+m12Dir)
 
-	ca, cert, key, err := m12Certs(time.Now())
+	now := time.Now()
+	ca, cert, key, err := m12Certs(now.Add(-time.Hour), now.Add(48*time.Hour), net.IPv4(127, 0, 0, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
