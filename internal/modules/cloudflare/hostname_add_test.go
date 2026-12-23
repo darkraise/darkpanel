@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -472,6 +473,12 @@ func TestHAReservedServiceNeedsTheExposureParent(t *testing.T) {
 	}
 }
 
+// haReserved reports whether service leads into the panel network.
+func haReserved(c cf, service string) (bool, error) {
+	addrs, err := c.serviceAddrs(context.Background(), service)
+	return slices.ContainsFunc(addrs, panelNetwork.Contains), err
+}
+
 func TestHAReserved(t *testing.T) {
 	c := cf{d: deps{lookup: cfLookup}}
 	for service, want := range map[string]bool{
@@ -483,7 +490,7 @@ func TestHAReserved(t *testing.T) {
 		"http://172.31.65281:80": true, "http://172.2096897:80": true, "http://2887777793:80": false,
 		"http://gw" + cfInPanel + ":80": true, "http://gw" + cfInPanel + ".:80": true,
 	} {
-		if got, err := c.reserved(context.Background(), service); err != nil || got != want {
+		if got, err := haReserved(c, service); err != nil || got != want {
 			t.Errorf("reserved(%q) = %t, %v; want %t, nil", service, got, err, want)
 		}
 	}
@@ -526,7 +533,7 @@ func TestRsReservedLookupErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := &rsLookupFailure{err: tc.err}
 			c := cf{d: deps{lookup: l.lookup}}
-			got, err := c.reserved(context.Background(), tc.service)
+			got, err := haReserved(c, tc.service)
 			if (err != nil) != tc.failed {
 				t.Fatalf("reserved(%q) error = %v, want an error: %t", tc.service, err, tc.failed)
 			}
@@ -558,7 +565,7 @@ func TestRsReservedAnswersWithAnAddress(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := cf{d: deps{lookup: func(context.Context, string) ([]netip.Addr, error) { return tc.addrs, nil }}}
-			if got, err := c.reserved(context.Background(), "http://web.app.test:80"); err != nil || got != tc.want {
+			if got, err := haReserved(c, "http://web.app.test:80"); err != nil || got != tc.want {
 				t.Errorf("reserved = %t, %v; want %t, nil", got, err, tc.want)
 			}
 		})

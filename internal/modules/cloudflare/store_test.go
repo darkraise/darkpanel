@@ -14,10 +14,11 @@ import (
 	"github.com/darkraise/darkpanel/internal/controller/cloud"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/headscale"
 )
 
-// cfDB opens a temporary controller database with the core's and the
-// Cloudflare module's migrations applied.
+// cfDB opens a temporary controller database with the migrations of the core,
+// the Cloudflare module and the headscale module, whose servers it reads.
 func cfDB(t *testing.T) *store.DB {
 	t.Helper()
 	ctx := context.Background()
@@ -33,7 +34,8 @@ func cfDB(t *testing.T) *store.DB {
 	res, err := store.Migrate(ctx, db, store.MigrateOptions{
 		Side: store.SideController, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "backups"),
 		Keep: 5, Now: time.Now(),
-	}, set, []store.MigrationSet{{Module: ID, FS: controllerMigrations()}})
+	}, set, []store.MigrationSet{{Module: ID, FS: controllerMigrations()},
+		{Module: headscale.ID, FS: headscale.Module().Manifest().Migrations[core.SideController]}})
 	if err != nil {
 		t.Fatal(err)
 	}

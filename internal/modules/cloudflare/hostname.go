@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/ingress"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare/records"
+	"github.com/darkraise/darkpanel/internal/modules/headscale/known"
 )
 
 // panelNetwork is the address range of the panel network (spec 8). Only the
@@ -32,7 +34,7 @@ const (
 	dnsRecordNoun = "cloudflare.dnsrecord:"
 )
 
-// lookupTimeout bounds the name lookup of reserved, which runs under the
+// lookupTimeout bounds the name lookup of serviceAddrs, which runs under the
 // cloudflare lock.
 const lookupTimeout = 5 * time.Second
 
@@ -62,21 +64,20 @@ func reservedLiteral(service string) bool {
 	return literal && panelNetwork.Contains(addr)
 }
 
-// reserved reports whether service routes to an address of the panel
-// network: its host is such an address in canonical or legacy numeric form,
-// or is a name the controller resolves to any such address. A name the
-// resolver answers as not found, such as a container name only Docker's
-// resolver knows, is not reserved; any other lookup error is returned,
-// because only a not-found answer is evidence that the name does not reach
-// the panel. The check stays best effort, because cloudflared resolves names
-// on its own host.
-func (c cf) reserved(ctx context.Context, service string) (bool, error) {
+// serviceAddrs answers the addresses that service leads to: its host is one
+// in canonical or legacy numeric form, or a name that the controller resolves.
+// A name the resolver answers as not found, such as a container name only
+// Docker's resolver knows, leads nowhere; any other lookup error is returned,
+// because only a not-found answer is evidence that the name does not reach a
+// reserved address. The answer stays best effort, because cloudflared resolves
+// names on its own host.
+func (c cf) serviceAddrs(ctx context.Context, service string) ([]netip.Addr, error) {
 	host, addr, literal := serviceHost(service)
 	if literal {
-		return panelNetwork.Contains(addr), nil
+		return []netip.Addr{addr}, nil
 	}
 	if host == "" {
-		return false, nil
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
@@ -84,16 +85,48 @@ func (c cf) reserved(ctx context.Context, service string) (bool, error) {
 	var dnsErr *net.DNSError
 	switch {
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		return false, nil
+		return nil, nil
 	case err != nil:
-		return false, err
+		return nil, err
 	}
-	for _, a := range addrs {
-		if panelNetwork.Contains(a.Unmap()) {
-			return true, nil
+	out := make([]netip.Addr, len(addrs))
+	for i, a := range addrs {
+		out[i] = a.Unmap()
+	}
+	return out, nil
+}
+
+// headscaleRefused refuses to route a hostname to a Headscale server of the
+// fleet: a tunnel drops the upgrade that a device signs in with.
+func headscaleRefused() error {
+	return core.Definite(errcode.New(errcode.CloudflareUnsupportedTarget,
+		"a Cloudflare tunnel removes the upgrade a device signs in with, so nothing could join; publish Headscale through Nginx Proxy Manager"))
+}
+
+// headscaleName reports whether a container's or a service's host name is that
+// of a Headscale server's container, alone or with its network as Docker's
+// resolver also takes it.
+func headscaleName(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return host == known.Container || host == known.Container+"."+known.Container
+}
+
+// refuseHeadscale refuses a service that leads to a Headscale server, by the
+// name of its container or by addrs, the addresses that the service leads to.
+func refuseHeadscale(ctx context.Context, env core.Env, service string, addrs []netip.Addr) error {
+	if host, _, _ := serviceHost(service); headscaleName(host) {
+		return headscaleRefused()
+	}
+	servers, err := known.Servers(ctx, env.DB)
+	if err != nil {
+		return err
+	}
+	for _, s := range servers {
+		if a, err := netip.ParseAddr(s.Address); err == nil && slices.Contains(addrs, a) {
+			return headscaleRefused()
 		}
 	}
-	return false, nil
+	return nil
 }
 
 // lookup resolves host to its addresses.
