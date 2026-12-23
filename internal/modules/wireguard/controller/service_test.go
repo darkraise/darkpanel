@@ -218,6 +218,11 @@ func TestLocalHostKeepsKey(t *testing.T) {
 	if got := e.notes(); got != "web-1 to be replaced: the host was revoked since it got this key" {
 		t.Errorf("the audit log says\n%s", got)
 	}
+
+	// Its record from before comes back a minute later, and does not wait for an
+	// hour: the new key was asked for.
+	e.held("web-1").key = keys["web-1"]
+	e.changed("with its former record", e.pass(), "web-1 apply", "ctl apply", "web-2 apply")
 }
 
 func TestKeyFlood(t *testing.T) {

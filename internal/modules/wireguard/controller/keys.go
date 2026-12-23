@@ -42,7 +42,8 @@ func (n *network) renew(m *member) []keyNote {
 	if m.local || !m.usableKey() || !m.keySince.Before(m.enrolledAt.Truncate(time.Second)) {
 		return nil
 	}
-	m.renewFrom, m.retryAt, m.failures = m.publicKey, time.Time{}, 0
+	// Its next change is asked for, and no repair of what it had taken before.
+	m.renewFrom, m.confirmed, m.retryAt, m.failures = m.publicKey, "", time.Time{}, 0
 	return []keyNote{{n.name, m.name, m.publicKey, keyReplaced, "the host was revoked since it got this key"}}
 }
 
