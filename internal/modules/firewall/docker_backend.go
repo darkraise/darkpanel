@@ -24,8 +24,8 @@ type DockerBackend struct {
 	PinBlocked string              `json:"pinBlocked,omitempty" jsonschema_description:"Why Darkpanel cannot keep Docker on iptables."`
 	Against    []string            `json:"against,omitempty" jsonschema_description:"What speaks against moving this host to nftables."`
 	Table      string              `json:"table,omitempty" jsonschema:"enum=loaded,enum=missing,enum=different" jsonschema_description:"Darkpanel's nftables table, where there is or should be one."`
-	Published  string              `json:"published,omitempty" jsonschema:"enum=darkpanel,enum=closed,enum=open" jsonschema_description:"Who decides on published ports while Docker uses nftables."`
-	WhenOff    string              `json:"whenOff" jsonschema:"enum=open,enum=closed" jsonschema_description:"What published ports are once the integration is off."`
+	Published  string              `json:"published,omitempty" jsonschema:"enum=darkpanel,enum=closed,enum=some,enum=open" jsonschema_description:"Who decides on published ports while Docker uses nftables: darkpanel, or UFW, which has them all closed, closed but for some that rules of its own open, or all open."`
+	WhenOff    string              `json:"whenOff" jsonschema:"enum=open,enum=some,enum=closed" jsonschema_description:"What published ports are once the integration is off, in the words of published."`
 	Forwarding dockerfw.Forwarding `json:"forwarding"`
 }
 
@@ -42,6 +42,7 @@ const (
 const (
 	portsDarkpanel = "darkpanel"
 	portsClosed    = "closed"
+	portsSome      = "some" // closed but for those that UFW's own rules open
 	portsOpen      = "open"
 )
 
@@ -61,6 +62,10 @@ type dockerSeen struct {
 	forwarding dockerfw.Forwarding
 	gateUnit   bool // gateUnit is there and turned on
 	nftables   bool // nftablesUnit runs
+	// open are the published ports that UFW's own rules let somebody in to on a host
+	// whose Docker uses nftables, as long as they decide, and openOff those that they
+	// open once the integration is off. The plan of turning it on reads open as well.
+	open, openOff []opening
 }
 
 // dockerSeen reads those parts for the state st. A part that cannot be read
@@ -74,6 +79,21 @@ func (f fw) dockerSeen(ctx context.Context, env core.Env, cfg fwstate.Config, cu
 		} else {
 			s.nftables = u.ActiveState == "active"
 		}
+	}
+	if !st.onNFT() || len(st.facts.Containers) == 0 {
+		return s
+	}
+	in := exposureInput{cfg: cfg, cur: cur, st: st}
+	if _, err := f.exposureNet(&in); err != nil {
+		env.Log.Warn("firewall: cannot tell which published ports UFW's own rules open", "error", err)
+		return s
+	}
+	if !gateDecides(cur, st) && (st.gateLoaded || !routedPasses(cur)) {
+		s.open = openings(in, false)
+	}
+	if !opensWhenOff(cfg, cur, st) {
+		in.cur.NFT = withGateText(cur.NFT, nil)
+		s.openOff = openings(in, true)
 	}
 	return s
 }
@@ -225,19 +245,30 @@ func dockerBackendOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) *Do
 		}
 		return b
 	}
-	passes := routedPasses(cur)
+	b.Published = portsOpen
 	switch {
-	case st.gateLoaded && (passes || st.markLine):
+	case gateDecides(cur, st):
 		b.Published = portsDarkpanel
-	case !st.gateLoaded && passes:
-		b.Published = portsOpen
-	default:
-		b.Published = portsClosed
+	case st.gateLoaded || !routedPasses(cur):
+		b.Published = closedBut(st.seen.open)
 	}
 	if !opensWhenOff(cfg, cur, st) {
-		b.WhenOff = portsClosed
+		b.WhenOff = closedBut(st.seen.openOff)
 	}
 	return b
+}
+
+// gateDecides reports whether Darkpanel's table decides about published ports: it is
+// loaded, and UFW lets pass what it allows.
+func gateDecides(cur fwstate.Loaded, st dockerState) bool {
+	return st.gateLoaded && (st.markLine || routedPasses(cur))
+}
+
+func closedBut(open []opening) string {
+	if len(open) > 0 {
+		return portsSome
+	}
+	return portsClosed
 }
 
 // statusNFTInput is the input of the health checks for Docker's nftables backend.

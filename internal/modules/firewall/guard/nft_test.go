@@ -245,10 +245,10 @@ func TestGuardUnreadTranslation(t *testing.T) {
 		how    func(fwstate.Loaded) fwstate.Loaded
 		says   string
 	}{
-		"everything is read":                {whole, nil, "exposure exp1"},
-		"the translation is not":            {newer, nil, `nft statement "ip dscp"`},
-		"nor is the rule that lets it in":   {newest, nil, `nft statement "ip dscp"`},
-		"nft did not list the table":        {whole, ngUnlisted, "Docker's tables could not be read and were left out: ip docker-bridges: platform: /usr/sbin/nft: context deadline exceeded"},
+		"everything is read":               {whole, nil, "exposure exp1"},
+		"the translation is not":           {newer, nil, `nft statement "ip dscp"`},
+		"nor is the rule that lets it in":  {newest, nil, `nft statement "ip dscp"`},
+		"nft did not list the table":       {whole, ngUnlisted, "Docker's tables could not be read and were left out: ip docker-bridges: platform: /usr/sbin/nft: context deadline exceeded"},
 		"nor one with a rule nobody knows": {newer, ngUnlisted, "could not be read"},
 	} {
 		if tt.how == nil {
@@ -259,12 +259,12 @@ func TestGuardUnreadTranslation(t *testing.T) {
 			docker, before, after string
 			ok                    bool
 		}{
-			"nothing":                         {tt.docker, gate, gate, true},
-			"the rule for 443":                {tt.docker, gate, ngGate(8080), false},
-			"the rule for 8080":               {tt.docker, gate, ngGate(443), true},
-			"Darkpanel's table":               {tt.docker, gate, "", false},
-			"the container's address":         {there, gate, strings.ReplaceAll(gate, addr, moved), true},
-			"the rule for 443, which is new":  {tt.docker, ngGate(8080), gate, true},
+			"nothing":                        {tt.docker, gate, gate, true},
+			"the rule for 443":               {tt.docker, gate, ngGate(8080), false},
+			"the rule for 8080":              {tt.docker, gate, ngGate(443), true},
+			"Darkpanel's table":              {tt.docker, gate, "", false},
+			"the container's address":        {there, gate, strings.ReplaceAll(gate, addr, moved), true},
+			"the rule for 443, which is new": {tt.docker, ngGate(8080), gate, true},
 			"the first rules that there are": {tt.docker, "", gate, true},
 		} {
 			g := ngCheck(t, tt.how(state(c.docker, c.before)), tt.how(state(c.docker, c.after)), "", w11b09Plan("0.0.0.0:443"))

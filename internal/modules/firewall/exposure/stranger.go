@@ -140,6 +140,55 @@ func Stranger(in Input, t Target) (word, note string) {
 	return v.Stranger, v.Note
 }
 
+// Reaching returns those of srcs that the rules let in to t from another host, and
+// those of which that cannot be told. For nil srcs it asks for strangers and for an
+// address of every network that a WireGuard interface or a rule which accepts names.
+func Reaching(in Input, t Target, srcs []netip.Addr) (to, unsure []netip.Addr) {
+	if in.Rules == nil {
+		return nil, nil
+	}
+	r := newRun(in, t)
+	points := append(r.points(Class{Name: "internet"}), r.points(Class{Name: "tailnet"})...)
+	if srcs == nil {
+		srcs = r.unnamed(r.srcs)
+		named := slices.Clone(srcs)
+		add := func(p netip.Prefix) {
+			if a := p.Addr(); p.IsValid() && a.Is4() == evIs4(in.Family) && !slices.Contains(named, a) {
+				named = append(named, a)
+			}
+		}
+		for _, i := range in.Ifaces {
+			for _, p := range i.Sources {
+				add(p)
+			}
+		}
+		for _, table := range in.Rules.Tables {
+			for _, c := range table.Chains {
+				for _, ru := range c.Rules {
+					if ru.Target.Name == "ACCEPT" && !ru.Source.Neg {
+						add(ru.Source.Prefix)
+					}
+				}
+			}
+		}
+		if len(named)*len(points)*len(r.ports) <= r.maxProbes {
+			srcs = named
+		}
+	}
+	for _, a := range srcs {
+		if a.Is4() != evIs4(in.Family) {
+			continue
+		}
+		switch r.first(a, points).Verdict {
+		case fwstate.Accept:
+			to = append(to, a)
+		case fwstate.Unknown:
+			unsure = append(unsure, a)
+		}
+	}
+	return to, unsure
+}
+
 // admit is what the rules do with a stranger's first connection at points.
 // When the rules name every address, each group they tell apart must get in.
 func (r *evRun) admit(points []evPoint) fwstate.Result {

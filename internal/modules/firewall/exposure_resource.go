@@ -173,7 +173,10 @@ func (f fw) exposureOf(ctx context.Context, env core.Env, in exposureInput, ufw 
 	if len(unlisted) > 0 {
 		view.Notes = append(view.Notes, "Docker's nftables tables could not be read, so what they may decide is unknown: "+strings.Join(unlisted, ", "))
 	}
-	view.Notes = append(view.Notes, exposureManualNotes(in.cfg, in.cur, in.st.facts)...)
+	if dockerOnNFT(in.cur) && ufwAlone(in.cur) {
+		in.st.seen.open = openings(in, false)
+	}
+	view.Notes = append(view.Notes, exposureManualNotes(in.cfg, in.cur, in.st)...)
 
 	view.Rows, view.Defaults = exposureRows(in), exposureDefaults(in, false)
 	return view, nil
@@ -593,40 +596,19 @@ func xvOrigin(table string, chain *netfilter.Chain, i int, rules []model.Rule) s
 	return ""
 }
 
-// exposureManualNotes warns about the manual route rules to containers: UFW
-// holds them, but a published port reaches a container only through a
-// Darkpanel binding. Where Docker keeps its rules in nftables, those that
-// refuse do have an effect.
-func exposureManualNotes(cfg fwstate.Config, cur fwstate.Loaded, facts dockerfw.Facts) []string {
-	var denials, out []string
-	if dockerOnNFT(cur) {
-		denials = manualDenials(cfg, facts)
-	}
-	for _, text := range statusManualRoutes(cfg, facts) {
-		if !slices.Contains(denials, text) {
-			out = append(out, text+": no effect without a Darkpanel binding")
-		}
-	}
-	for _, text := range denials {
-		out = append(out, text+manualCloses)
-	}
-	return out
-}
-
-// manualCloses says of a manual route rule what one of manualDenials does.
-const manualCloses = ": closes a container's port, whatever Darkpanel allows"
-
-// manualDenials describes the manual route rules that close a published port of
-// a container on a host whose Docker keeps its rules in nftables. UFW's own
-// routed rules come before its line for what Darkpanel's table allows there.
-func manualDenials(cfg fwstate.Config, facts dockerfw.Facts) []string {
+// exposureManualNotes says what the manual route rules that concern containers do
+// about their published ports. st.seen has those that UFW's own rules open.
+func exposureManualNotes(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) []string {
+	idle, denials, allowances := routesToContainers(cfg, st.facts, dockerOnNFT(cur), st.seen.open)
 	var out []string
-	for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
-		if r.Origin == model.OriginManual && r.Direction == model.DirRoute && r.Raw == "" &&
-			(r.Action == model.ActionDeny || r.Action == model.ActionReject) &&
-			slices.ContainsFunc(facts.Containers, func(c dockerfw.Container) bool { return xvReaches(r, c) }) {
-			out = append(out, ruleText(r))
-		}
+	for _, r := range idle {
+		out = append(out, ruleText(r)+": no effect without a Darkpanel binding")
+	}
+	for _, r := range allowances {
+		out = append(out, opensText(r))
+	}
+	for _, r := range denials {
+		out = append(out, closesText(r))
 	}
 	return out
 }
@@ -634,23 +616,44 @@ func manualDenials(cfg fwstate.Config, facts dockerfw.Facts) []string {
 // xvReaches reports whether the route rule r can match a packet to a published
 // port of c.
 func xvReaches(r model.Rule, c dockerfw.Container) bool {
-	to, err := netip.ParsePrefix(r.To)
-	if err != nil {
-		if a, err := netip.ParseAddr(r.To); err == nil {
-			to = netip.PrefixFrom(a, a.BitLen())
-		}
+	return slices.ContainsFunc(c.Ports, func(p dockerfw.Published) bool { return xvFits(r, c, p) })
+}
+
+// xvFits reports whether the route rule r can match a packet to the published port p
+// of c. One that docker-proxy serves is no routed traffic.
+func xvFits(r model.Rule, c dockerfw.Container, p dockerfw.Published) bool {
+	v4 := p.HostAddr.Unmap().Is4()
+	if r.Proto != model.ProtoAny && string(r.Proto) != p.Proto || !xvPortIn(r.ToPort, p.ContainerPort) || r.Family != model.FamilyBoth && v4 != (r.Family == model.FamilyV4) {
+		return false
 	}
+	to, _ := xvPrefix(r.To)
 	return slices.ContainsFunc(c.Endpoints, func(e dockerfw.Endpoint) bool {
 		if prefix, wild := strings.CutSuffix(r.OutIface, "+"); r.OutIface != "" && r.OutIface != e.Bridge && !(wild && strings.HasPrefix(e.Bridge, prefix)) {
 			return false
 		}
-		addressed := func(a netip.Addr) bool {
-			return a.IsValid() && (r.Family == model.FamilyBoth || a.Is4() == (r.Family == model.FamilyV4)) && (r.To == model.Any || to.Contains(a))
+		a := e.Addr6
+		if v4 {
+			a = e.Addr4
 		}
-		return (addressed(e.Addr4) || addressed(e.Addr6)) && slices.ContainsFunc(c.Ports, func(p dockerfw.Published) bool {
-			return (r.Proto == model.ProtoAny || string(r.Proto) == p.Proto) && xvPortIn(r.ToPort, p.ContainerPort)
-		})
+		return a.IsValid() && (r.To == model.Any || to.Contains(a))
 	})
+}
+
+// xvInNetwork reports whether the destination that r names lies in a Docker network.
+func xvInNetwork(r model.Rule, facts dockerfw.Facts) bool {
+	to, ok := xvPrefix(r.To)
+	return ok && slices.ContainsFunc(facts.Networks, func(n dockerfw.Network) bool {
+		return slices.ContainsFunc(n.Subnets, func(s netip.Prefix) bool { return s.Overlaps(to) })
+	})
+}
+
+// xvPrefix reads the address or the network that a rule names; ok is false for any.
+func xvPrefix(text string) (p netip.Prefix, ok bool) {
+	if a, err := netip.ParseAddr(text); err == nil {
+		return netip.PrefixFrom(a, a.BitLen()), true
+	}
+	p, err := netip.ParsePrefix(text)
+	return p, err == nil
 }
 
 // xvPortIn reports whether port is in list, the ports and ranges of a rule, of

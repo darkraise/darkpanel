@@ -117,7 +117,7 @@ func TestExposureOnNFTables(t *testing.T) {
 	if !strings.HasPrefix(got["8080"], "filtered filter/ufw-user-forward#1: ") || !strings.HasSuffix(got["8080"], "[ufw "+ruleText(rules[0])+"]") || !strings.HasPrefix(got["9090"], "filtered darkpanel_docker/deny#2") {
 		t.Errorf("a manual denial and a manual allowance: %q", got)
 	}
-	notes := exposureManualNotes(denied.cfg, denied.cur, denied.st.facts)
+	notes := exposureManualNotes(denied.cfg, denied.cur, denied.st)
 	if want := []string{ruleText(rules[2]) + ": no effect without a Darkpanel binding", ruleText(rules[0]) + ": closes a container's port, whatever Darkpanel allows"}; !slices.Equal(notes, want) {
 		t.Errorf("notes %q, want %q", notes, want)
 	}

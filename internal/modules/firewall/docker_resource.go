@@ -18,27 +18,28 @@ import (
 // integration is on and healthy, and the stored container rules with the
 // bindings they apply to.
 type DockerStatus struct {
-	Available       bool                     `json:"available"`
-	Reason          string                   `json:"reason,omitempty"`
-	Version         string                   `json:"version,omitempty"`
-	Driver          string                   `json:"driver,omitempty"`
-	DockerVariant   string                   `json:"dockerVariant,omitempty"`
-	UFWVariant      string                   `json:"ufwVariant,omitempty"`
-	RawProtection   bool                     `json:"rawProtection"`
-	Supported       bool                     `json:"supported"`
-	Unsupported     []string                 `json:"unsupported,omitempty"`
-	Enabled         bool                     `json:"enabled"`
-	Health          string                   `json:"health"` // off | ok | degraded | broken | unsupported
-	Issues          []dockerfw.Issue         `json:"issues,omitempty"`
-	ForeignRules    []string                 `json:"foreignRules,omitempty"`
-	ForeignForwards []dockerfw.Exemption     `json:"foreignForwards,omitempty"` // proposed exemptions for uncovered foreign DNAT rules
-	ManualRoutes    []string                 `json:"manualRoutes,omitempty"`    // manual route rules to containers: no effect without a Darkpanel binding
-	ManualDenials   []string                 `json:"manualDenials,omitempty" jsonschema_description:"Manual route rules that close a container's port, whatever Darkpanel allows; only while Docker uses nftables."`
-	Networks        []DockerNetwork          `json:"networks"`
-	Settings        dockerfw.Settings        `json:"settings"`
-	Rules           []dockerfw.ContainerRule `json:"rules"`
-	Bindings        []DockerBinding          `json:"bindings"`
-	Backend         *DockerBackend           `json:"backend,omitempty" jsonschema:"nullable" jsonschema_description:"Where Docker keeps its firewall rules and what follows from that; left out by an older agent."`
+	Available        bool                     `json:"available"`
+	Reason           string                   `json:"reason,omitempty"`
+	Version          string                   `json:"version,omitempty"`
+	Driver           string                   `json:"driver,omitempty"`
+	DockerVariant    string                   `json:"dockerVariant,omitempty"`
+	UFWVariant       string                   `json:"ufwVariant,omitempty"`
+	RawProtection    bool                     `json:"rawProtection"`
+	Supported        bool                     `json:"supported"`
+	Unsupported      []string                 `json:"unsupported,omitempty"`
+	Enabled          bool                     `json:"enabled"`
+	Health           string                   `json:"health"` // off | ok | degraded | broken | unsupported
+	Issues           []dockerfw.Issue         `json:"issues,omitempty"`
+	ForeignRules     []string                 `json:"foreignRules,omitempty"`
+	ForeignForwards  []dockerfw.Exemption     `json:"foreignForwards,omitempty"` // proposed exemptions for uncovered foreign DNAT rules
+	ManualRoutes     []string                 `json:"manualRoutes,omitempty" jsonschema_description:"Manual route rules to a container that do nothing for its published ports until a container rule binds one."`
+	ManualAllowances []string                 `json:"manualAllowances,omitempty" jsonschema_description:"Manual route rules that open a container's port to those whom they name, because Docker uses nftables and Darkpanel's table is not loaded."`
+	ManualDenials    []string                 `json:"manualDenials,omitempty" jsonschema_description:"Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows; only while Docker uses nftables."`
+	Networks         []DockerNetwork          `json:"networks"`
+	Settings         dockerfw.Settings        `json:"settings"`
+	Rules            []dockerfw.ContainerRule `json:"rules"`
+	Bindings         []DockerBinding          `json:"bindings"`
+	Backend          *DockerBackend           `json:"backend,omitempty" jsonschema:"nullable" jsonschema_description:"Where Docker keeps its firewall rules and what follows from that; left out by an older agent."`
 }
 
 // DockerNetwork is one Docker bridge network and whether Darkpanel's rules
@@ -125,12 +126,13 @@ func dockerStatusOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) Dock
 	}
 	ds.Supported = len(ds.Unsupported) == 0
 	ds.ForeignForwards = statusForeignForwards(cur, st.cfg.Settings)
-	if st.onNFT() {
-		ds.ManualDenials = manualDenials(cfg, st.facts)
-	}
-	for _, text := range statusManualRoutes(cfg, st.facts) {
-		if !slices.Contains(ds.ManualDenials, text) {
-			ds.ManualRoutes = append(ds.ManualRoutes, text)
+	idle, denials, allowances := routesToContainers(cfg, st.facts, st.onNFT(), st.seen.open)
+	for _, l := range []struct {
+		rules []model.Rule
+		into  *[]string
+	}{{idle, &ds.ManualRoutes}, {denials, &ds.ManualDenials}, {allowances, &ds.ManualAllowances}} {
+		for _, r := range l.rules {
+			*l.into = append(*l.into, ruleText(r))
 		}
 	}
 	ds.Networks = statusNetworks(cfg, cur, st)
@@ -256,33 +258,6 @@ func statusForeignForwards(cur fwstate.Loaded, s dockerfw.Settings) []dockerfw.E
 			if ex, ok := dockerfw.Propose(r, e.family); ok && !dockerfw.Covered(r, s.ForwardExemptions) {
 				out = append(out, ex)
 			}
-		}
-	}
-	return out
-}
-
-// statusManualRoutes describes the manual route rules whose destination lies
-// in a Docker network: UFW holds them, but Docker's published ports reach a
-// container only through a binding.
-func statusManualRoutes(cfg fwstate.Config, facts dockerfw.Facts) []string {
-	var out []string
-	for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
-		if r.Origin != model.OriginManual || r.Direction != model.DirRoute || r.Raw != "" || r.To == model.Any {
-			continue
-		}
-		p, err := netip.ParsePrefix(r.To)
-		if err != nil {
-			a, aerr := netip.ParseAddr(r.To)
-			if aerr != nil {
-				continue
-			}
-			p = netip.PrefixFrom(a, a.BitLen())
-		}
-		inNetwork := slices.ContainsFunc(facts.Networks, func(n dockerfw.Network) bool {
-			return slices.ContainsFunc(n.Subnets, func(s netip.Prefix) bool { return s.Overlaps(p) })
-		})
-		if inNetwork {
-			out = append(out, ruleText(r))
 		}
 	}
 	return out

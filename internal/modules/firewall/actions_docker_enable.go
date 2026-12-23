@@ -38,6 +38,13 @@ func (f fw) dockerEnable() core.ActionDef {
 				if err != nil {
 					return change{}, err
 				}
+				open := exposureInput{cfg: cfg, cur: cur, st: st}
+				if st.onNFT() && ufwAlone(cur) {
+					if _, err := f.exposureNet(&open); err != nil {
+						return change{}, fmt.Errorf("firewall: %w", err)
+					}
+					st.seen.open = openings(open, false)
+				}
 				c, err := dockerEnableChange(env, cfg, cur, st)
 				if err != nil {
 					return change{}, err
@@ -52,6 +59,9 @@ func (f fw) dockerEnable() core.ActionDef {
 					}
 					if c, err = f.withGate(c, cfg, cur, st); err != nil {
 						return change{}, err
+					}
+					if c.gate != nil {
+						c.notes = append(c.notes, closedPorts(open, st.seen.open, c.gate.text)...)
 					}
 				}
 				if !in.PinBackend {
@@ -97,6 +107,13 @@ func (f fw) dockerDisable() core.ActionDef {
 				}
 				if c, err = reopenRouted(c, cfg, cur, st); err != nil {
 					return change{}, err
+				}
+				if st.onNFT() && !opensWhenOff(cfg, cur, st) {
+					open, err := f.openAfterwards(cfg, cur, st)
+					if err != nil {
+						return change{}, err
+					}
+					c.notes = append(c.notes, open...)
 				}
 				if c, err = f.withGate(c, cfg, cur, st); err != nil {
 					return change{}, err
@@ -149,7 +166,7 @@ func dockerEnableChange(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, st
 		return change{}, err
 	}
 	var notes []core.DiffLine
-	for _, text := range exposureManualNotes(cfg, cur, st.facts) {
+	for _, text := range exposureManualNotes(cfg, cur, st) {
 		notes = append(notes, core.DiffLine{Op: " ", Text: "manual route rule " + text})
 	}
 	on := true

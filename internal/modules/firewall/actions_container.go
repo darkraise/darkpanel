@@ -225,9 +225,10 @@ func deniedNotes(cfg fwstate.Config, facts dockerfw.Facts, add []dockerfw.Contai
 			return r.Kind == dockerfw.Allow && r.Binding.Selects(c.Name, c.Project, c.Service)
 		})
 	})
+	_, denials, _ := routesToContainers(cfg, facts, true, nil)
 	var out []core.DiffLine
-	for _, text := range manualDenials(cfg, facts) {
-		out = append(out, core.DiffLine{Op: " ", Text: "manual route rule " + text + manualCloses})
+	for _, r := range denials {
+		out = append(out, core.DiffLine{Op: " ", Text: "manual route rule " + closesText(r)})
 	}
 	return out
 }

@@ -369,19 +369,31 @@ func TestHealthBeforeTheMove(t *testing.T) {
 }
 
 // TestPublished: who decides on published ports, and what they are once the
-// integration is off, is what comes of a connection from the internet.
+// integration is off, is what comes of a connection from the internet, also with a
+// routed rule of the admin's for a container.
 func TestPublished(t *testing.T) {
 	route := func(p fwstate.Packet) (string, string, error) {
-		return "forward", map[string]string{"172.17.0.2": "docker0", "172.30.0.2": "dpcustom"}[p.Dst.String()], nil
+		if out := map[string]string{"172.17.0.2": "docker0", "172.30.0.2": "dpcustom"}[p.Dst.String()]; out != "" {
+			return "forward", out, nil
+		}
+		return "input", "", nil
 	}
 	open := func(h *nbHost, port uint16) bool {
 		p := fwstate.Packet{Family: fwstate.V4, Path: "input", InIface: "ext0", Src: netip.MustParseAddr("198.51.100.7"), Dst: netip.MustParseAddr("203.0.113.1"),
 			SrcPort: 40000, DstPort: port, Proto: "tcp", CtState: "NEW"}
 		return eval.Evaluate(h.loaded.Evaluated(fwstate.V4, true), p, route).Verdict == fwstate.Accept
 	}
-	for i := range 32 {
+	// docker-proxy serves port 8080 for IPv6, for which UFW has a rule.
+	served := func(h *nbHost) bool {
+		p := fwstate.Packet{Family: fwstate.V6, Path: "input", InIface: "ext0", Src: netip.MustParseAddr("2001:db8:9::7"), Dst: netip.MustParseAddr("2001:db8:1::1"),
+			SrcPort: 40000, DstPort: 8080, Proto: "tcp", CtState: "NEW"}
+		return eval.Evaluate(h.loaded.Evaluated(fwstate.V6, true), p, route).Verdict == fwstate.Accept
+	}
+	seen := map[string]bool{}
+	for i := range 32 * 3 {
 		gate, line, on, routed, changed := i&1 > 0, i&2 > 0, i&4 > 0, i&8 > 0, i&16 > 0
-		name := fmt.Sprintf("gate %t, mark line %t, UFW %t, routed traffic %t, changed by the integration %t", gate, line, on, routed, changed)
+		manual := []string{"", "172.17.0.2", "172.30.0.2"}[i/32]
+		name := fmt.Sprintf("gate %t, mark line %t, UFW %t, routed traffic %t, changed by the integration %t, a routed rule to %q", gate, line, on, routed, changed, manual)
 		h := nbNewHost(t)
 		if changed {
 			if err := writeDockerHost(t.Context(), h.db, dockerHost{RoutedBefore: "allow"}); err != nil {
@@ -392,6 +404,9 @@ func TestPublished(t *testing.T) {
 			var pairs []string
 			if routed {
 				pairs = append(pairs, ":FORWARD DROP", ":FORWARD ACCEPT")
+			}
+			if manual != "" {
+				pairs = append(pairs, "COMMIT", "-A ufw-user-forward -d "+manual+"/32 -p tcp -m tcp --dport 80 -j ACCEPT\nCOMMIT")
 			}
 			if !line {
 				pairs = append(pairs, "-A ufw-after-forward -m mark --mark 0x1000000/0x1000000 -j ACCEPT\n", "")
@@ -417,7 +432,17 @@ func TestPublished(t *testing.T) {
 		}
 		b := h.status(t).Backend
 		// Port 8080 has a rule of Darkpanel's, and 9090 has none.
-		want := map[[2]bool]string{{true, true}: portsOpen, {true, false}: portsDarkpanel, {false, false}: portsClosed}[[2]bool{open(h, 8080), open(h, 9090)}]
+		var want string
+		switch web, app := open(h, 8080), open(h, 9090); {
+		case web && app:
+			want = portsOpen
+		case gate && (line || routed || !on):
+			want = portsDarkpanel
+		case web || app || served(h):
+			want = portsSome
+		default:
+			want = portsClosed
+		}
 		if b.Published != want {
 			t.Errorf("%s: published %q, want %q", name, b.Published, want)
 		}
@@ -426,9 +451,20 @@ func TestPublished(t *testing.T) {
 		if on {
 			set(false, routed || changed)
 		}
-		if want := map[bool]string{true: portsOpen, false: portsClosed}[open(h, 9090)]; b.WhenOff != want {
+		want = portsClosed
+		switch web, app := open(h, 8080), open(h, 9090); {
+		case web && app:
+			want = portsOpen
+		case web || app:
+			want = portsSome
+		}
+		if b.WhenOff != want {
 			t.Errorf("%s: %q once the integration is off, want %q", name, b.WhenOff, want)
 		}
+		seen[b.Published], seen["off "+b.WhenOff] = true, true
+	}
+	if len(seen) != 6 {
+		t.Errorf("the states give %v", seen)
 	}
 }
 

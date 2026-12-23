@@ -1,0 +1,111 @@
+package firewall
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/core"
+)
+
+// TestManualRouteAllowance: where Docker uses nftables and the integration is off, a
+// routed rule of the admin's opens a container's port, in whichever form it names it.
+// The card, the notes of the exposure page and the plans of turning the integration on
+// and off say so, and what becomes of the port. With the integration on, and with
+// Docker on iptables, the rule has no effect.
+func TestManualRouteAllowance(t *testing.T) {
+	const opens = ": opens a container's port while Darkpanel's table for Docker is not loaded"
+	reach := func(h *gnHost, port uint16) string {
+		verdict, _, _ := strings.Cut(gnDecidedBy(t, h, port), " ")
+		return verdict
+	}
+	lines := func(diff []core.DiffLine, about string) []string {
+		var out []string
+		for _, l := range diff {
+			if l.Op == " " && strings.Contains(l.Text, about) {
+				out = append(out, l.Text)
+			}
+		}
+		return out
+	}
+	const closes = " closes: a rule of UFW opens it now, and no container rule allows it"
+	const narrows = " stays open only to those whom container rules allow: a rule of UFW opens it to more now"
+	const stays = " is open then: a rule of UFW lets it in"
+	for name, tt := range map[string]struct {
+		rule          string
+		says          string   // of the rule
+		port, other   uint16   // one that it opens, and one that it does not
+		before, after string   // what the internet gets there without the integration, and with it
+		on, off       []string // what the plans of turning it on and off say of ports
+		idle          bool     // the card lists the rule also with the integration on, because it names an address
+	}{
+		"by interfaces": {"route allow in on eth0 out on dpcustom", ": opens a container's port for everybody on eth0 while Darkpanel's table for Docker is not loaded", 9090, 8080, "open", "filtered",
+			[]string{"port 5055/udp of app" + closes, "port 9090/tcp of app" + closes}, []string{"but port 5055/udp of 172.30.0.2" + stays, "but port 9090/tcp of 172.30.0.2" + stays}, false},
+		"by address": {"route allow proto tcp from any to 172.30.0.2 port 80", opens, 9090, 8080, "open", "filtered",
+			[]string{"port 9090/tcp of app" + closes}, []string{"but port 9090/tcp of 172.30.0.2" + stays}, true},
+		"for one network": {"route allow proto tcp from 198.51.100.0/24 to 172.30.0.2 port 80", ": opens a container's port for 198.51.100.0/24 while Darkpanel's table for Docker is not loaded", 9090, 8080, "partial", "filtered",
+			[]string{"port 9090/tcp of app" + closes}, []string{"but port 9090/tcp of 172.30.0.2" + stays}, true},
+		"for a private network, which gets in anyway": {"route allow proto tcp from 10.1.0.0/16 to 172.30.0.2 port 80", ": opens a container's port for 10.1.0.0/16 while Darkpanel's table for Docker is not loaded", 9090, 8080, "filtered", "filtered",
+			nil, []string{"but port 9090/tcp of 172.30.0.2" + stays}, true},
+		"for a port with container rules, and one without": {"route allow proto tcp from any to 172.17.0.2 port 80", opens, 8080, 9090, "open", "partial",
+			[]string{"port 8080/tcp of web" + narrows, "port 203.0.113.1:8082/tcp of web" + closes},
+			[]string{"but port 8080/tcp of 172.17.0.2" + stays, "but port 203.0.113.1:8082/tcp of 172.17.0.2" + stays}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := gnNewHost(t)
+			if b := h.status(t).Backend; b.Published != portsClosed || b.WhenOff != portsClosed {
+				t.Fatalf("without the rule: published %s, %s once the integration is off", b.Published, b.WhenOff)
+			}
+			h.byHand(t, tt.rule)
+			h.reload(t)
+			if reach(h, tt.port) != tt.before || reach(h, tt.other) != "filtered" {
+				t.Fatalf("the rule makes the ports %s and %s", reach(h, tt.port), reach(h, tt.other))
+			}
+			ds := h.status(t)
+			if ds.Backend.Published != portsSome || ds.Backend.WhenOff != portsSome || len(ds.ManualAllowances) != 1 || len(ds.ManualRoutes)+len(ds.ManualDenials) > 0 {
+				t.Fatalf("the card: published %s, %s once the integration is off, opens %q, no effect %q", ds.Backend.Published, ds.Backend.WhenOff, ds.ManualAllowances, ds.ManualRoutes)
+			}
+			note := ds.ManualAllowances[0] + tt.says
+			if view, err := h.fw().exposureView(t.Context(), h.env()); err != nil || !slices.Contains(view.Notes, note) {
+				t.Errorf("the exposure page: notes %q, %v; want %q", view.Notes, err, note)
+			}
+
+			pv, err := h.plan(t, pkOn, `{}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := lines(pv.Diff, "manual route rule"); !slices.Equal(got, []string{"manual route rule " + note}) {
+				t.Errorf("the plan of turning it on says of the rule %q", got)
+			}
+			if got := lines(pv.Diff, "p of "); !slices.Equal(got, tt.on) {
+				t.Errorf("the plan of turning it on says of ports %q, want %q", got, tt.on)
+			}
+			deeConfirm(t, h.engine(t), pkOn, `{}`)
+			h.clock.Advance(time.Minute)
+			if got := reach(h, tt.port); got != tt.after {
+				t.Errorf("with the integration on the port is %s, want %s", got, tt.after)
+			}
+			ds = h.status(t)
+			if ds.Backend.Published != portsDarkpanel || ds.Backend.WhenOff != portsSome || len(ds.ManualAllowances) > 0 || (len(ds.ManualRoutes) == 1) != tt.idle {
+				t.Errorf("the card with the integration on: published %s, %s once it is off, opens %q, no effect %q", ds.Backend.Published, ds.Backend.WhenOff, ds.ManualAllowances, ds.ManualRoutes)
+			}
+			if pv, err = h.plan(t, "firewall.docker.disable", `{}`); err != nil {
+				t.Fatal(err)
+			}
+			if got := lines(pv.Diff, "p of "); !slices.Equal(got, tt.off) {
+				t.Errorf("the plan of turning it off says of ports %q, want %q", got, tt.off)
+			}
+			deeConfirm(t, h.engine(t), "firewall.docker.disable", `{}`)
+			if got := reach(h, tt.port); got != tt.before {
+				t.Errorf("with the integration off again the port is %s, want %s", got, tt.before)
+			}
+		})
+	}
+
+	old := gnOnIPTables(t)
+	old.byHand(t, "route allow proto tcp from any to "+old.deeAddr(t, "web").String()+" port 80")
+	if ds := old.status(t); len(ds.ManualRoutes) != 1 || len(ds.ManualAllowances) > 0 || ds.Backend.WhenOff != portsOpen {
+		t.Errorf("the card on iptables: opens %q, no effect %q, %s once the integration is off", ds.ManualAllowances, ds.ManualRoutes, ds.Backend.WhenOff)
+	}
+}
