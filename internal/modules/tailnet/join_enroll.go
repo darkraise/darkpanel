@@ -3,13 +3,16 @@ package tailnet
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform/tslocal"
 )
 
 const (
@@ -49,7 +52,52 @@ func (t tn) enrollKey(ctx context.Context, env core.Env, req core.JoinRequest) (
 	return a, acct, in.Tags, nil
 }
 
+// controllerNodeWait is how long the controller's host has to say which network it is in.
+const controllerNodeWait = 5 * time.Second
+
+// refuseOtherControl refuses a join while the controller's own host is signed in to another control server than
+// Tailscale's: the key would put the new host in the tailnet of the connected account, where it never finds the
+// controller. A host that does not answer, or an agent that does not name the server, holds up no join.
+func refuseOtherControl(ctx context.Context, env core.Env) error {
+	if env.Agents == nil {
+		return nil
+	}
+	var id string
+	err := env.DB.Read().QueryRowContext(ctx, `SELECT id FROM core_hosts WHERE is_local = 1`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return core.Definite(fmt.Errorf("tailnet: read the controller's host: %w", err))
+	}
+	ctx, cancel := context.WithTimeout(ctx, controllerNodeWait)
+	defer cancel()
+	agent, err := env.Agents.Agent(ctx, id)
+	if err != nil {
+		return nil
+	}
+	raw, err := agent.Resource(ctx, env.Principal, "tailscale.status")
+	if err != nil {
+		return nil
+	}
+	var node struct {
+		ControlServer string          `json:"controlServer"`
+		Self          json.RawMessage `json:"self"`
+	}
+	if json.Unmarshal(raw, &node) != nil || node.ControlServer == "" || node.ControlServer == tslocal.TailscaleControl ||
+		len(node.Self) == 0 || string(node.Self) == "null" {
+		return nil
+	}
+	detail := "the controller's host is signed in to " + strings.TrimPrefix(node.ControlServer, "https://") +
+		", not to Tailscale; enrol the host first, then add it to that network"
+	return core.Definite(&errcode.Error{Code: errcode.InvalidInput, Detail: detail,
+		Fields: []errcode.FieldError{{Path: "/tailnetJoin", Message: detail}}})
+}
+
 func (t tn) planJoin(ctx context.Context, env core.Env, req core.JoinRequest) ([]core.DiffLine, string, error) {
+	if err := refuseOtherControl(ctx, env); err != nil {
+		return nil, "", err
+	}
 	_, acct, tags, err := t.enrollKey(ctx, env, req)
 	if err != nil {
 		return nil, "", err
@@ -70,6 +118,9 @@ func (t tn) planJoin(ctx context.Context, env core.Env, req core.JoinRequest) ([
 func (t tn) prepareJoin(ctx context.Context, env core.Env, req core.JoinRequest) (string, error) {
 	if !enrollHostID.MatchString(req.HostID) {
 		return "", core.Definite(fmt.Errorf("tailnet: enroll key host id %q is not a ULID", req.HostID))
+	}
+	if err := refuseOtherControl(ctx, env); err != nil {
+		return "", err
 	}
 	a, _, tags, err := t.enrollKey(ctx, env, req)
 	if err != nil {
