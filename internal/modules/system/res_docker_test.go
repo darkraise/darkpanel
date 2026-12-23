@@ -7,6 +7,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // dockerSocketUnits has systemd at Docker's socket in the state sub.
@@ -31,7 +32,7 @@ func TestDockerStateOfAStoppedDocker(t *testing.T) {
 	h.run("/usr/bin/apt-cache policy -- docker-ce", "", 0)
 	for sub, runs := range map[string]bool{"running": true, "listening": false} {
 		env := h.env()
-		env.Units = dockerSocketUnits{sub: sub}
+		env.Units = platform.ScopeUnits(dockerSocketUnits{sub: sub}, h.mod().Manifest())
 		st, err := h.mod().dockerState(t.Context(), env)
 		if err != nil || !strings.HasPrefix(st.State, "docker-ce") || st.Running == nil || *st.Running != runs || (st.Containers != nil) != runs {
 			t.Errorf("a socket that is %s: %+v, %v; want Docker running: %t", sub, st, err, runs)

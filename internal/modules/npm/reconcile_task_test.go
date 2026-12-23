@@ -12,6 +12,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -265,7 +266,7 @@ func TestReconcileLeavesAStoppedDockerAlone(t *testing.T) {
 	n, asked := w12gNM(h), len(h.docker.calls())
 	units := &stoppedUnits{}
 	env := h.env("")
-	env.Units = units
+	env.Units = platform.ScopeUnits(units, module{n: n}.Manifest())
 	tc := core.TaskContext{Env: env, Apply: func(context.Context, string, any) (core.ChangeView, error) {
 		t.Error("a pass applied something")
 		return core.ChangeView{}, nil

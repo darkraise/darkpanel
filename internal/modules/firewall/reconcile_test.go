@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -344,12 +345,12 @@ func TestStoppedDocker(t *testing.T) {
 	h, d, f := rcHost(t, true)
 	units := &rcUnits{}
 	env := h.env()
-	env.Units = units
+	env.Units = platform.ScopeUnits(units, module{f: f}.Manifest())
 	for name, states := range map[string]map[string]core.UnitState{"stopped": stopped, "being stopped": stopping} {
 		units.set(states)
 		var calls []rcApplied
 		tc := rcTask(h, &calls, nil)
-		tc.Env.Units = units
+		tc.Env.Units = env.Units
 		if err := f.reconcile(t.Context(), tc); err != nil || len(calls) > 0 {
 			t.Errorf("%s: the pass applied %v, %v; want nothing", name, calls, err)
 		}
