@@ -660,12 +660,13 @@ func TestM12ForgetThatDidNothing(t *testing.T) {
 }
 
 // TestM12SetupItsHostNeverEnds: a host that says for good that it is still at
-// it, or falls silent, holds up neither the other hosts' setups nor the
-// destination once an admin gives its setup up, and a setup on a host that was
-// revoked ends by itself.
+// it, or that its change waits to be confirmed, which none of a setup does, or
+// falls silent, holds up neither the other hosts' setups nor the destination
+// once an admin gives its setup up. A setup on a host that was revoked ends by
+// itself.
 func TestM12SetupItsHostNeverEnds(t *testing.T) {
 	const bad, good = "h-1-bad", "h-2-good"
-	for _, how := range []string{"says that it is running", "falls silent", "is revoked"} {
+	for _, how := range []string{"says that it is running", "says that it waits to be confirmed", "falls silent", "is revoked"} {
 		t.Run(how, func(t *testing.T) {
 			var mu sync.Mutex
 			var attach string
@@ -687,10 +688,13 @@ func TestM12SetupItsHostNeverEnds(t *testing.T) {
 					lk, err := lookup(ctx, planID, private)
 					mu.Lock()
 					defer mu.Unlock()
-					if planID == attach {
-						return core.PlanLookup{Status: core.LookupRunning, ChangeID: lk.ChangeID}, nil
+					switch {
+					case planID != attach:
+						return lk, err
+					case how == "says that it waits to be confirmed":
+						return core.PlanLookup{Status: core.LookupTerminal, State: core.StatePending, ChangeID: lk.ChangeID}, nil
 					}
-					return lk, err
+					return core.PlanLookup{Status: core.LookupRunning, ChangeID: lk.ChangeID}, nil
 				}
 			})
 			m12Run(e, e.admin(), "", "backups.destination.create", m12Settings("first-key"))
@@ -712,6 +716,8 @@ func TestM12SetupItsHostNeverEnds(t *testing.T) {
 			eventually(t, "the setup waiting for the host", pass, func() bool { mu.Lock(); defer mu.Unlock(); return attach != "" })
 			waits := core.StateApplying
 			switch how {
+			case "says that it waits to be confirmed":
+				waits = core.StateNeedsRepair
 			case "falls silent":
 				e.s.sessions.Disconnect(bad)
 				waits = core.StateRecovering

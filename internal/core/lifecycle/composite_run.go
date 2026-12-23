@@ -815,6 +815,11 @@ func (e *Engine) isReadStep(s stepRow) bool {
 	return ok && def.Spec.Class == core.ClassRead
 }
 
+func (e *Engine) isRevertibleStep(s stepRow) bool {
+	def, ok := e.cfg.Registry.Action(s.Action)
+	return ok && def.Spec.Class == core.ClassRevertible
+}
+
 // lookupChild looks step s's child up. A plan its side no longer holds was
 // purged unapplied, since a plan with a change is kept, or its host is gone for
 // good: either way nobody can say more of it, so it reads as retired, with what
@@ -862,7 +867,10 @@ func (e *Engine) childUnreachable(ctx context.Context, c compositeRow, s stepRow
 
 // observeChild applies 1.3's transition tables, chosen by the persisted
 // direction, to lk, a lookup of the cursor step's child. An absent plan is
-// retired first, and the retire's answer is read in its place.
+// retired first, and the retire's answer is read in its place. A child that is
+// pending or confirmed although its action is not revertible fits neither
+// table: with it the composite would wait for a confirmation nobody was asked
+// for, or turn its unwind around.
 func (e *Engine) observeChild(ctx context.Context, id string, lk core.PlanLookup) error {
 	c, steps, err := loadComposite(ctx, e.cfg.Base.DB.Read(), id)
 	if err != nil {
@@ -889,6 +897,10 @@ func (e *Engine) observeChild(ctx context.Context, id string, lk core.PlanLookup
 			return err
 		}
 		s.ChildID = lk.ChangeID
+	}
+	if (lk.State == core.StatePending || lk.State == core.StateConfirmed) && !e.isRevertibleStep(s) {
+		return e.compositeNeedsRepair(ctx, c, s,
+			stepFailure(s, fmt.Sprintf("child %s is %s, which a change of its action never is", lk.ChangeID, lk.State)))
 	}
 	if c.Direction == dirUnwind {
 		return e.unwindObserve(ctx, c, s, lk)

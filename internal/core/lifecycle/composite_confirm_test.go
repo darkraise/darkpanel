@@ -145,6 +145,59 @@ func TestCompositeConfirmationWinsDuringUnwind(t *testing.T) {
 	}
 }
 
+// saying is a host that says of its changes what says answers for the state of
+// their composite.
+type saying struct {
+	*inprocChildren
+	composite func() string
+	says      func(composite string) string
+}
+
+func (c saying) Lookup(ctx context.Context, hostID, planID string, private bool) (core.PlanLookup, error) {
+	lk, err := c.inprocChildren.Lookup(ctx, hostID, planID, private)
+	if err == nil && lk.Status == core.LookupTerminal {
+		lk.State = c.says(c.composite())
+	}
+	return lk, err
+}
+
+// Only a change of a revertible action waits to be confirmed. A host that says
+// so of another one would keep its composite waiting for as long as it likes,
+// and one that calls it confirmed would turn an unwind around.
+func TestCompositeWithAChildThatCannotBeConfirmed(t *testing.T) {
+	for name, says := range map[string]func(composite string) string{
+		"pending": func(string) string { return core.StatePending },
+		"failed, and confirmed in the unwind": func(composite string) string {
+			if composite == core.StateUndoing {
+				return core.StateConfirmed
+			}
+			return core.StateFailed
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCfxFixture(t)
+			f.ctrl.SetChildren(saying{f.kids, func() string {
+				var state string
+				if err := f.ctrlDB.Read().QueryRow("SELECT state FROM core_changes").Scan(&state); err != nil {
+					t.Error(err)
+				}
+				return state
+			}, says})
+			v := f.applyC(refCfxAdd, `{"name":"web"}`, core.ApplyOptions{})
+			done := f.await(v.ID, core.StateNeedsRepair, core.StateAwaitingConfirmation, core.StateCompleted, core.StateReverted, core.StateFailed)
+			if done.State != core.StateNeedsRepair || done.Error == nil || !strings.Contains(done.Error.Message, "step a ") {
+				t.Errorf("composite = %s (%+v), want it to need a repair at step a", done.State, done.Error)
+			}
+			if _, ok := f.host.item("web-b"); ok {
+				t.Error("the next step ran")
+			}
+			if _, err := f.ctrl.Release(context.Background(), cfxRoot, v.ID, "the host makes no sense", nil); err != nil {
+				t.Errorf("Release: %v", err)
+			}
+		})
+	}
+}
+
 // stepOutput opens step stepID's sealed output.
 func stepOutput(t *testing.T, f *cfxFixture, id, stepID string) string {
 	t.Helper()
