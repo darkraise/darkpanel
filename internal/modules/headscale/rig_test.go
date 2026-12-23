@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -518,6 +519,14 @@ func (d *fakeDocker) server() *fake.Server {
 type files struct {
 	core.FileWriter
 	d *fakeDocker
+}
+
+// WriteManaged gives what the agent keeps for root to whoever runs the tests.
+func (f files) WriteManaged(ctx context.Context, module, dir, name string, data []byte, mode fs.FileMode, uid, gid int) error {
+	if uid != 0 || gid != 0 {
+		return fmt.Errorf("the file goes to %d:%d, want root", uid, gid)
+	}
+	return f.FileWriter.WriteManaged(ctx, module, dir, name, data, mode, os.Getuid(), os.Getgid())
 }
 
 func (f files) RemoveManaged(ctx context.Context, module, dir, name string) error {
