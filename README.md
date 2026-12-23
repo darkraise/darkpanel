@@ -63,6 +63,13 @@ releases with automatic rollback.
   them that way, also one that comes back after a week. The page shows which
   connections stand, and what may be in the way of one that does not. Phones and
   laptops join with a QR code, and removing one cuts it off within seconds.
+- **A control server of your own.** Run
+  [Headscale](docs/user/modules/headscale.md) for Tailscale's clients, without a
+  Tailscale account: one change starts it in a container on a host of yours and
+  publishes it through Nginx Proxy Manager, or you put your own proxy before it.
+  Hosts join in one step, laptops and phones with the code they show. The pages
+  list every device and who owns it, hold the access policy, and say what is
+  wrong when the server's name does not lead to it.
 - **Host administration.** Start, stop and enable systemd
   [services](docs/user/modules/services.md) and read or follow their journal,
   with unit file text and Darkpanel's own service logs shown to admins only;
