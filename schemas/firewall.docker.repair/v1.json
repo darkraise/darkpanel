@@ -25,7 +25,7 @@
           },
           "manual": {
             "type": "boolean",
-            "description": "Confirms discardForeign."
+            "description": "Confirms discardForeign, and that other traffic the host forwards stops, because UFW's default for routed traffic becomes deny where Docker uses its nftables backend."
           },
           "pinBackend": {
             "type": "boolean",

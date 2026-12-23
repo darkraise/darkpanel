@@ -19150,6 +19150,10 @@
           "guard": {
             "$ref": "#/components/schemas/firewall.docker.enable.v1.input.GuardContext"
           },
+          "manual": {
+            "description": "Confirms that other traffic the host forwards stops, because UFW's default for routed traffic becomes deny where Docker uses its nftables backend.",
+            "type": "boolean"
+          },
           "overrides": {
             "items": {
               "type": "string"
@@ -19746,7 +19750,7 @@
             "$ref": "#/components/schemas/firewall.docker.repair.v1.input.GuardContext"
           },
           "manual": {
-            "description": "Confirms discardForeign.",
+            "description": "Confirms discardForeign, and that other traffic the host forwards stops, because UFW's default for routed traffic becomes deny where Docker uses its nftables backend.",
             "type": "boolean"
           },
           "overrides": {

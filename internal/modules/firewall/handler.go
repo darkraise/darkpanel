@@ -261,12 +261,13 @@ func (m mutation[In]) Observe(ctx context.Context, env core.Env, e core.Effect) 
 
 // run makes a prepared change, each step a journaled effect (spec 2.5),
 // stopping at the first failure: the gate the host shall have; the cleanup of
-// Darkpanel's Docker chains; a restore's files; the Docker flag, settings and
-// container rows; the after files the change writes whole; the change's ufw
-// commands; the load of the Docker block's chains on a UFW that applies the change
-// live; the transition commands; a restore's sysctl values; the removal of a gate
-// the host shall not have; and Docker's setting. So the gate decides about ports
-// before UFW's part changes and until it has.
+// Darkpanel's Docker chains; a restore's files; the Docker flag, settings, the
+// note about UFW's default for routed traffic and container rows; the after
+// files the change writes whole; the change's ufw commands, many rules for
+// containers among them at once; the load of the Docker block's chains on a UFW
+// that applies the change live; the transition commands; a restore's sysctl
+// values; the removal of a gate the host shall not have; and Docker's setting.
+// So the gate decides about ports before UFW's part changes and until it has.
 func (f fw) run(ctx context.Context, env core.Env, p prepared) error {
 	if err := checkBlockFiles(p.c.files); err != nil {
 		return err

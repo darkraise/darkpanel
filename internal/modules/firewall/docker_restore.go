@@ -11,7 +11,8 @@ import (
 )
 
 // restoreDockerState writes snapshot snap's Docker flag, settings and
-// container rules on tx, replacing every stored row; restored rows are
+// container rules on tx, replacing every stored row, with the note that explains
+// UFW's default for routed traffic in the snapshot's files; restored rows are
 // created at at. A snapshot taken before the integration existed holds no
 // settings and no rows, and restores the integration off with the default
 // settings. The rows are policy by binding, so they are restored as they
@@ -23,6 +24,9 @@ func restoreDockerState(ctx context.Context, tx *sql.Tx, snap snapshot, at time.
 		cfg.Settings = *s
 	}
 	if err := writeDockerConfig(ctx, tx, cfg); err != nil {
+		return err
+	}
+	if err := writeRoutedBefore(ctx, tx, snap.State.RoutedBefore); err != nil {
 		return err
 	}
 	return replaceContainerRules(ctx, tx, snap.State.ContainerRules, at)

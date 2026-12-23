@@ -651,7 +651,7 @@ func TestDenVerify(t *testing.T) {
 
 // TestDenActionDefinitions: both actions are the revertible, agent-side,
 // firewall-locked mutations of every firewall change, with the lockout
-// guard and their empty guarded input.
+// guard. An empty input is enough for both.
 func TestDenActionDefinitions(t *testing.T) {
 	_, f, _ := denHost(t)
 	for name, def := range map[string]core.ActionDef{
@@ -666,8 +666,8 @@ func TestDenActionDefinitions(t *testing.T) {
 		if err := schema.NewValidator().ValidateInput(def, json.RawMessage(`{}`)); err != nil {
 			t.Errorf("%s rejects an empty input: %v", name, err)
 		}
-		if err := schema.NewValidator().ValidateInput(def, json.RawMessage(`{"manual":true}`)); err == nil {
-			t.Errorf("%s accepts a manual flag it has no use for", name)
+		if err := schema.NewValidator().ValidateInput(def, json.RawMessage(`{"manual":true}`)); (err == nil) != (name == "firewall.docker.enable") {
+			t.Errorf("%s with a manual flag: %v; want only enabling to take it", name, err)
 		}
 	}
 }

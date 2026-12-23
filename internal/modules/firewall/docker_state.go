@@ -106,12 +106,10 @@ func dockerOnNFT(cur fwstate.Loaded) bool {
 	return cur.NFT != nil && (cur.NFT.Docker4 != nil || cur.NFT.Docker6 != nil)
 }
 
-// dockerState reads the Docker state of the host whose loaded firewall is
-// cur. An unreachable daemon is not an error, so the integration can still be
-// turned off; every other failure is. The interfaces are read before the
-// networks, so that a network made in between is not taken for a bridge of
-// somebody else's.
-func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (dockerState, error) {
+// dockerStored is what is known of Docker without its daemon's answer on the host
+// whose loaded firewall is cur: what Darkpanel stores, what is loaded and the
+// daemon's settings.
+func (f fw) dockerStored(ctx context.Context, env core.Env, cur fwstate.Loaded) (dockerState, error) {
 	cfg, err := readDockerConfig(ctx, env.DB)
 	if err != nil {
 		return dockerState{}, err
@@ -124,11 +122,7 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 	if err != nil {
 		return dockerState{}, err
 	}
-	ifs, err := f.d.interfaces()
-	if err != nil {
-		return dockerState{}, fmt.Errorf("firewall: list the interfaces: %w", err)
-	}
-	st := dockerState{cfg: cfg, rows: rows, interfaces: ifs, host: host,
+	st := dockerState{cfg: cfg, rows: rows, host: host,
 		gateLoaded: cur.NFT != nil && cur.NFT.Gate4 != nil,
 		markLine:   dockerfw.HasMarkLine(cur.V4, fwstate.V4) || dockerfw.HasMarkLine(cur.V6, fwstate.V6),
 		chains:     blockChainsLeft(cur),
@@ -138,6 +132,22 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 		return dockerState{}, fmt.Errorf("firewall: read %s: %w", gatePath, err)
 	}
 	st.backend = backendInUse(cur, st)
+	return st, nil
+}
+
+// dockerState reads the Docker state of the host whose loaded firewall is
+// cur. An unreachable daemon is not an error, so the integration can still be
+// turned off; every other failure is. The interfaces are read before the
+// networks, so that a network made in between is not taken for a bridge of
+// somebody else's.
+func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (dockerState, error) {
+	st, err := f.dockerStored(ctx, env, cur)
+	if err != nil {
+		return dockerState{}, err
+	}
+	if st.interfaces, err = f.d.interfaces(); err != nil {
+		return dockerState{}, fmt.Errorf("firewall: list the interfaces: %w", err)
+	}
 
 	info, err := f.d.docker.Info(ctx)
 	if err != nil {
@@ -155,7 +165,7 @@ func (f fw) dockerState(ctx context.Context, env core.Env, cur fwstate.Loaded) (
 		return dockerState{}, err
 	}
 	st.available, st.facts = true, facts
-	st.realized = dockerfw.Realize(rows, facts, cfg.Settings)
+	st.realized = dockerfw.Realize(st.rows, facts, st.cfg.Settings)
 	return st, nil
 }
 

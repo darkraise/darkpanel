@@ -36,7 +36,7 @@ const (
 // apply has run; nil is the JSON null.
 type dockerOp struct {
 	Kind     core.EffectKind
-	Resource string // firewall.setting:docker, firewall.setting:sources, firewall.container:<rule id>, firewall.chains:docker, firewall.chains:block or one of the gate's
+	Resource string // one of firewall.setting, firewall.container:<rule id>, firewall.chains:docker, firewall.chains:block or one of the gate's
 	After    any
 	apply    func(ctx context.Context, env core.Env) error
 }
@@ -126,6 +126,12 @@ func dockerDoc(ctx context.Context, env core.Env, d deps, resource string) (json
 			return nil, fmt.Errorf("firewall: %s: %w", resource, err)
 		}
 		return mustJSON(s), nil
+	case resource == deResourceRouted:
+		h, err := readDockerHost(ctx, env.DB)
+		if err != nil {
+			return nil, fmt.Errorf("firewall: %s: %w", resource, err)
+		}
+		return mustJSON(h.RoutedBefore), nil
 	case resource == deResourceFlag || resource == deResourceSources:
 		c, err := readDockerConfig(ctx, env.DB)
 		if err != nil {

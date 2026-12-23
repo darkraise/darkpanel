@@ -96,6 +96,10 @@ func capture(ctx context.Context, env core.Env, d deps, gc *core.GuardContext, k
 	if err != nil {
 		return nil, fmt.Errorf("firewall: snapshot: read the container rules: %w", err)
 	}
+	host, err := readDockerHost(ctx, env.DB)
+	if err != nil {
+		return nil, fmt.Errorf("firewall: snapshot: %w", err)
+	}
 	pin, err := fw{d: d}.pinNow(ctx, env)
 	if err != nil {
 		return nil, fmt.Errorf("firewall: snapshot: %w", err)
@@ -112,6 +116,7 @@ func capture(ctx context.Context, env core.Env, d deps, gc *core.GuardContext, k
 		DockerSettings: &dc.Settings,
 		ContainerRules: rows,
 		Pinned:         pin.Darkpanel,
+		RoutedBefore:   host.RoutedBefore,
 		Gate:           gate,
 	}
 	if state.Sysctl == nil {

@@ -85,6 +85,10 @@ type snapshotState struct {
 	// it: a snapshot of last month does not write into Docker's file.
 	Pinned bool `json:"pinned,omitempty"`
 
+	// RoutedBefore is dockerHost's at capture. It explains the snapshot's
+	// /etc/default/ufw.
+	RoutedBefore string `json:"routedBefore,omitempty"`
+
 	// Gate is Darkpanel's nftables table for Docker with its file and unit; nil
 	// for a host without one, and in the snapshot of an older agent.
 	Gate *snapshotGate `json:"gate,omitempty"`

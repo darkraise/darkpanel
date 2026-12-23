@@ -126,7 +126,8 @@ func integrationChange(enable bool, cfg fwstate.Config, st dockerState) (change,
 }
 
 // defaultsSet is firewall.defaults.set: set the default policies that
-// differ.
+// differ. A default for routed traffic is the admin's own from then on, also when
+// it stays the same, so turning the Docker integration off leaves it.
 func (f fw) defaultsSet() core.ActionDef {
 	dirs := func(in DefaultsInput) [][2]string {
 		return [][2]string{{"incoming", in.Incoming}, {"outgoing", in.Outgoing}, {"routed", in.Routed}}
@@ -136,12 +137,12 @@ func (f fw) defaultsSet() core.ActionDef {
 		guarded: func(in DefaultsInput) core.Guarded { return in.Guarded },
 		manual:  func(in DefaultsInput) bool { return in.Manual },
 		build: func(ctx context.Context, env core.Env, in DefaultsInput) buildFunc {
-			return func(cfg fwstate.Config, _ fwstate.Loaded) (change, error) {
+			return func(cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 				if in.Incoming == "" && in.Outgoing == "" && in.Routed == "" {
 					return change{}, &errcode.Error{Code: errcode.InvalidInput, Detail: "set at least one default policy",
 						Fields: []errcode.FieldError{{Path: "/incoming", Message: "set incoming, outgoing or routed"}}}
 				}
-				dc, err := readDockerConfig(ctx, env.DB)
+				st, err := f.dockerStored(ctx, env, cur)
 				if err != nil {
 					return change{}, err
 				}
@@ -149,10 +150,18 @@ func (f fw) defaultsSet() core.ActionDef {
 				if in.Incoming != "" {
 					final.DefaultInput = in.Incoming
 				}
-				if err := refuseOpenIncoming(dc.Enabled, final); err != nil {
+				if err := refuseOpenIncoming(st.cfg.Enabled, final); err != nil {
 					return change{}, err
 				}
+				if in.Routed == "ACCEPT" && st.cfg.Enabled && st.onNFT() {
+					return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
+						"the Docker integration needs UFW's default for routed traffic to be deny or reject while Docker uses its nftables backend")
+				}
 				var c change
+				if in.Routed != "" && st.host.RoutedBefore != "" {
+					c = c.noted(st.host, "")
+					c.notes = []core.DiffLine{{Op: " ", Text: "turning the Docker integration off leaves the default for routed traffic as it is"}}
+				}
 				for _, d := range dirs(in) {
 					cur, err := policyOf(cfg, d[0])
 					if err != nil {

@@ -148,6 +148,12 @@ func undoDocker(ctx context.Context, env core.Env, d deps, snap snapshot, noun, 
 			return err
 		}
 		return sourcesOp(s).apply(ctx, env)
+	case e.Resource == deResourceRouted:
+		var was string
+		if err := beforeValue(e, &was); err != nil {
+			return err
+		}
+		return routedOp(was).apply(ctx, env)
 	case noun == nounContainer:
 		doc, op := e.Before, rowCreateOp
 		if e.Kind == core.EffectCreate {

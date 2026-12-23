@@ -41,6 +41,8 @@ type change struct {
 	pinOnly        bool        // the change is that setting alone
 	gate           *gateChange // what becomes of Darkpanel's nftables table for Docker; nil leaves it
 	gateOnly       bool        // the change is that table alone
+	routedBefore   *string     // the note of what UFW's default for routed traffic was before the integration changed it; nil leaves it
+	forwarded      *forwarded  // set when Darkpanel itself turns that default to deny: the traffic that may stop with it
 }
 
 // apart reports whether c leaves UFW alone, so that nothing of UFW counts for it:
@@ -141,14 +143,14 @@ func (f fw) predictTarget(cfg0 fwstate.Config, cur fwstate.Loaded, c change) (ta
 	case !want && (cfg0.Enabled || (c.repair && running)):
 		tg.tr, sysctlTr = fwstate.TransDisable, fwstate.TransDisable
 		err = f.transition(&tg, cur, fwstate.TransDisable, disableArgs)
-	case want && cfg0.Enabled && running && (len(c.ops) > 0 || c.reload) && c.restore == nil && (!c.repair || c.liveRepair) && (!c.reload || !hasDefaultOp(c)):
+	case want && cfg0.Enabled && running && (len(c.ops) > 0 || c.reload) && c.restore == nil && (!c.repair || c.liveRepair):
 		tr := fwstate.TransLive
 		if hasDefaultOp(c) {
 			tr = fwstate.TransReload
 		}
 		tg.tr, sysctlTr = tr, tr
 		err = f.selfTransition(&tg, cur, tr)
-		if err == nil && c.reload {
+		if err == nil && c.reload && tr == fwstate.TransLive {
 			err = f.predictBlockChains(&tg, c.load(cfg0, tg.cfgN), cur)
 		}
 	case want && (len(c.ops) > 0 || c.restore != nil || c.repair || c.reload):

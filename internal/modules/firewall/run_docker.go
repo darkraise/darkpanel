@@ -10,8 +10,9 @@ import (
 )
 
 // runLogical stores a change's Docker integration state, each step a
-// journaled effect: the flag, the settings, the container rows it deletes
-// and then the ones it inserts, in the change's order.
+// journaled effect: the flag, the settings, the note about UFW's default for routed
+// traffic, the container rows it deletes and then the ones it inserts, in the
+// change's order.
 func (f fw) runLogical(ctx context.Context, env core.Env, c change) error {
 	if c.flag != nil {
 		if err := runDockerEffect(ctx, env, f.d, flagOp(*c.flag)); err != nil {
@@ -20,6 +21,11 @@ func (f fw) runLogical(ctx context.Context, env core.Env, c change) error {
 	}
 	if c.sources != nil {
 		if err := runDockerEffect(ctx, env, f.d, sourcesOp(*c.sources)); err != nil {
+			return err
+		}
+	}
+	if c.routedBefore != nil {
+		if err := runDockerEffect(ctx, env, f.d, routedOp(*c.routedBefore)); err != nil {
 			return err
 		}
 	}

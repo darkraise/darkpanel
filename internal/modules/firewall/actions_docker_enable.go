@@ -17,6 +17,7 @@ import (
 type DockerEnableInput struct {
 	core.Guarded
 	PinBackend bool `json:"pinBackend,omitempty" jsonschema_description:"Keeps Docker on its iptables backend with one line in /etc/docker/daemon.json, where that can be done; Docker is not restarted."`
+	Manual     bool `json:"manual,omitempty" jsonschema_description:"Confirms that other traffic the host forwards stops, because UFW's default for routed traffic becomes deny where Docker uses its nftables backend."`
 }
 
 // DockerDisableInput is the input of firewall.docker.disable (v1).
@@ -24,11 +25,13 @@ type DockerDisableInput struct{ core.Guarded }
 
 // dockerEnable is firewall.docker.enable: turn the Docker integration on,
 // writing the block and the stored rows' container rules in one change, and the
-// gate where Docker uses nftables now or next; a no-op when it is on.
+// gate where Docker uses nftables now or next; a no-op when it is on. Where Docker
+// uses nftables now, UFW's default for routed traffic goes from allow to deny.
 func (f fw) dockerEnable() core.ActionDef {
 	return defineMutation(core.ActionSpec{Name: "firewall.docker.enable", Summary: "Enable the Docker integration."}, mutation[DockerEnableInput]{
 		f:       f,
 		guarded: func(in DockerEnableInput) core.Guarded { return in.Guarded },
+		manual:  func(in DockerEnableInput) bool { return in.Manual },
 		build: func(ctx context.Context, env core.Env, in DockerEnableInput) buildFunc {
 			return func(cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 				st, err := f.dockerState(ctx, env, cur)
@@ -36,11 +39,23 @@ func (f fw) dockerEnable() core.ActionDef {
 					return change{}, err
 				}
 				c, err := dockerEnableChange(env, cfg, cur, st)
-				if err == nil && c.flag != nil {
-					c, err = f.withGate(c, cfg, cur, st)
+				if err != nil {
+					return change{}, err
 				}
-				if err != nil || !in.PinBackend {
-					return c, err
+				if c.flag != nil {
+					// A note from before belongs to a default that is gone.
+					c = c.noted(st.host, "")
+					if st.onNFT() {
+						if c, err = f.closeRouted(c, cfg, st); err != nil {
+							return change{}, err
+						}
+					}
+					if c, err = f.withGate(c, cfg, cur, st); err != nil {
+						return change{}, err
+					}
+				}
+				if !in.PinBackend {
+					return c, nil
 				}
 				c = withPin(c, f.pinReason(ctx, env, st))
 				c.pinOnly = st.cfg.Enabled && c.pin != nil
@@ -48,14 +63,22 @@ func (f fw) dockerEnable() core.ActionDef {
 			}
 		},
 		check: func(ctx context.Context, env core.Env, _ DockerEnableInput, cfg fwstate.Config) error {
+			host, err := readDockerHost(ctx, env.DB)
+			if err != nil {
+				return fmt.Errorf("firewall: verify: %w", err)
+			}
+			if host.RoutedBefore == routedAllow && cfg.DefaultForward == "ACCEPT" {
+				return mismatch("UFW's default for routed traffic is still allow after the change")
+			}
 			return dockerFlagCheck(ctx, env, cfg, true)
 		},
 	})
 }
 
 // dockerDisable is firewall.docker.disable: turn the Docker integration off,
-// removing the block, the container rules, the owned chains and the gate while
-// keeping the stored rows and settings; a no-op when it is off.
+// removing the block, the container rules, the owned chains and the gate, and
+// putting UFW's default for routed traffic back, while keeping the stored rows and
+// settings; a no-op when it is off.
 func (f fw) dockerDisable() core.ActionDef {
 	return defineMutation(core.ActionSpec{Name: "firewall.docker.disable", Summary: "Disable the Docker integration."}, mutation[DockerDisableInput]{
 		f:       f,
@@ -64,14 +87,16 @@ func (f fw) dockerDisable() core.ActionDef {
 			return func(cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
 				// Removing the block needs no facts, and turning the integration
 				// off must not depend on the daemon answering.
-				dc, err := readDockerConfig(ctx, env.DB)
+				st, err := f.dockerStored(ctx, env, cur)
 				if err != nil {
 					return change{}, err
 				}
-				st := dockerState{cfg: dc}
 				c, err := dockerDisableChange(env, cfg, st)
 				if err != nil || c.flag == nil {
 					return c, err
+				}
+				if c, err = reopenRouted(c, cfg, cur, st); err != nil {
+					return change{}, err
 				}
 				if c, err = f.withGate(c, cfg, cur, st); err != nil {
 					return change{}, err

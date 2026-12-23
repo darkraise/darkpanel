@@ -22,6 +22,10 @@
           "pinBackend": {
             "type": "boolean",
             "description": "Keeps Docker on its iptables backend with one line in /etc/docker/daemon.json, where that can be done; Docker is not restarted."
+          },
+          "manual": {
+            "type": "boolean",
+            "description": "Confirms that other traffic the host forwards stops, because UFW's default for routed traffic becomes deny where Docker uses its nftables backend."
           }
         },
         "additionalProperties": false,

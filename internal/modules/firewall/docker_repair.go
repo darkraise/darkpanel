@@ -18,7 +18,7 @@ import (
 type DockerRepairInput struct {
 	core.Guarded
 	DiscardForeign bool `json:"discardForeign,omitempty" jsonschema_description:"Discards the foreign rules DOCKER-USER holds; the plan lists each. Needs manual: true."`
-	Manual         bool `json:"manual,omitempty" jsonschema_description:"Confirms discardForeign."`
+	Manual         bool `json:"manual,omitempty" jsonschema_description:"Confirms discardForeign, and that other traffic the host forwards stops, because UFW's default for routed traffic becomes deny where Docker uses its nftables backend."`
 	PinBackend     bool `json:"pinBackend,omitempty" jsonschema_description:"Repairs nothing, but keeps Docker on its iptables backend with one line in /etc/docker/daemon.json; Docker is not restarted. Not with discardForeign."`
 	GateOnly       bool `json:"gateOnly,omitempty" jsonschema_description:"Repairs nothing but Darkpanel's nftables table for Docker with its file and unit, also on a host where UFW cannot be changed and before Docker starts with nftables. Not with discardForeign or pinBackend."`
 }
@@ -27,7 +27,9 @@ type DockerRepairInput struct {
 // after files, realize the stored rows and reload UFW, as a repair of UFW's
 // loaded state, or load the block's chains live when every difference lies
 // in Darkpanel's own chains. Where Docker uses nftables now or next it writes and
-// loads the gate again. Its plan lists each foreign DOCKER-USER rule it discards.
+// loads the gate again, and one that a person asked for closes UFW's default for
+// routed traffic as enabling does. Its plan lists each foreign DOCKER-USER rule it
+// discards.
 func (f fw) dockerRepair() core.ActionDef {
 	def := defineMutation(core.ActionSpec{Name: "firewall.docker.repair", Summary: "Rewrite and reload the Docker integration's block."}, mutation[DockerRepairInput]{
 		f:       f,
@@ -58,6 +60,11 @@ func (f fw) dockerRepair() core.ActionDef {
 				}
 				diffs, err := f.syncDiffs(cfg, cur)
 				c.liveRepair = err == nil && ownedChainDiffs(diffs)
+				if st.onNFT() && !systemActor(env.Principal.Actor) {
+					if c, err = f.closeRouted(c, cfg, st); err != nil {
+						return change{}, err
+					}
+				}
 				return f.withGate(c, cfg, cur, st)
 			}
 		},

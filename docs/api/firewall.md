@@ -400,6 +400,7 @@ Sent in the `input` field of the request body.
 | `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
+| `manual` | boolean | no | Confirms that other traffic the host forwards stops, because UFW's default for routed traffic becomes deny where Docker uses its nftables backend. |
 | `overrides` | array of string | no |  |
 | `pinBackend` | boolean | no | Keeps Docker on its iptables backend with one line in /etc/docker/daemon.json, where that can be done; Docker is not restarted. |
 
@@ -446,7 +447,7 @@ Sent in the `input` field of the request body.
 | `guard.via.listenerAddr` | string (ip-address-port) | yes |  |
 | `guard.via.proxyAddr` | string (ip-address) | yes |  |
 | `guard.via.public` | array of string (ip-address-port) | yes |  |
-| `manual` | boolean | no | Confirms discardForeign. |
+| `manual` | boolean | no | Confirms discardForeign, and that other traffic the host forwards stops, because UFW's default for routed traffic becomes deny where Docker uses its nftables backend. |
 | `overrides` | array of string | no |  |
 | `pinBackend` | boolean | no | Repairs nothing, but keeps Docker on its iptables backend with one line in /etc/docker/daemon.json; Docker is not restarted. Not with discardForeign. |
 

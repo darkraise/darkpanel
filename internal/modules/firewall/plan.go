@@ -105,16 +105,17 @@ func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepare
 }
 
 // plan is the plan of every mutating firewall action (spec 2.1-2.3). After
-// prepare it refuses a change of manual rules without manual: true
-// (firewall.manual_required); lists every change of the logical state
-// (R39) and, on a host out of sync with its configuration, each differing
-// chain, the gate's included; reports the lockout guard; and hashes the input
-// with the state it read. On an out-of-sync host the guard fails as a hard
-// refusal, which overrides cannot pass, except for a repair whose difference lies
-// in UFW's and Darkpanel's own chains: its guard runs on the target as usual.
-// Otherwise the guard runs on the predicted loaded state with the plan's
-// guard context, the apply's refresh, the retired exposures and the real
-// evaluator, and a failing guard listed in overrides passes as overridden.
+// prepare it refuses a change of manual rules, and one that stops traffic the
+// host forwards, without manual: true (firewall.manual_required); lists every
+// change of the logical state (R39) and, on a host out of sync with its
+// configuration, each differing chain, the gate's included; reports the lockout
+// guard; and hashes the input with the state it read. On an out-of-sync host
+// the guard fails as a hard refusal, which overrides cannot pass, except for a
+// repair whose difference lies in UFW's and Darkpanel's own chains: its guard
+// runs on the target as usual. Otherwise the guard runs on the predicted loaded
+// state with the plan's guard context, the apply's refresh, the retired
+// exposures and the real evaluator, and a failing guard listed in overrides
+// passes as overridden.
 func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutcome, error) {
 	p, err := f.prepare(ctx, env, req.build)
 	if err != nil {
@@ -127,16 +128,17 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 		}
 	}
 	from, to := logical{cfg: p.cfg0, sysctl: p.cur.Sysctl}, logical{cfg: p.tg.final, sysctl: p.tg.pred.Sysctl}
-	if ids := manualChanges(from, to); len(ids) > 0 && !req.manual {
-		return core.PlanOutcome{}, errcode.New(errcode.FirewallManualRequired,
-			fmt.Sprintf("the change removes or adds manual rules %s; set manual: true to change them", strings.Join(ids, ", ")))
+	ids := manualChanges(from, to)
+	stops, stopLines := p.c.forwarded.stops(p.cur, p.tg.pred, p.cfg0, p.tg.final)
+	if !req.manual && len(ids)+len(stops) > 0 {
+		return core.PlanOutcome{}, manualRequired(ids, stops)
 	}
 	out := core.PlanOutcome{Diff: append(stateDiff(from, to), p.c.held...)}
 	docker, err := dockerLines(ctx, env, p.cfg0, p.c)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	out.Diff = append(out.Diff, docker...)
+	out.Diff = slices.Concat(out.Diff, docker, stopLines)
 	for _, d := range diffs {
 		out.Diff = append(out.Diff, core.DiffLine{Op: " ", Text: "out of sync: " + chainDiffText(d)})
 	}
@@ -153,6 +155,21 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 		return core.PlanOutcome{}, err
 	}
 	return out, nil
+}
+
+// manualRequired is the refusal of a change that nobody has confirmed: it changes
+// the manual rules ids, or it stops the forwarded traffic of stops.
+func manualRequired(ids, stops []string) error {
+	var what []string
+	confirm := "change them"
+	if len(ids) > 0 {
+		what = append(what, "the change removes or adds manual rules "+strings.Join(ids, ", "))
+	}
+	if len(stops) > 0 {
+		what = append(what, "UFW's default for routed traffic changes to deny, and this traffic stops: "+strings.Join(stops, ", "))
+		confirm = "go on"
+	}
+	return errcode.New(errcode.FirewallManualRequired, strings.Join(what, "; ")+"; set manual: true to "+confirm)
 }
 
 // planGuard is the lockout guard of a plan. The background pass and a change of
