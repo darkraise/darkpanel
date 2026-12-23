@@ -132,6 +132,15 @@ it. Or uninstall with `--keep-data`.
 Scheduled jobs go with the rest: the uninstall stops and disables every job
 timer, then removes the job units, their scripts and their directory.
 
+The host's part in its [WireGuard networks](modules/wireguard.md) goes as well:
+the uninstall takes the interfaces down and removes their units, their records
+with the private keys, and their firewall rules, as the option `rules` above
+says. An SSH session that comes through such a network ends in the middle of the
+uninstall, so connect to the host's own address for it. Afterwards remove the
+host from its networks, or revoke it, so that the others drop it. With
+`--keep-data` the records stay, and the networks come back after a later
+install.
+
 The login users, their authorized keys and their passwords stay, with their
 home directories and `sudo` membership: they are the host's data, not
 Darkpanel's. So do the services you started or enabled and the files you

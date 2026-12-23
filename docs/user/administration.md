@@ -197,6 +197,14 @@ until it is enrolled again or you choose another host to check them. The plan of
 `core.host.delete` names them too, because they then need another host, and it
 names those that belong to the host: they stay and belong to none.
 
+A host that is revoked or deleted drops out of its [WireGuard
+networks](modules/wireguard.md#keys-and-what-happens-to-a-host). The plan of
+`core.host.revoke` names each network and the devices that no longer reach the
+host: the others drop it within a minute. It keeps its place there, and gets a
+new key when it is enrolled again. The plan of `core.host.delete` names the
+networks it leaves, and the devices that go with it because they have no other
+host.
+
 In the web, the Hosts page lists every host with its status, agent version,
 platform and modules, and marks pending, revoked and unsupported hosts. A
 host's Overview tab holds its removal actions: "New enrollment token" and
@@ -381,6 +389,12 @@ sudo darkpanel controller restore --recover
 `--recover` takes no other flag, and the controller service runs it before
 every start, so the controller never starts on an unfinished restore.
 
+When you move the controller to another machine this way, first look for agents
+that [come through a WireGuard
+network](modules/wireguard.md#agents-that-come-through-a-network), and give them
+another address of the controller. The new machine has a new key in the network,
+which they could not learn any more.
+
 ### Settle the restore quarantine
 
 A backup records work that was unfinished when it was taken. That work is
@@ -420,3 +434,7 @@ Every `quarantine` command accepts `--json`, which prints the raw answer.
 
 To bring agents back after a restore, see
 [Re-enroll agents](../runbook.md#re-enroll-agents).
+
+Then look at the hosts and devices of your [WireGuard
+networks](modules/wireguard.md#keys-and-what-happens-to-a-host). One that was
+removed after the backup was taken is let in again, a lost phone too.
