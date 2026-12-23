@@ -55,6 +55,11 @@ func (h hostAdd) Plan(ctx context.Context, env core.Env, in mesh.HostAddInput) (
 
 func (h hostAdd) Apply(ctx context.Context, env core.Env, in mesh.HostAddInput) (mesh.Member, error) {
 	err := applyAddition(ctx, env, h.begin(in), func(ctx context.Context, tx *sql.Tx, a *addition) error {
+		for _, r := range a.fleet.removals {
+			if r.id == in.HostID && r.network == a.id {
+				a.joiners[0].retired = r.keys
+			}
+		}
 		if err := exec(ctx, tx, "change the network", `UPDATE wireguard_networks SET mtu = ?, last_host = ?, updated_at = ? WHERE id = ?`,
 			a.mtu, a.lastHost.String(), a.now.Unix(), a.id); err != nil {
 			return err
@@ -254,7 +259,7 @@ func (h hostRemove) Apply(ctx context.Context, env core.Env, in mesh.HostRemoveI
 		if err := unchanged(ctx, tx, env, fingerprint(n.id, m.id, last)); err != nil {
 			return err
 		}
-		if err := insertRemoval(ctx, tx, m.id, n.id, n.name, env.Clock.Now()); err != nil {
+		if err := insertRemoval(ctx, tx, m.id, n.id, n.name, m.keys(), env.Clock.Now()); err != nil {
 			return err
 		}
 		return exec(ctx, tx, "remove the host", `DELETE FROM wireguard_members WHERE network_id = ? AND host_id = ?`, n.id, m.id)
@@ -293,7 +298,7 @@ func (hostSync) begin(ctx context.Context, q querier, in mesh.HostSyncInput) (*n
 			do.rules = append(do.rules, kind)
 		}
 	}
-	if m.publicKey != "" && h.Key != "" && h.Key != m.publicKey && n.hadKey(h.Key) == "" {
+	if m.usableKey() && h.Key != "" && h.Key != m.publicKey && n.hadKey(h.Key) == "" {
 		do.key = h.Key
 	}
 	return n, m, do, nil
@@ -357,13 +362,27 @@ func (hostSync) Verify(ctx context.Context, env core.Env, in mesh.HostSyncInput,
 }
 
 // takeKey makes key the one that the others know m by. The former one is never
-// taken again.
+// taken again, nor is one that m had to replace.
 func (m *member) takeKey(key string, now time.Time) {
-	if m.publicKey != "" {
-		m.retired = append(m.retired, m.publicKey)
-		m.retired = m.retired[max(0, len(m.retired)-maxRetired):]
-	}
+	m.retired = withKeys(m.retired, m.publicKey, m.renewFrom)
 	m.publicKey, m.keySince, m.renewFrom = key, now, ""
+}
+
+// keys are all that m has had, with the one that it uses.
+func (m *member) keys() []string {
+	return withKeys(m.retired, m.publicKey, m.renewFrom, m.observed.status().PublicKey)
+}
+
+// withKeys is known with the other keys, each once, and the oldest left out
+// when they are too many.
+func withKeys(known []string, others ...string) []string {
+	out := slices.Clone(known)
+	for _, key := range others {
+		if key != "" && !slices.Contains(out, key) {
+			out = append(out, key)
+		}
+	}
+	return out[max(0, len(out)-maxRetired):]
 }
 
 // write stores what is known of m but not chosen by a person.
@@ -479,7 +498,7 @@ func (h hostClear) Apply(ctx context.Context, env core.Env, in mesh.HostClearInp
 			return err
 		}
 		if isNew {
-			return insertRemoval(ctx, tx, r.id, r.network, planned.name, env.Clock.Now())
+			return insertRemoval(ctx, tx, r.id, r.network, planned.name, nil, env.Clock.Now())
 		}
 		return exec(ctx, tx, "end the wait of a removal", `UPDATE wireguard_removals SET error = '' WHERE host_id = ? AND network_id = ?`, r.id, r.network)
 	})

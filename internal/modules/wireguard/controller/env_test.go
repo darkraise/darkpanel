@@ -110,8 +110,8 @@ func newEnv(t *testing.T) *env {
 // agent.
 func (e *env) host(name, address, agent string) *machine {
 	e.Helper()
-	at := t0.Format(time.RFC3339Nano)
-	e.sql(`INSERT INTO core_hosts (id, name, state, created_at, enrolled_at, last_seen_at) VALUES (?1, ?1, 'enrolled', ?2, ?2, ?2)`, name, at)
+	at := t0.Add(-24 * time.Hour).Format(time.RFC3339Nano)
+	e.sql(`INSERT INTO core_hosts (id, name, state, created_at, enrolled_at, last_seen_at) VALUES (?1, ?1, 'enrolled', ?2, ?2, ?3)`, name, at, t0.Format(time.RFC3339Nano))
 	e.sql(`INSERT INTO core_module_state (host_id, module_id, enabled, available, checked_at) VALUES (?1, 'wireguard', 1, 1, ?2), (?1, 'firewall', 1, 1, ?2)`, name, at)
 	p := netip.MustParsePrefix(address)
 	m := &machine{check: mesh.HostCheck{Kernel: mesh.KernelYes, Families: []string{"ipv4"}, UDPPorts: []uint16{}, Docker: mesh.DockerAbsent,

@@ -11,8 +11,11 @@ import (
 )
 
 // usableKey reports whether the others may have m as a peer: it has a key, and
-// not one that it has to replace.
-func (m *member) usableKey() bool { return m.publicKey != "" && m.publicKey != m.renewFrom }
+// not one that it has to replace. A host can be enrolled again at any moment of
+// a pass, so this does not wait until somebody has noted that its key goes.
+func (m *member) usableKey() bool {
+	return m.publicKey != "" && m.publicKey != m.renewFrom && !m.outdated()
+}
 
 // wanted is what m shall hold of n, and the kinds of firewall rules that go
 // with it.

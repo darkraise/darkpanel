@@ -86,6 +86,7 @@ CREATE TABLE wireguard_removals (
     host_id    TEXT NOT NULL REFERENCES core_hosts (id) ON DELETE CASCADE,
     network_id TEXT NOT NULL,
     name       TEXT NOT NULL,
+    keys       TEXT NOT NULL DEFAULT '[]', -- that it had there, for when it is added again before it has dropped it
     error      TEXT NOT NULL DEFAULT '', -- as push_error
     created_at INTEGER NOT NULL,
     PRIMARY KEY (host_id, network_id)

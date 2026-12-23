@@ -184,6 +184,83 @@ func TestKeyRefused(t *testing.T) {
 	}
 }
 
+// TestEnrolledDuringPass: a host that was revoked is enrolled again while the
+// service tells the others something. Nobody gets the key that it had, which
+// may be on a disk that was stolen.
+func TestEnrolledDuringPass(t *testing.T) {
+	e := newEnv(t)
+	e.up("web-1", "web-2", "web-3")
+	e.run("device.add", phone("web-3"))
+	e.pass()
+	stolen, from := e.held("web-1").key, e.revoke("web-1")
+	e.pass()
+	e.clock.Advance(time.Hour)
+	e.run("device.remove", mesh.DeviceRemoveInput{Network: "office", Name: "phone"})
+	e.hosts["web-3"].refuses = func(string) error { // it alone has somebody to let go of
+		if e.sessions["web-1"] == (netip.Addr{}) {
+			e.enroll("web-1", from)
+		}
+		return nil
+	}
+	e.pass()
+	for _, host := range []string{"web-2", "web-3"} {
+		if slices.Contains(e.peersOf(host), stolen) {
+			t.Errorf("%s lets the old key of web-1 in", host)
+		}
+	}
+	laptop := phone("web-1")
+	laptop.Name = "laptop"
+	_, err := e.plan("device.add", laptop)
+	e.refused(err, errcode.WireGuardNotReady, "/hosts/0 web-1 has not set the network up yet")
+	e.pass()
+	if e.held("web-1").key == stolen {
+		t.Error("web-1 keeps its old key")
+	}
+	e.knows("web-2", "web-1", "web-3")
+}
+
+// TestKeyNobodyTook: the key that a host used before it was revoked may be
+// stolen as well when nobody had taken it over yet.
+func TestKeyNobodyTook(t *testing.T) {
+	e := newEnv(t)
+	e.up("web-1", "web-2")
+	e.clock.Advance(time.Hour)
+	other := controller.Key("nobody asked for it")
+	e.held("web-1").key = other
+	e.changed("with a key that nobody asked for", e.pass())
+	from := e.revoke("web-1")
+	e.pass()
+	e.clock.Advance(time.Hour)
+	e.enroll("web-1", from)
+	fresh := func(what string) {
+		t.Helper()
+		e.changed(what, e.pass(), "web-1 apply", "web-2 apply")
+		if e.held("web-1").key == other {
+			t.Errorf("%s: web-1 goes on with the key from before", what)
+		}
+		e.knows("web-2", "web-1")
+	}
+	fresh("enrolled again")
+	e.clock.Advance(25 * time.Hour)
+	e.pass()
+	e.held("web-1").key = other
+	fresh("put back to its disk from before")
+
+	// Neither is the key that it has kept since it was in the network the last time.
+	other = e.held("web-1").key
+	from = e.revoke("web-1")
+	e.run("host.remove", mesh.HostRemoveInput{Network: "office", HostID: "web-1"})
+	e.pass()
+	e.clock.Advance(time.Hour)
+	e.enroll("web-1", from)
+	e.run("host.add", mesh.HostAddInput{Network: "office", HostID: "web-1"})
+	e.pass()
+	if e.held("web-1").key == other {
+		t.Error("web-1 is back in the network with the key from before")
+	}
+	e.knows("web-2", "web-1")
+}
+
 // TestTwoLiars: hosts that say again and again that they use a key which they
 // must not use do not keep the others busy, also when there are two of them.
 func TestTwoLiars(t *testing.T) {

@@ -148,6 +148,7 @@ type removal struct {
 	host
 	network   string // its id
 	name      string
+	keys      []string // that the host had there
 	failure   failure
 	createdAt time.Time
 }
@@ -239,11 +240,11 @@ func read(ctx context.Context, q querier, condition string, args ...any) (*fleet
 			}
 			return err
 		}},
-		{"what hosts still have to take down", `SELECT r.host_id, r.network_id, r.name, r.error, r.created_at
+		{"what hosts still have to take down", `SELECT r.host_id, r.network_id, r.name, r.keys, r.error, r.created_at
 			FROM wireguard_removals r JOIN core_hosts h ON h.id = r.host_id ORDER BY r.name, h.name`, nil, func(row *sql.Rows) error {
 			var r removal
 			var id string
-			err := row.Scan(&id, &r.network, &r.name, document{&r.failure}, seconds{&r.createdAt})
+			err := row.Scan(&id, &r.network, &r.name, document{&r.keys}, document{&r.failure}, seconds{&r.createdAt})
 			if h, ok := f.host(id); ok {
 				r.host = h
 				f.removals = append(f.removals, r)
@@ -452,19 +453,19 @@ func names[H interface{ title() string }](hosts []H) []string {
 func (h host) title() string { return h.name }
 
 func insertMember(ctx context.Context, tx *sql.Tx, networkID string, m *member, now time.Time) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO wireguard_members (network_id, host_id, address, port, endpoint, endpoint_since, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, networkID, m.id, m.address.String(), m.port, addressText(m.endpoint), now.Unix(), now.Unix())
+	_, err := tx.ExecContext(ctx, `INSERT INTO wireguard_members (network_id, host_id, address, port, endpoint, endpoint_since, retired, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, networkID, m.id, m.address.String(), m.port, addressText(m.endpoint), now.Unix(), list(m.retired), now.Unix())
 	if err != nil {
 		return fmt.Errorf("wireguard: add %s: %w", m.name, err)
 	}
 	return nil
 }
 
-// insertRemoval notes that a host has to take a network down, unless that is
-// noted already.
-func insertRemoval(ctx context.Context, tx *sql.Tx, hostID, networkID, name string, now time.Time) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO wireguard_removals (host_id, network_id, name, created_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT DO NOTHING`, hostID, networkID, name, now.Unix())
+// insertRemoval notes that a host has to take a network down, in which it had
+// these keys, unless that is noted already.
+func insertRemoval(ctx context.Context, tx *sql.Tx, hostID, networkID, name string, keys []string, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO wireguard_removals (host_id, network_id, name, keys, created_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT DO NOTHING`, hostID, networkID, name, list(keys), now.Unix())
 	if err != nil {
 		return fmt.Errorf("wireguard: note a removal: %w", err)
 	}

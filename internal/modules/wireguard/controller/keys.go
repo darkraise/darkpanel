@@ -35,11 +35,17 @@ func (k keeper) audit(ctx context.Context, notes []keyNote) {
 	}
 }
 
-// renew has m replace a key that it got before it was enrolled the last time:
+// outdated reports whether m got its key before it was enrolled the last time:
 // it was revoked in between, because somebody else may have that key. The
 // controller's own host is only revoked until its agent is enrolled again.
+func (m *member) outdated() bool {
+	return !m.local && m.publicKey != "" && m.keySince.Before(m.enrolledAt.Truncate(time.Second))
+}
+
+// renew has m replace a key that is outdated. The others do not get that any
+// more anyhow.
 func (n *network) renew(m *member) []keyNote {
-	if m.local || !m.usableKey() || !m.keySince.Before(m.enrolledAt.Truncate(time.Second)) {
+	if !m.outdated() || m.renewFrom == m.publicKey {
 		return nil
 	}
 	// Its next change is asked for, and no repair of what it had taken before.
@@ -70,6 +76,8 @@ func (n *network) settleKey(m *member, asked bool, now time.Time) []keyNote {
 		reason = "the host had this key before"
 	case owner != "":
 		reason = "this is a key of " + owner
+	case unusable && m.publicKey != "" && !asked:
+		reason = "the host had this key before it was enrolled again"
 	}
 	switch {
 	case reason != "":

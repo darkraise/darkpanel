@@ -277,6 +277,22 @@ func (m *kept) changeRules(e *env, input json.RawMessage) firewall.ChangeOutput 
 	return firewall.ChangeOutput{Rules: slices.Collect(maps.Keys(m.rules))}
 }
 
+// revoke ends the session of a host for good, and answers where it came from.
+func (e *env) revoke(host string) netip.Addr {
+	e.Helper()
+	from := e.sessions[host]
+	delete(e.sessions, host)
+	e.sql(`UPDATE core_hosts SET state = 'revoked' WHERE id = ?`, host)
+	return from
+}
+
+// enroll lets a host that was revoked come back.
+func (e *env) enroll(host string, from netip.Addr) {
+	e.Helper()
+	e.sql(`UPDATE core_hosts SET state = 'enrolled', enrolled_at = ? WHERE id = ?`, e.clock.Now().Format(time.RFC3339Nano), host)
+	e.sessions[host] = from
+}
+
 // pass runs the service once, ten seconds later, and is what it changed on
 // hosts, in order.
 func (e *env) pass() []string {

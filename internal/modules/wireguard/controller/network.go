@@ -300,7 +300,7 @@ func (d networkDelete) Apply(ctx context.Context, env core.Env, in mesh.NetworkD
 			return err
 		}
 		for _, m := range n.members {
-			if err := insertRemoval(ctx, tx, m.id, n.id, n.name, env.Clock.Now()); err != nil {
+			if err := insertRemoval(ctx, tx, m.id, n.id, n.name, nil, env.Clock.Now()); err != nil {
 				return err
 			}
 		}

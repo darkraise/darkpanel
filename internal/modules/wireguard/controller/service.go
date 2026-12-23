@@ -278,7 +278,7 @@ func (p *pass) store(ctx context.Context, said map[string]reading) error {
 			for _, held := range atMost(mesh.MaxHostNetworks, r.Networks) {
 				i := slices.IndexFunc(f.networks, func(n *network) bool { return n.id == held.Network })
 				if held.Foreign && i >= 0 && f.networks[i].member(id) == nil && !p.droppedLately(seat{held.Network, id}, r.at) {
-					if err := insertRemoval(ctx, tx, id, held.Network, f.networks[i].name, r.at); err != nil {
+					if err := insertRemoval(ctx, tx, id, held.Network, f.networks[i].name, nil, r.at); err != nil {
 						return err
 					}
 				}

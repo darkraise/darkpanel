@@ -110,8 +110,8 @@ func TestLimits(t *testing.T) {
 	}
 	add := func(network, hosts string, rest string) {
 		e.sql(`INSERT INTO wireguard_networks (id, name, range, port, mtu, hosts_open, devices_open, created_at, updated_at) VALUES (?1, ?1, ?2, 51820, 1420, 1, 0, 0, 0)`, network, rest)
-		e.sql(`INSERT INTO wireguard_members (network_id, host_id, address, port, endpoint, endpoint_since, public_key, created_at)
-			SELECT ?, id, 'a' || row_number() OVER (), 51820, '', 0, id, 0 FROM core_hosts WHERE id LIKE ?`, network, hosts)
+		e.sql(`INSERT INTO wireguard_members (network_id, host_id, address, port, endpoint, endpoint_since, public_key, key_since, created_at)
+			SELECT ?, id, 'a' || row_number() OVER (), 51820, '', 0, id, ?, 0 FROM core_hosts WHERE id LIKE ?`, network, t0.Unix(), hosts)
 	}
 	// The addresses of these members do not matter here, but they have to be read.
 	number := func() { e.sql(`UPDATE wireguard_members SET address = '10.99.0.' || rowid WHERE address LIKE 'a%'`) }
