@@ -1,7 +1,9 @@
 package backups
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -155,7 +157,7 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 		line("~", "database %s of instance %s is overwritten with its state in %s", t.db, n, from)
 		line(" ", "tables and other objects that the dump does not hold stay as they are")
 		if t.inst.Engine == databases.EnginePostgres {
-			line(" ", "the users database %s has now keep their rights on the tables of its schema public", t.db)
+			line(" ", "the users database %s has now keep their rights on the tables of its schema public, and get none back that they do not have now", t.db)
 		}
 		return diff, true, "exists", nil
 	default:
@@ -239,7 +241,11 @@ func (r inplaceRun) database(ctx context.Context, api databases.Execer) (Restore
 	}
 	rights := ""
 	if exists {
-		if rights, err = databases.TableRights(ctx, api, t.inst, t.db); err != nil {
+		left, err := r.leftRights(ctx, target)
+		if err != nil {
+			return RestoredInplace{}, core.Definite(err)
+		}
+		if rights, err = databases.TableRights(ctx, api, t.inst, t.db, left); err != nil {
 			return RestoredInplace{}, failed(err, "what the users of database %s may do with its tables could not be read, so nothing was restored", t.db)
 		}
 	}
@@ -248,15 +254,59 @@ func (r inplaceRun) database(ctx context.Context, api databases.Execer) (Restore
 			if err := createDatabase(ctx, r.env, t.inst, t.db); err != nil {
 				return failed(err, "database %s could not be created in instance %s", t.db, t.inst.Name)
 			}
+			if rights, err = databases.NewTableRights(ctx, api, t.inst, t.db); err != nil {
+				return failed(err, "database %s was created, but it could not be read, so nothing was loaded", t.db)
+			}
 		}
-		err := r.load(ctx, api)
-		// A load that failed has made tables too, and the next restore would
-		// take the rights on them for those the users had.
-		if rerr := databases.RepeatRights(ctx, api, t.inst, t.db, rights, begun); rerr != nil && err == nil {
-			err = failed(rerr, "the dump was loaded, but the users of database %s did not get their rights on its tables back", t.db)
+		if err := r.keepRights(ctx, target, rights); err != nil {
+			return err
 		}
-		return err
+		lerr := r.load(ctx, api)
+		// A load that failed has made tables too.
+		if err := databases.RepeatRights(ctx, api, t.inst, t.db, rights); err != nil {
+			if lerr == nil {
+				lerr = failed(err, "the dump was loaded, but the users of database %s did not get their rights on its tables back", t.db)
+			}
+			return lerr
+		}
+		left := ""
+		if lerr != nil {
+			// It may have dropped tables and not made them again.
+			if left, err = databases.TableRights(ctx, api, t.inst, t.db, rights); err != nil {
+				return lerr
+			}
+		}
+		return cmp.Or(lerr, r.keepRights(ctx, target, left))
 	})
+}
+
+// leftRights is what the last restore of the database target went by that did
+// not get to its end, "" when there is none: it took tables along, or their
+// rights, that the next one has to give back. It counts as long as its
+// pre-restore dump is kept.
+func (r inplaceRun) leftRights(ctx context.Context, target string) (string, error) {
+	var rights string
+	err := r.env.DB.Read().QueryRowContext(ctx, `SELECT rights FROM backups_restores WHERE kind = '`+restoreKindDatabase+`' AND target = ? AND rights != ''
+		AND created_at > ? ORDER BY created_at DESC, id DESC LIMIT 1`, target, r.env.Clock.Now().Add(-preRestoreKept).UTC().Format(timeFormat)).Scan(&rights)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("backups: read the last restore of %s: %w", target, err)
+	}
+	return rights, nil
+}
+
+// keepRights records what this restore of the database target goes by, and "" at
+// its end, in the place of what an earlier one left.
+func (r inplaceRun) keepRights(ctx context.Context, target, rights string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if err := r.env.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE backups_restores SET rights = CASE id WHEN ? THEN ? ELSE '' END WHERE kind = '`+restoreKindDatabase+`' AND target = ?`,
+			r.env.ChangeID, rights, target)
+		return err
+	}); err != nil {
+		return fmt.Errorf("backups: record the rights on the tables of %s: %w", target, err)
+	}
+	return nil
 }
 
 // load streams the dump out of the snapshot into the load command. Both

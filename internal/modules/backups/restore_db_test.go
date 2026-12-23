@@ -81,6 +81,25 @@ func (r *dbRig) programs() []string {
 
 func (r *dbRig) ran(program string) []dumpExec { return r.inst.ran(program) }
 
+// leftRights are the restores with rights on record, each with them.
+func (r *dbRig) leftRights() []string {
+	r.t.Helper()
+	rows, err := r.db.Read().Query(`SELECT id || ' ' || rights FROM backups_restores WHERE rights != '' ORDER BY id`)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			r.t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // failed applies backups.restore.inplace and returns the change that
 // failed and its error.
 func (r *dbRig) failed(in RestoreInplaceInput) (core.ChangeView, error) {
@@ -191,10 +210,10 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 	// The load makes the tables anew, so what the users of today may do with
 	// them is read before it and repeated after it.
 	repeats := func(e dumpExec) bool {
-		return e.cmd[0] == "psql" && slices.Contains(e.cmd, "shop") && strings.Contains(e.in, "'5b7b7d5d'") && strings.Contains(e.in, "GRANT")
+		return e.cmd[0] == "psql" && slices.Contains(e.cmd, "shop") && strings.Contains(e.in, `\set rows '5b7b7d5d'`) && strings.Contains(e.in, "REVOKE")
 	}
 	t.Run("the users of today keep their rights", func(t *testing.T) {
-		r, in := start(t, func(r *dbRig) { r.inst.rights = "5b7b7d5d" })
+		r, in := start(t, func(r *dbRig) { r.inst.rights = "7.8:5b7b7d5d" })
 		pv, err := r.planRestore("inplace", in)
 		if err != nil {
 			t.Fatal(err)
@@ -231,7 +250,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 	})
 
 	t.Run("a load that fails fails the restore", func(t *testing.T) {
-		r, in := start(t, func(r *dbRig) { r.inst.fail["load"], r.inst.rights = 3, "5b7b7d5d" })
+		r, in := start(t, func(r *dbRig) { r.inst.fail["load"], r.inst.rights = 3, "7.8:5b7b7d5d" })
 		cv, err := r.failed(in)
 		if !slices.ContainsFunc(r.ran("psql"), repeats) {
 			t.Error("the users of the tables that the load made did not get their rights back")
@@ -245,6 +264,44 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		}
 		if got, want := r.row(cv.ID), "database pg1/shop [] "+preRestoreID+" failed"; got != want {
 			t.Errorf("record %q, want %q", got, want)
+		}
+		// The load may have left tables out, whose rights the next restore needs.
+		if got := r.leftRights(); !slices.Equal(got, []string{cv.ID + " 7.8:5b7b7d5d"}) {
+			t.Errorf("left on record: %q, want the rights read after the load", got)
+		}
+		r.inst.fail["load"] = 0
+		cv, _ = r.restored(in)
+		if got := r.leftRights(); len(got) != 0 {
+			t.Errorf("left on record after a restore that got to its end: %q", got)
+		}
+	})
+
+	// The engine starts a restore once: what a reboot cut off is followed by
+	// another change.
+	t.Run("a restore after one that was cut off goes by the rights from before it", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			target string
+			at     time.Time
+			asks   string
+		}{
+			"of the database": {"pg1/shop", agentT0.Add(-time.Hour), `\set of '3.4'` + "\n" + `\set rows '5b227b7d225d'`},
+			"of another":      {"pg1/other", agentT0.Add(-time.Hour), `\set of ''` + "\n" + `\set rows '5b5d'`},
+			"long ago":        {"pg1/shop", agentT0.Add(-31 * 24 * time.Hour), `\set of ''` + "\n" + `\set rows '5b5d'`},
+		} {
+			t.Run(name, func(t *testing.T) {
+				r, in := start(t, nil)
+				r.exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, pre_restore_snapshot, outcome, created_at, rights)
+					VALUES ('C0', 'C0', 'database', ?, ?, ?, 'running', ?, '3.4:5b227b7d225d')`, id, tc.target, preRestoreID, tc.at.Format(timeFormat))
+				r.restored(in)
+				if !slices.ContainsFunc(r.ran("psql"), func(e dumpExec) bool {
+					return strings.Contains(e.in, rightsQuestion) && strings.Contains(e.in, tc.asks)
+				}) {
+					t.Errorf("the rights were not asked for with %q", tc.asks)
+				}
+				if got := r.leftRights(); tc.target == "pg1/shop" && len(got) != 0 {
+					t.Errorf("left on record: %q, want nothing", got)
+				}
+			})
 		}
 	})
 
@@ -364,7 +421,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 	})
 
 	t.Run("a later attempt keeps the first pre-restore dump", func(t *testing.T) {
-		r, in := start(t, func(r *dbRig) { r.inst.rights = "5b7b7d5d" })
+		r, in := start(t, func(r *dbRig) { r.inst.rights = "7.8:5b7b7d5d" })
 		first := strings.Repeat("cd", 32)
 		pv, err := r.planRestore("inplace", in)
 		if err != nil {
@@ -377,8 +434,8 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		cv, err := r.eng.Apply(ctx, agentAdmin, pv.PlanID, core.ApplyOptions{Confirmation: pv.Confirmation})
 		if err == nil {
 			err = r.db.Write(ctx, func(tx *sql.Tx) error {
-				_, err := tx.Exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, path, pre_restore_snapshot, outcome, created_at)
-					VALUES (?, ?, 'database', ?, 'pg1/shop', '[]', ?, 'running', ?)`, cv.ID, cv.ID, id, first, agentT0.Format(timeFormat))
+				_, err := tx.Exec(`INSERT INTO backups_restores (id, change_id, kind, snapshot, target, path, pre_restore_snapshot, outcome, created_at, rights)
+					VALUES (?, ?, 'database', ?, 'pg1/shop', '[]', ?, 'running', ?, '7.8:5b317d5d')`, cv.ID, cv.ID, id, first, agentT0.Format(timeFormat))
 				return err
 			})
 		}
@@ -392,7 +449,7 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		if len(r.fake.ran("backup")) != 0 || !slices.Equal(r.programs(), []string{"pg_restore"}) {
 			t.Errorf("restic backup ran %d times and the instance ran %q, want only the load", len(r.fake.ran("backup")), r.programs())
 		}
-		if !slices.ContainsFunc(r.ran("psql"), func(e dumpExec) bool { return repeats(e) && strings.Contains(e.in, "IS NULL OR true") }) {
+		if !slices.ContainsFunc(r.ran("psql"), func(e dumpExec) bool { return strings.Contains(e.in, `\set rows '5b317d5d'`) }) || !slices.ContainsFunc(r.ran("psql"), repeats) {
 			t.Error("the rights that the first attempt's load took along are not given again")
 		}
 		if got, want := r.row(cv.ID), "database pg1/shop [] "+first+" succeeded"; got != want {

@@ -65,7 +65,7 @@ type dumpFake struct {
 
 // rightsQuestion tells the statement that asks who may do what with the tables
 // of a database.
-const rightsQuestion = "aclexplode(c.relacl)"
+const rightsQuestion = "pg_control_system()"
 
 // loads reports whether cmd is a command that loads a dump.
 func loads(cmd []string) bool {
@@ -116,7 +116,7 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 			return 0, nil, nil
 		}
 		if strings.Contains(string(in), rightsQuestion) {
-			_, _ = io.WriteString(stdout, cmp.Or(f.rights, "5b5d")+"\n")
+			_, _ = io.WriteString(stdout, cmp.Or(f.rights, "7.8:5b5d")+"\n")
 			return 0, nil, nil
 		}
 		for _, n := range f.names[container] {

@@ -803,10 +803,7 @@ link, the restore and its pre-restore snapshot go to where that leads.
   of its instance, which must be running, after a pre-restore dump of the
   database as it is. The restore waits for an instance that is starting, as a run
   does. Tables and other objects of the dump replace those of
-  the same name; objects that the dump does not hold stay as they are. The
-  users the PostgreSQL database has now, also those made since the dump, keep
-  their rights on the tables of its schema `public`; rights on single columns
-  and on other schemas are those of the dump. A
+  the same name; objects that the dump does not hold stay as they are. A
   database the instance no longer has is created and loaded, with no
   pre-restore dump. With a new name, the restore creates a database of that
   name and loads the dump into it, leaving the original untouched and
@@ -814,11 +811,21 @@ link, the restore and its pre-restore snapshot go to where that leads.
   instance has. A PostgreSQL database the restore creates is closed to
   every user until you grant it; in MySQL, users whose grants name the
   database or match its name have access to it at once, so check its
-  grants afterwards. A PostgreSQL dump gives its tables and other objects
-  back to the roles that owned them and repeats their grants, so the
-  instance must have those roles: otherwise the restore fails and its error
-  names the roles to create. On a host you rebuilt, create them first with
-  `databases.user.create`, then restore into a name no database has.
+  grants afterwards.
+
+  A PostgreSQL dump gives its tables and other objects back to the roles that
+  owned them and repeats their grants, so the instance must have those roles:
+  otherwise the restore fails and its error names the roles to create. On a host
+  you rebuilt, create them first with `databases.user.create`, then restore into
+  a name no database has. In a database that is there, the owners and the rights
+  on the schema `public`, its tables and their columns are afterwards what they
+  are now: users made since the dump keep theirs, and nobody gets one back that
+  was taken from them since. On a table that the database lacks now, a user
+  gets no more than on a new one, and one whom the dump knows no more than it
+  gives him. Rights on other schemas are those of the dump. After a restore that
+  failed or was cut off, the next one of that database goes by the rights from
+  before it.
+
   The statements of a dump run in the instance with its
   superuser's rights. The restore holds the instance's lock, so no update
   or other change of the instance runs meanwhile. It fails when restic
