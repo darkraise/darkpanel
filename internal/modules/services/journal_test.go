@@ -261,8 +261,27 @@ func TestJournalTruncates(t *testing.T) {
 	if !ok || e.Message != "hi�" || e.Unit != "cron.service" {
 		t.Errorf("parseEntry(%s) = %+v, %v", line, e, ok)
 	}
-	if _, _, _, ok := parseEntry([]byte(`{"MESSAGE":"cut at 64 KiB`)); ok {
-		t.Error("a cut line parsed")
+	if _, _, _, ok := parseEntry([]byte(`{"MESSAGE":"no entry`)); ok {
+		t.Error("a line without a cursor parsed")
+	}
+	const head = `{"__CURSOR":"s=1", "__REALTIME_TIMESTAMP":"17","PRIORITY":"3","MESSAGE" : `
+	for cut, want := range map[string]string{
+		`"it says \"no`:            `it says "no`,
+		`"it says \`:               "it says ",
+		`"tab \u00`:                "tab ",
+		`"smile \ud83d\ude`:        "smile \uFFFD",
+		"\"half a \xc3":            "half a \uFFFD",
+		`[27, 91, 51, 109, 104, 1`: "\x1b[3mh",
+		`[27`:                      "",
+	} {
+		e, _, cursor, ok := parseEntry([]byte(head + cut))
+		if !ok || cursor != "s=1" || e.Time != 17 || e.Priority == nil || e.Message != want || !e.Truncated {
+			t.Errorf("a line cut at %s: %+v, %v; want the message %q, truncated", cut, e, ok, want)
+		}
+	}
+	unknown, msg, _, _ := parseEntry([]byte(head + `"which unit`))
+	if (filter{dropOwn: true}).shows(unknown, msg) || !(filter{}).shows(unknown, msg) {
+		t.Error("a cut entry of an unknown unit is for admins alone")
 	}
 }
 

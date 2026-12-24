@@ -197,11 +197,16 @@ type rawEntry struct {
 }
 
 // parseEntry decodes a line into its entry, the full message and its
-// cursor. A line that is not an entry, such as one cut at the stream's
-// 64 KiB, reports false.
+// cursor. Of a line cut at the stream's 64 KiB it is what stands before the
+// cut. A line that is not an entry reports false.
 func parseEntry(line []byte) (Entry, string, string, bool) {
 	var r rawEntry
-	if err := json.Unmarshal(line, &r); err != nil || r.Cursor == "" {
+	cut := json.Unmarshal(line, &r) != nil
+	if cut {
+		r = rawEntry{}
+		_ = json.Unmarshal(mendEntry(line), &r)
+	}
+	if r.Cursor == "" {
 		return Entry{}, "", "", false
 	}
 	t, _ := strconv.ParseInt(r.Realtime, 10, 64)
@@ -212,7 +217,47 @@ func parseEntry(line []byte) (Entry, string, string, bool) {
 	e.PID, _ = strconv.Atoi(fieldText(r.PID))
 	msg := fieldText(r.Message)
 	e.Message, e.Truncated = truncate(msg, journalMessageBytes)
+	e.Truncated = e.Truncated || cut
 	return e, msg, r.Cursor, true
+}
+
+// mendEntry closes a JSON line that was cut within its last field, a text or
+// a list of byte values.
+func mendEntry(line []byte) []byte {
+	dec := json.NewDecoder(bytes.NewReader(line))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil
+	}
+	for {
+		name, err := dec.Token()
+		if err != nil {
+			return nil
+		}
+		start := dec.InputOffset()
+		var value json.RawMessage
+		if dec.Decode(&value) == nil {
+			continue
+		}
+		head, rest := line[:start], bytes.TrimLeft(line[start:], ": ")
+		mended := []byte("null")
+		switch {
+		case name != "MESSAGE" || len(rest) == 0:
+		case rest[0] == '[':
+			if i := bytes.LastIndexByte(rest, ','); i > 0 {
+				mended = append(bytes.Clone(rest[:i]), ']')
+			}
+		case rest[0] == '"':
+			// The cut may stand within an escape of at most 12 bytes, a pair
+			// of \uXXXX.
+			for n := len(rest); n > 0 && n >= len(rest)-12; n-- {
+				if t := append(bytes.Clone(rest[:n]), '"'); json.Valid(t) {
+					mended = t
+					break
+				}
+			}
+		}
+		return slices.Concat(head, []byte(":"), mended, []byte("}"))
+	}
 }
 
 // fieldText is a field's value as text: the first value of a repeated
@@ -248,10 +293,10 @@ func truncate(s string, n int) (string, bool) {
 }
 
 // shows reports whether e, whose full message is msg, is shown: not one of
-// the own units' entries dropOwn skips, and msg holds the lowercased
-// substring, as journalctl's caseless --grep does.
+// the own units' entries dropOwn skips, nor cut before it named its unit, and
+// msg holds the lowercased substring, as journalctl's caseless --grep does.
 func (f filter) shows(e Entry, msg string) bool {
-	if f.dropOwn && isOwnUnit(e.Unit) {
+	if f.dropOwn && (isOwnUnit(e.Unit) || e.Unit == "" && e.Truncated) {
 		return false
 	}
 	return f.substring == "" || strings.Contains(strings.ToLower(msg), f.substring)
