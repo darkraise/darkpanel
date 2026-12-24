@@ -23,6 +23,12 @@ type command struct {
 	file  string // the drop-in that sets the command; "" for none
 	web   []listen.Spec
 	agent []netip.AddrPort
+	// port is that of the loopback web listener, by the last command that
+	// names one.
+	port uint16
+	// unread is why the command's listeners are not known, such as a value
+	// that systemd fills in from a variable; web and agent are then empty.
+	unread error
 }
 
 // overridden reports whether a drop-in other than the installer's own decides:
@@ -45,13 +51,16 @@ func (c command) loopback() (netip.AddrPort, bool) {
 // controllerCommand reads the command from the drop-ins of the controller's
 // unit. Without any it is serve's defaults.
 func controllerCommand(l Layout) (command, error) {
+	defaults, err := listen.ParseSpecs(nil)
+	if err != nil {
+		return command{}, err
+	}
 	dir := filepath.Join(l.UnitDir, DropInDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return command{}, err
 	}
-	var c command
-	var args []string
+	c := command{web: defaults, port: listen.LoopbackPort}
 	for _, e := range entries {
 		if filepath.Ext(e.Name()) != ".conf" {
 			continue
@@ -64,17 +73,29 @@ func controllerCommand(l Layout) (command, error) {
 		for line := range strings.Lines(strings.ReplaceAll(string(text), "\\\n", " ")) {
 			key, value, _ := strings.Cut(line, "=")
 			if fields := strings.Fields(value); strings.TrimSpace(key) == "ExecStart" && len(fields) > 0 {
-				c.file, args = path, fields
+				c = parseCommand(path, fields, c.port)
 			}
 		}
 	}
-	if c.web, err = listen.ParseSpecs(flagValues(args, "--listen")); err == nil {
-		c.agent, err = listen.ParseAgentListen(flagValues(args, "--agent-listen"))
-	}
-	if err != nil {
-		return command{}, fmt.Errorf("%s: %w", c.file, err)
-	}
 	return c, nil
+}
+
+// parseCommand reads the command args of the drop-in file; port is that of the
+// command it replaces.
+func parseCommand(file string, args []string, port uint16) command {
+	web, err := listen.ParseSpecs(flagValues(args, "--listen"))
+	if err != nil {
+		return command{file: file, port: port, unread: err}
+	}
+	agent, err := listen.ParseAgentListen(flagValues(args, "--agent-listen"))
+	if err != nil {
+		return command{file: file, port: port, unread: err}
+	}
+	c := command{file: file, web: web, agent: agent, port: port}
+	if addr, ok := c.loopback(); ok {
+		c.port = addr.Port()
+	}
+	return c
 }
 
 // flagValues are the values of every --flag value and --flag=value in args.
@@ -98,6 +119,9 @@ func LocalURL(l Layout) (string, error) {
 	c, err := controllerCommand(l)
 	if err != nil {
 		return "", err
+	}
+	if c.unread != nil {
+		return "", fmt.Errorf("%s: %w", c.file, c.unread)
 	}
 	addr, ok := c.loopback()
 	if !ok {
@@ -169,10 +193,10 @@ func (in *installer) planListeners(ctx context.Context) error {
 	}
 	port := in.cfg.WebPort
 	if port == 0 {
-		port = listen.LoopbackPort
-		if addr, ok := cur.loopback(); ok {
-			port = addr.Port()
+		if cur.unread != nil && !cur.overridden() {
+			return fmt.Errorf("%s: %w; name the port of the web UI on loopback with --web-port", cur.file, cur.unread)
 		}
+		port = cur.port
 	}
 	in.loopback = loopbackValues(port, in.free(ctx, netip.AddrPortFrom(netip.IPv6Loopback(), 0)))
 	in.command = cur
@@ -338,13 +362,17 @@ func (in *installer) webListeners(context.Context) (string, error) {
 	if in.cfg.Role != RoleController {
 		return "", nil
 	}
+	const noEffect = "which replaces the controller's command: the options of system install have no effect while it is there"
+	if in.command.unread != nil {
+		return fmt.Sprintf("unknown, because they could not be read from %s (%v), %s", in.command.file, in.command.unread, noEffect), nil
+	}
 	names := make([]string, 0, len(in.command.web))
 	for _, s := range in.command.web {
 		names = append(names, s.String())
 	}
 	line := strings.Join(names, ", ")
 	if in.command.overridden() {
-		line += fmt.Sprintf(" (from %s, which replaces the controller's command: the options of system install have no effect while it is there)", in.command.file)
+		line += fmt.Sprintf(" (from %s, %s)", in.command.file, noEffect)
 	}
 	return line, nil
 }

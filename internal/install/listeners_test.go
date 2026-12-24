@@ -196,6 +196,44 @@ func TestInstallBesideADropInMadeByHand(t *testing.T) {
 	}
 }
 
+// TestInstallBesideACommandItCannotRead: systemd fills in a variable, and the
+// installer does not control that command, so it goes on.
+func TestInstallBesideACommandItCannotRead(t *testing.T) {
+	h := newTestHost(t)
+	h.addrs.listeners["127.0.0.1:8080"] = netstat.Process{PID: 812, Comm: "docker-proxy"}
+	h.dropIn(t, DropInName, "[Service]\nExecStart=\nExecStart=/x serve --listen http://127.0.0.1:18080\n")
+	path := h.dropIn(t, "override.conf", "[Service]\nEnvironment=WEB=http://127.0.0.1:18085\nExecStart=\nExecStart=/x serve --listen ${WEB}\n")
+	cfg := h.config(RoleController)
+	ctx := context.Background()
+	if err := Install(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.out.String(); !strings.Contains(out, "web listeners: unknown, because they could not be read from "+path+` (listen: "${WEB}" is not `) {
+		t.Errorf("output does not say that the listeners are unknown:\n%s", out)
+	}
+	if got := h.execStart(t); !strings.HasPrefix(got, "serve --listen http://127.0.0.1:18080 ") {
+		t.Errorf("the installer's own drop-in lost its port: %q", got)
+	}
+	h.addrs.listeners["127.0.0.1:7443"] = netstat.Process{PID: 9, Comm: "nc"}
+	if err := Install(ctx, cfg); err == nil || !strings.Contains(err.Error(), "127.0.0.1:7443 is in use by nc") {
+		t.Errorf("with the agent listener's port taken: %v", err)
+	}
+}
+
+func TestInstallAsksForThePortOfAnEditedDropIn(t *testing.T) {
+	h := newTestHost(t)
+	path := h.dropIn(t, DropInName, "[Service]\nExecStart=\nExecStart=/x serve --listen ${WEB}\n")
+	cfg := h.config(RoleController)
+	err := Install(context.Background(), cfg)
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "name the port of the web UI on loopback with --web-port") {
+		t.Errorf("Install = %v, want it to ask for --web-port", err)
+	}
+	cfg.WebPort = 18080
+	if err := Install(context.Background(), cfg); err != nil {
+		t.Errorf("with --web-port: %v", err)
+	}
+}
+
 func TestLocalURL(t *testing.T) {
 	tests := []struct {
 		name, file, text, want, err string

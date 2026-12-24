@@ -261,12 +261,14 @@ make the CLI verify the HTTPS listener against it, put the fingerprint in
 To replace these web listeners, add `--listen` to the `darkpanel serve` command
 of `darkpanel-controller.service` in a systemd drop-in. You can repeat it, and
 each value is `loopback`, `tailscale`, `https://<ip>:<port>` or
-`http://<ip>:<port>`. A listener you list on an address other than loopback
-that cannot bind does not stop the controller: it is retried at every check,
-and the footer names it until it binds. While such a drop-in is there, the
-options of `system install` have no effect. The installer says so, and names the
-listeners that the drop-in gives. For another loopback port you need no drop-in:
-remove it and use `--web-port`.
+`http://<ip>:<port>`. A listener you list on an address other than loopback that
+cannot bind does not stop the controller: it is retried at every check, and the
+footer names it until it binds. While such a drop-in is there, the options of
+`system install` have no effect. The installer says so, and names the listeners
+that the drop-in gives. It cannot read ones that come from a variable, such as
+`--listen ${WEB}`: it then says that they are unknown and checks only port 7443,
+and the `darkpanel` CLI on that host needs `DARKPANEL_URL`. For another loopback
+port you need no drop-in: remove it and use `--web-port`.
 
 ## Open the web UI on a public address
 
