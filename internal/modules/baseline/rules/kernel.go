@@ -157,8 +157,11 @@ const noKey = "The kernel of this host has no such setting."
 // judgeKey is the verdict on a key: a finding about object when fine says that
 // the value is not.
 func (h *host) judgeKey(key, object, severity, text string, fine func(value string) bool) verdict {
-	if v, ok := h.ownKernel(); !ok {
-		return v
+	// A container has a network of its own, with its own values of these keys.
+	if !strings.HasPrefix(key, "net.") {
+		if v, ok := h.ownKernel(); !ok {
+			return v
+		}
 	}
 	i := slices.IndexFunc(h.Facts.Sysctls, func(s facts.Sysctl) bool { return s.Key == strings.ReplaceAll(key, ".", "/") })
 	if i < 0 {
@@ -262,9 +265,6 @@ func (h *host) forwarding() verdict {
 // come in by: words are their last words, all and own the values of all and
 // of the interface.
 func (h *host) eachInterface(words []string, judge func(name string, all, own map[string]string) (Finding, bool)) verdict {
-	if v, ok := h.ownKernel(); !ok {
-		return v
-	}
 	if g := h.gap(facts.PartSysctls); g.all {
 		return unknown(g.why)
 	}
@@ -316,9 +316,6 @@ func shownKey(word, name string, values map[string]string) string {
 }
 
 func (h *host) redirects() verdict {
-	if v, ok := h.ownKernel(); !ok {
-		return v
-	}
 	switch {
 	case h.view == nil:
 		return unknown(h.blind)

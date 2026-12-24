@@ -19,8 +19,8 @@ var (
 	ofSSH    = []string{"ssh.root-password", "ssh.password", "ssh.guessing", "ssh.weak-algorithms", "ssh.weak-keys", "ssh.risky-options"}
 	ofPorts  = []string{"ports.no-login-service", "ports.internal-service", "ports.unplanned"}
 	ofDocker = []string{"docker.api-tcp", "docker.socket-mount", "docker.privileged"}
-	ofKernel = []string{"net.forwarding", "kernel.aslr", "kernel.bpf", "kernel.links", "kernel.suid-dumps", "net.redirects", "net.rp-filter",
-		"net.syncookies", "kernel.log", "kernel.ptrace", "kernel.pointers", "kernel.userns"}
+	ofKernel = []string{"kernel.aslr", "kernel.bpf", "kernel.links", "kernel.suid-dumps", "kernel.log", "kernel.ptrace", "kernel.pointers", "kernel.userns"}
+	ofNet    = []string{"net.forwarding", "net.redirects", "net.rp-filter", "net.syncookies"}
 )
 
 // unreadBy is what turns unknown on the healthy host without a read. Every
@@ -40,7 +40,7 @@ var unreadBy = map[string][]string{
 	facts.PartFiles:     {"files.root-runs-writable"},
 	facts.PartSecrets:   {"files.secret-modes"},
 	facts.PartKernel:    {"apparmor.off", "time.unsynced"},
-	facts.PartSysctls:   ofKernel,
+	facts.PartSysctls:   slices.Concat(ofKernel, ofNet),
 	facts.PartSetuid:    {"files.setuid-unowned"},
 
 	"firewall.exposure":   slices.Concat(ofPorts, []string{"firewall.off", "net.forwarding", "net.redirects"}),

@@ -1,6 +1,8 @@
 package rules
 
 import (
+	"strings"
+
 	"github.com/darkraise/darkpanel/internal/modules/baseline/facts"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/exposure"
 )
@@ -27,11 +29,16 @@ func forwardsAll(ufw string, families ...string) func(*fixture) {
 
 // aKey are the cases of a check that looks at one key.
 func aKey(check, severity, title, name, good, bad string) []testCase {
+	contained := testCase{check: check, name: "in a container", change: both(key(name, bad), inContainer), outcome: spared, reason: isContainer}
+	if strings.HasPrefix(name, "net.") {
+		contained.outcome, contained.reason = finding, ""
+		contained.found = []result{{severity: severity, cause: name, title: title, value: bad}}
+	}
 	return []testCase{
 		{check: check, name: "good", change: key(name, good), outcome: pass, read: name + " " + good},
 		{check: check, name: "bad", change: key(name, bad), outcome: finding, found: []result{{severity: severity, cause: name, title: title, value: bad, read: name + " " + bad}}},
 		{check: check, name: "no such key", change: key(name, "null"), outcome: spared, reason: noSuchKey},
-		{check: check, name: "in a container", change: both(key(name, bad), inContainer), outcome: spared, reason: isContainer},
+		contained,
 		{check: check, name: "late", change: keysLate, outcome: unsure, reason: late},
 	}
 }
@@ -55,7 +62,8 @@ var kernelCases = append([]testCase{
 	{check: "net.forwarding", name: "the firewall is late", change: noExposure, outcome: unsure, reason: late},
 	{check: "net.forwarding", name: "a kernel without IPv6", change: key("net.ipv6.conf.all.forwarding", "null"), outcome: pass, read: "net.ipv4.ip_forward 1; forwarded IPv4 refused"},
 	{check: "net.forwarding", name: "no such keys", change: both(key("net.ipv4.ip_forward", "null"), key("net.ipv6.conf.all.forwarding", "null")), outcome: spared, reason: noSuchKey},
-	{check: "net.forwarding", name: "in a container", change: both(forwardsAll("off", "v4"), inContainer), outcome: spared, reason: isContainer},
+	{check: "net.forwarding", name: "in a container", change: both(forwardsAll("off", "v4"), inContainer), outcome: finding,
+		found: []result{{severity: medium, cause: "off", title: "This host forwards traffic without rules", value: "IPv4"}}},
 
 	{check: "kernel.links", name: "on", outcome: pass, read: "fs.protected_symlinks 1; fs.protected_hardlinks 1; fs.protected_fifos 1; fs.protected_regular 2"},
 	{check: "kernel.links", name: "each of them", change: both(key("fs.protected_symlinks", "0"), key("fs.protected_hardlinks", "0"), key("fs.protected_fifos", "0"), key("fs.protected_regular", "0")), outcome: finding, found: []result{
@@ -88,7 +96,8 @@ var kernelCases = append([]testCase{
 			read: "net.ipv4.conf.all.accept_redirects 0; net.ipv4.conf.eth0/100.accept_redirects 1; net.ipv4.conf.eth0/100.forwarding 0"}}},
 	{check: "net.redirects", name: "UFW is off", change: both(key("net.ipv4.conf.all.accept_redirects", "1"), withoutFirewall("off", "open")), outcome: spared, reason: "UFW is off on this host."},
 	{check: "net.redirects", name: "UFW is missing", change: withoutFirewall("missing", "open"), outcome: spared, reason: "UFW is not installed on this host."},
-	{check: "net.redirects", name: "in a container", change: inContainer, outcome: spared, reason: isContainer},
+	{check: "net.redirects", name: "in a container", change: both(key("net.ipv4.conf.eth0.forwarding", "0"), inContainer), outcome: finding,
+		found: []result{{severity: low, cause: "on", object: "interface:eth0", title: "eth0 accepts route changes", value: "redirects"}}},
 	{check: "net.redirects", name: "the firewall is late", change: noExposure, outcome: unsure, reason: late},
 	{check: "net.redirects", name: "a key was not read", change: key("net.ipv4.conf.eth0.forwarding", "null"), outcome: unsure, reason: unexplained},
 
@@ -109,7 +118,8 @@ var kernelCases = append([]testCase{
 		f.Facts.Sysctls = []facts.Sysctl{}
 		f.partly(facts.PartSysctls, facts.ReasonLate)
 	}, outcome: unsure, reason: late},
-	{check: "net.rp-filter", name: "in a container", change: inContainer, outcome: spared, reason: isContainer},
+	{check: "net.rp-filter", name: "in a container", change: both(key("net.ipv4.conf.all.rp_filter", "0"), inContainer), outcome: finding,
+		found: []result{{severity: low, cause: "off", object: "interface:eth0", title: "eth0 accepts forged sender addresses", value: "0"}}},
 
 	{check: "kernel.userns", name: "Debian", outcome: spared, reason: noSuchKey},
 	{check: "kernel.userns", name: "Debian with Ubuntu's kernel", change: key("kernel.apparmor_restrict_unprivileged_userns", "0"), outcome: spared, reason: "Only Ubuntu turns this limit on."},

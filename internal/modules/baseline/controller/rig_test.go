@@ -290,7 +290,8 @@ type call struct {
 }
 
 // world adds a host whose checks find nothing: a fresh Debian 13 as it was
-// recorded, behind a firewall and with automatic updates.
+// recorded, behind a firewall that refuses redirects, and with automatic
+// updates.
 func (r *rig) world(id string) {
 	r.t.Helper()
 	raw, err := fs.ReadFile(os.DirFS("../rules/testdata/fresh"), "debian-13.json")
@@ -310,6 +311,12 @@ func (r *rig) world(id string) {
 	w := &world{fails: map[string]error{}, facts: recorded.Facts, exposure: recorded.Exposure, updates: recorded.Updates, reboot: recorded.Reboot,
 		fail2ban: recorded.Fail2ban, auto: rules.AutoUpdates{Installed: true, Enabled: true, Timers: true, IntervalDays: 1}}
 	w.firewall("on", "refused", "refused")
+	refused := "0"
+	for i, s := range w.facts.Sysctls {
+		if strings.HasSuffix(s.Key, "/accept_redirects") {
+			w.facts.Sysctls[i].Value = &refused
+		}
+	}
 	r.host(id, core.HostEnrolled, "hostinfo", "docker", "baseline")
 	r.mu.Lock()
 	defer r.mu.Unlock()

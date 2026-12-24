@@ -26,7 +26,9 @@ The rules are 43 checks:
 A check has a finding for each account, port, container, file or setting that
 fails it, and each finding is critical, high, medium or low. A check without a
 finding passed, or it does not apply to the host, such as those of Docker where
-Docker does not run. One that could not be made, or only in part, reads unknown
+Docker does not run. On a host that is a container, the checks of the kernel do
+not apply, since it is that of the machine around it; those of the network
+settings do, because a container has its own. One that could not be made, or only in part, reads unknown
 and says why. Unknown never counts as passed.
 
 There is no score. Hosts are not comparable, and accepting findings would raise

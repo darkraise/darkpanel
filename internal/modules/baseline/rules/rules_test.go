@@ -309,7 +309,7 @@ var conditional = []string{
 	"ssh.root-password", "ssh.password", "ssh.guessing", "ssh.weak-algorithms", "ssh.weak-keys", "ssh.risky-options",
 	"updates.reboot", "packages.unsupported", "ports.unplanned", "docker.api-tcp", "docker.socket-mount", "docker.privileged",
 	"apparmor.off", "time.unsynced", "net.forwarding", "kernel.aslr", "kernel.bpf", "kernel.links", "kernel.suid-dumps", "net.redirects",
-	"net.rp-filter", "net.syncookies", "kernel.log", "kernel.ptrace", "kernel.pointers", "kernel.userns",
+	"net.syncookies", "kernel.log", "kernel.ptrace", "kernel.pointers", "kernel.userns",
 }
 
 // Every check has a case for each outcome it can come to, for each severity
