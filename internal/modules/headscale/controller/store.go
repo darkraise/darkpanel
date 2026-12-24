@@ -22,7 +22,7 @@ type record struct {
 	recorded        bool // this controller deployed or published the server
 	relayDrift      []wire.Drift
 	renewTriedAt    *time.Time
-	renewErr        string // why that try did not give the server another API key
+	renewErr        string // why that try gave the server no other API key, or left an older one there
 	public          wire.Public
 	checkedAt       time.Time // when the reading began that the row holds
 	err             string    // why the host could not be read since

@@ -191,6 +191,11 @@ export const renewKeyOf = ({ hostId, domain }: Of, force = false): ServerReview 
   hostId, agent: true, action: "headscale.apikey.renew", title: `Renew the API key of ${domain}`, input: force ? { force } : {}, done: `Darkpanel has a new API key of ${domain}`,
 })
 
+// dropOlderKeyOf renews nothing while Darkpanel's own key is good, and deletes what an earlier renewal left.
+export const dropOlderKeyOf = ({ hostId, domain }: Of): ServerReview => ({
+  hostId, agent: true, action: "headscale.apikey.renew", title: `Delete the older API key of ${domain}`, input: {}, done: `The older API key of ${domain} was deleted`,
+})
+
 export const addLineOf = ({ hostId, domain }: Of, base: string): ServerReview => ({
   hostId, agent: true, action: "headscale.policy.set", title: `Add the line to the policy of ${domain}`, input: { base, addCacheLine: true }, done: "The line is in the policy",
 })

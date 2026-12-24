@@ -156,7 +156,8 @@ func renewalDue(old record, st wire.Status, now time.Time) bool {
 }
 
 // renew has h make another API key for its server. The try is on record before it is made, so that no fault repeats it
-// each minute. Why it did not succeed stays beside the key: no change says so when the host refused to begin one.
+// each minute. Why it did not succeed, or left an older key there, stays beside the key: no change says so when the host
+// refused to begin one.
 func (c ctl) renew(ctx context.Context, env core.Env, h host) error {
 	at := env.Clock.Now()
 	if err := keepRenewal(ctx, env, h.id, at, ""); err != nil {
@@ -179,8 +180,12 @@ func (c ctl) renew(ctx context.Context, env core.Env, h host) error {
 	default:
 		return nil
 	}
-	env.Log.Warn("headscale: the API key of a server was not renewed", "host", h.id, "error", err)
-	return keepRenewal(ctx, env, h.id, at, "the API key was not renewed: "+reason(err))
+	env.Log.Warn("headscale: the renewal of a server's API key failed", "host", h.id, "error", err)
+	why := "the API key was not renewed: " + reason(err)
+	if cause, left := strings.CutPrefix(reason(err), wire.OlderKeyLeft); left {
+		why = "an older API key could not be deleted: " + cause
+	}
+	return keepRenewal(ctx, env, h.id, at, why)
 }
 
 // answers reports whether a server can be told apart from others, so that its name can be checked.

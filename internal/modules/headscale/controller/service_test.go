@@ -76,8 +76,10 @@ func TestServicePublicState(t *testing.T) {
 // TestServiceRenews: a key that ends soon or is refused is renewed once and not again within six hours, whatever came of
 // it. Why there is no new one stays beside the key until it is good again.
 func TestServiceRenews(t *testing.T) {
-	refused := func() (core.ChangeView, error) {
-		return core.ChangeView{State: core.StateFailed, Error: &core.ChangeError{Code: "headscale.not_ready", Message: "the container is stopped"}}, nil
+	fails := func(message string) func() (core.ChangeView, error) {
+		return func() (core.ChangeView, error) {
+			return core.ChangeView{State: core.StateFailed, Error: &core.ChangeError{Code: "headscale.not_ready", Message: message}}, nil
+		}
 	}
 	done := func() (core.ChangeView, error) { return core.ChangeView{State: core.StateCompleted}, nil }
 	for _, tt := range []struct {
@@ -88,7 +90,9 @@ func TestServiceRenews(t *testing.T) {
 	}{
 		{"a key that ends soon", wire.KeyExpiring, done, ""},
 		{"a refused key", wire.KeyRefused, done, ""},
-		{"a renewal that fails", wire.KeyRefused, refused, "the API key was not renewed: the container is stopped"},
+		{"a renewal that fails", wire.KeyRefused, fails("the container is stopped"), "the API key was not renewed: the container is stopped"},
+		{"a renewal that leaves an older key", wire.KeyExpiring, fails(wire.OlderKeyLeft + "the server did not answer in time"),
+			"an older API key could not be deleted: the server did not answer in time"},
 		{"a renewal that is refused", wire.KeyExpiring, func() (core.ChangeView, error) {
 			return core.ChangeView{}, errcode.New(errcode.LockHeld, "lock headscale.apikey is held by change c1")
 		}, "the API key was not renewed: lock headscale.apikey is held by change c1"},

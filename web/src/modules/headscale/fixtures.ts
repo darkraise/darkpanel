@@ -73,6 +73,8 @@ export const servers = {
   keyRefused: found({ key: "refused", nodes: null, nodesOnline: null, cacheLine: null }, {}, { users: null }),
   // The controller did not get another key the last time, and the one that it has still works.
   notRenewed: found({ key: "expiring", keyExpires: at(-6 * DAY) }, { error: "the API key was not renewed: the host did not answer in time" }),
+  // It got one, and the server still has one from before.
+  olderKey: found({ key: "expiring" }, { error: "an older API key could not be deleted: the server did not answer in time" }),
   neitherKey: found({ key: "refused", nodes: null, nodesOnline: null, cacheLine: null }, { error: "the API key was not renewed: another change is under way on web-1" }, { users: null }),
   notRead: found({}, { checkedAt: at(4000), error: "web-1 did not answer in time" }),
   // Its health answers, and its lists do not.

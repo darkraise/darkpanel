@@ -714,7 +714,9 @@ settings than Darkpanel gave it": press **Restart**. "The API key was not
 renewed", "The controller could not read this server the last time" and "The
 server runs, but could not be read in full" come with the reason. The first has
 **Renew key**, the others have **Check now**, which says so when it finds nothing
-out either.
+out either. "An older API key could not be deleted" means that Darkpanel's own
+key is good and one from before still works too: **Delete it now** tries again at
+once.
 
 ### Error codes
 

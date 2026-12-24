@@ -68,9 +68,9 @@ describe("what the Headscale pages send", () => {
   const [device] = fx.deviceLists.default.nodes
   const [user] = fx.userLists.default.users
   const [key] = fx.keyLists.default.keys
-  const { startOf, enableOf, publishOf, unpublishOf, websocketsOf, updateOf, renewKeyOf, addLineOf, removeOf, deleteDataOf } = changes
+  const { startOf, enableOf, publishOf, unpublishOf, websocketsOf, updateOf, renewKeyOf, dropOlderKeyOf, addLineOf, removeOf, deleteDataOf } = changes
   const reviews = [
-    ...[startOf, enableOf, publishOf, unpublishOf, websocketsOf, updateOf, renewKeyOf, deleteDataOf].map((of) => of(server)),
+    ...[startOf, enableOf, publishOf, unpublishOf, websocketsOf, updateOf, renewKeyOf, dropOlderKeyOf, deleteDataOf].map((of) => of(server)),
     addLineOf(server, "5d41402abc4b2a76"), removeOf(server, false), removeOf(server, true),
     manage.renameOf(server, device!, "macbook"), manage.tagsOf(server, device!, ["tag:server"]), manage.routesOf(server, device!, ["10.0.0.0/24", "0.0.0.0/0"]), manage.expiryOf(server, device!, null),
     manage.expiryOf(server, device!, fx.headscaleNow), manage.signOutOf(server, device!), manage.deleteOf(server, device!), manage.deleteUserOf(server, user!), manage.revokeOf(server, key!),

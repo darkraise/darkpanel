@@ -76,6 +76,7 @@ const STATES: Record<Exclude<keyof typeof servers, "fine" | "updateAvailable">, 
   keyRefused: { pill: "Key not accepted", said: "Reading the server failed: its key is not accepted. Darkpanel renews it by itself.", offers: ["Renew key"] },
   neitherKey: { pill: "Key not accepted", said: "Reading the server failed: its key is not accepted. Darkpanel renews it by itself.", why: "Another change is under way on web-1.", offers: ["Renew key"] },
   notRenewed: { pill: "Running", said: "The API key was not renewed.", why: "The host did not answer in time.", offers: ["Renew key"] },
+  olderKey: { pill: "Running", said: "An older API key could not be deleted. Darkpanel tries again by itself.", why: "The server did not answer in time.", offers: ["Delete it now"] },
   notRead: { pill: "Running", said: "The controller could not read this server the last time.", why: "web-1 did not answer in time.", offers: ["Check now"] },
   halfRead: { pill: "Running", said: "The server runs, but could not be read in full.", why: "The server did not answer in time.", offers: ["Check now"] },
   otherConfig: {
@@ -134,6 +135,14 @@ describe("each state shows its words and its button", () => {
 test("a key that is not renewed says so beside its last day", async () => {
   show("notRenewed", servers.notRenewed)
   expect(await screen.findByLabelText("API key, renewed by itself: until Dec 28, 2026, not renewed")).toBeTruthy()
+})
+
+test("an older key that is left is deleted without another one", async () => {
+  const calls = show("olderKey", servers.olderKey, { [onHost("headscale.apikey.renew", "plan")]: { body: makePlan("headscale.apikey.renew", { hostId: ID }) } })
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Delete it now" }))
+  await screen.findByRole("dialog", { name: "Delete the older API key of hs.example.com" })
+  await waitFor(() => expect(calls.find((c) => c.path.endsWith("headscale.apikey.renew/v1/plan"))?.body).toEqual({ input: {} }))
+  expect(screen.getByLabelText("API key, renewed by itself: until Mar 21, 2027")).toBeTruthy()
 })
 
 test("a server in whose state several things are wrong offers one check of them all", async () => {

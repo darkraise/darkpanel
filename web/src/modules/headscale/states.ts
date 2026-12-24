@@ -1,5 +1,5 @@
 import type { Status } from "@/components/visual/status"
-import { asSentences, enableOf, hostPath, publishOf, renewKeyOf, restartOf, serverPath, startOf, VOLUME, websocketsOf, type ServerReview } from "./headscale"
+import { asSentences, dropOlderKeyOf, enableOf, hostPath, publishOf, renewKeyOf, restartOf, serverPath, startOf, VOLUME, websocketsOf, type ServerReview } from "./headscale"
 import type { Server, ServerStatus } from "./types"
 
 // Seen is a server as a page knows it: what the controller last read of it, and, where its
@@ -84,15 +84,20 @@ const standing: TroubleOf = (server, { docker }) => {
   return null
 }
 
-// How the controller begins to say why it did not give a server another key; every other error
-// of a server is why its host could not be read.
+// How the controller begins to say why it did not give a server another key, and why an older key
+// is still there beside the new one; every other error of a server is why its host could not be read.
 const RENEWAL = "the API key was not renewed: "
+const OLDER = "an older API key could not be deleted: "
+
+const after = (start: string) => ({ error }: Pick<Server, "error">) => (error.startsWith(start) ? asSentences(error.slice(start.length)) : undefined)
 
 // notRenewed is why the key of a server was not renewed the last time, or nothing.
-export const notRenewed = ({ error }: Pick<Server, "error">) => (error.startsWith(RENEWAL) ? asSentences(error.slice(RENEWAL.length)) : undefined)
+export const notRenewed = after(RENEWAL)
+
+const olderLeft = after(OLDER)
 
 // notRead is why the controller could not read a server the last time, or nothing.
-export const notRead = (server: Pick<Server, "error">) => (server.error === "" || notRenewed(server) !== undefined ? undefined : asSentences(server.error))
+export const notRead = (server: Pick<Server, "error">) => (server.error === "" || (notRenewed(server) ?? olderLeft(server)) !== undefined ? undefined : asSentences(server.error))
 
 const refusedKey: TroubleOf = (server) =>
   server.key !== "refused"
@@ -109,6 +114,13 @@ const refusedKey: TroubleOf = (server) =>
 const oldKey: TroubleOf = (server) => {
   const said = notRenewed(server)
   return said === undefined || server.key === "refused" ? null : { id: "old-key", status: "warn", lines: ["The API key was not renewed."], said, offers: [{ label: "Renew key", review: renewKeyOf(server) }] }
+}
+
+const olderKey: TroubleOf = (server) => {
+  const said = olderLeft(server)
+  return said === undefined || server.key === "refused"
+    ? null
+    : { id: "older-key", status: "warn", lines: ["An older API key could not be deleted.", "Darkpanel tries again by itself."], said, offers: [{ label: "Delete it now", review: dropOlderKeyOf(server) }] }
 }
 
 const lastLook: TroubleOf = (server) => {
@@ -203,7 +215,7 @@ export const blockedBy: TroubleOf = (server, around) => standing(server, around)
 export function troublesOf(server: Seen, around: Around): Trouble[] {
   const down = standing(server, around)
   if (down !== null) return frozen(server, around) ? [down] : [down, lastLook(server, around)].filter((t) => t !== null)
-  return [refusedKey, publicName, oldKey, lastLook, unread, otherConfig, missingLine].flatMap((of) => of(server, around) ?? []).concat(changedRelays(server))
+  return [refusedKey, publicName, oldKey, olderKey, lastLook, unread, otherConfig, missingLine].flatMap((of) => of(server, around) ?? []).concat(changedRelays(server))
 }
 
 export interface State {

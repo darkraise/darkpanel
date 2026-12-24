@@ -213,6 +213,10 @@ type APIKeyInput struct {
 	Force bool `json:"force,omitempty" jsonschema_description:"Renew a key that is accepted and has more than 30 days left too."`
 }
 
+// OlderKeyLeft begins why a renewal failed after which Darkpanel's own key is a good one: only another key, which has to
+// go, is still at the server.
+const OlderKeyLeft = "an API key that has to go is still there, and the next renewal deletes it: "
+
 // APIKey is the output of headscale.apikey.renew, which never tells the key.
 type APIKey struct {
 	Renewed bool      `json:"renewed" jsonschema_description:"Whether there is a new key; false when the one before was still good."`

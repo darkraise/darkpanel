@@ -172,8 +172,10 @@ func (h keyRenewal) Apply(ctx context.Context, env core.Env, in wire.APIKeyInput
 	r := c.r
 	// Another key first would leave nobody who knows of these.
 	if !c.refused {
-		if err := h.m.dropKeys(ctx, env, r); err != nil {
-			return wire.APIKey{}, keysLeft(err)
+		if err := h.m.dropKeys(ctx, env, r); err != nil && c.due {
+			return wire.APIKey{}, keysLeft("no other API key was made, since one that has to go is still there: ", err)
+		} else if err != nil {
+			return wire.APIKey{}, keysLeft(wire.OlderKeyLeft, err)
 		}
 	}
 	if c.due {
@@ -194,14 +196,14 @@ func (h keyRenewal) Apply(ctx context.Context, env core.Env, in wire.APIKeyInput
 		}
 	}
 	if err := h.m.dropKeys(ctx, env, r); err != nil {
-		return wire.APIKey{}, keysLeft(err)
+		return wire.APIKey{}, keysLeft(wire.OlderKeyLeft, err)
 	}
 	return out, nil
 }
 
-// keysLeft is why a renewal failed that could not delete each key that has to go. The next one repeats that alone.
-func keysLeft(err error) error {
-	return errcode.Wrap(errcode.From(err).Code, err, "an API key that has to go is still there, and the next renewal deletes it: "+said(err))
+// keysLeft is why a renewal failed that could not delete each key that has to go. The next one begins with that.
+func keysLeft(begin string, err error) error {
+	return errcode.Wrap(errcode.From(err).Code, err, begin+said(err))
 }
 
 // refreshRelays gives the running server Tailscale's present relay list, which it reads again by itself. A change that
