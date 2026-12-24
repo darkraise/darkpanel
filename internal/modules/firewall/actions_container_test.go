@@ -430,6 +430,28 @@ func TestCtrChangeIntegrationOn(t *testing.T) {
 		}
 	})
 
+	t.Run("a removal needs no Docker", func(t *testing.T) {
+		st := ctrState(func(s *dockerState) {
+			s.cfg.Enabled, s.available, s.reason = true, false, "the Docker daemon is not reachable"
+			s.rows = []dockerfw.ContainerRule{ctrAllowRow(ctrRow1, b), ctrAllowRow(ctrRow9, dockerfw.Binding{Selector: "db", HostPort: 5432, Proto: "tcp"})}
+		})
+		cfg := ctrFiles(t, nil, ctrTuple(ctrTag1, dockerfw.LabelPrefix+ctrRow1), ctrTuple(ctrRow2, dockerfw.LabelPrefix+ctrRow9))
+		remove := []ContainerOp{{Op: "remove", ID: ctrRow1}}
+		c, err := removeWithoutDocker(cfg, st, remove, false)
+		if err != nil || !slices.Equal(c.rowsDel, []string{ctrRow1}) || len(c.ops) != 1 || c.ops[0].Resource != ruleResource(ctrTag1) || !c.ops[0].container || len(c.files) != 0 {
+			t.Errorf("change %+v, %v; want the row and its rule alone gone", c, err)
+		}
+		if len(c.notes) != 1 || !strings.Contains(c.notes[0].Text, "not reachable") {
+			t.Errorf("notes %+v, want what follows later", c.notes)
+		}
+		if _, err := removeWithoutDocker(cfg, st, append(remove, remove...), true); ctrPath(t, err) != "/ops/1/id" {
+			t.Errorf("a removal twice: %v", err)
+		}
+		if onlyRemoves(nil) || !onlyRemoves(remove) || onlyRemoves(append(remove, ctrOp("allow", b, ""))) {
+			t.Error("only a list of removals needs no Docker")
+		}
+	})
+
 	t.Run("an unreachable Docker does not matter while the integration is off", func(t *testing.T) {
 		st := ctrState(func(s *dockerState) { s.available, s.reason = false, "the Docker daemon is not reachable" })
 		c, err := containerChange(env, ctrFiles(t, nil), st, []ContainerOp{ctrOp("allow", b, "")}, false)

@@ -100,6 +100,9 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 				if err != nil {
 					return change{}, err
 				}
+				if st.cfg.Enabled && !st.available && onlyRemoves(ops(in)) {
+					return removeWithoutDocker(cfg, st, ops(in), batch)
+				}
 				c, err := containerChange(env, cfg, st, ops(in), batch)
 				if err != nil {
 					return change{}, err
@@ -136,6 +139,37 @@ func ctrSame(a, b dockerfw.ContainerRule) bool {
 	return a.Binding == b.Binding && a.Kind == b.Kind && a.From == b.From
 }
 
+func onlyRemoves(ops []ContainerOp) bool {
+	return len(ops) > 0 && !slices.ContainsFunc(ops, func(op ContainerOp) bool { return op.Op != "remove" })
+}
+
+// removeWithoutDocker takes container rules away while Docker does not answer: a
+// port that was opened can be closed at any time. What else the rules came to
+// needs Docker's networks, so the reconcile task settles it once Docker runs.
+func removeWithoutDocker(cfg fwstate.Config, st dockerState, ops []ContainerOp, batch bool) (change, error) {
+	var c change
+	for i, op := range ops {
+		if op.ID == "" || slices.Contains(c.rowsDel, op.ID) || !slices.ContainsFunc(st.rows, func(r dockerfw.ContainerRule) bool { return r.ID == op.ID }) {
+			path := "/id"
+			if batch {
+				path = "/ops/" + strconv.Itoa(i) + "/id"
+			}
+			return change{}, ctrInvalid(path, "no container rule has this id")
+		}
+		c.rowsDel = append(c.rowsDel, op.ID)
+	}
+	for _, g := range ruleGroups(cfg) {
+		row, ok := dockerfw.RuleOf(g.Rule.Comment)
+		if ok && g.Rule.Origin == model.OriginDarkpanel && slices.Contains(c.rowsDel, row) {
+			op := deleteRuleOp(g.Rule)
+			op.container = true
+			c.ops = append(c.ops, op)
+		}
+	}
+	c.notes = []core.DiffLine{{Op: " ", Text: "Docker does not answer: " + st.reason + ". UFW's rules for it go now, and Darkpanel's own rules for Docker follow once Docker runs again"}}
+	return c, nil
+}
+
 // containerChange applies ops in order to the stored rows of st and returns
 // the change that stores the result and, with the integration on, realizes
 // it. batch makes the field paths of a refusal /ops/<i>/…; every refusal
@@ -143,7 +177,7 @@ func ctrSame(a, b dockerfw.ContainerRule) bool {
 func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []ContainerOp, batch bool) (change, error) {
 	if st.cfg.Enabled && !st.available {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
-			"container rules cannot change while the integration is on and Docker is unavailable: "+st.reason+
+			"container rules can only be removed while the integration is on and Docker is unavailable: "+st.reason+
 				"; start Docker first, or turn the integration off if this host no longer needs Docker")
 	}
 	if st.cfg.Enabled && dockerread.OnNFTables(st.det.Driver) {

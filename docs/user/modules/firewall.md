@@ -501,7 +501,9 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
   allowed. A deny inside a `privateSources` range is refused, because it could
   never match.
 - `firewall.container.remove` removes an allowance or a deny by its id, as
-  `firewall.docker` lists it.
+  `firewall.docker` lists it. This also works while Docker does not answer: the
+  rules in UFW go at once, and what Darkpanel keeps for Docker beside them
+  follows once Docker runs again.
 - `firewall.containers.apply` applies a list of these operations in one change.
   An empty list realizes the stored rules again against the current
   containers.
