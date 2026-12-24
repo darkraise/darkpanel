@@ -121,8 +121,13 @@ func (f *fakeSystemd) Kill(_ context.Context, unit string, _ syscall.Signal) err
 	return f.record("Kill", []string{unit}, "")
 }
 
-func (f *fakeSystemd) ResetFailed(_ context.Context, unit string) error {
-	return f.record("ResetFailed", []string{unit}, "inactive")
+// ResetFailed leaves a unit that has not failed as it is, as systemd does.
+func (f *fakeSystemd) ResetFailed(ctx context.Context, unit string) error {
+	st, err := f.State(ctx, unit)
+	if err == nil && st.ActiveState == "failed" {
+		return f.record("ResetFailed", []string{unit}, "inactive")
+	}
+	return f.record("ResetFailed", []string{unit}, "")
 }
 
 func (f *fakeSystemd) Enable(_ context.Context, unitFiles ...string) error {

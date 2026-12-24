@@ -123,7 +123,8 @@ func TestInstallController(t *testing.T) {
 	}
 	want := []string{
 		"Reload", "Enable darkpanel-controller.service darkpanel-agent.service darkpanel-update-recover.service",
-		"Restart darkpanel-controller.service", "Restart darkpanel-agent.service",
+		"ResetFailed darkpanel-controller.service", "Restart darkpanel-controller.service",
+		"ResetFailed darkpanel-agent.service", "Restart darkpanel-agent.service",
 	}
 	if got := h.systemd.recorded(); !reflect.DeepEqual(got, want) {
 		t.Errorf("systemd calls\n got %v\nwant %v", got, want)
@@ -390,17 +391,25 @@ func TestInstallWaitsForTheController(t *testing.T) {
 	}
 }
 
-func TestInstallResetsAFailedUnit(t *testing.T) {
-	h := newTestHost(t)
-	h.systemd.setState("darkpanel-agent.service", "failed")
-	cfg := h.config(RoleAgent)
-	cfg.Token = "dpe1.t"
-	if err := Install(context.Background(), cfg); err != nil {
-		t.Fatal(err)
-	}
-	got := h.systemd.recorded()
-	if want := []string{"ResetFailed darkpanel-agent.service", "Restart darkpanel-agent.service"}; !reflect.DeepEqual(got[len(got)-2:], want) {
-		t.Errorf("systemd calls end %v, want %v", got[len(got)-2:], want)
+// TestInstallResetsTheStartCount: also of a unit that has not failed, whose
+// starts by earlier installs count towards its limit. systemd refuses it for a
+// unit it has not loaded.
+func TestInstallResetsTheStartCount(t *testing.T) {
+	for _, state := range []string{"failed", "inactive", "active"} {
+		for _, refused := range []error{nil, errors.New("unit not loaded")} {
+			h := newTestHost(t)
+			h.systemd.setState("darkpanel-agent.service", state)
+			h.systemd.failOn("ResetFailed", refused)
+			cfg := h.config(RoleAgent)
+			cfg.Token = "dpe1.t"
+			if err := Install(context.Background(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			got := h.systemd.recorded()
+			if want := []string{"ResetFailed darkpanel-agent.service", "Restart darkpanel-agent.service"}; !reflect.DeepEqual(got[len(got)-2:], want) {
+				t.Errorf("%s: systemd calls end %v, want %v", state, got[len(got)-2:], want)
+			}
+		}
 	}
 }
 
@@ -676,7 +685,8 @@ func TestInstallRerunStopsTheAgentForTheMigration(t *testing.T) {
 	want := []string{
 		"Stop darkpanel-agent.service", "Reload",
 		"Enable darkpanel-controller.service darkpanel-agent.service darkpanel-update-recover.service",
-		"Restart darkpanel-controller.service", "Restart darkpanel-agent.service",
+		"ResetFailed darkpanel-controller.service", "Restart darkpanel-controller.service",
+		"ResetFailed darkpanel-agent.service", "Restart darkpanel-agent.service",
 	}
 	if got := h.systemd.recorded(); !reflect.DeepEqual(got, want) {
 		t.Errorf("systemd calls\n got %v\nwant %v", got, want)

@@ -504,18 +504,12 @@ func (in *installer) units(ctx context.Context) (string, error) {
 		strings.Join(EnabledUnits(in.cfg.Role), ", ")), nil
 }
 
-// restart starts unit with the installed binary, clearing a failed state
-// first: a unit that hit its start limit refuses a plain start.
+// restart starts unit with the installed binary. It first clears the count of
+// the unit's starts, which installs shortly after one another also add to: at
+// its start limit a unit refuses to start.
 func (in *installer) restart(ctx context.Context, unit string) error {
-	st, err := in.cfg.Systemd.State(ctx, unit)
-	if err != nil {
-		return err
-	}
-	if st.ActiveState == "failed" {
-		if err := in.cfg.Systemd.ResetFailed(ctx, unit); err != nil {
-			return err
-		}
-	}
+	// Only a unit that systemd has not loaded refuses this, and it has no count.
+	_ = in.cfg.Systemd.ResetFailed(ctx, unit)
 	return in.cfg.Systemd.Restart(ctx, unit)
 }
 
@@ -524,6 +518,10 @@ func (in *installer) restart(ctx context.Context, unit string) error {
 func (in *installer) startController(ctx context.Context) (string, error) {
 	if in.cfg.Role != RoleController {
 		return "", nil
+	}
+	before, err := in.cfg.Systemd.State(ctx, update.ControllerUnit)
+	if err != nil {
+		return "", err
 	}
 	started := in.cfg.Clock.Now()
 	if err := in.restart(ctx, update.ControllerUnit); err != nil {
@@ -537,23 +535,26 @@ func (in *installer) startController(ctx context.Context) (string, error) {
 			return "started and healthy", nil
 		}
 		if st, serr := in.cfg.Systemd.State(ctx, update.ControllerUnit); serr == nil && st.ActiveState == "failed" {
-			return "", errors.New("the controller does not start" + in.controllerLog(ctx, started))
+			return "", errors.New("the controller does not start" + in.controllerLog(ctx, started, before.MainPID))
 		}
 		select {
 		case <-wait.Done():
 			return "", fmt.Errorf("the controller did not answer /healthz on its socket within %s: %w%s",
-				in.cfg.HealthTimeout, err, in.controllerLog(ctx, started))
+				in.cfg.HealthTimeout, err, in.controllerLog(ctx, started, before.MainPID))
 		case <-time.After(in.cfg.PollInterval):
 		}
 	}
 }
 
 // logLines is how much of its log a controller that does not come up shows.
-const logLines = 10
+const logLines = 15
 
-// controllerLog is the end of what the controller's last process logged since
-// the given time, for the end of an error message.
-func (in *installer) controllerLog(ctx context.Context, since time.Time) string {
+// controllerLog is the end of the controller's log since the given time, for
+// the end of an error message: what its last process logged and what systemd
+// logged about the unit from then on, which alone tells of a start limit, a
+// timeout or a kill. The process that the restart replaced, old, only says
+// that it stops.
+func (in *installer) controllerLog(ctx context.Context, since time.Time, old uint32) string {
 	where := "journalctl -u " + update.ControllerUnit
 	res, err := in.cfg.Exec.Run(ctx, core.Cmd{Path: platform.JournalctlPath, Args: platform.JournalctlRead(platform.JournalArgs{
 		Unit: update.ControllerUnit, Priority: -1, Since: since.Unix(), Lines: 200,
@@ -569,10 +570,12 @@ func (in *installer) controllerLog(ctx context.Context, since time.Time) string 
 			PID     string `json:"_PID"`
 			Message string `json:"MESSAGE"`
 		}
-		if json.Unmarshal(line, &e) != nil || e.Unit != update.ControllerUnit {
+		switch {
+		case json.Unmarshal(line, &e) != nil || e.PID == strconv.FormatUint(uint64(old), 10):
 			continue
-		}
-		if e.PID != pid {
+		case e.Unit != update.ControllerUnit:
+			e.Message = "systemd: " + e.Message
+		case e.PID != pid:
 			pid, lines = e.PID, nil
 		}
 		lines = append(lines, e.Message)

@@ -225,7 +225,8 @@ func TestInstallShowsTheLogOfAControllerThatDoesNotStart(t *testing.T) {
 		entry(update.ControllerUnit, "42", "opening the database") +
 		entry(update.ControllerUnit, "42", "darkpanel: the database is newer than this version") +
 		entry("init.scope", "1", "Start request repeated too quickly.")
-	const tail = "\nThe end of its log (journalctl -u darkpanel-controller.service):\nopening the database\ndarkpanel: the database is newer than this version"
+	const head = "\nThe end of its log (journalctl -u darkpanel-controller.service):\n"
+	const tail = head + "opening the database\ndarkpanel: the database is newer than this version\nsystemd: Start request repeated too quickly."
 	t.Run("failed", func(t *testing.T) {
 		h := newTestHost(t)
 		h.runner.journal, h.controller.unhealthy = journal, 1<<30
@@ -234,6 +235,21 @@ func TestInstallShowsTheLogOfAControllerThatDoesNotStart(t *testing.T) {
 		err := Install(context.Background(), cfg)
 		if want := "install: controller: the controller does not start" + tail; err == nil || err.Error() != want {
 			t.Errorf("Install = %v\nwant %s", err, want)
+		}
+	})
+	t.Run("the process that ran before is not the reason", func(t *testing.T) {
+		h := newTestHost(t)
+		h.running()
+		h.runner.journal = entry("init.scope", "1", "Stopping darkpanel-controller.service...") +
+			entry(update.ControllerUnit, "77", "listen: The listeners are shut down.") +
+			entry("init.scope", "1", "Failed with result 'start-limit-hit'.")
+		h.controller.unhealthy = 1 << 30
+		cfg := h.config(RoleController)
+		cfg.Systemd = failingController{h.systemd}
+		err := Install(context.Background(), cfg)
+		want := head + "systemd: Stopping darkpanel-controller.service...\nsystemd: Failed with result 'start-limit-hit'."
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("Install = %v\nwant it to end with %s", err, want)
 		}
 	})
 	t.Run("never healthy", func(t *testing.T) {
