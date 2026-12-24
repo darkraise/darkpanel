@@ -215,11 +215,11 @@ new key when it is enrolled again. The plan of `core.host.delete` names the
 networks it leaves, and the devices that go with it because they have no other
 host.
 
-In the web, the Hosts page lists every host with its status, agent version,
-platform and modules, and marks pending, revoked and unsupported hosts. A
-host's Overview tab holds its removal actions: "New enrollment token" and
-"Delete host" on a pending or revoked host, and "Revoke host" on any host not
-yet revoked. The local host shows none of them.
+In the web, the Hosts page lists every host with its status, platform, memory
+and modules, and marks pending, revoked and unsupported hosts. A host's Overview
+tab shows the version of its agent and holds its removal actions: "New
+enrollment token" and "Delete host" on a pending or revoked host, and "Revoke
+host" on any host not yet revoked. The local host shows none of them.
 
 ## Modules on a host
 
@@ -365,9 +365,9 @@ seconds to end. A page or a command that still waits then gets "Unavailable"
 - `core.update.status`: `darkpanel update status --host <host>` needs `read`. It
   lists the host's update and rollback transactions, newest first.
 
-In the web, a host's Overview tab offers "Change update policy", whose plan
-shows the stored policy beside the new one, and on an enrolled host "Update
-now", which updates that one host as a rollout. The tab also shows the host's
+In the web, a host's Overview tab offers "Change policy", whose plan shows the
+stored policy beside the new one, and on an enrolled host "Update agent", which
+updates that one host as a rollout. The tab also shows the host's
 update history while the host is online. The Rollouts page lists every rollout
 with its hosts, starts one with "Start rollout" and stops a running one with
 "Cancel rollout". It refreshes every 5 seconds while a rollout is in progress.
