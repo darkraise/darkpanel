@@ -14,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // SSHSocket is the unit that listens for SSH where systemd starts sshd. The
@@ -116,6 +117,7 @@ func (r *reader) part(ctx context.Context, env core.Env, in Input, part string) 
 			return err
 		})
 		if err != nil {
+			env.Log.Warn("baseline: a part of the host was not read", "part", part, "error", err)
 			got = reading{failed: reason(err)}
 		}
 		r.end(part)
@@ -192,6 +194,9 @@ var packageName = lazyregexp.New(`^[a-z0-9]+: `)
 func reason(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return ReasonLate
+	}
+	if dockerapi.IsAnswer(err) {
+		return errcode.DockerFailed.Title()
 	}
 	if e := (*errcode.Error)(nil); errors.As(err, &e) {
 		if e.Code.AdminDetail() {

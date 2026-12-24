@@ -60,6 +60,10 @@ func TestDockerIsAbsentOrSilent(t *testing.T) {
 	if _, err := h.deps().readDocker(t.Context(), testEnv(t), Input{}); err == nil || reason(err) != "the Docker daemon is not reachable" {
 		t.Errorf("a daemon that does not answer: %v", err)
 	}
+	h.engine.err = fmt.Errorf("dockerapi: GET /info: %w", &dockerapi.APIError{StatusCode: 500, Message: "open /run/hunter2"})
+	if _, err := h.deps().readDocker(t.Context(), testEnv(t), Input{}); err == nil || reason(err) != "Refused by Docker" {
+		t.Errorf("a daemon that refuses: %v, want no words of its own", err)
+	}
 	late, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 	h.engine.err = fmt.Errorf("%w: %w", dockerapi.ErrUnavailable, context.DeadlineExceeded)

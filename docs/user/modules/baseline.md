@@ -29,7 +29,7 @@ finding passed, or it does not apply to the host, such as those of Docker where
 Docker does not run. On a host that is a container, the checks of the kernel do
 not apply, since it is that of the machine around it; those of the network
 settings do, because a container has its own. One that could not be made, or only in part, reads unknown
-and says why. Unknown never counts as passed. What sshd, apt or dpkg said when it refused to answer can
+and says why. Unknown never counts as passed. What sshd, Docker, apt or dpkg said when it refused to answer can
 quote its files, so it is in the agent's log (`journalctl -u darkpanel-agent`) and not in the report.
 
 There is no score. Hosts are not comparable, and accepting findings would raise
