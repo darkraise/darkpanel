@@ -159,7 +159,9 @@ To only check a host, run `sudo darkpanel system install --role controller
 
 A version whose `darkpanel system install --help` does not list `--web-port`
 still starts on your port after a rollback, but `install.sh` refuses to install
-such a version on this host.
+such a version on this host. After such a rollback, do not run that version's
+`darkpanel system install`: it goes back to port 8080 and forgets yours. To
+repair the install, run a newer `install.sh` with `--web-port <port>`.
 
 ## Check install.sh before you run it
 
