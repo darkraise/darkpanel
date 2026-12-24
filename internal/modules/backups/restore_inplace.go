@@ -422,14 +422,14 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		if snap.Incomplete {
 			diff = append(diff, incompleteLine(" ", snap.ID, in.Kind, snap.Unread, "those stay as they are on this host"))
 		}
-		lines, running := goingOn(ctx, docker, t.paths, nil)
+		lines, running := goingOn(ctx, env, docker, t.paths, nil)
 		diff, state = append(diff, lines...), strings.Join(running, "\n")
 	case restoreKindVolume:
 		use, err := stoppable(ctx, docker, t.volume)
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}
-		lines, running := goingOn(ctx, docker, []string{t.mount}, use.stop)
+		lines, running := goingOn(ctx, env, docker, []string{t.mount}, use.stop)
 		keys, state = use.keys, strings.Join(slices.Concat(ids(use.stop), []string{""}, running), "\n")
 		diff = append(diff, core.DiffLine{Op: "~", Text: fmt.Sprintf(
 			"volume %s (%s) becomes what %s holds, the owner and mode of its directory included; files that the snapshot does not hold are deleted",

@@ -896,6 +896,36 @@ func TestPlanNamesTheContainersThatWriteToPaths(t *testing.T) {
 	}
 }
 
+// A connection would start a Docker that somebody has stopped, for a quiet copy
+// of its files perhaps, so a plan leaves it alone.
+func TestPlanLeavesAStoppedDockerAlone(t *testing.T) {
+	r := newPlansOnDocker(t)
+	asked := false
+	r.m.d.writers = func(context.Context, []string) ([]container, error) { asked = true; return nil, nil }
+	r.m.d.users = func(context.Context, string) (volumeUse, error) { asked = true; return volumeUse{}, nil }
+	r.engine = r.newEngine()
+	in, volume := validPlan("a"), stopPlan("b", "/srv/app")
+	in.Sources = Sources{Paths: []string{"/srv/app"}}
+	r.apply("create", in)
+	r.apply("create", volume)
+	if !asked {
+		t.Fatal("no plan asked a Docker that runs")
+	}
+	asked, r.units.noDocker = false, true
+	for slug, says := range map[string]bool{"a": false, "b": true} {
+		pv, err := r.planAs(agentAdmin, "run", SlugInput{Slug: slug})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(planText(pv), "Docker is stopped, and a run starts it"); got != says || asked {
+			t.Errorf("%s: says that the run starts Docker: %t, want %t; asked Docker: %t:%s", slug, got, says, asked, planText(pv))
+		}
+	}
+	if lines, ids := goingOn(t.Context(), core.Env{Units: r.units}, nil, []string{"/srv/app"}, nil); lines != nil || ids != nil {
+		t.Errorf("a restore's plan names %v, %v", lines, ids)
+	}
+}
+
 // planText are a plan's lines, each with its sign.
 func planText(pv core.PlanView) string {
 	var b strings.Builder

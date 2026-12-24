@@ -792,7 +792,7 @@ func (h planWrite[In]) Plan(ctx context.Context, env core.Env, in In) (core.Plan
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	diff = append(diff, h.m.containerLines(ctx, c.want.Sources)...)
+	diff = append(diff, h.m.containerLines(ctx, env, c.want.Sources)...)
 	// The apply plans again and gives a new plan its own id and creation time.
 	want := *c.want
 	want.ID, want.CreatedAt = "", ""
@@ -952,7 +952,7 @@ func (h planRun) Plan(ctx context.Context, env core.Env, in SlugInput) (core.Pla
 		return core.PlanOutcome{}, err
 	}
 	diff := []core.DiffLine{{Op: " ", Text: "Run backup plan " + in.Slug + " now (" + serviceName(in.Slug) + ")"}}
-	return core.PlanOutcome{Diff: append(diff, h.m.containerLines(ctx, p.Sources)...), StateHash: digest(string(h.m.doc(p).State))}, nil
+	return core.PlanOutcome{Diff: append(diff, h.m.containerLines(ctx, env, p.Sources)...), StateHash: digest(string(h.m.doc(p).State))}, nil
 }
 
 func (h planRun) Apply(ctx context.Context, env core.Env, in SlugInput) (PlanChanged, error) {

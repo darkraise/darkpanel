@@ -285,7 +285,7 @@ func (h host) takesRange(ctx context.Context, env core.Env, in mesh.InterfaceApp
 	} else if _, all := agents(guards); here && !all {
 		return errUntold
 	}
-	_, networks := h.dockerNetworks(ctx)
+	_, networks := h.dockerNetworks(ctx, env)
 	s, err := h.around(ctx, env, mesh.Interface(in.Name), networks, sockets, guards)
 	if err != nil {
 		return err

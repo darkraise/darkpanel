@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 )
 
 // restartingPackages restart the Docker daemon, and with it every running
@@ -27,7 +29,7 @@ func (m module) planSet(ctx context.Context, env core.Env, verb string, names []
 		return core.PlanOutcome{}, Sim{}, err
 	}
 	diff := setDiff(sim)
-	if line, ok := m.restartLine(ctx, sim); ok {
+	if line, ok := m.restartLine(ctx, env, sim); ok {
 		diff = append(diff, line)
 	}
 	sum := sha256.Sum256([]byte(setKey(sim)))
@@ -172,8 +174,12 @@ func setDiff(sim Sim) []core.DiffLine {
 // restartLine is the number of running containers an upgrade of the Docker
 // daemon restarts; none when nothing restarts it or the daemon does not
 // answer.
-func (m module) restartLine(ctx context.Context, sim Sim) (core.DiffLine, bool) {
+func (m module) restartLine(ctx context.Context, env core.Env, sim Sim) (core.DiffLine, bool) {
 	if !slices.ContainsFunc(sim.Upgrades(), func(n string) bool { return slices.Contains(restartingPackages, n) }) {
+		return core.DiffLine{}, false
+	}
+	// Asking a Docker that somebody has stopped would start it.
+	if errors.Is(firewall.MayAskDocker(ctx, env.Units), firewall.ErrDockerStopped) {
 		return core.DiffLine{}, false
 	}
 	info, err := m.d.docker.Info(ctx)

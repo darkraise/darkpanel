@@ -266,7 +266,7 @@ func (c hostCheck) Read(ctx context.Context, env core.Env, in mesh.HostCheckInpu
 
 	out := mesh.HostCheck{Kernel: h.kernel(), UDPPorts: []uint16{}, Problems: []mesh.Problem{}, Networks: []mesh.HeldNetwork{}}
 	var networks listed
-	out.Docker, networks = h.dockerNetworks(ctx)
+	out.Docker, networks = h.dockerNetworks(ctx, env)
 	if out.Addresses, out.Families, err = h.places(wireguards, networks); err != nil {
 		return fail(err)
 	}

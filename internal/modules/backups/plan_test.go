@@ -25,6 +25,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -46,6 +47,8 @@ type fakeUnits struct {
 	loaded, runs map[string]string
 	// hook, when set, is called at each step of a change before it is made.
 	hook func(step string) error
+	// noDocker is a Docker that somebody has stopped, with systemd at its socket.
+	noDocker bool
 }
 
 func newFakeUnits(dir string) *fakeUnits {
@@ -202,6 +205,9 @@ func (u *fakeUnits) State(_ context.Context, unit string) (core.UnitState, error
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	st := core.UnitState{LoadState: "loaded", ActiveState: "inactive"}
+	if u.noDocker && unit == firewall.DockerSocket {
+		return core.UnitState{LoadState: "loaded", ActiveState: "active", SubState: "listening"}, nil
+	}
 	if !u.known(unit) {
 		st.LoadState = "not-found"
 	}

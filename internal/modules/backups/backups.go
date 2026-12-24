@@ -15,6 +15,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -111,6 +112,7 @@ func (m module) Manifest() core.Manifest {
 			{Path: RestoresDir, Kind: core.OwnedTree, Keep: true},
 			{Path: core.UnitSetDir, Kind: core.OwnedUnitSet, Pattern: UnitPattern},
 		},
+		ExternalUnits: firewall.DockerUnits(),
 	}
 }
 

@@ -52,7 +52,7 @@ func (s hostStatus) Read(ctx context.Context, env core.Env, _ mesh.NoInput) (mes
 	}
 
 	var networks listed
-	out.Docker, networks = h.dockerNetworks(ctx)
+	out.Docker, networks = h.dockerNetworks(ctx, env)
 	if out.Addresses, out.Families, err = h.places(wireguards, networks); err != nil {
 		return fail(err)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/ext"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/wireguard/controller"
 )
 
@@ -45,7 +46,7 @@ func (module) Manifest() core.Manifest {
 			{Path: recordDir, Kind: core.OwnedManagedDir, Pattern: recordPattern},
 			{Path: core.UnitSetDir, Kind: core.OwnedUnitSet, Pattern: unitPattern},
 		},
-		ExternalUnits: []core.ExternalUnit{{Name: controllerUnit, Ops: []string{core.UnitOpState}}},
+		ExternalUnits: append(firewall.DockerUnits(), core.ExternalUnit{Name: controllerUnit, Ops: []string{core.UnitOpState}}),
 	}
 }
 

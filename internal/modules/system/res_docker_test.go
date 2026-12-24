@@ -37,5 +37,8 @@ func TestDockerStateOfAStoppedDocker(t *testing.T) {
 		if err != nil || !strings.HasPrefix(st.State, "docker-ce") || st.Running == nil || *st.Running != runs || (st.Containers != nil) != runs {
 			t.Errorf("a socket that is %s: %+v, %v; want Docker running: %t", sub, st, err, runs)
 		}
+		if line, told := h.mod().restartLine(t.Context(), env, Sim{Ops: []SimOp{{Kind: "Inst", Name: "docker-ce", From: "1", To: "2"}}}); told != runs {
+			t.Errorf("a socket that is %s: an upgrade's plan says %q", sub, line.Text)
+		}
 	}
 }

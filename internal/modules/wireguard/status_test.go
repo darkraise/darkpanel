@@ -156,3 +156,16 @@ func TestUnitStates(t *testing.T) {
 		}
 	}
 }
+
+// A question to a Docker that somebody has stopped would start it.
+func TestStoppedDockerIsNotAsked(t *testing.T) {
+	m := newMachine(t)
+	m.noDocker, m.docker = false, listed{{Name: "bridge"}}
+	if state, networks := m.h.dockerNetworks(t.Context(), m.env); state != mesh.DockerPresent || len(networks) != 1 {
+		t.Fatalf("a Docker that runs is %q with %v", state, networks)
+	}
+	m.units[firewall.DockerSocket] = core.UnitState{LoadState: "loaded", ActiveState: "active", SubState: "listening"}
+	if state, networks := m.h.dockerNetworks(t.Context(), m.env); state != mesh.DockerSilent || networks != nil {
+		t.Errorf("a stopped Docker is %q with %v, want it left alone", state, networks)
+	}
+}

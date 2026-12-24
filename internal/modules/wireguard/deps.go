@@ -75,7 +75,11 @@ func (h host) has(name string) bool {
 const dockerTime = 3 * time.Second
 
 // dockerNetworks asks Docker for its networks, and says whether it is there.
-func (h host) dockerNetworks(ctx context.Context) (state string, networks listed) {
+// One that somebody has stopped is silent: the question would start it.
+func (h host) dockerNetworks(ctx context.Context, env core.Env) (state string, networks listed) {
+	if errors.Is(firewall.MayAskDocker(ctx, env.Units), firewall.ErrDockerStopped) {
+		return mesh.DockerSilent, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, dockerTime)
 	defer cancel()
 	networks, err := h.docker.ListNetworks(ctx, nil)
