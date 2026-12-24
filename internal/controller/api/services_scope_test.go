@@ -44,6 +44,8 @@ func (u *svcUnits) Start(_ context.Context, n string) error      { return u.do("
 func (u *svcUnits) Stop(_ context.Context, n string) error       { return u.do("stop", n, "inactive") }
 func (u *svcUnits) Restart(_ context.Context, n string) error    { return u.do("restart", n, "active") }
 func (u *svcUnits) ReloadUnit(_ context.Context, n string) error { return u.do("reload", n, "active") }
+func (u *svcUnits) Hold(context.Context, string) error           { return nil }
+func (u *svcUnits) Release(context.Context, string) error        { return nil }
 
 // svcAgent makes h's dispatcher an agent that runs the services module's
 // handlers on units, with the principal the controller's client sends.

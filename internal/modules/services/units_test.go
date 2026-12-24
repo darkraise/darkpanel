@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,9 @@ type fakeUnits struct {
 	// states are what State answers before it reads the unit itself, one a call.
 	states []core.UnitState
 	err    error // what Start and ReloadUnit answer
+	held   map[string]int
+	// forgets is systemd with a unit that nothing needs once it has ended.
+	forgets bool
 }
 
 func newFakeUnits(units ...core.UnitInfo) *fakeUnits {
@@ -47,7 +51,11 @@ func (f *fakeUnits) find(name string) *core.UnitInfo {
 
 func (f *fakeUnits) Inspect(_ context.Context, name string) (core.UnitInfo, error) {
 	if u := f.find(name); u != nil {
-		return *u, nil
+		info := *u
+		if f.forgets && u.ActiveState == "inactive" && f.held[u.ID] == 0 {
+			info.LeftInactive = 0
+		}
+		return info, nil
 	}
 	return core.UnitInfo{ID: name, LoadState: "not-found", ActiveState: "inactive"}, nil
 }
@@ -96,6 +104,19 @@ func (f *fakeUnits) Start(_ context.Context, u string) error {
 func (f *fakeUnits) Stop(_ context.Context, u string) error { return f.set("stop", u, "inactive", "") }
 func (f *fakeUnits) Restart(_ context.Context, u string) error {
 	return f.set("restart", u, "active", "")
+}
+func (f *fakeUnits) Hold(_ context.Context, u string) error {
+	if f.held == nil {
+		f.held = map[string]int{}
+	}
+	f.held[u]++
+	return nil
+}
+func (f *fakeUnits) Release(_ context.Context, u string) error {
+	if f.held[u] > 0 {
+		f.held[u]--
+	}
+	return nil
 }
 func (f *fakeUnits) ReloadUnit(_ context.Context, u string) error {
 	if f.err != nil {
@@ -374,6 +395,39 @@ func TestUnitApplyAndVerify(t *testing.T) {
 	for _, o := range []op{opStop, opDisable} {
 		_, err := unitHandler{m: r.module(), op: o}.Plan(ctx, env, UnitInput{Unit: "nginx.service"})
 		wantCode(t, string(o)+" of a unit already so", err, errcode.InvalidInput)
+	}
+}
+
+func TestStartOfAOneshotThatNothingNeeds(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, unit("once.service", func(u *core.UnitInfo) { u.ActiveState, u.UnitFileState = "inactive", "static" }))
+	r.units.forgets = true
+	env, h, in := r.env(adminP), unitHandler{m: r.module(), op: opStart}, UnitInput{Unit: "once.service"}
+	out, err := h.Apply(ctx, env, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	once := r.units.units["once.service"]
+	once.ActiveState, once.LeftInactive = "inactive", 200
+	if err := h.Verify(ctx, env, in, out); err != nil {
+		t.Errorf("verify of a oneshot that ran: %v", err)
+	}
+	if n := r.units.held["once.service"]; n != 0 {
+		t.Errorf("the unit is held %d times after the change", n)
+	}
+	r.units.err = errors.New("no")
+	if _, err := h.Apply(ctx, env, in); err == nil || r.units.held["once.service"] != 0 {
+		t.Errorf("a refused start: %v, held %d times", err, r.units.held["once.service"])
+	}
+}
+
+func TestReloadThatFails(t *testing.T) {
+	for result, code := range map[string]errcode.Code{"": "", "success": "", "exit-code": errcode.ServicesUnitFailed} {
+		r := newRig(t, unit("ssh.service", func(u *core.UnitInfo) { u.ReloadResult = result }))
+		err := unitHandler{m: r.module(), op: opReload}.Verify(context.Background(), r.env(adminP), UnitInput{Unit: "ssh.service"}, UnitChanged{})
+		if code == "" && err != nil || code != "" && errcode.From(err).Code != code {
+			t.Errorf("a reload with the result %q: %v, want the code %q", result, err, code)
+		}
 	}
 }
 

@@ -609,7 +609,7 @@ func (s *DBusSystemd) Inspect(ctx context.Context, unit string) (core.UnitInfo, 
 		}
 		var memory, tasks uint64
 		for name, dst := range map[string]any{
-			"MainPID": &info.MainPID, "NRestarts": &info.Restarts, "Result": &info.Result, "MemoryCurrent": &memory, "TasksCurrent": &tasks,
+			"MainPID": &info.MainPID, "NRestarts": &info.Restarts, "Result": &info.Result, "ReloadResult": &info.ReloadResult, "MemoryCurrent": &memory, "TasksCurrent": &tasks,
 		} {
 			if err := storeProperty(tp, name, dst); err != nil {
 				return core.UnitInfo{}, fmt.Errorf("platform: %s: read %s: %w", what, name, err)
@@ -627,6 +627,18 @@ func (s *DBusSystemd) Inspect(ctx context.Context, unit string) (core.UnitInfo, 
 		info.FileText, info.FileTruncated = readUnitFile(info.FragmentPath)
 	}
 	return info, nil
+}
+
+// Hold keeps unit loaded for as long as the connection lives or until Release.
+func (s *DBusSystemd) Hold(ctx context.Context, unit string) error {
+	_, err := s.manager(ctx, "hold "+unit, "RefUnit", unit)
+	return err
+}
+
+// Release ends one Hold of unit.
+func (s *DBusSystemd) Release(ctx context.Context, unit string) error {
+	_, err := s.manager(ctx, "release "+unit, "UnrefUnit", unit)
+	return err
 }
 
 // allProperties reads every property of iface of the object at path.

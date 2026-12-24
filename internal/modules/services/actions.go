@@ -203,6 +203,12 @@ func (h unitHandler) Apply(ctx context.Context, env core.Env, in UnitInput) (Uni
 	if err != nil {
 		return UnitChanged{}, err
 	}
+	if h.op.starts() {
+		// Verify reads what the run left, also of a oneshot that ends at once.
+		if err := admin.Hold(ctx, u.ID); err != nil {
+			env.Log.Warn("services: the unit is not kept loaded while it starts", "unit", u.ID, "err", err)
+		}
+	}
 	switch h.op {
 	case opStart:
 		err = admin.Start(ctx, u.ID)
@@ -220,6 +226,9 @@ func (h unitHandler) Apply(ctx context.Context, env core.Env, in UnitInput) (Uni
 		if err = admin.Disable(ctx, u.ID); err == nil {
 			err = admin.Reload(ctx)
 		}
+	}
+	if err != nil && h.op.starts() {
+		_ = admin.Release(context.WithoutCancel(ctx), u.ID) // No Verify follows.
 	}
 	if cause := platform.SystemdCause(err, u.ID); cause != "" {
 		return UnitChanged{}, errcode.Wrap(errcode.ServicesNotPossible, err, fmt.Sprintf("systemd refused to %s %s: %s", h.op, u.ID, cause))
@@ -245,6 +254,9 @@ func (h unitHandler) Verify(ctx context.Context, env core.Env, in UnitInput, out
 	u, err := admin.Inspect(ctx, in.Unit)
 	if err != nil {
 		return err
+	}
+	if h.op.starts() {
+		defer func() { _ = admin.Release(context.WithoutCancel(ctx), u.ID) }()
 	}
 	var good time.Time // when nothing was wrong for the first time
 	for {
@@ -322,6 +334,9 @@ func (h unitHandler) settled(u core.UnitInfo, st core.UnitState, before uint64) 
 	// program that failed from one that works by rounds.
 	if h.op.starts() && st.ActiveState == "activating" && strings.HasPrefix(st.SubState, "auto-restart") && u.Result != "success" {
 		return true, fmt.Sprintf("%s ended right after the %s and systemd starts it again; its logs say why", u.ID, h.op)
+	}
+	if h.op == opReload && u.ReloadResult != "" && u.ReloadResult != "success" {
+		return true, fmt.Sprintf("%s did not take its new configuration and goes on with the old one; its logs say why", u.ID)
 	}
 	if h.op.starts() && st.ActiveState == "inactive" && (u.LeftInactive == 0 || u.LeftInactive <= before) {
 		return true, fmt.Sprintf("the %s job ended without starting %s; its logs say why", h.op, u.ID)

@@ -18,6 +18,16 @@ func (u *adminFake) ReloadUnit(_ context.Context, unit string) error {
 	return nil
 }
 
+func (u *adminFake) Hold(_ context.Context, unit string) error {
+	u.record("Hold", unit)
+	return nil
+}
+
+func (u *adminFake) Release(_ context.Context, unit string) error {
+	u.record("Release", unit)
+	return nil
+}
+
 func (u *adminFake) ListAll(context.Context) ([]core.UnitInfo, error) {
 	u.record("ListAll")
 	return nil, nil

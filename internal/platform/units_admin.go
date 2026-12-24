@@ -135,3 +135,22 @@ func (a adminUnits) Inspect(ctx context.Context, unit string) (core.UnitInfo, er
 	}
 	return u.Inspect(ctx, unit)
 }
+
+func (a adminUnits) Hold(ctx context.Context, unit string) error {
+	if err := mutableUnit("Hold", unit); err != nil {
+		return err
+	}
+	u, err := a.admin("Hold")
+	if err != nil {
+		return err
+	}
+	return u.Hold(ctx, unit)
+}
+
+func (a adminUnits) Release(ctx context.Context, unit string) error {
+	u, err := a.admin("Release")
+	if err != nil {
+		return err
+	}
+	return u.Release(ctx, unit)
+}

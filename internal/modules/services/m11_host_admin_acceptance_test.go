@@ -31,6 +31,8 @@ func (u *units) Inspect(_ context.Context, name string) (core.UnitInfo, error) {
 }
 
 func (u *units) ReloadUnit(context.Context, string) error { return nil }
+func (u *units) Hold(context.Context, string) error       { return nil }
+func (u *units) Release(context.Context, string) error    { return nil }
 
 func (u *units) ListAll(context.Context) ([]core.UnitInfo, error) {
 	var out []core.UnitInfo

@@ -120,6 +120,10 @@ type UnitAdmin interface {
 	// Inspect loads unit and reads every field of UnitInfo. A unit that does
 	// not exist reports LoadState "not-found".
 	Inspect(ctx context.Context, unit string) (UnitInfo, error)
+	// Hold keeps unit loaded until Release or the end of the connection. systemd
+	// forgets a unit that nothing needs as soon as it ends, and its last run too.
+	Hold(ctx context.Context, unit string) error
+	Release(ctx context.Context, unit string) error
 }
 
 // UnitInfo is what systemd reports of one unit. ListAll fills the fields up
@@ -143,6 +147,7 @@ type UnitInfo struct {
 	MemoryCurrent, TasksCurrent                                      *uint64 // nil when systemd does not account them
 	Restarts                                                         uint32
 	Result                                                           string    // of the last run, as in ServiceRun; "" for a type of unit without one
+	ReloadResult                                                     string    // of the last reload, in the words of Result; "" for a type of unit without one
 	StartedAt                                                        time.Time // zero when the unit never became active
 	LeftInactive                                                     uint64    // InactiveExitTimestamp, microseconds; it advances whenever a job starts the unit
 	FragmentPath                                                     string
