@@ -101,9 +101,13 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	var services []core.DiffLine
 	switch v.word {
 	case "up":
-		services = v.k.upLines(ctx, env, r, cs)
-		diff = append(append(diff, services...),
-			core.DiffLine{Op: " ", Text: "containers are created or recreated; a recreated container loses its writable layer"})
+		var sure bool
+		services, sure = v.k.upLines(ctx, env, r, cs)
+		effect := "containers are created or recreated; a recreated container loses its writable layer"
+		if sure && len(services) == 0 {
+			effect = "no service changes, so no container is recreated"
+		}
+		diff = append(append(diff, services...), core.DiffLine{Op: " ", Text: effect})
 	case "down":
 		for _, c := range cs {
 			diff = append(diff, core.DiffLine{Op: "-", Text: "remove container " + containerName(c) + " and its writable layer"})
@@ -131,18 +135,19 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 }
 
 // upLines names what an up changes of each service, by the comparisons whose
-// refusal sends an update here: never a value.
-func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) []core.DiffLine {
+// refusal sends an update here: never a value. sure is false when one of them
+// could not be made.
+func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) (lines []core.DiffLine, sure bool) {
 	// The plan does without an answer that takes longer.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	stale, err := staleServices(ctx, env, r, cs)
+	stale, hashErr := staleServices(ctx, env, r, cs)
 	included := k.includes(r.Project)
 	why := "env values or files of the project"
-	if err != nil {
+	if hashErr != nil {
 		why = "perhaps " + why
 	}
-	var lines []core.DiffLine
+	sure = hashErr == nil
 	line := func(op, format string, a ...any) {
 		lines = append(lines, core.DiffLine{Op: op, Text: fmt.Sprintf(format, a...)})
 	}
@@ -161,13 +166,13 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 		if has == 0 || gets == 0 {
 			continue
 		}
-		if err != nil || stale[s] {
+		if hashErr != nil || stale[s] {
 			line("+", "service %s: configuration changed (%s)", s, why)
 		}
-		if differs, err := k.drift(ctx, r, s, of); err == nil {
-			for _, d := range differs {
-				line("+", "%s", d)
-			}
+		differs, err := k.drift(ctx, r, s, of)
+		sure = sure && err == nil
+		for _, d := range differs {
+			line("+", "%s", d)
 		}
 		if slices.Contains(renewed(r, cs), s) {
 			line("+", "service %s is made anew, so that it gets the value that %s has now", s, r.Config.GivenByValue(s))
@@ -177,15 +182,16 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 				"a container that is made anew gets the value they have now", s, given)
 		}
 		ref := of[0].Config.Image
-		if img, err := k.d.docker.InspectImage(ctx, ref); err == nil && !stale[s] &&
-			slices.ContainsFunc(of, func(c dockerapi.ContainerJSON) bool { return c.Image != img.ID }) {
+		img, err := k.d.docker.InspectImage(ctx, ref)
+		sure = sure && err == nil
+		if err == nil && !stale[s] && slices.ContainsFunc(of, func(c dockerapi.ContainerJSON) bool { return c.Image != img.ID }) {
 			line("+", "service %s: %s names another image now", s, ref)
 		}
 		if has <= gets {
 			lines = append(lines, startLines(of)...)
 		}
 	}
-	return lines
+	return lines, sure
 }
 
 // renewed are the services with containers in cs that an up of r has to make

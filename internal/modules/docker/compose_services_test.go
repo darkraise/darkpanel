@@ -778,6 +778,17 @@ func TestUpRenewsWhatIsGivenByValue(t *testing.T) {
 	}
 	run("without a record", true)
 	run("with the files of the last run", false)
+	w.add("new", 1, dkRunning)
+	if out, err := w.plan(up); err != nil || !cuHasLine(out.Diff, " ", "no service changes, so no container is recreated") || says(out, "are created or recreated") {
+		t.Errorf("the plan of an up that changes nothing: %+v (%v)", out.Diff, err)
+	}
+	w.h.docker.fail("InspectNetwork", errNoAnswer)
+	if out, err := w.plan(up); err != nil || says(out, "no service changes") {
+		t.Errorf("the plan of an up that could not compare all: %+v (%v)", out.Diff, err)
+	}
+	if err := w.h.docker.RemoveContainer(ctx, dkID("shop-new-1"), dockerapi.RemoveContainerOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
 	w.h.files["/srv/shop/.env"] = dkFile{Mode: 0o600, Data: []byte("V=two\n")}
 	run("after a change", true)
 }
