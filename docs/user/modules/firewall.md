@@ -148,6 +148,12 @@ or option outside the list above, appears read-only with its raw tuple.
 Darkpanel keeps it through every operation and counts it when it checks your
 access.
 
+UFW keeps one rule for the same traffic. A new rule that differs from an existing
+one only in its action, logging or comment, such as a `deny` for a port that a
+rule allows, would take its place. Darkpanel refuses it with
+`request.invalid_input` and names the rule. Delete that one first, then add
+yours.
+
 `firewall.rule.add` adds one rule, `firewall.rule.delete` removes one by its
 id as the status lists it, and `firewall.rules.apply` adds and deletes a batch
 as one change with one label.

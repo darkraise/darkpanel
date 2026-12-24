@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -139,6 +140,37 @@ func TestRuleAddRefuses(t *testing.T) {
 		if c.path == "/rule" && !strings.Contains(e.Detail, "already holds") {
 			t.Errorf("plan %s = %v, want the duplicate refused", c.raw, err)
 		}
+	}
+}
+
+// TestRuleAddRefusesAReplacement: UFW keeps one rule for the same traffic, so a
+// rule that differs in its action or its comment only is refused with the rule to
+// delete, also when it takes the place of a manual rule or in one family alone.
+func TestRuleAddRefusesAReplacement(t *testing.T) {
+	const manual = "### tuple ### allow tcp 5005 0.0.0.0/0 any 0.0.0.0/0 in"
+	h := newE2EHost(t, "rules", "rules")
+	f, ctx := h.fw(), context.Background()
+	env := core.Env{DB: h.db, Exec: h, Files: h, Clock: h.clock}
+	rules := h.config().Files["/etc/ufw/user.rules"].Data
+	h.write("/etc/ufw/user.rules", bytes.Replace(rules, []byte("### END RULES ###"),
+		[]byte(manual+"\n-A ufw-user-input -p tcp --dport 5005 -j ACCEPT\n\n### END RULES ###"), 1))
+
+	for _, c := range []struct{ name, rule, want string }{
+		{"another action", `"action":"deny","toPort":"22","family":"both"`, "port 22"},
+		{"the same action", `"action":"allow","toPort":"22","family":"both"`, "port 22"},
+		{"one family", `"action":"deny","toPort":"22","family":"v6"`, "port 22"},
+		{"a manual rule", `"action":"deny","toPort":"5005","family":"both"`, "(manual): allow in proto tcp from 0.0.0.0/0 to 0.0.0.0/0 port 5005"},
+	} {
+		raw := `{"manual":true,"rule":{"direction":"in","proto":"tcp","from":"any","to":"any",` + c.rule + `}}`
+		_, err := f.ruleAdd().Handler.Plan(ctx, env, json.RawMessage(raw))
+		e := errcode.From(err)
+		if e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "delete it first") || !strings.Contains(e.Detail, c.want) {
+			t.Errorf("%s: %v, want an invalid input that names the rule to delete", c.name, err)
+		}
+	}
+	if _, err := f.ruleAdd().Handler.Plan(ctx, env, json.RawMessage(
+		`{"rule":{"direction":"in","proto":"tcp","from":"203.0.113.0/24","to":"any","action":"deny","toPort":"22","family":"v4"}}`)); err != nil {
+		t.Errorf("a rule for other sources: %v", err)
 	}
 }
 

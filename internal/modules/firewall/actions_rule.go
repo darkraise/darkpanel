@@ -72,7 +72,9 @@ func newRule(r model.Rule, id, path string) (model.Rule, error) {
 
 // addOp is the effect that adds r to cfg, with the configuration it
 // leads to. UFW skips a rule it already holds under another comment, so a
-// rule the prediction does not add is refused.
+// rule the prediction does not add is refused. So is one that would take the
+// place of another rule, because UFW keeps one rule for the same traffic: undoing
+// the addition would not bring the other one back.
 func (f fw) addOp(cfg fwstate.Config, r model.Rule, path string) (ufwOp, fwstate.Config, error) {
 	op, err := addRuleOp(r)
 	if err != nil {
@@ -86,6 +88,11 @@ func (f fw) addOp(cfg fwstate.Config, r model.Rule, path string) (ufwOp, fwstate
 	if len(findRules(next, r.ID)) == 0 {
 		return ufwOp{}, fwstate.Config{}, &errcode.Error{Code: errcode.InvalidInput, Detail: "UFW already holds this rule",
 			Fields: []errcode.FieldError{{Path: path, Message: "UFW already holds this rule under another comment"}}}
+	}
+	if _, gone := unmatched(model.Merge(cfg.Rules4, cfg.Rules6), model.Merge(next.Rules4, next.Rules6)); len(gone) > 0 {
+		msg := "UFW keeps one rule for the same traffic, and there is one already; delete it first: " + ruleText(gone[0])
+		return ufwOp{}, fwstate.Config{}, &errcode.Error{Code: errcode.InvalidInput, Detail: msg,
+			Fields: []errcode.FieldError{{Path: path, Message: msg}}}
 	}
 	return op, next, nil
 }

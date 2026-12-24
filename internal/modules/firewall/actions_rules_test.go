@@ -270,11 +270,11 @@ func TestW12cKeepManual(t *testing.T) {
 		return f.rulesApply().Handler.Plan(ctx, env, json.RawMessage(raw))
 	}
 
-	t.Run("without keepManual the add replaces the manual rule and is refused", func(t *testing.T) {
+	t.Run("without keepManual the add would replace the manual rule and is refused", func(t *testing.T) {
 		_, f, env := kmHost(t, []string{kmManual4}, []string{kmManual6})
 		_, err := plan(t, f, env, batch+`}`)
-		if errcode.From(err).Code != errcode.FirewallManualRequired {
-			t.Fatalf("plan = %v, want manual required", err)
+		if e := errcode.From(err); e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "(manual)") {
+			t.Fatalf("plan = %v, want a refusal that names the manual rule", err)
 		}
 	})
 	t.Run("keepManual leaves the held rules out and names the manual rule", func(t *testing.T) {
@@ -302,8 +302,8 @@ func TestW12cKeepManual(t *testing.T) {
 	t.Run("a manual deny of the same tuple is still refused", func(t *testing.T) {
 		_, f, env := kmHost(t, []string{kmDeny4}, nil)
 		_, err := plan(t, f, env, `{"label":"npm","add":[`+kmRule(kmID443V4, "443", model.FamilyV4)+`],"keepManual":true}`)
-		if errcode.From(err).Code != errcode.FirewallManualRequired {
-			t.Fatalf("plan = %v, want manual required", err)
+		if e := errcode.From(err); e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "(manual)") {
+			t.Fatalf("plan = %v, want a refusal that names the manual rule", err)
 		}
 	})
 	t.Run("a manual rule of one family does not hold a rule of the other", func(t *testing.T) {
@@ -348,8 +348,8 @@ func TestW12cKeepManual(t *testing.T) {
 		if diff := strings.Join(acDiff(out), "\n"); strings.Contains(diff, "left out") {
 			t.Errorf("held in IPv4 only: diff\n%s\nwants the rule not left out", diff)
 		}
-		if err != nil && errcode.From(err).Code != errcode.FirewallManualRequired {
-			t.Errorf("held in IPv4 only: plan = %v, want an add or the manual-rule refusal", err)
+		if errcode.From(err).Code != errcode.InvalidInput {
+			t.Errorf("held in IPv4 only: plan = %v, want the refusal of a replacement", err)
 		}
 	})
 	t.Run("the four rules already present plan no change (A3)", func(t *testing.T) {

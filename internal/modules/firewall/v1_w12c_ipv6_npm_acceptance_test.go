@@ -210,15 +210,15 @@ func TestA24_WithoutKeepManualTheBatchIsRefusedAndADenyStaysRefused(t *testing.T
 	t.Run("without keepManual", func(t *testing.T) {
 		_, f, env := qa12cHost(t, []string{qa12cManualComment4}, nil)
 		_, err := qa12cPlan(t, f, env, qa12cBatch(qa12cPorts[1:2], ""))
-		if e := errcode.From(err); e.Code != errcode.FirewallManualRequired {
-			t.Errorf("plan error %v, want firewall.manual_required", err)
+		if e := errcode.From(err); e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "(manual)") {
+			t.Errorf("plan error %v, want a refusal that names the manual rule", err)
 		}
 	})
 	t.Run("a manual deny with keepManual", func(t *testing.T) {
 		_, f, env := qa12cHost(t, []string{qa12cManualDeny4}, nil)
 		_, err := qa12cPlan(t, f, env, qa12cBatch(qa12cPorts[1:2], `,"keepManual":true`))
-		if e := errcode.From(err); e.Code != errcode.FirewallManualRequired {
-			t.Errorf("plan error %v, want firewall.manual_required", err)
+		if e := errcode.From(err); e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "(manual)") {
+			t.Errorf("plan error %v, want a refusal that names the manual rule", err)
 		}
 	})
 }
