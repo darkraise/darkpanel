@@ -201,6 +201,7 @@ func TestJournalctlRule(t *testing.T) {
 		JournalctlRead(all),
 		JournalctlRead(JournalArgs{Unit: "user@1000.service", Priority: 7, Lines: 500, Follow: true}),
 		JournalctlRead(JournalArgs{Priority: -1, Grep: `\Qplain\E`, Follow: true, Lines: 1}),
+		JournalctlRead(JournalArgs{Priority: -1, AfterCursor: all.AfterCursor, Follow: true}),
 		JournalctlRead(JournalArgs{Unit: `systemd-fsck@dev-disk-by\x2duuid-1.service`, Priority: -1}),
 	}
 	for _, v := range allowed {

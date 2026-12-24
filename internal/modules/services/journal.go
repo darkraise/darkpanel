@@ -307,6 +307,7 @@ var journalQueryTime = 10 * time.Second
 
 var (
 	errPageFull    = errors.New("services: the page is full")
+	errPageStart   = errors.New("services: the page reached its start time")
 	errQueryTimout = errors.New("services: the journal query ran out of time")
 )
 
@@ -327,6 +328,9 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 		return JournalPage{}, invalid("/cursor", "cursor is not a journal cursor")
 	}
 	f.args.Until, f.args.AfterCursor, f.args.Reverse = in.Until, in.Cursor, true
+	if in.Cursor != "" {
+		f.args.Since = 0
+	}
 	if f.substring == "" && !f.dropOwn {
 		// journalctl counts every entry it prints, the ones the agent skips
 		// included; with none skipped, one more entry than a page says
@@ -342,6 +346,9 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 		e, msg, cursor, ok := parseEntry(line)
 		if !ok {
 			return nil
+		}
+		if in.Cursor != "" && e.Time < in.Since*1_000_000 {
+			return errPageStart
 		}
 		if !f.shows(e, msg) {
 			last = cursor
@@ -359,10 +366,8 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 		last = cursor
 		return nil
 	})
-	var exit *platform.StreamExit
 	switch {
-	case f.args.Grep != "" && len(page.Entries) == 0 && errors.As(err, &exit) && exit.Code == 1 && exit.Stderr == "":
-		// journalctl --grep exits 1, saying nothing, when nothing matched.
+	case len(page.Entries) == 0 && f.foundNothing(err), errors.Is(err, errPageStart):
 	case errors.Is(err, errPageFull):
 		page.More, page.Cursor = true, last
 	case err != nil && errors.Is(context.Cause(ctx), errQueryTimout) && last != "":
@@ -373,6 +378,13 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 		return JournalPage{}, fmt.Errorf("services: read the journal: %w", err)
 	}
 	return page, nil
+}
+
+// foundNothing reports whether err is only journalctl --grep's exit when
+// nothing matched: 1, without a word.
+func (f filter) foundNothing(err error) bool {
+	var exit *platform.StreamExit
+	return f.args.Grep != "" && errors.As(err, &exit) && exit.Code == 1 && exit.Stderr == ""
 }
 
 // follow emits the last p.Lines entries, then each new one, until the
@@ -392,23 +404,62 @@ func (m module) follow(ctx context.Context, env core.Env, p JournalFollow, emit 
 	default:
 		f.args.Lines = p.Lines
 	}
-	f.args.Follow = true
 	release, err := m.journal.takeFollower()
 	if err != nil {
 		return err
 	}
 	defer release()
-	err = env.Exec.Stream(ctx, platform.JournalctlPath, platform.JournalctlRead(f.args), func(line []byte) error {
-		e, msg, _, ok := parseEntry(line)
-		if !ok || !f.shows(e, msg) {
-			return nil
+	started := time.Now()
+	last, cursor, err := f.last(ctx, env)
+	if err == nil {
+		for _, e := range slices.Backward(last) {
+			if err = emit(e); err != nil {
+				break
+			}
 		}
-		return emit(e)
-	})
+	}
+	if err == nil {
+		f.args.Lines, f.args.Follow = 0, true
+		if f.args.AfterCursor = cursor; cursor != "" {
+			f.args.Since = 0
+		} else {
+			f.args.Since = max(f.args.Since, started.Unix())
+		}
+		err = env.Exec.Stream(ctx, platform.JournalctlPath, platform.JournalctlRead(f.args), func(line []byte) error {
+			e, msg, _, ok := parseEntry(line)
+			if !ok || !f.shows(e, msg) {
+				return nil
+			}
+			return emit(e)
+		})
+	}
 	if ctx.Err() != nil {
 		return nil
 	}
 	return err
+}
+
+// last reads the last f.args.Lines entries, newest first, without those that
+// are not shown, and the cursor of the newest, "" when there is none.
+func (f filter) last(ctx context.Context, env core.Env) (entries []Entry, newest string, err error) {
+	f.args.Reverse = true
+	err = env.Exec.Stream(ctx, platform.JournalctlPath, platform.JournalctlRead(f.args), func(line []byte) error {
+		e, msg, cursor, ok := parseEntry(line)
+		if !ok {
+			return nil
+		}
+		if newest == "" {
+			newest = cursor
+		}
+		if f.shows(e, msg) {
+			entries = append(entries, e)
+		}
+		return nil
+	})
+	if newest == "" && f.foundNothing(err) {
+		err = nil
+	}
+	return entries, newest, err
 }
 
 // takeFollower counts one more follower, or answers core.stream_limit at

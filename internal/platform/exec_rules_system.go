@@ -295,7 +295,9 @@ var journalctlBase = []string{
 }
 
 // JournalArgs are the filters of a journal query or follow. Zero values
-// leave a filter out; Priority below 0 does.
+// leave a filter out; Priority below 0 does. journalctl refuses Since with
+// AfterCursor, and with Since, Lines and Follow together systemd before 254
+// counts the lines from the oldest one.
 type JournalArgs struct {
 	Unit         string
 	Priority     int
@@ -336,6 +338,9 @@ func JournalctlRead(a JournalArgs) []string {
 	}
 	if a.Follow {
 		v = append(v, "--follow")
+		if a.Lines == 0 {
+			v = append(v, "--no-tail") // else --follow starts with ten lines
+		}
 	}
 	return v
 }
@@ -390,7 +395,7 @@ func execMatchJournalctl(args []string) error {
 		}
 		seen[name] = true
 		switch {
-		case !hasValue && (name == "--reverse" || name == "--follow"):
+		case !hasValue && (name == "--reverse" || name == "--follow" || name == "--no-tail"):
 		case hasValue && values[name] != nil && values[name](value):
 		default:
 			return errExecVector

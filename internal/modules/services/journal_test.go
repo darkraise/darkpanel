@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,12 +22,14 @@ import (
 )
 
 // fakeJournal is a core.Runner standing in for journalctl: Stream prints
-// its entries, applying --grep as a caseless Go regexp (RE2 reads \Q...\E
-// as PCRE2 does), and with --follow then waits for ctx.
+// its entries, applying --lines and --grep, the latter as a caseless Go
+// regexp (RE2 reads \Q...\E as PCRE2 does). With --follow it prints later
+// and then waits for ctx.
 type fakeJournal struct {
-	grep    bool // the probe's answer
-	entries []map[string]any
-	hangs   bool // a query searches on after its entries
+	grep    bool             // the probe's answer
+	entries []map[string]any // newest first
+	later   []map[string]any // logged once a follow began, oldest first
+	hangs   bool             // a query searches on after its entries
 
 	mu      sync.Mutex
 	probes  int
@@ -56,13 +59,32 @@ func (f *fakeJournal) Stream(ctx context.Context, path string, args []string, on
 	f.streams = append(f.streams, args)
 	f.mu.Unlock()
 	var re *regexp.Regexp
+	lines, since, cursor := -1, false, false
 	for _, a := range args {
-		if p, ok := strings.CutPrefix(a, "--grep="); ok {
-			re = regexp.MustCompile("(?i)" + p)
+		name, value, _ := strings.Cut(a, "=")
+		switch name {
+		case "--grep":
+			re = regexp.MustCompile("(?i)" + value)
+		case "--lines":
+			lines, _ = strconv.Atoi(value)
+		case "--since":
+			since = true
+		case "--after-cursor":
+			cursor = true
 		}
 	}
+	if since && cursor {
+		return &platform.StreamExit{Path: path, Code: 1, Stderr: "Please specify only one of --since=, --cursor=, and --after-cursor=."}
+	}
+	entries := f.entries
+	if slices.Contains(args, "--follow") {
+		entries = f.later
+	}
 	shown := 0
-	for _, e := range f.entries {
+	for _, e := range entries {
+		if shown == lines {
+			break
+		}
 		if re != nil && !re.MatchString(e["MESSAGE"].(string)) {
 			continue
 		}
@@ -171,13 +193,21 @@ func TestJournalQueryPage(t *testing.T) {
 
 		next := query(t, m, env, JournalQuery{Cursor: page.Cursor, Priority: new(3), Since: 1764000000, Until: 1764003600})
 		args = f.lastStream()
-		for _, want := range []string{"--after-cursor=" + page.Cursor, "--priority=3", "--since=@1764000000", "--until=@1764003600"} {
+		for _, want := range []string{"--after-cursor=" + page.Cursor, "--priority=3", "--until=@1764003600"} {
 			if !slices.Contains(args, want) {
 				t.Errorf("journalctl %v lacks %s", args, want)
 			}
 		}
 		if len(next.Entries) != 1000 {
 			t.Errorf("next page has %d entries", len(next.Entries))
+		}
+	})
+	t.Run("a further page ends at its start time", func(t *testing.T) {
+		f := &fakeJournal{entries: []map[string]any{entry(2, "two"), entry(1, "one"), entry(-1, "before"), entry(-2, "long before")}}
+		m, env := journalRig(f)
+		page := query(t, m, env, JournalQuery{Since: 1764000000, Cursor: "s=0a1b;i=3"})
+		if len(page.Entries) != 2 || page.More {
+			t.Errorf("page = %+v, want the two entries since the start time", page)
 		}
 	})
 	t.Run("a page ends before 2 MiB", func(t *testing.T) {
@@ -373,10 +403,6 @@ func TestJournalFollowLimit(t *testing.T) {
 	if e := <-events; e.Message != "booted" {
 		t.Errorf("event = %+v", e)
 	}
-	args := f.lastStream()
-	if !slices.Contains(args, "--follow") || !slices.Contains(args, "--lines=100") || slices.Contains(args, "--reverse") {
-		t.Errorf("follow ran journalctl %v", args)
-	}
 
 	ninth, stop := context.WithTimeout(context.Background(), 2*time.Second)
 	err := follow(ninth, `{}`, events)
@@ -404,9 +430,6 @@ func TestJournalFollowLimit(t *testing.T) {
 	case err := <-done:
 		t.Fatalf("a follower after one left was refused: %v", err)
 	}
-	if !slices.Contains(f.lastStream(), "--lines=500") {
-		t.Errorf("follow ran journalctl %v", f.lastStream())
-	}
 	for _, c := range cancels {
 		c()
 	}
@@ -430,6 +453,57 @@ func TestJournalFollowLimit(t *testing.T) {
 	raw, err := schema.ParamsJSON(m.Streams()[0].ParamsType, url.Values{"unit": {"cron.service"}, "priority": {"3"}, "since": {"1764000000"}, "substring": {"x"}, "lines": {"20"}})
 	if err != nil || string(raw) != `{"lines":20,"priority":3,"since":1764000000,"substring":"x","unit":"cron.service"}` {
 		t.Errorf("parameters decode to %s, %v", raw, err)
+	}
+}
+
+// TestJournalFollowStart: a follow with a start time gives the last entries,
+// oldest first, and then goes on after the newest of them. journalctl before
+// systemd 254 counts --lines from the start time when it follows, so the last
+// entries are a read of their own.
+func TestJournalFollowStart(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before        int
+		params        string
+		want          []string
+		first, second []string // of journalctl's arguments
+	}{
+		{"lines", 4, `{"lines":2,"since":1764000000}`, []string{"3", "4", "live", "live too"},
+			[]string{"--lines=2", "--reverse", "--since=@1764000000"}, []string{"--follow", "--no-tail", "--after-cursor=" + entry(4, "")["__CURSOR"].(string)}},
+		{"no entry yet", 0, `{}`, []string{"live", "live too"}, []string{"--lines=100", "--reverse"}, []string{"--follow", "--no-tail", "--since=@"}},
+		{"no match yet", 0, `{"substring":"live"}`, []string{"live", "live too"}, []string{"--grep="}, []string{"--grep=", "--follow", "--since=@"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeJournal{grep: true, later: []map[string]any{entry(8, "live"), entry(8, "live too")}, started: make(chan struct{}, 1), ended: make(chan struct{}, 1)}
+			for i := tc.before; i > 0; i-- {
+				f.entries = append(f.entries, entry(i, strconv.Itoa(i)))
+			}
+			m, _ := journalRig(f)
+			got, err := followAll(t, m, f, journalAdmin, tc.params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var msgs []string
+			for _, e := range got {
+				msgs = append(msgs, e.Message)
+			}
+			if !slices.Equal(msgs, tc.want) {
+				t.Errorf("followed %q, want %q", msgs, tc.want)
+			}
+			for i, want := range [][]string{tc.first, tc.second} {
+				for _, w := range want {
+					if !slices.ContainsFunc(f.streams[i], func(a string) bool { return strings.HasPrefix(a, w) }) {
+						t.Errorf("journalctl run %d: %v lacks %s", i, f.streams[i], w)
+					}
+				}
+			}
+		})
+	}
+	f := &fakeJournal{entries: []map[string]any{entry(-1, "x")}}
+	m, env := journalRig(f)
+	gone := errors.New("reader gone")
+	if err := m.Streams()[0].Run(context.Background(), env, json.RawMessage(`{}`), func(any) error { return gone }); !errors.Is(err, gone) || len(f.streams) != 1 {
+		t.Errorf("a follow whose first entry finds no reader: %v after %d runs", err, len(f.streams))
 	}
 }
 
@@ -573,7 +647,7 @@ func TestUnfilteredDropsOwnUnits(t *testing.T) {
 			t.Errorf("follow at read scope: %v, %v; want [ssh.service]", entryUnits(got), err)
 		}
 		got, err = followAll(t, m, f, journalAdmin, `{}`)
-		if err != nil || !slices.Equal(entryUnits(got), []string{"darkpanel-agent.service", "ssh.service"}) {
+		if err != nil || !slices.Equal(entryUnits(got), []string{"ssh.service", "darkpanel-agent.service"}) {
 			t.Errorf("follow as an admin: %v, %v; want both", entryUnits(got), err)
 		}
 	})

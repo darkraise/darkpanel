@@ -456,7 +456,10 @@ func (f *followRunner) Run(context.Context, core.Cmd) (core.CmdResult, error) {
 	return core.CmdResult{}, nil
 }
 
-func (f *followRunner) Stream(ctx context.Context, _ string, _ []string, onLine func([]byte) error) error {
+func (f *followRunner) Stream(ctx context.Context, _ string, args []string, onLine func([]byte) error) error {
+	if !slices.Contains(args, "--follow") {
+		return nil
+	}
 	close(f.started)
 	defer close(f.ended)
 	for i := 0; ; i++ {

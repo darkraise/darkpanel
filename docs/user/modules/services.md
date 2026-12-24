@@ -32,9 +32,14 @@ change needs its name typed asks for it there.
 
 **View logs** opens the journal panel for that unit. The panel filters by
 **Unit**, **Priority** (at most the priority you pick, or **Every priority**)
-and **Since** (**Last 15 minutes**, **Last hour** or **Last day**), and
-**Follow** keeps it updated as new entries arrive. When the stream drops, it
-shows **Reconnecting…** and resumes.
+and **Since** (**Last 15 minutes**, **Last hour**, **Last day** or **Any
+time**). With **Follow** on, it starts with the last 100 lines that match, adds
+new ones as they arrive, and keeps the last 2000 in view. When the stream
+drops, it shows **Reconnecting…** and goes on after the last line it has. When
+more lines come at once than the page can take, it says so and stops until you
+press **Reconnect**. Where lines may be missing after that, a note stands
+between the lines. With **Follow** off, it shows the last 1000 lines that match,
+and says when there are more.
 
 Darkpanel's own units show their menu disabled with "Darkpanel manages its own
 units".
