@@ -204,7 +204,7 @@ func (h instanceReconcileHandler) Apply(ctx context.Context, env core.Env, _ Rec
 	}
 	if len(left) > 0 {
 		if err := h.n.reloadNginx(ctx); err != nil {
-			detail := "nginx could not be reloaded after " + containerName + " left network " + strings.Join(left, ", ") + ": " + err.Error()
+			detail := notReloaded(env, err, "after "+containerName+" left network "+strings.Join(left, ", "))
 			if errors.Is(err, errNginxTest) {
 				if us, listErr := h.n.unansweredForwards(ctx, env); listErr == nil && len(us) > 0 {
 					detail += "; " + unansweredDetail(us)
@@ -234,7 +234,7 @@ func (h instanceReconcileHandler) drop(ctx context.Context, env core.Env, contai
 	e := npmEffect(core.EffectModify, resource, obs.Current.State, commitWait)
 	e.InverseRecovery = &core.RecoveryID{Kind: "name", Value: containerName + "@" + hit.Network}
 	return h.n.run(ctx, env, e, h.n.observeEngine, func(ctx context.Context) (string, error) {
-		if err := instanceUpgradeHandler(h).dropOrStop(ctx, containerID, hit.Network, hit.text()); err != nil {
+		if err := instanceUpgradeHandler(h).dropOrStop(ctx, env, containerID, hit.Network, hit.text()); err != nil {
 			return "", err
 		}
 		return resource, nil

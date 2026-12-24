@@ -283,6 +283,15 @@ func engineCoded(err error) error {
 	return err
 }
 
+// forEveryone is what err says without an answer of Docker's, for a text that not only admins read. The caller logs err.
+func forEveryone(err error) string {
+	if !dockerapi.IsAnswer(err) {
+		return err.Error()
+	}
+	e := engine.Refused("", err)
+	return engine.Beside("", e.Code, e.Detail)
+}
+
 // reservedVia builds deps.panel: the NPM container's endpoint addresses, sorted and unmapped (none while the container
 // does not exist), and the first IPv4 subnet and gateway of the panel network (none while it does not exist).
 func reservedVia(docker dockerAPI) func(ctx context.Context, env core.Env) (proxy.Reserved, error) {

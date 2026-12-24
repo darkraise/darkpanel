@@ -130,7 +130,7 @@ func (h instanceUpgradeHandler) Recover(ctx context.Context, env core.Env) (core
 		// may still be the replacement.
 		if _, err := h.rollback(ctx, env, u); err != nil {
 			return core.RecoveryOutcome{State: core.RecoveryNeedsRepair,
-				Reason: "the rollback of the upgrade to " + u.ToImage + " failed: " + err.Error()}, nil
+				Reason: "the rollback of the upgrade to " + u.ToImage + " failed: " + forEveryone(err)}, nil
 		}
 		return core.RecoveryOutcome{State: core.RecoveryRolledBack}, nil
 	case "recorded", "stopped", "archiving", "archived":

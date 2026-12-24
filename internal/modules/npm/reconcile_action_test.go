@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/netip"
 	"strings"
 	"sync"
@@ -244,5 +246,70 @@ func TestW12jReconcileApplyRefusesWhenItsLookupsFail(t *testing.T) {
 		if nwEndpoint(t, h, user.ID) != nil {
 			t.Error("NPM stayed on a network where a literal forward holds its address")
 		}
+	})
+}
+
+// What Docker answers may quote a command line, so a text that everybody reads
+// has none of it.
+func TestNoTextForEveryoneHasDockersWords(t *testing.T) {
+	const words = "run --password placeholder"
+	answer := &dockerapi.APIError{StatusCode: http.StatusInternalServerError, Message: words}
+	clean := func(what, text string) {
+		t.Helper()
+		if strings.Contains(text, words) || !strings.Contains(text, "the agent's log on the host says why") {
+			t.Errorf("%s: %q, want it to send admins to the log in place of Docker's words", what, text)
+		}
+	}
+	reload := fmt.Errorf("npm: nginx reload: %w", answer)
+	for name, run := range map[string]func(t *testing.T) error{
+		"a reload after a leave": func(t *testing.T) error {
+			h, _ := w12gHit(t)
+			h.nginx.fail(reload)
+			_, err := w12gReconcile(t, h)
+			return err
+		},
+		"a reload before a join": func(t *testing.T) error {
+			h, user := nwSetup(t)
+			w12aSubnet(t, h, user)
+			h.nginx.fail(reload)
+			return w12gAttach(t, h, h.nm(), AttachInput{Network: nwNet, Claimant: nwClaimant, Target: "web"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var coded *errcode.Error
+			if err := run(t); !errors.As(err, &coded) || coded.Code != errcode.NPMUnhealthy {
+				t.Fatalf("error %v, want %s", err, errcode.NPMUnhealthy)
+			}
+			clean("the detail", coded.Detail)
+		})
+	}
+	for name, call := range map[string]string{"a rollback that cannot make the container": "CreateContainer", "one that cannot start it": "StartContainer"} {
+		t.Run(name, func(t *testing.T) {
+			f := urSetup(t)
+			f.replace(urTo)
+			f.record("waiting", "", f.archives())
+			f.h.docker.Fail(call, answer)
+			for _, when := range []string{"the recovery", "the next one, which reads the row"} {
+				out, err := f.recover()
+				if err != nil || out.State != core.RecoveryNeedsRepair {
+					t.Fatalf("%s: outcome %+v, %v; want needs_repair", when, out, err)
+				}
+				clean(when, out.Reason)
+			}
+		})
+	}
+	t.Run("a start that was not verified", func(*testing.T) {
+		held := heldCheck{Unverified: fmt.Errorf("npm: inspect: %w", engineCoded(answer))}
+		clean("the row", startedResult(held))
+		clean("the message", unverifiedText(held.Unverified))
+	})
+	t.Run("a network that it cannot leave", func(t *testing.T) {
+		h, _ := w12gHit(t)
+		h.docker.Fail("DisconnectNetwork", answer)
+		_, err := w12gReconcile(t, h)
+		if err == nil {
+			t.Fatal("the reconcile succeeded")
+		}
+		clean("the error", err.Error())
 	})
 }

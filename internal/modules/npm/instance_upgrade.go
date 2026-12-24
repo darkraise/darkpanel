@@ -484,7 +484,7 @@ type heldCheck struct {
 // error is set only for a hit that cannot be dropped: a hit on darkpanel-npm, the network NPM must not leave, and a
 // hit whose disconnect fails, after which the container is stopped. It runs under WithoutCancel: a container left
 // running at a forwarded address publishes NPM's API there.
-func (h instanceUpgradeHandler) verifyHeld(ctx context.Context, _ core.Env, containerID string, targets []forwardTarget) (heldCheck, error) {
+func (h instanceUpgradeHandler) verifyHeld(ctx context.Context, env core.Env, containerID string, targets []forwardTarget) (heldCheck, error) {
 	ctx = context.WithoutCancel(ctx)
 	docker := h.n.d.docker
 	var res heldCheck
@@ -507,7 +507,7 @@ func (h instanceUpgradeHandler) verifyHeld(ctx context.Context, _ core.Env, cont
 			if network == networkName {
 				return errcode.New(errcode.NPMReserved, text+"; it stays on "+networkName)
 			}
-			if err := h.dropOrStop(ctx, containerID, network, text); err != nil {
+			if err := h.dropOrStop(ctx, env, containerID, network, text); err != nil {
 				return err
 			}
 			delete(held, network)
@@ -569,15 +569,21 @@ func heldAddresses(c dockerapi.ContainerJSON) map[string][]netip.Addr {
 // dropOrStop takes the container containerID off network, where it holds a forwarded address as text says; when the
 // disconnect fails it stops the container, because one left running at a forwarded address publishes NPM's API there.
 // It runs under WithoutCancel for the same reason.
-func (h instanceUpgradeHandler) dropOrStop(ctx context.Context, containerID, network, text string) error {
+func (h instanceUpgradeHandler) dropOrStop(ctx context.Context, env core.Env, containerID, network, text string) error {
 	ctx = context.WithoutCancel(ctx)
 	err := h.dropNetwork(ctx, containerID, network)
 	if err == nil {
 		return nil
 	}
-	errs := []error{errors.New(text), errors.New("npm: disconnect it from network " + network + ": " + err.Error())}
+	failed := func(what string, err error) error {
+		if env.Log != nil {
+			env.Log.Warn("npm: "+what+" failed", "error", err)
+		}
+		return errors.New("npm: " + what + ": " + forEveryone(err))
+	}
+	errs := []error{errors.New(text), failed("disconnect it from network "+network, err)}
 	if _, stopErr := h.n.d.docker.StopContainer(ctx, containerID, instanceUpgradeStop); stopErr != nil {
-		errs = append(errs, errors.New("npm: stop container "+containerName+": "+stopErr.Error()))
+		errs = append(errs, failed("stop container "+containerName, stopErr))
 	}
 	return errors.Join(errs...)
 }
@@ -770,6 +776,9 @@ func (h instanceUpgradeHandler) rollback(ctx context.Context, env core.Env, u up
 		err = h.skipIntended(ctx, env)
 	}
 	if err != nil {
+		if env.Log != nil {
+			env.Log.Error("npm: the rollback of an upgrade failed", "change", u.ChangeID, "error", err)
+		}
 		if phaseErr := setUpgradeFailed(ctx, env.DB, u.ChangeID, from, upgradeResult(err), env.Clock.Now()); phaseErr != nil {
 			return held, errors.Join(err, phaseErr)
 		}
@@ -792,7 +801,7 @@ func startedResult(held heldCheck) string {
 }
 
 func unverifiedText(err error) string {
-	return "the started container's addresses were unverified: " + err.Error()
+	return "the started container's addresses were unverified: " + forEveryone(err)
 }
 
 // unverifiedStart is verifyStart's failure for a started original whose targets could not be read. It is its own type
@@ -819,7 +828,10 @@ func (h instanceUpgradeHandler) verifyStart(ctx context.Context, env core.Env, u
 			targets, err = h.n.forwardTargets(ctx, env)
 		}
 		if err != nil {
-			return heldCheck{}, unverifiedStart("the original Nginx Proxy Manager container was started but its addresses are unverified: " + err.Error())
+			if env.Log != nil {
+				env.Log.Warn("npm: the started original's addresses are unverified", "error", err)
+			}
+			return heldCheck{}, unverifiedStart("the original Nginx Proxy Manager container was started but its addresses are unverified: " + forEveryone(err))
 		}
 	}
 	held, err := h.verifyHeld(ctx, env, id, targets)
@@ -829,10 +841,10 @@ func (h instanceUpgradeHandler) verifyStart(ctx context.Context, env core.Env, u
 	return held, err
 }
 
-// upgradeResult is the result a failed transaction records: the first line of err, at most instanceUpgradeResultMax
-// characters.
+// upgradeResult is the result a failed transaction records: the first line of what err says to everybody, at most
+// instanceUpgradeResultMax characters.
 func upgradeResult(err error) string {
-	line, _, _ := strings.Cut(err.Error(), "\n")
+	line, _, _ := strings.Cut(forEveryone(err), "\n")
 	if r := []rune(line); len(r) > instanceUpgradeResultMax {
 		line = string(r[:instanceUpgradeResultMax])
 	}
