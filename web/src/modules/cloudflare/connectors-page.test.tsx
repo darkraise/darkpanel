@@ -158,7 +158,7 @@ describe("ConnectorsPage", () => {
     await cnTable()
     await user.click(screen.getByRole("button", { name: "Stop the connector of darkpanel-c1" }))
     const dialog = await screen.findByRole("dialog", { name: "Stop the connector of darkpanel-c1" })
-    expect(within(dialog).getByText("cloudflare.connector.stop/v1 on host h1")).toBeTruthy()
+    expect(within(dialog).getByText("cloudflare.connector.stop/v1 on host web-1")).toBeTruthy()
     await within(dialog).findByLabelText("Planned changes")
     expect(cnPlanCall(calls, "/api/v1/hosts/h1/actions/cloudflare.connector.stop/v1/plan")?.body).toEqual({ input: { tunnel: "t1" } })
     expect(calls.some((c) => c.path === "/api/v1/hosts/h1/modules/cloudflare/availability")).toBe(true)

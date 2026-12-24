@@ -71,7 +71,7 @@ const cpViews: { state: string; routes: Record<string, StubHandler>; modules: Mo
     routes: {},
     modules: [cpState("docker", true), cpState("alpha", true), cpState("firewall", true, false, "ufw is not installed")],
     ports: cpPorts,
-    ready: () => screen.findByText("The firewall module is unavailable: ufw is not installed."),
+    ready: () => screen.findByText("Firewall is unavailable on web-1: ufw is not installed."),
   },
   { state: "a failed exposure read", routes: { [CP_EXPOSURE]: CP_DOWN }, modules: cpOn, ports: cpPorts, ready: () => screen.findByText("the controller failed") },
   { state: "a failed container read", routes: { [CP_INSPECT]: CP_DOWN }, modules: cpOn, ports: cpPorts, ready: () => screen.findByRole("alert") },

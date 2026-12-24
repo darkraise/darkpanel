@@ -229,7 +229,7 @@ test.each<[why: string, view: ExposureView]>([
 test.each([
   { name: "not listed", firewall: null, text: "The firewall module is not enabled on this host." },
   { name: "disabled", firewall: cpState("firewall", false), text: "The firewall module is not enabled on this host." },
-  { name: "unavailable", firewall: cpState("firewall", true, false, "ufw is not installed"), text: "The firewall module is unavailable: ufw is not installed." },
+  { name: "unavailable", firewall: cpState("firewall", true, false, "ufw is not installed"), text: "Firewall is unavailable on web-1: ufw is not installed." },
 ])("without a usable firewall ($name) exposure says why and asks the firewall nothing", async ({ firewall, text }) => {
   const { calls } = cpRender({ host: cpHost(firewall) })
   expect(await screen.findByText(text)).toBeTruthy()
@@ -285,4 +285,12 @@ test.each([
   cpRender({ detail: { body: { output: cpDetail({ networks: [], networkOf: "vpn", ...over }) } } })
   expect(await screen.findByText(text)).toBeTruthy()
   expect(screen.queryByText("Not attached to any network.")).toBeNull()
+})
+
+test("an unavailable module offers no action and says why once, with the host's name", async () => {
+  const host = cpHost()
+  host.modules = host.modules.map((m) => (m.id === "alpha" ? cpState("alpha", true, false, "alpha is not installed.") : m))
+  cpRender({ host })
+  expect(await screen.findByText("ALPHA is unavailable on web-1: alpha is not installed.")).toBeTruthy()
+  expect(screen.queryByLabelText("alpha container")).toBeNull()
 })

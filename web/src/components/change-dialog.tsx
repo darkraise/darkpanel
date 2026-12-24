@@ -17,6 +17,8 @@ import {
   errorMessage,
   getAvailability,
   getChange,
+  HOSTS_QUERY_KEY,
+  listHosts,
   listSteps,
   planAction,
   revertChange,
@@ -572,7 +574,10 @@ export function ChangeDialog({ open, onOpenChange, title, note, ...body }: Chang
     onOpenChange(next)
   }
 
-  const where = body.target.hostId === undefined ? "on the controller" : `on host ${body.target.hostId}`
+  const { hostId } = body.target
+  // Only what the page has read already: the name is not worth a request.
+  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts, enabled: false })
+  const where = hostId === undefined ? "on the controller" : `on host ${hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId}`
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent>

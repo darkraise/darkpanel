@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import type { Change, Guard, Plan, Step } from "@/api/types"
-import { renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
+import { makeHost, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { ChangeDialog, type ChangeDialogProps } from "./change-dialog"
 
 const PLAN = "POST /api/v1/hosts/h1/actions/cdx.rule.set/v1/plan"
@@ -52,6 +52,14 @@ function cdxRender(routes: Record<string, StubHandler>, props: Partial<ChangeDia
 
 afterEach(() => {
   vi.useRealTimers()
+})
+
+test("names the host once the page has read the hosts, and asks for none itself", async () => {
+  const { client, calls } = cdxRender({ [PLAN]: { body: cdxPlan() } })
+  expect(await screen.findByText("cdx.rule.set/v1 on host h1")).toBeTruthy()
+  act(() => client.setQueryData(["hosts"], { hosts: [makeHost()] }))
+  expect(await screen.findByText("cdx.rule.set/v1 on host web-1")).toBeTruthy()
+  expect(calls.some((c) => c.path.includes("core.host.list"))).toBe(false)
 })
 
 test("plans on open, shows the diff and applies the plan", async () => {

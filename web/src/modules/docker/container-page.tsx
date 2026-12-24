@@ -164,14 +164,21 @@ function ModulesError({ error }: { error: unknown }) {
   )
 }
 
+function ModuleUnavailable({ label, hostName, reason }: { label: string; hostName: string; reason: string | null }) {
+  const why = (reason ?? "no reason was given").replace(/\.$/, "")
+  return <p className="wrap-anywhere">{`${label} is unavailable on ${hostName}: ${why}.`}</p>
+}
+
 function Exposure({
   hostId,
   containerRef: ref,
   modules,
   modulesPending,
   modulesError,
+  hostName,
 }: {
   hostId: string
+  hostName: string
   containerRef: ContainerRef
   modules: ModuleState[]
   modulesPending: boolean
@@ -193,7 +200,7 @@ function Exposure({
   } else if (firewall === undefined || !firewall.enabled) {
     body = <p>The firewall module is not enabled on this host.</p>
   } else if (!firewall.available) {
-    body = <p>{`The firewall module is unavailable: ${firewall.reason ?? "no reason was given"}.`}</p>
+    body = <ModuleUnavailable label="Firewall" hostName={hostName} reason={firewall.reason} />
   } else if (ref.ports.length === 0) {
     body = <p>This container publishes no ports.</p>
   } else if (exposure.isPending) {
@@ -248,7 +255,9 @@ export function ContainerPage({ hostId }: { hostId: string }) {
     queryFn: () => readAction<ContainerDetail>("docker.container.inspect", DOCKER_ACTION_VERSION, { container: containerId }, hostId),
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
-  const modules = hosts.data?.hosts.find((h) => h.id === hostId)?.modules ?? []
+  const host = hosts.data?.hosts.find((h) => h.id === hostId)
+  const modules = host?.modules ?? []
+  const hostName = host?.name ?? "this host"
 
   if (container.isPending) return <Spinner aria-label="Loading the container" />
   if (container.isError) {
@@ -265,10 +274,14 @@ export function ContainerPage({ hostId }: { hostId: string }) {
   const detail = container.data
   const ref = containerRef(hostId, detail)
   const onDone = () => void queryClient.invalidateQueries({ queryKey: ["resource", hostId] })
-  const actions = moduleRegistry
-    .filter((entry) => modules.some((s) => s.id === entry.id && s.enabled))
-    .flatMap((entry) => entry.containerActions ?? [])
-    .filter((action) => scopeAllows(scope, action.scope ?? "operate"))
+  const offers = moduleRegistry.flatMap((entry) => {
+    const state = modules.find((s) => s.id === entry.id && s.enabled)
+    const actions = (entry.containerActions ?? []).filter((action) => scopeAllows(scope, action.scope ?? "operate"))
+    return state === undefined || actions.length === 0 ? [] : [{ entry, state, actions }]
+  })
+  const actions = offers.flatMap((o) => (o.state.available ? o.actions : []))
+  // Exposure says it of the firewall.
+  const unavailable = offers.filter((o) => !o.state.available && o.entry.id !== FIREWALL_MODULE)
 
   return (
     <div className="flex flex-col gap-6">
@@ -298,7 +311,7 @@ export function ContainerPage({ hostId }: { hostId: string }) {
           <StatsPanel hostId={hostId} containerId={detail.id} />
         </CardContent>
       </Card>
-      <Exposure hostId={hostId} containerRef={ref} modules={modules} modulesPending={hosts.isPending} modulesError={hosts.error} />
+      <Exposure hostId={hostId} hostName={hostName} containerRef={ref} modules={modules} modulesPending={hosts.isPending} modulesError={hosts.error} />
       {hosts.isError ? (
         <Card>
           <CardHeader>
@@ -308,7 +321,7 @@ export function ContainerPage({ hostId }: { hostId: string }) {
             <ModulesError error={hosts.error} />
           </CardContent>
         </Card>
-      ) : actions.length === 0 ? null : (
+      ) : actions.length + unavailable.length === 0 ? null : (
         <Card>
           <CardHeader>
             <CardTitle>Actions</CardTitle>
@@ -320,6 +333,9 @@ export function ContainerPage({ hostId }: { hostId: string }) {
                   <action.render container={ref} onDone={onDone} />
                 </Suspense>
               </section>
+            ))}
+            {unavailable.map(({ entry, state }) => (
+              <ModuleUnavailable key={entry.id} label={entry.label} hostName={hostName} reason={state.reason} />
             ))}
           </CardContent>
         </Card>
