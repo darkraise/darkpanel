@@ -190,7 +190,7 @@ func expand(s Spec, tailscale []netip.Addr) []Endpoint {
 	case KindHTTPS:
 		return []Endpoint{{Addr: s.Addr, TLS: true, Retry: !s.Addr.Addr().IsLoopback()}}
 	case KindHTTP:
-		return []Endpoint{{Addr: s.Addr, Retry: !s.Addr.Addr().IsLoopback()}}
+		return []Endpoint{{Addr: s.Addr, Optional: s.Addr.Addr() == netip.IPv6Loopback(), Retry: !s.Addr.Addr().IsLoopback()}}
 	}
 	return nil
 }

@@ -122,6 +122,22 @@ func TestEndpoints(t *testing.T) {
 	}
 }
 
+// TestEndpointsAListedIPv6LoopbackIsOptional: the installer lists it for
+// another web port, and a host may lose IPv6 later.
+func TestEndpointsAListedIPv6LoopbackIsOptional(t *testing.T) {
+	specs, err := ParseSpecs([]string{"http://127.0.0.1:18080", "http://[::1]:18080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Endpoint{
+		{Addr: netip.MustParseAddrPort("127.0.0.1:18080")},
+		{Addr: netip.MustParseAddrPort("[::1]:18080"), Optional: true},
+	}
+	if got := Endpoints(specs, nil); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Endpoints = %v, want %v", got, want)
+	}
+}
+
 // TestEndpointsRetryAndTLSMerge: an explicit non-loopback listener is Retry,
 // the defaults and an explicit loopback one are not, and a plain listing of
 // a Tailscale address never strips its TLS (spec A21, A22).
