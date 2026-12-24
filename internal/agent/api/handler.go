@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/agent/wire"
@@ -100,6 +101,38 @@ type handler struct {
 	hello func(r *http.Request) error
 	// planInput refuses a plan's input before it reaches the agent.
 	planInput func(input json.RawMessage) error
+	absent    absences
+}
+
+// absenceRepeat is how long the same absence is not logged again.
+const absenceRepeat = time.Hour
+
+// absences remembers the last refusal logged for each code that tells of
+// something the host lacks or that does not answer, such as Docker or
+// Tailscale. A page asks for it every few seconds.
+type absences struct {
+	mu   sync.Mutex
+	last map[errcode.Code]absence
+}
+
+type absence struct {
+	text string
+	at   time.Time
+}
+
+// news reports whether text differs from what was last logged for code, or
+// was logged absenceRepeat ago.
+func (a *absences) news(code errcode.Code, text string, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if l, ok := a.last[code]; ok && l.text == text && now.Sub(l.at) < absenceRepeat {
+		return false
+	}
+	if a.last == nil {
+		a.last = map[errcode.Code]absence{}
+	}
+	a.last[code] = absence{text: text, at: now}
+	return true
 }
 
 // NewHandler serves the agent API on transport streams: the caller is the
@@ -897,7 +930,8 @@ type problem struct {
 
 // writeProblem answers err as problem details. A code outside the registry
 // becomes internal, and a 5xx answer carries only its title: the cause is
-// logged on the agent, never sent.
+// logged on the agent, never sent. Only a 500 is an error of the agent; the
+// other codes tell of what the host lacks and are logged once.
 func (h *handler) writeProblem(w http.ResponseWriter, err error) {
 	e := errcode.From(err)
 	code := e.Code
@@ -908,7 +942,11 @@ func (h *handler) writeProblem(w http.ResponseWriter, err error) {
 	p := problem{Type: "about:blank", Title: code.Title(), Status: status, Detail: e.Detail, Code: code, Errors: e.Fields}
 	if status >= http.StatusInternalServerError {
 		p.Detail, p.Errors = code.Title(), nil
-		h.cfg.Log.Error("api: request failed", "code", e.Code, "err", err)
+		if status == http.StatusInternalServerError {
+			h.cfg.Log.Error("api: request failed", "code", e.Code, "err", err)
+		} else if h.absent.news(code, err.Error(), time.Now()) {
+			h.cfg.Log.Info("api: request refused", "code", e.Code, "err", err)
+		}
 	}
 	if p.Detail == "" {
 		p.Detail = code.Title()

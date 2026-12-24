@@ -46,9 +46,12 @@ func writeProblem(w http.ResponseWriter, log *slog.Logger, err error) {
 	case !errcode.Known(code):
 		code = errcode.Internal
 	case code == errcode.Internal && errors.Is(err, context.Canceled):
-		code, level = errcode.Unavailable, slog.LevelInfo
+		code = errcode.Unavailable
 	}
 	status := code.Status()
+	if status != http.StatusInternalServerError {
+		level = slog.LevelInfo
+	}
 	p := problem{Type: "about:blank", Title: code.Title(), Status: status, Detail: e.Detail, Code: code, Errors: e.Fields}
 	if status >= http.StatusInternalServerError {
 		p.Detail, p.Errors = code.Title(), nil

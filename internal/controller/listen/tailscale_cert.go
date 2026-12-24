@@ -64,8 +64,9 @@ type pairCache struct {
 	mu      sync.Mutex
 	pair    *certPair
 	loading bool
-	// nextTry gates the handshake path after a failed read, so a tailscaled
-	// that does not answer is not asked again on every handshake.
+	// nextTry gates the reads after a failed one, so a tailscaled that is
+	// absent or has no certificate is not asked again on every handshake and
+	// every check.
 	nextTry time.Time
 	lastErr string
 }
@@ -128,9 +129,8 @@ func (c *pairCache) refresh() {
 
 // names returns the cached pair's name, reading the pair first when there is
 // none, when it was read certRecheck ago (an address change can give the node
-// a new MagicDNS name), or when it is due for renewal and nextTry has passed.
-// Only a due pair waits for nextTry, so a missing pair or a recheck is read
-// even right after a failure.
+// a new MagicDNS name), or when it is due for renewal. A missing pair and a due
+// one wait for nextTry; only a recheck is read even right after a failure.
 func (c *pairCache) names(ctx context.Context) ([]string, error) {
 	if c.d.Dispatch == nil {
 		return nil, nil
@@ -139,7 +139,8 @@ func (c *pairCache) names(ctx context.Context) ([]string, error) {
 	c.mu.Lock()
 	p, nextTry := c.pair, c.nextTry
 	c.mu.Unlock()
-	if p == nil || now.Sub(p.readAt) >= certRecheck || (!now.Before(p.renewAt) && !now.Before(nextTry)) {
+	mayTry := !now.Before(nextTry)
+	if (p == nil && mayTry) || (p != nil && (now.Sub(p.readAt) >= certRecheck || (!now.Before(p.renewAt) && mayTry))) {
 		rctx, cancel := context.WithTimeout(ctx, c.timeout)
 		c.read(rctx)
 		cancel()

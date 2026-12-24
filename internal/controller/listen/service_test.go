@@ -434,6 +434,11 @@ func TestServiceShutdownEndsACheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The cache keeps the system's time, by which its next read is a minute away.
+	cache := sharedPairs(deps)
+	cache.mu.Lock()
+	cache.nextTry = time.Time{}
+	cache.mu.Unlock()
 	checked := make(chan struct{})
 	go func() {
 		defer close(checked)

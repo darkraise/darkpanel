@@ -132,6 +132,19 @@ func TestWriteProblemOfARequestCutOff(t *testing.T) {
 	decodeProblem(t, rec, 423, errcode.LockHeld)
 }
 
+// TestWriteProblemLogsAnAbsenceAsNoError: a host that is offline or lacks Tailscale is no failure of the controller.
+func TestWriteProblemLogsAnAbsenceAsNoError(t *testing.T) {
+	for code, isError := range map[errcode.Code]bool{
+		errcode.HostOffline: false, errcode.TailscaleUnavailable: false, errcode.HostNoAnswer: false, errcode.ChangeRevertFailed: true,
+	} {
+		log, logged := testLog()
+		writeProblem(httptest.NewRecorder(), log, errcode.New(code, "the cause"))
+		if out := logged.String(); !strings.Contains(out, "the cause") || strings.Contains(out, "level=ERROR") != isError {
+			t.Errorf("%s: logged %q, want the cause, as an error: %v", code, out, isError)
+		}
+	}
+}
+
 func TestWriteProblemFields(t *testing.T) {
 	log, _ := testLog()
 	rec := httptest.NewRecorder()
