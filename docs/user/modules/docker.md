@@ -274,7 +274,8 @@ compares the object with what the change did, and then undo the change.
 
 The tabs of the web page show the resources. The containers tab starts, stops,
 restarts and removes a container. One that runs and fails its health check is
-marked `unhealthy`, and its project counts it. Opening a container shows:
+marked `unhealthy`, and its project counts it. One that Docker starts again and
+again is shown as `restarting`: **Stop** ends the loop. Opening a container shows:
 
 - why its health check fails: how often in a row, the exit code of the last check
   and what it printed;

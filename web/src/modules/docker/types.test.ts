@@ -30,6 +30,13 @@ test("dockerKey names the resource of one host", () => {
   expect(dockerKey("h4", "projects")).toEqual(["resource", "h4", "docker.projects"])
 })
 
+test("the counts keep an unhealthy and a restarting container apart", () => {
+  const values = (...cs: { state: string; health?: string }[]) => containerSegments(cs).map((s) => `${s.label} ${s.value}`)
+  expect(values({ state: "running" }, { state: "exited" })).toEqual(["Running 1", "Exited 1", "Other 0"])
+  expect(values({ state: "running", health: "healthy" }, { state: "running", health: "unhealthy" })).toEqual(["Running 1", "Unhealthy 1", "Exited 0", "Other 0"])
+  expect(values({ state: "running" }, { state: "restarting" }, { state: "created" })).toEqual(["Running 1", "Restarting 1", "Exited 0", "Other 1"])
+})
+
 // The types below have no fixture. Vitest strips types, so this test is
 // checked by `pnpm typecheck`: a missing, misspelled or mistyped member of
 // the agent's JSON fails the compilation of this file.

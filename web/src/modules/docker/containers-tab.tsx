@@ -17,7 +17,7 @@ import { useCanOnHost } from "@/session/can"
 import { DockerChange } from "./docker-change"
 import { containerState, matches, type Filter, type ImageState, type Offer } from "./image-updates"
 import { NoneYet } from "./none-yet"
-import { DOCKER_MODULE, containerPill, dockerKey, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
+import { DOCKER_MODULE, containerPill, dockerKey, hasProcess, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
 import { ImageStateView, UpdatesFrame } from "./updates"
 import type { ImageUpdatesView } from "./use-image-updates"
 
@@ -68,7 +68,7 @@ function ContainerRow({ container: c, image, operator, onChange, onSignIn }: Con
   // A check can take the row out of the list that the filter leaves.
   const row = useRef<HTMLTableRowElement>(null)
   useHandOver(row)
-  const running = c.state === "running"
+  const running = hasProcess(c)
   const owned = c.owner !== undefined && c.owner !== ""
   const act = (verb: string, action: string, Icon: LucideIcon) => {
     const label = `${verb} ${c.name}`

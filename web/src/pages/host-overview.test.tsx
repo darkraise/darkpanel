@@ -192,7 +192,7 @@ test("UI-4: the Docker, Firewall and Tailscale tiles show containers by state, r
   })
   renderWithProviders(<HostOverview host={makeHost({ id: "h1", modules: [on("docker"), on("firewall"), on("tailscale")] })} />)
   const docker = within(screen.getByRole("region", { name: "Docker" }))
-  await docker.findByRole("img", { name: "Containers: Running 2, Exited 1, Stopped 1" })
+  await docker.findByRole("img", { name: "Containers: Running 2, Exited 1, Other 1" })
   expect(await docker.findByText("Compose cannot run")).toBeTruthy()
   await userEvent.click(docker.getByRole("button", { name: "Why Compose cannot run" }))
   expect((await screen.findAllByText("/x/docker-compose is a symlink. Run on the host: sudo rm /x/docker-compose")).length).toBeGreaterThan(0)

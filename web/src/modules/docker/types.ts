@@ -229,15 +229,21 @@ export function containerPill(state: string, health?: string): { status: Status;
   return state === "running" && health === "unhealthy" ? { status: "warn", label: "unhealthy" } : { status: containerStatus(state), label: state }
 }
 
+// hasProcess tells whether Docker counts a container as running: one that it is
+// about to start again, or that is paused, can be stopped and not removed.
+export const hasProcess = (c: { state: string }) => ["running", "restarting", "paused"].includes(c.state)
+
 export function containerSegments(containers: { state: string; health?: string }[]): { status: Status; label: string; value: number }[] {
   const count = (pred: (state: string) => boolean) => containers.filter((c) => pred(containerPill(c.state, c.health).label)).length
   const unhealthy = count((s) => s === "unhealthy")
   const running = count((s) => s === "running") + unhealthy
+  const restarting = count((s) => s === "restarting")
   const exited = count((s) => s === "exited" || s === "dead")
   return [
     { status: "ok", label: "Running", value: running - unhealthy },
     ...(unhealthy > 0 ? [{ status: "warn" as const, label: "Unhealthy", value: unhealthy }] : []),
+    ...(restarting > 0 ? [{ status: "warn" as const, label: "Restarting", value: restarting }] : []),
     { status: "error", label: "Exited", value: exited },
-    { status: "off", label: "Other", value: containers.length - running - exited },
+    { status: "off", label: "Other", value: containers.length - running - restarting - exited },
   ]
 }

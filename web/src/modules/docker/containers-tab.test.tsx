@@ -90,6 +90,13 @@ test("a running container offers Stop and Restart and a stopped one offers Start
   expect(screen.getByRole("button", { name: "Remove db" }).hasAttribute("disabled")).toBe(false)
 })
 
+test.each(["restarting", "paused"])("a %s container can be stopped, and not removed", async (state) => {
+  ctRender([{ ...ctDb, state }])
+  const table = await screen.findByRole("table", { name: "Docker containers" })
+  expect(within(table).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Stop db", "Restart db", "Remove db"])
+  expect(screen.getByRole("button", { name: "Remove db" }).hasAttribute("disabled")).toBe(true)
+})
+
 test.each([
   { label: "Stop web", action: "docker.container.stop", container: ctWeb },
   { label: "Restart web", action: "docker.container.restart", container: ctWeb },
