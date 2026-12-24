@@ -256,7 +256,9 @@ func TestDpOnNFTables(t *testing.T) {
 			continue
 		}
 		if err == nil {
-			_, err = dpApply(h, n, "c1")
+			env = h.env("c1")
+			env.Exec = dpNFT{thHost: h, ip: tt.ip, ip6: ip6}
+			_, err = n.instanceDeploy().Handler.Apply(t.Context(), env, dpInput(dpEmail))
 		}
 		if c, ok := h.docker.container(containerName); err != nil || !ok || !c.State.Running {
 			t.Errorf("with the drop rules: %v, and a container: %t; want NPM deployed", err, ok)

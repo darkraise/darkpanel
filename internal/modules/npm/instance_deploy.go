@@ -20,6 +20,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/npm/npmapi"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
@@ -69,8 +70,17 @@ func (n nm) instanceDeploy() core.ActionDef {
 // deployHandler is the handler of npm.instance.deploy.
 type deployHandler struct{ n nm }
 
-// deployAvailable requires Docker 28.0 or later with its raw-table protection loaded.
+// deployAvailable is checkDocker, but for a Docker that somebody has stopped: the controller asks this whenever
+// anybody looks at the module, and a connection would start it. The deploy's own check starts it.
 func (n nm) deployAvailable(ctx context.Context, env core.Env) error {
+	if firewall.DockerStopped(ctx, env) {
+		return nil
+	}
+	return n.checkDocker(ctx, env)
+}
+
+// checkDocker requires Docker 28.0 or later with its raw-table protection loaded.
+func (n nm) checkDocker(ctx context.Context, env core.Env) error {
 	info, err := n.d.info(ctx)
 	if err != nil {
 		return engineCoded(err)
@@ -123,8 +133,8 @@ func checkAcmeEmail(email string) error {
 	return nil
 }
 
-// precheck refuses a deploy the host cannot take: a bad email, an instance already recorded, an Engine object of the
-// module's names, a listener on 80/tcp or 443/tcp, or an installed DERP server.
+// precheck refuses a deploy the host cannot take: a bad email, an instance already recorded, a Docker that checkDocker
+// refuses, an Engine object of the module's names, a listener on 80/tcp or 443/tcp, or an installed DERP server.
 func (h deployHandler) precheck(ctx context.Context, env core.Env, in DeployInput) error {
 	if err := checkAcmeEmail(in.AcmeEmail); err != nil {
 		return err
@@ -135,6 +145,9 @@ func (h deployHandler) precheck(ctx context.Context, env core.Env, in DeployInpu
 	}
 	if ok {
 		return core.Definite(errcode.New(errcode.InvalidInput, "Nginx Proxy Manager is already deployed on this host"))
+	}
+	if err := h.n.checkDocker(ctx, env); err != nil {
+		return core.Definite(err)
 	}
 	if err := h.checkEngine(ctx); err != nil {
 		return err

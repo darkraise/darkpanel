@@ -379,3 +379,25 @@ func TestW12jReconcileThrottlesAHitWhoseLookupKeepsFailing(t *testing.T) {
 		t.Error("NPM stayed on the network once the lookup answered")
 	}
 }
+
+// The controller asks for the availability of the deploy whenever anybody looks at the module, which would start a
+// Docker that somebody has stopped. The deploy itself starts it, and makes the check then.
+func TestDeployAvailabilityLeavesAStoppedDockerAlone(t *testing.T) {
+	h := newTHHost(t)
+	n := h.nm()
+	n.d.raw = func(context.Context, core.Env) (bool, error) { return false, nil }
+	env := h.env("")
+	units := &stoppedUnits{}
+	env.Units = platform.ScopeUnits(units, module{n: n}.Manifest())
+	def, asked := n.instanceDeploy(), len(h.docker.calls())
+	if err := def.Spec.Available(t.Context(), env); err != nil || len(h.docker.calls()) != asked {
+		t.Errorf("the check of a stopped Docker: %v, and it asked %q", err, h.docker.calls()[asked:])
+	}
+	if _, err := def.Handler.Plan(t.Context(), env, dpInput(dpEmail)); errcode.From(err).Code != errcode.ModuleUnavailable {
+		t.Errorf("the plan on a host without Docker's rules: %v, want %s", err, errcode.ModuleUnavailable)
+	}
+	units.runs.Store(true)
+	if err := def.Spec.Available(t.Context(), env); errcode.From(err).Code != errcode.ModuleUnavailable {
+		t.Errorf("the check of a Docker that runs without its rules: %v, want %s", err, errcode.ModuleUnavailable)
+	}
+}
