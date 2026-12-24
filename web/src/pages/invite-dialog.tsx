@@ -67,6 +67,7 @@ export function AccessFields({ prefix, value, onChange }: { prefix: string; valu
         ))}
       </div>
       {groups.data?.groups.length === 0 && <p className="text-sm text-muted-foreground">No host groups yet: access can only cover all hosts.</p>}
+      <p className="text-xs text-muted-foreground">On the controller&apos;s own host a member is never more than a viewer.</p>
     </fieldset>
   )
 }

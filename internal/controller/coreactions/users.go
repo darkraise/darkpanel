@@ -297,6 +297,27 @@ func grantText(g auth.Grant, names map[string]string) string {
 	return fmt.Sprintf("%s on group %s", g.Role, names[g.Target])
 }
 
+// ownHostLines says that a grant as operator covers the controller's own host,
+// where a member stays a viewer (ADR 0018).
+func ownHostLines(ctx context.Context, q *sql.DB, grants []auth.Grant) ([]core.DiffLine, error) {
+	for _, g := range grants {
+		if g.Role != auth.GrantOperator {
+			continue
+		}
+		var name string
+		err := q.QueryRowContext(ctx, `SELECT name FROM core_hosts h WHERE is_local = 1 AND (? = '*' OR EXISTS
+			(SELECT 1 FROM core_host_group_members m WHERE m.host_id = h.id AND m.group_id = ?))`, g.Target, g.Target).Scan(&name)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			continue
+		case err != nil:
+			return nil, fmt.Errorf("coreactions: read the controller's own host: %w", err)
+		}
+		return []core.DiffLine{{Op: " ", Text: fmt.Sprintf("on %s, the controller's own host, a member is never more than a viewer", name)}}, nil
+	}
+	return nil, nil
+}
+
 type userInvite struct{ m module }
 
 func (h userInvite) Plan(ctx context.Context, env core.Env, in InviteInput) (core.PlanOutcome, error) {
@@ -330,6 +351,11 @@ func (h userInvite) Plan(ctx context.Context, env core.Env, in InviteInput) (cor
 		diff = append(diff, core.DiffLine{Op: "+", Text: "grant: " + grantText(g, names)})
 		state = append(state, g.Target, names[g.Target])
 	}
+	own, err := ownHostLines(ctx, env.DB.Read(), in.Grants)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	diff = append(diff, own...)
 	if in.Role == auth.RoleMember && len(in.Grants) == 0 {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "no grants: the member sees no host until it is given some"})
 	}
@@ -709,6 +735,11 @@ func (h userSetGrants) Plan(ctx context.Context, env core.Env, in SetGrantsInput
 	case len(want) == 0:
 		diff = append(diff, core.DiffLine{Op: " ", Text: "no grants: the member sees no host until it is given some"})
 	}
+	own, err := ownHostLines(ctx, env.DB.Read(), want)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	diff = append(diff, own...)
 	diff = append(diff, core.DiffLine{Op: " ", Text: "compensated by core.user.set-grants with the previous grants"})
 	state := append([]string{p.ID, p.Role}, keptState...)
 	state = append(append(state, oldState...), newState...)

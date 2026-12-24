@@ -260,6 +260,45 @@ func TestUserInviteRefusesATakenIdentityAtPlan(t *testing.T) {
 	}
 }
 
+// TestGrantPlansNameTheControllersOwnHost: an operator on it stays a viewer there, which on an installation with one
+// host is all there is.
+func TestGrantPlansNameTheControllersOwnHost(t *testing.T) {
+	e := newTestEnv(t)
+	_, admin := e.activeUser("root")
+	e.addHost("h1", "alpha", true)
+	e.addHost("h2", "web1", false)
+	for id, host := range map[string]string{"own": "h1", "other": "h2"} {
+		e.exec(`INSERT INTO core_host_groups (id, name, created_at) VALUES (?, ?, '2026-12-24T00:00:00Z')`, id, "group "+id)
+		e.exec(`INSERT INTO core_host_group_members (group_id, host_id) VALUES (?, ?)`, id, host)
+	}
+	if _, err := e.auth.Invite(context.Background(), auth.InviteRequest{Username: "mia", Role: auth.RoleMember}); err != nil {
+		t.Fatal(err)
+	}
+	const line = "on alpha, the controller's own host, a member is never more than a viewer"
+	for _, tt := range []struct {
+		grant auth.Grant
+		want  bool
+	}{
+		{auth.Grant{Target: "*", Role: auth.GrantOperator}, true},
+		{auth.Grant{Target: "own", Role: auth.GrantOperator}, true},
+		{auth.Grant{Target: "own", Role: auth.GrantViewer}, false},
+		{auth.Grant{Target: "other", Role: auth.GrantOperator}, false},
+	} {
+		for action, in := range map[string]any{
+			"core.user.invite":     InviteInput{Username: "bob", Role: auth.RoleMember, Grants: []auth.Grant{tt.grant}},
+			"core.user.set-grants": SetGrantsInput{Username: "mia", Grants: []auth.Grant{tt.grant}},
+		} {
+			pv, err := e.plan(admin, action, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(diffText(pv.Diff), line); got != tt.want {
+				t.Errorf("%s with %+v: diff %+v names the host: %v, want %v", action, tt.grant, pv.Diff, got, tt.want)
+			}
+		}
+	}
+}
+
 // TestSetRolePlanNamesOnlyALiveLink: the set-role plan says the enrollment
 // link ends only while the user holds a link that still works.
 func TestSetRolePlanNamesOnlyALiveLink(t *testing.T) {
