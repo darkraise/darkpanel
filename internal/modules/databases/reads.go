@@ -252,11 +252,21 @@ func (h instanceList) Read(ctx context.Context, env core.Env, _ NoInput) (Instan
 	}
 	for _, v := range volumes {
 		if name, ok := volumeInstance(v.Name); ok && !recorded[name] {
-			out.KeptVolumes = append(out.KeptVolumes, KeptVolume{Name: v.Name, Instance: name, CreatedAt: v.CreatedAt})
+			out.KeptVolumes = append(out.KeptVolumes, KeptVolume{Name: v.Name, Instance: name, CreatedAt: inUTC(v.CreatedAt)})
 		}
 	}
 	slices.SortFunc(out.KeptVolumes, func(a, b KeptVolume) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// inUTC is a time of Docker's, which has the host's zone, as every other time of
+// the list.
+func inUTC(at string) string {
+	t, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return at
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 // view is row with what the daemon and the engine say about it. A size the
