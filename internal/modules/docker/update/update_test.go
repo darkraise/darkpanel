@@ -1130,53 +1130,93 @@ func TestUpMakesAnew(t *testing.T) {
 		all     = "up -d --no-build --remove-orphans"
 		missing = "up -d --no-build --pull missing --remove-orphans"
 		web     = "up -d --no-build --pull missing --force-recreate --no-deps -- web"
+		db      = "up -d --no-build --pull missing --force-recreate --no-deps -- db"
+		config  = "config --format json"
+		unready = "dependency failed to start: container shop-db-1 is unhealthy"
 	)
 	joined := dockerapi.HostConfig{NetworkMode: "container:c-web"}
 	for name, tc := range map[string]struct {
 		services []string // of the project
 		use      dockerapi.HostConfig
+		depends  string   // the label of db
 		stderr   []string // of each up, "" for one that succeeds
 		made     bool     // the first up makes the container of web anew
+		stopped  bool     // web does not run before the first up
+		dropped  bool     // the files have no service db
 		want     []string
 		fails    string
 	}{
-		"left as it was":         {want: []string{all, web}},
-		"recreated by the first": {made: true, want: []string{all}},
-		"a joined network":       {use: joined, want: []string{all, web, missing}},
-		"volumes of it":          {use: dockerapi.HostConfig{VolumesFrom: []string{"c-web:ro"}}, want: []string{all, web, missing}},
+		"the first up leaves it":    {want: []string{all, web}},
+		"the first up makes it":     {made: true, want: []string{all}},
+		"the first up starts it":    {stopped: true, want: []string{all}},
+		"another uses its network":  {use: joined, want: []string{all, web, config, db}},
+		"another uses its volumes":  {use: dockerapi.HostConfig{VolumesFrom: []string{"c-web:ro"}}, want: []string{all, web, config, db}},
+		"one of no service uses it": {use: joined, dropped: true, want: []string{all, web, config}},
 		"some services": {services: []string{"db", "web"}, use: joined, want: []string{
 			"up -d --no-build --remove-orphans --no-deps --scale=db=1 --scale=web=1 -- db web",
 			"up -d --no-build --pull missing --force-recreate --no-deps --scale=web=1 -- web",
-			"up -d --no-build --pull missing --remove-orphans --no-deps --scale=db=1 --scale=web=1 -- db web"}},
-		"the project fails": {stderr: []string{"Error response from daemon: Bind for 0.0.0.0:80 failed: port is already allocated"}, want: []string{all}, fails: "port 80"},
-		"it waits for the old value": {stderr: []string{"dependency failed to start: container shop-web-1 is unhealthy"},
+			config,
+			"up -d --no-build --pull missing --force-recreate --no-deps --scale=db=1 -- db"}},
+		"the up fails": {stderr: []string{"Error response from daemon: Bind for 0.0.0.0:80 failed: port is already allocated"}, want: []string{all}, fails: "port 80"},
+		"another waits for it": {stderr: []string{"dependency failed to start: container shop-web-1 is unhealthy"},
 			want: []string{all, web, missing}},
-		"it waits for another one": {stderr: []string{"dependency failed to start: container shop-db-1 is unhealthy", "", "dependency failed to start: container shop-db-1 is unhealthy"},
+		"another waits for its service": {stderr: []string{`service "web" didn't complete successfully: exit 1`},
+			want: []string{all, web, missing}},
+		"it waits for one that depends on it": {depends: "cache:service_started:false,web:service_healthy:true", stderr: []string{unready, "", unready},
 			want: []string{all, web, missing}, fails: "container shop-db-1"},
-		"it waits for the new one": {made: true, stderr: []string{"dependency failed to start: container shop-web-1 is unhealthy"},
+		"it waits for one that does not": {depends: "cache:service_started:false", stderr: []string{unready},
+			want: []string{all}, fails: "container shop-db-1"},
+		"another waits for the one it made": {made: true, stderr: []string{"dependency failed to start: container shop-web-1 is unhealthy"},
 			want: []string{all}, fails: "container shop-web-1"},
-		"the new one fails": {stderr: []string{"", "no such device"}, want: []string{all, web}, fails: "exit status 1"},
+		"another waits for the one it started": {stopped: true, stderr: []string{"dependency failed to start: container shop-web-1 is unhealthy"},
+			want: []string{all}, fails: "container shop-web-1"},
+		"the new one fails": {stderr: []string{"", "no such device"}, want: []string{all, web},
+			fails: "docker.compose_unavailable: the project is up, but service web could not be made anew to get its new value: the docker compose up command of project shop failed with exit status 1"},
+		"the one that uses it fails": {use: joined, stderr: []string{"", "", "no such device"}, want: []string{all, web, config, db},
+			fails: "the project is up, but service db could not be made anew after the one whose network"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			api, run, d := shopRig()
-			db := api.containers["c-db"]
-			db.HostConfig = tc.use
-			api.containers["c-db"] = db
+			c := api.containers["c-db"]
+			c.HostConfig, c.Config.Labels[dependsLabel] = tc.use, tc.depends
+			api.containers["c-db"] = c
+			if tc.stopped {
+				api.setState("c-web", dockerapi.ContainerState{Status: "exited", ExitCode: 1})
+			}
+			anew := func(id string) {
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				c := api.containers[id]
+				delete(api.containers, id)
+				c.ID += "2"
+				c.HostConfig = dockerapi.HostConfig{}
+				api.containers[c.ID] = c
+			}
 			ups := 0
-			run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
+			run.answer = func(_ context.Context, cmd core.Cmd, verb string) *core.CmdResult {
+				if verb == "config" {
+					if tc.dropped {
+						return &core.CmdResult{Stdout: []byte(`{"services": {"web": {}}}`)}
+					}
+					return &core.CmdResult{Stdout: []byte(`{"services": {"web": {}, "db": {}}}`)}
+				}
 				if verb != "up" {
 					return &core.CmdResult{}
 				}
-				if ups++; tc.made && ups == 1 {
-					api.mu.Lock()
-					c := api.containers["c-web"]
-					delete(api.containers, "c-web")
-					c.ID = "c-web2"
-					api.containers[c.ID] = c
-					api.mu.Unlock()
-				}
+				ups++
 				if ups <= len(tc.stderr) && tc.stderr[ups-1] != "" {
+					if tc.made && ups == 1 {
+						anew("c-web")
+					}
 					return &core.CmdResult{ExitCode: 1, Stderr: []byte(tc.stderr[ups-1])}
+				}
+				switch {
+				case tc.made && ups == 1:
+					anew("c-web")
+				case slices.Contains(cmd.Args, "--force-recreate"):
+					anew("c-" + cmd.Args[len(cmd.Args)-1])
+				case tc.stopped:
+					api.setState("c-web", running)
 				}
 				return &core.CmdResult{}
 			}

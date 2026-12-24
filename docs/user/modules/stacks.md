@@ -162,7 +162,7 @@ saved one, and a name you remove goes when you save.
   `stacks.env_unencodable`. Containers see new values at the next deploy or
   update, an automatic one included. That goes for a config or secret with
   `environment` or `content` too, whose value Compose itself does not compare:
-  Darkpanel makes the containers of such a service anew when the value changed,
+  Darkpanel makes the running containers of such a service anew when the value changed,
   after the other services are up, and the plan says so. It keeps a keyed fingerprint of the values for this. A
   stack that a version up to 1.0.0-rc.6 deployed has none yet, so these
   containers are made anew once.

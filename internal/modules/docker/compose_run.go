@@ -198,16 +198,18 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 	return lines, sure
 }
 
-// renewed are the services with containers in cs that an up of r has to make
-// anew: they are given a config or secret by its value, which Compose does not
-// compare, and the project's files are not those that Darkpanel last ran.
+// renewed are the services with running containers in cs that an up of r has to
+// make anew: they are given a config or secret by its value, which Compose does
+// not compare, and the project's files are not those that Darkpanel last ran. A
+// container that does not run gets the value when it is started.
 func renewed(r composeRun, cs []dockerapi.ContainerJSON) []string {
 	if r.Project.RunHash == r.Hash {
 		return nil
 	}
 	var out []string
 	for _, s := range slices.Sorted(maps.Keys(r.Config.Services)) {
-		if r.Config.GivenByValue(s) != "" && r.Config.Services[s].Containers() > 0 && len(containersOf(cs, s)) > 0 {
+		if r.Config.GivenByValue(s) != "" && r.Config.Services[s].Containers() > 0 &&
+			slices.ContainsFunc(containersOf(cs, s), func(c dockerapi.ContainerJSON) bool { return c.State.Running }) {
 			out = append(out, s)
 		}
 	}

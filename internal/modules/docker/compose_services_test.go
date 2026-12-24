@@ -791,6 +791,13 @@ func TestUpRenewsWhatIsGivenByValue(t *testing.T) {
 	}
 	w.h.files["/srv/shop/.env"] = dkFile{Mode: 0o600, Data: []byte("V=two\n")}
 	run("after a change", true)
+
+	// One that does not run gets the value from Compose, which starts it.
+	w.h.files["/srv/shop/.env"] = dkFile{Mode: 0o600, Data: []byte("V=three\n")}
+	if _, err := w.h.docker.StopContainer(ctx, dkID("shop-web-1"), 0); err != nil {
+		t.Fatal(err)
+	}
+	run("after a change with a stopped container", false)
 }
 
 // Compose pulls the image of some services at an up although the host has it,

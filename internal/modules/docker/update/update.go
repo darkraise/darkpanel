@@ -33,6 +33,8 @@ const (
 	projectLabel = "com.docker.compose.project"
 	serviceLabel = "com.docker.compose.service"
 	oneOffLabel  = "com.docker.compose.oneoff"
+	// dependsLabel is "<service>:<condition>:<restart>,...".
+	dependsLabel = "com.docker.compose.depends_on"
 	// NumberLabel tells the containers of a service apart, from 1 on.
 	NumberLabel = "com.docker.compose.container-number"
 )
@@ -184,11 +186,12 @@ func Up(ctx context.Context, d Deps, p Project) error { return up(ctx, d, p, nil
 // up runs up with flags on p, or, when it is given some, on services alone,
 // which leaves out those they depend on.
 //
-// The containers of Anew that this leaves as they were follow in a run of their
-// own, since Compose makes either all that it is given anew or those alone whose
-// configuration changed. It comes second, because a new container may need what
-// the first run frees, such as a port that another service had, and so that a
-// project which does not come up keeps them.
+// The containers of Anew that this leaves running as they were follow in a run
+// of their own, since Compose makes either all that it is given anew or those
+// alone whose configuration changed. It comes second, because a new container may
+// need what the first run frees, such as a port that another service had. When
+// the first run fails they keep running, unless it waited for one of them, or for
+// one that depends on them.
 func up(ctx context.Context, d Deps, p Project, services []string, flags ...string) error {
 	if err := ClearCut(ctx, d.Docker, p.Name, services...); err != nil {
 		return err
@@ -212,8 +215,8 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 		return p.upAlone(ctx, d, services, verb...)
 	}
 	err := run(flags...)
-	// What the others wait for in vain may be a container with the old value.
-	waited := errors.Is(err, errWaited)
+	var unready waitedFor
+	waited := errors.As(err, &unready)
 	if len(was) == 0 || err != nil && !waited {
 		return err
 	}
@@ -221,29 +224,86 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 	if lerr != nil {
 		return cmp.Or(err, lerr)
 	}
+	// Compose gives a container the values that the files have now whenever it
+	// starts it, so one that did not run has them, and a job must not run twice.
 	old := slices.DeleteFunc(was, func(o dockerapi.ContainerJSON) bool {
-		return !slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool { return c.ID == o.ID })
+		return !o.State.Running || !slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool { return c.ID == o.ID })
 	})
-	if len(old) == 0 {
+	if len(old) == 0 || waited && !unready.needs(now, servicesOf(old)) {
 		return err
 	}
-	var left []string
-	for _, o := range old {
-		left = append(left, o.Config.Labels[serviceLabel])
-	}
-	slices.Sort(left)
 	// The images are those that the first run used.
-	missing := []string{"--pull", "missing"}
-	if err := p.upAlone(ctx, d, slices.Compact(left), slices.Concat([]string{"up", "-d", "--no-build"}, missing, []string{"--force-recreate"})...); err != nil {
+	remake := func(cs []dockerapi.ContainerJSON, why string) error {
+		names := servicesOf(cs)
+		err := p.upAlone(ctx, d, names, "up", "-d", "--no-build", "--pull", "missing", "--force-recreate")
+		if err == nil {
+			return nil
+		}
+		lead := "service " + strings.Join(names, ", ") + " could not be made anew " + why
+		if !waited {
+			lead = "the project is up, but " + lead
+		}
+		return led(lead, err)
+	}
+	if err := remake(old, "to get its new value"); err != nil {
 		return err
 	}
-	// Compose recreates a container that uses one which is gone.
-	if waited || slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool {
-		return slices.ContainsFunc(old, func(o dockerapi.ContainerJSON) bool { return uses(c, o) })
-	}) {
-		return run(missing...)
+	if waited {
+		if err := run("--pull", "missing"); err != nil {
+			return err
+		}
+		waited = false
 	}
-	return nil
+	// What uses the network, processes, IPC or volumes of a container that is gone
+	// is of no use. A whole run would start each job again, and leaves one alone
+	// that names the container and not the service.
+	for gone := old; ; {
+		cs, err := containers(ctx, d.Docker, p.Name, services...)
+		if err != nil {
+			return err
+		}
+		cs = slices.DeleteFunc(cs, func(c dockerapi.ContainerJSON) bool {
+			return !slices.ContainsFunc(gone, func(o dockerapi.ContainerJSON) bool { return uses(c, o) })
+		})
+		if len(cs) == 0 {
+			return nil
+		}
+		declared, err := p.declared(ctx, d.Exec)
+		if err != nil {
+			return err
+		}
+		gone = slices.DeleteFunc(cs, func(c dockerapi.ContainerJSON) bool {
+			_, ok := declared[c.Config.Labels[serviceLabel]]
+			return !ok
+		})
+		if len(gone) == 0 {
+			return nil
+		}
+		if err := remake(gone, "after the one whose network, processes, IPC or volumes it uses"); err != nil {
+			return err
+		}
+	}
+}
+
+// servicesOf are the services of cs, sorted.
+func servicesOf(cs []dockerapi.ContainerJSON) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Config.Labels[serviceLabel])
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// led is err with lead before what it says.
+func led(lead string, err error) error {
+	var e *errcode.Error
+	if !errors.As(err, &e) {
+		return fmt.Errorf("%s: %w", lead, err)
+	}
+	with := *e
+	with.Detail = lead + ": " + e.Detail
+	return &with
 }
 
 // upAlone runs verb, an up, on services without those they depend on.
@@ -368,21 +428,41 @@ func named(verb []string) []string {
 	return nil
 }
 
+// service is what the routine reads of a service in p's resolved configuration.
+type service struct {
+	Image    string                          `json:"image"`
+	Volumes  []struct{ Type, Source string } `json:"volumes"`
+	PreStart []struct{ Image string }        `json:"pre_start"`
+}
+
+// declared are the services that p's files have with its profiles. The error
+// leaves out what Compose printed.
+func (p Project) declared(ctx context.Context, x core.Runner) (map[string]service, error) {
+	ctx, cancel := context.WithTimeout(ctx, imagesTimeout)
+	defer cancel()
+	args := p.Args("config", "--format", "json")
+	res, err := x.Run(ctx, core.Cmd{Path: DockerPath, Args: args, MaxMemory: p.MaxMemory})
+	if err != nil {
+		return nil, fmt.Errorf("update: docker compose config for %s: %w", p.label(), err)
+	}
+	if res.ExitCode != 0 {
+		return nil, failure(p, args, "config", res)
+	}
+	var cfg struct {
+		Services map[string]service `json:"services"`
+	}
+	if json.Unmarshal(res.Stdout, &cfg) != nil {
+		return nil, fmt.Errorf("update: docker compose config for %s answered no JSON", p.label())
+	}
+	return cfg.Services, nil
+}
+
 // images are the references that the services of p name, or services alone when
 // it is given some, as Registries.Explain takes them; none when Compose does not
 // tell.
 func (p Project) images(ctx context.Context, x core.Runner, services []string) map[string]string {
-	ctx, cancel := context.WithTimeout(ctx, imagesTimeout)
-	defer cancel()
-	res, err := x.Run(ctx, core.Cmd{Path: DockerPath, Args: p.Args("config", "--format", "json"), MaxMemory: p.MaxMemory})
-	var cfg struct {
-		Services map[string]struct {
-			Image    string                          `json:"image"`
-			Volumes  []struct{ Type, Source string } `json:"volumes"`
-			PreStart []struct{ Image string }        `json:"pre_start"`
-		} `json:"services"`
-	}
-	if err != nil || res.ExitCode != 0 || json.Unmarshal(res.Stdout, &cfg) != nil {
+	all, err := p.declared(ctx, x)
+	if err != nil {
 		return nil
 	}
 	images := map[string]string{}
@@ -391,7 +471,7 @@ func (p Project) images(ctx context.Context, x core.Runner, services []string) m
 			images[name] = image
 		}
 	}
-	for name, s := range cfg.Services {
+	for name, s := range all {
 		if len(services) > 0 && !slices.Contains(services, name) {
 			continue
 		}
@@ -416,19 +496,49 @@ var (
 	notCompleted = lazyregexp.New(`service "([a-zA-Z0-9._-]+)" didn't complete successfully: (exit \d+)`)
 )
 
-// errWaited is the cause of a failure that ended a wait for another container.
-var errWaited = errors.New("a container that another one waits for did not get ready")
+// waitedFor is the cause of a failure that ended a wait for another container,
+// of which Compose named either the container or the service.
+type waitedFor struct{ container, service string }
+
+func (waitedFor) Error() string { return "a container that another one waits for did not get ready" }
+
+// needs reports whether what w waited for is of one of services, or depends on
+// one, directly or not, as the labels of the project's containers cs say.
+func (w waitedFor) needs(cs []dockerapi.ContainerJSON, services []string) bool {
+	next := []string{w.service}
+	for _, c := range cs {
+		if w.container != "" && c.Name == "/"+w.container {
+			next = append(next, c.Config.Labels[serviceLabel])
+		}
+	}
+	for i := 0; i < len(next); i++ {
+		if slices.Contains(services, next[i]) {
+			return true
+		}
+		for _, c := range cs {
+			if c.Config.Labels[serviceLabel] != next[i] {
+				continue
+			}
+			for on := range strings.SplitSeq(c.Config.Labels[dependsLabel], ",") {
+				if s, _, _ := strings.Cut(on, ":"); !slices.Contains(next, s) {
+					next = append(next, s)
+				}
+			}
+		}
+	}
+	return false
+}
 
 // cause names, of the common reasons of a failed run, the one that Compose
 // wrote to stderr, "" when it is none of them. It repeats a port and the name of
-// a container or a service and nothing else. is is errWaited for a wait that
+// a container or a service and nothing else. is is a waitedFor for a wait that
 // ended.
 func cause(stderr string) (why string, is error) {
 	if m := notStarted.FindStringSubmatch(stderr); m != nil {
-		return "container " + m[1] + ", which another one waits for, " + m[2] + "; its log may say why", errWaited
+		return "container " + m[1] + ", which another one waits for, " + m[2] + "; its log may say why", waitedFor{container: m[1]}
 	}
 	if m := notCompleted.FindStringSubmatch(stderr); m != nil {
-		return "service " + m[1] + ", which another one waits for, ended with " + m[2] + "; its log may say why", errWaited
+		return "service " + m[1] + ", which another one waits for, ended with " + m[2] + "; its log may say why", waitedFor{service: m[1]}
 	}
 	for line := range strings.Lines(stderr) {
 		if _, answer, ok := strings.Cut(line, "Error response from daemon: "); ok {

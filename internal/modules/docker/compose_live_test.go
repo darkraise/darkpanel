@@ -576,6 +576,62 @@ func TestComposeUpdateLive(t *testing.T) {
 			l.t.Errorf("the next plan is (%v)\n%s", err, text)
 		}
 	})
+	run("a network by the name of a container made anew", func(l *live) {
+		file := func(value string) string {
+			return "services:\n  web:\n    SLEEPS\n    container_name: PROJECT-base\n    configs: [v]\n" +
+				"  app:\n    THREE\n    network_mode: \"container:PROJECT-base\"\n    depends_on: [web]\n" +
+				"  next:\n    THREE\n    container_name: PROJECT-next\n    network_mode: service:app\n" +
+				"  job:\n    image: " + l.ref + "\n    command: sh -c 'echo ran >> /out/job'\n    mem_limit: 32m\n    ALONE\n    volumes: [\"" + l.dir + ":/out\"]\n" +
+				"configs:\n  v: {content: " + value + "}\n"
+		}
+		l.start(file("one"))
+		l.write("compose.yaml", file("two"))
+		l.up()
+		l.runs("after the up", "app-1 running three, base running one, job-1 exited one, next running three")
+		for _, name := range []string{"-app-1", "-next"} {
+			if got := liveDocker(l.t, "exec", l.name+name, "ls", "/sys/class/net"); !strings.Contains(got, "eth0") {
+				l.t.Errorf("%s has the network devices %q, want eth0", name, got)
+			}
+		}
+		if got := liveDocker(l.t, "exec", l.name+"-base", "cat", "/v"); got != "two" {
+			l.t.Errorf("the container has %q, want the new value", got)
+		}
+		if got, err := os.ReadFile(filepath.Join(l.dir, "job")); err != nil || string(got) != "ran\nran\n" {
+			l.t.Errorf("the job wrote %q (%v), want a line for each of the two ups", got, err)
+		}
+	})
+	run("a job with a changed value", func(l *live) {
+		file := func(value string) string {
+			return "services:\n  job:\n    image: " + l.ref + "\n    command: sh -c 'cat /v >> /out/job'\n    mem_limit: 32m\n    ALONE\n    configs: [v]\n    volumes: [\"" + l.dir + ":/out\"]\n" +
+				"  web:\n    SLEEPS\n    ALONE\n    depends_on: {job: {condition: service_completed_successfully}}\nconfigs:\n  v: {content: " + value + "}\n"
+		}
+		l.start(file("one"))
+		l.write("compose.yaml", file("two"))
+		if text, err := l.plan(l.k.composeUp()); err != nil || strings.Contains(text, "made anew") || !strings.Contains(text, "container job-1 does not run now and is started again") {
+			l.t.Errorf("the plan is (%v)\n%s", err, text)
+		}
+		l.up()
+		l.runs("after the up", "job-1 exited one, web-1 running one")
+		if got, err := os.ReadFile(filepath.Join(l.dir, "job")); err != nil || string(got) != "onetwo" {
+			l.t.Errorf("the job wrote %q (%v), want each value once", got, err)
+		}
+	})
+	run("a service that waits for one without the value", func(l *live) {
+		file := func(value string) string {
+			return "services:\n  web:\n    SLEEPS\n    ALONE\n    configs: [v]\n  db:\n    image: " + l.ref + "\n    init: true\n    command: sleep 3600\n    mem_limit: 32m\n" +
+				"    stop_grace_period: 0s\n    ALONE\n    healthcheck: {test: [CMD, \"false\"], interval: 1s, retries: 2}\n" +
+				"  app:\n    SLEEPS\n    ALONE\n    depends_on: {db: {condition: service_healthy}}\nconfigs:\n  v: {content: " + value + "}\n"
+		}
+		l.start(file("one"), "--no-deps", "web", "db")
+		id := liveDocker(l.t, "inspect", "--format", "{{.Id}}", l.name+"-web-1")
+		l.write("compose.yaml", file("two"))
+		if _, err := l.k.composeUp().Handler.Apply(context.Background(), l.env("chg3"), l.input()); err == nil || !strings.Contains(err.Error(), "db-1") {
+			l.t.Errorf("the up answers %v, want an error that names db", err)
+		}
+		if got := liveDocker(l.t, "inspect", "--format", "{{.Id}}", l.name+"-web-1"); got != id {
+			l.t.Error("an up that failed for another service made the container anew")
+		}
+	})
 	run("a service that waits for one with a wrong value", func(l *live) {
 		file := func(value string) string {
 			return "services:\n  web:\n    image: " + l.ref + "\n    init: true\n    command: sleep 3600\n    mem_limit: 32m\n    stop_grace_period: 0s\n    ALONE\n" +
