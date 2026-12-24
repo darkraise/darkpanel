@@ -65,7 +65,7 @@ func TestPjProjectsResourceListsDiscoveredProjects(t *testing.T) {
 		pjSummary("blog-db", "blog", "/srv/blog", "/srv/blog/compose.yaml", "/srv/blog/.env"),
 		dockerapi.ContainerSummary{ID: dkID("solo"), Names: []string{"/solo"}, State: "running"},
 	)
-	d.listed[1].State = "exited"
+	d.listed[0].Status, d.listed[1].State = "Up 8 minutes (unhealthy)", "exited"
 	defer func() {
 		if len(d.opts) == 0 || !d.opts[0].All {
 			t.Errorf("containers listed with %+v, want stopped containers included", d.opts)
@@ -85,7 +85,7 @@ func TestPjProjectsResourceListsDiscoveredProjects(t *testing.T) {
 	hash := k.configHash(row)
 	want := Project{
 		Name: "blog", Directory: "/srv/blog", Files: []string{"/srv/blog/compose.yaml"}, EnvFiles: []string{"/srv/blog/.env"},
-		Profiles: []string{}, ConfigHash: hash, Containers: []string{"blog-db", "blog-web"}, Running: 1, FirstSeen: h.clock.Now(),
+		Profiles: []string{}, ConfigHash: hash, Containers: []string{"blog-db", "blog-web"}, Running: 1, Unhealthy: 1, FirstSeen: h.clock.Now(),
 	}
 	if hash == "" || !reflect.DeepEqual(got.Projects[0], want) {
 		t.Errorf("project\n got %+v\nwant %+v", got.Projects[0], want)

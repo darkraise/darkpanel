@@ -3,8 +3,10 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -348,6 +350,78 @@ func TestRdInspectRedactsTheCommandLineAndLabels(t *testing.T) {
 	for _, secret := range []string{"hunter3", "hunter4", "hunter5"} {
 		if strings.Contains(string(raw), secret) {
 			t.Errorf("inspect leaks %q:\n%s", secret, raw)
+		}
+	}
+}
+
+func TestInspectHealth(t *testing.T) {
+	h := newDKHost(t)
+	k := h.dk()
+	k.d.secrets = func(context.Context, core.Env, string) ([][]byte, error) {
+		return [][]byte{[]byte("placeholder-key")}, nil
+	}
+	read := func(opts ...func(*dockerapi.ContainerJSON)) *Health {
+		t.Helper()
+		c := dkContainer("web", append([]func(*dockerapi.ContainerJSON){dkRunning}, opts...)...)
+		h.docker.put(c)
+		raw, err := k.containerInspect().Handler.Read(context.Background(), h.env(""), json.RawMessage(`{"container":"web"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d ContainerDetail
+		if err := json.Unmarshal(raw, &d); err != nil {
+			t.Fatal(err)
+		}
+		return d.Health
+	}
+	health := func(output string) func(*dockerapi.ContainerJSON) {
+		return func(c *dockerapi.ContainerJSON) {
+			c.State.Health = &dockerapi.ContainerHealth{Status: "unhealthy", FailingStreak: 7, Log: []dockerapi.HealthcheckResult{
+				{ExitCode: 0, Output: "earlier"}, {ExitCode: 127, Output: output}}}
+		}
+	}
+	if got := read(); got != nil {
+		t.Errorf("without a healthcheck: %+v", got)
+	}
+	if got := read(health("sh: curl: not found\n")); got == nil || *got != (Health{Status: "unhealthy", FailingStreak: 7, ExitCode: 127, Output: "sh: curl: not found"}) {
+		t.Errorf("health = %+v", got)
+	}
+	if got := read(health(strings.Repeat("ä", 2*maxHealthOutput))); got == nil || len([]rune(got.Output)) != maxHealthOutput {
+		t.Errorf("a long output is not cut: %+v", got)
+	}
+	owned := dkLabels(map[string]string{core.LabelModule: "npm"})
+	if got := read(health("key placeholder-key refused"), owned); got == nil || got.Output != "key [redacted] refused" {
+		t.Errorf("health of a module's container = %+v, want its secret masked", got)
+	}
+	k.d.secrets = func(context.Context, core.Env, string) ([][]byte, error) { return nil, errors.New("no key") }
+	if got := read(health("key placeholder-key refused"), owned); got == nil || got.Output != "" || got.Status != "unhealthy" {
+		t.Errorf("health of a module's container = %+v, want no output without its secrets", got)
+	}
+	if got := read(health("x"), func(c *dockerapi.ContainerJSON) { c.State.Running = false }); got != nil {
+		t.Errorf("health of a stopped container = %+v, want none", got)
+	}
+}
+
+func TestInspectUnpublishedPorts(t *testing.T) {
+	bindings := map[string][]dockerapi.PortBinding{"9000/tcp": {{HostPort: "9000"}}, "9001/tcp": {{HostIP: "127.0.0.1", HostPort: "9001"}}, "53/udp": {{}}}
+	lost := []Port{{PrivatePort: 53, Proto: "udp"}, {PrivatePort: 9000, PublicPort: 9000, Proto: "tcp"}, {IP: "127.0.0.1", PrivatePort: 9001, PublicPort: 9001, Proto: "tcp"}}
+	for name, tc := range map[string]struct {
+		opt  func(*dockerapi.ContainerJSON)
+		want []Port
+	}{
+		"without its network": {func(*dockerapi.ContainerJSON) {}, lost},
+		"published": {func(c *dockerapi.ContainerJSON) {
+			c.NetworkSettings.Ports = map[string][]dockerapi.PortBinding{"9000/tcp": {{HostIP: "0.0.0.0", HostPort: "9000"}}, "9001/tcp": {{HostIP: "127.0.0.1", HostPort: "9001"}}, "53/udp": {{HostPort: "32768"}}}
+		}, nil},
+		"stopped":            {func(c *dockerapi.ContainerJSON) { c.State.Running = false }, nil},
+		"restarting":         {func(c *dockerapi.ContainerJSON) { c.State.Restarting = true }, nil},
+		"the host's network": {func(c *dockerapi.ContainerJSON) { c.HostConfig.NetworkMode = "host" }, nil},
+	} {
+		c := dkContainer("rustfs", dkRunning)
+		c.HostConfig.PortBindings, c.NetworkSettings.Ports = bindings, nil
+		tc.opt(&c)
+		if d, err := containerDetailOf(c); err != nil || !slices.Equal(d.Unpublished, tc.want) {
+			t.Errorf("%s: unpublished %+v (%v), want %+v", name, d.Unpublished, err, tc.want)
 		}
 	}
 }

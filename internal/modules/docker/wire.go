@@ -51,6 +51,7 @@ type Container struct {
 	Service string            `json:"service,omitempty"`                     // com.docker.compose.service
 	Owner   string            `json:"owner,omitempty"`                       // darkpanel.module
 	Usage   *Usage            `json:"usage,omitempty" jsonschema:"nullable"` // running containers; nil when a one-shot stats read failed
+	Health  string            `json:"health,omitempty" jsonschema_description:"What the container's healthcheck says: starting, healthy or unhealthy. Absent without a healthcheck, and while the container does not run."`
 }
 
 // ContainerList is the output of the containers resource.
@@ -120,6 +121,7 @@ type Project struct {
 	HashChanged bool       `json:"hashChanged"` // differs from the hash of the last up
 	Containers  []string   `json:"containers"`  // names, current
 	Running     int        `json:"running"`
+	Unhealthy   int        `json:"unhealthy,omitempty" jsonschema_description:"How many of the running containers fail their healthcheck."`
 	FirstSeen   time.Time  `json:"firstSeen"`
 	LastRun     *time.Time `json:"lastRun,omitempty" jsonschema:"nullable"`
 	FilesIssue  string     `json:"filesIssue,omitempty" jsonschema_description:"Why no Compose action runs the project's files, and what to do; absent when nothing is wrong with them, and for a project of a Git stack or a database."`
@@ -180,6 +182,14 @@ type EndpointView struct {
 	IPv6       string   `json:"ipv6,omitempty"`
 }
 
+// Health is what the healthcheck of a running container says.
+type Health struct {
+	Status        string `json:"status" jsonschema_description:"starting, healthy or unhealthy."`
+	FailingStreak int    `json:"failingStreak" jsonschema_description:"How many checks failed in a row."`
+	ExitCode      int    `json:"exitCode" jsonschema_description:"The exit code of the last check."`
+	Output        string `json:"output,omitempty" jsonschema_description:"What the last check printed, cut to 1000 characters."`
+}
+
 // ContainerDetail is the output of the container inspect action.
 type ContainerDetail struct {
 	ID            string            `json:"id"`
@@ -189,6 +199,7 @@ type ContainerDetail struct {
 	Created       time.Time         `json:"created"`
 	State         string            `json:"state"`
 	Running       bool              `json:"running"`
+	Health        *Health           `json:"health,omitempty" jsonschema:"nullable" jsonschema_description:"The container's healthcheck; absent without one, and while the container does not run."`
 	StartedAt     string            `json:"startedAt,omitempty"`
 	FinishedAt    string            `json:"finishedAt,omitempty"`
 	ExitCode      int               `json:"exitCode"`
@@ -200,6 +211,7 @@ type ContainerDetail struct {
 	Env           []EnvVar          `json:"env"` // values redacted for every container
 	Labels        map[string]string `json:"labels,omitempty"`
 	Ports         []Port            `json:"ports"` // published bindings: ip, publicPort, privatePort, proto
+	Unpublished   []Port            `json:"unpublishedPorts,omitempty" jsonschema_description:"Ports that the running container is set up to publish and that Docker does not publish, as when another program had them at its start."`
 	Mounts        []Mount           `json:"mounts"`
 	Networks      []EndpointView    `json:"networks"`
 	Project       string            `json:"project,omitempty"`

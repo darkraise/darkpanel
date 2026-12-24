@@ -2,6 +2,7 @@ import { expect, test } from "vitest"
 import {
   DOCKER_ACTION_VERSION,
   DOCKER_MODULE,
+  containerSegments,
   dockerKey,
   type ContainerState,
   type DockerMount,
@@ -46,4 +47,10 @@ test("the smaller wire types carry every member the agent sends", () => {
   const pruned: Pruned = { images: [{ id: "sha256:aa", tags: ["old:1"], size: 10 }], reclaimed: 10 }
   expect([port, usage, state, env, mount, endpoint, log, stats, pull, pullFailed, pruned]).toHaveLength(11)
   expect(JSON.parse(JSON.stringify(stats)) as StatsEvent).toEqual(stats)
+})
+
+test("containerSegments counts a container that fails its health check apart", () => {
+  const all = [{ state: "running" }, { state: "running", health: "healthy" }, { state: "running", health: "unhealthy" }, { state: "exited" }, { state: "created" }]
+  expect(containerSegments(all).map((s) => `${s.label} ${s.value}`)).toEqual(["Running 2", "Unhealthy 1", "Exited 1", "Other 1"])
+  expect(containerSegments([{ state: "running" }]).map((s) => s.label)).toEqual(["Running", "Exited", "Other"])
 })

@@ -119,6 +119,19 @@ test("the page inspects the container named in the address and shows its definit
   expect(within(inspect).getByText("bridge 172.17.0.2")).toBeTruthy()
 })
 
+test("a failing health check is named with what it printed", async () => {
+  cpRender({ detail: { body: { output: cpDetail({ health: { status: "unhealthy", failingStreak: 7, exitCode: 127, output: "sh: curl: not found" } }) } } })
+  expect(await screen.findByText("The last 7 health checks failed, with exit code 127. It printed:")).toBeTruthy()
+  expect(screen.getByText("sh: curl: not found")).toBeTruthy()
+  expect(screen.getByText("unhealthy").closest("[data-status]")?.getAttribute("data-status")).toBe("warn")
+  expect(within(screen.getByRole("region", { name: "Inspect" })).getByText("running, unhealthy")).toBeTruthy()
+})
+
+test("ports that are configured and not published are named", async () => {
+  cpRender({ detail: { body: { output: cpDetail({ ports: [], networks: [], unpublishedPorts: [{ privatePort: 9000, publicPort: 9000, proto: "tcp" }, { privatePort: 9001, publicPort: 9001, proto: "tcp" }] }) } } })
+  expect(await screen.findByText(/^Ports 9000\/tcp, 9001\/tcp are configured but not published/)).toBeTruthy()
+})
+
 test("logs and statistics are given the host and the container's id, not the address segment", async () => {
   cpRender({ id: "web" })
   expect(await screen.findByText("logs of c1 on h1")).toBeTruthy()

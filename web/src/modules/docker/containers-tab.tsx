@@ -17,7 +17,7 @@ import { useCanOnHost } from "@/session/can"
 import { DockerChange } from "./docker-change"
 import { containerState, matches, type Filter, type ImageState, type Offer } from "./image-updates"
 import { NoneYet } from "./none-yet"
-import { DOCKER_MODULE, containerStatus, dockerKey, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
+import { DOCKER_MODULE, containerPill, dockerKey, type DockerContainer, type DockerPort, type DockerUsage } from "./types"
 import { ImageStateView, UpdatesFrame } from "./updates"
 import type { ImageUpdatesView } from "./use-image-updates"
 
@@ -117,7 +117,7 @@ function ContainerRow({ container: c, image, operator, onChange, onSignIn }: Con
       </TableCell>
       <TableCell data-label="State" className={STACKED_CELL}>
         <span title={c.status} className="inline-flex">
-          <StatusPill status={containerStatus(c.state)} label={c.state} />
+          <StatusPill {...containerPill(c.state, c.health)} />
         </span>
       </TableCell>
       <TableCell data-label="Ports" className={STACKED_CELL}>

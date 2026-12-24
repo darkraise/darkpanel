@@ -43,7 +43,12 @@ function listOrNone(items: string[]): string {
 
 function runningStatus(p: DockerProject): Status {
   if (p.containers.length === 0 || p.running === 0) return "off"
-  return p.running === p.containers.length ? "ok" : "warn"
+  return p.running === p.containers.length && !p.unhealthy ? "ok" : "warn"
+}
+
+function runningText(p: DockerProject): string {
+  const text = `${p.running} of ${p.containers.length} running`
+  return p.unhealthy ? `${text}, ${p.unhealthy} unhealthy` : text
 }
 
 function parseProfiles(typed: string): string[] {
@@ -97,7 +102,7 @@ function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, 
               <span ref={name} className="wrap-anywhere">
                 {project.name}
               </span>
-              <StatusPill status={runningStatus(project)} label={`${project.running} of ${project.containers.length} running`} />
+              <StatusPill status={runningStatus(project)} label={runningText(project)} />
             </CardTitle>
             {offered && (
               <Can need="operate">

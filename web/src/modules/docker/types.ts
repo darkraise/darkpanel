@@ -48,6 +48,15 @@ export interface DockerContainer {
   service?: string
   owner?: string
   usage?: DockerUsage
+  health?: ContainerHealth["status"]
+}
+
+// ContainerHealth is what the healthcheck of a running container says, with its last run.
+export interface ContainerHealth {
+  status: "starting" | "healthy" | "unhealthy"
+  failingStreak: number
+  exitCode: number
+  output?: string
 }
 
 export interface DockerImage {
@@ -95,6 +104,7 @@ export interface DockerProject {
   // Why no Compose action runs the project's files.
   filesIssue?: string
   running: number
+  unhealthy?: number
   firstSeen: string
   lastRun?: string
 }
@@ -147,6 +157,7 @@ export interface ContainerDetail {
   created: string
   state: string
   running: boolean
+  health?: ContainerHealth
   startedAt?: string
   finishedAt?: string
   exitCode: number
@@ -158,6 +169,8 @@ export interface ContainerDetail {
   env: EnvVar[]
   labels?: Record<string, string>
   ports: DockerPort[]
+  // What the running container is set up to publish and Docker does not.
+  unpublishedPorts?: DockerPort[]
   mounts: DockerMount[]
   networks: EndpointView[]
   project?: string
@@ -210,12 +223,20 @@ export function containerStatus(state: string): Status {
   }
 }
 
-export function containerSegments(containers: { state: string }[]): { status: Status; label: string; value: number }[] {
-  const count = (pred: (state: string) => boolean) => containers.filter((c) => pred(c.state)).length
-  const running = count((s) => s === "running")
+// containerPill is a container's state with what its healthcheck says of it: Docker calls
+// one that fails its check running all the same.
+export function containerPill(state: string, health?: string): { status: Status; label: string } {
+  return state === "running" && health === "unhealthy" ? { status: "warn", label: "unhealthy" } : { status: containerStatus(state), label: state }
+}
+
+export function containerSegments(containers: { state: string; health?: string }[]): { status: Status; label: string; value: number }[] {
+  const count = (pred: (state: string) => boolean) => containers.filter((c) => pred(containerPill(c.state, c.health).label)).length
+  const unhealthy = count((s) => s === "unhealthy")
+  const running = count((s) => s === "running") + unhealthy
   const exited = count((s) => s === "exited" || s === "dead")
   return [
-    { status: "ok", label: "Running", value: running },
+    { status: "ok", label: "Running", value: running - unhealthy },
+    ...(unhealthy > 0 ? [{ status: "warn" as const, label: "Unhealthy", value: unhealthy }] : []),
     { status: "error", label: "Exited", value: exited },
     { status: "off", label: "Other", value: containers.length - running - exited },
   ]

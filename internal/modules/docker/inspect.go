@@ -27,7 +27,7 @@ func (k dk) containerInspect() core.ActionDef {
 // environment value: those are served only by reveal-env, which is audited.
 type containerInspectHandler struct{ k dk }
 
-func (h containerInspectHandler) Read(ctx context.Context, _ core.Env, in ContainerInput) (ContainerDetail, error) {
+func (h containerInspectHandler) Read(ctx context.Context, env core.Env, in ContainerInput) (ContainerDetail, error) {
 	if in.Container == "" {
 		return ContainerDetail{}, inspectInvalid("/container", "container is required")
 	}
@@ -35,7 +35,67 @@ func (h containerInspectHandler) Read(ctx context.Context, _ core.Env, in Contai
 	if err != nil {
 		return ContainerDetail{}, engineError("container", in.Container, err)
 	}
-	return containerDetailOf(c)
+	d, err := containerDetailOf(c)
+	if err == nil {
+		d.Health = h.k.healthDetail(ctx, env, c)
+	}
+	return d, err
+}
+
+// maxHealthOutput is how many characters inspect shows of a check's output.
+const maxHealthOutput = 1000
+
+// healthDetail is the healthcheck of c. What the check printed is masked like
+// the container's logs, and left out when its secrets cannot be read.
+func (k dk) healthDetail(ctx context.Context, env core.Env, c dockerapi.ContainerJSON) *Health {
+	state := c.State.Health
+	if !c.State.Running || state == nil || state.Status == "" || state.Status == "none" {
+		return nil
+	}
+	h := &Health{Status: state.Status, FailingStreak: state.FailingStreak}
+	if len(state.Log) == 0 {
+		return h
+	}
+	last := state.Log[len(state.Log)-1]
+	h.ExitCode = last.ExitCode
+	if f, err := k.logFilter(ctx, env, c); err == nil {
+		text := append(f.Push("stdout", []byte(last.Output)), f.Flush("stdout")...)
+		out := []rune(strings.TrimSpace(strings.ToValidUTF8(string(text), "")))
+		h.Output = string(out[:min(len(out), maxHealthOutput)])
+	}
+	return h
+}
+
+// unpublished are the ports that a running container is set up to publish and
+// that Docker does not publish, as when it lost its network. In the host's
+// network there is nothing to publish.
+func unpublished(c dockerapi.ContainerJSON) []Port {
+	mode := c.HostConfig.NetworkMode
+	if !c.State.Running || c.State.Restarting || mode == "host" || strings.HasPrefix(mode, "container:") {
+		return nil
+	}
+	var out []Port
+	for key, bindings := range c.HostConfig.PortBindings {
+		port, proto, ok := strings.Cut(key, "/")
+		private, err := strconv.ParseUint(port, 10, 16)
+		if !ok || err != nil || len(bindings) == 0 || len(c.NetworkSettings.Ports[key]) > 0 {
+			continue
+		}
+		for _, b := range bindings {
+			// A binding without a port, or with a range, has none to name.
+			public, _ := strconv.ParseUint(b.HostPort, 10, 16)
+			out = append(out, Port{IP: b.HostIP, PrivatePort: uint16(private), PublicPort: uint16(public), Proto: proto})
+		}
+	}
+	sortPorts(out)
+	return out
+}
+
+func sortPorts(ports []Port) {
+	slices.SortFunc(ports, func(a, b Port) int {
+		return cmp.Or(cmp.Compare(a.PrivatePort, b.PrivatePort), cmp.Compare(a.Proto, b.Proto),
+			cmp.Compare(a.PublicPort, b.PublicPort), cmp.Compare(a.IP, b.IP))
+	})
 }
 
 func (k dk) containerRevealEnv() core.ActionDef {
@@ -196,10 +256,8 @@ func containerDetailOf(c dockerapi.ContainerJSON) (ContainerDetail, error) {
 			d.Ports = append(d.Ports, Port{IP: b.HostIP, PrivatePort: uint16(private), PublicPort: uint16(public), Proto: proto})
 		}
 	}
-	slices.SortFunc(d.Ports, func(a, b Port) int {
-		return cmp.Or(cmp.Compare(a.PrivatePort, b.PrivatePort), cmp.Compare(a.Proto, b.Proto),
-			cmp.Compare(a.PublicPort, b.PublicPort), cmp.Compare(a.IP, b.IP))
-	})
+	sortPorts(d.Ports)
+	d.Unpublished = unpublished(c)
 	for _, m := range c.Mounts {
 		d.Mounts = append(d.Mounts, Mount{Type: m.Type, Name: m.Name, Source: m.Source, Destination: m.Destination, RW: m.RW})
 	}

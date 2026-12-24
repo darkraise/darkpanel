@@ -87,10 +87,11 @@ test("a changed hash and unreadable files are called out", async () => {
   expect(within(mail).queryByText("The project's files changed since the last Up, which applies them.")).toBeNull()
 })
 
-test("says why the files of a project are refused", async () => {
-  ptRender([dkProject({ name: "shop", filesIssue: "/srv/shop/.env is a symlink; put what it leads to in its place" })])
+test("says why the files of a project are refused, and how many containers fail their health check", async () => {
+  ptRender([dkProject({ name: "shop", filesIssue: "/srv/shop/.env is a symlink; put what it leads to in its place", containers: ["shop-web-1", "shop-db-1"], running: 2, unhealthy: 1 })])
   const shop = await ptProject("shop")
   expect(within(shop).getByText("No Compose action can run: /srv/shop/.env is a symlink; put what it leads to in its place.")).toBeTruthy()
+  expect(within(shop).getByText("2 of 2 running, 1 unhealthy").closest("[data-status]")?.getAttribute("data-status")).toBe("warn")
 })
 
 test("says so when no Compose project was found", async () => {

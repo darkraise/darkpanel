@@ -269,8 +269,14 @@ compares the object with what the change did, and then undo the change.
 ## Containers, images, networks and volumes
 
 The tabs of the web page show the resources. The containers tab starts, stops,
-restarts and removes a container. Opening a container shows:
+restarts and removes a container. One that runs and fails its health check is
+marked `unhealthy`, and its project counts it. Opening a container shows:
 
+- why its health check fails: how often in a row, the exit code of the last check
+  and what it printed;
+- the ports it is set up to publish and that Docker does not publish. That happens
+  when another program had one of them as the container started. Free the port,
+  then stop and start the container;
 - its details, from `docker.container.inspect`: state, image, command, working
   directory, user, restart policy, environment names, labels, published ports,
   mounts and networks;

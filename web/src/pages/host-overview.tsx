@@ -18,7 +18,7 @@ import { StatusDot } from "@/components/visual/status-dot"
 import { stateVariant } from "@/lib/badges"
 import { formatTime, formatUptime } from "@/lib/format"
 import { focusableScroller } from "@/lib/table"
-import { DOCKER_MODULE, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
+import { DOCKER_MODULE, containerPill, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
 import type { Summary } from "@/modules/hostinfo/summary-page"
 import { Tile, TileSkeleton } from "@/modules/system/tile"
@@ -201,9 +201,11 @@ function UpdatesTile({ host }: { host: Host }) {
 function containerSegments(containers: DockerContainer[]) {
   const count = (pred: (c: DockerContainer) => boolean) => containers.filter(pred).length
   const running = count((c) => c.state === "running")
+  const unhealthy = count((c) => containerPill(c.state, c.health).label === "unhealthy")
   const exited = count((c) => c.state === "exited" || c.state === "dead")
   return [
-    { status: "ok" as const, label: "Running", value: running },
+    { status: "ok" as const, label: "Running", value: running - unhealthy },
+    ...(unhealthy > 0 ? [{ status: "warn" as const, label: "Unhealthy", value: unhealthy }] : []),
     { status: "error" as const, label: "Exited", value: exited },
     { status: "off" as const, label: "Stopped", value: containers.length - running - exited },
   ]

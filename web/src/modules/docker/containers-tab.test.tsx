@@ -74,6 +74,13 @@ test("the table shows each container's project, image, its updates, state, ports
   expect(within(rows[1] as HTMLElement).getByRole("link", { name: "web" }).getAttribute("href")).toBe("/hosts/h1/docker/containers/c1")
 })
 
+test("a container that fails its health check is not shown as well", async () => {
+  ctRender([dkContainer({ id: "c1", name: "web", health: "unhealthy", status: "Up 8 minutes (unhealthy)" }), dkContainer({ id: "c2", name: "db", health: "healthy" })])
+  const table = within(await screen.findByRole("table", { name: "Docker containers" }))
+  expect(table.getByText("unhealthy").closest("[data-status]")?.getAttribute("data-status")).toBe("warn")
+  expect(table.getByText("running").closest("[data-status]")?.getAttribute("data-status")).toBe("ok")
+})
+
 test("a running container offers Stop and Restart and a stopped one offers Start, and only a stopped one can be removed", async () => {
   ctRender([ctWeb, ctDb])
   const table = await screen.findByRole("table", { name: "Docker containers" })

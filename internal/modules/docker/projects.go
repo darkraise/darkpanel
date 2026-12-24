@@ -33,7 +33,7 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 		return ProjectList{}, err
 	}
 	names := map[string][]string{}
-	running := map[string]int{}
+	running, unhealthy := map[string]int{}, map[string]int{}
 	for _, c := range containers {
 		project := c.Labels[projectLabelName]
 		if project == "" {
@@ -42,6 +42,9 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 		names[project] = append(names[project], projectContainerName(c.Names))
 		if c.State == "running" {
 			running[project]++
+			if healthOf(c.Status) == "unhealthy" {
+				unhealthy[project]++
+			}
 		}
 	}
 	out := make([]Project, 0, len(rows))
@@ -58,7 +61,7 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 		p := Project{
 			Name: row.Name, Directory: row.Directory, Files: row.Files, EnvFiles: k.envFiles(row), Profiles: row.Profiles,
 			ConfigHash: hash, HashChanged: k.filesChanged(row, hash),
-			Containers: members, Running: running[row.Name], FirstSeen: row.FirstSeen,
+			Containers: members, Running: running[row.Name], Unhealthy: unhealthy[row.Name], FirstSeen: row.FirstSeen,
 		}
 		if projectOwnerOf(row.Name, row.Directory) == ownerDocker && !strings.HasPrefix(row.Name, "darkpanel") {
 			p.FilesIssue = k.filesIssue(row, hash)

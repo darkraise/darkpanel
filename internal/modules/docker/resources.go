@@ -55,7 +55,7 @@ func (k dk) containers(ctx context.Context, _ core.Env) (ContainerList, error) {
 		})
 		out = append(out, Container{
 			ID: s.ID, Name: resContainerName(s.Names), Image: s.Image, ImageID: s.ImageID,
-			State: s.State, Status: s.Status, Created: time.Unix(s.Created, 0).UTC(), Ports: ports,
+			State: s.State, Status: s.Status, Health: healthOf(s.Status), Created: time.Unix(s.Created, 0).UTC(), Ports: ports,
 			Labels: resLabels(s.Labels), Project: s.Labels[resComposeProject], Service: s.Labels[resComposeService],
 			Owner: s.Labels[core.LabelModule],
 		})
@@ -64,6 +64,18 @@ func (k dk) containers(ctx context.Context, _ core.Env) (ContainerList, error) {
 
 	k.resUsage(ctx, out)
 	return ContainerList{Containers: out}, nil
+}
+
+// healthOf is what the healthcheck of a container says, as Docker writes it
+// after the time in a status such as "Up 8 minutes (unhealthy)"; "" without a
+// healthcheck.
+func healthOf(status string) string {
+	for text, health := range map[string]string{"(healthy)": "healthy", "(unhealthy)": "unhealthy", "(health: starting)": "starting"} {
+		if strings.HasSuffix(status, text) {
+			return health
+		}
+	}
+	return ""
 }
 
 // resUsage fills in the usage of the containers that run. It samples all of

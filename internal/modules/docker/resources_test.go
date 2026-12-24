@@ -227,6 +227,17 @@ func TestRsContainersEncodeEmptyListsAsArrays(t *testing.T) {
 	}
 }
 
+func TestHealthOf(t *testing.T) {
+	for status, want := range map[string]string{
+		"Up 8 minutes (unhealthy)": "unhealthy", "Up 8 minutes (healthy)": "healthy", "Up 2 seconds (health: starting)": "starting",
+		"Up 8 minutes": "", "Exited (0) 2 hours ago": "", "Up 8 minutes (Paused)": "",
+	} {
+		if got := healthOf(status); got != want {
+			t.Errorf("healthOf(%q) = %q, want %q", status, got, want)
+		}
+	}
+}
+
 func TestRsUsageOf(t *testing.T) {
 	cpu := func(total, pre, system, preSystem uint64, online uint32) dockerapi.Stats {
 		return dockerapi.Stats{

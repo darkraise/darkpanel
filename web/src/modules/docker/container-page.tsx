@@ -15,7 +15,7 @@ import type { ContainerRef } from "@/modules/types"
 import { LogsPanel } from "./logs-panel"
 import { HostScope, scopeAllows } from "@/session/can"
 import { StatsPanel } from "./stats-panel"
-import { DOCKER_ACTION_VERSION, containerStatus, type ContainerDetail, type DockerPort } from "./types"
+import { DOCKER_ACTION_VERSION, containerPill, type ContainerDetail, type ContainerHealth, type DockerPort } from "./types"
 
 type RefPort = ContainerRef["ports"][number]
 
@@ -87,7 +87,7 @@ function ListSection({ title, items, empty }: { title: string; items: string[]; 
 }
 
 function Inspect({ detail }: { detail: ContainerDetail }) {
-  const state = detail.running ? "running" : `${detail.state} (exit code ${detail.exitCode})`
+  const state = detail.running ? (detail.health === undefined ? "running" : `running, ${detail.health.status}`) : `${detail.state} (exit code ${detail.exitCode})`
   return (
     <Card>
       <CardHeader>
@@ -120,6 +120,31 @@ function Inspect({ detail }: { detail: ContainerDetail }) {
         </section>
       </CardContent>
     </Card>
+  )
+}
+
+function Unhealthy({ health }: { health: ContainerHealth }) {
+  const times = health.failingStreak === 1 ? "The last health check failed" : `The last ${health.failingStreak} health checks failed`
+  return (
+    <Alert variant="warning" role="status">
+      <AlertDescription>
+        <p>{`${times}, with exit code ${health.exitCode}.${health.output ? " It printed:" : ""}`}</p>
+        {health.output ? <pre className="mt-2 max-h-48 overflow-auto font-mono text-xs wrap-anywhere whitespace-pre-wrap">{health.output}</pre> : null}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function Unpublished({ ports }: { ports: DockerPort[] }) {
+  const names = [...new Set(ports.map((p) => `${p.publicPort ?? p.privatePort}/${p.proto}`))]
+  const one = names.length === 1
+  return (
+    <Alert variant="warning" role="status">
+      <AlertDescription>
+        {`${one ? "Port" : "Ports"} ${names.join(", ")} ${one ? "is" : "are"} configured but not published, so nothing outside the container reaches ${one ? "it" : "them"}. ` +
+          `Something else may have had ${one ? "it" : "one of them"} when the container started. Free ${one ? "the port" : "the ports"}, then stop and start the container.`}
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -242,8 +267,10 @@ export function ContainerPage({ hostId }: { hostId: string }) {
       <BackLink />
       <div className="flex items-center gap-3">
         <h2 className="text-xl font-semibold">{ref.name}</h2>
-        <StatusPill status={detail.running ? "ok" : containerStatus(detail.state)} label={detail.running ? "running" : detail.state} />
+        <StatusPill {...containerPill(detail.running ? "running" : detail.state, detail.health?.status)} />
       </div>
+      {detail.health?.status === "unhealthy" && <Unhealthy health={detail.health} />}
+      {detail.unpublishedPorts !== undefined && detail.unpublishedPorts.length > 0 && <Unpublished ports={detail.unpublishedPorts} />}
       <Inspect detail={detail} />
       <Card>
         <CardHeader>

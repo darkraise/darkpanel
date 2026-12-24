@@ -72,9 +72,20 @@ type ContainerState struct {
 }
 
 // ContainerHealth is the result of a container's healthcheck: Status is
-// "starting", "healthy" or "unhealthy".
+// "starting", "healthy" or "unhealthy", and Log has the last five checks,
+// oldest first.
 type ContainerHealth struct {
-	Status string
+	Status        string
+	FailingStreak int
+	Log           []HealthcheckResult
+}
+
+// HealthcheckResult is one run of a healthcheck. The daemon keeps 4 KiB of its
+// output.
+type HealthcheckResult struct {
+	End      string
+	ExitCode int
+	Output   string
 }
 
 // ContainerConfig is the portable configuration of a container.
