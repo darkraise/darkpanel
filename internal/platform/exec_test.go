@@ -412,21 +412,21 @@ func TestStreamLines(t *testing.T) {
 
 func TestStreamLineCap(t *testing.T) {
 	r := NewRunner([]ExecRule{{Path: "/usr/bin/head", Match: func(args []string) error {
-		if slices.Equal(args, []string{"-c", "71680", "/dev/zero"}) {
+		if slices.Equal(args, []string{"-c", "1100000", "/dev/zero"}) {
 			return nil
 		}
 		return errors.New("not the test vector")
 	}}})
-	lines, err := streamLines(context.Background(), r, "/usr/bin/head", "-c", "71680", "/dev/zero")
+	lines, err := streamLines(context.Background(), r, "/usr/bin/head", "-c", "1100000", "/dev/zero")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(lines) != 1 || len(lines[0]) != 65536 || strings.Trim(lines[0], "\x00") != "" {
+	if len(lines) != 1 || len(lines[0]) != 1<<20 || strings.Trim(lines[0], "\x00") != "" {
 		lens := make([]int, len(lines))
 		for i, l := range lines {
 			lens[i] = len(l)
 		}
-		t.Fatalf("delivered lines of %v bytes, want one of 65536 NUL bytes", lens)
+		t.Fatalf("delivered lines of %v bytes, want one of 1 MiB of NUL bytes", lens)
 	}
 }
 

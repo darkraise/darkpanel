@@ -2,6 +2,7 @@ package services
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,8 @@ const (
 	followLinesDefault  = 100
 	followLinesMax      = 500
 	substringMax        = 256
+	// journalLeftOut is the message of an entry whose own was cut off whole.
+	journalLeftOut = "An entry that is too long to show was left out."
 )
 
 // JournalQuery filters services.journal.query. A page runs from the newest
@@ -196,68 +199,127 @@ type rawEntry struct {
 	Message  json.RawMessage `json:"MESSAGE"`
 }
 
-// parseEntry decodes a line into its entry, the full message and its
-// cursor. Of a line cut at the stream's 64 KiB it is what stands before the
-// cut. A line that is not an entry reports false.
-func parseEntry(line []byte) (Entry, string, string, bool) {
-	var r rawEntry
-	cut := json.Unmarshal(line, &r) != nil
-	if cut {
-		r = rawEntry{}
-		_ = json.Unmarshal(mendEntry(line), &r)
-	}
-	if r.Cursor == "" {
-		return Entry{}, "", "", false
-	}
-	t, _ := strconv.ParseInt(r.Realtime, 10, 64)
-	e := Entry{Time: t, Unit: fieldText(r.Unit)}
-	if p, err := strconv.Atoi(fieldText(r.Priority)); err == nil {
-		e.Priority = &p
-	}
-	e.PID, _ = strconv.Atoi(fieldText(r.PID))
-	msg := fieldText(r.Message)
-	e.Message, e.Truncated = truncate(msg, journalMessageBytes)
-	e.Truncated = e.Truncated || cut
-	return e, msg, r.Cursor, true
+// readEntry is a line of journalctl's output: its entry, the full message and
+// its cursor. cut says that the line was longer than Stream delivers; what
+// stood behind the cut is then empty.
+type readEntry struct {
+	Entry
+	text   string
+	cursor string
+	cut    bool
 }
 
-// mendEntry closes a JSON line that was cut within its last field, a text or
-// a list of byte values.
-func mendEntry(line []byte) []byte {
+// entryReader decodes journalctl's lines in their order. time is the time of
+// the entry before, or where the read began; it stands in for one that was
+// cut off.
+type entryReader struct{ time int64 }
+
+// readFrom is an entryReader for the entries next to cursor, or, without
+// one, next to now.
+func readFrom(cursor string) *entryReader {
+	if t := cursorTime(cursor); t > 0 {
+		return &entryReader{time: t}
+	}
+	return &entryReader{time: time.Now().UnixMicro()}
+}
+
+// cursorTime is the time of the entry at cursor in microseconds since the
+// epoch, or 0.
+func cursorTime(cursor string) int64 {
+	for part := range strings.SplitSeq(cursor, ";") {
+		if hex, ok := strings.CutPrefix(part, "t="); ok {
+			t, _ := strconv.ParseInt(hex, 16, 64)
+			return t
+		}
+	}
+	return 0
+}
+
+// parse decodes a line; one that is not an entry reports false.
+func (r *entryReader) parse(line []byte) (readEntry, bool) {
+	var raw rawEntry
+	cut := json.Unmarshal(line, &raw) != nil
+	if cut {
+		var ok bool
+		if raw, ok = cutEntry(line); !ok {
+			return readEntry{}, false
+		}
+	} else if raw.Cursor == "" {
+		return readEntry{}, false
+	}
+	t, _ := strconv.ParseInt(raw.Realtime, 10, 64)
+	if t <= 0 {
+		t = cursorTime(raw.Cursor)
+	}
+	if t <= 0 {
+		t = r.time
+	}
+	r.time = t
+	e := readEntry{Entry: Entry{Time: t, Unit: fieldText(raw.Unit)}, text: fieldText(raw.Message), cursor: raw.Cursor, cut: cut}
+	if p, err := strconv.Atoi(fieldText(raw.Priority)); err == nil {
+		e.Priority = &p
+	}
+	e.PID, _ = strconv.Atoi(fieldText(raw.PID))
+	e.Message, e.Truncated = truncate(e.text, journalMessageBytes)
+	if cut {
+		e.Truncated = true
+		if e.Message == "" {
+			e.Message = journalLeftOut
+		}
+	}
+	return e, true
+}
+
+// cutEntry reads the fields before the cut of a line that Stream cut.
+// journalctl's order of the fields differs from entry to entry, so any of
+// them can be missing. A line that is no object reports false.
+func cutEntry(line []byte) (rawEntry, bool) {
 	dec := json.NewDecoder(bytes.NewReader(line))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return nil
+		return rawEntry{}, false
 	}
+	fields := map[string]json.RawMessage{}
 	for {
-		name, err := dec.Token()
+		token, err := dec.Token()
 		if err != nil {
-			return nil
+			break
 		}
+		name, _ := token.(string)
 		start := dec.InputOffset()
 		var value json.RawMessage
-		if dec.Decode(&value) == nil {
-			continue
-		}
-		head, rest := line[:start], bytes.TrimLeft(line[start:], ": ")
-		mended := []byte("null")
-		switch {
-		case name != "MESSAGE" || len(rest) == 0:
-		case rest[0] == '[':
-			if i := bytes.LastIndexByte(rest, ','); i > 0 {
-				mended = append(bytes.Clone(rest[:i]), ']')
+		if dec.Decode(&value) != nil {
+			if name == "MESSAGE" {
+				fields[name] = mendValue(bytes.TrimLeft(line[start:], ": "))
 			}
-		case rest[0] == '"':
-			// The cut may stand within an escape of at most 12 bytes, a pair
-			// of \uXXXX.
-			for n := len(rest); n > 0 && n >= len(rest)-12; n-- {
-				if t := append(bytes.Clone(rest[:n]), '"'); json.Valid(t) {
-					mended = t
-					break
-				}
-			}
+			break
 		}
-		return slices.Concat(head, []byte(":"), mended, []byte("}"))
+		fields[name] = value
 	}
+	return rawEntry{
+		Cursor: fieldText(fields["__CURSOR"]), Realtime: fieldText(fields["__REALTIME_TIMESTAMP"]),
+		Priority: fields["PRIORITY"], Unit: fields["_SYSTEMD_UNIT"], PID: fields["_PID"], Message: fields["MESSAGE"],
+	}, true
+}
+
+// mendValue closes a text or a list of byte values that was cut, and is nil
+// for anything else.
+func mendValue(cut []byte) json.RawMessage {
+	switch {
+	case len(cut) == 0:
+	case cut[0] == '[':
+		if i := bytes.LastIndexByte(cut, ','); i > 0 {
+			return append(bytes.Clone(cut[:i]), ']')
+		}
+	case cut[0] == '"':
+		// The cut may stand within an escape of at most 12 bytes, a pair of
+		// \uXXXX.
+		for n := len(cut); n > 0 && n >= len(cut)-12; n-- {
+			if t := append(bytes.Clone(cut[:n]), '"'); json.Valid(t) {
+				return t
+			}
+		}
+	}
+	return nil
 }
 
 // fieldText is a field's value as text: the first value of a repeated
@@ -281,7 +343,8 @@ func fieldText(raw json.RawMessage) string {
 	return ""
 }
 
-// truncate cuts s to at most n bytes at a character boundary.
+// truncate cuts s to at most n bytes at a character boundary. What it cuts is
+// a copy, which does not keep the whole of a long s in memory.
 func truncate(s string, n int) (string, bool) {
 	if len(s) <= n {
 		return s, false
@@ -289,17 +352,17 @@ func truncate(s string, n int) (string, bool) {
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return s[:n], true
+	return strings.Clone(s[:n]), true
 }
 
-// shows reports whether e, whose full message is msg, is shown: not one of
-// the own units' entries dropOwn skips, nor cut before it named its unit, and
-// msg holds the lowercased substring, as journalctl's caseless --grep does.
-func (f filter) shows(e Entry, msg string) bool {
-	if f.dropOwn && (isOwnUnit(e.Unit) || e.Unit == "" && e.Truncated) {
+// shows reports whether e is shown: not one of the own units' entries dropOwn
+// skips, nor cut before it named its unit, and its full message holds the
+// lowercased substring, as journalctl's caseless --grep does.
+func (f filter) shows(e readEntry) bool {
+	if f.dropOwn && (isOwnUnit(e.Unit) || e.Unit == "" && e.cut) {
 		return false
 	}
-	return f.substring == "" || strings.Contains(strings.ToLower(msg), f.substring)
+	return f.substring == "" || strings.Contains(strings.ToLower(e.text), f.substring)
 }
 
 // journalQueryTime bounds a query. Tests shorten it.
@@ -342,28 +405,32 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 	defer cancel()
 	page := JournalPage{Entries: []Entry{}}
 	size, last := 0, ""
+	entries := readFrom(in.Cursor)
+	if in.Cursor == "" && in.Until > 0 {
+		entries.time = min(entries.time, in.Until*1_000_000)
+	}
 	err = env.Exec.Stream(ctx, platform.JournalctlPath, platform.JournalctlRead(f.args), func(line []byte) error {
-		e, msg, cursor, ok := parseEntry(line)
+		e, ok := entries.parse(line)
 		if !ok {
 			return nil
 		}
 		if in.Cursor != "" && e.Time < in.Since*1_000_000 {
 			return errPageStart
 		}
-		if !f.shows(e, msg) {
-			last = cursor
+		if !f.shows(e) {
+			last = cmp.Or(e.cursor, last)
 			return nil
 		}
-		enc, err := json.Marshal(e)
+		enc, err := json.Marshal(e.Entry)
 		if err != nil {
 			return err
 		}
 		if len(page.Entries) == journalPageEntries || size+len(enc)+1 > journalPageBytes {
 			return errPageFull
 		}
-		page.Entries = append(page.Entries, e)
+		page.Entries = append(page.Entries, e.Entry)
 		size += len(enc) + 1
-		last = cursor
+		last = cmp.Or(e.cursor, last)
 		return nil
 	})
 	switch {
@@ -425,12 +492,13 @@ func (m module) follow(ctx context.Context, env core.Env, p JournalFollow, emit 
 		} else {
 			f.args.Since = max(f.args.Since, started.Unix())
 		}
+		next := readFrom(cursor)
 		err = env.Exec.Stream(ctx, platform.JournalctlPath, platform.JournalctlRead(f.args), func(line []byte) error {
-			e, msg, _, ok := parseEntry(line)
-			if !ok || !f.shows(e, msg) {
+			e, ok := next.parse(line)
+			if !ok || !f.shows(e) {
 				return nil
 			}
-			return emit(e)
+			return emit(e.Entry)
 		})
 	}
 	if ctx.Err() != nil {
@@ -443,16 +511,19 @@ func (m module) follow(ctx context.Context, env core.Env, p JournalFollow, emit 
 // are not shown, and the cursor of the newest, "" when there is none.
 func (f filter) last(ctx context.Context, env core.Env) (entries []Entry, newest string, err error) {
 	f.args.Reverse = true
+	read := readFrom("")
 	err = env.Exec.Stream(ctx, platform.JournalctlPath, platform.JournalctlRead(f.args), func(line []byte) error {
-		e, msg, cursor, ok := parseEntry(line)
+		e, ok := read.parse(line)
 		if !ok {
 			return nil
 		}
-		if newest == "" {
-			newest = cursor
+		if newest == "" && e.cursor != "" {
+			// Entries before this one lost their cursor to a cut; the follow
+			// starts after this one and gives them.
+			newest, entries = e.cursor, nil
 		}
-		if f.shows(e, msg) {
-			entries = append(entries, e)
+		if f.shows(e) {
+			entries = append(entries, e.Entry)
 		}
 		return nil
 	})

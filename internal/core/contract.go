@@ -1020,7 +1020,7 @@ type CmdResult struct {
 type Runner interface {
 	Run(ctx context.Context, cmd Cmd) (CmdResult, error)
 	// Stream runs a program and hands each line of its stdout, at most
-	// 64 KiB, to onLine until it exits, onLine fails or ctx ends.
+	// 1 MiB, to onLine until it exits, onLine fails or ctx ends.
 	Stream(ctx context.Context, path string, args []string, onLine func(line []byte) error) error
 	// Pipe runs a program with stdin and stdout streamed as they flow; a
 	// non-zero exit is an error carrying the last 64 KiB of stderr.

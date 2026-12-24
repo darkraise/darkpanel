@@ -28,6 +28,7 @@ import (
 type fakeJournal struct {
 	grep    bool             // the probe's answer
 	entries []map[string]any // newest first
+	raw     map[int]string   // the lines to print for these of entries instead
 	later   []map[string]any // logged once a follow began, oldest first
 	hangs   bool             // a query searches on after its entries
 
@@ -81,7 +82,7 @@ func (f *fakeJournal) Stream(ctx context.Context, path string, args []string, on
 		entries = f.later
 	}
 	shown := 0
-	for _, e := range entries {
+	for i, e := range entries {
 		if shown == lines {
 			break
 		}
@@ -92,6 +93,9 @@ func (f *fakeJournal) Stream(ctx context.Context, path string, args []string, on
 		line, err := json.Marshal(e)
 		if err != nil {
 			return err
+		}
+		if raw, ok := f.raw[i]; ok {
+			line = []byte(raw)
 		}
 		if err := onLine(line); err != nil {
 			return err
@@ -287,14 +291,19 @@ func TestJournalTruncates(t *testing.T) {
 	raw["MESSAGE"] = []int{104, 105, 0xff}
 	raw["_SYSTEMD_UNIT"] = []string{"cron.service", "other.service"}
 	line, _ := json.Marshal(raw)
-	e, _, _, ok := parseEntry(line)
+	e, ok := readFrom("").parse(line)
 	if !ok || e.Message != "hi�" || e.Unit != "cron.service" {
-		t.Errorf("parseEntry(%s) = %+v, %v", line, e, ok)
+		t.Errorf("parse(%s) = %+v, %v", line, e, ok)
 	}
-	if _, _, _, ok := parseEntry([]byte(`{"MESSAGE":"no entry`)); ok {
-		t.Error("a line without a cursor parsed")
+	for _, line := range []string{"-- No entries --", `{"MESSAGE":"no entry"}`} {
+		if e, ok := readFrom("").parse([]byte(line)); ok {
+			t.Errorf("parse(%s) = %+v, want no entry", line, e)
+		}
 	}
-	const head = `{"__CURSOR":"s=1", "__REALTIME_TIMESTAMP":"17","PRIORITY":"3","MESSAGE" : `
+}
+
+func TestJournalCutLine(t *testing.T) {
+	const head = `{"__CURSOR":"s=1;t=11", "__REALTIME_TIMESTAMP":"17","PRIORITY":"3","MESSAGE" : `
 	for cut, want := range map[string]string{
 		`"it says \"no`:            `it says "no`,
 		`"it says \`:               "it says ",
@@ -302,16 +311,55 @@ func TestJournalTruncates(t *testing.T) {
 		`"smile \ud83d\ude`:        "smile \uFFFD",
 		"\"half a \xc3":            "half a \uFFFD",
 		`[27, 91, 51, 109, 104, 1`: "\x1b[3mh",
-		`[27`:                      "",
+		`[27`:                      journalLeftOut,
 	} {
-		e, _, cursor, ok := parseEntry([]byte(head + cut))
-		if !ok || cursor != "s=1" || e.Time != 17 || e.Priority == nil || e.Message != want || !e.Truncated {
+		e, ok := readFrom("").parse([]byte(head + cut))
+		if !ok || e.cursor != "s=1;t=11" || e.Time != 17 || e.Priority == nil || e.Message != want || !e.Truncated {
 			t.Errorf("a line cut at %s: %+v, %v; want the message %q, truncated", cut, e, ok, want)
 		}
 	}
-	unknown, msg, _, _ := parseEntry([]byte(head + `"which unit`))
-	if (filter{dropOwn: true}).shows(unknown, msg) || !(filter{}).shows(unknown, msg) {
-		t.Error("a cut entry of an unknown unit is for admins alone")
+
+	// journalctl's order of the fields differs from entry to entry.
+	for line, want := range map[string]readEntry{
+		`{"__REALTIME_TIMESTAMP":"17","_SYSTEMD_UNIT":"a.service","MESSAGE":"no cursor`: {Entry: Entry{Time: 17, Unit: "a.service", Message: "no cursor"}},
+		`{"__CURSOR":"s=1;t=1f;x=2","_SYSTEMD_UNIT":"a.service","MESSAGE":"no time`:     {Entry: Entry{Time: 31, Unit: "a.service", Message: "no time"}, cursor: "s=1;t=1f;x=2"},
+		`{"__CURSOR":"s=1;t=1f;x=2","__REALTIME_TIMESTAMP":"17","MESSAGE":"no unit`:     {Entry: Entry{Time: 17, Message: "no unit"}, cursor: "s=1;t=1f;x=2"},
+		`{"MESSAGE":"nothing`:                          {Entry: Entry{Time: 99, Message: "nothing"}},
+		`{"_SYSTEMD_UNIT":"a.service","__REALTIME_TIM`: {Entry: Entry{Time: 99, Unit: "a.service", Message: journalLeftOut}},
+	} {
+		e, ok := (&entryReader{time: 99}).parse([]byte(line))
+		if !ok || !e.cut || !e.Truncated || e.Time != want.Time || e.Unit != want.Unit || e.Message != want.Message || e.cursor != want.cursor {
+			t.Errorf("parse(%s) = %+v, %v; want %+v, cut", line, e, ok, want)
+		}
+		if got := (filter{dropOwn: true}).shows(e); got != (want.Unit != "") || !(filter{}).shows(e) {
+			t.Errorf("%s: shown below admin %v; a cut entry of an unknown unit is for admins alone", line, got)
+		}
+	}
+	long := entry(1, strings.Repeat("x", 9000))
+	delete(long, "_SYSTEMD_UNIT")
+	line, _ := json.Marshal(long)
+	if e, ok := readFrom("").parse(line); !ok || !e.Truncated || !(filter{dropOwn: true}).shows(e) {
+		t.Error("a whole entry of no unit is for everyone, however long its message is")
+	}
+}
+
+func TestJournalReadsPastCutLines(t *testing.T) {
+	const cut = `{"PRIORITY":"6","MESSAGE":"too long`
+	f := &fakeJournal{raw: map[int]string{0: cut, 2: cut}, entries: []map[string]any{nil, entry(2, "two"), nil, entry(1, "one"), entry(-1, "before")}}
+	m, env := journalRig(f)
+	since := int64(1764000000)
+	page := query(t, m, env, JournalQuery{Since: since, Cursor: "s=0a1b;t=" + strconv.FormatInt(since*1_000_000+3, 16)})
+	var got []string
+	for _, e := range page.Entries {
+		got = append(got, fmt.Sprint(e.Time-since*1_000_000, " ", e.Message))
+	}
+	if want := []string{"3 too long", "2 two", "2 too long", "1 one"}; !slices.Equal(got, want) || page.More {
+		t.Errorf("page %q, more %v; want %q, the last one", got, page.More, want)
+	}
+
+	entries, newest, err := filter{}.last(context.Background(), env)
+	if err != nil || newest != f.entries[1]["__CURSOR"] || len(entries) != 4 || entries[0].Message != "two" {
+		t.Errorf("last = %+v, %q, %v; want the entries from the newest with a cursor back", entries, newest, err)
 	}
 }
 

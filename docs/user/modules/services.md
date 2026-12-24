@@ -79,8 +79,9 @@ darkpanel services journal-follow --host web-1 --unit nginx.service --lines 50
 insensitively and literally, never as a pattern. A journal query runs at most
 10 seconds; a page ends at 1000 entries or 2 MiB of entries, with `more` set
 and a `cursor` that `--cursor` takes for the next page. A message longer than
-8 KiB is cut and marked `truncated`; of an entry longer than 64 KiB, the unit
-and the priority can be missing too, and only admins read one without its unit.
+8 KiB is cut and marked `truncated`. Of an entry longer than 1 MiB, more can be
+missing: the unit, the priority or the whole message, and the time can be that
+of the entry next to it. Only admins read one without its unit.
 
 A host runs at most 8 journal followers at once; one more is refused with
 `core.stream_limit`. A follow ends with `overflow` when its reader stays more

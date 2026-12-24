@@ -308,8 +308,9 @@ func (r *Runner) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) 
 }
 
 // maxStreamLine is the longest line Stream delivers; the rest of a longer
-// line is discarded.
-const maxStreamLine = 64 << 10
+// line is discarded. journalctl writes each byte of a message that is not
+// plain text as a number, with up to five characters.
+const maxStreamLine = 1 << 20
 
 // maxStreamStderr is how much of a streamed program's stderr is kept for the
 // error of a non-zero exit.
@@ -365,7 +366,7 @@ func (w *lineWriter) deliver() {
 
 // Stream runs an allowlisted program like Run and hands each line of its
 // stdout, without the newline, to onLine, which must not keep the slice. A
-// line longer than 64 KiB is cut there and the rest of it discarded. Stream
+// line longer than 1 MiB is cut there and the rest of it discarded. Stream
 // has no default timeout: it lasts until the program exits, onLine returns an
 // error, which Stream returns, or ctx ends, when the program's process group
 // is killed. A non-zero exit is an error carrying the code and stderr's tail.
