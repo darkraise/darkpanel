@@ -15,11 +15,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core/coretest"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
 )
 
@@ -269,6 +271,50 @@ func TestServiceAsksForNoCertificateWithoutTailscale(t *testing.T) {
 	f.clock.Advance(CheckInterval)
 	if n := r.count(); n == 0 {
 		t.Error("no question once the host has a Tailscale address")
+	}
+}
+
+// The first read of a restarted controller comes before the agent of its host
+// is connected. The check after that gets the certificate, and one line at
+// debug level tells of the checks before.
+func TestServiceGetsTheCertificateAfterARestart(t *testing.T) {
+	f := newServiceFixture(t)
+	f.ifs.set(true, "100.64.0.1")
+	now := time.Now().Truncate(time.Second)
+	body, der := tcPair(t, tcName, now.Add(-time.Hour), now.Add(90*24*time.Hour))
+	var connected atomic.Bool
+	r := &tcReader{answer: func(context.Context, int) (json.RawMessage, error) {
+		if !connected.Load() {
+			return nil, errcode.New(errcode.HostOffline, "host H1 is offline")
+		}
+		return body, nil
+	}}
+	buf := &logBuffer{}
+	deps := r.deps(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	s, err := Start(context.Background(), Config{
+		Specs: mustSpecs(t), Hostname: "panel", DB: f.db, Authority: f.auth, Clock: f.clock, Handler: schemeHandler(),
+		Interfaces: f.ifs.list, Bind: f.binder.bind, Sources: &deps,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Shutdown(context.Background()) }()
+	served := func() bool {
+		cert, err := s.leaf.GetCertificate(&tls.ClientHelloInfo{ServerName: tcName})
+		return err == nil && bytes.Equal(cert.Certificate[0], der)
+	}
+	f.clock.Advance(CheckInterval)
+	f.clock.Advance(CheckInterval)
+	if r.count() < 2 || served() {
+		t.Fatalf("%d reads without an agent, served: %t; want one at each check, and no certificate", r.count(), served())
+	}
+	connected.Store(true)
+	f.clock.Advance(CheckInterval)
+	if !served() {
+		t.Error("the check after the agent connected did not get the certificate")
+	}
+	if out := buf.String(); strings.Count(out, "\n") != 1 || !strings.Contains(out, "level=DEBUG") {
+		t.Errorf("the log of the missing certificate is\n%s\nwant one line at debug level", out)
 	}
 }
 
