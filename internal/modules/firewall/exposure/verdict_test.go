@@ -397,7 +397,7 @@ func TestExEvaluate(t *testing.T) {
 			name: "no interface to probe", lines: exOpen, edit: exOnlyIfaces("lo"),
 			want: exWithout(exWant("unknown", "localhost", "open"), "tailnet"),
 			check: func(t *testing.T, got map[string]Verdict) {
-				if v := got["internet"]; v.Note != "no interface to probe" {
+				if v := got["internet"]; v.Note != "this host has no IPv4 address to connect to from there" {
 					t.Errorf("internet note = %q", v.Note)
 				}
 			},
@@ -598,5 +598,29 @@ COMMIT
 	wantAllowed := []Allowed{{Sources: []string{"2001:db8:1::/48"}, DecidedBy: "filter/ufw6-user-input#1"}}
 	if v := got["internet"]; !slices.EqualFunc(v.Allowed, wantAllowed, exAllowedEqual) {
 		t.Errorf("internet allowed = %+v, want %+v", v.Allowed, wantAllowed)
+	}
+}
+
+// TestExLinkLocal: hosts on the link reach a link-local address, which is no way in
+// for any other class.
+func TestExLinkLocal(t *testing.T) {
+	for _, c := range []struct{ policy, want string }{{"ACCEPT", "open"}, {"DROP", "filtered"}} {
+		rs, err := netfilter.Parse(strings.NewReader("*filter\n:INPUT " + c.policy + " [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := Input{Rules: rs, Family: fwstate.V6, Private: exPrivate(), Ifaces: []Iface{
+			{Name: "eth0", Up: true, Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.10")}, LinkLocal: []netip.Addr{netip.MustParseAddr("fe80::10")}},
+			{Name: "docker0", Up: true, Bridge: true, LinkLocal: []netip.Addr{netip.MustParseAddr("fe80::20")}},
+		}}
+		got := exIndex(t, Evaluate(in, Target{Proto: "tcp", Addr: netip.IPv6Unspecified(), Port: 22}))
+		if v := got["private fe80::/10"]; v.Verdict != c.want {
+			t.Errorf("policy %s: fe80::/10 = %+v, want %s", c.policy, v, c.want)
+		}
+		for _, class := range []string{"internet", "private fc00::/7"} {
+			if v := got[class]; v.Verdict != "unknown" || v.Note != "this host has no IPv6 address to connect to from there" {
+				t.Errorf("policy %s: %s = %+v, want unknown", c.policy, class, v)
+			}
+		}
 	}
 }

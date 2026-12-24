@@ -433,7 +433,7 @@ func xvHasAddress(c dockerfw.Container, v4 bool) bool {
 }
 
 // xvEvalIfaces are the interfaces as the evaluator sees them. Link-local
-// addresses are left out: no remote source can reach them through a route.
+// addresses stand apart: no source beyond the link can reach them.
 func xvEvalIfaces(ifaces []netstat.Interface, nets []dockerfw.Network) []exposure.Iface {
 	bridges := map[string]bool{}
 	for _, n := range nets {
@@ -445,7 +445,9 @@ func xvEvalIfaces(ifaces []netstat.Interface, nets []dockerfw.Network) []exposur
 	for _, i := range ifaces {
 		e := exposure.Iface{Name: i.Name, Up: i.Up, Loopback: i.Loopback, Tailnet: i.Name == "tailscale0", Bridge: bridges[i.Name], BridgePort: i.BridgePort}
 		for _, p := range i.Addrs {
-			if a := p.Addr().Unmap(); !a.IsLinkLocalUnicast() {
+			if a := p.Addr().Unmap(); a.IsLinkLocalUnicast() {
+				e.LinkLocal = append(e.LinkLocal, a)
+			} else {
 				e.Addrs = append(e.Addrs, a)
 			}
 		}

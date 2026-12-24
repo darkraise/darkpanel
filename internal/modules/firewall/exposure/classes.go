@@ -27,6 +27,8 @@ type Iface struct {
 	BridgePort bool
 	Default    bool // a default route of the family leaves through it
 	Addrs      []netip.Addr
+	// LinkLocal are its link-local addresses, which only hosts on its own link reach.
+	LinkLocal []netip.Addr
 	// Sources are the addresses whose packets can come in on it, nil for any:
 	// those the peers of a WireGuard interface may use.
 	Sources []netip.Prefix

@@ -193,7 +193,7 @@ func (r *evRun) decide(c Class, v *Verdict) {
 		return
 	}
 	if count == 0 {
-		v.Verdict, v.Note = evUnknown, "no interface to probe"
+		v.Verdict, v.Note = evUnknown, "this host has no "+map[bool]string{true: "IPv4", false: "IPv6"}[evIs4(r.in.Family)]+" address to connect to from there"
 		return
 	}
 	probes := make([]evProbe, 0, count)
@@ -391,7 +391,11 @@ func (r *evRun) points(c Class) []evPoint {
 			continue
 		}
 		var seen []netip.Addr
-		for _, a := range i.Addrs {
+		addrs := i.Addrs
+		if c.Range.Addr().IsLinkLocalUnicast() {
+			addrs = slices.Concat(addrs, i.LinkLocal)
+		}
+		for _, a := range addrs {
 			if evIs4(r.in.Family) != a.Is4() || a.Is4In6() || slices.Contains(seen, a) {
 				continue
 			}

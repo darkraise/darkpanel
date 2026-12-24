@@ -855,9 +855,14 @@ The verdict is one of:
 - `filtered`: none do, and the host drops the traffic instead of refusing it,
   so a scanner gets no answer.
 - `unknown`: the module cannot decide, for example when a rule matches on
-  something it cannot evaluate, when `nft` does not list Docker's tables, or when
-  a new version of Docker writes them in a way that Darkpanel does not know. A
-  note names what it is.
+  something it cannot evaluate, when `nft` does not list Docker's tables, when a
+  new version of Docker writes them in a way that Darkpanel does not know, or when
+  the host has no address of the family that the class could connect to. A note
+  names what it is.
+
+The range `fe80::/10` is that of the machines on the host's own network link. They
+reach a port at the link-local address that nearly every interface has, also on a
+host without any other IPv6 address.
 
 Each class also names the rule that decides it: a UFW rule with its tag, a line
 of a framework file, a Docker or tailscaled chain, a line of the block, or
