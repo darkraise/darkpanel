@@ -288,5 +288,9 @@ func TestComposePlansNameWhatLosesItsNetwork(t *testing.T) {
 	check("down", k.composeDown(), removed)
 	check("update", k.composeUpdate(), recreated)
 	w.hashes("side " + uwHash + "\nweb another\n")
-	check("up", k.composeUp(), "+service side is recreated along with service web, whose network, processes or IPC it uses", recreated)
+	const along = "+service side is recreated along with service web, whose network, processes or IPC it uses"
+	check("up", k.composeUp(), along, recreated)
+	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "container:shop-web-1"}, "web": `+csNginx+`}`, "")
+	w.hashes("side " + uwHash + "\nweb another\n")
+	check("up of a service that names the container", k.composeUp(), along, recreated)
 }

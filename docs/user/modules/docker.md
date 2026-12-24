@@ -328,8 +328,9 @@ again itself, although Docker shows it as running all the time. So:
   start of the stopped container in Darkpanel or the undo of the stop does;
 - Docker knows the other container by its ID. Once it is recreated or removed, a
   container that uses its network does not start again until it is made anew.
-  Compose does that for the services of one project. The plans of an up, a down,
-  an update and a removal name the others, which you make anew yourself.
+  An up or an update does that for the services of its project, also for one whose
+  file names the container and not the service. The plans of an up, a down, an
+  update and a removal name the others, which you make anew yourself.
 
 A paused container is not restarted, and its line in the plan says so.
 

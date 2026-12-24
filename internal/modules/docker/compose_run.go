@@ -223,10 +223,13 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 }
 
 // sharedLines name what an up that makes the services in anew so takes along: the
-// services that use the network, processes or IPC of one of them, which Compose
-// makes anew too, and of users, those whose network is one of a container in cs,
-// the others, which it leaves without a network. It adds to anew.
+// services that use the network, processes or IPC of one of them, which it makes
+// anew too, and those of users, which use the network of a container in cs, that
+// it leaves without one. It adds to anew.
 func sharedLines(cfg compose.Config, cs, users []dockerapi.ContainerJSON, anew map[string]bool) []core.DiffLine {
+	along := func(s, of string) core.DiffLine {
+		return core.DiffLine{Op: "+", Text: fmt.Sprintf("service %s is recreated along with service %s, whose network, processes or IPC it uses", s, of)}
+	}
 	var lines []core.DiffLine
 	for more := true; more; {
 		more = false
@@ -237,14 +240,24 @@ func sharedLines(cfg compose.Config, cs, users []dockerapi.ContainerJSON, anew m
 				continue
 			}
 			anew[s], more = true, true
-			lines = append(lines, core.DiffLine{Op: "+", Text: fmt.Sprintf(
-				"service %s is recreated along with service %s, whose network, processes or IPC it uses", s, shares[i])})
+			lines = append(lines, along(s, shares[i]))
 		}
 	}
-	lost := slices.DeleteFunc(slices.Clone(users), func(u dockerapi.ContainerJSON) bool {
+	var lost []dockerapi.ContainerJSON
+	for _, u := range users {
 		owner, _ := ownerIn(cs, u)
-		return !anew[serviceOf(owner.Config.Labels)] || len(notIn(cs, []dockerapi.ContainerJSON{u})) == 0 && anew[serviceOf(u.Config.Labels)]
-	})
+		of, s := serviceOf(owner.Config.Labels), serviceOf(u.Config.Labels)
+		_, declared := cfg.Services[s]
+		switch {
+		case !anew[of]:
+		case !declared || len(notIn(cs, []dockerapi.ContainerJSON{u})) > 0:
+			lost = append(lost, u)
+		case !anew[s]:
+			// Its files name the container and not the service.
+			anew[s] = true
+			lines = append(lines, along(s, of))
+		}
+	}
 	return append(lines, lostLines(cs, lost, onceRecreated)...)
 }
 

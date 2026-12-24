@@ -1834,7 +1834,8 @@ func TestDeployRecordedAfterUp(t *testing.T) {
 	r.w.commit(c1, map[string]string{"compose.yaml": webCompose})
 	r.mustDeploy("shop", c1)
 	r.w.commit(c2, map[string]string{"compose.yaml": webCompose + "    restart: always\n"})
-	r.w.failListAt = 2
+	// Those before the up go on from the last one, so none of them fails.
+	r.w.failListAt, r.w.listsSinceUp = 3, 3
 	if _, _, err := r.deploy("shop", c2); err == nil {
 		t.Fatal("the deploy passed though recording its images failed")
 	}

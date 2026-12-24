@@ -1146,12 +1146,13 @@ func TestUpMakesAnew(t *testing.T) {
 		want     []string
 		fails    string
 	}{
-		"the first up leaves it":    {want: []string{all, web}},
-		"the first up makes it":     {made: true, want: []string{all}},
-		"the first up starts it":    {stopped: true, want: []string{all}},
-		"another uses its network":  {use: joined, want: []string{all, web, config, db}},
-		"another uses its volumes":  {use: dockerapi.HostConfig{VolumesFrom: []string{"c-web:ro"}}, want: []string{all, web, config, db}},
-		"one of no service uses it": {use: joined, dropped: true, want: []string{all, web, config}},
+		"the first up leaves it":                  {want: []string{all, web}},
+		"the first up makes it":                   {made: true, want: []string{all}},
+		"the first up starts it":                  {stopped: true, want: []string{all}},
+		"it makes one whose network another uses": {made: true, use: joined, want: []string{all, config, db}},
+		"another uses its network":                {use: joined, want: []string{all, web, config, db}},
+		"another uses its volumes":                {use: dockerapi.HostConfig{VolumesFrom: []string{"c-web:ro"}}, want: []string{all, web, config, db}},
+		"one of no service uses it":               {use: joined, dropped: true, want: []string{all, web, config}},
 		"some services": {services: []string{"db", "web"}, use: joined, want: []string{
 			"up -d --no-build --remove-orphans --no-deps --scale=db=1 --scale=web=1 -- db web",
 			"up -d --no-build --pull missing --force-recreate --no-deps --scale=web=1 -- web",

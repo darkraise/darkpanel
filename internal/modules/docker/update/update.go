@@ -191,18 +191,15 @@ func Up(ctx context.Context, d Deps, p Project) error { return up(ctx, d, p, nil
 // alone whose configuration changed. It comes second, because a new container may
 // need what the first run frees, such as a port that another service had. When
 // the first run fails they keep running, unless it waited for one of them, or for
-// one that depends on them.
+// one that depends on them. Last come those that use the network, processes, IPC
+// or volumes of a container that another one took the place of.
 func up(ctx context.Context, d Deps, p Project, services []string, flags ...string) error {
 	if err := ClearCut(ctx, d.Docker, p.Name, services...); err != nil {
 		return err
 	}
-	anew := slices.DeleteFunc(slices.Clone(p.Anew), func(s string) bool { return len(services) > 0 && !slices.Contains(services, s) })
-	var was []dockerapi.ContainerJSON
-	if len(anew) > 0 {
-		var err error
-		if was, err = containers(ctx, d.Docker, p.Name, anew...); err != nil {
-			return err
-		}
+	was, err := containers(ctx, d.Docker, p.Name)
+	if err != nil {
+		return err
 	}
 	run := func(flags ...string) error {
 		verb := append([]string{"up", "-d", "--no-build"}, flags...)
@@ -214,7 +211,7 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 		}
 		return p.upAlone(ctx, d, services, verb...)
 	}
-	err := run(flags...)
+	err = run(flags...)
 	var unready waitedFor
 	waited := errors.As(err, &unready)
 	if len(was) == 0 || err != nil && !waited {
@@ -224,12 +221,16 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 	if lerr != nil {
 		return cmp.Or(err, lerr)
 	}
+	stays := func(o dockerapi.ContainerJSON) bool {
+		return slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool { return c.ID == o.ID })
+	}
 	// Compose gives a container the values that the files have now whenever it
 	// starts it, so one that did not run has them, and a job must not run twice.
-	old := slices.DeleteFunc(was, func(o dockerapi.ContainerJSON) bool {
-		return !o.State.Running || !slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool { return c.ID == o.ID })
+	old := slices.DeleteFunc(slices.Clone(was), func(o dockerapi.ContainerJSON) bool {
+		s := o.Config.Labels[serviceLabel]
+		return !slices.Contains(p.Anew, s) || len(services) > 0 && !slices.Contains(services, s) || !o.State.Running || !stays(o)
 	})
-	if len(old) == 0 || waited && !unready.needs(now, servicesOf(old)) {
+	if waited && (len(old) == 0 || !unready.needs(now, servicesOf(old))) {
 		return err
 	}
 	// The images are those that the first run used.
@@ -245,8 +246,10 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 		}
 		return led(lead, err)
 	}
-	if err := remake(old, "to get its new value"); err != nil {
-		return err
+	if len(old) > 0 {
+		if err := remake(old, "to get its new value"); err != nil {
+			return err
+		}
 	}
 	if waited {
 		if err := run("--pull", "missing"); err != nil {
@@ -256,14 +259,22 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 	}
 	// What uses the network, processes, IPC or volumes of a container that is gone
 	// is of no use. A whole run would start each job again, and leaves one alone
-	// that names the container and not the service.
-	for gone := old; ; {
-		cs, err := containers(ctx, d.Docker, p.Name, services...)
-		if err != nil {
-			return err
+	// that names the container and not the service. With no other of that name in
+	// its place, there is nothing to make it anew for.
+	gone := slices.DeleteFunc(was, func(o dockerapi.ContainerJSON) bool {
+		return stays(o) || !slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool { return c.Name == o.Name })
+	})
+	for gone = append(gone, old...); len(gone) > 0; now = nil {
+		// The first look at the containers is good for this until one was remade.
+		cs := now
+		if now == nil || len(old) > 0 {
+			if cs, err = containers(ctx, d.Docker, p.Name); err != nil {
+				return err
+			}
 		}
 		cs = slices.DeleteFunc(cs, func(c dockerapi.ContainerJSON) bool {
-			return !slices.ContainsFunc(gone, func(o dockerapi.ContainerJSON) bool { return uses(c, o) })
+			return len(services) > 0 && !slices.Contains(services, c.Config.Labels[serviceLabel]) ||
+				!slices.ContainsFunc(gone, func(o dockerapi.ContainerJSON) bool { return uses(c, o) })
 		})
 		if len(cs) == 0 {
 			return nil
@@ -283,6 +294,7 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 			return err
 		}
 	}
+	return nil
 }
 
 // servicesOf are the services of cs, sorted.
