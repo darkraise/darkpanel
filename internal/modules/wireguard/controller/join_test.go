@@ -131,6 +131,16 @@ func TestLimits(t *testing.T) {
 	_, err = e.plan("device.add", mesh.DeviceAddInput{Network: "full", Name: "phone", Hosts: []string{"h-1"}})
 	e.refused(err, errcode.WireGuardLimitReached, "a network holds at most 100 devices")
 
+	e.sql(`UPDATE wireguard_networks SET range = '10.90.0.0/27' WHERE name = 'n0'`)
+	e.sql(`UPDATE wireguard_members SET endpoint = '203.0.113.1:51820' WHERE network_id = 'n0'`)
+	e.sql(`INSERT INTO wireguard_devices (network_id, name, address, public_key, created_at)
+		WITH RECURSIVE n(i) AS (SELECT 17 UNION ALL SELECT i + 1 FROM n WHERE i < 29) SELECT 'n0', 'd' || i, '10.90.0.' || i, 'k' || i, 0 FROM n`)
+	small := mesh.DeviceAddInput{Network: "n0", Name: "phone", Hosts: []string{"web-1"}}
+	e.says(e.planned("device.add", small), "+ device phone in n0: 10.90.0.30, reaches open ports of web-1")
+	e.sql(`INSERT INTO wireguard_devices (network_id, name, address, public_key, created_at) VALUES ('n0', 'last', '10.90.0.30', 'k', 0)`)
+	_, err = e.plan("device.add", small)
+	e.refused(err, errcode.WireGuardLimitReached, "10.90.0.0/27 has no address left for phone")
+
 	in := office()
 	in.Name, in.Range = "small", "10.92.0.0/27"
 	for i := range 15 {
