@@ -16,12 +16,12 @@ const answers = (action: string, value: unknown) => expect(problems(schemaOf(act
 describe("the fixtures of the monitors", () => {
   test("every export is checked", () => {
     expect(Object.keys(fx).sort()).toEqual([
-      "alerts", "checks", "eventsWorst", "formHosts", "historyOf", "lists", "memberHosts", "monitorHosts", "monitorsNow", "noPlaces", "pages", "suggestions", "tests", "testsOf",
+      "alerts", "checks", "eventsWorst", "formHosts", "historyOf", "lists", "manyHosts", "memberHosts", "monitorHosts", "monitorsNow", "noPlaces", "pages", "suggestions", "tests", "testsOf",
     ])
   })
 
   test("the hosts are what core.host.list answers", () => {
-    for (const hosts of [fx.monitorHosts, fx.formHosts, fx.noPlaces, fx.memberHosts("read"), fx.memberHosts("operate")]) answers("core.host.list", { hosts })
+    for (const hosts of [fx.monitorHosts, fx.formHosts, fx.noPlaces, fx.manyHosts, fx.memberHosts("read"), fx.memberHosts("operate")]) answers("core.host.list", { hosts })
   })
 
   test.each(Object.entries(fx.lists))("the list %s is what monitors.monitor.list answers", (_, list) => answers("monitors.monitor.list", list))

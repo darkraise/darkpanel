@@ -63,6 +63,14 @@ const PAGE: Record<string, State> = {
   loading: { answers: [hang], text: "All monitors" },
   error: { answers: [busy], text: "Couldn't load the monitor: The controller is busy; try again" },
   unknown: { answers: [unknown], text: "No such monitor" },
+  stale: {
+    answers: [ok(fx.pages.up.details), busy], text: "shop",
+    then: async (client) => {
+      await again(client)
+      await screen.findByText("Couldn't load the monitor: The controller is busy; try again")
+      screen.getByRole("region", { name: "Uptime" })
+    },
+  },
   ...Object.fromEntries(
     Object.entries(fx.pages).map(([name, { details }]): [string, State] => [
       name,
@@ -115,6 +123,15 @@ const DIALOGS: Record<string, DialogState> = {
   "a test that did not run": { ui: add, routes: { [TEST]: ok(fx.tests.notRun) }, then: test1, text: "The test could not run: web-1 is offline." },
   timing: { ui: add, then: press("Timing"), text: "Failed checks in a row." },
   "the same host twice": { ui: add, then: choose("Belongs to", "control-1"), text: "When control-1 is down, this monitor is silent. Another host can check it." },
+  "500 hosts to choose from": {
+    ui: add, hosts: fx.manyHosts,
+    then: async (user, dialog) => {
+      await user.click(dialog.getByRole("combobox", { name: "Checked from" }))
+      expect(screen.getAllByRole("option")).toHaveLength(500)
+      await expectNoAxeViolations(screen.getByRole("listbox"))
+      await user.keyboard("{Escape}")
+    },
+  },
   "no host can check": { ui: add, hosts: fx.noPlaces, text: "No host can check now" },
   "asking for suggestions": { ui: suggest, routes: { [SUGGEST]: hang }, ready: "Asking your hosts…" },
   "suggestions that cannot be read": { ui: suggest, routes: { [SUGGEST]: busy }, ready: "Couldn't load the suggestions: The controller is busy; try again" },

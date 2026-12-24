@@ -174,13 +174,16 @@ for (const theme of THEMES) {
     })
 
     test(`one monitor ${vp.width} ${theme}`, async ({ page, context }) => {
-      const open = async (own: Page, state: string, name: keyof typeof fx.pages, details: Answer, text: string | RegExp) => {
+      const visit = async (own: Page, name: keyof typeof fx.pages, details: Answer, text: string | RegExp) => {
         const { events, details: shown } = fx.pages[name]
         await answer(own, "monitors.monitor.get", details)
         await answer(own, "monitors.monitor.events", ok(events))
         await answer(own, "monitors.monitor.history", ({ range }) => fx.historyOf(range as Range, shown.monitor))
         await own.goto(url(`/monitors/${shown.monitor.id}`))
         await expect(own.getByText(text).first()).toBeVisible(RETRIED)
+      }
+      const open = async (own: Page, state: string, ...what: [name: keyof typeof fx.pages, details: Answer, text: string | RegExp]) => {
+        await visit(own, ...what)
         await snap(own, here, "monitor", state)
       }
       await boot(page, here)
@@ -195,6 +198,14 @@ for (const theme of THEMES) {
         await open(own, name, name, ok(fx.pages[name].details), /in the last 24 hours\.$/)
         if (own !== page) await own.close()
       }
+      await visit(page, "up", ok(fx.pages.up.details), /in the last 24 hours\.$/)
+      // A check reads the page again, and this time it fails.
+      await answer(page, "monitors.monitor.get", busy)
+      await answer(page, "monitors.monitor.check", ok({ results: [fx.checks.passed] }))
+      await page.getByRole("button", { name: "Check now" }).click()
+      await expect(page.getByText("Couldn't load the monitor: The controller is busy; try again")).toBeVisible(RETRIED)
+      await expect(page.getByRole("region", { name: "Uptime" })).toBeVisible()
+      await snap(page, here, "monitor", "stale")
     })
 
     test(`monitor forms ${vp.width} ${theme}`, async ({ page }) => {
@@ -264,6 +275,18 @@ for (const theme of THEMES) {
       await form.getByRole("combobox", { name: "Checked from" }).click()
       await expect(page.getByRole("option", { name: "off-1: the monitors module is off" })).toBeVisible()
       await shoot("hosts")
+
+      await answer(page, "core.host.list", ok({ hosts: fx.manyHosts }))
+      await add()
+      for (const [label, state] of [["Belongs to", "many-hosts"], ["Checked from", "many-places"]] as const) {
+        await form.getByRole("combobox", { name: label }).click()
+        await expect(page.getByRole("option", { name: /^host-498-/ })).toBeAttached()
+        await snap(page, here, "form", state)
+        await page.keyboard.press("Escape")
+      }
+      await pick("Belongs to", fx.manyHosts[2]!.name)
+      await pick("Checked from", fx.manyHosts[2]!.name)
+      await shoot("many-hosts-chosen")
 
       const { details } = fx.pages.worst
       const { hostId, hostName, placeId, placeName } = details.monitor

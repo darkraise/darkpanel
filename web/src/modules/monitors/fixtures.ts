@@ -51,6 +51,9 @@ export const formHosts: Host[] = [...monitorHosts, host(OFF1, OFF), host(OLD1, {
 // noPlaces are hosts of which none can check.
 export const noPlaces: Host[] = [host(CONTROL, OFF), host(OLD1, { modules: [] })]
 
+// manyHosts are 500 hosts with the longest names, of which every third cannot check.
+export const manyHosts: Host[] = [host(CONTROL), ...Array.from({ length: 499 }, (_, i) => host({ id: `h-many-${i}`, name: long(`host-${i}`, 64) }, i % 3 === 0 ? OFF : {}))]
+
 // memberHosts are the hosts of the member in the operator and viewer states.
 export const memberHosts = (scope: "operate" | "read") => [host(DB1, { scope }), host(WEB1, { scope })]
 
