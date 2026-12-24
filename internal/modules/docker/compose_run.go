@@ -478,6 +478,13 @@ func (v composeVerbUndo) Observe(ctx context.Context, env core.Env, e core.Effec
 	return v.k.observe(ctx, env, e)
 }
 
+func (v composeVerbUndo) UndoCheck(ctx context.Context, _ core.Env, effects []core.Effect) error {
+	if v.word == "pull" {
+		return nil
+	}
+	return v.k.checkHeldUndo(ctx, effects)
+}
+
 // Inverse of a pull changes nothing: a pulled tag is not reverted. Inverse
 // of a restart starts the effect's container again when it is stopped, and with it
 // those that use its network, and touches no other container.
@@ -495,6 +502,9 @@ func (v composeVerbUndo) Inverse(ctx context.Context, env core.Env, e core.Effec
 	}
 	if c.State.Running {
 		return core.InverseResult{}, nil
+	}
+	if err := v.k.refuseHeld(ctx, c); err != nil {
+		return core.InverseResult{}, err
 	}
 	if err := v.k.startAgain(ctx, env, id); err != nil {
 		return core.InverseResult{}, v.k.notUndone(ctx, env, e, engineError("container", id, err))

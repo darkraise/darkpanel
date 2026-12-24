@@ -128,7 +128,12 @@ func (k dk) restartAll(ctx context.Context, cs []dockerapi.ContainerJSON) []erro
 	errs := make([]error, len(cs))
 	var wg sync.WaitGroup
 	for i, c := range cs {
-		wg.Go(func() { errs[i] = k.d.docker.RestartContainer(ctx, c.ID, stopTimeout) })
+		wg.Go(func() {
+			// A backup may have stopped it since the change was planned.
+			if errs[i] = k.refuseHeld(ctx, c); errs[i] == nil {
+				errs[i] = k.d.docker.RestartContainer(ctx, c.ID, stopTimeout)
+			}
+		})
 	}
 	wg.Wait()
 	return errs
@@ -143,7 +148,8 @@ func notReconnected(done string, users []dockerapi.ContainerJSON, errs []error) 
 		}
 		name := containerName(users[i])
 		e := errcode.From(engineError("container", name, err))
-		return errcode.Wrap(e.Code, err, fmt.Sprintf("%s, but container %s, which uses the network of another one, was not restarted after it and has none now: %s", done, name, e.Detail))
+		// Around e and not err, whose refusal by a backup is Definite: done is changed.
+		return errcode.Wrap(e.Code, e, fmt.Sprintf("%s, but container %s, which uses the network of another one, was not restarted after it and has none now: %s", done, name, e.Detail))
 	}
 	return nil
 }
@@ -158,7 +164,7 @@ func (k dk) reconnect(ctx context.Context, env core.Env, done string, users []do
 	errs := k.restartAll(ctx, users)
 	for i, err := range errs {
 		// Of a call without an answer the engine settles the effect.
-		if err != nil && !dockerapi.IsAnswer(err) {
+		if err != nil && !dockerapi.IsAnswer(err) && !core.IsDefinite(err) {
 			continue
 		}
 		if err := k.settleRestart(ctx, env, effects[i:i+1], err != nil); err != nil {

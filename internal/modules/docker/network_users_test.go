@@ -167,6 +167,29 @@ func TestContainerRestartLeavesWhatABackupHolds(t *testing.T) {
 	}
 }
 
+func TestContainerRestartLeavesWhatABackupTakesMeanwhile(t *testing.T) {
+	h, k, _ := crSetup(t, true)
+	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))
+	k.d.held = func(_ context.Context, id string, _ ...string) error {
+		if id == dkID("side") && slices.Contains(h.docker.calls(), "RestartContainer") {
+			return errcode.New(errcode.BackupsBusy, "a backup holds it")
+		}
+		return nil
+	}
+	was := nuStarted(t, h, "side")
+	h.clock.Advance(time.Minute)
+	_, err := k.containerRestart().Handler.Apply(context.Background(), h.env("c1"), crIn("web"))
+	if e := errcode.From(err); e.Code != errcode.BackupsBusy || !strings.HasSuffix(e.Detail, "a backup holds it") || core.IsDefinite(err) {
+		t.Errorf("err = %v, want the backup named and web's restart not denied", err)
+	}
+	if nuStarted(t, h, "side") != was {
+		t.Error("side was restarted while a backup holds it")
+	}
+	if got := h.journal.effects(); len(got) != 2 || got[1].State != core.EffectSkipped {
+		t.Errorf("effects %+v, want that of side skipped", got)
+	}
+}
+
 func TestUndoOfAStopReconnectsNetworkUsers(t *testing.T) {
 	ctx := context.Background()
 	h, k, _ := crSetup(t, true)

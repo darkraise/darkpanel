@@ -94,6 +94,27 @@ func TestHeldByABackup(t *testing.T) {
 	}
 }
 
+// The undo of a Compose restart does not start a container that a backup keeps
+// stopped.
+func TestUndoOfAComposeRestartLeavesWhatABackupHolds(t *testing.T) {
+	ctx := context.Background()
+	h := newDKHost(t)
+	h.docker.put(dkContainer("web"))
+	k := h.dk()
+	k.d.held = func(context.Context, string, ...string) error { return errcode.New(errcode.BackupsBusy, "held") }
+	e := core.Effect{Resource: containerResource(dkID("web")), State: core.EffectMade}
+	handler := k.composeRestart().Handler
+	_, err := handler.Inverse(ctx, h.env("c1"), e)
+	for what, err := range map[string]error{"check": handler.UndoCheck(ctx, h.env("c1"), []core.Effect{e}), "undo": err} {
+		if errcode.From(err).Code != errcode.BackupsBusy || !core.IsDefinite(err) {
+			t.Errorf("%s: %v, want a definite %s", what, err, errcode.BackupsBusy)
+		}
+	}
+	if slices.Contains(h.docker.calls(), "StartContainer") {
+		t.Error("the undo started the container that a backup holds")
+	}
+}
+
 // The check before an undo leaves what it cannot tell to the undo.
 func TestHeldCheckOfAnUndoThatCannotTell(t *testing.T) {
 	h := newDKHost(t)
