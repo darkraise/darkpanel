@@ -82,15 +82,35 @@ describe("the WireGuard mock API", () => {
     const made = mock(pathOf(action, "apply"), { planId: plan.planId })!.json as { output: unknown }
     // The schema of a change knows nothing of the output of an action.
     expect(problems(api.components.schemas.Change, { ...made, output: null })).toEqual([])
+    expect(problems(schemaOf(action, "output"), made.output)).toEqual([])
     return made.output
   }
+
+  const office = { network: "office" }
+  const web2 = { ...office, hostId: fx.hostIdOf("web-2") }
+  const [waiting] = fx.networkLists.default.removals
+  const [unknown] = fx.hostDetails.default.others
+  test.each<[string, object, object]>([
+    ["wireguard.network.create", { name: "lab", hosts: [{ hostId: fx.hostIdOf("web-1") }] }, { name: "lab" }],
+    ["wireguard.network.update", { ...office, mtu: 1380, hostsOpen: false }, { name: "office", mtu: 1380, hostsOpen: false, devicesOpen: false }],
+    ["wireguard.network.delete", office, { name: "office" }],
+    ["wireguard.host.add", { ...office, hostId: fx.hostIdOf("web-4"), endpoint: "203.0.113.40" }, { hostId: fx.hostIdOf("web-4"), host: "web-4", endpoint: "203.0.113.40:51820" }],
+    ["wireguard.host.update", { ...web2, endpoint: "198.51.100.9:51999" }, { host: "web-2", endpoint: "198.51.100.9:51999" }],
+    ["wireguard.host.remove", web2, { host: "web-2" }],
+    ["wireguard.host.sync", web2, { host: "web-2" }],
+    ["wireguard.host.clear", { network: waiting!.network, hostId: waiting!.hostId }, { name: waiting!.name, host: waiting!.host }],
+    ["wireguard.host.clear", { network: unknown!.network, hostId: "h1" }, { name: unknown!.name, hostId: "h1", state: "working" }],
+    ["wireguard.device.add", { ...office, name: "watch", hosts: [fx.hostIdOf("web-1")] }, { name: "watch" }],
+    ["wireguard.device.remove", { ...office, name: "phone" }, { name: "phone", state: "removed" }],
+  ])("%s answers what it changed", (action, input, output) => {
+    expect(change(wireguardMock({}), action, input)).toMatchObject(output)
+  })
 
   test("a device that is added is listed, and one that is removed is let in until its hosts were told; a host that is removed is gone", () => {
     const mock = wireguardMock({})
     const page = () => (mock(pathOf("wireguard.network.get", "read"), { input: { network: "office" } })!.json as { output: NetworkDetails }).output
     const output = change(mock, "wireguard.device.add", { network: "office", name: "watch", hosts: [fx.hostIdOf("web-1")] })
     expect(output).toMatchObject({ name: "watch", config: fx.devicesAdded.oneHost.config })
-    expect(problems(schemaOf("wireguard.device.add", "output"), output)).toEqual([])
     change(mock, "wireguard.device.remove", { network: "office", name: "phone" })
     change(mock, "wireguard.host.remove", { network: "office", hostId: fx.hostIdOf("web-2") })
     expect(page().devices.map((d) => `${d.name} ${d.state}`)).toEqual(["phone removed", "laptop seen", "tablet never", "watch never"])
@@ -107,7 +127,6 @@ describe("the WireGuard mock API", () => {
     const { planId, confirmation } = mock(pathOf("wireguard.network.delete", "plan"), { input })!.json as { planId: string; confirmation: string }
     expect(confirmation).toBe("office")
     const change = mock(pathOf("wireguard.network.delete", "apply"), { planId })!.json as { id: string }
-    expect(problems(api.components.schemas.Change, change)).toEqual([])
     expect(mock(`/api/v1/changes/${change.id}`, {})).toEqual({ json: change })
     expect(mock(pathOf("wireguard.network.get", "read"), { input })).toMatchObject({ status: 404, json: { code: "not_found" } })
     expect([mock("/api/v1/changes/other", {}), mock(pathOf("core.host.list", "read"), {})]).toEqual([null, null])

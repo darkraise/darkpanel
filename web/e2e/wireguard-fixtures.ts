@@ -1,6 +1,6 @@
 import type { Change, Guard, Plan } from "../src/api/types"
 import * as fx from "../src/modules/wireguard/fixtures"
-import type { Device, NetworkDetails, NetworkList } from "../src/modules/wireguard/types"
+import type { Device, Member, Network, NetworkDetails, NetworkList, Removal } from "../src/modules/wireguard/types"
 
 // WireguardState names what the WireGuard pages find: which list, what in the network
 // that is opened, which hosts can join one, and what the host's tab shows.
@@ -37,6 +37,13 @@ const lockout = (overridden: boolean): Guard => ({
   id: LOCKOUT, ok: overridden, overridable: true, overridden,
   message: "You use the panel from 10.83.7.130, through this network. This change ends that.",
 })
+
+// reachedAt is the place of a host whose address was given as endpoint.
+function reachedAt(endpoint: string, port: number): string {
+  if (endpoint === "none" || endpoint === "") return ""
+  if (/^(\[.*\]|[^:]*):\d+$/.test(endpoint)) return endpoint
+  return endpoint.includes(":") ? `[${endpoint}]:${port}` : `${endpoint}:${port}`
+}
 
 // wireguardMock answers for the networks as the controller does. What is added, removed
 // or deleted shows in what is read from then on.
@@ -84,6 +91,48 @@ export function wireguardMock({ list = "default", network = "connected", hosts, 
     return { json: { ...made, guards: locks && GUARDED.test(action) ? [lockout(overridden)] : [], confirmation: action === "wireguard.network.delete" ? String(input.network) : null } }
   }
 
+  // joined is a host that was just added, which has not been told yet.
+  function joined(hostId: string, endpoint?: string): Member {
+    const { name, endpoints } = fx.hostLists.joining.hosts.find((h) => h.hostId === hostId)!
+    const setUp = fx.networks.settingUp.members.find((m) => m.state === "working")!
+    const at = reachedAt(endpoint ?? endpoints[0]?.value ?? "none", 51820)
+    return { ...setUp, hostId, host: name, address: "10.83.7.6", port: 51820, endpoint: at, endpointKind: at === "" ? "" : (endpoints[0]?.kind ?? "own") }
+  }
+
+  // cleared is a network that a host was told to drop: one that waited for that, or one
+  // that is no part of any here. Those are on the tab of web-1.
+  function cleared({ network: id, hostId }: Input): Removal {
+    const waiting = [...fx.networkLists[list].removals, ...fx.hostDetails[held].removals].find((r) => r.network === id && r.hostId === hostId)
+    const name = fx.hostDetails[held].others.find((n) => n.network === id)?.name ?? ""
+    return waiting ?? { network: String(id), name, hostId: String(hostId), host: "web-1", state: "working", detail: "Being removed", retryAt: null }
+  }
+
+  // changed is what a change answers beside that of a new device.
+  function changed(action: string, input: Input): Network | Member | Removal | Device {
+    const { network: of, members, devices } = fx.networks[network]
+    const member = members.find((m) => m.hostId === input.hostId)
+    switch (action) {
+      case "wireguard.network.create":
+        return { ...of, name: String(input.name) }
+      case "wireguard.network.update":
+        return { ...of, mtu: (input.mtu ?? of.mtu) as number, hostsOpen: (input.hostsOpen ?? of.hostsOpen) as boolean, devicesOpen: (input.devicesOpen ?? of.devicesOpen) as boolean }
+      case "wireguard.network.delete":
+        return of
+      case "wireguard.host.add":
+        return joined(input.hostId as string, input.endpoint as string | undefined)
+      case "wireguard.host.update":
+        return { ...member!, endpoint: reachedAt(input.endpoint as string, member!.port) }
+      case "wireguard.host.remove":
+      case "wireguard.host.sync":
+        return member!
+      case "wireguard.host.clear":
+        return cleared(input)
+      case "wireguard.device.remove":
+        return fx.removedDevice([...devices, ...added].find((d) => d.name === input.name)!)
+    }
+    throw new Error(`the mock does not know what ${action} answers`)
+  }
+
   // addDevice answers what the change that adds a device does, and lists it from now on.
   function addDevice({ name, hosts: ids, publicKey }: Input): unknown {
     const members = fx.networks[network].members.filter((m) => (ids as string[]).includes(m.hostId))
@@ -99,8 +148,9 @@ export function wireguardMock({ list = "default", network = "connected", hosts, 
     if (action === "wireguard.device.remove") removed.add(input.name)
     const change: Change = {
       id: `01MWG${String(changes.size + 1).padStart(21, "0")}`, hostId: null, action, version: 1, class: "compensable", state: "completed", actor: "user:admin", createdAt: fx.wireguardNow, updatedAt: fx.wireguardNow, revertDeadline: null,
-      output: null, error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null,
+      output: action === "wireguard.device.add" ? null : changed(action, input), error: null, compensatedBy: null, parentChangeId: null, owner: null, repairedBy: null, repairOutcome: null, override: null,
     }
+    // The configuration of a new device is in the first answer alone.
     changes.set(change.id, change)
     return { json: action === "wireguard.device.add" ? { ...change, output: addDevice(input) } : change }
   }
