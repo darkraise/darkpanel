@@ -126,7 +126,11 @@ var dnPages = []dnPage{
 		"baseline.not_running", "baseline.finding_changed", "module.unavailable", "New security findings", "once a day", "It changes nothing",
 		"medium after 2 days, high after 7 days", "more than 3 days old", "high after 14 days", "Medium 30 days after", "180 days before",
 		"Portainer, Traefik and Watchtower", "sudo rules that come from LDAP", "a second SSH server", "a firewall of your provider",
-		"addresses that a router forwards", "files on network drives", "a host that lies", "only the name of the method",
+		"addresses that a router forwards", "files on network drives", "a host that lies", "a script or a line of a cron file",
+		"archive is more than 7 days old", "interval and 2 days more",
+		// What never leaves the host.
+		"only the name of the method", "commands of sudo rules", "a unit starts its", "Environment variables and commands of containers",
+		"addresses of package sources", "SSH keys themselves", "start options", "private host keys", "token of Ubuntu Pro",
 	}},
 }
 
