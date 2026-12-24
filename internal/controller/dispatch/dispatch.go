@@ -60,11 +60,12 @@ type Config struct {
 // Dispatcher is the core.Dispatcher of the controller. Its methods are safe
 // for concurrent use.
 type Dispatcher struct {
-	cfg     Config
-	neg     negotiation
-	plans   planLocks
-	avail   availabilityCache
-	streams streamSlots
+	cfg      Config
+	neg      negotiation
+	plans    planLocks
+	avail    availabilityCache
+	rechecks rechecks
+	streams  streamSlots
 }
 
 // New returns a dispatcher for cfg; every field but Ingest, Version,
@@ -127,7 +128,7 @@ func (d *Dispatcher) agent(ctx context.Context, hostID, name string) (core.Agent
 		return nil, err
 	}
 	if module := moduleOf(name); module != core.ModuleIDCore {
-		if err := d.recheckUnavailable(ctx, hostID, module); err != nil {
+		if _, _, err := d.recheckUnavailable(ctx, hostID, module); err != nil {
 			return nil, err
 		}
 		if err := d.cfg.Hosts.usable(ctx, hostID, module); err != nil {

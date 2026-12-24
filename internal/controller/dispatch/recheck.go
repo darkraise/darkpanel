@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/coreactions"
@@ -16,9 +17,12 @@ import (
 // have been installed by hand, which no change of Darkpanel tells.
 const UnavailableMaxAge = 5 * time.Second
 
-// unavailableTimeout bounds the check a request for an unavailable module
-// waits for.
-const unavailableTimeout = 10 * time.Second
+// unavailableTimeout bounds the check of an unavailable module. The agent gives
+// a daemon that hangs 10 seconds, and then says so.
+const unavailableTimeout = 15 * time.Second
+
+// unavailableWait is how long a request waits for the check. Tests shorten it.
+var unavailableWait = 3 * time.Second
 
 // recheckTimeFormat is the checked_at format core.module.enable writes.
 const recheckTimeFormat = "2006-01-02T15:04:05.000000000Z"
@@ -65,31 +69,100 @@ func (d *Dispatcher) RecheckModules(ctx context.Context, hostID string, modules 
 	return errors.Join(failed...)
 }
 
+// recheck is the check of one unavailable module on one host.
+type recheck struct {
+	done    chan struct{} // closed when the check that runs has ended; nil while none runs
+	waitTo  time.Time     // until when a request waits for it
+	triedAt time.Time     // when the last one ended, by the dispatcher's clock
+	failed  bool          // the last one had no answer
+}
+
+// rechecks holds the check of each host and module. Its zero value is ready to
+// use.
+type rechecks struct {
+	mu      sync.Mutex
+	entries map[availabilityKey]*recheck
+}
+
 // recheckUnavailable asks hostID's agent for moduleID's preflight again when
-// the module is enabled there and was found unavailable more than
-// UnavailableMaxAge ago. A check that fails is logged and leaves the recorded
-// reason to answer the request.
-func (d *Dispatcher) recheckUnavailable(ctx context.Context, hostID, moduleID string) error {
+// the module is enabled there and was found unavailable, or asked for in vain,
+// more than UnavailableMaxAge ago. Requests that come meanwhile share the
+// check, and none waits longer than unavailableWait after its start. While the
+// agent has not answered, silent is true and reason the recorded one, which
+// answers the request.
+func (d *Dispatcher) recheckUnavailable(ctx context.Context, hostID, moduleID string) (reason string, silent bool, err error) {
 	var enabled, available bool
-	var reason, checked sql.NullString
-	err := d.cfg.DB.Read().QueryRowContext(ctx,
+	var recorded, checked sql.NullString
+	err = d.cfg.DB.Read().QueryRowContext(ctx,
 		"SELECT enabled, available, reason, checked_at FROM core_module_state WHERE host_id = ? AND module_id = ?",
-		hostID, moduleID).Scan(&enabled, &available, &reason, &checked)
+		hostID, moduleID).Scan(&enabled, &available, &recorded, &checked)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("dispatch: read module state: %w", err)
+		return "", false, fmt.Errorf("dispatch: read module state: %w", err)
 	}
-	if err != nil || !enabled || available || reason.String == coreactions.ReasonNotReported {
-		return nil
+	if err != nil || !enabled || available || recorded.String == coreactions.ReasonNotReported {
+		return "", false, nil
 	}
-	if at, err := time.Parse(time.RFC3339, checked.String); err == nil {
-		if age := d.cfg.Clock.Now().Sub(at); age >= 0 && age <= UnavailableMaxAge {
-			return nil
+	if at, err := time.Parse(time.RFC3339, checked.String); err == nil && d.recent(at) {
+		return "", false, nil
+	}
+	done, wait := d.startRecheck(ctx, hostID, moduleID)
+	if done != nil {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		select {
+		case <-done:
+		case <-t.C:
+		case <-ctx.Done():
+			return "", false, ctx.Err()
 		}
 	}
-	cut, cancel := context.WithTimeout(ctx, unavailableTimeout)
-	defer cancel()
-	if err := d.RecheckModules(cut, hostID, []string{moduleID}); err != nil {
-		d.cfg.Log.Warn("dispatch: check an unavailable module again", "host", hostID, "module", moduleID, "error", err)
+	d.rechecks.mu.Lock()
+	defer d.rechecks.mu.Unlock()
+	r := d.rechecks.entries[availabilityKey{hostID, moduleID}]
+	return recorded.String, r.done != nil || r.failed, nil
+}
+
+// recent reports whether at is at most UnavailableMaxAge ago.
+func (d *Dispatcher) recent(at time.Time) bool {
+	age := d.cfg.Clock.Now().Sub(at)
+	return age >= 0 && age <= UnavailableMaxAge
+}
+
+// startRecheck returns the check of moduleID on hostID that runs, which it
+// starts unless the last one ended a moment ago, and how long to wait for it.
+// The check outlives the request, so that a slow answer is recorded too. Only
+// the first failure in a row is logged.
+func (d *Dispatcher) startRecheck(ctx context.Context, hostID, moduleID string) (<-chan struct{}, time.Duration) {
+	key := availabilityKey{hostID, moduleID}
+	d.rechecks.mu.Lock()
+	defer d.rechecks.mu.Unlock()
+	r := d.rechecks.entries[key]
+	switch {
+	case r == nil:
+		r = &recheck{}
+		if d.rechecks.entries == nil {
+			d.rechecks.entries = map[availabilityKey]*recheck{}
+		}
+		d.rechecks.entries[key] = r
+	case r.done != nil:
+		return r.done, time.Until(r.waitTo)
+	case d.recent(r.triedAt):
+		return nil, 0
 	}
-	return nil
+	done := make(chan struct{})
+	r.done, r.waitTo = done, time.Now().Add(unavailableWait)
+	go func() {
+		defer close(done)
+		cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), unavailableTimeout)
+		defer cancel()
+		err := d.RecheckModules(cut, hostID, []string{moduleID})
+		d.rechecks.mu.Lock()
+		logged := r.failed
+		r.done, r.triedAt, r.failed = nil, d.cfg.Clock.Now(), err != nil
+		d.rechecks.mu.Unlock()
+		if err != nil && !logged {
+			d.cfg.Log.Warn("dispatch: check an unavailable module again", "host", hostID, "module", moduleID, "error", err)
+		}
+	}()
+	return done, unavailableWait
 }

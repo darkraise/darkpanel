@@ -1,9 +1,12 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +22,25 @@ type recheckAgent struct {
 	mu        sync.Mutex
 	preflight map[string]core.ModuleStatus
 	err       error
+	hold      chan struct{} // when set, a preflight answers once it is closed
+	asked     int
+}
+
+func (a *recheckAgent) check(ctx context.Context, moduleID string) (core.ModuleStatus, error) {
+	a.mu.Lock()
+	a.asked++
+	hold := a.hold
+	a.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	return a.answer(ctx, moduleID)
+}
+
+func (a *recheckAgent) preflights() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.asked
 }
 
 func (a *recheckAgent) answer(_ context.Context, moduleID string) (core.ModuleStatus, error) {
@@ -52,7 +74,7 @@ func newRecheckFixture(t *testing.T) (*Dispatcher, *harness, *recheckAgent) {
 	rt := h.rt
 	h.clients.Add(testHost, &coretest.FakeAgent{
 		HelloFunc: rt.Hello, ReadFunc: rt.Read, PlanFunc: rt.Plan, ApplyFunc: rt.Apply, ChangeFunc: rt.Change,
-		SetModuleEnabledFunc: rt.SetModuleEnabled, PreflightFunc: agent.answer, AvailabilityFunc: agent.availability,
+		SetModuleEnabledFunc: rt.SetModuleEnabled, PreflightFunc: agent.check, AvailabilityFunc: agent.availability,
 	})
 	d, err := New(h.config(&coretest.MemAudit{}))
 	if err != nil {
@@ -187,6 +209,79 @@ func TestUnavailableModuleIsAskedForAgain(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestUnavailableModuleThatDoesNotAnswer: a check that hangs holds up the requests that share it for a moment, those
+// after it not at all, and none starts another; its late answer counts.
+func TestUnavailableModuleThatDoesNotAnswer(t *testing.T) {
+	old := unavailableWait
+	unavailableWait = 100 * time.Millisecond
+	t.Cleanup(func() { unavailableWait = old })
+	ctx := context.Background()
+	d, h, agent := newRecheckFixture(t)
+	if err := h.hosts.Hello(ctx, testHost); err != nil {
+		t.Fatal(err)
+	}
+	agent.set("flaky", core.ModuleStatus{ID: "flaky", Available: true})
+	agent.hold = make(chan struct{})
+	h.clock.Advance(UnavailableMaxAge + time.Second)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if _, err := d.agent(ctx, testHost, "flaky.items"); errcode.From(err).Code != errcode.ModuleUnavailable {
+				t.Errorf("a use = %v, want module.unavailable", err)
+			}
+		})
+	}
+	wg.Wait()
+	start := time.Now()
+	for range 20 {
+		m, err := d.Availability(ctx, testHost, "flaky")
+		if err != nil || m.Available || m.Reason != "flaky: the host is not ready" {
+			t.Fatalf("Availability = %+v, %v; want the recorded reason", m, err)
+		}
+	}
+	if took := time.Since(start); took > 10*unavailableWait {
+		t.Errorf("20 requests after the first took %s, so they waited again", took)
+	}
+	if n := agent.preflights(); n != 1 {
+		t.Errorf("the host was asked %d times, want once", n)
+	}
+	close(agent.hold)
+	for i := 0; ; i++ {
+		if _, available, _, _ := moduleRow(t, h, "flaky"); available == 1 {
+			break
+		} else if i == 500 {
+			t.Fatal("the late answer was not recorded")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestUnavailableModuleWhoseCheckFails: a check without an answer counts as asked, and is logged once.
+func TestUnavailableModuleWhoseCheckFails(t *testing.T) {
+	ctx := context.Background()
+	d, h, agent := newRecheckFixture(t)
+	var logged bytes.Buffer
+	d.cfg.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	if err := h.hosts.Hello(ctx, testHost); err != nil {
+		t.Fatal(err)
+	}
+	agent.err = errors.New("no answer")
+	for want := 1; want <= 3; want++ {
+		h.clock.Advance(UnavailableMaxAge + time.Second)
+		for range 3 {
+			if _, err := d.agent(ctx, testHost, "flaky.items"); errcode.From(err).Code != errcode.ModuleUnavailable {
+				t.Errorf("a use = %v, want module.unavailable", err)
+			}
+		}
+		if n := agent.preflights(); n != want {
+			t.Errorf("the host was asked %d times, want %d", n, want)
+		}
+	}
+	if n := strings.Count(logged.String(), "check an unavailable module again"); n != 1 {
+		t.Errorf("%d lines in the log, want 1:\n%s", n, logged.String())
 	}
 }
 
