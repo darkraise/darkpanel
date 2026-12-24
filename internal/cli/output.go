@@ -87,6 +87,66 @@ func objectRows(raw json.RawMessage) []json.RawMessage {
 	return items
 }
 
+// listColumns are the columns of the lists that hold more than a terminal can
+// show, by action. --json prints everything.
+var listColumns = map[string][]string{
+	"core.host.list":  {"name", "state", "online", "agentVersion", "supported", "os", "controllerAddress", "id"},
+	"core.audit.list": {"at", "actor", "action", "phase", "result", "errorCode", "hostId", "changeId", "input"},
+}
+
+// pickColumns reduces the objects in the lists of raw, an output of action, to
+// the action's listColumns, in their order.
+func pickColumns(action string, raw json.RawMessage) (json.RawMessage, error) {
+	columns := listColumns[action]
+	if columns == nil {
+		return raw, nil
+	}
+	ms, err := members(raw)
+	if err != nil {
+		return nil, err
+	}
+	for i, m := range ms {
+		rows := objectRows(m.Value)
+		if rows == nil {
+			continue
+		}
+		for j, r := range rows {
+			fields, err := members(r)
+			if err != nil {
+				return nil, err
+			}
+			var picked []member
+			for _, c := range columns {
+				if at := slices.IndexFunc(fields, func(f member) bool { return f.Key == c }); at >= 0 {
+					picked = append(picked, fields[at])
+				}
+			}
+			rows[j] = object(picked)
+		}
+		if ms[i].Value, err = json.Marshal(rows); err != nil {
+			return nil, err
+		}
+	}
+	return object(ms), nil
+}
+
+// object is the JSON object of ms, in their order.
+func object(ms []member) json.RawMessage {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, m := range ms {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		key, _ := json.Marshal(m.Key)
+		b.Write(key)
+		b.WriteByte(':')
+		b.Write(m.Value)
+	}
+	b.WriteByte('}')
+	return b.Bytes()
+}
+
 // renderList writes a list of objects as a table, an empty list as
 // "(none)", and anything else one element per line.
 func renderList(w io.Writer, raw json.RawMessage) error {

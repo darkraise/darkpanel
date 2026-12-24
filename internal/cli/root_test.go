@@ -184,7 +184,7 @@ func TestReadControllerActionsAndResources(t *testing.T) {
 	)
 	cli := cliEnv{env: tokenEnv}
 	out, errOut, code := cli.run(t, "audit", "list", "--limit", "5", "--actor", "user:u1", "--url", base)
-	want := "entries:\nid  actor    action\na1  user:u1  core.token.create\nnextBefore: -\n"
+	want := "entries:\nactor    action\nuser:u1  core.token.create\nnextBefore: -\n"
 	if code != 0 || out != want {
 		t.Errorf("audit list: exit %d, out %q, err %q", code, out, errOut)
 	}
@@ -195,6 +195,21 @@ func TestReadControllerActionsAndResources(t *testing.T) {
 	_, errOut, code = cli.run(t, "token", "list", "--url", base)
 	if code != ExitAuth || errOut != "darkpanel: authentication required (auth.required)\n" {
 		t.Errorf("auth.required: exit %d, err %q", code, errOut)
+	}
+}
+
+// TestHostListFitsATerminal: the whole of a host is for --json; its modules alone are thousands of characters.
+func TestHostListFitsATerminal(t *testing.T) {
+	const reply = `{"output":{"hosts":[{"agentVersion":"1.0.0","arch":"amd64","id":"h1","modules":[{"id":"hostinfo","enabled":true}],` +
+		`"name":"web","online":true,"state":"enrolled","supported":true}]}}`
+	list := exchange{method: "POST", path: "/api/v1/actions/core.host.list/v1/read", body: `{"input":{}}`, reply: reply}
+	base := newFakeAPI(t, testToken, list, list)
+	out, errOut, code := cliEnv{env: tokenEnv}.run(t, "host", "list", "--url", base)
+	if want := "name  state     online  agentVersion  supported  id\nweb   enrolled  true    1.0.0         true       h1\n"; code != 0 || out != want {
+		t.Errorf("exit %d, out\n%s\nwant\n%s\nerr %q", code, out, want, errOut)
+	}
+	if out, _, _ := (cliEnv{env: tokenEnv}).run(t, "host", "list", "--json", "--url", base); !strings.Contains(out, `"modules":[{"id":"hostinfo"`) {
+		t.Errorf("--json lacks the modules: %s", out)
 	}
 }
 

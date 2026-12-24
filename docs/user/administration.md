@@ -168,7 +168,9 @@ A host is pending until its agent enrolls, then enrolled, and revoked after
   the tailnet first. Undo it with `core.host.delete`.
 - `core.host.list`: `darkpanel host list` needs `read`. It lists the hosts with
   the state of every module on each. An admin of a host also sees at which
-  address its agent dials the controller.
+  address its agent dials the controller. The command prints a short table;
+  `--json` adds the modules, and `darkpanel module list` shows those of one
+  host.
 - `core.host.token`: `darkpanel host token --host-id <id>` needs `admin`. It
   issues a pending or revoked host, other than the local one, a new one-hour
   token that replaces any earlier one. It cannot be undone.
@@ -262,7 +264,8 @@ see.
   entries, newest first, and you can filter them by `--actor`, `--host-id` or
   `--action`. Secret fields are redacted when an entry is recorded. Below
   `admin`, the whole input reads `[redacted]` for an action that records what
-  only admins may read, such as where backups go or what a monitor checks.
+  only admins may read, such as where backups go or what a monitor checks. The
+  command leaves out some columns, which `--json` prints.
 
 The log keeps the order in which the controller received its entries. The time
 of an entry comes from the clock of its host, so the entries of a host that was

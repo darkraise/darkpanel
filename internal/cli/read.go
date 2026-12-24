@@ -144,7 +144,13 @@ func (a *app) runRead(cmd *cobra.Command, def core.ActionDef, fields []inputFiel
 	if err := c.waiting(def.Spec).do(cmd.Context(), http.MethodPost, actionPath(def, host, "read"), map[string]any{"input": input}, &resp); err != nil {
 		return err
 	}
-	return a.show(cmd, resp.Output, secrets)
+	out := resp.Output
+	if asJSON, _ := cmd.Flags().GetBool("json"); !asJSON {
+		if out, err = pickColumns(def.Spec.Name, out); err != nil {
+			return err
+		}
+	}
+	return a.show(cmd, out, secrets)
 }
 
 // resourceCommand builds `<module> <resource> get`.
