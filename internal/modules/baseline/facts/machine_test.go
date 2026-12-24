@@ -164,8 +164,8 @@ func TestPackages(t *testing.T) {
 	}
 	for what, result := range map[string]core.CmdResult{"an error": {ExitCode: 2, Stderr: []byte("dpkg-query: error: the database is locked")}, "other lines": {Stdout: []byte("telnetd 0.17\n")}} {
 		env.Exec = programs{"/usr/bin/dpkg-query " + strings.Join(platform.SystemDpkgQuery(), " "): result}
-		if _, err := h.deps().readPackages(context.Background(), env, Input{Packages: []string{"telnetd"}}); err == nil || errors.Is(err, context.Canceled) {
-			t.Errorf("%s: %v, want an error", what, err)
+		if _, err := h.deps().readPackages(context.Background(), env, Input{Packages: []string{"telnetd"}}); err == nil || errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "locked") {
+			t.Errorf("%s: %v, want an error without the program's words", what, err)
 		}
 	}
 }

@@ -5203,7 +5203,7 @@
             "type": "array"
           },
           "refused": {
-            "description": "Why sshd gave no settings, in its own words.",
+            "description": "Why sshd gave no settings. The agent's log has its own words.",
             "type": "string"
           },
           "settings": {

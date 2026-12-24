@@ -1,11 +1,14 @@
 package facts
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/netip"
 	"reflect"
@@ -197,12 +200,46 @@ func TestWhoIsAskedAbout(t *testing.T) {
 	}
 }
 
+// sshdRefuses answers what programs does not with refusal.
+type sshdRefuses struct {
+	programs
+	refusal core.CmdResult
+}
+
+func (s sshdRefuses) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
+	if res, err := s.programs.Run(ctx, cmd); err == nil {
+		return res, nil
+	}
+	return s.refusal, nil
+}
+
+// Everybody who reads the host reads the report, and sshd quotes its files.
+func TestSshdsWordsStayInTheLog(t *testing.T) {
+	h, env := sshHost(t)
+	h.root("/etc/ssh/sshd_config", "Match Group sftp\n")
+	refusal := core.CmdResult{ExitCode: 255, Stderr: []byte("/etc/ssh/sshd_config: line 125: Bad configuration option: hunter2\r\n")}
+	for name, answers := range map[string]programs{"for its files": {}, "for an account": {platform.SshdPath + " -T": {Stdout: []byte(sshdPrints)}}} {
+		for _, part := range []string{PartSSH, PartKeys} {
+			var log bytes.Buffer
+			env.Log, env.Exec = slog.New(slog.NewTextHandler(&log, nil)), sshdRefuses{answers, refusal}
+			f, _ := h.read(part, env, Input{})
+			raw, err := json.Marshal(f)
+			if err != nil || strings.Contains(string(raw), "hunter2") || !strings.Contains(string(raw), "Refused by sshd") {
+				t.Errorf("sshd refuses %s, %s: %s, %v; want the refusal without sshd's words", name, part, raw, err)
+			}
+			if !strings.Contains(log.String(), "hunter2") {
+				t.Errorf("sshd refuses %s, %s: its words are not in the log: %s", name, part, &log)
+			}
+		}
+	}
+}
+
 func TestSSHRefusesOrIsMissing(t *testing.T) {
 	h, env := sshHost(t)
 	refusal := core.CmdResult{ExitCode: 255, Stderr: []byte("Missing privilege separation directory: /run/sshd\r\n")}
 	env.Exec = programs{platform.SshdPath + " -T": refusal}
 	f, got := h.read(PartSSH, env, Input{})
-	if want := "sshd -T exited 255: Missing privilege separation directory: /run/sshd"; f.SSH.Refused != want || !f.SSH.Installed || len(f.SSH.Passwords) != 0 || !slices.Equal(f.SSH.Ports, []int{22}) || len(got.missed) != 0 {
+	if want := "sshd cannot read its settings: /run/sshd is missing, as while SSH is stopped; start SSH and try again"; f.SSH.Refused != want || !f.SSH.Installed || len(f.SSH.Passwords) != 0 || !slices.Equal(f.SSH.Ports, []int{22}) || len(got.missed) != 0 {
 		t.Errorf("%+v, missed %q; want %q", f.SSH, got.missed, want)
 	}
 	if keys, got := h.read(PartKeys, env, Input{}); len(keys.Keys.Unread) != 0 || len(got.missed) != 1 {
@@ -459,7 +496,7 @@ func TestKeysWithoutAnAnswer(t *testing.T) {
 	}
 	f, _ := h.read(PartKeys, env, Input{})
 	// root, deploy and new take three of the questions.
-	want := []Unread{{"with,comma", "sshd cannot be asked about this name"}, {"new", "run sshd -T: platform: run /usr/sbin/sshd: file does not exist"}}
+	want := []Unread{{"with,comma", "sshd cannot be asked about this name"}, {"new", "Refused by sshd"}}
 	for range 3 {
 		want = append(want, Unread{"deploy", "sshd is asked about 32 accounts at most"})
 	}

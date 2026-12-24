@@ -103,7 +103,7 @@ type OS struct {
 // SSH is what sshd answers when it is asked for its settings.
 type SSH struct {
 	Installed bool                `json:"installed"`
-	Refused   string              `json:"refused,omitempty" jsonschema_description:"Why sshd gave no settings, in its own words."`
+	Refused   string              `json:"refused,omitempty" jsonschema_description:"Why sshd gave no settings. The agent's log has its own words."`
 	Differs   string              `json:"differs,omitempty" jsonschema_description:"Why the running sshd may have other settings than these."`
 	Ports     []int               `json:"ports" jsonschema_description:"The TCP ports SSH listens on."`
 	Settings  map[string][]string `json:"settings" jsonschema_description:"The settings that sshd prints for a connection that no Match block names: the values of each keyword, one for each line. Keywords that may hold free text are left out, and so is a hostkey whose file does not exist."`

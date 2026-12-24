@@ -851,7 +851,7 @@
           },
           "refused": {
             "type": "string",
-            "description": "Why sshd gave no settings, in its own words."
+            "description": "Why sshd gave no settings. The agent's log has its own words."
           },
           "differs": {
             "type": "string",

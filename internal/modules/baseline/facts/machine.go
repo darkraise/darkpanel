@@ -217,14 +217,16 @@ func installedPackages(all []byte, names []string) ([]Package, error) {
 	return out, nil
 }
 
-// run is what a program of the host prints.
+// run is what a program of the host prints. What it says when it fails can quote
+// a file, and goes to the agent's log alone.
 func run(ctx context.Context, env core.Env, program string, args []string) ([]byte, error) {
 	res, err := env.Exec.Run(ctx, core.Cmd{Path: program, Args: args})
 	if err != nil {
 		return nil, err
 	}
 	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("%s ended with %d: %s", program, res.ExitCode, res.Stderr)
+		env.Log.Warn("baseline: a program of the host failed", "program", program, "status", res.ExitCode, "stderr", string(res.Stderr))
+		return nil, fmt.Errorf("%s ended with %d", program, res.ExitCode)
 	}
 	return res.Stdout, nil
 }

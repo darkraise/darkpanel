@@ -51,7 +51,15 @@ func (d *deps) sshdSettings(ctx context.Context, env core.Env, k *disk) (sshdcon
 	if s, _, serr := sshdconf.Read(ctx, env.Exec, &strange); serr == nil {
 		return s, nil
 	}
-	return nil, err
+	return nil, refused(env, err)
+}
+
+// refused is why sshd did not print its settings, for a report that others than
+// admins read too. sshd's own words can quote its files and go to the agent's
+// log alone.
+func refused(env core.Env, err error) error {
+	env.Log.Warn("baseline: sshd did not print its settings", "error", err)
+	return sshdconf.Refusal(err)
 }
 
 func (d *deps) readSSH(ctx context.Context, env core.Env, _ Input) (reading, error) {
@@ -237,7 +245,7 @@ func (d *deps) passwords(ctx context.Context, env core.Env, settings sshdconf.Se
 		conn.User = a.Name
 		theirs, _, err := sshdconf.Read(ctx, env.Exec, &conn)
 		if err != nil {
-			got.missed = append(got.missed, "sshd does not say who gets in: "+reason(err))
+			got.missed = append(got.missed, "sshd does not say who gets in: "+reason(refused(env, err)))
 			return ctx.Err()
 		}
 		if ways := users.SSHPassword(theirs, a); len(ways) > 0 {
@@ -394,7 +402,7 @@ func (d *deps) readKeys(ctx context.Context, env core.Env, _ Input) (reading, er
 				return reading{}, ctx.Err()
 			}
 			if err != nil {
-				unread(reason(err))
+				unread(reason(refused(env, err)))
 				continue
 			}
 			where = keyFilesOf(theirs)
