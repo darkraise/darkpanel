@@ -33,7 +33,6 @@ function hostTitle(loaded: boolean, name: string | undefined, moduleId: string |
 // darkraise-ui's EmptyState title is an h3, so a hidden h2 under the page's h1
 // keeps the heading levels from skipping one.
 function ModuleBody({ view, host }: { view: ModuleView; host: Host }) {
-  useRecheck(host, view.kind === "unavailable" ? view.entry.id : undefined)
   switch (view.kind) {
     case "not-enabled":
       return (
@@ -143,6 +142,7 @@ export function HostPage() {
   const { hostId = "", moduleId } = useParams()
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const host = hosts.data?.hosts.find((h) => h.id === hostId)
+  useRecheck(host)
   usePageTitle(hostTitle(hosts.data !== undefined, host?.name, moduleId))
 
   const state = <ReadState what="the host" read={hosts} loading={<HostLoading />} />

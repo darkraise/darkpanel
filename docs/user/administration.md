@@ -226,7 +226,7 @@ yet revoked. The local host shows none of them.
 A module is enabled per host. A disabled module's actions and resources answer
 `module.unavailable` on that host. So do those of a module that lacks something
 on the host, such as a package. Once you have installed it, no more is needed:
-an open page of the module notices within some seconds, and a command asks the
+an open page of the host notices within some seconds, and a command asks the
 host again.
 
 - `core.module.list`: `darkpanel module list --host-id <id>` needs `read`. It

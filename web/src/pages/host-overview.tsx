@@ -18,7 +18,6 @@ import { StatusDot } from "@/components/visual/status-dot"
 import { stateVariant } from "@/lib/badges"
 import { formatTime, formatUptime } from "@/lib/format"
 import { focusableScroller } from "@/lib/table"
-import { useRecheck } from "@/lib/use-recheck"
 import { DOCKER_MODULE, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
 import type { Summary } from "@/modules/hostinfo/summary-page"
@@ -139,7 +138,6 @@ function GatedTile({
   children?: ReactNode
 }) {
   const g = gate(host, module)
-  useRecheck(host, g.kind === "unavailable" ? module : undefined)
   let body: ReactNode
   let pill: { status: Status; label: string } | undefined
   if (!host.online) {
