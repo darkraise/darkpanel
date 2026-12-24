@@ -1,0 +1,74 @@
+{
+  "name": "docker.engine",
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Engine",
+    "$defs": {
+      "ComposeIssue": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "What keeps Compose from running as root on this host."
+          },
+          "command": {
+            "type": "string",
+            "description": "The command that puts it right, for a shell on the host."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ]
+      },
+      "Engine": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "apiVersion": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "containers": {
+            "type": "integer"
+          },
+          "running": {
+            "type": "integer"
+          },
+          "images": {
+            "type": "integer"
+          },
+          "composeIssue": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ComposeIssue",
+                "description": "Why no Compose action can run on this host; absent when they can."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "containers",
+          "running",
+          "images"
+        ]
+      }
+    }
+  }
+}

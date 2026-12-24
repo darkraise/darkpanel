@@ -2,6 +2,161 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.7 - 2026-12-24
+
+### Features
+
+- **install:** check addresses, add --web-port
+- **install-sh:** add --web-port and check first
+- **docker:** warn when Compose cannot run
+- **backups:** name who writes to a plan's paths
+- **databases:** name who shares an updated tag
+- **databases:** name the plans that dump it
+- **firewall:** name the ports a plan closes
+- **firewall:** say when a container rule is idle
+
+### Fixes
+
+- **listen:** skip a listed [::1] the host lacks
+- **install:** say why the controller did not start
+- **cli:** find the controller of this host
+- **install:** name the reason of a failed start
+- **install:** offer a port the install leaves free
+- **install:** accept a command it cannot read
+- **install-sh:** check the public address too
+- **docker:** run Compose from a safe second plugin
+- **databases:** refuse a plan Compose cannot apply
+- **docker:** name a file in place of the plugins
+- **web:** name the missing Compose plugin
+- **docker:** check above the plugin directories
+- **core:** notice a package installed by hand
+- **core:** log a missing service once
+- **auth:** take a password in any Unicode form
+- **auth:** say why the first code is refused
+- **cli:** fit the host and audit lists on a screen
+- **cli:** name a word that is no command
+- **update:** refuse a rollout to no newer version
+- **update:** say when a policy stays the same
+- **web:** say what an admin token can do
+- **users:** name the limit on the own host
+- **web:** name who did what in the audit log
+- **web:** recheck all that a host page lacks
+- **cli:** indent the suggested commands
+- **databases:** free the name of a failed create
+- **backups:** record a run that was cut off
+- **backups:** end a setup that cannot succeed
+- **api:** let the Compose issue be null
+- **api:** say what a refused value must be
+- **backups:** word a refused known_hosts line
+- **web:** open the snapshots a plan makes
+- **databases:** give a kept volume's time in UTC
+- **databases:** tell a restart from a refusal
+- **databases:** close postgres and template1
+- **platform:** read a unit's job before its state
+- **services:** search logs beyond ASCII letters
+- **services:** say why a unit change failed
+- **tuning:** say what a container cannot change
+- **baseline:** check network keys in a container
+- **metrics:** count disk use as df does
+- **web:** say which disks a rule measures
+- **hostinfo:** say whose load a container shows
+- **metrics:** word an alert's figures as they are
+- **notify:** say that a failed change was undone
+- **platform:** remove a timer's stamp with it
+- **jobs:** name the time zone of a schedule
+- **users:** name what keeps an account in use
+- **fail2ban:** say what is installed and refused
+- **firewall:** enable UFW again after a revert
+- **firewall:** refuse a replacing rule in the plan
+- **firewall:** bring FORWARD DROP back on a revert
+- **firewall:** name a cut flow once
+- **firewall:** join the ranges of an allowance
+- **firewall:** judge link-local exposure
+- **firewall:** say how to install a missing UFW
+- **web:** name what the firewall page lists
+- **docker:** end a change that Docker refuses
+- **docker:** give containers a changed value
+- **stacks:** name the line of broken YAML
+- **docker:** refuse a subnet that is in use
+- **docker:** refuse an unreadable image name
+- **web:** keep a followed log at its newest line
+- **docker:** say when an up changes nothing
+- **docker:** know the images a project builds
+- **docker:** drop a project whose files are gone
+- **docker:** say why a project's files are refused
+- **docker:** show a failing health check
+- **docker:** name why a run of Compose failed
+- **listen:** ask no missing Tailscale for a cert
+- **cli:** show the useful columns of Docker lists
+- **web:** name the refused field and the reason
+- **web:** give every module its icon and name
+- **web:** show and stop containers that restart
+- **web:** lead to where an account is connected
+- **web:** lead to the packages when UFW is missing
+- **web:** show a missing tool as not installed
+- **web:** name the rule beside a wrong field
+- **baseline:** say that a finding's date is in UTC
+- **web:** keep state and action in view on a phone
+- **api:** keep a program's words for admins
+- **api:** say why a host cannot do something
+- **dispatch:** wait once for a host that hangs
+- **web:** name hosts and ids in the audit log
+- **web:** say a refused field's reason once
+- **tailscale:** tell a stopped one from a missing
+- **web:** show a job's result and menu on a phone
+- **web:** call an offline host by no id
+- **docker:** bring a project up before a renewal
+- **docker:** check images that only look built
+- **stacks:** inherit no project's update window
+- **docker:** name the images an up can pull
+- **docker:** read the port after an IPv6 address
+- **docker:** say why a port is not published
+- **docker:** ask for no restart after an install
+- **docker:** show Docker's words to admins only
+- **databases:** say what a late create leaves
+- **errcode:** show programs' words to admins only
+- **firewall:** tell a replaced rule by its count
+- **users:** ignore containers in an account's use
+- **backups:** leave a stopped Docker alone
+- **services:** report a restarting unit as failed
+- **web:** know a time zone by its former name
+- **services:** say how a slow journal search ends
+- **backups:** record a cut-off run at the next one
+- **hostinfo:** tell a container's own load apart
+- **docker:** let a stopped Docker stay stopped
+- **firewall:** name the interface a flow uses
+- **docker:** make anew only what has an old value
+- **docker:** tell a missing runtime from an image
+- **npm:** keep Docker's words out of its texts
+- **npm:** leave a stopped Docker alone
+- **web:** show a stopped Docker on the overview
+- **backups:** hide Docker's words in joined errors
+- **docker:** keep Docker's words out of reasons
+- **services:** look at a started service again
+- **baseline:** keep sshd's words out of the report
+- **firewall:** keep Docker's words off the ports
+- **baseline:** keep Docker's words in the log
+- **lifecycle:** keep a failed undo's words hidden
+- **web:** keep the name of an offline host
+- **web:** part the host cards from the heading
+- **services:** judge oneshots and reloads rightly
+
+### Performance
+
+- **docker:** list containers within a second
+
+### Documentation
+
+- **adr:** describe the harness groups and lanes
+- **install:** warn of an old system install
+- **security:** state a gap of the plugin check
+- **security:** state what Docker's words show
+- **admin:** use the names of the web page
+- **install:** quote both RestartMode warnings
+- **versioning:** say what an old controller lacks
+- **docker:** say what a refused undo holds
+- **docker:** give the release its reason
+- **docker:** say who reads that a restart stopped
 ## 1.0.0-rc.6 - 2026-12-24
 
 ### Features

@@ -1,0 +1,1046 @@
+{
+  "name": "baseline.host.facts",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Input",
+    "$defs": {
+      "Input": {
+        "properties": {
+          "packages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "description": "Packages to look for among the installed ones; a name may end in * for every name that starts so."
+          },
+          "sysctls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "description": "Kernel keys to read, such as kernel.randomize_va_space; the * of net.ipv4.conf.*.rp_filter stands for all and for each interface with a default route."
+          },
+          "exposure": {
+            "type": "boolean",
+            "description": "Read who reaches the host's ports too, for a host whose firewall module does not answer."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Facts",
+    "$defs": {
+      "Account": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "uid": {
+            "type": "integer"
+          },
+          "login": {
+            "type": "boolean",
+            "description": "It has a login shell."
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "password": {
+            "type": "string",
+            "enum": [
+              "none",
+              "locked",
+              "set"
+            ],
+            "description": "none: the account opens without one; locked: no password opens it."
+          },
+          "scheme": {
+            "type": "string",
+            "description": "How a set password is stored: yescrypt, gost-yescrypt, scrypt, bcrypt, sha512, sha256, md5, des, nt or other. Empty without one."
+          },
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Its groups, the primary one among them."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "uid",
+          "login",
+          "expired",
+          "password",
+          "scheme",
+          "groups"
+        ]
+      },
+      "Allowed": {
+        "properties": {
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ifaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "srcPorts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "decidedBy": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sources",
+          "decidedBy"
+        ]
+      },
+      "Apt": {
+        "properties": {
+          "unsigned": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The files with a source whose signature is not checked."
+          },
+          "settings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The names of the settings that turn the check off for every source."
+          }
+        },
+        "type": "object",
+        "required": [
+          "unsigned",
+          "settings"
+        ]
+      },
+      "Binding": {
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "hostAddr": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "hostPort": {
+            "type": "integer"
+          },
+          "proto": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selector",
+          "hostPort",
+          "proto"
+        ]
+      },
+      "Container": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string",
+            "description": "Its Compose project; empty for the task of a swarm and for a container of its own."
+          },
+          "service": {
+            "type": "string",
+            "description": "Its service in Compose or in a swarm."
+          },
+          "made": {
+            "type": "boolean",
+            "description": "Docker made its name up."
+          },
+          "root": {
+            "type": "boolean",
+            "description": "It runs as root."
+          },
+          "privileged": {
+            "type": "boolean"
+          },
+          "hostPid": {
+            "type": "boolean",
+            "description": "It shares the host's processes."
+          },
+          "caps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The capabilities it was given beyond Docker's own."
+          },
+          "securityOpt": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mounts": {
+            "items": {
+              "$ref": "#/$defs/Mount"
+            },
+            "type": "array",
+            "description": "The paths of the host that it mounts."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "image",
+          "project",
+          "service",
+          "made",
+          "root",
+          "privileged",
+          "hostPid",
+          "caps",
+          "securityOpt",
+          "mounts"
+        ]
+      },
+      "Default": {
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "in": {
+            "type": "string",
+            "description": "To a port of the host, in the words of stranger."
+          },
+          "forward": {
+            "type": "string",
+            "description": "Through the host: open, refused or unknown."
+          }
+        },
+        "type": "object",
+        "required": [
+          "family",
+          "in",
+          "forward"
+        ]
+      },
+      "Docker": {
+        "properties": {
+          "present": {
+            "type": "boolean",
+            "description": "Docker's socket is there."
+          },
+          "warned": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The addresses at which Docker itself warns that its API answers without client certificates."
+          },
+          "containers": {
+            "items": {
+              "$ref": "#/$defs/Container"
+            },
+            "type": "array",
+            "description": "The running containers."
+          }
+        },
+        "type": "object",
+        "required": [
+          "present",
+          "warned",
+          "containers"
+        ]
+      },
+      "ExposureContainer": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "binding": {
+            "$ref": "#/$defs/Binding"
+          },
+          "containerPort": {
+            "type": "integer"
+          },
+          "proxied": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "binding",
+          "containerPort",
+          "proxied"
+        ]
+      },
+      "ExposureRow": {
+        "properties": {
+          "proto": {
+            "type": "string"
+          },
+          "addr": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "family": {
+            "type": "string"
+          },
+          "process": {
+            "type": "string"
+          },
+          "container": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ExposureContainer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "classes": {
+            "items": {
+              "$ref": "#/$defs/Verdict"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proto",
+          "addr",
+          "port",
+          "family",
+          "classes"
+        ]
+      },
+      "ExposureView": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/$defs/ExposureRow"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaults": {
+            "items": {
+              "$ref": "#/$defs/Default"
+            },
+            "type": "array",
+            "description": "What happens to a stranger's packet that no rule names, for each family."
+          },
+          "ufw": {
+            "type": "string",
+            "description": "missing, off, not loaded (turned on, but its chains are not in the kernel) or on."
+          },
+          "unsupported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Why the rules of this host cannot be judged; rows is empty then."
+          },
+          "dockerUnavailable": {
+            "type": "string",
+            "description": "Why Docker did not answer; its published ports are missing from rows then."
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "defaults",
+          "ufw"
+        ]
+      },
+      "Facts": {
+        "properties": {
+          "failed": {
+            "items": {
+              "$ref": "#/$defs/Gap"
+            },
+            "type": "array",
+            "description": "The parts that could not be read."
+          },
+          "cut": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The parts whose list reached its limit, so the rest of it is missing."
+          },
+          "os": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/OS"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ssh": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/SSH"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/$defs/Account"
+            },
+            "type": "array",
+            "description": "The host's accounts, by user id."
+          },
+          "keys": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Keys"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sudo": {
+            "items": {
+              "$ref": "#/$defs/SudoRule"
+            },
+            "type": "array",
+            "description": "The sudo rules that allow every command as root on this host, in sudo's order: the last one that names an account decides for it."
+          },
+          "apt": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Apt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "packages": {
+            "items": {
+              "$ref": "#/$defs/Package"
+            },
+            "type": "array",
+            "description": "The installed packages that were asked for."
+          },
+          "listeners": {
+            "items": {
+              "$ref": "#/$defs/Listener"
+            },
+            "type": "array",
+            "description": "The sockets that wait for connections or datagrams."
+          },
+          "exposure": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ExposureView",
+                "description": "Who reaches the host's ports, as firewall.exposure answers it; null when it was not asked for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "docker": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Docker"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "items": {
+              "$ref": "#/$defs/File"
+            },
+            "type": "array",
+            "description": "Of the files that root runs and the directories above them, those that somebody else owns or can change."
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/$defs/File"
+            },
+            "type": "array",
+            "description": "The files that hold password hashes, sudo's rules and SSH's host keys, with who can read or change them."
+          },
+          "setuid": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Setuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kernel": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Kernel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sysctls": {
+            "items": {
+              "$ref": "#/$defs/Sysctl"
+            },
+            "type": "array",
+            "description": "The kernel keys that were asked for."
+          }
+        },
+        "type": "object",
+        "required": [
+          "failed",
+          "cut",
+          "os",
+          "ssh",
+          "accounts",
+          "keys",
+          "sudo",
+          "apt",
+          "packages",
+          "listeners",
+          "exposure",
+          "docker",
+          "files",
+          "secrets",
+          "setuid",
+          "kernel",
+          "sysctls"
+        ]
+      },
+      "File": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string",
+            "description": "The systemd unit that starts it as root."
+          },
+          "target": {
+            "type": "string",
+            "description": "Where it leads, for a link."
+          },
+          "owner": {
+            "type": "string",
+            "description": "An account, or the user id when no account has it."
+          },
+          "group": {
+            "type": "string",
+            "description": "A group, or the group id when no group has it."
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The accounts in the group, those whose primary group it is among them."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Four octal digits, such as 0775."
+          },
+          "home": {
+            "type": "boolean",
+            "description": "It is, holds or lies in the home of an account with a login shell."
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "owner",
+          "group",
+          "members",
+          "mode"
+        ]
+      },
+      "Gap": {
+        "properties": {
+          "part": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "partly": {
+            "type": "boolean",
+            "description": "What is there counts; the rest is missing."
+          }
+        },
+        "type": "object",
+        "required": [
+          "part",
+          "reason"
+        ]
+      },
+      "HostKey": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "Such as ssh-ed25519 or ssh-rsa; empty when the public half of the key could not be read, which leaves the rest of the part whole."
+          },
+          "bits": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "type",
+          "bits"
+        ]
+      },
+      "Kernel": {
+        "properties": {
+          "appArmor": {
+            "type": "boolean",
+            "description": "AppArmor is on."
+          },
+          "profiles": {
+            "type": "integer",
+            "description": "How many AppArmor profiles are loaded."
+          },
+          "clockSet": {
+            "type": "boolean",
+            "description": "Something keeps the clock set."
+          }
+        },
+        "type": "object",
+        "required": [
+          "appArmor",
+          "profiles",
+          "clockSet"
+        ]
+      },
+      "Key": {
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "ssh-rsa or ssh-dss."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "SHA256:\u003cbase64\u003e, as ssh-keygen -l prints it."
+          },
+          "bits": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "type",
+          "fingerprint",
+          "bits"
+        ]
+      },
+      "Keys": {
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/$defs/Key"
+            },
+            "type": "array",
+            "description": "Every RSA and DSA key; keys of other types are not listed."
+          },
+          "unread": {
+            "items": {
+              "$ref": "#/$defs/Unread"
+            },
+            "type": "array",
+            "description": "The accounts whose keys are not all known."
+          }
+        },
+        "type": "object",
+        "required": [
+          "keys",
+          "unread"
+        ]
+      },
+      "Listener": {
+        "properties": {
+          "proto": {
+            "type": "string",
+            "enum": [
+              "tcp",
+              "udp"
+            ]
+          },
+          "addr": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "process": {
+            "type": "string",
+            "description": "The programs that hold it, with a comma between them."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "It is Darkpanel's."
+          },
+          "systemd": {
+            "type": "boolean",
+            "description": "systemd holds it too: a socket unit opened it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "proto",
+          "addr",
+          "port",
+          "process",
+          "own",
+          "systemd"
+        ]
+      },
+      "Mount": {
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "readOnly"
+        ]
+      },
+      "OS": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "debian or ubuntu."
+          },
+          "version": {
+            "type": "string",
+            "description": "Such as 13 or 24.04."
+          },
+          "codename": {
+            "type": "string",
+            "description": "Such as trixie or noble."
+          },
+          "container": {
+            "type": "string",
+            "description": "The kind of container the host runs in, such as lxc; empty on a machine of its own."
+          },
+          "pro": {
+            "type": "boolean",
+            "description": "Ubuntu Pro is attached."
+          },
+          "uptimeSeconds": {
+            "type": "integer",
+            "description": "How long the kernel has run; for a container, that of the machine around it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "codename",
+          "container",
+          "pro",
+          "uptimeSeconds"
+        ]
+      },
+      "Package": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "version"
+        ]
+      },
+      "Password": {
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "ways": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "keyboard-interactive"
+              ]
+            },
+            "type": "array"
+          },
+          "match": {
+            "type": "boolean",
+            "description": "Only a Match block lets it in."
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "ways",
+          "match"
+        ]
+      },
+      "SSH": {
+        "properties": {
+          "installed": {
+            "type": "boolean"
+          },
+          "refused": {
+            "type": "string",
+            "description": "Why sshd gave no settings. The agent's log has its own words."
+          },
+          "differs": {
+            "type": "string",
+            "description": "Why the running sshd may have other settings than these."
+          },
+          "ports": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "description": "The TCP ports SSH listens on."
+          },
+          "settings": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "description": "The settings that sshd prints for a connection that no Match block names: the values of each keyword, one for each line. Keywords that may hold free text are left out, and so is a hostkey whose file does not exist."
+          },
+          "passwords": {
+            "items": {
+              "$ref": "#/$defs/Password"
+            },
+            "type": "array",
+            "description": "The accounts that can sign in from the internet with a password alone, by user id."
+          },
+          "hostKeys": {
+            "items": {
+              "$ref": "#/$defs/HostKey"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "installed",
+          "ports",
+          "settings",
+          "passwords",
+          "hostKeys"
+        ]
+      },
+      "Setuid": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/$defs/SetuidFile"
+            },
+            "type": "array"
+          },
+          "unfinished": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The folders whose search did not end."
+          }
+        },
+        "type": "object",
+        "required": [
+          "files",
+          "unfinished"
+        ]
+      },
+      "SetuidFile": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string",
+            "description": "The package it belongs to; empty for none."
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "package"
+        ]
+      },
+      "SudoRule": {
+        "properties": {
+          "who": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Whom it is for: accounts, %groups, #user ids or ALL. The last entry that fits an account decides; one with a ! in front leaves the account out of the rule."
+          },
+          "file": {
+            "type": "string"
+          },
+          "password": {
+            "type": "boolean",
+            "description": "sudo asks for a password."
+          }
+        },
+        "type": "object",
+        "required": [
+          "who",
+          "file",
+          "password"
+        ]
+      },
+      "Sysctl": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Such as kernel/randomize_va_space or net/ipv4/conf/eth0/rp_filter."
+          },
+          "interface": {
+            "type": "string",
+            "description": "all or the interface that stands for the * of the key asked for; empty for a key without one."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "null when the kernel has no such key."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "interface",
+          "value"
+        ]
+      },
+      "Unread": {
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "reason"
+        ]
+      },
+      "Verdict": {
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "decidedBy": {
+            "type": "string"
+          },
+          "allowed": {
+            "items": {
+              "$ref": "#/$defs/Allowed"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": "string"
+          },
+          "stranger": {
+            "type": "string",
+            "description": "For the class internet, what happens to the first connection of an address that no rule names: open (let in at a public address), inside (let in at a private address that a default route leaves from), refused, unreachable (the port is bound to no address that the internet could reach) or unknown (note says why)."
+          },
+          "origin": {
+            "type": "string",
+            "description": "Where the rule that decides about a stranger comes from: policy, ufw, ufw-framework, darkpanel, docker, tailscale or other."
+          }
+        },
+        "type": "object",
+        "required": [
+          "class",
+          "verdict"
+        ]
+      }
+    }
+  }
+}
