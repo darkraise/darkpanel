@@ -87,9 +87,9 @@ type Source struct {
 	FS       fs.FS
 	Hostname func() (string, error)
 	Statfs   func(path string) (totalBytes, availableBytes uint64, err error)
-	// KernelLoad is the 15 minute load average of all that the kernel runs,
+	// KernelLoad are the load averages of all that the kernel runs,
 	// whatever container asks.
-	KernelLoad func() (float64, error)
+	KernelLoad func() (loadAvg, error)
 	Version    func() string
 
 	Interfaces func() ([]net.Interface, error)
@@ -120,12 +120,13 @@ func statfs(path string) (uint64, uint64, error) {
 	return used + available, available, err
 }
 
-func kernelLoad() (float64, error) {
+func kernelLoad() (loadAvg, error) {
 	var si unix.Sysinfo_t
 	if err := unix.Sysinfo(&si); err != nil {
-		return 0, fmt.Errorf("sysinfo: %w", err)
+		return loadAvg{}, fmt.Errorf("sysinfo: %w", err)
 	}
-	return float64(si.Loads[2]) / (1 << 16), nil
+	of := func(i int) float64 { return float64(si.Loads[i]) / (1 << 16) }
+	return loadAvg{One: of(0), Five: of(1), Fifteen: of(2)}, nil
 }
 
 type module struct {
@@ -139,9 +140,29 @@ func (m module) loadOfMachine(load loadAvg) bool {
 	if _, err := fs.Stat(m.src.FS, "run/systemd/container"); err != nil {
 		return false
 	}
-	kernel, err := m.src.KernelLoad()
-	// The kernel counts anew every five seconds, perhaps between the two reads.
-	return err != nil || math.Abs(load.Fifteen-kernel) <= 0.1+kernel*0.1
+	// The kernel counts anew every five seconds, perhaps between the two reads,
+	// but not at once again.
+	for range 2 {
+		kernel, err := m.src.KernelLoad()
+		if err != nil || load.same(kernel) {
+			return true
+		}
+		b, err := m.read("proc/loadavg")
+		if err != nil {
+			return true
+		}
+		if load, err = parseLoadAvg(b); err != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// same reports whether a and b differ by no more than the two digits that
+// /proc/loadavg gives.
+func (a loadAvg) same(b loadAvg) bool {
+	near := func(x, y float64) bool { return math.Abs(x-y) < 0.011 }
+	return near(a.One, b.One) && near(a.Five, b.Five) && near(a.Fifteen, b.Fifteen)
 }
 
 // Manifest declares the module: one resource, no actions, no migrations.

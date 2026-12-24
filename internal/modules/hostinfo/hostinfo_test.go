@@ -48,7 +48,7 @@ func fixtureSource(fsys fstest.MapFS) Source {
 			return 50 << 30, 20 << 30, nil
 		},
 		Version:    func() string { return "v0.1.0" },
-		KernelLoad: func() (float64, error) { return 0.01, nil },
+		KernelLoad: func() (loadAvg, error) { return loadAvg{0.08, 0.03, 0.01}, nil },
 		Interfaces: func() ([]net.Interface, error) { return []net.Interface{{Name: "eth0", Flags: net.FlagUp}}, nil },
 		Addresses: func() ([]netstat.Address, error) {
 			return []netstat.Address{{Iface: "eth0", Prefix: netip.MustParsePrefix("203.0.113.10/24")}}, nil
@@ -122,19 +122,28 @@ func TestLoadOfTheMachineAroundAContainer(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		container bool
-		kernel    float64
+		kernel    []loadAvg // at each look, the last one for good
 		want      bool
 	}{
-		{"a machine of its own", false, 0.01, false},
-		{"a container that shows the machine's", true, 0.02, true},
-		{"a container with a load of its own", true, 7.5, false},
+		{"a machine of its own", false, []loadAvg{{0.08, 0.03, 0.01}}, false},
+		{"a container that shows the machine's", true, []loadAvg{{0.0781, 0.0349, 0.0061}}, true},
+		{"one whose machine counted between the two reads", true, []loadAvg{{0.15, 0.05, 0.02}, {0.08, 0.03, 0.01}}, true},
+		{"a container with a load of its own", true, []loadAvg{{7.5, 7.5, 7.5}}, false},
+		{"one with a load of its own beside an idle machine", true, []loadAvg{{0.02, 0.05, 0.06}}, false},
 	} {
 		fsys := fixtureFS(t, "debian-12", "amd64")
 		if c.container {
 			fsys["run/systemd/container"] = &fstest.MapFile{Data: []byte("lxc")}
 		}
 		src := fixtureSource(fsys)
-		src.KernelLoad = func() (float64, error) { return c.kernel, nil }
+		looks := c.kernel
+		src.KernelLoad = func() (loadAvg, error) {
+			now := looks[0]
+			if len(looks) > 1 {
+				looks = looks[1:]
+			}
+			return now, nil
+		}
 		raw, err := readSummary(t, New(src))
 		if err != nil {
 			t.Fatal(err)
