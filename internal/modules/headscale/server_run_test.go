@@ -414,11 +414,18 @@ func TestTakeOverRelays(t *testing.T) {
 // TestRunUndoRefusedInUse: a deployment is undone as long as nobody was added to the network, for whom it would be gone.
 // Who was in the data that it went on with does not count.
 func TestRunUndoRefusedInUse(t *testing.T) {
-	added := map[string]func(r *rig){
-		"a user with a device": func(r *rig) { r.docker.server().Join("laptop", false) },
-		"a device with a tag":  func(r *rig) { r.docker.server().Join("web-1", true, "tag:server") },
-	}
-	for name, add := range added {
+	for name, tt := range map[string]struct {
+		add  func(r *rig)
+		says string
+	}{
+		"a user with a device": {func(r *rig) { r.docker.server().Join("laptop", false) }, "the user laptop, the device laptop"},
+		"a user without a device": {func(r *rig) {
+			if _, err := r.somebody().CreateUser(r.t.Context(), "alice"); err != nil {
+				r.t.Fatal(err)
+			}
+		}, "the user alice"},
+		"a device with a tag": {func(r *rig) { r.docker.server().Join("web-1", true, "tag:server") }, "the device web-1"},
+	} {
 		for _, earlier := range []bool{false, true} {
 			title := name + " on a new server"
 			if earlier {
@@ -431,10 +438,9 @@ func TestRunUndoRefusedInUse(t *testing.T) {
 					r.docker.server().Join("phone", false)
 				}
 				c := r.deploy(wire.RunInput{Domain: rigDomain, UseExisting: earlier})
-				add(r)
+				tt.add(r)
 				_, err := r.undo(c.ID)
-				if e := errcode.From(err); err == nil || e.Code != errcode.HeadscaleInUse || !strings.Contains(e.Detail, "was added to hs.example.com") ||
-					strings.Contains(e.Detail, "phone") {
+				if e := errcode.From(err); err == nil || e.Code != errcode.HeadscaleInUse || !strings.HasPrefix(e.Detail, tt.says+" was added to hs.example.com") {
 					t.Errorf("the undo answers %v, want %s with who was added", err, errcode.HeadscaleInUse)
 				}
 				if s := r.status(); !s.Healthy {
