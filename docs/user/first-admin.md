@@ -15,12 +15,15 @@ sudo darkpanel user create --username admin
 The command does these things in order:
 
 1. It asks for the password twice. The password must have 12 to 128
-   characters.
+   characters. Letters with an accent count as one character and work from
+   every keyboard.
 2. It shows the plan and asks `Apply? [y/N]`. Answer `y`, or give `--yes` to
    skip the question.
 3. It prints a QR code, an `otpauth` URI and the TOTP secret. Scan the QR code
    with an authenticator app, or enter the secret by hand.
-4. It asks for a code from the authenticator app.
+4. It asks for a code from the authenticator app. When the code does not match,
+   it asks again, three times in all; try the current code, and check the clock
+   of the host and of the phone.
 5. It activates the user and prints `User admin is active and can log in.`
 
 The TOTP secret is shown once. If you lose it before you finish, start the

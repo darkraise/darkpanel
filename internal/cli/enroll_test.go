@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func activation(code, state string) []exchange {
 	extra := `"revertDeadline":null,"output":{"id":"u1","username":"ann","role":"admin","state":"active","createdAt":"2026-10-18T12:00:00Z"},` +
 		`"error":null,"compensatedBy":"core.user.reset-totp"`
 	if state == "failed" {
-		extra = `"revertDeadline":null,"output":null,"error":{"code":"request.invalid_input","message":"invalid input"},` +
+		extra = `"revertDeadline":null,"output":null,"error":{"code":"request.invalid_input","message":"code: does not match the authenticator"},` +
 			`"compensatedBy":"core.user.reset-totp"`
 	}
 	return []exchange{
@@ -60,11 +61,48 @@ func TestUserCreateEnrollment(t *testing.T) {
 			t.Errorf("stdout lacks %q", s)
 		}
 	}
-	if exit != 0 || errOut != "Password: \nRepeat the password: \nApply? [y/N] Code from the authenticator app: \n" {
+	if exit != 0 || errOut != "Password (12 to 128 characters): \nRepeat the password: \nApply? [y/N] Code from the authenticator app: \n" {
 		t.Errorf("exit %d, err %q\nout %s", exit, errOut, out)
 	}
 	if strings.Contains(out+errOut, testUserPassword) {
 		t.Error("the password was echoed")
+	}
+}
+
+// TestEnrollmentAsksForTheCodeAgain: the first codes of a new owner are easily mistyped or too old.
+func TestEnrollmentAsksForTheCodeAgain(t *testing.T) {
+	code, err := auth.TOTPCode(testTOTPSecret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := []exchange{
+		{method: "POST", path: "/api/v1/actions/core.user.create/v1/plan",
+			body:  `{"input":{"username":"ann","password":"` + testUserPassword + `"}}`,
+			reply: planJSON("pc", "core.user.create", "", "", `[]`)},
+		{method: "POST", path: "/api/v1/actions/core.user.create/v1/apply", body: `{"planId":"pc"}`,
+			reply: enrollmentChange("cc", "core.user.create")},
+	}
+	notDigits := exchange{method: "POST", path: "/api/v1/actions/core.user.activate/v1/plan", body: `{"input":{"username":"ann","code":"12"}}`,
+		status: 422, problem: true, reply: `{"type":"about:blank","title":"Invalid input","status":422,"detail":"input does not match the action's schema",` +
+			`"code":"request.invalid_input","errors":[{"path":"/code","message":"must be six digits"}]}`}
+	sock := newFakeSocket(t, slices.Concat(created, activation("000000", "failed"), []exchange{notDigits}, activation(code, "completed"))...)
+	args := []string{"user", "create", "--username", "ann", "--yes", "--socket", sock}
+	out, errOut, exit := cliEnv{terminal: true, secrets: []string{testUserPassword, testUserPassword, "000000", "12", code}}.run(t, args...)
+	for _, s := range []string{"code: does not match the authenticator\n", "code: must be six digits\n"} {
+		if !strings.Contains(errOut, s) {
+			t.Errorf("err lacks %q: %q", s, errOut)
+		}
+	}
+	if exit != 0 || !strings.Contains(out, "User ann is active") {
+		t.Errorf("exit %d, out %q, err %q", exit, out, errOut)
+	}
+
+	wrong := activation("000000", "failed")
+	sock = newFakeSocket(t, slices.Concat(created, wrong, wrong, wrong)...)
+	args[len(args)-1] = sock
+	_, errOut, exit = cliEnv{terminal: true, secrets: []string{testUserPassword, testUserPassword, "000000", "000000", "000000"}}.run(t, args...)
+	if exit != ExitError || !strings.Contains(errOut, "does not match the authenticator (request.invalid_input); activate the user with: darkpanel user activate --username ann") {
+		t.Errorf("after the last attempt: exit %d, err %q", exit, errOut)
 	}
 }
 
@@ -117,6 +155,8 @@ func TestUserCreateRefusals(t *testing.T) {
 	}{
 		{"passwords differ", cliEnv{terminal: true, secrets: []string{testUserPassword, "other password!"}},
 			[]string{"--username", "ann"}, "do not match"},
+		{"password too short", cliEnv{terminal: true, secrets: []string{"kurz"}},
+			[]string{"--username", "ann"}, "the password must have 12 to 128 characters"},
 		{"no username", cliEnv{terminal: true}, nil, "--username"},
 		{"no password", cliEnv{}, []string{"--username", "ann", "--yes"}, "no password"},
 		{"--json", cliEnv{terminal: true}, []string{"--username", "ann", "--json"}, "--json"},

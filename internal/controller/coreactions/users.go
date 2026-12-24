@@ -498,8 +498,7 @@ func (h userSetDisabled) Verify(ctx context.Context, _ core.Env, in UsernameInpu
 
 // fieldRefusal is a request.invalid_input refusal naming one field.
 func fieldRefusal(path, message string) error {
-	return &errcode.Error{Code: errcode.InvalidInput, Detail: "invalid input",
-		Fields: []errcode.FieldError{{Path: path, Message: message}}}
+	return errcode.InvalidField(path, message)
 }
 
 // SetRoleInput is the input of core.user.set-role/v1.

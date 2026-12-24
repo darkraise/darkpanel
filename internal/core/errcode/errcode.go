@@ -588,6 +588,13 @@ func New(code Code, detail string) *Error {
 	return &Error{Code: code, Detail: detail}
 }
 
+// InvalidField refuses the input's field at path, a JSON pointer. The detail
+// holds the field and message too: a change's error keeps no field errors.
+func InvalidField(path, message string) *Error {
+	return &Error{Code: InvalidInput, Detail: strings.TrimPrefix(path, "/") + ": " + message,
+		Fields: []FieldError{{Path: path, Message: message}}}
+}
+
 // Wrap returns an error with code, a client-safe detail and a hidden cause.
 func Wrap(code Code, err error, detail string) *Error {
 	return &Error{Code: code, Detail: detail, Err: err}

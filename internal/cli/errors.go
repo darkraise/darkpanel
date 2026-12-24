@@ -139,7 +139,8 @@ func ExitCode(err error) int {
 }
 
 // PrintError writes err as "darkpanel: <message>", followed by one indented
-// line per field error of an API refusal, all sanitized. A nil err, or an
+// line per field error of an API refusal that the message does not hold yet,
+// all sanitized. A nil err, or an
 // ExitWith error without one, prints nothing.
 func PrintError(w io.Writer, err error) {
 	var exit *exitError
@@ -150,6 +151,9 @@ func PrintError(w io.Writer, err error) {
 	var problem *problemError
 	if errors.As(err, &problem) {
 		for _, f := range problem.Fields {
+			if f.Message != "" && strings.Contains(problem.Detail, f.Message) {
+				continue
+			}
 			_, _ = fmt.Fprintf(w, "  %s: %s\n", sanitize(f.Path), sanitize(f.Message))
 		}
 	}

@@ -16,7 +16,6 @@ import (
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
@@ -155,18 +154,23 @@ func parsePHC(phc string) (Params, []byte, []byte, error) {
 // pattern, with a field error at /username.
 func checkUsername(username string) error {
 	if !usernamePattern.MatchString(username) {
-		return &errcode.Error{Code: errcode.InvalidInput, Detail: "invalid username",
-			Fields: []errcode.FieldError{{Path: "/username", Message: "must match ^[a-z0-9][a-z0-9._-]{0,63}$"}}}
+		return invalidField("/username", "must match ^[a-z0-9][a-z0-9._-]{0,63}$")
 	}
 	return nil
+}
+
+// ValidPasswordLength reports whether password's canonical form is within the
+// length bounds.
+func ValidPasswordLength(password string) bool {
+	n := utf8.RuneCountInString(canonical(password))
+	return n >= MinPasswordLength && n <= MaxPasswordLength
 }
 
 // checkPassword refuses a password whose canonical form is outside the length
 // bounds, with a field error at /password that never quotes the value.
 func checkPassword(password string) error {
-	if n := utf8.RuneCountInString(canonical(password)); n < MinPasswordLength || n > MaxPasswordLength {
-		return &errcode.Error{Code: errcode.InvalidInput, Detail: "invalid password",
-			Fields: []errcode.FieldError{{Path: "/password", Message: fmt.Sprintf("must be %d to %d characters", MinPasswordLength, MaxPasswordLength)}}}
+	if !ValidPasswordLength(password) {
+		return invalidField("/password", fmt.Sprintf("must be %d to %d characters", MinPasswordLength, MaxPasswordLength))
 	}
 	return nil
 }

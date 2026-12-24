@@ -131,9 +131,11 @@ func parseTime(s string) (time.Time, error) {
 // totpAD is the associated data sealing a user's TOTP secret (ADR 0005).
 func totpAD(userID string) string { return "core_users.totp_secret_ct." + userID }
 
+// codeMismatch is the refusal of a code that finishes an enrollment.
+const codeMismatch = "does not match the authenticator; try the current code, and check the clock of this host and of the phone"
+
 func invalidField(path, message string) *errcode.Error {
-	return &errcode.Error{Code: errcode.InvalidInput, Detail: "invalid input",
-		Fields: []errcode.FieldError{{Path: path, Message: message}}}
+	return errcode.InvalidField(path, message)
 }
 
 func errUserNotFound() *errcode.Error { return errcode.New(errcode.NotFound, "user not found") }
@@ -252,7 +254,7 @@ func (s *Service) ActivateUser(ctx context.Context, username, code string) (User
 		}
 		step, ok := matchTOTP(key, code, s.clock.Now(), r.lastStep)
 		if !ok {
-			return invalidField("/code", "does not match the authenticator")
+			return invalidField("/code", codeMismatch)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE core_users SET state = ?, totp_last_step = ?, updated_at = ? WHERE id = ?`,
 			StateActive, step, formatTime(s.now()), r.ID); err != nil {
@@ -1249,7 +1251,7 @@ func (s *Service) finishEnrollment(ctx context.Context, r EnrollRequest) (LoginR
 		}
 		step, ok := matchTOTP(key, r.Code, s.clock.Now(), cur.user.lastStep)
 		if !ok {
-			return invalidField("/code", "does not match the authenticator")
+			return invalidField("/code", codeMismatch)
 		}
 		now := formatTime(s.now())
 		if _, err := tx.ExecContext(ctx, `UPDATE core_users SET password_hash = ?, state = ?, totp_last_step = ?, updated_at = ?

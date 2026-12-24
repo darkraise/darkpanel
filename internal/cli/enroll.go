@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strings"
 
 	"github.com/mdp/qrterminal/v3"
 	"github.com/spf13/cobra"
 
+	"github.com/darkraise/darkpanel/internal/controller/auth"
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
 // The actions whose generated commands run the TOTP enrollment (spec
@@ -33,6 +36,10 @@ func latestAction(reg *core.Registry, name string) (core.ActionDef, bool) {
 	}
 	return def, found
 }
+
+// codeAttempts is how often a terminal asks for the code before the command
+// ends; the user stays pending and can still be activated.
+const codeAttempts = 3
 
 // wrapEnrollment makes the generated `user create` and `user reset-totp`
 // commands run the enrollment flow. They keep their flags and annotations,
@@ -57,7 +64,8 @@ func (a *app) wrapEnrollment(root *cobra.Command) {
 // runEnrollment applies def (core.user.create, which first asks for the
 // password twice, or core.user.reset-totp), shows the new TOTP secret as a
 // QR code with its otpauth URI and the secret below it, asks for a code and
-// applies core.user.activate with it.
+// applies core.user.activate with it. A terminal asks for another code when
+// one is refused.
 func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) error {
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 		return usagef("%s is interactive and has no --json output", cmd.CommandPath())
@@ -110,23 +118,50 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 	qrterminal.GenerateHalfBlock(uri, qrterminal.L, out)
 	_, _ = fmt.Fprintf(out, "URI: %s\nSecret: %s\nThe secret will not be shown again.\n", sanitize(uri), sanitize(en.TOTPSecret))
 	retry := "activate the user with: " + activateHint(cmd, username)
-	code, err := a.term.secret("Code from the authenticator app: ")
-	if errors.Is(err, io.EOF) {
-		return usagef("no code given; %s", retry)
-	}
-	if err != nil {
-		return err
-	}
-	act, _, err := a.planAndApply(cmd, apiCalls(c, activate, ""), map[string]any{"username": username, "code": code}, true)
-	if err != nil {
-		return fmt.Errorf("%w; %s", err, retry)
-	}
-	_, _ = fmt.Fprintf(out, "Change %s: %s\n", sanitize(act.ID), sanitize(act.State))
-	if err := changeOutcome(act, appliedStates...); err != nil {
-		return fmt.Errorf("%w; %s", err, retry)
+	for attempt := 1; ; attempt++ {
+		code, err := a.term.secret("Code from the authenticator app: ")
+		if errors.Is(err, io.EOF) {
+			return usagef("no code given; %s", retry)
+		}
+		if err != nil {
+			return err
+		}
+		refusal, err := a.activate(cmd, apiCalls(c, activate, ""), username, code)
+		if err == nil {
+			break
+		}
+		if refusal == "" || !a.term.isTerm || attempt == codeAttempts {
+			return fmt.Errorf("%w; %s", err, retry)
+		}
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), sanitizeLines(refusal))
 	}
 	_, err = fmt.Fprintf(out, "User %s is active and can log in.\n", sanitize(username))
 	return err
+}
+
+// activate applies core.user.activate with code. For an input that was refused,
+// such as a wrong code, refusal says why.
+func (a *app) activate(cmd *cobra.Command, calls actionCalls, username, code string) (refusal string, err error) {
+	ch, _, err := a.planAndApply(cmd, calls, map[string]any{"username": username, "code": code}, true)
+	var problem *problemError
+	if errors.As(err, &problem) && problem.Code == errcode.InvalidInput {
+		refusal = problem.Detail
+		for _, f := range problem.Fields {
+			if !strings.Contains(refusal, f.Message) {
+				refusal += "; " + strings.TrimPrefix(f.Path, "/") + ": " + f.Message
+			}
+		}
+		return refusal, err
+	}
+	if err != nil {
+		return "", err
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Change %s: %s\n", sanitize(ch.ID), sanitize(ch.State))
+	err = changeOutcome(ch, appliedStates...)
+	if err != nil && ch.Error != nil && ch.Error.Code == string(errcode.InvalidInput) {
+		refusal = ch.Error.Message
+	}
+	return refusal, err
 }
 
 // activateHint is the `user activate` command line that finishes the
@@ -146,12 +181,19 @@ func activateHint(cmd *cobra.Command, username string) string {
 // newPassword reads the new user's password: twice on a terminal, without
 // echo, refusing two different answers; once from standard input otherwise.
 func (a *app) newPassword() (string, error) {
-	password, err := a.term.secret("Password: ")
+	length := fmt.Sprintf("%d to %d characters", auth.MinPasswordLength, auth.MaxPasswordLength)
+	password, err := a.term.secret("Password (" + length + "): ")
 	if errors.Is(err, io.EOF) {
 		return "", usagef("no password: run on a terminal, or give it as one line on standard input")
 	}
-	if err != nil || !a.term.isTerm {
-		return password, err
+	if err != nil {
+		return "", err
+	}
+	if !auth.ValidPasswordLength(password) {
+		return "", usagef("the password must have %s", length)
+	}
+	if !a.term.isTerm {
+		return password, nil
 	}
 	again, err := a.term.secret("Repeat the password: ")
 	if err != nil && !errors.Is(err, io.EOF) {
