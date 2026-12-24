@@ -122,6 +122,12 @@ func TestObNetworkCreatePlan(t *testing.T) {
 		{name: "not a prefix", input: `{"name":"a","subnet":"nope"}`, field: "/subnet"},
 		{name: "host bits set", input: `{"name":"a","subnet":"10.9.0.5/24"}`, field: "/subnet"},
 		{name: "IPv6 subnet without ipv6", input: `{"name":"a","subnet":"2001:db8::/64"}`, field: "/subnet"},
+		{name: "a subnet inside another", input: `{"name":"a","subnet":"172.19.0.0/24"}`, field: "/subnet"},
+		{name: "a subnet around another", input: `{"name":"a","subnet":"172.0.0.0/8"}`, field: "/subnet"},
+		{name: "an IPv6 subnet in use", input: `{"name":"a","ipv6":true,"subnet":"2001:db8:1::/64"}`, field: "/subnet"},
+		{name: "the subnet of an overlay network", input: `{"name":"a","subnet":"10.0.1.0/24"}`, diff: []core.DiffLine{
+			{Op: "+", Text: "network a"}, {Op: " ", Text: "driver bridge"}, {Op: " ", Text: "subnet 10.0.1.0/24"},
+		}},
 		{name: "gateway without subnet", input: `{"name":"a","gateway":"10.9.0.1"}`, field: "/gateway"},
 		{name: "gateway outside the subnet", input: `{"name":"a","subnet":"10.9.0.0/24","gateway":"10.8.0.1"}`, field: "/gateway"},
 		{name: "gateway not an address", input: `{"name":"a","subnet":"10.9.0.0/24","gateway":"gw"}`, field: "/gateway"},
@@ -129,11 +135,20 @@ func TestObNetworkCreatePlan(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newDKHost(t)
-			h.docker.putNetwork(dkNetwork("taken"))
+			h.docker.putNetwork(dkNetwork("taken", func(n *dockerapi.Network) {
+				n.IPAM = dockerapi.IPAM{Driver: "default", Config: []dockerapi.IPAMConfig{
+					{Subnet: netip.MustParsePrefix("172.19.0.0/16")}, {Subnet: netip.MustParsePrefix("2001:db8:1::/64")}}}
+			}))
+			h.docker.putNetwork(dkNetwork("swarmed", func(n *dockerapi.Network) {
+				n.Scope, n.Driver = "swarm", "overlay"
+				n.IPAM = dockerapi.IPAM{Driver: "default", Config: []dockerapi.IPAMConfig{{Subnet: netip.MustParsePrefix("10.0.1.0/24")}}}
+			}))
 			out, err := h.dk().networkCreate().Handler.Plan(ctx, h.env(""), json.RawMessage(tt.input))
 			if tt.field != "" {
 				if coded := obRefused(t, err, errcode.InvalidInput); !obHasField(coded, tt.field) {
 					t.Errorf("fields %v, want one at %s", coded.Fields, tt.field)
+				} else if strings.HasPrefix(tt.name, "a subnet ") && !strings.Contains(coded.Detail, "overlaps network taken (172.19.0.0/16)") {
+					t.Errorf("the refusal %q does not name the network", coded.Detail)
 				}
 				return
 			}

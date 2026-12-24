@@ -155,15 +155,38 @@ func (h networkCreateHandler) request(ctx context.Context, in NetworkCreateInput
 		req.IPAM = &dockerapi.IPAM{Config: []dockerapi.IPAMConfig{{Subnet: subnet, Gateway: gateway}}}
 	}
 	diff = append(diff, manageLabelLines(in.Labels)...)
-	list, err := h.k.d.docker.ListNetworks(ctx, dockerapi.Filters{"name": {in.Name}})
+	list, err := h.k.d.docker.ListNetworks(ctx, nil)
 	if err != nil {
 		return none, nil, core.Definite(engineError("network", in.Name, err))
 	}
-	// Docker's name filter also matches networks whose name only contains it.
 	if slices.ContainsFunc(list, func(n dockerapi.Network) bool { return n.Name == in.Name }) {
 		return none, nil, manageInvalid("/name", "network "+in.Name+" already exists")
 	}
+	if n, taken := manageOverlap(list, driver, subnet); taken.IsValid() {
+		return none, nil, manageInvalid("/subnet", "subnet "+subnet.String()+" overlaps network "+n+" ("+taken.String()+"); choose another one")
+	}
 	return req, diff, nil
+}
+
+// manageOverlap is the network of list whose subnet overlaps the one of a new
+// network, and that subnet, which is invalid when there is none. The Engine
+// compares only what its own address management gives out on this host: an
+// overlay network's subnets are those of a swarm.
+func manageOverlap(list []dockerapi.Network, driver string, subnet netip.Prefix) (name string, taken netip.Prefix) {
+	if !subnet.IsValid() || driver == "overlay" {
+		return "", netip.Prefix{}
+	}
+	for _, n := range list {
+		if n.Scope != "local" || (n.IPAM.Driver != "" && n.IPAM.Driver != "default") {
+			continue
+		}
+		for _, c := range n.IPAM.Config {
+			if c.Subnet.IsValid() && c.Subnet.Overlaps(subnet) {
+				return n.Name, c.Subnet
+			}
+		}
+	}
+	return "", netip.Prefix{}
 }
 
 func (h networkCreateHandler) Plan(ctx context.Context, env core.Env, in NetworkCreateInput) (core.PlanOutcome, error) {
