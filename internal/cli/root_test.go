@@ -193,8 +193,14 @@ func TestReadControllerActionsAndResources(t *testing.T) {
 		t.Errorf("resource: exit %d, out %q, err %q", code, out, errOut)
 	}
 	_, errOut, code = cli.run(t, "token", "list", "--url", base)
-	if code != ExitAuth || errOut != "darkpanel: authentication required (auth.required)\n" {
+	if code != ExitAuth || !strings.HasPrefix(errOut, "darkpanel: authentication required (auth.required); the controller refused the API token") {
 		t.Errorf("auth.required: exit %d, err %q", code, errOut)
+	}
+	base = newFakeAPI(t, "", exchange{method: "POST", path: "/api/v1/actions/core.token.list/v1/read", body: `{"input":{}}`, status: 401, problem: true,
+		reply: signedOutProblem})
+	_, errOut, code = cliEnv{}.run(t, "token", "list", "--url", base)
+	if code != ExitAuth || !strings.HasPrefix(errOut, "darkpanel: authentication required (auth.required); set "+EnvToken+" ") {
+		t.Errorf("auth.required without a token: exit %d, err %q", code, errOut)
 	}
 }
 

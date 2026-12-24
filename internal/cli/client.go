@@ -92,6 +92,19 @@ func (c *client) checkServer(ctx context.Context) error {
 	return nil
 }
 
+// refusal is answerError with what to do about a missing or refused token.
+func (c *client) refusal(method, path string, resp *http.Response, data []byte) error {
+	err := answerError(method, path, resp, data)
+	var problem *problemError
+	if c.asked != nil && errors.As(err, &problem) && problem.Code == errcode.AuthRequired {
+		problem.Hint = "the controller refused the API token: it is wrong, expired or revoked, or its user is disabled"
+		if c.token == "" {
+			problem.Hint = "set " + EnvToken + " to an API token; the web page API tokens creates one"
+		}
+	}
+	return err
+}
+
 // do sends a request with body as JSON (nil sends none) and decodes a 2xx
 // answer into out (nil discards it). An answer in problem details is a
 // *problemError; any other failure is a plain error.
@@ -128,7 +141,7 @@ func (c *client) do(ctx context.Context, method, path string, body, out any) err
 		return fmt.Errorf("%s %s: read the answer: %w", method, path, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return answerError(method, path, resp, data)
+		return c.refusal(method, path, resp, data)
 	}
 	if out == nil {
 		return nil

@@ -52,9 +52,16 @@ type problemError struct {
 	Code   errcode.Code
 	Detail string
 	Fields []errcode.FieldError
+	Hint   string // what to do about it, when the CLI knows
 }
 
-func (e *problemError) Error() string { return fmt.Sprintf("%s (%s)", e.Detail, e.Code) }
+func (e *problemError) Error() string {
+	msg := fmt.Sprintf("%s (%s)", e.Detail, e.Code)
+	if e.Hint != "" {
+		msg += "; " + e.Hint
+	}
+	return msg
+}
 
 // runError marks an error that a command's run returned. Cobra's own flag,
 // argument and unknown-command errors are never marked, which is how

@@ -156,7 +156,7 @@ func (c *client) follow(ctx context.Context, path string, w io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("GET %s: read the answer: %w", path, err)
 		}
-		return answerError(http.MethodGet, path, resp, data)
+		return c.refusal(http.MethodGet, path, resp, data)
 	}
 	return printEvents(resp.Body, w)
 }
