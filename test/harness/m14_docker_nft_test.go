@@ -5,12 +5,15 @@ package harness
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/update"
@@ -494,11 +497,52 @@ func (r *dnftRun) memory(t *testing.T) {
 	}
 }
 
+// quiet waits until the agent's host has had no new change for 20 seconds and none
+// runs: an agent that is stopped amid one repairs and repeats it after its start,
+// and holds more memory from then on.
+func (r *dnftRun) quiet(t *testing.T) {
+	t.Helper()
+	var last dnftChange
+	since := time.Now()
+	r.eventually(t, 3*time.Minute, func(context.Context) error {
+		if now := r.newest(t); now != last {
+			last, since = now, time.Now()
+		}
+		runs := slices.Contains([]string{core.StateApplying, core.StatePending, core.StateUndoing, core.StateRecovering}, last.State)
+		if runs || time.Since(since) < 20*time.Second {
+			return fmt.Errorf("harness: %s is %s since %s", last.Action, last.State, time.Since(since).Round(time.Second))
+		}
+		return nil
+	})
+}
+
+type dnftChange struct {
+	ID     string `json:"id"`
+	Action string `json:"action"`
+	State  string `json:"state"`
+}
+
+// newest is the host's newest change.
+func (r *dnftRun) newest(t *testing.T) dnftChange {
+	t.Helper()
+	var list struct {
+		Changes []dnftChange `json:"changes"`
+	}
+	if err := r.f.api.do(r.ctx, http.MethodGet, "/api/v1/changes?"+url.Values{"hostId": {r.f.agentID}, "limit": {"1"}}.Encode(), nil, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Changes) == 0 {
+		t.Fatal("the host has no change")
+	}
+	return list.Changes[0]
+}
+
 // weigh starts the agent anew and answers the most memory it has once it is idle,
 // in bytes. It gives memory back every two minutes, so the samples begin after the
 // first time and go on past the next.
 func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	t.Helper()
+	r.quiet(t)
 	r.root(t, "systemctl restart "+update.AgentUnit)
 	waitHosts(r.ctx, t, r.f, 3*time.Minute, hostsAt(versionN, r.f.agentID))
 	pid, err := fpMainPID(r.ctx, r.f.agent, update.AgentUnit)
@@ -506,12 +550,16 @@ func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 		t.Fatal(err)
 	}
 	r.pause(t, 130*time.Second)
+	before := r.newest(t)
 	samples := make([]int64, 26)
 	for i := range samples {
 		if samples[i], err = fpRSS(r.ctx, r.f.agent, pid); err != nil {
 			t.Fatal(err)
 		}
 		r.pause(t, 5*time.Second)
+	}
+	if now := r.newest(t); now.ID != before.ID || now.State != before.State {
+		t.Errorf("the agent was not idle while it was weighed: %s is %s", now.Action, now.State)
 	}
 	most := slices.Max(samples)
 	t.Logf("with Docker on %s the idle agent uses %d bytes at most and %d at least: %s", backend, most, slices.Min(samples),
