@@ -23,7 +23,7 @@ import type { FieldError, NewToken, Scope } from "@/api/types"
 const SCOPES: Array<{ value: Scope; label: string; description: string }> = [
   { value: "read", label: "Read", description: "Reads hosts, resources, changes and the audit log." },
   { value: "operate", label: "Operate", description: "Also plans and applies module changes on hosts." },
-  { value: "admin", label: "Admin", description: "Also manages tokens and module enablement." },
+  { value: "admin", label: "Admin", description: "Can change everything: users, hosts, restores, stored credentials and tokens." },
 ]
 
 interface Failure {
