@@ -136,6 +136,22 @@ func TestRelayStream(t *testing.T) {
 	}
 }
 
+// TestRelayWordsForAdmins: the end of a stream can quote a program too.
+func TestRelayWordsForAdmins(t *testing.T) {
+	h := newHarness(t)
+	const line = `{"end":{"reason":"error","error":{"code":"databases.engine_refused","detail":"password hunter2 is refused"}}}` + "\n"
+	for scope, detail := range map[core.Scope]string{
+		core.ScopeOperate: errcode.DatabasesEngineRefused.Title(), core.ScopeAdmin: "password hunter2 is refused",
+	} {
+		ts, _ := relayServer(t, h, &relayBody{Reader: strings.NewReader(line)})
+		resp := relayGet(t, ts, "/api/v1/hosts/h1/streams/sm/logs", h.token(scope))
+		want := []string{`end {"reason":"error","error":{"code":"databases.engine_refused","detail":"` + detail + `"}}`}
+		if got := relayFrames(resp.Body); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s reads %q, want %q", scope, got, want)
+		}
+	}
+}
+
 func TestRelayAgentError(t *testing.T) {
 	internal := `end {"reason":"error","error":{"code":"internal","detail":"Internal error"}}`
 	tests := []struct {
