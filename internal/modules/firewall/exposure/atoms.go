@@ -189,6 +189,25 @@ func Atoms(include, exclude, cuts []netip.Prefix) []Range {
 	return out
 }
 
+// Joined returns the addresses of ranges, which are valid and of one family, in
+// ascending order as the fewest ranges.
+func Joined(ranges []Range) []Range {
+	if len(ranges) == 0 {
+		return nil
+	}
+	is4 := ranges[0].From.Is4()
+	spans := make([]paSpan, len(ranges))
+	for i, r := range ranges {
+		spans[i] = paSpan{paWideOf(r.From), paWideOf(r.To)}
+	}
+	spans = paUnion(spans, paTop(is4))
+	out := make([]Range, len(spans))
+	for i, s := range spans {
+		out[i] = Range{s.lo.addr(is4), s.hi.addr(is4)}
+	}
+	return out
+}
+
 // Prefixes returns the fewest CIDR prefixes that cover r exactly, in
 // ascending order. A zero or invalid address, addresses of two families or a
 // From after To returns nil.

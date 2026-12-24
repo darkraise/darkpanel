@@ -192,3 +192,18 @@ func TestPaPortAtoms(t *testing.T) {
 		})
 	}
 }
+
+func TestJoined(t *testing.T) {
+	r := func(from, to string) Range { return Range{netip.MustParseAddr(from), netip.MustParseAddr(to)} }
+	for _, c := range []struct{ in, want []Range }{
+		{nil, nil},
+		{[]Range{r("10.0.0.64", "10.0.0.255"), r("10.0.0.0", "10.0.0.63"), r("10.0.0.0", "10.0.0.63"), r("10.0.2.0", "10.0.2.0")},
+			[]Range{r("10.0.0.0", "10.0.0.255"), r("10.0.2.0", "10.0.2.0")}},
+		{[]Range{r("255.255.255.255", "255.255.255.255"), r("255.255.255.0", "255.255.255.254")}, []Range{r("255.255.255.0", "255.255.255.255")}},
+		{[]Range{r("fe80::", "fe80::ffff"), r("fe80::1:0", "fe80::1:0")}, []Range{r("fe80::", "fe80::1:0")}},
+	} {
+		if got := Joined(c.in); !slices.Equal(got, c.want) {
+			t.Errorf("Joined(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+}

@@ -177,6 +177,17 @@ func TestExEvaluate(t *testing.T) {
 			want: exWant("filtered", "tailnet", "open", "localhost", "open"),
 		},
 		{
+			name: "rules for other ports do not cut a range", lines: "-A ufw-user-input -s 192.168.1.0/24 -p tcp -m tcp --dport 22 -j ACCEPT\n" +
+				"-A ufw-user-input -s 192.168.1.77/32 -p tcp -m tcp --dport 80 -j ACCEPT\n-A ufw-user-input -s 192.168.1.250/32 -p tcp -m tcp --dport 80 -j ACCEPT\n",
+			want: exWant("filtered", "private 192.168.0.0/16", "partial", "localhost", "open"),
+			check: func(t *testing.T, got map[string]Verdict) {
+				want := []Allowed{{Sources: []string{"192.168.1.0/24"}, DecidedBy: "filter/ufw-user-input#1"}}
+				if v := got["private 192.168.0.0/16"]; !slices.EqualFunc(v.Allowed, want, exAllowedEqual) {
+					t.Errorf("allowed = %+v, want %+v", v.Allowed, want)
+				}
+			},
+		},
+		{
 			name: "tailnet with shields-up", lines: exOpen, edit: func(in *Input) { in.ShieldsUp = true },
 			want: exWant("open", "tailnet", "closed"),
 			check: func(t *testing.T, got map[string]Verdict) {

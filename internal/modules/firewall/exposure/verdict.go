@@ -256,7 +256,8 @@ func (r *evRun) decidedBy(probes []evProbe) string {
 }
 
 type evGroup struct {
-	sources, ifaces, ports []string
+	atoms         []Range
+	ifaces, ports []string
 }
 
 func (r *evRun) allowed(probes []evProbe) []Allowed {
@@ -271,9 +272,7 @@ func (r *evRun) allowed(probes []evProbe) []Allowed {
 			g = &evGroup{}
 			groups[key] = g
 		}
-		for _, pre := range p.atom.Prefixes() {
-			g.sources = evAdd(g.sources, pre.String())
-		}
+		g.atoms = append(g.atoms, p.atom)
 		if p.point.iface != "" {
 			g.ifaces = evAdd(g.ifaces, p.point.iface)
 		}
@@ -295,7 +294,12 @@ func (r *evRun) allowed(probes []evProbe) []Allowed {
 	out := make([]Allowed, 0, len(keys))
 	for _, k := range keys {
 		g := groups[k]
-		a := Allowed{Sources: g.sources, DecidedBy: k}
+		a := Allowed{DecidedBy: k}
+		for _, joined := range Joined(g.atoms) {
+			for _, pre := range joined.Prefixes() {
+				a.Sources = append(a.Sources, pre.String())
+			}
+		}
 		if len(g.ifaces) != probed {
 			slices.Sort(g.ifaces)
 			a.Ifaces = g.ifaces
