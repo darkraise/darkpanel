@@ -438,6 +438,7 @@ same change ran.
 | `databases.user_owns_objects` | The PostgreSQL user owns tables or other objects: drop them or give them to another role with `ALTER ... OWNER TO`. Or views, triggers, routines or events run with the rights of the MySQL user: drop them or make them again with another `DEFINER`. Then drop the user. |
 | `databases.user_has_rights` | The PostgreSQL user has a right that Darkpanel did not give it, has default privileges of its own, or a policy names it, and PostgreSQL drops no such user. The refusal names the databases. Take them back there with `REVOKE`, `ALTER DEFAULT PRIVILEGES` or `ALTER POLICY`, then drop the user. |
 | `databases.engine_refused` | PostgreSQL or MySQL refused a statement of the change. The change's error gives the engine's own words to admins of the host; everyone else reads only that it refused. |
+| `databases.not_ready` | The instance is not running: start it. Or it takes no connections now, as while it starts, stops or restarts: try again in a moment. |
 | `not_found` | No instance, or no kept volume, has the name given. |
 | `docker.registry_refused`, `docker.registry_unreachable` | Docker Hub refused the image, or gave no answer about it. The message says what to do; see [Registry sign-ins](docker.md#registry-sign-ins). |
 | `docker.in_use` | A volume to delete is still used by a container. |

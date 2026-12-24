@@ -151,7 +151,7 @@ func (m module) ask(ctx context.Context, env core.Env, r *record, user, db strin
 	case err != nil && !dockerapi.IsNotFound(err):
 		return Instance{}, facts{}, core.Definite(dockerFailure("inspect", "container", container, err))
 	case err != nil, !c.State.Running:
-		return Instance{}, facts{}, core.Definite(errcode.Wrap(errcode.Unavailable, errStopped, "instance "+r.Name+" is not running; start it first"))
+		return Instance{}, facts{}, core.Definite(errcode.Wrap(errcode.DatabasesNotReady, errStopped, "instance "+r.Name+" is not running; start it first"))
 	}
 	inst, err := LoadInstance(ctx, env.DB, env.Sealer, r.Name)
 	if err != nil {
@@ -492,7 +492,7 @@ func (h userCreate) UndoCheck(ctx context.Context, env core.Env, effects []core.
 		switch _, _, err := h.m.droppable(ctx, env, r, user); {
 		case errors.Is(err, errStopped):
 			// A start is a later change on the instance.
-			return refuse(errcode.Unavailable, "instance %s is not running, and once it was started this change can no longer be undone; "+
+			return refuse(errcode.DatabasesNotReady, "instance %s is not running, and once it was started this change can no longer be undone; "+
 				"start it, then drop user %s with databases.user.drop", r.Name, user)
 		case err != nil:
 			return err

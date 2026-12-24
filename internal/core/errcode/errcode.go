@@ -219,6 +219,9 @@ const (
 	DatabasesUserHasRights   Code = "databases.user_has_rights"
 	DatabasesSystemDatabase  Code = "databases.system_database"
 	DatabasesNameUnsupported Code = "databases.name_unsupported"
+	// DatabasesNotReady refuses a change of an instance that is not running, or
+	// does not let anybody in yet or any more.
+	DatabasesNotReady Code = "databases.not_ready"
 	// DatabasesEngineRefused carries the engine's own words, see AdminDetail.
 	DatabasesEngineRefused Code = "databases.engine_refused"
 )
@@ -484,6 +487,7 @@ var registry = map[Code]info{
 	DatabasesUserHasRights:           {http.StatusConflict, "Database user has other rights"},
 	DatabasesSystemDatabase:          {http.StatusUnprocessableEntity, "System database"},
 	DatabasesNameUnsupported:         {http.StatusUnprocessableEntity, "Name not supported"},
+	DatabasesNotReady:                {http.StatusConflict, "Database instance not ready"},
 	DatabasesEngineRefused:           {http.StatusConflict, "The database engine refused a statement"},
 	StacksNameTaken:                  {http.StatusConflict, "Stack name taken"},
 	StacksURLRefused:                 {http.StatusUnprocessableEntity, "Repository URL refused"},

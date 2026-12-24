@@ -759,3 +759,30 @@ func TestPgVerifier(t *testing.T) {
 		t.Error("the stored key does not take the exchange's client proof")
 	}
 }
+
+// An engine that lets nobody in refused no statement.
+func TestStatementWhileTheEngineIsNotReady(t *testing.T) {
+	pg := Instance{Name: "pg1", Engine: EnginePostgres, Major: "17", Container: "darkpanel-db-pg1"}
+	my := Instance{Name: "my1", Engine: EngineMySQL, Major: "8.4", Container: "darkpanel-db-my1", SuperPassword: rigSuper}
+	const socket = `psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: `
+	for _, c := range []struct {
+		inst   Instance
+		stderr string
+		want   errcode.Code
+	}{
+		{pg, socket + "FATAL:  the database system is shutting down\n", errcode.DatabasesNotReady},
+		{pg, socket + "FATAL:  the database system is starting up\n", errcode.DatabasesNotReady},
+		{pg, socket + "No such file or directory\n\tIs the server running locally and accepting connections on that socket?\n", errcode.DatabasesNotReady},
+		{pg, socket + "FATAL:  database \"x\" does not exist\n", errcode.DatabasesEngineRefused},
+		{pg, "ERROR:  the database system is odd\n", errcode.DatabasesEngineRefused},
+		{my, "ERROR 2002 (HY000): Can't connect to local MySQL server through socket '/var/run/mysqld/mysqld.sock' (2)\n", errcode.DatabasesNotReady},
+		{my, "ERROR 1064 (42000) at line 1: You have an error in your SQL syntax\n", errcode.DatabasesEngineRefused},
+	} {
+		d := newFakeDocker()
+		d.execExit, d.execStderr = 2, c.stderr
+		_, err := execSQL(t.Context(), d, c.inst, "", "SELECT 1;", nil)
+		if e := errcode.From(err); e.Code != c.want || c.want == errcode.DatabasesNotReady && !strings.Contains(e.Detail, "instance "+c.inst.Name+" takes no connections now") {
+			t.Errorf("%q: %v, want %s", c.stderr, err, c.want)
+		}
+	}
+}

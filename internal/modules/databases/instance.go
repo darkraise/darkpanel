@@ -285,6 +285,11 @@ func execScript(ctx context.Context, api Execer, inst Instance, db, stmt string,
 	return execUpTo(ctx, api, inst, maxSQLOutput, db, stmt, vars, secrets...)
 }
 
+// notReady is what the clients print when the engine let them in to run nothing,
+// since it starts, stops or recovers.
+var notReady = lazyregexp.New(`(?m)^psql: error: connection to server .* failed: (?:FATAL:\s+the database system is |No such file or directory|Connection refused)|` +
+	`^ERROR 2002 \(HY000\)`)
+
 // execUpTo is execScript with a limit of its own: an answer is cut after
 // limit bytes.
 func execUpTo(ctx context.Context, api Execer, inst Instance, limit int, db, stmt string, vars map[string]string, secrets ...string) ([]byte, error) {
@@ -317,6 +322,9 @@ func execUpTo(ctx context.Context, api Execer, inst Instance, limit int, db, stm
 	}
 	out := limitedBuffer{max: limit}
 	code, tail, err := attach(ctx, api, inst, ec, strings.NewReader(stmt), &out)
+	if dockerapi.IsConflict(err) || code != 0 && notReady.MatchString(string(tail)) {
+		return nil, errcode.New(errcode.DatabasesNotReady, "instance "+inst.Name+" takes no connections now, as while it starts or stops; try again in a moment")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("databases: run a statement in %s: %w", inst.Container, err)
 	}

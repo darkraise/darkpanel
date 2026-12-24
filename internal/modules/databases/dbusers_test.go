@@ -257,7 +257,7 @@ func TestUserDropRules(t *testing.T) {
 	stopped.State = dockerapi.ContainerState{Status: "exited"}
 	r.docker.edit(func() { r.docker.containers["darkpanel-db-pg1"] = stopped })
 	// A start through Darkpanel would close the undo.
-	refused("of a stopped instance", errcode.Unavailable, "is not running", "databases.user.drop")
+	refused("of a stopped instance", errcode.DatabasesNotReady, "is not running", "databases.user.drop")
 	r.docker.edit(func() { r.docker.containers["darkpanel-db-pg1"] = running })
 	r.answers(facts{User: 1, Database: 1, Grants: []string{"app"}}, facts{Database: 1})
 	if _, err := r.engine.Undo(ctx, rigAdmin, made.ID, nil); err != nil {
@@ -599,7 +599,7 @@ func TestDatabaseCreateNoUndo(t *testing.T) {
 
 	// A stopped instance answers nothing.
 	r.completed(refStop, NameInput{Name: "pg1"}, "")
-	if _, err := r.planOf(refDatabaseCreate, DatabaseInput{Name: "pg1", Database: "later"}); errcode.From(err).Code != errcode.Unavailable {
-		t.Errorf("database.create on a stopped instance: %v, want %s", err, errcode.Unavailable)
+	if _, err := r.planOf(refDatabaseCreate, DatabaseInput{Name: "pg1", Database: "later"}); errcode.From(err).Code != errcode.DatabasesNotReady {
+		t.Errorf("database.create on a stopped instance: %v, want %s", err, errcode.DatabasesNotReady)
 	}
 }
