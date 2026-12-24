@@ -70,7 +70,7 @@ func (h userCreate) Plan(ctx context.Context, _ core.Env, in UserCreateInput) (c
 	}
 	diff = append(diff,
 		core.DiffLine{Op: " ", Text: "core.user.activate with a code from the secret makes the user active"},
-		core.DiffLine{Op: " ", Text: "compensated by core.user.delete"})
+		core.DiffLine{Op: " ", Text: "undone by deleting the user"})
 	return core.PlanOutcome{
 		Diff:      diff,
 		Guards:    []core.Guard{guard},
@@ -112,7 +112,7 @@ func (h userActivate) Plan(ctx context.Context, _ core.Env, in UserActivateInput
 		Diff: []core.DiffLine{
 			{Op: "-", Text: fmt.Sprintf("user %s: %s", u.Username, u.State)},
 			{Op: "+", Text: fmt.Sprintf("user %s: active, if the code matches its authenticator", u.Username)},
-			{Op: " ", Text: "compensated by core.user.reset-totp"},
+			{Op: " ", Text: "undone by resetting the authenticator"},
 		},
 		Guards:    []core.Guard{guard},
 		StateHash: stateHash(u.ID, u.State),

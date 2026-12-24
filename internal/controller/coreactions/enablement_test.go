@@ -87,7 +87,7 @@ func TestModuleEnable(t *testing.T) {
 	wantDiff := []core.DiffLine{
 		{Op: "-", Text: "module demo on host h1: disabled"},
 		{Op: "+", Text: "module demo on host h1: enabled; its preflight checks run again and set its availability"},
-		{Op: " ", Text: "compensated by core.module.disable"},
+		{Op: " ", Text: "undone by turning the module off"},
 	}
 	if !reflect.DeepEqual(pv.Diff, wantDiff) || len(pv.Guards) != 0 || pv.Confirmation != "" {
 		t.Errorf("plan = %+v, want diff %+v, no guards, no confirmation", pv, wantDiff)
@@ -203,7 +203,7 @@ func TestModuleDisable(t *testing.T) {
 	wantDiff := []core.DiffLine{
 		{Op: "-", Text: "module demo on host h1: enabled"},
 		{Op: "+", Text: "module demo on host h1: disabled; its actions and resources answer module.unavailable"},
-		{Op: " ", Text: "compensated by core.module.enable"},
+		{Op: " ", Text: "undone by turning the module on"},
 	}
 	if !reflect.DeepEqual(pv.Diff, wantDiff) {
 		t.Errorf("diff = %+v, want %+v", pv.Diff, wantDiff)

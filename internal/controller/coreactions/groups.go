@@ -280,7 +280,7 @@ func (groupCreate) Plan(ctx context.Context, env core.Env, in GroupCreateInput) 
 	return core.PlanOutcome{
 		Diff: []core.DiffLine{
 			{Op: "+", Text: fmt.Sprintf("host group %s, with no hosts", in.Name)},
-			{Op: " ", Text: "compensated by core.group.delete"},
+			{Op: " ", Text: "undone by deleting the group"},
 		},
 		Guards: []core.Guard{}, StateHash: stateHash(in.Name),
 	}, nil
@@ -334,7 +334,7 @@ func (groupRename) Plan(ctx context.Context, env core.Env, in GroupRenameInput) 
 		diff = []core.DiffLine{
 			{Op: "-", Text: "host group " + g.Name},
 			{Op: "+", Text: "host group " + in.Name},
-			{Op: " ", Text: "compensated by core.group.rename with name " + g.Name},
+			{Op: " ", Text: "undone by renaming the group back to " + g.Name},
 		}
 	}
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: stateHash(g.ID, g.Name)}, nil
@@ -415,7 +415,7 @@ func (groupSetMembers) Plan(ctx context.Context, env core.Env, in GroupMembersIn
 	if len(diff) == 0 {
 		diff = []core.DiffLine{{Op: " ", Text: fmt.Sprintf("host group %s keeps its hosts; nothing changes", g.Name)}}
 	} else {
-		diff = append(diff, core.DiffLine{Op: " ", Text: "compensated by core.group.set-members with the previous hosts"})
+		diff = append(diff, core.DiffLine{Op: " ", Text: "undone by setting the previous hosts again"})
 	}
 	return core.PlanOutcome{
 		Diff: diff, Guards: []core.Guard{},

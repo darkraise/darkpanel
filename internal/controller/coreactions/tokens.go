@@ -136,7 +136,7 @@ func (h tokenCreate) Plan(ctx context.Context, env core.Env, in TokenCreateInput
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("it can do no more than %s's grants allow", owner.Username)})
 	}
 	return core.PlanOutcome{
-		Diff:      append(diff, core.DiffLine{Op: " ", Text: "compensated by core.token.revoke with the new token's id"}),
+		Diff:      append(diff, core.DiffLine{Op: " ", Text: "undone by revoking the token"}),
 		Guards:    []core.Guard{},
 		StateHash: stateHash(owner.ID, owner.State),
 	}, nil

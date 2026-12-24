@@ -630,7 +630,7 @@ func (channelCreate) Plan(ctx context.Context, env core.Env, in ChannelInput) (c
 	return core.PlanOutcome{
 		Diff: []core.DiffLine{
 			{Op: "+", Text: fmt.Sprintf("%s channel %s: %s", in.Kind, in.Name, routing(d))},
-			{Op: " ", Text: "compensated by notify.channel.delete"},
+			{Op: " ", Text: "undone by deleting the channel"},
 		},
 		Guards: []core.Guard{}, StateHash: "no channel " + strings.ToLower(in.Name),
 	}, nil
@@ -700,7 +700,7 @@ func (channelUpdate) Plan(ctx context.Context, env core.Env, in ChannelUpdateInp
 		Diff: []core.DiffLine{
 			{Op: "-", Text: fmt.Sprintf("%s channel %s: %s", r.Kind, r.Name, routing(was))},
 			{Op: "+", Text: fmt.Sprintf("%s channel %s (%s): %s", r.Kind, in.Name, state, routing(d))},
-			{Op: " ", Text: "compensated by notify.channel.update with the previous settings; write-only values are entered again"},
+			{Op: " ", Text: "undone by entering the previous settings again, the write-only values too"},
 		},
 		Guards: []core.Guard{}, StateHash: rowHash(r),
 	}, nil

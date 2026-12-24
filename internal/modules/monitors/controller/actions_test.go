@@ -737,7 +737,7 @@ func TestPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wantLines(p, "+ a: paused for 1 hour", "+ b: paused for 1 hour", "+ c: paused for 1 hour",
-		"  2 firing alerts end without a message", "  compensated by monitors.monitor.resume")
+		"  2 firing alerts end without a message", "  undone by resuming what this pauses")
 	if v, err := e.apply(p); err != nil || v.State != core.StateCompleted {
 		t.Fatalf("%v, %+v", err, v.Error)
 	}
@@ -759,7 +759,7 @@ func TestPause(t *testing.T) {
 	if p, err = e.plan("monitor.pause", controller.PauseInput{IDs: []string{a}}); err != nil {
 		t.Fatal(err)
 	}
-	e.wantLines(p, "+ a: paused already, now until somebody resumes it", "  compensated by monitors.monitor.resume")
+	e.wantLines(p, "+ a: paused already, now until somebody resumes it", "  undone by resuming what this pauses")
 	if _, err := e.apply(p); err != nil {
 		t.Fatal(err)
 	}
@@ -792,7 +792,7 @@ func TestPause(t *testing.T) {
 	if p, err = e.plan("monitor.resume", controller.ResumeInput{IDs: []string{b}}); err != nil {
 		t.Fatal(err)
 	}
-	e.wantLines(p, "  b: is not paused and stays as it is", "  compensated by monitors.monitor.pause")
+	e.wantLines(p, "  b: is not paused and stays as it is", "  undone by pausing what this resumes")
 	if _, err := e.apply(p); err != nil {
 		t.Fatal(err)
 	}
@@ -819,7 +819,7 @@ func TestResumeSaysWhatHoldsTheChecksUp(t *testing.T) {
 	e.run("monitor.pause", controller.PauseInput{IDs: []string{a, b, gone}})
 	e.sql(`DELETE FROM core_hosts WHERE id = 'web-2'`)
 	const noHost = "+ gone: resumed; the host it was checked from was deleted, so nothing is measured until another one is chosen"
-	const compensated = "  compensated by monitors.monitor.pause"
+	const compensated = "  undone by pausing what this resumes"
 	for _, tt := range []struct {
 		ids  []string
 		want []string

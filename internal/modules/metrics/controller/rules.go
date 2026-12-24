@@ -304,7 +304,7 @@ func (ruleCreate) Plan(ctx context.Context, env core.Env, in RuleInput) (core.Pl
 	return core.PlanOutcome{
 		Diff: []core.DiffLine{
 			{Op: "+", Text: describe(n, target)},
-			{Op: " ", Text: "compensated by " + ActionAlertDelete},
+			{Op: " ", Text: "undone by deleting the rule"},
 		},
 		Guards: []core.Guard{}, StateHash: "no alert rule " + strings.ToLower(n.Name),
 	}, nil
@@ -364,7 +364,7 @@ func (ruleUpdate) Plan(ctx context.Context, env core.Env, in RuleUpdateInput) (c
 		Diff: []core.DiffLine{
 			{Op: "-", Text: describe(r.input(), r.TargetName) + " (" + state[r.Enabled] + ")"},
 			{Op: "+", Text: describe(n, target) + " (" + state[in.Enabled] + ")"},
-			{Op: " ", Text: "its alerts are cleared without notice; compensated by " + ActionAlertUpdate + " with the previous settings"},
+			{Op: " ", Text: "its alerts are cleared without notice; undone by entering the previous settings again"},
 		},
 		Guards: []core.Guard{}, StateHash: ruleHash(r),
 	}, nil

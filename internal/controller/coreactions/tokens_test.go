@@ -90,7 +90,7 @@ func TestTokenCreate(t *testing.T) {
 	}
 	wantDiff := []core.DiffLine{
 		{Op: "+", Text: `token "ci" with scope operate for user alice, expiring in 30 days`},
-		{Op: " ", Text: "compensated by core.token.revoke with the new token's id"},
+		{Op: " ", Text: "undone by revoking the token"},
 	}
 	if !reflect.DeepEqual(pv.Diff, wantDiff) || len(pv.Guards) != 0 || pv.Confirmation != "" {
 		t.Errorf("plan = %+v, want diff %+v", pv, wantDiff)

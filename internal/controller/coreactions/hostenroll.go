@@ -175,7 +175,7 @@ func (h hostCreate) Plan(ctx context.Context, env core.Env, in core.HostCreateIn
 		hash = stateHash(in.Name, strconv.FormatBool(taken), addr, strings.Join(in.Tags, ","), state)
 	}
 	return core.PlanOutcome{
-		Diff:      append(diff, core.DiffLine{Op: " ", Text: "compensated by core.host.delete"}),
+		Diff:      append(diff, core.DiffLine{Op: " ", Text: "undone by deleting the host"}),
 		Guards:    []core.Guard{guard},
 		StateHash: hash,
 	}, nil

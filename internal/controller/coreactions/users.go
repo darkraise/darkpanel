@@ -361,7 +361,7 @@ func (h userInvite) Plan(ctx context.Context, env core.Env, in InviteInput) (cor
 	}
 	diff = append(diff,
 		core.DiffLine{Op: "+", Text: "an enrollment link, shown once and valid 72 hours"},
-		core.DiffLine{Op: " ", Text: "compensated by core.user.cancel-invite"})
+		core.DiffLine{Op: " ", Text: "undone by cancelling the invitation"})
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{guard}, StateHash: stateHash(state...), Confirmation: in.Username}, nil
 }
 
@@ -438,7 +438,7 @@ func (h userInviteCancel) Plan(ctx context.Context, _ core.Env, in UsernameInput
 	return core.PlanOutcome{
 		Diff: []core.DiffLine{
 			{Op: "-", Text: fmt.Sprintf("user %s (invited %s, never enrolled), with its grants and enrollment link", u.Username, u.Role)},
-			{Op: " ", Text: "compensated by core.user.invite"},
+			{Op: " ", Text: "undone by inviting the user again"},
 		},
 		Guards:    []core.Guard{},
 		StateHash: stateHash(u.ID, u.State),
@@ -477,13 +477,13 @@ func (h userSetDisabled) Plan(ctx context.Context, _ core.Env, in UsernameInput)
 		diff = []core.DiffLine{
 			{Op: "-", Text: fmt.Sprintf("user %s: enabled", u.Username)},
 			{Op: "+", Text: fmt.Sprintf("user %s: disabled; its sessions, tokens and sign-ins are refused, and an unused enrollment link ends", u.Username)},
-			{Op: " ", Text: "compensated by core.user.enable"},
+			{Op: " ", Text: "undone by enabling the user"},
 		}
 	default:
 		diff = []core.DiffLine{
 			{Op: "-", Text: fmt.Sprintf("user %s: disabled", u.Username)},
 			{Op: "+", Text: fmt.Sprintf("user %s: enabled; its sessions and tokens work again", u.Username)},
-			{Op: " ", Text: "compensated by core.user.disable"},
+			{Op: " ", Text: "undone by disabling the user"},
 		}
 	}
 	return core.PlanOutcome{
@@ -657,7 +657,7 @@ func (h userSetRole) Plan(ctx context.Context, env core.Env, in SetRoleInput) (c
 		diff = append(diff, core.DiffLine{Op: " ", Text: "its enrollment link ends; core.user.renew-invite gives a new one"})
 		state = append(state, "invited")
 	}
-	diff = append(diff, core.DiffLine{Op: " ", Text: "compensated by core.user.set-role with role " + u.Role})
+	diff = append(diff, core.DiffLine{Op: " ", Text: "undone by giving the user the role " + u.Role})
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: stateHash(state...)}, nil
 }
 
@@ -740,7 +740,7 @@ func (h userSetGrants) Plan(ctx context.Context, env core.Env, in SetGrantsInput
 		return core.PlanOutcome{}, err
 	}
 	diff = append(diff, own...)
-	diff = append(diff, core.DiffLine{Op: " ", Text: "compensated by core.user.set-grants with the previous grants"})
+	diff = append(diff, core.DiffLine{Op: " ", Text: "undone by setting the previous grants again"})
 	state := append([]string{p.ID, p.Role}, keptState...)
 	state = append(append(state, oldState...), newState...)
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: stateHash(state...)}, nil
@@ -812,7 +812,7 @@ func (h userSetIdentity) Plan(ctx context.Context, _ core.Env, in IdentityInput)
 	if len(diff) == 0 {
 		diff = []core.DiffLine{{Op: " ", Text: fmt.Sprintf("user %s's email and tailnet login are unchanged; nothing changes", p.Username)}}
 	}
-	diff = append(diff, core.DiffLine{Op: " ", Text: "compensated by core.user.set-identity with the previous email and tailnet login"})
+	diff = append(diff, core.DiffLine{Op: " ", Text: "undone by setting the previous email and tailnet login again"})
 	return core.PlanOutcome{
 		Diff: diff, Guards: []core.Guard{},
 		StateHash: stateHash(append([]string{p.ID, p.Email, p.TailnetLogin}, p.SignIn...)...),

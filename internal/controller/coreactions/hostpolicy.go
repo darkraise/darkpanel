@@ -83,7 +83,7 @@ func (h hostUpdatePolicy) Plan(ctx context.Context, env core.Env, in core.Update
 	diff := []core.DiffLine{
 		{Op: "-", Text: subject + describePolicy(cur)},
 		{Op: "+", Text: subject + describePolicy(next)},
-		{Op: " ", Text: "compensated by core.host.update-policy with the previous policy"},
+		{Op: " ", Text: "undone by setting the previous policy again"},
 	}
 	if reflect.DeepEqual(cur, next) {
 		diff = []core.DiffLine{{Op: " ", Text: "nothing changes: " + subject + describePolicy(cur)}}

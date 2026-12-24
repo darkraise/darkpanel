@@ -46,7 +46,7 @@ func TestUserCreateAndActivate(t *testing.T) {
 	wantDiff := []core.DiffLine{
 		{Op: "+", Text: "user alice: pending admin, with a new TOTP secret shown once"},
 		{Op: " ", Text: "core.user.activate with a code from the secret makes the user active"},
-		{Op: " ", Text: "compensated by core.user.delete"},
+		{Op: " ", Text: "undone by deleting the user"},
 	}
 	wantGuards := []core.Guard{{ID: "username-free", OK: true, Message: "no user is named alice"}}
 	if !reflect.DeepEqual(pv.Diff, wantDiff) || !reflect.DeepEqual(pv.Guards, wantGuards) || pv.Confirmation != "" {
@@ -84,7 +84,7 @@ func TestUserCreateAndActivate(t *testing.T) {
 	wantDiff = []core.DiffLine{
 		{Op: "-", Text: "user alice: pending"},
 		{Op: "+", Text: "user alice: active, if the code matches its authenticator"},
-		{Op: " ", Text: "compensated by core.user.reset-totp"},
+		{Op: " ", Text: "undone by resetting the authenticator"},
 	}
 	wantGuards = []core.Guard{{ID: "user-pending", OK: true, Message: "alice is pending"}}
 	if !reflect.DeepEqual(pv.Diff, wantDiff) || !reflect.DeepEqual(pv.Guards, wantGuards) {

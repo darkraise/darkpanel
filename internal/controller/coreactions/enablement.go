@@ -177,7 +177,7 @@ func (h enableModule) Plan(ctx context.Context, env core.Env, in ModuleInput) (c
 			core.DiffLine{Op: "-", Text: subject + ": " + cur},
 			core.DiffLine{Op: "+", Text: subject + ": enabled; its preflight checks run again and set its availability"})
 	}
-	diff = append(diff, core.DiffLine{Op: " ", Text: "compensated by core.module.disable"})
+	diff = append(diff, core.DiffLine{Op: " ", Text: "undone by turning the module off"})
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: stateHash(in.HostID, in.ModuleID, cur)}, nil
 }
 
@@ -232,7 +232,7 @@ func (h disableModule) Plan(ctx context.Context, env core.Env, in ModuleInput) (
 			core.DiffLine{Op: "-", Text: subject + ": " + cur},
 			core.DiffLine{Op: "+", Text: subject + ": disabled; its actions and resources answer module.unavailable"})
 	}
-	diff = append(diff, core.DiffLine{Op: " ", Text: "compensated by core.module.enable"})
+	diff = append(diff, core.DiffLine{Op: " ", Text: "undone by turning the module on"})
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{}, StateHash: stateHash(in.HostID, in.ModuleID, cur)}, nil
 }
 

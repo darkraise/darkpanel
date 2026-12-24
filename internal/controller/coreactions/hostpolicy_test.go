@@ -52,7 +52,7 @@ func TestHostUpdatePolicy(t *testing.T) {
 	wantDiff := []core.DiffLine{
 		{Op: "-", Text: "host web1 (h2): channel stable, updates on demand only"},
 		{Op: "+", Text: "host web1 (h2): channel beta, a two-hour window opening at 03:00 UTC on mon,thu"},
-		{Op: " ", Text: "compensated by core.host.update-policy with the previous policy"},
+		{Op: " ", Text: "undone by setting the previous policy again"},
 	}
 	if !reflect.DeepEqual(pv.Diff, wantDiff) {
 		t.Errorf("diff = %+v\nwant %+v", pv.Diff, wantDiff)

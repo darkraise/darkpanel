@@ -190,7 +190,7 @@ func TestHJHostCreateJoinPlan(t *testing.T) {
 	j := newHJJoiner()
 	e := hjEnv(t, j, testAdvertise, "100.64.0.7")
 	host := core.DiffLine{Op: "+", Text: "host web1: pending, with an enrollment token for 100.64.0.7:7443, shown once and valid for one hour"}
-	compensated := core.DiffLine{Op: " ", Text: "compensated by core.host.delete"}
+	compensated := core.DiffLine{Op: " ", Text: "undone by deleting the host"}
 
 	pv, err := e.plan(operator, "core.host.create", core.HostCreateInput{Name: "web1", TailnetJoin: true, Tags: []string{"tag:web", "tag:ci"}})
 	if err != nil {

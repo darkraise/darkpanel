@@ -194,7 +194,7 @@ func (h rolloutAction) Plan(ctx context.Context, env core.Env, in core.RolloutIn
 		Diff: []core.DiffLine{
 			{Op: "+", Text: fmt.Sprintf("darkpanel %s (%s) on %s", in.Version, in.Channel, where)},
 			{Op: " ", Text: "the rollout stops at the first host whose update fails"},
-			{Op: " ", Text: "compensated by core.update.rollout-cancel with the new rollout's id"},
+			{Op: " ", Text: "undone by cancelling the rollout"},
 		},
 		Guards:    []core.Guard{guard},
 		StateHash: stateHash(state...),

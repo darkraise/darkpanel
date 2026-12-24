@@ -671,7 +671,7 @@ func (monitorPause) Plan(ctx context.Context, env core.Env, in PauseInput) (core
 	case alerts > 1:
 		out.Diff = append(out.Diff, line(" ", "%d firing alerts end without a message", alerts))
 	}
-	out.Diff = append(out.Diff, line(" ", "compensated by %s", resumeName))
+	out.Diff = append(out.Diff, line(" ", "undone by resuming what this pauses"))
 	return out, nil
 }
 
@@ -803,7 +803,7 @@ func (monitorResume) Plan(ctx context.Context, env core.Env, in ResumeInput) (co
 	if checked > 0 && !running.Load() {
 		out.Diff = append(out.Diff, firstRun(checked))
 	}
-	out.Diff = append(out.Diff, line(" ", "compensated by %s", pauseName))
+	out.Diff = append(out.Diff, line(" ", "undone by pausing what this resumes"))
 	return out, nil
 }
 
