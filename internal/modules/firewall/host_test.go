@@ -374,7 +374,11 @@ func (h *fakeHost) deps() deps {
 		sysctl: func(_ fwstate.Config, cur map[string]string, _ fwstate.Transition) (map[string]string, error) {
 			return cur, nil
 		},
-		routes: func(netstat.Family) ([]netstat.Route, error) { return nil, nil },
+		docker:     newFakeDocker(),
+		sockets:    func() ([]netstat.Socket, error) { return nil, nil },
+		interfaces: func() ([]netstat.Interface, error) { return nil, nil },
+		routeGet:   func(netstat.RouteQuery) (netstat.Route, error) { return netstat.Route{}, netstat.ErrNoRoute },
+		routes:     func(netstat.Family) ([]netstat.Route, error) { return nil, nil },
 		lockout: func(context.Context, core.Env, fwstate.Loaded, *core.GuardContext) (bool, string, error) {
 			h.guardCalls++
 			return h.guardOK, h.guardDetail, h.guardErr

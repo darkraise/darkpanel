@@ -216,9 +216,6 @@ func TestFdDeps(t *testing.T) {
 	if cfg, err := dd.readConfig(dd.root); err != nil || !cfg.Enabled {
 		t.Errorf("readConfig = %v, %v; want the host's configuration", cfg.Enabled, err)
 	}
-	if fdDeps(h, nil).docker != nil {
-		t.Error("fdDeps(h, nil) set docker")
-	}
 
 	rs, err := dd.readVariant(ctx, h.env(), fwstate.V4, "legacy", []string{"filter"})
 	if rs != nil || err != nil {

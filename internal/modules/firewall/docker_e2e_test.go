@@ -212,7 +212,8 @@ func TestDeeEnableApplyRevert(t *testing.T) {
 	if err != nil || cv.State != core.StatePending || cv.Error != nil {
 		t.Fatalf("enable = %+v, %v; want pending after verify", cv, err)
 	}
-	for _, line := range []string{"docker integration on", "after.rules: Docker block written", "after6.rules: Docker block written"} {
+	for _, line := range []string{"docker integration on", "after.rules: Docker block written", "after6.rules: Docker block written",
+		"port 8080/tcp (web) closes for the internet"} {
 		if !deeHasLine(pv, line) {
 			t.Errorf("plan diff %+v lacks %q", pv.Diff, line)
 		}
@@ -687,9 +688,12 @@ func TestDeeStateDisableCleansTheChains(t *testing.T) {
 	deeConfirm(t, eng, "firewall.docker.enable", `{}`)
 	beforeLoaded, beforeAfter := h.loaded, h.config().Files["/etc/ufw/after.rules"].Data
 
-	_, cv, err := deePlanApply(t, eng, "firewall.state.disable", `{}`)
+	pv, cv, err := deePlanApply(t, eng, "firewall.state.disable", `{}`)
 	if err != nil || cv.State != core.StatePending || cv.Error != nil {
 		t.Fatalf("state.disable = %+v, %v; want pending after verify", cv, err)
+	}
+	if line := "port 8080/tcp (web) opens to the internet"; !deeHasLine(pv, line) {
+		t.Errorf("plan diff %+v lacks %q", pv.Diff, line)
 	}
 	cfg := h.config()
 	if cfg.Enabled {

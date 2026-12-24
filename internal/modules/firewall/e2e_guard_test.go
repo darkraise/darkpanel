@@ -29,6 +29,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/loaded"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/predict"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
+	"github.com/darkraise/darkpanel/internal/platform/wg"
 )
 
 // e2eGolden is the golden capture the end-to-end tests start from (part
@@ -329,6 +330,8 @@ func (h *e2eHost) fw() fw {
 				st.Sysctl = maps.Clone(h.sysctl)
 				return st, nil
 			},
+			docker: newFakeDocker(), sockets: e2eNet{}.Sockets, interfaces: e2eNet{}.Interfaces, routes: e2eNet{}.Routes, routeGet: e2eNet{}.RouteGet,
+			wireguards: func() ([]wg.Device, error) { return nil, nil },
 		},
 		ipv6Refusal: predict.IPv6Refusal,
 		check:       check,

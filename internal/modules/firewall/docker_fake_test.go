@@ -204,7 +204,7 @@ func fdNetwork(name, bridge string, subnets ...string) dockerapi.Network {
 	return n
 }
 
-// fdDeps are h's deps with d as the daemon (none when d is nil) and the
+// fdDeps are h's deps with d as the daemon (one without containers when d is nil) and the
 // other Docker-facing reads served by h's hooks.
 func fdDeps(h *fakeHost, d *fakeDocker) deps {
 	dd := h.deps()

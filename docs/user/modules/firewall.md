@@ -212,6 +212,11 @@ only such interfaces have is checked for their peers alone. A session whose
 tunnel or address is gone protects nothing any more. When the guard cannot read
 the peers, it takes every address for one that could arrive.
 
+The guard knows only the flows above. The plan of a change that turns UFW or the
+Docker integration on or off, or sets the integration's sources, also names the
+listening ports that close or open for other hosts, such as `port 8000/tcp
+(caddy) closes`. Add a rule first for each port that is to stay open.
+
 You can override the guard when you know better, for example when you reach
 the host another way. On the command line, add `--override firewall.lockout`.
 In the web interface, tick the checkbox in the change dialog. You cannot
