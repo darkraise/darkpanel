@@ -11,6 +11,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // UnitInput names the unit a mutating action changes.
@@ -28,15 +29,23 @@ type UnitChanged struct {
 	LeftInactive uint64 `json:"leftInactive,omitempty"` // microseconds
 }
 
-// verifyPoll is how often Verify reads the unit while a job runs.
-const verifyPoll = 250 * time.Millisecond
+const (
+	// verifyPoll is how often Verify reads the unit while a job runs.
+	verifyPoll = 250 * time.Millisecond
+	// jobTimeout bounds an apply with its verify: the longest a synchronous
+	// action may take, since systemd gives a unit 90 seconds by default.
+	jobTimeout = 45 * time.Second
+	// verifyMargin is what Verify leaves of that time, so that it can still say
+	// that systemd goes on.
+	verifyMargin = 2 * time.Second
+)
 
 func (m module) mutations() []core.ActionDef {
 	guards := []core.GuardSpec{{ID: GuardNetworkStack}, {ID: GuardTailnetLink}, {ID: GuardModuleChange}}
 	def := func(o op, summary string, spec core.ActionSpec) core.ActionDef {
 		spec.Name, spec.Summary, spec.Version = ID+".unit."+string(o), summary, 1
 		spec.Class, spec.Side, spec.LockKeys = core.ClassCompensable, core.SideAgent, []string{ID}
-		spec.TypedConfirmation, spec.Guards = true, guards
+		spec.TypedConfirmation, spec.Guards, spec.ApplyTimeout = true, guards, jobTimeout
 		return core.DefineMutating[UnitInput, UnitChanged](spec, unitHandler{m: m, op: o})
 	}
 	return []core.ActionDef{
@@ -204,6 +213,9 @@ func (h unitHandler) Apply(ctx context.Context, env core.Env, in UnitInput) (Uni
 			err = admin.Reload(ctx)
 		}
 	}
+	if reason := platform.SystemdReason(err); reason != "" {
+		return UnitChanged{}, errcode.Wrap(errcode.ServicesRefused, err, fmt.Sprintf("systemd refused to %s %s: %s", h.op, u.ID, reason))
+	}
 	if err != nil {
 		return UnitChanged{}, err
 	}
@@ -237,7 +249,11 @@ func (h unitHandler) Verify(ctx context.Context, env core.Env, in UnitInput, out
 			return nil
 		}
 		if done {
-			return errcode.New(errcode.Internal, problem)
+			return errcode.New(errcode.ServicesUnitFailed, problem)
+		}
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < verifyMargin {
+			return errcode.New(errcode.ServicesStillRunning, fmt.Sprintf(
+				"systemd still has to %s %s, which is %s, and goes on with it; look at its state again in a while", h.op, u.ID, st.ActiveState))
 		}
 		select {
 		case <-ctx.Done():
@@ -263,16 +279,19 @@ func (h unitHandler) settled(u core.UnitInfo, st core.UnitState, before uint64) 
 		return false, ""
 	}
 	if h.op == opStop {
+		if st.ActiveState == "deactivating" {
+			return false, ""
+		}
 		if st.ActiveState != "inactive" && st.ActiveState != "failed" {
 			return true, fmt.Sprintf("%s is %s after the stop", u.ID, st.ActiveState)
 		}
 		return true, ""
 	}
 	if st.ActiveState == "failed" {
-		return true, fmt.Sprintf("%s failed after the %s; its journal says why", u.ID, h.op)
+		return true, fmt.Sprintf("%s failed after the %s; its logs say why", u.ID, h.op)
 	}
 	if h.op.starts() && st.ActiveState == "inactive" && (u.LeftInactive == 0 || u.LeftInactive <= before) {
-		return true, fmt.Sprintf("the %s job ended without starting %s; its journal says why", h.op, u.ID)
+		return true, fmt.Sprintf("the %s job ended without starting %s; its logs say why", h.op, u.ID)
 	}
 	return true, ""
 }

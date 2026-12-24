@@ -52,13 +52,7 @@ func (r *LogindReboot) ScheduleReboot(ctx context.Context, at time.Time) error {
 	err := r.bus.Call(ctx, logindDest, logindPath, logindDest+".Manager.ScheduleShutdown", "reboot", uint64(at.UnixMicro()))
 	var dbusErr dbus.Error
 	if errors.As(err, &dbusErr) {
-		reason := dbusErr.Name
-		if len(dbusErr.Body) > 0 {
-			if s, ok := dbusErr.Body[0].(string); ok && s != "" {
-				reason = s
-			}
-		}
-		return &LogindError{Reason: reason}
+		return &LogindError{Reason: busReason(dbusErr)}
 	}
 	if err != nil {
 		return fmt.Errorf("platform: schedule a reboot: %w", err)

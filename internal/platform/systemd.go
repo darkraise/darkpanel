@@ -246,6 +246,34 @@ func (s *DBusSystemd) Reload(ctx context.Context) error {
 	return err
 }
 
+// SystemdReason is systemd's own text when err is its refusal of a call, such
+// as "Unit x.service is masked.", and "" for any other error.
+func SystemdReason(err error) string {
+	var dbusErr dbus.Error
+	if !errors.As(err, &dbusErr) {
+		return ""
+	}
+	return busReason(dbusErr)
+}
+
+// maxBusReason is the most characters of a refusal's text busReason keeps.
+const maxBusReason = 300
+
+// busReason is the text of an error answer on the bus, or its name when it
+// has none.
+func busReason(e dbus.Error) string {
+	reason := e.Name
+	if len(e.Body) > 0 {
+		if s, ok := e.Body[0].(string); ok && s != "" {
+			reason = s
+		}
+	}
+	if r := []rune(reason); len(r) > maxBusReason {
+		reason = string(r[:maxBusReason]) + "..."
+	}
+	return reason
+}
+
 // unitJob is a unit's Job property, D-Bus (uo); id 0 means no job is queued.
 type unitJob struct {
 	ID   uint32

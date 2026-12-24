@@ -11,6 +11,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // listTypes are the unit types services.unit.list shows.
@@ -95,6 +96,9 @@ func checkUnitName(name string) error {
 	if !unitName.MatchString(name) {
 		return invalid("/unit", fmt.Sprintf("%q is not a unit name such as nginx.service", name))
 	}
+	if base, typ, ok := strings.Cut(name, "@."); ok {
+		return invalid("/unit", fmt.Sprintf("%s is a template; name one of its instances, such as %s@name.%s", name, base, typ))
+	}
 	return nil
 }
 
@@ -165,6 +169,9 @@ func inspect(ctx context.Context, env core.Env, unit string) (core.UnitInfo, err
 		return core.UnitInfo{}, err
 	}
 	u, err := admin.Inspect(ctx, unit)
+	if reason := platform.SystemdReason(err); reason != "" {
+		return core.UnitInfo{}, core.Definite(errcode.Wrap(errcode.ServicesRefused, err, "systemd cannot read "+unit+": "+reason))
+	}
 	if err != nil {
 		return core.UnitInfo{}, err
 	}

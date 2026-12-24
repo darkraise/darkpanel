@@ -104,6 +104,9 @@ const (
 	DockerEngineUnavailable          Code = "docker.engine_unavailable"
 	DockerInUse                      Code = "docker.in_use"
 	ServicesProtected                Code = "services.protected"
+	ServicesRefused                  Code = "services.refused"
+	ServicesUnitFailed               Code = "services.unit_failed"
+	ServicesStillRunning             Code = "services.still_running"
 	ConsoleLimit                     Code = "console.limit"
 	FilesConflict                    Code = "files.conflict"
 	FilesNotText                     Code = "files.not_text"
@@ -398,6 +401,9 @@ var registry = map[Code]info{
 	DockerEngineUnavailable:          {http.StatusServiceUnavailable, "Docker Engine unavailable"},
 	DockerInUse:                      {http.StatusConflict, "In use"},
 	ServicesProtected:                {http.StatusConflict, "Protected unit"},
+	ServicesRefused:                  {http.StatusConflict, "Refused by systemd"},
+	ServicesUnitFailed:               {http.StatusConflict, "The unit failed"},
+	ServicesStillRunning:             {http.StatusConflict, "systemd has not finished yet"},
 	ConsoleLimit:                     {http.StatusTooManyRequests, "Console limit reached"},
 	FilesConflict:                    {http.StatusConflict, "Changed on the host"},
 	FilesNotText:                     {http.StatusUnprocessableEntity, "Not a text file"},

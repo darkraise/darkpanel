@@ -2,11 +2,14 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/godbus/dbus/v5"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -19,6 +22,9 @@ type fakeUnits struct {
 	core.Units
 	units map[string]*core.UnitInfo
 	calls []string
+	// states are what State answers before it reads the unit itself, one a call.
+	states []core.UnitState
+	err    error // what Start and ReloadUnit answer
 }
 
 func newFakeUnits(units ...core.UnitInfo) *fakeUnits {
@@ -56,6 +62,11 @@ func (f *fakeUnits) ListAll(context.Context) ([]core.UnitInfo, error) {
 }
 
 func (f *fakeUnits) State(_ context.Context, name string) (core.UnitState, error) {
+	if len(f.states) > 0 {
+		st := f.states[0]
+		f.states = f.states[1:]
+		return st, nil
+	}
 	u := f.find(name)
 	if u == nil {
 		return core.UnitState{LoadState: "not-found", ActiveState: "inactive"}, nil
@@ -76,12 +87,20 @@ func (f *fakeUnits) set(call, name, active, file string) error {
 	return nil
 }
 
-func (f *fakeUnits) Start(_ context.Context, u string) error { return f.set("start", u, "active", "") }
-func (f *fakeUnits) Stop(_ context.Context, u string) error  { return f.set("stop", u, "inactive", "") }
+func (f *fakeUnits) Start(_ context.Context, u string) error {
+	if f.err != nil {
+		return f.err
+	}
+	return f.set("start", u, "active", "")
+}
+func (f *fakeUnits) Stop(_ context.Context, u string) error { return f.set("stop", u, "inactive", "") }
 func (f *fakeUnits) Restart(_ context.Context, u string) error {
 	return f.set("restart", u, "active", "")
 }
 func (f *fakeUnits) ReloadUnit(_ context.Context, u string) error {
+	if f.err != nil {
+		return f.err
+	}
 	return f.set("reload", u, "", "")
 }
 
@@ -327,6 +346,7 @@ func TestUnitApplyAndVerify(t *testing.T) {
 	nginx := r.units.units["nginx.service"]
 	nginx.ActiveState = "failed"
 	err := unitHandler{m: r.module(), op: opRestart}.Verify(ctx, env, UnitInput{Unit: "nginx.service"}, UnitChanged{})
+	wantCode(t, "verify of a failed restart", err, errcode.ServicesUnitFailed)
 	if err == nil || !strings.Contains(err.Error(), "failed after the restart") {
 		t.Errorf("verify of a failed restart: %v", err)
 	}
@@ -354,5 +374,49 @@ func TestUnitApplyAndVerify(t *testing.T) {
 	for _, o := range []op{opStop, opDisable} {
 		_, err := unitHandler{m: r.module(), op: o}.Plan(ctx, env, UnitInput{Unit: "nginx.service"})
 		wantCode(t, string(o)+" of a unit already so", err, errcode.InvalidInput)
+	}
+}
+
+func TestStopWaitsForAUnitThatIsDeactivating(t *testing.T) {
+	r := newRig(t, unit("nginx.service", func(u *core.UnitInfo) { u.ActiveState = "inactive" }))
+	r.units.states = []core.UnitState{{LoadState: "loaded", ActiveState: "deactivating"}}
+	stop := unitHandler{m: r.module(), op: opStop}
+	if err := stop.Verify(context.Background(), r.env(adminP), UnitInput{Unit: "nginx.service"}, UnitChanged{}); err != nil {
+		t.Errorf("verify of a stop still ending: %v", err)
+	}
+}
+
+func TestVerifySaysThatSystemdGoesOn(t *testing.T) {
+	r := newRig(t, unit("nginx.service"))
+	r.units.states = []core.UnitState{{LoadState: "loaded", ActiveState: "deactivating", PendingJob: "stop"}}
+	ctx, cancel := context.WithTimeout(context.Background(), verifyMargin)
+	defer cancel()
+	err := unitHandler{m: r.module(), op: opStop}.Verify(ctx, r.env(adminP), UnitInput{Unit: "nginx.service"}, UnitChanged{})
+	wantCode(t, "verify of a stop that takes too long", err, errcode.ServicesStillRunning)
+	if ctx.Err() != nil {
+		t.Error("the verify ended after its time, so its answer would be lost")
+	}
+}
+
+func TestSystemdRefusalIsShown(t *testing.T) {
+	r := newRig(t, unit("nginx.service"))
+	r.units.err = fmt.Errorf("platform: reload nginx.service: %w", dbus.Error{
+		Name: "org.freedesktop.systemd1.JobTypeNotApplicable", Body: []any{"Job type reload is not applicable for unit nginx.service."}})
+	_, err := unitHandler{m: r.module(), op: opReload}.Apply(context.Background(), r.env(adminP), UnitInput{Unit: "nginx.service"})
+	wantCode(t, "a reload systemd refuses", err, errcode.ServicesRefused)
+	if got := errcode.From(err).Detail; got != "systemd refused to reload nginx.service: Job type reload is not applicable for unit nginx.service." {
+		t.Errorf("detail %q", got)
+	}
+}
+
+func TestTemplateIsNoUnit(t *testing.T) {
+	r := newRig(t, unit("app@one.service"))
+	_, err := r.plan(opStop, adminP, "app@.service")
+	wantCode(t, "a stop of a template", err, errcode.InvalidInput)
+	if err == nil || !strings.Contains(err.Error(), "such as app@name.service") {
+		t.Errorf("the refusal names no instance: %v", err)
+	}
+	if _, err := r.plan(opStop, adminP, "app@one.service"); err != nil {
+		t.Errorf("a stop of an instance: %v", err)
 	}
 }
