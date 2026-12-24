@@ -20,6 +20,16 @@ func TestA27_GeneratedDeployPublicCommandPlansV2WithFirewallAndIPv6(t *testing.T
 	var paths []string
 	var bodies [][]byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/session" {
+			// The command asks first, without its token, whether a controller answers.
+			if r.Header.Get("Authorization") != "" {
+				t.Error("the command sent its token before it knew the server")
+			}
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"type":"about:blank","title":"Authentication required","status":401,"code":"auth.required"}`)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		paths, bodies = append(paths, r.URL.Path), append(bodies, body)
