@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -472,7 +473,57 @@ func (h deleteHandler) Plan(ctx context.Context, env core.Env, in DeleteInput) (
 	for _, slug := range jobs {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "Job " + slug + " runs as " + in.Name + " and fails once the account is gone"})
 	}
+	why, err := h.m.inUse(e)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	if why != "" {
+		diff = append(diff, core.DiffLine{Op: " ", Text: why})
+	}
 	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{guard}, StateHash: e.digest(fmt.Sprint(in.RemoveHome)), Confirmation: in.Name}, nil
+}
+
+// maxNamedProcesses is how many of an account's processes a text names.
+const maxNamedProcesses = 5
+
+// inUse says which processes of e keep it from being deleted, and what ends
+// them; "" when it has none.
+func (m module) inUse(e *entry) (string, error) {
+	paths, err := m.d.glob("/proc/[0-9]*/status")
+	if err != nil {
+		return "", err
+	}
+	uid := strconv.Itoa(e.uid)
+	var named []string
+	for _, p := range paths {
+		data, err := m.d.readFile(p)
+		if err != nil {
+			continue // it ended since
+		}
+		name, holds := "", false
+		for line := range strings.Lines(string(data)) {
+			k, v, _ := strings.Cut(line, ":")
+			switch k {
+			case "Name":
+				name = strings.TrimSpace(v)
+			case "Uid":
+				// Real, effective, saved and file system id; userdel looks at three.
+				ids := strings.Fields(v)
+				holds = slices.Contains(ids[:min(len(ids), 3)], uid)
+			}
+		}
+		if holds {
+			named = append(named, fmt.Sprintf("%s (%s)", name, filepath.Base(filepath.Dir(p))))
+		}
+	}
+	if len(named) == 0 {
+		return "", nil
+	}
+	text := strings.Join(named[:min(len(named), maxNamedProcesses)], ", ")
+	if n := len(named) - maxNamedProcesses; n > 0 {
+		text += fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Sprintf("%s cannot be deleted while its processes run: %s. End them, on the host with loginctl terminate-user %s", e.name, text, e.name), nil
 }
 
 // jobServices are the services of the jobs module's unit set (M11 spec
@@ -521,12 +572,17 @@ func (m module) jobsRunningAs(ctx context.Context, env core.Env, name string) ([
 const userdelInUse = 8
 
 func (h deleteHandler) Apply(ctx context.Context, env core.Env, in DeleteInput) (Changed, error) {
-	if _, err := h.check(in.Name); err != nil {
+	e, err := h.check(in.Name)
+	if err != nil {
 		return Changed{}, err
 	}
 	res, err := run(ctx, env, platform.UserdelPath, platform.LoginUserdel(in.Name, in.RemoveHome), nil)
 	if res.ExitCode == userdelInUse {
-		return Changed{}, core.Definite(errcode.New(errcode.InvalidInput, in.Name+" has a running process; end its sessions first"))
+		why, ierr := h.m.inUse(e)
+		if ierr != nil || why == "" {
+			why = in.Name + " had a running process; try again"
+		}
+		return Changed{}, core.Definite(errcode.New(errcode.InvalidInput, why))
 	}
 	if err != nil {
 		return Changed{}, err

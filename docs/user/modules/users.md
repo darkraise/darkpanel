@@ -109,8 +109,11 @@ hash, so a password locked by hand stays locked. Root cannot be locked.
 `users.user.list` counts an account as locked when its expiry date is today or
 earlier; a `!` password alone is the normal key-only account.
 
-Deleting refuses root and an account with a running process. Its plan warns,
-naming them, when Darkpanel [jobs](jobs.md) run as that account.
+Deleting refuses root and an account with a running process. Its plan names
+those that run, and the Darkpanel [jobs](jobs.md) that run as that account.
+`loginctl terminate-user <name>`, run on the host, ends the account's sessions
+and what they left behind; a container that runs with the account's number has to
+be stopped by itself.
 
 An account can sign in although fields are missing from its line in
 `/etc/passwd`, so the list shows it. `usermod` does not find such an account,

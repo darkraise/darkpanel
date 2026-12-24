@@ -1065,6 +1065,23 @@ func TestDeleteWarnsJobs(t *testing.T) {
 	}
 }
 
+func TestDeleteNamesRunningProcesses(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	r.files["/proc/812/status"] = "Name:\tsystemd\nUid:\t1000\t1000\t1000\t1000\n"
+	r.files["/proc/901/status"] = "Name:\tsshd\nUid:\t0\t0\t0\t0\n"
+	const want = "alice cannot be deleted while its processes run: systemd (812). End them, on the host with loginctl terminate-user alice"
+	h := deleteHandler{m: r.module()}
+	plan, err := h.Plan(ctx, r.env(adminP), DeleteInput{Name: "alice"})
+	if err != nil || !slices.Contains(diffText(plan.Diff), "  "+want) {
+		t.Errorf("plan %q, %v; want %q in it", diffText(plan.Diff), err, want)
+	}
+	r.answers[key(platform.UserdelPath, platform.LoginUserdel("alice", false))] = core.CmdResult{ExitCode: 8}
+	if _, err := h.Apply(ctx, r.env(adminP), DeleteInput{Name: "alice"}); errcode.From(err).Detail != want {
+		t.Errorf("delete of an account in use: %v", err)
+	}
+}
+
 func TestDelete(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t)
