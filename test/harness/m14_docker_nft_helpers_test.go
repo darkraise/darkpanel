@@ -39,8 +39,9 @@ const (
 	dnftTriesMin = 20
 )
 
-// dnftRun is what the steps of TestM14DockerNFT share. The m12Run gives root,
-// put, retry and eventually on the host that is the agent of f.
+// dnftRun is what the steps of TestM14DockerNFT and TestM14DockerNFTMemory share.
+// The m12Run gives root, put, retry and eventually on the host that is the agent
+// of f.
 type dnftRun struct{ m12Run }
 
 func dnftOn(ctx context.Context, f *fleet) *dnftRun {

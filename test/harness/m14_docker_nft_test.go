@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	// dnftDeadline bounds TestM14DockerNFT. The workflow step's -timeout keeps
-	// 10 minutes more for the cleanups that stop the VMs.
-	dnftDeadline = 65 * time.Minute
+	// The deadlines of TestM14DockerNFT and TestM14DockerNFTMemory. Each workflow
+	// step's -timeout keeps 10 minutes more for the cleanups that stop the VMs.
+	dnftDeadline       = 60 * time.Minute
+	dnftMemoryDeadline = 55 * time.Minute
 	// dnftSoon is how long after Docker's start an allowed port may take to
 	// answer again, and Darkpanel to have its rules in step.
 	dnftSoon = 90 * time.Second
@@ -48,12 +49,7 @@ const (
 // own host stays on iptables and shows the line that keeps Docker there. The
 // workflow selects the test with -run, -os, -m2 and -m14n.
 func TestM14DockerNFT(t *testing.T) {
-	if *osFlag == "" || *m2Flag == "" || !*m14nFlag {
-		t.Skip("no -os, -m2 or -m14n given: the VM tests run in .github/workflows/harness.yml")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), dnftDeadline)
-	t.Cleanup(cancel)
-	f := m5dLab(ctx, t)
+	ctx, f := dnftLab(t, dnftDeadline)
 	for _, a := range []string{dnftDenied4 + "/32", dnftDenied6 + "/128"} {
 		m3dAddSource(ctx, t, f.scanner, netip.MustParsePrefix(a), m3dTrafficIface)
 	}
@@ -65,12 +61,7 @@ func TestM14DockerNFT(t *testing.T) {
 			step(ctx, t, f)
 		}
 	}
-	for _, s := range []struct {
-		name string
-		host *dnftRun
-		gate bool // later steps need this one
-		run  func(t *testing.T)
-	}{
+	dnftSteps(t, []dnftStep{
 		{"ready", r, true, func(t *testing.T) { r.ready(t, "pebble", "pebble-challtestsrv") }},
 		{"ready-controller", own, true, func(t *testing.T) {
 			m3Run(ctx, t, own.f.agent, m6pAgentPortCommand())
@@ -97,13 +88,54 @@ func TestM14DockerNFT(t *testing.T) {
 		{"move-back", r, false, r.moveBack},
 		{"foreign-table", r, false, r.foreignTable},
 		{"move-to-nftables", r, false, r.moveToNFTables},
-		{"memory", r, false, r.memory},
 		// The last one on each host: it takes Darkpanel off it.
 		{"uninstall", r, false, r.uninstall},
 		{"pin", own, false, own.pin},
-	} {
+	})
+}
+
+// TestM14DockerNFTMemory weighs the idle agent of a lab of its own with Docker on
+// iptables and then on nftables. The workflow selects it as it does
+// TestM14DockerNFT.
+func TestM14DockerNFTMemory(t *testing.T) {
+	ctx, f := dnftLab(t, dnftMemoryDeadline)
+	r := dnftOn(ctx, f)
+	dnftSteps(t, []dnftStep{
+		{"ready", r, true, func(t *testing.T) {
+			r.ready(t, "pebble")
+			// A Docker that started without the file of names gives its containers
+			// too little time to stop when memory restarts it.
+			r.names(t, dnftIPT)
+			r.root(t, dnftRestart)
+		}},
+		{"memory", r, false, r.memory},
+	})
+}
+
+// dnftLab boots a lab and installs the harness build within deadline, which
+// bounds the whole test. It skips the test unless -os, -m2 and -m14n are given.
+func dnftLab(t *testing.T, deadline time.Duration) (context.Context, *fleet) {
+	t.Helper()
+	if *osFlag == "" || *m2Flag == "" || !*m14nFlag {
+		t.Skip("no -os, -m2 or -m14n given: the VM tests run in .github/workflows/harness.yml")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), deadline)
+	t.Cleanup(cancel)
+	return ctx, m5dLab(ctx, t)
+}
+
+// dnftStep is one subtest on host; later ones need a gate.
+type dnftStep struct {
+	name string
+	host *dnftRun
+	gate bool
+	run  func(t *testing.T)
+}
+
+func dnftSteps(t *testing.T, steps []dnftStep) {
+	for _, s := range steps {
 		if !t.Run(s.name, func(t *testing.T) {
-			if err := ctx.Err(); err != nil {
+			if err := s.host.ctx.Err(); err != nil {
 				t.Fatalf("no time is left: %v", err)
 			}
 			began := time.Now()
