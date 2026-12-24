@@ -326,9 +326,10 @@ export function ContainerPage({ hostId }: { hostId: string }) {
           <CardHeader>
             <CardTitle>Actions</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-4">
+          <CardContent className="flex flex-col gap-6">
             {actions.map((action) => (
-              <section key={action.id} aria-label={action.label}>
+              <section key={action.id} aria-label={action.label} className="flex flex-col gap-3">
+                <h3 className="font-medium">{action.label}</h3>
                 <Suspense fallback={<Spinner aria-label={"Loading " + action.label} />}>
                   <action.render container={ref} onDone={onDone} />
                 </Suspense>

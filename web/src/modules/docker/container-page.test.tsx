@@ -172,6 +172,7 @@ test("the slot renders the actions of enabled modules only, each with a Containe
     },
   })
   const alpha = await screen.findByRole("region", { name: "alpha probe" })
+  expect(within(alpha).getByRole("heading", { name: "alpha probe" })).toBeTruthy()
   expect(JSON.parse(within(alpha).getByLabelText("alpha container").textContent ?? "")).toEqual({
     hostId: "h1",
     containerId: "c1",

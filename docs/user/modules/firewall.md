@@ -498,10 +498,10 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
   An empty list realizes the stored rules again against the current
   containers.
 
-The Allow and Deny buttons on a container's page in the Docker module are these
-two actions. They are disabled, with the reason beside them, when Docker is
-unavailable or the integration is not supported, when the container publishes
-no port, and, for Deny, when it has no allowed binding yet.
+The forms **Allow** and **Deny** under **Actions** on a container's page in the
+Docker module are the first two actions. They are disabled, with the reason beside
+them, when Docker is unavailable or the integration is not supported, when the
+container publishes no port, and, for Deny, when it has no allowed binding yet.
 
 A binding served by `docker-proxy` for an address family where the container
 has no address, such as IPv6 on an IPv4-only network, never crosses `FORWARD`.
