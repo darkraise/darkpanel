@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -147,7 +148,7 @@ def ask(a, seconds):
             if a.get("mark"):
                 s.setsockopt(socket.SOL_SOCKET, SO_MARK, a["mark"])
             if a["src"]:
-                s.bind((a["src"], 0))
+                s.bind((a["src"], a.get("sport", 0)))
             s.connect((a["dst"], a["port"]))
             if not udp:
                 s.sendall(b"GET / HTTP/1.0\r\n\r\n")
@@ -279,6 +280,7 @@ type m14nAsk struct {
 	In    string            `json:"in"`   // the interface it reaches the host on
 	Proto string            `json:"proto"`
 	Src   string            `json:"src"`
+	Sport int               `json:"sport,omitempty"` // 0 for any
 	Dst   string            `json:"dst"`
 	Port  int               `json:"port"`
 	Mark  uint32            `json:"mark,omitempty"` // that its sender sets
@@ -403,6 +405,7 @@ type m14nProbe struct {
 	commands []string
 	asks     []m14nAsk
 	gate     []byte
+	sports   int // how many source ports ask has used
 }
 
 // TestM14DockerNFTProbe shows with the kernel, nft, UFW and Docker of -os what
@@ -693,8 +696,8 @@ func (p *m14nProbe) ufw(t *testing.T, markLine bool, routed string) {
 }
 
 // tool runs m14nTool on every connection for some seconds.
-func (p *m14nProbe) tool(ctx context.Context, mode string, seconds int, out any) error {
-	in, err := json.Marshal(p.asks)
+func (p *m14nProbe) tool(ctx context.Context, mode string, seconds int, asks []m14nAsk, out any) error {
+	in, err := json.Marshal(asks)
 	if err != nil {
 		return err
 	}
@@ -705,6 +708,21 @@ func (p *m14nProbe) tool(ctx context.Context, mode string, seconds int, out any)
 	return json.Unmarshal([]byte(b), out)
 }
 
+// fresh are the connections with a source port for each over UDP that none had
+// before. The kernel remembers a UDP connection for 30 seconds and lets it go on in
+// whatever state comes next, so a port that comes again by chance looks open. The
+// ports lie below those the kernel gives out itself.
+func (p *m14nProbe) fresh() []m14nAsk {
+	asks := slices.Clone(p.asks)
+	for i := range asks {
+		if asks[i].Proto == "udp" {
+			asks[i].Sport = 20000 + p.sports
+			p.sports++
+		}
+	}
+	return asks
+}
+
 // ask tries every connection in a state. What should be answered and is not is
 // tried again, with all others, because a container may still be starting; one
 // answer too many fails at once.
@@ -712,7 +730,7 @@ func (p *m14nProbe) ask(t *testing.T, what string, state int) {
 	t.Helper()
 	var got []string
 	missing := eventually(p.ctx, time.Minute, func(ctx context.Context) error {
-		if err := p.tool(ctx, "ask", m14nPatience, &got); err != nil {
+		if err := p.tool(ctx, "ask", m14nPatience, p.fresh(), &got); err != nil {
 			return err
 		}
 		var errs []error
@@ -795,7 +813,7 @@ func (p *m14nProbe) reload(t *testing.T) {
 	type result struct{ Tries, Answers int }
 	var got []result
 	done := make(chan error, 1)
-	go func() { done <- p.tool(p.ctx, "hammer", 4*m14nPatience, &got) }()
+	go func() { done <- p.tool(p.ctx, "hammer", 4*m14nPatience, p.asks, &got) }()
 	reloads := 0
 	var err error
 	for running := true; running; {
@@ -901,6 +919,23 @@ func TestM14nUnitAsks(t *testing.T) {
 	}
 	if !closed || !open {
 		t.Error("nothing is closed by the gate, or nothing opened by it alone")
+	}
+}
+
+func TestM14nUnitFresh(t *testing.T) {
+	p := &m14nProbe{asks: m14nAsks()}
+	seen := map[int]bool{}
+	// Many more tries than the test makes, and no port that the kernel gives out.
+	for range 100 {
+		for _, a := range p.fresh() {
+			if udp := a.Proto == "udp"; udp != (a.Sport != 0) || udp && (seen[a.Sport] || a.Sport >= 32768 || a.Src == "" && a.From == "cli") {
+				t.Fatalf("%s: source port %d", a.Name, a.Sport)
+			}
+			seen[a.Sport] = true
+		}
+	}
+	if slices.ContainsFunc(p.asks, func(a m14nAsk) bool { return a.Sport != 0 }) {
+		t.Error("the ports stay with the connections")
 	}
 }
 
