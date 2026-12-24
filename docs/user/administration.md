@@ -268,7 +268,9 @@ see.
   command leaves out some columns, which `--json` prints.
 
 In the web, the Audit log page names the user or token, the host and the object
-of each entry, and shows what is behind a name when you point at it. The rest of
+of each entry, and shows what is behind a name when you point at it. Where an
+action knows its object only by an id, as when a group is deleted, the page shows
+the id. Of a list, such as the hosts of a rollout, it shows the first three. The rest of
 an input is only in the command's list.
 
 The log keeps the order in which the controller received its entries. The time

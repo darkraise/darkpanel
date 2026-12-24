@@ -26,17 +26,34 @@ const RESULT: Record<string, { status: Status; label: string }> = {
 
 // The members of an input that name what an action is about, the first of them
 // that an input has. No other member is shown: only the CLI prints whole inputs.
-const OBJECT = ["username", "name", "container", "containerId", "project", "stack", "unit", "service", "hostname", "domain", "network", "database", "image", "repo", "jail", "package", "moduleId"]
+const OBJECT = ["username", "name", "container", "containerId", "project", "stack", "unit", "service", "hostname", "domain", "network", "database", "image", "repo", "jail", "package", "moduleId", "slug", "volume", "registry", "tunnel", "device", "node", "destination", "user", "object", "names", "id"]
+const MAX_LISTED = 3
 
-function objectOf(input: unknown): string | undefined {
-  if (typeof input !== "object" || input === null) return undefined
-  const values = input as Record<string, unknown>
-  const key = OBJECT.find((k) => typeof values[k] === "string" && values[k] !== "")
-  return key === undefined ? undefined : String(values[key])
+// textOf is a value of an input as text: a list by its first members.
+function textOf(value: unknown): string | undefined {
+  if (typeof value === "number") return String(value)
+  if (typeof value === "string") return value === "" ? undefined : value
+  if (!Array.isArray(value)) return undefined
+  const all = value.filter((v) => typeof v === "string")
+  if (all.length === 0) return undefined
+  const more = all.length - MAX_LISTED
+  return all.slice(0, MAX_LISTED).join(", ") + (more > 0 ? ` and ${more} more` : "")
+}
+
+// The object of an action and the hosts that a controller's own action names in
+// its input, since its entry has no host.
+function aboutOf(e: AuditEntry, names: Names): { object?: string; hosts?: string } {
+  if (typeof e.input !== "object" || e.input === null) return {}
+  const values = e.input as Record<string, unknown>
+  const hosts = [values.hostId, values.hosts, values.hostIds].flat().filter((id) => typeof id === "string" && id !== "")
+  return {
+    object: OBJECT.map((k) => textOf(values[k])).find((text) => text !== undefined),
+    hosts: textOf(hosts.map((id) => names.host(id as string))),
+  }
 }
 
 function Entry({ entry: e, names }: { entry: AuditEntry; names: Names }) {
-  const object = objectOf(e.input)
+  const { object, hosts } = aboutOf(e, names)
   const result = RESULT[e.result] ?? { status: "off", label: e.result }
   const action = `${e.action}/v${e.version}`
   return (
@@ -61,6 +78,7 @@ function Entry({ entry: e, names }: { entry: AuditEntry; names: Names }) {
           {object !== undefined && <Fact label="Object" value={object} mono />}
           <Fact label="Actor" value={names.actor(e.actor)} title={e.actor} mono />
           {e.hostId !== null && <Fact label="Host" value={names.host(e.hostId)} title={e.hostId} mono />}
+          {e.hostId === null && hosts !== undefined && <Fact label="Host" value={hosts} mono />}
           {e.errorCode !== null && <Fact label="Error" value={e.errorCode} mono />}
         </div>
         <TimelineTime dateTime={e.at}>{formatTime(e.at)}</TimelineTime>

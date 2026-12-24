@@ -99,6 +99,38 @@ test("names who did what to which object, with the ids in the titles", async () 
   expect(screen.getAllByLabelText(/^Object: /)).toHaveLength(2)
 })
 
+test("names the hosts and the id that only the input holds", async () => {
+  stubFetch({
+    "POST /api/v1/actions/core.host.list/v1/read": {
+      body: { output: { hosts: ["h1", "h2", "h3", "h4", "h5"].map((id) => makeHost({ id, name: `web-${id.slice(1)}` })) } },
+    },
+    [AUDIT]: {
+      body: {
+        output: {
+          entries: [
+            entry("a6", "core.host.revoke", { input: { hostId: "h1" } }),
+            entry("a5", "core.group.set-members", { input: { id: "g1", hostIds: ["h1", "h2"] } }),
+            entry("a4", "core.update.rollout", { input: { hosts: ["h1", "h2", "h3", "h4", "h5"], version: "1.2.0" } }),
+            entry("a3", "jobs.job.delete", { hostId: "h2", input: { slug: "cleanup" } }),
+            entry("a2", "databases.volume.delete", { hostId: "h2", input: { volume: "darkpanel-db-shop" } }),
+            entry("a1", "npm.certificate.remove", { hostId: "h2", input: { id: 7 } }),
+          ],
+          nextBefore: null,
+        },
+      },
+    },
+  })
+  renderWithProviders(<AuditPage />)
+  await screen.findByLabelText("Host: web-1")
+  screen.getByLabelText("Object: g1")
+  screen.getByLabelText("Host: web-1, web-2")
+  screen.getByLabelText("Host: web-1, web-2, web-3 and 2 more")
+  screen.getByLabelText("Object: cleanup")
+  screen.getByLabelText("Object: darkpanel-db-shop")
+  screen.getByLabelText("Object: 7")
+  expect(screen.getAllByLabelText("Host: web-2")).toHaveLength(3)
+})
+
 test("never renders the rest of an entry's input, so a token in it stays hidden", async () => {
   const secret = "dpt_0123456789abcdef0123456789abcdef"
   stubFetch({
