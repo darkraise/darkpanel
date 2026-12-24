@@ -143,7 +143,8 @@ func ctrSame(a, b dockerfw.ContainerRule) bool {
 func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []ContainerOp, batch bool) (change, error) {
 	if st.cfg.Enabled && !st.available {
 		return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
-			"container rules cannot change while the integration is on and Docker is unavailable: "+st.reason)
+			"container rules cannot change while the integration is on and Docker is unavailable: "+st.reason+
+				"; start Docker first, or turn the integration off if this host no longer needs Docker")
 	}
 	if st.cfg.Enabled && dockerread.OnNFTables(st.det.Driver) {
 		if reasons := dockerUnsupported(st); len(reasons) > 0 {

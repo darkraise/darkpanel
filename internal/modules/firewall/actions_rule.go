@@ -192,7 +192,7 @@ func keptByContainerRule(ctx context.Context, env core.Env, cfg fwstate.Config, 
 			return err
 		}
 		if stored {
-			return ctrInvalid(path, fmt.Sprintf("rule %s belongs to the container rule for %s:%d/%s and would come back at once; "+
+			return ctrInvalid(path, fmt.Sprintf("rule %s belongs to the container rule for %s:%d/%s and would come back; "+
 				"remove the container rule %s with firewall.container.remove instead", id, r.Binding.Selector, r.Binding.HostPort, r.Binding.Proto, r.ID))
 		}
 	}

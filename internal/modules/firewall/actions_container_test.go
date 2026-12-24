@@ -422,7 +422,7 @@ func TestCtrChangeIntegrationOn(t *testing.T) {
 			s.cfg.Enabled, s.available, s.reason = true, false, "the Docker daemon is not reachable"
 		})
 		c, err := containerChange(env, ctrFiles(t, nil), st, []ContainerOp{ctrOp("allow", b, "")}, false)
-		if e := errcode.From(err); err == nil || e.Code != errcode.FirewallUnsupportedIntegration || !strings.Contains(e.Detail, "not reachable") {
+		if e := errcode.From(err); err == nil || e.Code != errcode.FirewallUnsupportedIntegration || !strings.Contains(e.Detail, "not reachable; start Docker first") {
 			t.Errorf("containerChange = %v, want firewall.unsupported_integration saying Docker is not reachable", err)
 		}
 		if !ctrEmpty(c) {
