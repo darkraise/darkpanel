@@ -414,6 +414,13 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	updated := slices.DeleteFunc(slices.Clone(r.Containers), func(c dockerapi.ContainerJSON) bool {
+		return !slices.Contains(r.Services, serviceOf(c.Config.Labels))
+	})
+	users, err := h.k.networkUsers(ctx, updated...)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
 	diff := planKept(r.composeRun, "pull, then up -d --no-build of "+strings.Join(r.Services, ", "), "an update")
 	for _, s := range r.Services {
 		// The containers run the configuration the files declare, or
@@ -440,6 +447,7 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 				": once that one is recreated, it does not work again until it is made anew too, as docker.compose.up does"})
 		}
 	}
+	diff = append(diff, lostLines(updated, notIn(r.Containers, users), onceRecreated)...)
 	diff = append(diff,
 		core.DiffLine{Op: " ", Text: "a recreated container loses its writable layer and the networks it was connected to by hand"},
 		core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, the images they ran are tagged again "+

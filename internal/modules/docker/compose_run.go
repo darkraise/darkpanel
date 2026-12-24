@@ -16,6 +16,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -94,6 +95,14 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	users, err := v.k.networkUsers(ctx, cs...)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
+	restarts, err := v.reconnects(ctx, cs, users)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	diff := planCompose(r, strings.Join(v.args, " "))
 	if v.word != "up" {
 		diff = planKept(r, strings.Join(v.args, " "), "a "+v.word)
@@ -102,7 +111,8 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	switch v.word {
 	case "up":
 		var sure bool
-		services, sure = v.k.upLines(ctx, env, r, cs)
+		services, sure = v.k.upLines(ctx, env, r, cs, users)
+		services = append(services, userLines(cs, restarts)...)
 		effect := "containers are created or recreated; a recreated container loses its writable layer"
 		if sure && len(services) == 0 {
 			effect = "no service changes, so no container is recreated"
@@ -112,6 +122,8 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		for _, c := range cs {
 			diff = append(diff, core.DiffLine{Op: "-", Text: "remove container " + containerName(c) + " and its writable layer"})
 		}
+		services = lostLines(cs, notIn(cs, users), onceRemoved)
+		diff = append(diff, services...)
 	case "pull":
 		diff = append(diff, core.DiffLine{Op: " ", Text: "images are pulled; a tag that moved is not reverted by an undo"})
 	case "restart":
@@ -126,6 +138,8 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		if len(cs) == 0 {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "the project has no container"})
 		}
+		services = userLines(cs, restarts)
+		diff = append(diff, services...)
 	}
 	out := core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r, cs, services...)}
 	if v.word == "up" || v.word == "down" {
@@ -135,9 +149,10 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 }
 
 // upLines names what an up changes of each service, by the comparisons whose
-// refusal sends an update here: never a value. sure is false when one of them
-// could not be made.
-func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []dockerapi.ContainerJSON) (lines []core.DiffLine, sure bool) {
+// refusal sends an update here: never a value. users are the containers that use
+// the network of one of cs. sure is false when one of the comparisons could not be
+// made.
+func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users []dockerapi.ContainerJSON) (lines []core.DiffLine, sure bool) {
 	// The plan does without an answer that takes longer.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -150,6 +165,11 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 	sure = hashErr == nil
 	line := func(op, format string, a ...any) {
 		lines = append(lines, core.DiffLine{Op: op, Text: fmt.Sprintf(format, a...)})
+	}
+	anew := map[string]bool{}
+	recreated := func(s, format string, a ...any) {
+		line("+", format, a...)
+		anew[s] = true
 	}
 	for _, s := range slices.Sorted(maps.Keys(r.Config.Services)) {
 		of := containersOf(cs, s)
@@ -167,15 +187,15 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 			continue
 		}
 		if hashErr != nil || stale[s] {
-			line("+", "service %s: configuration changed (%s)", s, why)
+			recreated(s, "service %s: configuration changed (%s)", s, why)
 		}
 		differs, err := k.drift(ctx, r, s, of)
 		sure = sure && err == nil
 		for _, d := range differs {
-			line("+", "%s", d)
+			recreated(s, "%s", d)
 		}
 		if slices.Contains(renewed(r, cs), s) {
-			line("+", "service %s is made anew, so that it gets the value that %s has now", s, r.Config.GivenByValue(s))
+			recreated(s, "service %s is made anew, so that it gets the value that %s has now", s, r.Config.GivenByValue(s))
 		}
 		if given := r.Config.GivenByValue(s); given != "" && included {
 			line("+", "service %s is given %s by its value, and the project's files include others, which Darkpanel does not compare: "+
@@ -189,13 +209,39 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 		img, err := k.d.docker.InspectImage(ctx, ref)
 		sure = sure && err == nil
 		if err == nil && !stale[s] && slices.ContainsFunc(of, func(c dockerapi.ContainerJSON) bool { return c.Image != img.ID }) {
-			line("+", "service %s: %s names another image now", s, ref)
+			recreated(s, "service %s: %s names another image now", s, ref)
 		}
 		if has <= gets {
 			lines = append(lines, startLines(of)...)
 		}
 	}
-	return lines, sure
+	return append(lines, sharedLines(r.Config, cs, users, anew)...), sure
+}
+
+// sharedLines name what an up that makes the services in anew so takes along: the
+// services that use the network, processes or IPC of one of them, which Compose
+// makes anew too, and of users, those whose network is one of a container in cs,
+// the others, which it leaves without a network. It adds to anew.
+func sharedLines(cfg compose.Config, cs, users []dockerapi.ContainerJSON, anew map[string]bool) []core.DiffLine {
+	var lines []core.DiffLine
+	for more := true; more; {
+		more = false
+		for _, s := range slices.Sorted(maps.Keys(cfg.Services)) {
+			shares := cfg.Services[s].Shares
+			i := slices.IndexFunc(shares, func(o string) bool { return anew[o] })
+			if i < 0 || anew[s] || len(containersOf(cs, s)) == 0 {
+				continue
+			}
+			anew[s], more = true, true
+			lines = append(lines, core.DiffLine{Op: "+", Text: fmt.Sprintf(
+				"service %s is recreated along with service %s, whose network, processes or IPC it uses", s, shares[i])})
+		}
+	}
+	lost := slices.DeleteFunc(slices.Clone(users), func(u dockerapi.ContainerJSON) bool {
+		owner, _ := ownerIn(cs, u)
+		return !anew[serviceOf(owner.Config.Labels)] || len(notIn(cs, []dockerapi.ContainerJSON{u})) == 0 && anew[serviceOf(u.Config.Labels)]
+	})
+	return append(lines, lostLines(cs, lost, onceRecreated)...)
 }
 
 // renewed are the services with running containers in cs that an up of r has to
@@ -223,35 +269,30 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 	}
 	name := r.Project.Name
 
-	var effects []restarted
-	if v.word == "restart" {
-		cs, err := v.k.composeContainersOf(ctx, name)
-		if err != nil {
+	var cs, users []dockerapi.ContainerJSON
+	if v.word == "up" || v.word == "restart" {
+		if cs, err = v.k.composeContainersOf(ctx, name); err != nil {
 			return ComposeResult{}, err
 		}
-		for _, c := range cs {
-			if !c.State.Running {
-				continue
-			}
-			before, err := dstate.ContainerRunning(c.ID, c.Created, true)
-			if err != nil {
-				return ComposeResult{}, fmt.Errorf("docker: render container %s: %w", c.ID, err)
-			}
-			seq, err := env.Effects.Intend(ctx, dockerEffect(core.EffectModify, containerResource(c.ID), before), nil)
-			if err != nil {
-				return ComposeResult{}, fmt.Errorf("docker: journal %s: %w", containerResource(c.ID), err)
-			}
-			effects = append(effects, restarted{seq: seq, was: c})
+		if users, err = v.k.networkUsers(ctx, cs...); err != nil {
+			return ComposeResult{}, err
+		}
+	}
+	restarts, err := v.reconnects(ctx, cs, users)
+	if err != nil {
+		return ComposeResult{}, err
+	}
+	var effects []restarted
+	if v.word == "restart" {
+		restarts = slices.DeleteFunc(restarts, func(u dockerapi.ContainerJSON) bool { return !reconnectable(u) })
+		if effects, err = v.k.intendRestarts(ctx, env, slices.Concat(cs, restarts)); err != nil {
+			return ComposeResult{}, err
 		}
 	}
 
 	project := r.project()
 	run := func() error { return update.Compose(ctx, v.k.updateDeps(env), project, v.args...) }
 	if v.word == "up" {
-		cs, err := v.k.composeContainersOf(ctx, name)
-		if err != nil {
-			return ComposeResult{}, err
-		}
 		project.Anew = renewed(r, cs)
 		run = func() error { return update.Up(ctx, v.k.updateDeps(env), project) }
 	}
@@ -265,8 +306,13 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		}
 		return ComposeResult{}, err
 	}
-	if err := v.k.settleRestart(ctx, env, effects, false); err != nil {
+	cut, err := v.k.cutOff(ctx, cs, users)
+	if err != nil {
 		return ComposeResult{}, err
+	}
+	cutErr := notReconnected("project "+name+" is up", cut, v.k.restartAll(ctx, cut))
+	if err := v.k.settleRestart(ctx, env, effects, cutErr != nil); err != nil {
+		return ComposeResult{}, errors.Join(cutErr, err)
 	}
 
 	// Only an up gives the containers what the files declare.
@@ -280,8 +326,11 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 	if err != nil {
 		return ComposeResult{}, fmt.Errorf("docker: compose %s: %w", v.word, err)
 	}
+	if cutErr != nil {
+		return ComposeResult{}, cutErr
+	}
 
-	cs, err := v.k.composeContainersOf(ctx, name)
+	cs, err = v.k.composeContainersOf(ctx, name)
 	if err != nil {
 		return ComposeResult{}, err
 	}
@@ -290,6 +339,39 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		out.Containers = append(out.Containers, ContainerState{ID: c.ID, Name: containerName(c), Running: c.State.Running})
 	}
 	return out, nil
+}
+
+// reconnects are those of users, the containers that use the network of ones of the
+// project's containers cs, that this verb starts after a container it starts or
+// restarts, beside those that Compose restarts itself. A backup must not hold one.
+func (v composeVerb) reconnects(ctx context.Context, cs, users []dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {
+	var out []dockerapi.ContainerJSON
+	for _, u := range users {
+		owner, _ := ownerIn(cs, u)
+		switch {
+		case !u.State.Running:
+		case v.word == "up" && !owner.State.Running:
+			out = append(out, u)
+		case v.word == "restart" && len(notIn(cs, []dockerapi.ContainerJSON{u})) > 0:
+			out = append(out, u)
+		}
+	}
+	for _, u := range out {
+		if !reconnectable(u) {
+			continue
+		}
+		if err := v.k.refuseHeld(ctx, u); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// notIn are those of list that are not in cs.
+func notIn(cs, list []dockerapi.ContainerJSON) []dockerapi.ContainerJSON {
+	return slices.DeleteFunc(slices.Clone(list), func(c dockerapi.ContainerJSON) bool {
+		return slices.ContainsFunc(cs, func(o dockerapi.ContainerJSON) bool { return o.ID == c.ID })
+	})
 }
 
 // restarted is the effect of a restart on one container, as it was before.
@@ -347,8 +429,8 @@ func (v composeVerbUndo) Observe(ctx context.Context, env core.Env, e core.Effec
 }
 
 // Inverse of a pull changes nothing: a pulled tag is not reverted. Inverse
-// of a restart starts the effect's container again when it is stopped and
-// touches no other container.
+// of a restart starts the effect's container again when it is stopped, and with it
+// those that use its network, and touches no other container.
 func (v composeVerbUndo) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	if v.word == "pull" {
 		return core.InverseResult{}, nil
@@ -364,7 +446,7 @@ func (v composeVerbUndo) Inverse(ctx context.Context, env core.Env, e core.Effec
 	if c.State.Running {
 		return core.InverseResult{}, nil
 	}
-	if _, err := v.k.d.docker.StartContainer(ctx, id); err != nil {
+	if err := v.k.startAgain(ctx, env, id); err != nil {
 		return core.InverseResult{}, v.k.notUndone(ctx, env, e, engineError("container", id, err))
 	}
 	return core.InverseResult{}, nil

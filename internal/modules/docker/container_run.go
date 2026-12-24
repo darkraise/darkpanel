@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -44,7 +45,9 @@ func (k dk) containerRunAction(name, summary string, op containerOp) core.Action
 
 // runHandler starts, stops or restarts one container. Its undo restores the
 // running flag the container had before, except that a restart is not
-// reversed: its undo only starts the container again if it is stopped.
+// reversed: its undo only starts the container again if it is stopped. A start and
+// a restart then restart the containers that use its network, which have none
+// otherwise.
 type runHandler struct {
 	k  dk
 	op containerOp
@@ -69,6 +72,28 @@ func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.C
 	return c, h.k.refuseHeld(ctx, c)
 }
 
+// networkUsers are the running containers that lose their network when this change
+// stops or starts c. A change of c restarts some of them, which a backup must not
+// hold.
+func (h runHandler) networkUsers(ctx context.Context, c dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {
+	if h.op != opContainerRestart && c.State.Running != (h.op == opContainerStop) {
+		return nil, nil
+	}
+	users, err := h.k.networkUsers(ctx, c)
+	if err != nil {
+		return nil, core.Definite(err)
+	}
+	users = slices.DeleteFunc(users, func(u dockerapi.ContainerJSON) bool { return !u.State.Running })
+	for _, u := range users {
+		if h.op != opContainerStop && reconnectable(u) {
+			if err := h.k.refuseHeld(ctx, u); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return users, nil
+}
+
 // containerName is the container's name without Docker's leading "/".
 func containerName(c dockerapi.ContainerJSON) string { return strings.TrimPrefix(c.Name, "/") }
 
@@ -77,13 +102,28 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	users, err := h.networkUsers(ctx, c)
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	doc, err := dstate.ContainerRun(c, dstate.Restored)
 	if err != nil {
 		return core.PlanOutcome{}, fmt.Errorf("docker: render container %s: %w", c.ID, err)
 	}
-	sum := sha256.Sum256(doc)
 	diff := []core.DiffLine{{Op: " ", Text: "container " + containerName(c) + " (" + c.ID[:min(len(c.ID), 12)] + ")"}}
-	return core.PlanOutcome{Diff: append(diff, h.runDiff(c.State.Running)...), StateHash: hex.EncodeToString(sum[:])}, nil
+	diff = append(diff, h.runDiff(c.State.Running)...)
+	lines := userLines([]dockerapi.ContainerJSON{c}, users)
+	if h.op == opContainerStop {
+		lines = nil
+		for _, u := range users {
+			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(c) + ", and has none until both have started again"})
+		}
+	}
+	for _, l := range lines {
+		doc = append(doc, "\n"+l.Text...)
+	}
+	sum := sha256.Sum256(doc)
+	return core.PlanOutcome{Diff: append(diff, lines...), StateHash: hex.EncodeToString(sum[:])}, nil
 }
 
 func (h runHandler) runDiff(running bool) []core.DiffLine {
@@ -107,6 +147,10 @@ func (h runHandler) runDiff(running bool) []core.DiffLine {
 
 func (h runHandler) Apply(ctx context.Context, env core.Env, in ContainerInput) (ContainerState, error) {
 	c, err := h.inspect(ctx, in)
+	if err != nil {
+		return ContainerState{}, err
+	}
+	users, err := h.networkUsers(ctx, c)
 	if err != nil {
 		return ContainerState{}, err
 	}
@@ -148,6 +192,13 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in ContainerInput) 
 	if err != nil {
 		return ContainerState{}, engineError("container", in.Container, err)
 	}
+	// One that ended at once has no network to give, and Verify says that it did.
+	if h.op != opContainerStop && after.State.Running {
+		users = slices.DeleteFunc(users, func(u dockerapi.ContainerJSON) bool { return !reconnectable(u) })
+		if err := h.k.reconnect(ctx, env, "container "+containerName(after)+" runs", users); err != nil {
+			return ContainerState{}, err
+		}
+	}
 	return ContainerState{ID: after.ID, Name: containerName(after), Running: after.State.Running}, nil
 }
 
@@ -185,7 +236,8 @@ func (h runHandler) UndoCheck(ctx context.Context, _ core.Env, effects []core.Ef
 }
 
 // Inverse leaves the container in the running state its effect's Before
-// names and touches nothing else.
+// names. One that it starts gives those that use its network a new one, for which
+// they are restarted; it touches nothing else.
 func (h runHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	id, ok := strings.CutPrefix(e.Resource, containerResource(""))
 	if !ok || id == "" {
@@ -205,7 +257,7 @@ func (h runHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (c
 		return core.InverseResult{}, err
 	}
 	if *before.Running {
-		_, err = h.k.d.docker.StartContainer(ctx, id)
+		err = h.k.startAgain(ctx, env, id)
 	} else {
 		_, err = h.k.d.docker.StopContainer(ctx, id, stopTimeout)
 	}

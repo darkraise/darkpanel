@@ -21,6 +21,7 @@ type ContainerSummary struct {
 	Status          string
 	Ports           []PortSummary
 	Labels          map[string]string
+	HostConfig      SummaryHostConfig
 	NetworkSettings *SummaryNetworkSettings
 	Mounts          []MountPoint
 }
@@ -32,6 +33,11 @@ type PortSummary struct {
 	PrivatePort uint16
 	PublicPort  uint16
 	Type        string
+}
+
+// SummaryHostConfig is what a container summary has of the host configuration.
+type SummaryHostConfig struct {
+	NetworkMode string
 }
 
 // SummaryNetworkSettings is a container summary's networks.

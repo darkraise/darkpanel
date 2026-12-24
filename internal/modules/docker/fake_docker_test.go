@@ -556,6 +556,7 @@ func (f *fakeDocker) ListContainers(_ context.Context, o dockerapi.ListContainer
 			State:           c.State.Status,
 			Status:          c.State.Status,
 			Labels:          c.Config.Labels,
+			HostConfig:      dockerapi.SummaryHostConfig{NetworkMode: c.HostConfig.NetworkMode},
 			NetworkSettings: &dockerapi.SummaryNetworkSettings{Networks: c.NetworkSettings.Networks},
 			Mounts:          c.Mounts,
 		}

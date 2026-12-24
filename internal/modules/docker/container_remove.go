@@ -55,9 +55,17 @@ func (h containerRemoveHandler) Plan(ctx context.Context, _ core.Env, in Contain
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	users, err := h.k.networkUsers(ctx, c)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	lost := lostLines([]dockerapi.ContainerJSON{c}, users, onceRemoved)
 	doc, err := dstate.ContainerRun(c, dstate.Recorded)
 	if err != nil {
 		return core.PlanOutcome{}, fmt.Errorf("docker: render container %s: %w", c.ID, err)
+	}
+	for _, l := range lost {
+		doc = append(doc, "\n"+l.Text...)
 	}
 	sum := sha256.Sum256(doc)
 	name := containerName(c)
@@ -71,7 +79,7 @@ func (h containerRemoveHandler) Plan(ctx context.Context, _ core.Env, in Contain
 	if in.Volumes {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "its anonymous volumes are deleted"})
 	}
-	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:]), Confirmation: name}, nil
+	return core.PlanOutcome{Diff: append(diff, lost...), StateHash: hex.EncodeToString(sum[:]), Confirmation: name}, nil
 }
 
 // Apply removes the container by the id it found, so a container created

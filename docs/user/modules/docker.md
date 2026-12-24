@@ -240,9 +240,9 @@ of the Docker actions has a revert timer.
 | `docker.container.inspect` | `darkpanel docker container inspect` | Read | `read` | Shows a container's configuration and state, with environment values hidden. |
 | `docker.container.logs` | `darkpanel docker container logs` | Read | `read` | Reads the last lines of a container's logs. |
 | `docker.container.reveal-env` | `darkpanel docker container reveal-env` | Read | `admin` | Returns a container's environment values once. |
-| `docker.container.start` | `darkpanel docker container start` | Undone by an inverse | `operate` | Starts a container. Undo stops it, only if it was stopped before. |
+| `docker.container.start` | `darkpanel docker container start` | Undone by an inverse | `operate` | Starts a container, and restarts the running ones that use its network. Undo stops it, only if it was stopped before. |
 | `docker.container.stop` | `darkpanel docker container stop` | Undone by an inverse | `operate` | Stops a container. Undo starts it, only if it was running before. |
-| `docker.container.restart` | `darkpanel docker container restart` | Undone by an inverse | `operate` | Restarts a container. Undo starts it if it is stopped; the restart itself is not reversed. |
+| `docker.container.restart` | `darkpanel docker container restart` | Undone by an inverse | `operate` | Restarts a container, and after it the running ones that use its network. Undo starts it if it is stopped; the restart itself is not reversed. |
 | `docker.container.remove` | `darkpanel docker container remove` | Irreversible | `operate` | Removes a container. You type its name. |
 | `docker.image.pull` | `darkpanel docker image pull` | Undone by an inverse | `operate` | Pulls an image from its registry. Undo does nothing: a pulled or re-pointed tag stays. |
 | `docker.image.remove` | `darkpanel docker image remove` | Irreversible | `operate` | Removes an image or one of its tags. You type the image reference. |
@@ -315,6 +315,23 @@ again is shown as `restarting`: **Stop** ends the loop. Opening a container show
 - its statistics, CPU and memory, from the stream
   `darkpanel docker stats --container <name> --follow`;
 - its firewall exposure, which "Exposure in container views" describes.
+
+A container can use the network of another one: `network_mode: service:vpn` in a
+Compose file, or `docker run --network container:vpn`. When that one stops, both
+have no network, and the one that uses it gets the new network only when it starts
+again itself, although Docker shows it as running all the time. So:
+
+- a start or restart of a container restarts the running ones that use its network
+  after it, and `docker.compose.restart` does so for those outside the project.
+  An up does so when it starts a stopped container again;
+- a stop names them. They have no network until both have started again, as a
+  start of the stopped container in Darkpanel or the undo of the stop does;
+- Docker knows the other container by its ID. Once it is recreated or removed, a
+  container that uses its network does not start again until it is made anew.
+  Compose does that for the services of one project. The plans of an up, a down,
+  an update and a removal name the others, which you make anew yourself.
+
+A paused container is not restarted, and its line in the plan says so.
 
 `docker.container.remove` takes `force` to remove a running container and
 `volumes` to remove its anonymous volumes. The pull of an image can take long.
