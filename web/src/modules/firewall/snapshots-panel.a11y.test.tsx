@@ -1,13 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
-import { formatTime } from "@/lib/format"
+import { formatTimeExact } from "@/lib/format"
 import { expectNoAxeViolations, focusedName } from "@/test/a11y"
 import { renderWithProviders, stubFetch } from "@/test/utils"
 import { fwSnapshot } from "./fixtures"
 import { SnapshotsPanel } from "./snapshots-panel"
 
-const SPA_NEW = `Restore the snapshot taken ${formatTime("2026-10-24T08:00:00Z")}`
+const SPA_NEW = `Restore the snapshot taken ${formatTimeExact("2026-10-24T08:00:00Z")}`
 
 function spaRender() {
   stubFetch({
@@ -31,8 +31,8 @@ test("the snapshots list, with its select boxes and Restore buttons named, has n
   const { container } = spaRender()
   await screen.findByRole("table", { name: "Firewall snapshots" })
   expect(screen.getAllByRole("checkbox").map((c) => c.getAttribute("aria-label"))).toEqual([
-    `Select the snapshot taken ${formatTime("2026-10-24T08:00:00Z")}`,
-    `Select the snapshot taken ${formatTime("2026-10-20T08:00:00Z")}`,
+    `Select the snapshot taken ${formatTimeExact("2026-10-24T08:00:00Z")}`,
+    `Select the snapshot taken ${formatTimeExact("2026-10-20T08:00:00Z")}`,
   ])
   await expectNoAxeViolations(container)
 })

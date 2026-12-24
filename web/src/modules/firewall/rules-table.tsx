@@ -6,7 +6,7 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { FirewallChange } from "./firewall-change"
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, Check, Gauge as Limit, X } from "lucide-react"
-import type { Rule } from "./types"
+import type { ContainerRule, Rule } from "./types"
 import { Can } from "@/session/can"
 
 const ACTION_ICON = { allow: Check, deny: X, reject: Ban, limit: Limit } as const
@@ -83,10 +83,17 @@ function ManualConsent({ rule, onCancel, onConfirm }: { rule: Rule | null; onCan
   )
 }
 
+// commentText is a rule's comment, or for one that stands for a container rule, whose
+// comment is "ctr <id>", the container that rule selects.
+function commentText(comment: string | undefined, containers: ContainerRule[]): string {
+  const row = containers.find((c) => comment === `ctr ${c.id}`)
+  return row === undefined ? (comment ?? "") : `container ${row.binding.selector}`
+}
+
 // RulesTable lists UFW's rules in file order with who made each. A rule
 // the model cannot express is shown read-only with its raw tuple; every
 // other rule can be deleted through the change dialog.
-export function RulesTable({ hostId, rules }: { hostId: string; rules: Rule[] }) {
+export function RulesTable({ hostId, rules, containers = [] }: { hostId: string; rules: Rule[]; containers?: ContainerRule[] }) {
   const [asking, setAsking] = useState<Rule | null>(null)
   const [deleting, setDeleting] = useState<{ rule: Rule; manual: boolean } | null>(null)
   const region = useRef<HTMLElement>(null)
@@ -145,7 +152,7 @@ export function RulesTable({ hostId, rules }: { hostId: string; rules: Rule[] })
                     <TableCell className="font-mono">{iface(r)}</TableCell>
                     <TableCell>{r.family}</TableCell>
                     <TableCell>{r.log ?? "off"}</TableCell>
-                    <TableCell>{r.comment ?? ""}</TableCell>
+                    <TableCell title={r.comment}>{commentText(r.comment, containers)}</TableCell>
                   </>
                 )}
                 <TableCell>

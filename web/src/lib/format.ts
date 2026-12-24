@@ -3,6 +3,8 @@ const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]
 const TIME_PARTS = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const
 const timeFormat = new Intl.DateTimeFormat(undefined, TIME_PARTS)
 const yearTimeFormat = new Intl.DateTimeFormat(undefined, { ...TIME_PARTS, year: "numeric" })
+const secondFormat = new Intl.DateTimeFormat(undefined, { ...TIME_PARTS, second: "2-digit" })
+const yearSecondFormat = new Intl.DateTimeFormat(undefined, { ...TIME_PARTS, second: "2-digit", year: "numeric" })
 const clockFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
 
 export function formatBytes(bytes: number): string {
@@ -49,6 +51,14 @@ export function zoneNote(hostZone: string | undefined): string | null {
   const own = new Intl.DateTimeFormat().resolvedOptions().timeZone
   if (hostZone === undefined || hostZone === own) return null
   return `Schedules are in the host's time zone, ${hostZone}. Dates here are in yours, ${own}.`
+}
+
+// formatTimeExact is formatTime with the seconds, where several things of one
+// minute have to be told apart.
+export function formatTimeExact(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return (date.getFullYear() === new Date().getFullYear() ? secondFormat : yearSecondFormat).format(date)
 }
 
 // formatClock is the time of day alone, for a moment less than a day away.

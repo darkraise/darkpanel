@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
-import { formatTime } from "@/lib/format"
+import { formatTimeExact } from "@/lib/format"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
 import { fwSnapshot } from "./fixtures"
 import { SnapshotsPanel } from "./snapshots-panel"
@@ -30,7 +30,7 @@ function scmpRender(compare: StubHandler = { body: { output: scmpOutput } }): Fe
   return calls
 }
 
-const scmpBox = (iso: string) => screen.findByRole("checkbox", { name: `Select the snapshot taken ${formatTime(iso)}` })
+const scmpBox = (iso: string) => screen.findByRole("checkbox", { name: `Select the snapshot taken ${formatTimeExact(iso)}` })
 
 test("one selected snapshot is compared with now", async () => {
   const calls = scmpRender()
@@ -44,7 +44,7 @@ test("one selected snapshot is compared with now", async () => {
     "/etc/ufw/user.rules",
     "/etc/ufw/user6.rules",
   ])
-  expect(calls.find((c) => c.path.endsWith("/read"))?.body).toEqual({ input: { from: "s-mid" } })
+  expect(calls.find((c) => c.path.includes("snapshot.compare"))?.body).toEqual({ input: { from: "s-mid" } })
 })
 
 test("two selected snapshots are compared older to newer, and a third replaces the first", async () => {
@@ -53,11 +53,11 @@ test("two selected snapshots are compared older to newer, and a third replaces t
   await user.click(await scmpBox(NEW))
   await user.click(await scmpBox(OLD))
   await user.click(await scmpBox(MID))
-  expect(screen.getByRole("checkbox", { name: `Select the snapshot taken ${formatTime(NEW)}`, checked: false })).toBeTruthy()
+  expect(screen.getByRole("checkbox", { name: `Select the snapshot taken ${formatTimeExact(NEW)}`, checked: false })).toBeTruthy()
   await user.click(screen.getByRole("button", { name: "Compare the two" }))
   const dialog = await screen.findByRole("dialog", { name: "Compare two snapshots" })
   await within(dialog).findByLabelText("Differences")
-  expect(calls.find((c) => c.path.endsWith("/read"))?.body).toEqual({ input: { from: "s-old", to: "s-mid" } })
+  expect(calls.find((c) => c.path.includes("snapshot.compare"))?.body).toEqual({ input: { from: "s-old", to: "s-mid" } })
 })
 
 test("no differences says so", async () => {

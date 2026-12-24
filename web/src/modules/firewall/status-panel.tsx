@@ -1,10 +1,11 @@
 import { useState, type RefObject } from "react"
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, X, type LucideIcon } from "lucide-react"
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronRight, X, type LucideIcon } from "lucide-react"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "darkraise-ui/components/collapsible"
 import { FirewallChange } from "./firewall-change"
 import type { ChainDifference, FirewallStatus, Policy } from "./types"
 import { Can } from "@/session/can"
@@ -107,6 +108,30 @@ function Chip({ label, value, mono }: { label: string; value: string; mono?: boo
   return <Badge variant="outline" aria-label={`${label}: ${value}`} className={mono ? "font-mono" : undefined}>{`${label}: ${value}`}</Badge>
 }
 
+// KernelSettings are folded away: there are several for every interface, those of the
+// containers included.
+function KernelSettings({ sysctl }: { sysctl: Record<string, string> }) {
+  const [open, setOpen] = useState(false)
+  const keys = Object.keys(sysctl).sort()
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="w-full">
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" className="-ms-2">
+          <ChevronRight aria-hidden className={`transition-transform ${open ? "rotate-90" : ""}`} />
+          {keys.length === 1 ? "1 kernel setting" : `${keys.length} kernel settings`}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="flex flex-wrap gap-1 pt-1">
+          {keys.map((key) => (
+            <Chip key={key} label={key} value={sysctl[key] ?? ""} mono />
+          ))}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 // StatusSummary shows the configured state from UFW's files beside the
 // loaded state the kernel holds.
 export function StatusSummary({ status }: { status: FirewallStatus }) {
@@ -143,16 +168,12 @@ export function StatusSummary({ status }: { status: FirewallStatus }) {
           <Chip label="iptables variant" value={l.variant} mono />
           <Chip label="IPv6 rules" value={l.ipv6 ? "Read" : "No ip6tables"} />
           <Chip label="Chains loaded" value={String(l.chains.length)} />
-          {Object.keys(l.sysctl)
-            .sort()
-            .map((key) => (
-              <Chip key={key} label={key} value={l.sysctl[key] ?? ""} mono />
-            ))}
           {(status.neighbours ?? []).map((n) => (
             <p key={n.kind} className="w-full text-sm text-muted-foreground">
               {`${n.kind}: ${n.banned} banned ${n.banned === 1 ? "address" : "addresses"}`}
             </p>
           ))}
+          {Object.keys(l.sysctl).length > 0 && <KernelSettings sysctl={l.sysctl} />}
         </CardContent>
       </Card>
     </div>

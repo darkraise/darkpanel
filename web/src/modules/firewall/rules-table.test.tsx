@@ -53,6 +53,14 @@ test("shows ports, interfaces and logging", () => {
   expect(cells.slice(1, 9)).toEqual(["allow", "route", "tcp", "10.0.0.0/8 port 1024:2048", "any port 443", "in on eth0, out on docker0", "v4", "log-all"])
 })
 
+test("names the container of a rule that stands for a container rule", () => {
+  stubFetch({})
+  const container = { id: "01JD000000000000000000000C", binding: { selector: "shop/web", hostPort: 8080, proto: "tcp" as const }, kind: "allow" as const }
+  renderWithProviders(<RulesTable hostId="h1" containers={[container]} rules={[fwRule({ comment: `ctr ${container.id}` }), fwRule({ id: "x", comment: "ctr gone" })]} />)
+  expect(within(rtRow(1)).getAllByRole("cell")[9]?.textContent).toBe("container shop/web")
+  expect(within(rtRow(2)).getAllByRole("cell")[9]?.textContent).toBe("ctr gone")
+})
+
 test("deletes a Darkpanel rule by its id through the change dialog", async () => {
   const calls = rtRender()
   await userEvent.setup().click(screen.getByRole("button", { name: "Delete rule 1" }))

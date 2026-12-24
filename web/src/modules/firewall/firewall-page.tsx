@@ -10,15 +10,22 @@ import { RulesTable } from "./rules-table"
 import { SnapshotsPanel } from "./snapshots-panel"
 import { StateControls } from "./state-controls"
 import { StatusBanners, StatusSummary } from "./status-panel"
-import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "./types"
+import { FIREWALL_MODULE, dockerQueryKey, statusQueryKey, type DockerStatus, type FirewallStatus } from "./types"
 
 // FirewallPage is /hosts/:hostId/firewall: the configured and loaded
-// state with its banners, the settings, and the rules.
+// state with its banners, the settings, and the rules. The links to the other
+// pages come first, because the rest grows with the host.
 export function FirewallPage({ hostId }: { hostId: string }) {
   const stateRegion = useRef<HTMLDivElement>(null)
   const status = useQuery({
     queryKey: statusQueryKey(hostId),
     queryFn: () => readResource<FirewallStatus>(hostId, FIREWALL_MODULE, "status"),
+  })
+  // DockerPanel reads it.
+  const docker = useQuery({
+    queryKey: dockerQueryKey(hostId),
+    queryFn: () => readResource<DockerStatus>(hostId, FIREWALL_MODULE, "docker"),
+    enabled: false,
   })
   const state = <ReadState what="the firewall" read={status} />
   const s = status.data
@@ -26,6 +33,14 @@ export function FirewallPage({ hostId }: { hostId: string }) {
   return (
     <div className="flex flex-col gap-4">
       {state}
+      <div className="flex gap-4">
+        <Link to="snapshots" className="text-sm underline-offset-4 hover:underline">
+          Snapshots
+        </Link>
+        <Link to="exposure" className="text-sm underline-offset-4 hover:underline">
+          Exposure
+        </Link>
+      </div>
       <div ref={stateRegion} role="region" aria-label="Firewall state" tabIndex={-1} className="flex flex-col gap-4">
         <StatusBanners hostId={hostId} status={s} fallbackFocus={stateRegion} />
         <StatusSummary status={s} />
@@ -39,18 +54,10 @@ export function FirewallPage({ hostId }: { hostId: string }) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <RulesTable hostId={hostId} rules={s.rules} />
+          <RulesTable hostId={hostId} rules={s.rules} containers={docker.data?.rules} />
         </CardContent>
       </Card>
       <DockerPanel hostId={hostId} ufwOn={s.active && s.configured.enabled} />
-      <div className="flex gap-4">
-        <Link to="snapshots" className="text-sm underline-offset-4 hover:underline">
-          Snapshots
-        </Link>
-        <Link to="exposure" className="text-sm underline-offset-4 hover:underline">
-          Exposure
-        </Link>
-      </div>
     </div>
   )
 }

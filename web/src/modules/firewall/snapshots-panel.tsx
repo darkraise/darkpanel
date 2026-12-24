@@ -10,12 +10,17 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, readResource } from "@/api/client"
-import { formatTime } from "@/lib/format"
+import { errorMessage, listUsers, readResource, request, USERS_QUERY_KEY } from "@/api/client"
+import type { Change } from "@/api/types"
+import { formatTimeExact } from "@/lib/format"
+import { actorText } from "@/modules/stacks/stacks"
 import { FirewallChange } from "./firewall-change"
 import { CompareDialog, type ComparePair } from "./snapshot-compare"
 import { FIREWALL_MODULE, snapshotsQueryKey, type SnapshotInfo, type SnapshotList } from "./types"
-import { Can } from "@/session/can"
+import { Can, isAdmin } from "@/session/can"
+import { useSession } from "@/session/use-session"
+
+const CHANGES_READ = 200
 
 function Flags({ s }: { s: SnapshotInfo }) {
   return (
@@ -49,7 +54,7 @@ function RestoreConsent({ snapshot, onCancel, onPlan }: {
         <DialogHeader>
           <DialogTitle>Restore this snapshot?</DialogTitle>
           <DialogDescription>
-            {`UFW's files, the loaded rules and the forwarding settings go back to how they were on ${snapshot === null ? "" : formatTime(snapshot.createdAt)}.`}
+            {`UFW's files, the loaded rules and the forwarding settings go back to how they were on ${snapshot === null ? "" : formatTimeExact(snapshot.createdAt)}.`}
           </DialogDescription>
         </DialogHeader>
         <Alert variant="warning" role="status">
@@ -92,6 +97,13 @@ export function SnapshotsPanel({ hostId }: { hostId: string }) {
     queryKey: snapshotsQueryKey(hostId),
     queryFn: () => readResource<SnapshotList>(hostId, FIREWALL_MODULE, "snapshots"),
   })
+  // They name the changes and the people behind the ids; without them the ids stay.
+  const changes = useQuery({
+    queryKey: ["changes", "firewall-snapshots", hostId],
+    queryFn: () => request<{ changes: Change[] }>("GET", `/api/v1/changes?hostId=${encodeURIComponent(hostId)}&limit=${CHANGES_READ}`),
+  })
+  const { session } = useSession()
+  const people = useQuery({ queryKey: USERS_QUERY_KEY, queryFn: listUsers, enabled: isAdmin(session) })
   const [asking, setAsking] = useState<SnapshotInfo | null>(null)
   const [restoring, setRestoring] = useState<{ id: string; manual: boolean } | null>(null)
   const [selected, setSelected] = useState<string[]>([])
@@ -147,27 +159,27 @@ export function SnapshotsPanel({ hostId }: { hostId: string }) {
             <TableRow key={s.id}>
               <TableCell>
                 <Checkbox
-                  aria-label={`Select the snapshot taken ${formatTime(s.createdAt)}`}
+                  aria-label={`Select the snapshot taken ${formatTimeExact(s.createdAt)}`}
                   checked={selected.includes(s.id)}
                   onCheckedChange={(checked) => select(s.id, checked === true)}
                 />
               </TableCell>
-              <TableCell>{formatTime(s.createdAt)}</TableCell>
+              <TableCell>{formatTimeExact(s.createdAt)}</TableCell>
               <TableCell>
                 {s.changeId === undefined || s.changeId === "" ? (
                   "—"
                 ) : (
-                  <Link to={`/changes/${encodeURIComponent(s.changeId)}`} className="font-mono underline-offset-4 hover:underline">
-                    {s.changeId}
+                  <Link to={`/changes/${encodeURIComponent(s.changeId)}`} title={s.changeId} className="font-mono underline-offset-4 hover:underline">
+                    {changes.data?.changes.find((c) => c.id === s.changeId)?.action ?? s.changeId}
                   </Link>
                 )}
               </TableCell>
-              <TableCell className="font-mono">{s.actor}</TableCell>
+              <TableCell title={s.actor}>{actorText(s.actor, session?.user.id, people.data?.users ?? [])}</TableCell>
               <TableCell>
                 <Flags s={s} />
               </TableCell>
               <TableCell>
-                <Can need="operate"><Button variant="outline" size="sm" aria-label={`Restore the snapshot taken ${formatTime(s.createdAt)}`} onClick={() => setAsking(s)}>
+                <Can need="operate"><Button variant="outline" size="sm" aria-label={`Restore the snapshot taken ${formatTimeExact(s.createdAt)}`} onClick={() => setAsking(s)}>
                   Restore
                 </Button></Can>
               </TableCell>

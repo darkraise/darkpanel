@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { formatAgo, formatBytes, formatDay, formatDuration, formatTime, formatUptime } from "./format"
+import { formatAgo, formatBytes, formatDay, formatDuration, formatTime, formatTimeExact, formatUptime } from "./format"
 
 afterEach(() => void vi.unstubAllEnvs())
 
@@ -99,4 +99,11 @@ describe("formatAgo", () => {
   ])("%s is %s", (iso, want) => {
     expect(formatAgo(iso, Date.parse("2026-12-12T09:40:00Z"))).toBe(want)
   })
+})
+
+test("formatTimeExact tells two moments of one minute apart", () => {
+  const [a, b] = ["2026-10-24T08:00:05Z", "2026-10-24T08:00:42Z"].map(formatTimeExact)
+  expect(a).toMatch(/05$/)
+  expect(b).toMatch(/42$/)
+  expect(formatTimeExact("not a time")).toBe("not a time")
 })

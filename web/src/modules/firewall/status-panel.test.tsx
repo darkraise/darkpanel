@@ -6,7 +6,7 @@ import { renderWithProviders, stubFetch } from "@/test/utils"
 import { fwStatus } from "./fixtures"
 import { StatusBanners, StatusSummary } from "./status-panel"
 
-test("shows the configured and the loaded state side by side", () => {
+test("shows the configured and the loaded state side by side", async () => {
   renderWithProviders(<StatusSummary status={fwStatus()} />)
   const configured = within(screen.getByRole("region", { name: "Configured state" }))
   configured.getByText("Enabled at boot")
@@ -20,6 +20,8 @@ test("shows the configured and the loaded state side by side", () => {
   loaded.getByLabelText("IPv6 rules: Read")
   loaded.getByLabelText("Chains loaded: 2")
   loaded.getByText("In sync")
+  expect(loaded.queryByLabelText("net/ipv4/ip_forward: 0")).toBeNull()
+  await userEvent.setup().click(loaded.getByRole("button", { name: /^\d+ kernel settings$/ }))
   loaded.getByLabelText("net/ipv4/ip_forward: 0")
   loaded.getByLabelText("net/ipv4/conf/all/rp_filter: 2")
   expect(screen.getByText("Active").textContent).toBe("Active")
