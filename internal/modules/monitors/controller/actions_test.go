@@ -1079,6 +1079,8 @@ func TestDefinitionRules(t *testing.T) {
 		{"http", func(d *controller.Definition) { d.CertDays = 90 }, nil},
 		{"tls", func(d *controller.Definition) { d.CertDays = 91 }, []string{"/certDays: 1 to 90"}},
 		{"tls", func(d *controller.Definition) { d.CertDays = -1 }, []string{"/certDays: 1 to 90"}},
+		{"http", func(d *controller.Definition) { d.Severity = "warning" }, nil},
+		{"http", func(d *controller.Definition) { d.Severity = "info" }, []string{`/severity: value fails the "enum" constraint`}},
 		// A setting that the kind does not use.
 		{"tcp", func(d *controller.Definition) { d.CertDays = 20 }, []string{"/certDays: is only for websites and certificates"}},
 		{"ping", func(d *controller.Definition) { d.CertDays = 20 }, []string{"/certDays: is only for websites and certificates"}},
