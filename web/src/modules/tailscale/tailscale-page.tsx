@@ -82,9 +82,7 @@ function NodeTabs({ hostId, join }: { hostId: string; join: ReactNode }) {
       return (
         <div className="flex flex-col gap-4">
           <SectionHeader icon={Network} title="Tailscale" status={{ status: "off", label: "Not available" }} />
-          <Alert variant="warning" role="status">
-            <AlertDescription>{`Tailscale is not available on this host: ${message}`}</AlertDescription>
-          </Alert>
+          {!operate && <p>Tailscale is not installed on this host, or tailscaled does not answer.</p>}
           {admin && <JoinControl hostId={hostId} install />}
           {join}
           {operate && <PackagePanel hostId={hostId} available={false} />}

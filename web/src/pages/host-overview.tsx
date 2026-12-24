@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/component
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, readAction, readResource } from "@/api/client"
+import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
 import type { Host, UpdateStatus } from "@/api/types"
 import { Gauge } from "@/components/visual/gauge"
 import { InfoTip } from "@/components/visual/info-tip"
@@ -17,6 +17,7 @@ import { StatusDonut } from "@/components/visual/status-donut"
 import { StatusDot } from "@/components/visual/status-dot"
 import { stateVariant } from "@/lib/badges"
 import { formatTime, formatUptime } from "@/lib/format"
+import { isNotInstalled } from "@/lib/not-installed"
 import { focusableScroller } from "@/lib/table"
 import { DOCKER_MODULE, containerSegments, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
@@ -50,6 +51,18 @@ function OverviewCard({ title, children }: { title: string; children: ReactNode 
 }
 
 const gib = (bytes: number) => Math.round((bytes / 2 ** 30) * 10) / 10
+
+// Absent is a tool that the host does not have, or that does not run there: no
+// failure of anything.
+function Absent({ what, label, tip }: { what: string; label: string; tip?: string | null }) {
+  return (
+    <div className="flex items-center gap-1 text-sm">
+      <StatusDot status="off" label={`${what}: ${label}`} />
+      <span aria-hidden>{label}</span>
+      {tip && <InfoTip label={`Why ${what.toLowerCase()} is unavailable`}>{tip}</InfoTip>}
+    </div>
+  )
+}
 
 // Unavailable is a read or module that gives a tile nothing to show: the
 // error icon, and the reason behind a tip.
@@ -146,8 +159,10 @@ function GatedTile({
     pill = read.known ? (offlineStatus ?? status) : undefined
   } else if (g.kind === "absent") body = absent ?? <Muted>Not enabled</Muted>
   else if (g.kind === "off") body = <Muted>Not enabled</Muted>
+  else if (g.kind === "unavailable" && isNotInstalled(g.reason)) body = <Absent what={title} label="Not installed" tip={g.reason} />
   else if (g.kind === "unavailable") body = <Unavailable what={title} reason={g.reason} />
   else if (read.pending) body = <TileSkeleton />
+  else if (read.error instanceof ApiError && read.error.code === "tailscale.unavailable") body = <Absent what={title} label="Not installed or not running" />
   else if (read.error !== null) body = <Unavailable what={title} reason={errorMessage(read.error)} />
   else {
     body = children

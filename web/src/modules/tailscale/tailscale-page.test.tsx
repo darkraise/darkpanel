@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
+import type { Scope } from "@/api/types"
 import { renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import TailscaleRoutes from "./routes"
 import type { TailscalePeer, TailscaleStatus } from "./types"
@@ -62,13 +63,13 @@ const tpUnavailable: StubHandler = {
   body: { type: "about:blank", title: "Tailscale unavailable", status: 503, detail: "tailscaled does not answer on its socket", code: "tailscale.unavailable" },
 }
 
-function tpRender(path: string, status: StubHandler = { body: tpStatus() }) {
+function tpRender(path: string, status: StubHandler = { body: tpStatus() }, hostScope: Scope = "admin") {
   const calls = stubFetch({ [TP_STATUS]: status })
   const result = renderWithProviders(
     <Routes>
       <Route path="/hosts/:hostId/tailscale/*" element={<TailscaleRoutes hostId="h1" />} />
     </Routes>,
-    { path },
+    { path, hostScope },
   )
   return { calls, ...result }
 }
@@ -133,9 +134,15 @@ test("a node that is logged out offers to join the tailnet and reads its status 
   await waitFor(() => expect(reads()).toBe(2))
 })
 
-test("a node whose tailscaled does not answer shows why, offers the install and joins with the package", async () => {
+test("a node whose tailscaled does not answer says so to who may not install it", async () => {
+  tpRender("/hosts/h1/tailscale", tpUnavailable, "read")
+  expect(await screen.findByText("Tailscale is not installed on this host, or tailscaled does not answer.")).toBeTruthy()
+  expect(screen.queryByTestId("package-panel")).toBeNull()
+})
+
+test("a node whose tailscaled does not answer offers the install and joins with the package", async () => {
   tpRender("/hosts/h1/tailscale", tpUnavailable)
-  expect(await screen.findByText("Tailscale is not available on this host: tailscaled does not answer on its socket")).toBeTruthy()
+  await screen.findByTestId("package-panel")
   expect(tpProps("package-panel")).toEqual({ hostId: "h1", available: false })
   expect(screen.queryByRole("tablist")).toBeNull()
   const user = userEvent.setup()

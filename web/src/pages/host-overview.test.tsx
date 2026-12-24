@@ -204,6 +204,15 @@ test("UI-4: the Docker, Firewall and Tailscale tiles show containers by state, r
   tailscale.getByText("100.64.0.2")
 })
 
+test("a tool that the host does not have is not shown as a failure", async () => {
+  stubFetch({ "GET /api/v1/hosts/h1/resources/tailscale/status": { status: 503, body: { type: "about:blank", title: "Tailscale unavailable", status: 503, detail: "Tailscale unavailable", code: "tailscale.unavailable" } } })
+  renderWithProviders(<HostOverview host={makeHost({ id: "h1", modules: [on("firewall", { available: false, reason: "install UFW: /usr/sbin/ufw is missing" }), on("tailscale")] })} />)
+  const firewall = within(screen.getByRole("region", { name: "Firewall" }))
+  expect(firewall.getByRole("img", { name: "Firewall: Not installed" }).getAttribute("data-status")).toBe("off")
+  const tailscale = within(screen.getByRole("region", { name: "Tailscale" }))
+  expect((await tailscale.findByRole("img", { name: "Tailscale: Not installed or not running" })).getAttribute("data-status")).toBe("off")
+})
+
 test("UI-4: each service tile says when its module is off, unavailable or predates the agent", async () => {
   const calls = stubFetch({})
   renderWithProviders(<HostOverview host={makeHost({ id: "h1", online: true, modules: [on("docker", { enabled: false }), on("tailscale", { available: false, reason: "tailscaled is not installed" })] })} />)
