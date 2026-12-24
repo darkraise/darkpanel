@@ -2,12 +2,14 @@ package headscale
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -19,6 +21,16 @@ type daemon struct {
 
 func (d daemon) Version(context.Context) (dockerapi.VersionInfo, error) {
 	return dockerapi.VersionInfo{APIVersion: dockerapi.MaxAPIVersion}, d.err
+}
+
+// The controller repeats the check, which would start a Docker that somebody has
+// stopped.
+func TestPreflightLeavesAStoppedDockerAlone(t *testing.T) {
+	units := &taskUnits{active: map[string]bool{firewall.DockerSocket: true}}
+	m := module{d: deps{docker: daemon{err: errors.New("a stopped Docker was asked")}}}
+	if err := m.Manifest().Preflight[0].Run(t.Context(), core.Env{Units: units}); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestManifest(t *testing.T) {

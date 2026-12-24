@@ -776,6 +776,16 @@ func snapshot(t *testing.T, dir string) []string {
 	return out
 }
 
+// The controller repeats the check, which would start a Docker that somebody has
+// stopped.
+func TestPreflightLeavesAStoppedDockerAlone(t *testing.T) {
+	r := newRig(t)
+	r.docker.versionErr = errors.New("a stopped Docker was asked")
+	if err := r.m.Manifest().Preflight[0].Run(t.Context(), core.Env{Clock: core.SystemClock{}, Units: stoppedDocker{}}); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestUnavailableWithoutDocker(t *testing.T) {
 	r := newRig(t)
 	r.docker.versionErr = fmt.Errorf("%w: dial unix /var/run/docker.sock: %w", dockerapi.ErrUnavailable, os.ErrNotExist)
