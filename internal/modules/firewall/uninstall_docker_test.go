@@ -279,8 +279,8 @@ func TestUninstallOpenPorts(t *testing.T) {
 			h.load(t, strings.Replace(h.ip, "tcp dport 9090 ", "tcp dport 9090 ip dscp cs1 ", 1), h.ip6, h.gate(t))
 		}
 		h.write("/usr/sbin/iptables", nil)
-		if !tt.noUFW {
-			h.write(ufwPath, nil)
+		if tt.noUFW {
+			pfRemove(t, h.root, ufwPath)
 		}
 		var log bytes.Buffer
 		env := h.env()
