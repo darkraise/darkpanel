@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/coreactions"
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/modules/wireguard/controller"
@@ -105,6 +106,19 @@ func TestCutFirst(t *testing.T) {
 		if slices.Contains(e.peersOf(host), gone) {
 			t.Errorf("%s still lets web-3 in", host)
 		}
+	}
+}
+
+// TestRepairKeepsWordsForAdmins: why a host's change needs repair can quote a
+// program, and then only the code of its cause says so.
+func TestRepairKeepsWordsForAdmins(t *testing.T) {
+	e := newEnv(t)
+	e.up("web-1", "web-2")
+	e.hosts["web-1"].repair = &core.ChangeError{Code: string(errcode.NeedsRepair), Cause: string(errcode.ServicesRefused), Message: "systemd refused: hunter2"}
+	e.run("network.update", mesh.NetworkUpdateInput{Network: "office", MTU: 1300})
+	e.pass()
+	if m := e.member("web-1"); m.State != "refused" || m.Detail != errcode.ServicesRefused.Title() || strings.Contains(e.log.String(), "hunter2") {
+		t.Errorf("web-1 is %+v, and the log says %s", m, &e.log)
 	}
 }
 

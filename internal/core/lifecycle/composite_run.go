@@ -774,7 +774,12 @@ func (e *Engine) stepError(s stepRow, err error) *core.ChangeError {
 func childFailure(s stepRow, lk core.PlanLookup) *core.ChangeError {
 	why := "child " + lk.ChangeID + " is " + lk.State
 	if lk.Error != nil {
-		why += ": " + lk.Error.Code + ": " + lk.Error.Message
+		why += ": " + lk.Error.Code
+		// errcode.ForEveryone finds the words that are for admins by their code.
+		if errcode.Code(lk.Error.Cause).AdminDetail() {
+			why += ": " + lk.Error.Cause
+		}
+		why += ": " + lk.Error.Message
 	}
 	return stepFailure(s, why)
 }

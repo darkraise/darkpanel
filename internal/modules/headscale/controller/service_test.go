@@ -128,6 +128,16 @@ func TestServiceRenews(t *testing.T) {
 		})
 	}
 	e := newEnv(t)
+	e.renew = func() (core.ChangeView, error) {
+		return core.ChangeView{State: core.StateNeedsRepair, Error: &core.ChangeError{Code: "core.needs_repair", Cause: "headscale.failed", Message: "hunter2"}}, nil
+	}
+	e.says("web-1", status, server(func(st *wire.Status) { st.Key = wire.KeyExpiring }))
+	e.publishes("web-1", proxied())
+	e.pass()
+	if got := e.list()["web-1"].Error; got != "the API key was not renewed: hunter2" || strings.Contains(e.log.String(), "hunter2") {
+		t.Errorf("beside the key stands %q, and the controller logs %s", got, &e.log)
+	}
+	e = newEnv(t)
 	e.says("web-1", status, server(func(st *wire.Status) { st.Key, st.Healthy = wire.KeyExpiring, false }))
 	e.says("web-2", status, asFunc(func() any {
 		e.offline("web-2") // right after it answered

@@ -180,4 +180,25 @@ func TestCompletedCompositeUndo(t *testing.T) {
 			t.Fatalf("composite %s (%+v), want needs_repair caused by %s", done.State, done.Error, errcode.UndoConflict)
 		}
 	})
+	// Everybody who reads the composite reads its error and its steps'.
+	t.Run("a refused undo keeps a program's words for admins", func(t *testing.T) {
+		f := newCfxFixture(t, cfuModule{})
+		v := f.completedC(refCfuAdd, "web")
+		f.host.mu.Lock()
+		f.host.undoErr = core.Definite(errcode.New(errcode.DatabasesEngineRefused, "password hunter2 is refused"))
+		f.host.mu.Unlock()
+		if _, err := f.ctrl.Undo(ctx, cfxRoot, v.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		done := f.await(v.ID, core.StateNeedsRepair, core.StateReverted)
+		for what, e := range map[string]*core.ChangeError{"the composite": done.Error, "its step": f.stepsOf(v.ID)["c"].Err} {
+			if e == nil || !strings.Contains(e.Message, "hunter2") {
+				t.Errorf("%s ended with %+v, want the words for admins", what, e)
+				continue
+			}
+			if shown := errcode.ForEveryone(e.Message, e.Code, e.Cause); strings.Contains(shown, "hunter2") || !strings.Contains(shown, string(errcode.NeedsRepair)) {
+				t.Errorf("%s shows everybody %q", what, shown)
+			}
+		}
+	})
 }

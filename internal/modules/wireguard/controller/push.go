@@ -125,7 +125,7 @@ func (p *pass) change(ctx context.Context, hostID string, ref core.ActionRef, in
 	case err != nil:
 		return err
 	case v.State != core.StateCompleted && v.State != core.StateConfirmed && v.Error != nil:
-		return errcode.Received(errcode.Code(v.Error.Code), v.Error.Message, nil)
+		return v.Error.Received()
 	case v.State != core.StateCompleted && v.State != core.StateConfirmed:
 		return fmt.Errorf("wireguard: the change %s is %s", v.ID, v.State)
 	}

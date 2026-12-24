@@ -53,6 +53,7 @@ type cstHost struct {
 	failures map[string]int // the next n applies of a name fail before they change anything
 	blocked  bool           // cst.item.add's free guard fails while set
 	note     string         // appended to cst.item.add's free guard message
+	undoErr  error          // what each undo of cst.item.add answers while set
 	onPlan   func(name string)
 	onApply  func(name string)
 }
@@ -227,6 +228,9 @@ func (x cstAdd) Inverse(_ context.Context, _ core.Env, e core.Effect) (core.Inve
 	_, name, _ := strings.Cut(e.Resource, ":")
 	x.h.mu.Lock()
 	defer x.h.mu.Unlock()
+	if x.h.undoErr != nil {
+		return core.InverseResult{}, x.h.undoErr
+	}
 	delete(x.h.items, name)
 	return core.InverseResult{}, nil
 }

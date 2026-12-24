@@ -35,6 +35,7 @@ type kept struct {
 	begun   int                     // how many of these it began
 	guard   string                  // the text of a guard that fails for the firewall's rules
 	loses   string                  // the answer of this change
+	repair  *core.ChangeError       // with which its changes end in needs_repair, when set
 }
 
 // held is a network that a host holds.
@@ -199,6 +200,10 @@ func (e *env) hostApply(_ context.Context, _ core.Principal, host string, a core
 	}
 	e.changes = append(e.changes, o.what)
 	v := core.ChangeView{ID: planID, State: core.StateCompleted}
+	if m.repair != nil {
+		v.State, v.Error = core.StateNeedsRepair, m.repair
+		return v, nil
+	}
 	var out any
 	switch a.Name {
 	case "firewall.rules.apply":

@@ -1310,6 +1310,17 @@ type ChangeError struct {
 	Cause   string `json:"cause,omitempty"` // the code of the error that led to needs_repair
 }
 
+// Received is e, the error of a host's change, as an error of the controller's.
+// Where the words of the cause are for admins of the host, it has the cause's
+// code, since e's own does not say so.
+func (e *ChangeError) Received() *errcode.Error {
+	code := errcode.Code(e.Code)
+	if cause := errcode.Code(e.Cause); cause.AdminDetail() {
+		code = cause
+	}
+	return errcode.Received(code, e.Message, nil)
+}
+
 // ChangeView is a change as callers see it.
 type ChangeView struct {
 	ID, HostID, Action, Actor, CompensatedBy string

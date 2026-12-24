@@ -221,6 +221,22 @@ func TestGuardContextJSONNames(t *testing.T) {
 	}
 }
 
+func TestChangeErrorReceived(t *testing.T) {
+	for _, tt := range []struct {
+		e     ChangeError
+		code  errcode.Code
+		shown bool
+	}{
+		{ChangeError{Code: "core.needs_repair", Cause: "docker.failed", Message: "the undo stopped: hunter2"}, errcode.DockerFailed, false},
+		{ChangeError{Code: "docker.failed", Message: "hunter2"}, errcode.DockerFailed, false},
+		{ChangeError{Code: "core.needs_repair", Cause: "core.lock_held", Message: "hunter2"}, errcode.NeedsRepair, true},
+	} {
+		if e := tt.e.Received(); e.Code != tt.code || e.Detail != tt.e.Message || strings.Contains(e.Error(), "hunter2") != tt.shown {
+			t.Errorf("%+v: %s with detail %q", tt.e, e, e.Detail)
+		}
+	}
+}
+
 func TestStreamInfoJSON(t *testing.T) {
 	b, err := json.Marshal(StreamInfo{Module: "docker", Name: "logs", SchemaHash: "ab"})
 	if want := `{"module":"docker","name":"logs","schemaHash":"ab"}`; err != nil || string(b) != want {

@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -64,6 +65,7 @@ type env struct {
 	// renew answers the renewal of an API key; tries are the hosts that were asked for one.
 	renew func() (core.ChangeView, error)
 	tries []string
+	log   bytes.Buffer
 }
 
 func newEnv(t *testing.T) *env {
@@ -199,7 +201,7 @@ func (e *env) with() controller.With {
 }
 
 func (e *env) core(p core.Principal) core.Env {
-	return core.Env{Principal: p, DB: e.db, Clock: e.clock, Log: slog.New(slog.DiscardHandler), Agents: e}
+	return core.Env{Principal: p, DB: e.db, Clock: e.clock, Log: slog.New(slog.NewTextHandler(&e.log, nil)), Agents: e}
 }
 
 // engine is one with the actions of m on the environment's database.
