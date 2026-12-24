@@ -367,7 +367,9 @@ Compose itself never notices when the value of a config or secret changes that t
 files give with `content` or `environment`: a container keeps the one it was made
 with. So once one of the project's files changed since the last `up` that
 Darkpanel ran, or when it ran none yet, `up` makes the containers of each service
-with such a value anew, and the plan names them. When the project's files
+with such a value anew, and the plan names them. It does so once the rest of the
+project is up, so an `up` that fails before that leaves these containers as they
+were, and the next one makes them anew. When the project's files
 `include` others, which Darkpanel does not compare, a change of those alone does
 not reach such a container. The plan then names each service that is given a
 config or secret by its value: a container that is made anew gets the value those

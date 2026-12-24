@@ -738,7 +738,7 @@ func TestUpPlanNamesNumbersAndStarts(t *testing.T) {
 
 // Compose compares no value that a container is given as a config or secret, so
 // an up after a change of the files makes the containers of such a service anew
-// before it brings up the whole project. The others stay.
+// once the whole project is up. The others stay.
 func TestUpRenewsWhatIsGivenByValue(t *testing.T) {
 	ctx := context.Background()
 	w := newUpWorld(t)
@@ -770,7 +770,7 @@ func TestUpRenewsWhatIsGivenByValue(t *testing.T) {
 		}
 		want := []string{"up -d --no-build"}
 		if renews {
-			want = []string{"up -d --no-build --force-recreate -- web", "up -d --no-build"}
+			want = append(want, "up -d --no-build --pull missing --force-recreate --no-deps -- web")
 		}
 		if !slices.Equal(ups, want) {
 			t.Errorf("%s Compose ran %q, want %q", when, ups, want)

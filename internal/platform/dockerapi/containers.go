@@ -113,6 +113,7 @@ type HostConfig struct {
 	PidMode        string                   `json:",omitempty"` // "host" shares the host's processes
 	IpcMode        string                   `json:",omitempty"`
 	Links          []string                 `json:",omitempty"`
+	VolumesFrom    []string                 `json:",omitempty"` // "<container>[:ro|:rw]"
 	PortBindings   map[string][]PortBinding `json:",omitempty"`
 	RestartPolicy  RestartPolicy            `json:",omitzero"`
 	AutoRemove     bool                     `json:",omitempty"`

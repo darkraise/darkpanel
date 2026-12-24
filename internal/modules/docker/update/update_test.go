@@ -1108,6 +1108,7 @@ func TestFailureNamesACommonCause(t *testing.T) {
 		"Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint shop-web-1 (4f1c): Bind for 0.0.0.0:8081 failed: port is already allocated\n": ": port 8081 is already in use on this host; stop what uses it, or publish another port",
 		" Container shop-db-1  Error\ndependency failed to start: container shop-db-1 is unhealthy\n":                                                                                                                 ": container shop-db-1, which another one waits for, is unhealthy; its log may say why",
 		"dependency failed to start: container shop-db-1 exited (1)\n":                                                                                                                                                ": container shop-db-1, which another one waits for, exited (1); its log may say why",
+		"service \"migrate\" didn't complete successfully: exit 3\n":                                                                                                                                                  ": service migrate, which another one waits for, ended with exit 3; its log may say why",
 		"failed to create network shop_default: Error response from daemon: all predefined address pools have been fully subnetted\n":                                                                                 ": Docker has no free subnet left for a network; remove networks that nothing uses",
 		"no such service: hunter2\n": " with exit status 1; what it printed is not shown, because it can hold env values",
 	} {
@@ -1116,4 +1117,82 @@ func TestFailureNamesACommonCause(t *testing.T) {
 			t.Errorf("%q\nwant %q", got, want)
 		}
 	}
+}
+
+// The project comes up first, as it would without Anew, and only what this left
+// as it was is made anew.
+func TestUpMakesAnew(t *testing.T) {
+	const (
+		all     = "up -d --no-build --remove-orphans"
+		missing = "up -d --no-build --pull missing --remove-orphans"
+		web     = "up -d --no-build --pull missing --force-recreate --no-deps -- web"
+	)
+	joined := dockerapi.HostConfig{NetworkMode: "container:c-web"}
+	for name, tc := range map[string]struct {
+		services []string // of the project
+		use      dockerapi.HostConfig
+		stderr   []string // of each up, "" for one that succeeds
+		made     bool     // the first up makes the container of web anew
+		want     []string
+		fails    string
+	}{
+		"left as it was":         {want: []string{all, web}},
+		"recreated by the first": {made: true, want: []string{all}},
+		"a joined network":       {use: joined, want: []string{all, web, missing}},
+		"volumes of it":          {use: dockerapi.HostConfig{VolumesFrom: []string{"c-web:ro"}}, want: []string{all, web, missing}},
+		"some services": {services: []string{"db", "web"}, use: joined, want: []string{
+			"up -d --no-build --remove-orphans --no-deps --scale=db=1 --scale=web=1 -- db web",
+			"up -d --no-build --pull missing --force-recreate --no-deps --scale=web=1 -- web",
+			"up -d --no-build --pull missing --remove-orphans --no-deps --scale=db=1 --scale=web=1 -- db web"}},
+		"the project fails": {stderr: []string{"Bind for 0.0.0.0:80 failed: port is already allocated"}, want: []string{all}, fails: "port 80"},
+		"it waits for the old value": {stderr: []string{"dependency failed to start: container shop-web-1 is unhealthy"},
+			want: []string{all, web, missing}},
+		"it waits for another one": {stderr: []string{"dependency failed to start: container shop-db-1 is unhealthy", "", "dependency failed to start: container shop-db-1 is unhealthy"},
+			want: []string{all, web, missing}, fails: "container shop-db-1"},
+		"it waits for the new one": {made: true, stderr: []string{"dependency failed to start: container shop-web-1 is unhealthy"},
+			want: []string{all}, fails: "container shop-web-1"},
+		"the new one fails": {stderr: []string{"", "no such device"}, want: []string{all, web}, fails: "exit status 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, run, d := shopRig()
+			db := api.containers["c-db"]
+			db.HostConfig = tc.use
+			api.containers["c-db"] = db
+			ups := 0
+			run.answer = func(_ context.Context, cmd core.Cmd, verb string) *core.CmdResult {
+				if verb != "up" {
+					return &core.CmdResult{}
+				}
+				if ups++; tc.made && ups == 1 {
+					api.mu.Lock()
+					c := api.containers["c-web"]
+					delete(api.containers, "c-web")
+					c.ID = "c-web2"
+					api.containers[c.ID] = c
+					api.mu.Unlock()
+				}
+				if ups <= len(tc.stderr) && tc.stderr[ups-1] != "" {
+					return &core.CmdResult{ExitCode: 1, Stderr: []byte(tc.stderr[ups-1])}
+				}
+				return &core.CmdResult{}
+			}
+			p := shop
+			p.RemoveOrphans, p.Anew, p.Services = true, []string{"web"}, tc.services
+			err := up(context.Background(), d, p, tc.services)
+			if got := run.vectors(); !slices.Equal(got, prefixed(tc.want)) {
+				t.Errorf("Compose ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(prefixed(tc.want), "\n"))
+			}
+			if tc.fails == "" && err != nil || tc.fails != "" && (err == nil || !strings.Contains(err.Error(), tc.fails)) {
+				t.Errorf("the up answers %v, want an error with %q", err, tc.fails)
+			}
+		})
+	}
+}
+
+func prefixed(verbs []string) []string {
+	out := make([]string, len(verbs))
+	for i, v := range verbs {
+		out[i] = shopPrefix + v
+	}
+	return out
 }

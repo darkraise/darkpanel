@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -299,6 +300,26 @@ func (l *live) updated() string {
 	return text
 }
 
+// up runs docker.compose.up, which has to succeed.
+func (l *live) up() {
+	l.t.Helper()
+	if _, err := l.k.composeUp().Handler.Apply(context.Background(), l.env("chg3"), l.input()); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+// livePort is a port of the host that nothing uses.
+func livePort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	return port
+}
+
 // refused wants the update refused because of what, and accepted once the up
 // that the refusal asks for ran, whose plan has the line planned.
 func (l *live) refused(what, planned string) {
@@ -505,9 +526,7 @@ func TestComposeUpdateLive(t *testing.T) {
 			l.write(".env", "V=three\n")
 			up := func(when string) {
 				l.t.Helper()
-				if _, err := l.k.composeUp().Handler.Apply(context.Background(), l.env("chg3"), l.input()); err != nil {
-					l.t.Fatal(err)
-				}
+				l.up()
 				has(when, "three", "three")
 			}
 			up("after an up alone")
@@ -518,6 +537,55 @@ func TestComposeUpdateLive(t *testing.T) {
 			}
 		})
 	}
+	run("a port that moves to a service made anew", func(l *live) {
+		port := livePort(l.t)
+		file := func(app, proxy, value string) string {
+			return "services:\n  app:\n    SLEEPS\n    ports: [" + app + "]\n  proxy:\n    SLEEPS\n    ports: [" + proxy + "]\n    configs: [v]\n" +
+				"configs:\n  v: {content: " + value + "}\n"
+		}
+		other := fmt.Sprintf("%q", "127.0.0.1:"+livePort(l.t)+":80")
+		taken := fmt.Sprintf("%q", "127.0.0.1:"+port+":80")
+		l.start(file(taken, other, "one"))
+		l.write("compose.yaml", file(other, taken, "two"))
+		l.up()
+		l.runs("after the up", "app-1 running one, proxy-1 running one")
+		if got := liveDocker(l.t, "exec", l.name+"-proxy-1", "cat", "/v"); got != "two" {
+			l.t.Errorf("the proxy has %q, want the new value", got)
+		}
+		// The container that has the new port keeps it when its value alone changed.
+		l.write("compose.yaml", file(other, taken, "three"))
+		l.up()
+		if got := liveDocker(l.t, "exec", l.name+"-proxy-1", "cat", "/v"); got != "three" {
+			l.t.Errorf("the proxy has %q, want the third value", got)
+		}
+	})
+	run("a network of a service made anew", func(l *live) {
+		file := func(value string) string {
+			return "services:\n  web:\n    SLEEPS\n    configs: [v]\n  app:\n    THREE\n    network_mode: service:web\n    pid: service:web\n" +
+				"  data:\n    THREE\n    ALONE\n    volumes_from: [web]\nconfigs:\n  v: {content: " + value + "}\n"
+		}
+		l.start(file("one"))
+		l.write("compose.yaml", file("two"))
+		l.up()
+		l.runs("after the up", "app-1 running three, data-1 running three, web-1 running one")
+		id := liveDocker(l.t, "inspect", "--format", "{{.Id}}", l.name+"-web-1")
+		if got := liveDocker(l.t, "inspect", "--format", "{{.HostConfig.NetworkMode}} {{.HostConfig.PidMode}}", l.name+"-app-1"); got != "container:"+id+" container:"+id {
+			l.t.Errorf("app uses %s, want the new container %s", got, id)
+		}
+		if text, err := l.plan(l.k.composeUp()); err != nil || !strings.Contains(text, " no service changes") {
+			l.t.Errorf("the next plan is (%v)\n%s", err, text)
+		}
+	})
+	run("a service that waits for one with a wrong value", func(l *live) {
+		file := func(value string) string {
+			return "services:\n  web:\n    image: " + l.ref + "\n    init: true\n    command: sleep 3600\n    mem_limit: 32m\n    stop_grace_period: 0s\n    ALONE\n" +
+				"    healthcheck: {test: [CMD, grep, -q, good, /v], interval: 1s, retries: 2}\n    configs: [v]\n  app:\n    SLEEPS\n    ALONE\n    depends_on: {web: {condition: service_healthy}}\nconfigs:\n  v: {content: " + value + "}\n"
+		}
+		l.start(file("bad"), "--no-deps", "web")
+		l.write("compose.yaml", file("good"))
+		l.up()
+		l.runs("after the up", "app-1 running one, web-1 running one")
+	})
 	run("files of env values and labels", func(l *live) {
 		l.write("app.env", "A=1\n")
 		l.write("app.labels", "team=ops\n")

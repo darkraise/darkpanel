@@ -93,8 +93,9 @@ type Deps struct {
 // as many containers as it has, or one, whatever the files declare: another
 // service stays as it is. Label is what a message calls the project, "project
 // <Name>" when empty. Anew are services whose containers the next up makes anew
-// though their configuration is the same (see Renew). MaxMemory bounds a look at its resolved configuration,
-// which other people's files can make very large.
+// though their configuration is the same: Compose does not when the value of a
+// config or secret changed that it had copied into them. MaxMemory bounds a look
+// at its resolved configuration, which other people's files can make very large.
 type Project struct {
 	Name, Dir                 string
 	Files, EnvFiles, Profiles []string
@@ -177,52 +178,96 @@ func ClearCut(ctx context.Context, api API, project string, services ...string) 
 	return nil
 }
 
-// Renew makes the containers of services anew. Compose does not when the value
-// of a config or secret changed that it had copied into them. It belongs before
-// the up of the whole project, which then recreates each container that uses the
-// network or volumes of one of them. alone leaves out the services they depend
-// on.
-func Renew(ctx context.Context, d Deps, p Project, services []string, alone bool, flags ...string) error {
-	if len(services) == 0 {
-		return nil
-	}
-	verb := slices.Concat([]string{"up", "-d", "--no-build"}, flags, []string{"--force-recreate"})
-	if alone {
-		verb = append(verb, "--no-deps")
-	}
-	return Compose(ctx, d, p, append(append(verb, "--"), services...)...)
-}
+// Up runs up on p, whose services Anew get containers made anew.
+func Up(ctx context.Context, d Deps, p Project) error { return up(ctx, d, p, nil) }
 
 // up runs up with flags on p, or, when it is given some, on services alone,
 // which leaves out those they depend on.
+//
+// The containers of Anew that this leaves as they were follow in a run of their
+// own, since Compose makes either all that it is given anew or those alone whose
+// configuration changed. It comes second, because a new container may need what
+// the first run frees, such as a port that another service had, and so that a
+// project which does not come up keeps them.
 func up(ctx context.Context, d Deps, p Project, services []string, flags ...string) error {
 	if err := ClearCut(ctx, d.Docker, p.Name, services...); err != nil {
 		return err
 	}
-	alone := len(services) > 0
-	anew := slices.DeleteFunc(slices.Clone(p.Anew), func(s string) bool { return alone && !slices.Contains(services, s) })
-	if err := Renew(ctx, d, p, anew, alone, flags...); err != nil {
+	anew := slices.DeleteFunc(slices.Clone(p.Anew), func(s string) bool { return len(services) > 0 && !slices.Contains(services, s) })
+	var was []dockerapi.ContainerJSON
+	if len(anew) > 0 {
+		var err error
+		if was, err = containers(ctx, d.Docker, p.Name, anew...); err != nil {
+			return err
+		}
+	}
+	run := func(flags ...string) error {
+		verb := append([]string{"up", "-d", "--no-build"}, flags...)
+		if p.RemoveOrphans {
+			verb = append(verb, "--remove-orphans")
+		}
+		if len(services) == 0 {
+			return Compose(ctx, d, p, verb...)
+		}
+		return p.upAlone(ctx, d, services, verb...)
+	}
+	err := run(flags...)
+	// What the others wait for in vain may be a container with the old value.
+	waited := errors.Is(err, errWaited)
+	if len(was) == 0 || err != nil && !waited {
 		return err
 	}
-	verb := append([]string{"up", "-d", "--no-build"}, flags...)
-	if p.RemoveOrphans {
-		verb = append(verb, "--remove-orphans")
+	now, lerr := containers(ctx, d.Docker, p.Name)
+	if lerr != nil {
+		return cmp.Or(err, lerr)
 	}
-	if len(services) > 0 {
-		verb = append(verb, "--no-deps")
-		if len(p.Services) > 0 {
-			cs, err := containers(ctx, d.Docker, p.Name, services...)
-			if err != nil {
-				return err
-			}
-			for _, s := range services {
-				of := slices.DeleteFunc(slices.Clone(cs), func(c dockerapi.ContainerJSON) bool { return c.Config.Labels[serviceLabel] != s })
-				verb = append(verb, "--scale="+s+"="+strconv.Itoa(max(1, Count(of))))
-			}
+	old := slices.DeleteFunc(was, func(o dockerapi.ContainerJSON) bool {
+		return !slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool { return c.ID == o.ID })
+	})
+	if len(old) == 0 {
+		return err
+	}
+	var left []string
+	for _, o := range old {
+		left = append(left, o.Config.Labels[serviceLabel])
+	}
+	slices.Sort(left)
+	// The images are those that the first run used.
+	missing := []string{"--pull", "missing"}
+	if err := p.upAlone(ctx, d, slices.Compact(left), slices.Concat([]string{"up", "-d", "--no-build"}, missing, []string{"--force-recreate"})...); err != nil {
+		return err
+	}
+	// Compose recreates a container that uses one which is gone.
+	if waited || slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool {
+		return slices.ContainsFunc(old, func(o dockerapi.ContainerJSON) bool { return uses(c, o) })
+	}) {
+		return run(missing...)
+	}
+	return nil
+}
+
+// upAlone runs verb, an up, on services without those they depend on.
+func (p Project) upAlone(ctx context.Context, d Deps, services []string, verb ...string) error {
+	verb = append(verb, "--no-deps")
+	if len(p.Services) > 0 {
+		cs, err := containers(ctx, d.Docker, p.Name, services...)
+		if err != nil {
+			return err
 		}
-		verb = append(append(verb, "--"), services...)
+		for _, s := range services {
+			of := slices.DeleteFunc(slices.Clone(cs), func(c dockerapi.ContainerJSON) bool { return c.Config.Labels[serviceLabel] != s })
+			verb = append(verb, "--scale="+s+"="+strconv.Itoa(max(1, Count(of))))
+		}
 	}
-	return Compose(ctx, d, p, verb...)
+	return Compose(ctx, d, p, slices.Concat(verb, []string{"--"}, services)...)
+}
+
+// uses reports whether c runs with the network, processes, IPC or volumes of o,
+// which Docker has by the ID.
+func uses(c, o dockerapi.ContainerJSON) bool {
+	h := c.HostConfig
+	return slices.Contains([]string{h.NetworkMode, h.PidMode, h.IpcMode}, "container:"+o.ID) ||
+		slices.ContainsFunc(h.VolumesFrom, func(v string) bool { id, _, _ := strings.Cut(v, ":"); return id == o.ID })
 }
 
 // SeeWhy comes before the HostCommand that shows why a run failed.
@@ -367,31 +412,39 @@ var (
 	// notStarted is the line of Compose, or a part of it, about a container that
 	// another one waits for.
 	notStarted = lazyregexp.New(`dependency failed to start: container ([a-zA-Z0-9][a-zA-Z0-9_.-]*) (is unhealthy|exited \(\d+\))`)
+	// notCompleted is that line about a service that has to end first.
+	notCompleted = lazyregexp.New(`service "([a-zA-Z0-9._-]+)" didn't complete successfully: (exit \d+)`)
 	// noSubnet is what the Engine says when it has no addresses for a network.
 	noSubnet = lazyregexp.New(`all predefined address pools have been fully subnetted`)
 )
 
+// errWaited is the cause of a failure that ended a wait for another container.
+var errWaited = errors.New("a container that another one waits for did not get ready")
+
 // cause names, of the common reasons of a failed run, the one that Compose
 // wrote to stderr, "" when it is none of them. It repeats a port and the name of
-// a container and nothing else.
-func cause(stderr string) string {
+// a container or a service and nothing else.
+func cause(stderr string) (why string, is error) {
 	if port := dockerapi.TakenPort(stderr); port != "" {
-		return "port " + port + " is already in use on this host; stop what uses it, or publish another port"
+		return "port " + port + " is already in use on this host; stop what uses it, or publish another port", nil
 	}
 	if m := notStarted.FindStringSubmatch(stderr); m != nil {
-		return "container " + m[1] + ", which another one waits for, " + m[2] + "; its log may say why"
+		return "container " + m[1] + ", which another one waits for, " + m[2] + "; its log may say why", errWaited
+	}
+	if m := notCompleted.FindStringSubmatch(stderr); m != nil {
+		return "service " + m[1] + ", which another one waits for, ended with " + m[2] + "; its log may say why", errWaited
 	}
 	if noSubnet.MatchString(stderr) {
-		return "Docker has no free subnet left for a network; remove networks that nothing uses"
+		return "Docker has no free subnet left for a network; remove networks that nothing uses", nil
 	}
-	return ""
+	return "", nil
 }
 
 // failure is the error of a run of verb on p that ended with res.
 func failure(p Project, args []string, verb string, res core.CmdResult) error {
 	text := fmt.Sprintf("the docker compose %s command of %s failed", verb, p.label())
-	if why := cause(string(res.Stderr)); why != "" {
-		return errcode.New(errcode.DockerComposeUnavailable, text+": "+why)
+	if why, is := cause(string(res.Stderr)); why != "" {
+		return errcode.Wrap(errcode.DockerComposeUnavailable, is, text+": "+why)
 	}
 	look := SeeWhy + HostCommand(args)
 	switch {

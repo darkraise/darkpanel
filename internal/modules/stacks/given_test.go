@@ -75,8 +75,7 @@ func TestStackGivesAChangedValue(t *testing.T) {
 		r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"TOK": v}})
 	}
 	set("placeholder-1")
-	const anew = "up -d --no-build --force-recreate -- web"
-	const back = "up -d --no-build --pull missing --force-recreate -- web"
+	const anew = "up -d --no-build --pull missing --force-recreate --no-deps -- web"
 	events := func(when, want string, run func()) {
 		t.Helper()
 		at := r.w.mark()
@@ -137,7 +136,7 @@ func TestStackGivesAChangedValue(t *testing.T) {
 	// rollback need the one that the previous commit has.
 	r.w.commit(c2, map[string]string{"compose.yaml": strings.Replace(givenCompose, "environment: TOK", "environment: NEW", 1)})
 	r.w.next["nginx:1"], r.w.unhealthy["sha256:next"] = "sha256:next", true
-	events("a failed deploy and its rollback", anew+", "+back, func() {
+	events("a failed deploy and its rollback", anew+", "+anew, func() {
 		_, _, err := r.deploy("shop", c2)
 		wantCode(t, err, errcode.Unavailable)
 	})

@@ -239,21 +239,19 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		}
 	}
 
+	project := r.project()
+	run := func() error { return update.Compose(ctx, v.k.updateDeps(env), project, v.args...) }
 	if v.word == "up" {
-		if err := update.ClearCut(ctx, v.k.d.docker, name); err != nil {
-			return ComposeResult{}, err
-		}
 		cs, err := v.k.composeContainersOf(ctx, name)
 		if err != nil {
 			return ComposeResult{}, err
 		}
-		if err := update.Renew(ctx, v.k.updateDeps(env), r.project(), renewed(r, cs), false); err != nil {
-			return ComposeResult{}, err
-		}
+		project.Anew = renewed(r, cs)
+		run = func() error { return update.Up(ctx, v.k.updateDeps(env), project) }
 	}
 	// A run that failed is not Definite: Compose may have created, stopped or
 	// removed containers before it failed.
-	if err := update.Compose(ctx, v.k.updateDeps(env), r.project(), v.args...); err != nil {
+	if err := run(); err != nil {
 		// The code says that Compose ended by itself, or never ran. Of one that was
 		// cut off, restart's effects stay for the engine to settle as uncertain.
 		if errcode.From(err).Code == errcode.DockerComposeUnavailable {
