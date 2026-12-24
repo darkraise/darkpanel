@@ -110,13 +110,16 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	var services []core.DiffLine
 	switch v.word {
 	case "up":
-		var sure bool
-		services, sure = v.k.upLines(ctx, env, r, cs, users)
-		services = append(services, userLines(cs, restarts)...)
+		var kept bool
+		services, kept = v.k.upLines(ctx, env, r, cs, users)
 		effect := "containers are created or recreated; a recreated container loses its writable layer"
-		if sure && len(services) == 0 {
+		switch {
+		case kept && len(services) == 0:
 			effect = "no service changes, so no container is recreated"
+		case kept:
+			effect = "no container is recreated"
 		}
+		services = append(services, userLines(cs, restarts)...)
 		diff = append(append(diff, services...), core.DiffLine{Op: " ", Text: effect})
 	case "down":
 		for _, c := range cs {
@@ -150,9 +153,9 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 
 // upLines names what an up changes of each service, by the comparisons whose
 // refusal sends an update here: never a value. users are the containers that use
-// the network of one of cs. sure is false when one of the comparisons could not be
-// made.
-func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users []dockerapi.ContainerJSON) (lines []core.DiffLine, sure bool) {
+// the network of one of cs. kept is true when no container is recreated, for which
+// each of the comparisons has to be made.
+func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users []dockerapi.ContainerJSON) (lines []core.DiffLine, kept bool) {
 	// The plan does without an answer that takes longer.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -162,7 +165,7 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 	if hashErr != nil {
 		why = "perhaps " + why
 	}
-	sure = hashErr == nil
+	sure := hashErr == nil
 	line := func(op, format string, a ...any) {
 		lines = append(lines, core.DiffLine{Op: op, Text: fmt.Sprintf(format, a...)})
 	}
@@ -194,9 +197,6 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 		for _, d := range differs {
 			recreated(s, "%s", d)
 		}
-		if slices.Contains(renewed(r, cs), s) {
-			recreated(s, "service %s is made anew, so that it gets the value that %s has now", s, r.Config.GivenByValue(s))
-		}
 		if given := r.Config.GivenByValue(s); given != "" && included {
 			line("+", "service %s is given %s by its value, and the project's files include others, which Darkpanel does not compare: "+
 				"a container that is made anew gets the value they have now", s, given)
@@ -211,11 +211,15 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 		if err == nil && !stale[s] && slices.ContainsFunc(of, func(c dockerapi.ContainerJSON) bool { return c.Image != img.ID }) {
 			recreated(s, "service %s: %s names another image now", s, ref)
 		}
+		if !anew[s] && slices.Contains(renewed(r, cs), s) {
+			recreated(s, "service %s is recreated, because a value of its configs or secrets may have changed", s)
+		}
 		if has <= gets {
 			lines = append(lines, startLines(of)...)
 		}
 	}
-	return append(lines, sharedLines(r.Config, cs, users, anew)...), sure
+	lines = append(lines, sharedLines(r.Config, cs, users, anew)...)
+	return lines, sure && len(anew) == 0
 }
 
 // sharedLines name what an up that makes the services in anew so takes along: the

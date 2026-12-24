@@ -239,6 +239,10 @@ func (k dk) checkServices(ctx context.Context, env core.Env, r updateRun, instea
 		if len(differs) > 0 {
 			return refused("%s", differs[0])
 		}
+		// Docker keeps nothing of a value that a container was given.
+		if given := r.Config.GivenByValue(s); given != "" && r.Project.RunHash != r.Hash {
+			return refused("service %s is given %s by the project's files, and Darkpanel has no record of running them as they are now", s, given)
+		}
 		// The record has one image of each service to put back.
 		images := map[string]bool{}
 		for _, c := range cs {

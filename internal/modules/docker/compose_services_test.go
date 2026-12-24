@@ -339,6 +339,7 @@ func TestComposeUpdateKnowsTheDefaultEnvFile(t *testing.T) {
 	w.declare(`{"web": {"image": "nginx:1.27", "secrets": [{"source": "s"}], "networks": {"default": null}}}`, `"secrets": {"s": {"name": "shop_s", "environment": "V"}},`)
 	def, up := w.h.dk().composeUpdate(), w.h.dk().composeUp()
 	const unknown = "service web is given secret s by the project's files, and Darkpanel has no record of running them as they are now"
+	const renews = "service web is recreated, because a value of its configs or secrets may have changed"
 	refused := func(actor string) {
 		t.Helper()
 		_, err := def.Handler.Plan(ctx, w.env("", actor), json.RawMessage(cuInput))
@@ -350,8 +351,8 @@ func TestComposeUpdateKnowsTheDefaultEnvFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return strings.HasPrefix(l.Text, "config hash ") }); got != changed || !cuHasLine(out.Diff, "+", unknown) {
-			t.Errorf("the plan of the up says that the files changed: %v, want %v, and that %q: %+v", got, changed, unknown, out.Diff)
+		if got := slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return strings.HasPrefix(l.Text, "config hash ") }); got != changed || !cuHasLine(out.Diff, "+", renews) {
+			t.Errorf("the plan of the up says that the files changed: %v, want %v, and that %q: %+v", got, changed, renews, out.Diff)
 		}
 	}
 	refused("")
@@ -726,6 +727,9 @@ func TestUpPlanNamesNumbersAndStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !cuHasLine(out.Diff, " ", "no container is recreated") || says(out, "are created or recreated") {
+		t.Errorf("the plan of an up that recreates nothing says %+v", out.Diff)
+	}
 	if got, want := csLines(out), []string{
 		"+container shop-cache-1" + csStarts,
 		"-service idle: the number of its containers changes from 1 to 0",
@@ -748,14 +752,14 @@ func TestUpRenewsWhatIsGivenByValue(t *testing.T) {
 		"new": {"image": "nginx:1.27", "secrets": [{"source": "s"}], "networks": {"default": null}}}`,
 		`"secrets": {"s": {"name": "shop_s", "environment": "V"}},`)
 	up := w.h.dk().composeUp()
-	const line = "service web is made anew, so that it gets the value that secret s has now"
+	const line = "service web is recreated, because a value of its configs or secrets may have changed"
 	run := func(when string, renews bool) {
 		t.Helper()
 		out, err := w.plan(up)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cuHasLine(out.Diff, "+", line) != renews || says(out, "service side is made anew") || says(out, "service new is made anew") {
+		if cuHasLine(out.Diff, "+", line) != renews || says(out, "service side is recreated") || says(out, "service new is recreated") || says(out, "Darkpanel has no record") {
 			t.Errorf("%s the plan is %+v, want web made anew: %v", when, out.Diff, renews)
 		}
 		w.h.cmds = nil

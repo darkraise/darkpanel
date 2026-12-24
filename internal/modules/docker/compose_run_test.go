@@ -154,7 +154,8 @@ func TestCUPlans(t *testing.T) {
 		absent  []core.DiffLine
 	}{
 		{"up", dk.composeUp, "shop", []core.DiffLine{
-			{Op: " ", Text: "containers are created or recreated; a recreated container loses its writable layer"},
+			{Op: "+", Text: "service web has no container"},
+			{Op: " ", Text: "no container is recreated"},
 		}, nil},
 		{"down", dk.composeDown, "shop", []core.DiffLine{
 			{Op: "-", Text: "remove container shop-web-1 and its writable layer"},

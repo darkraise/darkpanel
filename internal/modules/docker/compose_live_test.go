@@ -320,6 +320,9 @@ func livePort(t *testing.T) string {
 	return port
 }
 
+// lvRenewed is the line of an up on a service web that is given something by value.
+const lvRenewed = "+service web is recreated, because a value of its configs or secrets may have changed"
+
 // refused wants the update refused because of what, and accepted once the up
 // that the refusal asks for ran, whose plan has the line planned.
 func (l *live) refused(what, planned string) {
@@ -465,7 +468,7 @@ func TestComposeUpdateLive(t *testing.T) {
 		l.write("two", "2\n")
 		l.start(file("", "./one", "a"))
 		const byFiles = "service web is given config v by the project's files, and Darkpanel has no record of running them as they are now"
-		l.refused(byFiles, "+"+byFiles)
+		l.refused(byFiles, lvRenewed)
 		const another, now = "service web runs with another ", " than the project's files declare now"
 		l.write("compose.yaml", file("name: PROJECT-other", "./one", "a"))
 		l.refused(another+"volume data"+now, "+"+another+"volume data"+now)
@@ -496,7 +499,7 @@ func TestComposeUpdateLive(t *testing.T) {
 			unknown := "service web is given " + kind + " v by the project's files, and Darkpanel has no record of running them as they are now"
 			l.write(".env", "V=one\n")
 			l.start(web + given)
-			l.refused(unknown, "+"+unknown)
+			l.refused(unknown, lvRenewed)
 			has("after an update", "two", "one")
 			l.pull[l.ref], l.actor = im.three, core.ActorAutoUpdate
 			l.updated()
@@ -520,7 +523,7 @@ func TestComposeUpdateLive(t *testing.T) {
 
 			l.write(".env", "V=two\n")
 			l.pull[l.ref] = im.three
-			l.refused(unknown, "+"+unknown)
+			l.refused(unknown, lvRenewed)
 			has("after an up and an update", "three", "two")
 
 			l.write(".env", "V=three\n")

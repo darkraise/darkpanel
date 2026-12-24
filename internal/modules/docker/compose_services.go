@@ -88,7 +88,7 @@ func (k dk) includes(p projectRow) bool {
 
 // drift says what the containers cs of service have otherwise than the files of
 // r declare it now, beside the configuration that Compose hashes: networks,
-// volumes, and the files and values of configs and secrets.
+// volumes, and the files of configs and secrets.
 func (k dk) drift(ctx context.Context, r composeRun, service string, cs []dockerapi.ContainerJSON) ([]string, error) {
 	var out []string
 	differs := func(what string, has func(c dockerapi.ContainerJSON) bool) {
@@ -126,13 +126,8 @@ func (k dk) drift(ctx context.Context, r composeRun, service string, cs []docker
 	}
 	given := func(kind string, keys []string, objects map[string]compose.Object) {
 		for _, key := range keys {
-			file := objects[key].File
-			switch {
-			case file != "":
+			if file := objects[key].File; file != "" {
 				differs(kind+" "+key, mounts(func(m dockerapi.MountPoint) bool { return m.Source == file }))
-			// Docker keeps nothing of a value that a container was given.
-			case r.Project.RunHash != r.Hash:
-				out = append(out, fmt.Sprintf("service %s is given %s %s by the project's files, and Darkpanel has no record of running them as they are now", service, kind, key))
 			}
 		}
 	}
