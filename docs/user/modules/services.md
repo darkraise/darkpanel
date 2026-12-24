@@ -27,8 +27,10 @@ The **Services** tab of a host lists its units with their **Unit**,
 name or description, and **State** shows only the units in one state, such as
 failed. An operator sees an actions menu on each row with **Start**,
 **Stop**, **Restart** and **Reload**; an admin also sees **Enable** and
-**Disable**. Every change opens the change dialog with its plan. A unit whose
-change needs its name typed asks for it there.
+**Disable**. What can never work on a unit is disabled there with its reason,
+such as **Enable** on a static unit. Every change opens the change dialog with
+its plan. A unit whose change needs its name typed asks for it there. The plan
+of a stop names the running sockets, timers and paths that start the unit again.
 
 **View logs** opens the journal panel for that unit. The panel filters by
 **Unit**, **Priority** (at most the priority you pick, or **Every priority**)

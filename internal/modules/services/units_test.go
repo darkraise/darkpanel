@@ -444,6 +444,32 @@ func TestReloadOfAUnitThatDoesNotRun(t *testing.T) {
 	}
 }
 
+// TestStopNamesWhatStartsTheUnitAgain: the running triggers of a unit are in
+// the plan of its stop and in the failure of one that did not last.
+func TestStopNamesWhatStartsTheUnitAgain(t *testing.T) {
+	r := newRig(t,
+		unit("app.service", func(u *core.UnitInfo) { u.TriggeredBy = []string{"app.socket", "app.timer", "off.path"} }),
+		unit("app.socket"), unit("app.timer"), unit("off.path", func(u *core.UnitInfo) { u.ActiveState = "inactive" }))
+	out, err := r.plan(opStop, adminP, "app.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"stop app.service (now active)",
+		"app.socket starts app.service again at the next connection; stop that too to keep it stopped",
+		"app.timer starts app.service again at its next time; stop that too to keep it stopped"}
+	var got []string
+	for _, l := range out.Diff {
+		got = append(got, l.Text)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("plan %q, want %q", got, want)
+	}
+	err = unitHandler{m: r.module(), op: opStop}.Verify(context.Background(), r.env(adminP), UnitInput{Unit: "app.service"}, UnitChanged{})
+	if d := errcode.From(err).Detail; d != strings.Join(append([]string{"app.service is active after the stop"}, want[1:]...), "; ") {
+		t.Errorf("failure %q", d)
+	}
+}
+
 func TestStopWaitsForAUnitThatIsDeactivating(t *testing.T) {
 	r := newRig(t, unit("nginx.service", func(u *core.UnitInfo) { u.ActiveState = "inactive" }))
 	r.units.states = []core.UnitState{{LoadState: "loaded", ActiveState: "deactivating"}}

@@ -137,6 +137,7 @@ type UnitInfo struct {
 	MainPID                          uint32
 	Names                            []string // every name of the unit, ID included
 	Requires, Wants, Triggers        []string
+	TriggeredBy                      []string // the sockets, timers and paths that start the unit
 	// BindsTo is beside Requires and Wants; RequiredBy, BoundBy and
 	// ConsistsOf name the units that stop when this unit stops.
 	BindsTo, RequiredBy, BoundBy, ConsistsOf []string

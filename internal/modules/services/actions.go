@@ -153,6 +153,29 @@ func (h unitHandler) noChange(u core.UnitInfo) string {
 	return ""
 }
 
+// triggerTimes says when a trigger of each type starts its unit.
+var triggerTimes = map[string]string{"socket": "at the next connection", "timer": "at its next time", "path": "when its files change"}
+
+// startedAgain names the running units that start u again after a stop, one
+// sentence each.
+func startedAgain(ctx context.Context, env core.Env, u core.UnitInfo) ([]string, error) {
+	var out []string
+	for _, name := range u.TriggeredBy {
+		when := triggerTimes[unitType(name)]
+		if when == "" {
+			continue
+		}
+		t, err := inspect(ctx, env, name)
+		if err != nil {
+			return nil, err
+		}
+		if t.ActiveState == "active" {
+			out = append(out, fmt.Sprintf("%s starts %s again %s; stop that too to keep it stopped", t.ID, u.ID, when))
+		}
+	}
+	return out, nil
+}
+
 // Plan reports what op does to the unit, the guards it trips and, for a
 // unit that asks for it, the unit name as the phrase apply repeats.
 func (h unitHandler) Plan(ctx context.Context, env core.Env, in UnitInput) (core.PlanOutcome, error) {
@@ -171,6 +194,15 @@ func (h unitHandler) Plan(ctx context.Context, env core.Env, in UnitInput) (core
 		}
 	}
 	diff = append(diff, notes...)
+	if h.op == opStop {
+		again, err := startedAgain(ctx, env, u)
+		if err != nil {
+			return core.PlanOutcome{}, err
+		}
+		for _, text := range again {
+			diff = append(diff, core.DiffLine{Op: " ", Text: text})
+		}
+	}
 	sum := sha256.Sum256([]byte(strings.Join([]string{string(h.op), u.ID, u.LoadState, u.ActiveState, u.UnitFileState}, "\n")))
 	out := core.PlanOutcome{Diff: diff, Guards: guards, StateHash: hex.EncodeToString(sum[:])}
 	if d.phrase {
@@ -277,6 +309,11 @@ func (h unitHandler) Verify(ctx context.Context, env core.Env, in UnitInput, out
 		}
 		done, problem := h.settled(u, st, out.LeftInactive)
 		if done && problem != "" {
+			if h.op == opStop {
+				if again, err := startedAgain(ctx, env, u); err == nil {
+					problem = strings.Join(append([]string{problem}, again...), "; ")
+				}
+			}
 			return errcode.New(errcode.ServicesUnitFailed, problem)
 		}
 		if done && good.IsZero() {

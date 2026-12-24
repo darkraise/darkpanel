@@ -581,7 +581,7 @@ func (s *DBusSystemd) Inspect(ctx context.Context, unit string) (core.UnitInfo, 
 	for name, dst := range map[string]any{
 		"Id": &info.ID, "Description": &info.Description, "LoadState": &info.LoadState, "ActiveState": &info.ActiveState,
 		"SubState": &info.SubState, "UnitFileState": &info.UnitFileState, "Names": &info.Names,
-		"Requires": &info.Requires, "Wants": &info.Wants, "Triggers": &info.Triggers,
+		"Requires": &info.Requires, "Wants": &info.Wants, "Triggers": &info.Triggers, "TriggeredBy": &info.TriggeredBy,
 		"BindsTo": &info.BindsTo, "RequiredBy": &info.RequiredBy, "BoundBy": &info.BoundBy, "ConsistsOf": &info.ConsistsOf,
 		"RefuseManualStart": &info.RefuseManualStart, "AllowIsolate": &info.AllowIsolate,
 		"SuccessAction": &info.SuccessAction, "FailureAction": &info.FailureAction,
