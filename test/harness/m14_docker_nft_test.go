@@ -537,9 +537,10 @@ func (r *dnftRun) newest(t *testing.T) dnftChange {
 	return list.Changes[0]
 }
 
-// weigh starts the agent anew and answers the most memory it has once it is idle,
-// in bytes. It gives memory back every two minutes, so the samples begin after the
-// first time and go on past the next.
+// weigh starts the agent anew and answers the memory it has once it is idle, in
+// bytes: the mean of three whole rounds of two minutes, after each of which it
+// gives memory back. The first round is left out. The peak of one round differs by
+// about the megabyte that is asked here from that of the next.
 func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	t.Helper()
 	r.quiet(t)
@@ -551,7 +552,7 @@ func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	}
 	r.pause(t, 130*time.Second)
 	before := r.newest(t)
-	samples := make([]int64, 26)
+	samples := make([]int64, 3*24)
 	for i := range samples {
 		if samples[i], err = fpRSS(r.ctx, r.f.agent, pid); err != nil {
 			t.Fatal(err)
@@ -561,10 +562,14 @@ func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	if now := r.newest(t); now.ID != before.ID || now.State != before.State {
 		t.Errorf("the agent was not idle while it was weighed: %s is %s", now.Action, now.State)
 	}
-	most := slices.Max(samples)
-	t.Logf("with Docker on %s the idle agent uses %d bytes at most and %d at least: %s", backend, most, slices.Min(samples),
+	var sum int64
+	for _, n := range samples {
+		sum += n
+	}
+	mean := sum / int64(len(samples))
+	t.Logf("with Docker on %s the idle agent uses %d bytes in the mean, from %d to %d: %s", backend, mean, slices.Min(samples), slices.Max(samples),
 		strings.Join(strings.Fields(r.root(t, fmt.Sprintf("grep -E '^(VmRSS|RssAnon|RssFile):' /proc/%d/status", pid))), " "))
-	return most
+	return mean
 }
 
 // uninstall takes Darkpanel off a host whose UFW let routed traffic pass before.
