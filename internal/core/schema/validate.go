@@ -153,6 +153,9 @@ const maxPattern = 80
 func constraint(k jsonschema.ErrorKind) string {
 	switch k := k.(type) {
 	case *kind.Pattern:
+		if words, ok := patternWords(k.Want); ok {
+			return words
+		}
 		if len(k.Want) <= maxPattern {
 			return "must match the pattern " + k.Want
 		}

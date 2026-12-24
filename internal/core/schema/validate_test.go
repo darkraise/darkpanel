@@ -41,7 +41,7 @@ func TestValidateRefuses(t *testing.T) {
 		{"missing field", `{"mode":"fast","password":"p","target":{"host":"a","port":1}}`, "/name", "required"},
 		{"unknown field", strings.Replace(validInput, `"mode"`, `"extra":1,"mode"`, 1), "/extra", "unknown property"},
 		{"wrong type", strings.Replace(validInput, `"name":"web"`, `"name":7`, 1), "/name", "got number, want string"},
-		{"pattern", strings.Replace(validInput, `"name":"web"`, `"name":"Web Server"`, 1), "/name", "must match the pattern ^[a-z][a-z0-9-]*$"},
+		{"pattern", strings.Replace(validInput, `"name":"web"`, `"name":"Web Server"`, 1), "/name", "must have at least 1 character, each a-z, 0-9 or hyphen, and start with a-z"},
 		{"enum", strings.Replace(validInput, `"fast"`, `"slow"`, 1), "/mode", "must be one of fast, safe"},
 		{"nested range", strings.Replace(validInput, `"port":443`, `"port":0`, 1), "/target/port", "must be at least 1"},
 		{"array element", strings.Replace(validInput, `"port":22`, `"port":22,"zone":"x"`, 1), "/backups/0/zone", "unknown property"},
