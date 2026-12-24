@@ -64,6 +64,9 @@ type CronEntry struct {
 	Command  string `json:"command,omitempty"`
 }
 
+// backupsModule owns the timers of the backup plans, which its own page shows.
+const backupsModule = "backups"
+
 // The crontabs jobs.job.list reads.
 const (
 	systemCrontab = "/etc/crontab"
@@ -130,6 +133,15 @@ func (l lister) Read(ctx context.Context, env core.Env, _ ListInput) (JobList, e
 	for _, t := range timers {
 		if slices.ContainsFunc(slugs, func(slug string) bool { return t.Name == timerName(slug) }) {
 			continue
+		}
+		if t.FragmentPath != "" {
+			ours, err := env.Files.Owns(ctx, backupsModule, t.FragmentPath)
+			if err != nil {
+				return JobList{}, err
+			}
+			if ours {
+				continue
+			}
 		}
 		out.Timers = append(out.Timers, OtherTimer{Name: t.Name, Unit: t.Unit, Source: t.FragmentPath, NextRun: stamp(t.Next), LastRun: stamp(t.Last)})
 	}

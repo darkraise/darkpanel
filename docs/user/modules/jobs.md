@@ -60,7 +60,8 @@ Each job's actions menu has **Run now**, which starts it and shows
 
 **Other scheduled tasks** lists the host's other timers and cron entries, each
 with its **Source**, such as `/etc/cron.d/certbot`. Darkpanel never changes
-them.
+them. The timers of its own backup plans are on the
+[Backups](backups.md) tab instead.
 
 ## Use it from the CLI
 

@@ -20,7 +20,12 @@ import (
 func TestList(t *testing.T) {
 	r := newRig(t)
 	r.apply("jobs.job.create", backupInput)
+	const plan = "/etc/systemd/system/darkpanel-backup-daily.timer"
+	if err := r.ownStore.Record(context.Background(), core.OwnedEntry{Module: "backups", Path: plan, Kind: core.OwnedUnit}); err != nil {
+		t.Fatal(err)
+	}
 	r.units.timers = []core.TimerInfo{
+		{Name: "darkpanel-backup-daily.timer", Unit: "darkpanel-backup-daily.service", ActiveState: "active", FragmentPath: plan},
 		{Name: "darkpanel-job-backup.timer", Unit: "darkpanel-job-backup.service", ActiveState: "active",
 			Next: time.Date(2026, 11, 27, 3, 0, 0, 0, time.UTC), Last: time.Date(2026, 11, 26, 3, 0, 0, 0, time.UTC)},
 		{Name: "apt-daily.timer", Unit: "apt-daily.service", ActiveState: "active", FragmentPath: "/usr/lib/systemd/system/apt-daily.timer",
