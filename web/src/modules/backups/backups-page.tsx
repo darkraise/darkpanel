@@ -343,9 +343,10 @@ function SnapshotsTable({ hostId, repo, snapshots, onRestore }: { hostId: string
   )
 }
 
-function Snapshots({ hostId, repos, onRestore }: { hostId: string; repos: Repo[]; onRestore?: (of: RestoreOf) => void }) {
+function Snapshots({ hostId, repos, plans, onRestore }: { hostId: string; repos: Repo[]; plans: BackupPlan[]; onRestore?: (of: RestoreOf) => void }) {
   const [picked, setPicked] = useState<string | null>(null)
-  const repo = repos.find((r) => r.destination === picked)?.destination ?? repos[0]?.destination ?? ""
+  const used = repos.find((r) => plans.some((p) => p.repo === r.destination)) ?? repos.find((r) => r.snapshots > 0) ?? repos[0]
+  const repo = repos.find((r) => r.destination === picked)?.destination ?? used?.destination ?? ""
   const list = useInfiniteQuery({
     queryKey: backupsKey(hostId, "snapshot.list", repo),
     initialPageParam: "",
@@ -606,7 +607,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
           )}
         </section>
         {runsOf !== null && <RunsPanel key={runsOf} hostId={hostId} plan={runsOf} ref={runsRef} onClose={closeRuns} />}
-        <Snapshots hostId={hostId} repos={repos.data.repos} onRestore={admin ? setRestoring : undefined} />
+        {(repos.data.repos.length === 1 || !plans.isPending) && <Snapshots hostId={hostId} repos={repos.data.repos} plans={plans.data?.plans ?? []} onRestore={admin ? setRestoring : undefined} />}
         <RestoredCopies
           hostId={hostId}
           onDelete={

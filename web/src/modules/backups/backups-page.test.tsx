@@ -543,6 +543,20 @@ describe("snapshots", () => {
     await user.click(await screen.findByRole("option", { name: /^Storage box/ }))
     await waitFor(() => expect(asked).toEqual(["dst-01", "dst-03"]))
   })
+
+  test("with two repositories the list opens on the one that a plan uses", async () => {
+    const asked: unknown[] = []
+    render("read", {
+      [REPOS]: ok({ repos: reposWorst }),
+      [PLANS]: ok({ plans: [{ ...plansDefault[0], repo: "dst-03" }] }),
+      [SNAPSHOTS]: (c) => {
+        asked.push((c.body as { input: { repo: string } }).input.repo)
+        return ok({ snapshots: [] })
+      },
+    })
+    expect(await screen.findByText("No snapshots yet. The first run of a plan makes them.")).toBeTruthy()
+    expect(asked).toEqual(["dst-03"])
+  })
 })
 
 describe("roles and states", () => {
