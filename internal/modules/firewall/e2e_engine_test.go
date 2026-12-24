@@ -121,6 +121,41 @@ func TestE2EApplyVerifyRevert(t *testing.T) {
 	}
 }
 
+// TestE2EEnableAfterARevertedEnable: the revert of the first enable puts the
+// package's template of the user rules back while UFW's chains stay, and the
+// next enable applies all the same.
+func TestE2EEnableAfterARevertedEnable(t *testing.T) {
+	ctx := context.Background()
+	h := newE2EHost(t, "fresh", "fresh")
+	eng := eeEngine(t, h)
+	template := h.config().Files["/etc/ufw/user6.rules"].Data
+
+	_, cv, err := eePlanApply(t, eng, "firewall.rule.add",
+		`{"rule":{"action":"allow","direction":"in","proto":"tcp","from":"203.0.113.0/24","to":"any","toPort":"22","family":"v4"}}`)
+	if err == nil {
+		_, err = eng.Confirm(ctx, eeUser, cv.ID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []string{"first", "second"} {
+		h.ran = nil
+		_, cv, err := eePlanApply(t, eng, "firewall.state.enable", `{}`)
+		if err != nil || cv.State != core.StatePending || cv.Error != nil {
+			t.Fatalf("%s enable = %+v (%v), want pending after verify", turn, cv, err)
+		}
+		if want := []string{"--force enable", "reload"}; !slices.Equal(h.ran, want) {
+			t.Errorf("%s enable ran %q, want %q", turn, h.ran, want)
+		}
+		if cv, err = eng.Revert(ctx, eeUser, cv.ID); err != nil || cv.State != core.StateReverted {
+			t.Fatalf("revert of the %s enable = %+v (%v), want reverted", turn, cv, err)
+		}
+		if !bytes.Equal(h.config().Files["/etc/ufw/user6.rules"].Data, template) || ufwNeverStarted(h.loaded) {
+			t.Fatalf("after the revert of the %s enable the template is not back beside UFW's chains", turn)
+		}
+	}
+}
+
 // TestE2EApplyGuard: through the engine, a change that would cut the SSH
 // session is planned with the failing guard and refused at apply; planned
 // with the guard overridden it applies, and confirming keeps it.

@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"os"
@@ -84,9 +85,10 @@ var (
 // Darkpanel does not run), the same live apply with the Docker block's chains
 // loaded when its files change a running UFW, a reload when a restore or a
 // repair changes an active UFW, or none. After "ufw --force enable", Apply also
-// reloads when UFW never started (its first start loads the package's template
-// files, which it rewrites only afterwards) and when UFW's chains are loaded
-// already (ufw-init then loads nothing). The sysctl values are the prediction
+// reloads when UFW never started or its user rules files are not as it writes
+// them (a start loads the package's template files and rewrites them only
+// afterwards), and when UFW's chains are loaded already (ufw-init then loads
+// nothing). The sysctl values are the prediction
 // of UFW's sysctl file for the transition, with a restore's values over them
 // for every key that still exists.
 //
@@ -253,7 +255,7 @@ func (f fw) start(tg *target, cur fwstate.Loaded, running bool) error {
 		return fmt.Errorf("firewall: predict ufw --force enable: %w", err)
 	}
 	tg.pred, tg.final, tg.cmds = pred, enabled, [][]string{enableArgs}
-	if !ufwNeverStarted(cur) {
+	if !ufwNeverStarted(cur) && !rewritesUserRules(tg.cfgN, enabled) {
 		return nil
 	}
 	if tg.pred, err = f.d.predict(enabled, pred, fwstate.TransReload); err != nil {
@@ -264,6 +266,15 @@ func (f fw) start(tg *target, cur fwstate.Loaded, running bool) error {
 	}
 	tg.cmds = append(tg.cmds, reloadArgs)
 	return nil
+}
+
+// rewritesUserRules reports whether the start that leads from cfg to enabled
+// writes another user rules file than the one it has loaded before: the package's
+// template, which a revert of the first enable puts back while UFW's chains stay.
+func rewritesUserRules(cfg, enabled fwstate.Config) bool {
+	return slices.ContainsFunc([]string{"/etc/ufw/user.rules", "/etc/ufw/user6.rules"}, func(p string) bool {
+		return !bytes.Equal(cfg.Files[p].Data, enabled.Files[p].Data)
+	})
 }
 
 // edit predicts what ufw commands make of the configuration.
