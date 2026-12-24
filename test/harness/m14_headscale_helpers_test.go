@@ -267,6 +267,20 @@ func (r *m14hRun) leads(t *testing.T, want string) (s wire.Server) {
 	return s
 }
 
+// proxyReady waits until the API of Nginx Proxy Manager answers.
+func (r *m14hRun) proxyReady(t *testing.T) {
+	t.Helper()
+	if err := eventually(r.ctx, 3*time.Minute, func(ctx context.Context) error {
+		st, err := m14hAsk[npm.InstanceStatus](ctx, r, r.own.id, "npm.instance.status", npm.StatusInput{})
+		if err == nil && (!st.Running || !st.APIReady) {
+			err = fmt.Errorf("harness: Nginx Proxy Manager runs: %t, its API answers: %t", st.Running, st.APIReady)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // check has the controller read the server and its name now. Of a host that it cannot read, and of a name whose server
 // does not answer, it tells what it last knew.
 func (r *m14hRun) check(ctx context.Context, want string) (wire.Server, error) {

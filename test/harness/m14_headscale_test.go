@@ -931,6 +931,8 @@ func (r *m14hRun) reboot(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.leads(t, "ok")
+	// NPM serves the name some time before its API answers, which the next step needs.
+	r.proxyReady(t)
 	r.running(t, r.own)
 	r.running(t, r.other)
 	r.online(t, r.members()...)
