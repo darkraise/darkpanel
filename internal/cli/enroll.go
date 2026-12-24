@@ -184,11 +184,12 @@ func (a *app) activate(cmd *cobra.Command, calls actionCalls, username, code str
 	ch, _, err := a.planAndApply(cmd, calls, map[string]any{"username": username, "code": code}, true)
 	var problem *problemError
 	if errors.As(err, &problem) && problem.Code == errcode.InvalidInput {
-		refusal = problem.Detail
+		var fields []string
 		for _, f := range problem.Fields {
-			if !strings.Contains(refusal, f.Message) {
-				refusal += "; " + strings.TrimPrefix(f.Path, "/") + ": " + f.Message
-			}
+			fields = append(fields, strings.TrimPrefix(f.Path, "/")+": "+f.Message)
+		}
+		if refusal = strings.Join(fields, "; "); refusal == "" {
+			refusal = problem.Detail
 		}
 		return refusal, err
 	}

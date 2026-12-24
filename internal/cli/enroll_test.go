@@ -88,7 +88,7 @@ func TestEnrollmentAsksForTheCodeAgain(t *testing.T) {
 	sock := newFakeSocket(t, slices.Concat(created, activation("000000", "failed"), []exchange{notDigits}, activation(code, "completed"))...)
 	args := []string{"user", "create", "--username", "ann", "--yes", "--socket", sock}
 	out, errOut, exit := cliEnv{terminal: true, secrets: []string{testUserPassword, testUserPassword, "000000", "12", code}}.run(t, args...)
-	for _, s := range []string{"code: does not match the authenticator\n", "code: must be six digits\n"} {
+	for _, s := range []string{"code: does not match the authenticator\n", "\ncode: must be six digits\n"} {
 		if !strings.Contains(errOut, s) {
 			t.Errorf("err lacks %q: %q", s, errOut)
 		}
