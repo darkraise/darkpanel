@@ -326,6 +326,10 @@ func TestHealthNFT(t *testing.T) {
 		}, []dockerfw.Issue{broken("IPv4 forwarding is off.", "Containers have no connections.", false, "sudo sysctl -w net.ipv4.ip_forward=1")}},
 		"IPv6 forwarding is off": {func(_ *testing.T, h *nbHost) { h.sysctl["net/ipv6/conf/all/forwarding"] = "0" }, []dockerfw.Issue{
 			broken("IPv6 forwarding is off.", "Containers have no IPv6 connections, and Docker loses its networks with IPv6 at its next start.", false, `printf '%s\n' `+lines6+conf)}},
+		"IPv6 forwarding is off, and Docker does not look": {func(_ *testing.T, h *nbHost) {
+			h.sysctl["net/ipv6/conf/all/forwarding"] = "0"
+			h.write(daemon, []byte(`{"ip-forward": false}`))
+		}, []dockerfw.Issue{broken("IPv6 forwarding is off.", "Containers have no IPv6 connections.", false, `printf '%s\n' `+lines6+conf)}},
 		"routed traffic passes":   {func(t *testing.T, h *nbHost) { h.routed(t) }, []dockerfw.Issue{routedRow}},
 		"the unit is off":         {func(t *testing.T, h *nbHost) { remove(t, h, gateWants) }, []dockerfw.Issue{noUnit("published ports stay closed until the agent runs.")}},
 		"the unit is another one": {func(_ *testing.T, h *nbHost) { h.write(gateUnit, []byte("[Service]\nExecStart=/bin/true\n")) }, []dockerfw.Issue{noUnit("published ports stay closed until the agent runs.")}},
@@ -335,6 +339,12 @@ func TestHealthNFT(t *testing.T) {
 		"IPv4 forwarding is off at boot": {func(_ *testing.T, h *nbHost) {
 			h.write(sysctls, []byte(strings.Replace(nbForwards, "ip_forward = 1", "ip_forward = 0", 1)))
 		}, []dockerfw.Issue{degraded("IPv4 forwarding is not turned on at boot.", "After the next start Docker does not start.", false, `printf '%s\n' 'net.ipv4.ip_forward = 1' `+conf)}},
+		"forwarding is off at boot, and Docker does not look": {func(_ *testing.T, h *nbHost) {
+			h.write(sysctls, nil)
+			h.write(daemon, []byte(`{"ip-forward": false}`))
+		}, []dockerfw.Issue{
+			degraded("IPv4 forwarding is not turned on at boot.", "After the next start containers have no connections.", false, `printf '%s\n' 'net.ipv4.ip_forward = 1' `+lines6+conf),
+			degraded("IPv6 forwarding is not turned on at boot.", "After the next start containers have no IPv6 connections.", false, `printf '%s\n' 'net.ipv4.ip_forward = 1' `+lines6+conf)}},
 		"a later file turns IPv4 forwarding off at boot": {func(_ *testing.T, h *nbHost) {
 			h.write("/etc/sysctl.d/99-sysctl.conf", []byte("net.ipv4.ip_forward = 0\n"))
 		}, []dockerfw.Issue{degraded("IPv4 forwarding is not turned on at boot.",
@@ -462,6 +472,26 @@ func TestHealthBeforeTheMove(t *testing.T) {
 	check("everything", dockerfw.TableLoaded, "", true)
 	h.write(gatePath, []byte("another table"))
 	check("the file of another table", dockerfw.TableLoaded, "", false)
+
+	h.write("/etc/sysctl.d/60-docker-forwarding.conf", []byte(nbForwards))
+	rows := func() []string {
+		out := []string{}
+		for _, is := range h.status(t).Issues {
+			out = append(out, string(is.Level)+" "+is.Reason)
+		}
+		return out
+	}
+	before := rows()
+	h.write("/etc/sysctl.d/60-docker-forwarding.conf", nil)
+	h.sysctl["net/ipv4/ip_forward"], h.sysctl["net/ipv6/conf/all/forwarding"], h.sysctl["net/ipv6/conf/eth0/accept_ra"] = "0", "0", "1"
+	h.routes = []netstat.Route{{Type: "unicast", Protocol: netstat.RouteProtoRA, Dst: netip.MustParsePrefix("::/0"), OutIface: "eth0"}}
+	h.active = true
+	h.write("/etc/systemd/system/sysinit.target.wants/nftables.service", nil)
+	got := slices.DeleteFunc(rows(), func(row string) bool { return slices.Contains(before, row) })
+	if want := []string{"broken IPv4 forwarding is off.", "broken IPv6 forwarding is off.", "degraded IPv4 forwarding is not turned on at boot.",
+		"degraded IPv6 forwarding is not turned on at boot.", "degraded eth0 loses its IPv6 route when forwarding is turned on.", "degraded nftables.service is running."}; !slices.Equal(got, want) {
+		t.Errorf("without forwarding: issues %q, want %q", got, want)
+	}
 }
 
 // TestNamedTwice: a Docker whose backend stands both in its settings and on its command
