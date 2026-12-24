@@ -69,6 +69,7 @@ type Service struct {
 	// wait for the host's agent or for a request while it holds mu.
 	checks     context.Context
 	stopChecks context.CancelFunc
+	onTailnet  atomic.Bool // whether the last look found a Tailscale address
 
 	mu     sync.Mutex        // serialises checks and Shutdown
 	ts     *TailscaleWatcher // nil without the tailscale listener
@@ -89,7 +90,11 @@ func Start(ctx context.Context, cfg Config) (*Service, error) {
 	s := &Service{cfg: cfg, leaf: NewLeaf(cfg.Authority, cfg.Clock, cfg.Hostname)}
 	s.checks, s.stopChecks = context.WithCancel(context.Background())
 	if cfg.Sources != nil {
-		s.leaf.useSources(*cfg.Sources)
+		sources := *cfg.Sources
+		if HasTailscale(cfg.Specs) {
+			sources.OnTailnet = s.onTailnet.Load
+		}
+		s.leaf.useSources(sources)
 	}
 	s.tls = s.leaf.TLSConfig()
 	s.set = NewSet(SetConfig{Handler: cfg.Handler, BaseContext: cfg.BaseContext, TLS: s.tls, Bind: cfg.Bind, Log: cfg.Log,
@@ -100,6 +105,7 @@ func Start(ctx context.Context, cfg Config) (*Service, error) {
 			return nil, err
 		}
 		s.ts = ts
+		s.onTailnet.Store(len(ts.Addrs()) > 0)
 	}
 	if err := s.apply(ctx); err != nil {
 		_ = s.set.Shutdown(ctx)
@@ -163,6 +169,7 @@ func (s *Service) check() {
 	defer cancel()
 	if s.ts != nil {
 		s.ts.Refresh(ctx)
+		s.onTailnet.Store(len(s.ts.Addrs()) > 0)
 	}
 	if err := s.apply(ctx); err != nil {
 		s.cfg.Log.Warn("listen: not every listener is bound; retrying at the next check", "err", err)

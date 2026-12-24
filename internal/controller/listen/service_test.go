@@ -241,6 +241,46 @@ func TestServiceFollowsAddressChanges(t *testing.T) {
 	}
 }
 
+// The agent answers each question about the certificate of a Tailscale that is
+// not there with an error in its log, so a host without an address asks none.
+func TestServiceAsksForNoCertificateWithoutTailscale(t *testing.T) {
+	f := newServiceFixture(t)
+	r := &tcReader{answer: func(context.Context, int) (json.RawMessage, error) { return nil, errors.New("no tailscaled") }}
+	deps := r.deps(nil)
+	s, err := Start(context.Background(), Config{
+		Specs: mustSpecs(t), Hostname: "panel", DB: f.db, Authority: f.auth, Clock: f.clock, Handler: schemeHandler(),
+		Interfaces: f.ifs.list, Bind: f.binder.bind, Sources: &deps,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Shutdown(context.Background()) }()
+	shake := func() {
+		_, _ = s.leaf.GetCertificate(&tls.ClientHelloInfo{ServerName: tcName})
+		sharedPairs(deps).wait()
+	}
+	shake()
+	f.clock.Advance(CheckInterval)
+	f.clock.Advance(CheckInterval)
+	if n := r.count(); n != 0 {
+		t.Errorf("%d questions without a Tailscale address, want none", n)
+	}
+	f.ifs.set(true, "100.64.0.1")
+	f.clock.Advance(CheckInterval)
+	if n := r.count(); n == 0 {
+		t.Error("no question once the host has a Tailscale address")
+	}
+}
+
+func mustSpecs(t *testing.T) []Spec {
+	t.Helper()
+	specs, err := ParseSpecs(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return specs
+}
+
 func TestServiceRenewsTheLeaf(t *testing.T) {
 	f := newServiceFixture(t)
 	s, err := f.start(t, "https://192.168.1.5:9443")
@@ -434,11 +474,6 @@ func TestServiceShutdownEndsACheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The cache keeps the system's time, by which its next read is a minute away.
-	cache := sharedPairs(deps)
-	cache.mu.Lock()
-	cache.nextTry = time.Time{}
-	cache.mu.Unlock()
 	checked := make(chan struct{})
 	go func() {
 		defer close(checked)

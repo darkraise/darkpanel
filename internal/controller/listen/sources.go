@@ -20,6 +20,11 @@ type SourceDeps struct {
 	Dispatch    ext.Dispatcher
 	LocalHostID string
 	Log         *slog.Logger
+	// OnTailnet reports whether the host has a Tailscale address. Without one
+	// no source asks for the Tailscale certificate, which the agent would answer
+	// with an error in its log each time. Nil stands for a host that may have one.
+	// It is called from several goroutines.
+	OnTailnet func() bool
 }
 
 func certSources(d SourceDeps) []CertSource { return []CertSource{tailscaleCertSource(d)} }

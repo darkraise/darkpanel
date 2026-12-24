@@ -377,16 +377,10 @@ func TestTcReadErrorsFallThroughAndLogOncePerDistinctError(t *testing.T) {
 		return body, nil
 	}}
 	buf := &logBuffer{}
-	c, clock := tcNewCache(r, slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	c, _ := tcNewCache(r, slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	for i := range failures {
-		for range 6 {
-			if names, err := c.names(context.Background()); names != nil || err != nil {
-				t.Fatalf("names after failure %d = %v, %v; want none and no error", i+1, names, err)
-			}
-			clock.Advance(CheckInterval)
-		}
-		if r.count() != i+1 {
-			t.Fatalf("%d reads in %d minutes without a pair; want one a minute", r.count(), i+1)
+		if names, err := c.names(context.Background()); names != nil || err != nil {
+			t.Fatalf("names after failure %d = %v, %v; want none and no error", i+1, names, err)
 		}
 	}
 	out := buf.String()

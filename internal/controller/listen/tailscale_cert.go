@@ -64,9 +64,8 @@ type pairCache struct {
 	mu      sync.Mutex
 	pair    *certPair
 	loading bool
-	// nextTry gates the reads after a failed one, so a tailscaled that is
-	// absent or has no certificate is not asked again on every handshake and
-	// every check.
+	// nextTry gates the handshake path after a failed read, so a tailscaled
+	// that does not answer is not asked again on every handshake.
 	nextTry time.Time
 	lastErr string
 }
@@ -95,6 +94,10 @@ func newPairCache(d SourceDeps, clock core.Clock) *pairCache {
 
 func (c *pairCache) wait() { c.wg.Wait() }
 
+// off reports whether the host is on no tailnet, so that there is no
+// certificate to ask for.
+func (c *pairCache) off() bool { return c.d.OnTailnet != nil && !c.d.OnTailnet() }
+
 // Certificate serves the cached pair when hello asks for its name. A pair
 // that is due for renewal keeps being served while its refresh runs in the
 // background; the handshake never waits for a read.
@@ -105,7 +108,7 @@ func (c *pairCache) Certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, e
 	now := c.clock.Now()
 	c.mu.Lock()
 	p := c.pair
-	if !c.loading && (p == nil || !now.Before(p.renewAt)) && !now.Before(c.nextTry) {
+	if !c.loading && !c.off() && (p == nil || !now.Before(p.renewAt)) && !now.Before(c.nextTry) {
 		c.loading = true
 		c.wg.Add(1)
 		go c.refresh()
@@ -128,9 +131,11 @@ func (c *pairCache) refresh() {
 }
 
 // names returns the cached pair's name, reading the pair first when there is
-// none, when it was read certRecheck ago (an address change can give the node
-// a new MagicDNS name), or when it is due for renewal. A missing pair and a due
-// one wait for nextTry; only a recheck is read even right after a failure.
+// none and the host is on a tailnet, when it was read certRecheck ago (an
+// address change can give the node a new MagicDNS name), or when it is due for
+// renewal and nextTry has passed.
+// Only a due pair waits for nextTry, so a missing pair or a recheck is read
+// even right after a failure.
 func (c *pairCache) names(ctx context.Context) ([]string, error) {
 	if c.d.Dispatch == nil {
 		return nil, nil
@@ -139,8 +144,10 @@ func (c *pairCache) names(ctx context.Context) ([]string, error) {
 	c.mu.Lock()
 	p, nextTry := c.pair, c.nextTry
 	c.mu.Unlock()
-	mayTry := !now.Before(nextTry)
-	if (p == nil && mayTry) || (p != nil && (now.Sub(p.readAt) >= certRecheck || (!now.Before(p.renewAt) && mayTry))) {
+	if p == nil && c.off() {
+		return nil, nil
+	}
+	if p == nil || now.Sub(p.readAt) >= certRecheck || (!now.Before(p.renewAt) && !now.Before(nextTry)) {
 		rctx, cancel := context.WithTimeout(ctx, c.timeout)
 		c.read(rctx)
 		cancel()
