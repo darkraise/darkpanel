@@ -306,14 +306,19 @@ test("a page can show a refused plan in its own way, and leaves other errors as 
   expect(screen.queryByText("the plan is refused")).toBeNull()
   unmount()
   cdxRender({ [PLAN]: refused("cdx.other") }, { refusal })
-  expect((await screen.findByRole("alert")).textContent).toBe("the plan is refused")
+  expect((await screen.findByRole("alert")).textContent).toBe("the plan is refused. Ports 1: in use")
+})
+
+test("a refused plan names the field and the reason", async () => {
+  cdxRender({ [PLAN]: { status: 400, body: { type: "about:blank", title: "Invalid input", status: 400, detail: "invalid input", code: "request.invalid_input", errors: [{ path: "/name", message: "another host group already has this name" }] } } })
+  expect((await screen.findByRole("alert")).textContent).toBe("Name: another host group already has this name")
 })
 
 const cdxRefusal: ChangeDialogProps["refusal"] = ({ code, message, cause, fields }) => (code.startsWith("cdx.") || cause?.startsWith("cdx.") ? <p>{JSON.stringify([code, message, cause, fields])}</p> : null)
 const CDX_TEXT = "ufw refused the rule"
 
 test.each<[string, StubHandler, unknown[]]>([
-  ["a refused apply", { status: 422, body: { type: "about:blank", title: "Refused", status: 422, detail: CDX_TEXT, code: "cdx.refused", errors: [{ path: "/port", message: "in use" }] } }, ["cdx.refused", CDX_TEXT, null, [{ path: "/port", message: "in use" }]]],
+  ["a refused apply", { status: 422, body: { type: "about:blank", title: "Refused", status: 422, detail: CDX_TEXT, code: "cdx.refused", errors: [{ path: "/port", message: "in use" }] } }, ["cdx.refused", `${CDX_TEXT}. Port: in use`, null, [{ path: "/port", message: "in use" }]]],
   ["a failed change", { body: cdxChange({ state: "failed", error: { code: "cdx.refused", message: CDX_TEXT } }) }, ["cdx.refused", CDX_TEXT, null, []]],
   ["a change that needs repair", { body: cdxChange({ state: "needs_repair", error: { code: "core.needs_repair", message: CDX_TEXT, cause: "cdx.uncertain" } }) }, ["core.needs_repair", CDX_TEXT, "cdx.uncertain", []]],
 ])("a page can show %s in its own way too, and leaves other errors as they are", async (_, answer, want) => {
@@ -328,7 +333,7 @@ test.each<[string, StubHandler, unknown[]]>([
   cdxRender({ [PLAN]: { body: cdxPlan() }, [APPLY]: answer }, { refusal: () => null })
   await waitFor(() => expect(cdxApplyButton().disabled).toBe(false))
   await user.click(cdxApplyButton())
-  expect((await screen.findByRole("alert")).textContent).toBe(CDX_TEXT)
+  expect((await screen.findByRole("alert")).textContent).toBe(want[1])
 })
 
 const cdxRefused: StubHandler = { status: 422, body: { type: "about:blank", title: "Refused", status: 422, detail: CDX_TEXT, code: "cdx.refused" } }

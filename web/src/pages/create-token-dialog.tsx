@@ -17,8 +17,8 @@ import {
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
-import { ApiError, TOKENS_QUERY_KEY, applyPlan, changeError, errorMessage, planAction } from "@/api/client"
-import type { FieldError, NewToken, Scope } from "@/api/types"
+import { TOKENS_QUERY_KEY, applyPlan, changeError, errorMessage, planAction } from "@/api/client"
+import type { NewToken, Scope } from "@/api/types"
 
 const SCOPES: Array<{ value: Scope; label: string; description: string }> = [
   { value: "read", label: "Read", description: "Reads hosts, resources, changes and the audit log." },
@@ -26,17 +26,12 @@ const SCOPES: Array<{ value: Scope; label: string; description: string }> = [
   { value: "admin", label: "Admin", description: "Can change everything: users, hosts, restores, stored credentials and tokens." },
 ]
 
-interface Failure {
-  message: string
-  fields: FieldError[]
-}
-
 export function CreateTokenDialog() {
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<Scope>("read")
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<Failure | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<NewToken | null>(null)
 
   // Closing forgets the token, so it is shown exactly once. While a creation
@@ -58,7 +53,7 @@ export function CreateTokenDialog() {
     const form = new FormData(event.currentTarget)
     const name = String(form.get("name") ?? "").trim()
     if (name === "") {
-      setError({ message: "Enter a name for the token.", fields: [] })
+      setError("Enter a name for the token.")
       return
     }
     setBusy(true)
@@ -72,13 +67,13 @@ export function CreateTokenDialog() {
       const change = await applyPlan<NewToken>(plan)
       const failure = changeError(change)
       if (failure !== null || change.output === null) {
-        setError({ message: failure ?? "The controller returned no token.", fields: [] })
+        setError(failure ?? "The controller returned no token.")
         return
       }
       setCreated(change.output)
       void client.invalidateQueries({ queryKey: TOKENS_QUERY_KEY })
     } catch (err) {
-      setError({ message: errorMessage(err), fields: err instanceof ApiError ? err.fields : [] })
+      setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -127,16 +122,7 @@ export function CreateTokenDialog() {
             </div>
             {error !== null && (
               <Alert variant="destructive" role="alert">
-                <AlertDescription>
-                  <p>{error.message}</p>
-                  {error.fields.length > 0 && (
-                    <ul className="mt-1 list-disc pl-5">
-                      {error.fields.map((field, i) => (
-                        <li key={i}>{`${field.path}: ${field.message}`}</li>
-                      ))}
-                    </ul>
-                  )}
-                </AlertDescription>
+                <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
             <DialogFooter>

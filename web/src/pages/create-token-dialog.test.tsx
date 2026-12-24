@@ -123,11 +123,7 @@ test("lists the field errors of an invalid input", async () => {
   })
   renderWithProviders(<CreateTokenDialog />)
   const dialog = await fillAndCreate(userEvent.setup())
-  expect((await within(dialog).findByText("invalid request")).textContent).toBe("invalid request")
-  expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "/name: must not contain control characters",
-    "/expiresInDays: must be at most 365",
-  ])
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("invalid request. Name: must not contain control characters; Expires in days: must be at most 365")
 })
 
 test("asks for a name when the name is blank and sends nothing", async () => {

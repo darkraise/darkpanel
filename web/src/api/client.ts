@@ -382,8 +382,34 @@ export function getAvailability(hostId: string, module: string): Promise<ModuleA
   return request<ModuleAvailability>("GET", `/api/v1/hosts/${encodeURIComponent(hostId)}/modules/${encodeURIComponent(module)}/availability`)
 }
 
+// Details that say only that some field is wrong; the fields say which and why.
+const VAGUE = new Set(["invalid input", "input does not match the action's schema"])
+
+// fieldName is a JSON pointer in words: "/controllerAddress" is "Controller address"
+// and "/ports/0/host" is "Ports 1 host". A part that is no name of ours, such as a
+// variable's, stays as it is.
+function fieldName(path: string): string {
+  const parts = path.split("/").slice(1).map((part) => {
+    if (/^\d+$/.test(part)) return String(Number(part) + 1)
+    if (/^[a-z]+([A-Z][a-z]+)*$/.test(part)) return part.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`)
+    return part.replace(/~1/g, "/").replace(/~0/g, "~")
+  })
+  const name = parts.join(" ")
+  return /^[a-z]+( |$)/.test(name) ? name.charAt(0).toUpperCase() + name.slice(1) : name
+}
+
+// fieldReasons says which fields were refused and why.
+export function fieldReasons(fields: readonly FieldError[]): string {
+  return fields.map((f) => (fieldName(f.path) === "" ? f.message : `${fieldName(f.path)}: ${f.message}`)).join("; ")
+}
+
+// errorMessage is what a page says of err, with the refused fields that the
+// error's own detail leaves out.
 export function errorMessage(err: unknown): string {
-  return err instanceof ApiError ? err.message : "Something went wrong. Try again."
+  if (!(err instanceof ApiError)) return "Something went wrong. Try again."
+  const untold = err.fields.filter((f) => f.message !== "" && !err.message.includes(f.message))
+  if (untold.length === 0) return err.message
+  return VAGUE.has(err.message) ? fieldReasons(untold) : `${err.message}. ${fieldReasons(untold)}`
 }
 
 // changeInProgress reports whether a change has not ended yet.

@@ -30,7 +30,7 @@ import {
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { renderWithProviders, stubFetch } from "@/test/utils"
-import type { Change, Plan } from "./types"
+import type { Change, FieldError, Plan } from "./types"
 
 function respond(status: number, body?: unknown, headers: Record<string, string> = {}): Response {
   const h = new Headers(headers)
@@ -264,6 +264,16 @@ describe("change helpers", () => {
 })
 
 describe("messages", () => {
+  test.each<[string, FieldError[], string]>([
+    ["invalid input", [{ path: "/name", message: "another host group already has this name" }], "Name: another host group already has this name"],
+    ["input does not match the action's schema", [{ path: "/controllerAddress", message: "required" }, { path: "/ports/0/host", message: "got null, want string" }], "Controller address: required; Ports 1 host: got null, want string"],
+    ["the batch is invalid", [{ path: "/env/MY_VAR~1a", message: "is too long" }], "the batch is invalid. Env MY_VAR/a: is too long"],
+    ["input does not match the action's schema", [{ path: "", message: "input is empty" }], "input is empty"],
+    ["port 80 is in use", [{ path: "/port", message: "port 80 is in use" }], "port 80 is in use"],
+  ])("errorMessage names the refused fields that %j leaves out", (detail, fields, text) => {
+    expect(errorMessage(new ApiError(400, "request.invalid_input", detail, fields))).toBe(text)
+  })
+
   test("errorMessage shows an ApiError's detail and a generic line otherwise", () => {
     expect(errorMessage(new ApiError(409, "module.unavailable", "the module is unavailable"))).toBe("the module is unavailable")
     expect(errorMessage(new Error("boom"))).toBe("Something went wrong. Try again.")

@@ -18,7 +18,8 @@ export interface Failure {
 }
 
 export function failureOf(err: unknown): Failure {
-  return err instanceof ApiError ? { code: err.code, message: err.message, fields: err.fields } : { code: "", message: errorMessage(err), fields: [] }
+  const message = errorMessage(err)
+  return err instanceof ApiError ? { code: err.code, message, fields: err.fields } : { code: "", message, fields: [] }
 }
 
 // endOf is the change that says why change ended with an error. A composite's own

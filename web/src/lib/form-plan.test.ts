@@ -23,7 +23,7 @@ async function refusedBy(problem: { status?: number; code: string; detail: strin
   return result.current.refused
 }
 
-test("each refused item of a list is kept under its place, and the first of them for the list", async () => {
+test("each refused item of a list is kept under its place, and the first of them for the list; one without a field is named", async () => {
   const errors = [
     { path: "/name", message: "exists already" },
     { path: "/hosts/2", message: "is offline" },
@@ -36,6 +36,7 @@ test("each refused item of a list is kept under its place, and the first of them
     hosts: "is offline",
     "hosts/2": "is offline",
     "hosts/11": "is no address",
+    "": "Mtu: is too small",
   })
 })
 

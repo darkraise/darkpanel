@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { ApiError, errorMessage, planAction } from "@/api/client"
-import type { Plan } from "@/api/types"
+import { ApiError, errorMessage, fieldReasons, planAction } from "@/api/client"
+import type { FieldError, Plan } from "@/api/types"
 import { focusFirstInvalid } from "./focus-invalid"
 
 export interface FormPlanOptions {
@@ -17,10 +17,11 @@ export interface FormPlanOptions {
 
 // refusedFields are the messages of an error by the form's field, those of a
 // list's items also by their place, such as "hosts/2", or by that alone when the
-// form has a field for it, and the error's own text under "" when it names none
-// of the fields.
+// form has a field for it, and under "" what the form has no field for: the
+// error's own text when it names none of the fields.
 export function refusedFields(err: unknown, fields: readonly string[]): Record<string, string> {
   const found: Record<string, string> = {}
+  const elsewhere: FieldError[] = []
   for (const f of err instanceof ApiError ? err.fields : []) {
     const own = fields.find((n) => f.path === `/${n}`)
     if (own !== undefined) {
@@ -30,13 +31,17 @@ export function refusedFields(err: unknown, fields: readonly string[]): Record<s
     // A setting inside a group shows at its own field.
     const parts = f.path.split("/")
     const at = parts.findIndex((p) => fields.includes(p))
-    if (at === -1) continue
+    if (at === -1) {
+      elsewhere.push(f)
+      continue
+    }
     const name = parts[at]!
     found[name] ??= f.message
     const item = parts[at + 1] ?? ""
     if (/^\d+$/.test(item)) found[`${name}/${item}`] ??= f.message
   }
   if (Object.keys(found).length === 0) found[""] = errorMessage(err)
+  else if (elsewhere.length > 0) found[""] = fieldReasons(elsewhere)
   return found
 }
 
