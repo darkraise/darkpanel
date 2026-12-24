@@ -273,7 +273,9 @@ that a container publishes, the change fails and holds nothing back. A common
 reason comes in Darkpanel's words with the code `docker.not_possible`. Any other
 has the code `docker.failed` and Docker's own words, which only admins of the
 host see, because they can quote a command line or a file. A restart stops the container first, so one
-that cannot start again is stopped afterwards, and the message says so. Only
+that cannot start again is stopped afterwards, and the message says so. With the
+code `docker.failed` only admins read that; everybody sees the container's state on
+its page. Only
 when Docker's answer is lost, as when its service stops in between, does the
 change end in `needs_repair` and hold Docker's other changes on the host. Two
 minutes later, run `darkpanel change resolve <id> reconcile --effect 1`, which
