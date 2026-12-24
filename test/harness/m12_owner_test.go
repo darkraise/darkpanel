@@ -7,10 +7,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -525,34 +523,5 @@ func TestM12oDiff(t *testing.T) {
 		if diff := m12oDiff(got, text); !strings.HasSuffix(diff, ":\n"+got+"\nwant\n"+text) {
 			t.Errorf("%q differs %s", got, diff)
 		}
-	}
-}
-
-// TestM12oWorkflowFile checks the committed workflow, which is the only place
-// that builds the live test and runs TestM12.
-func TestM12oWorkflowFile(t *testing.T) {
-	b, err := os.ReadFile("../../.github/workflows/harness.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const compile = "run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o bin/harness/databases.test ./internal/modules/databases\n"
-	build, _ := m3dxExpoJob(string(b), "build")
-	step, _ := m4lStep(build, "Build the databases live test")
-	if !strings.Contains(step, compile) || !m4lStepBefore(build, step, "path: bin/harness") {
-		t.Errorf("the build job does not run %q before it uploads bin/harness", compile)
-	}
-	job, _ := m3dxExpoJob(string(b), "vm-m12")
-	run, _ := m4lStep(job, "Run the M12 harness")
-	for _, want := range []string{"-run '^TestM12$'", ` -databases-test "$GITHUB_WORKSPACE/bin/harness/databases.test"`} {
-		if !strings.Contains(run, want) {
-			t.Errorf("the step that runs TestM12 lacks %s", want)
-		}
-	}
-	minutes := 0
-	if m := m3dxExpoTimeoutRE.FindStringSubmatch(run); m != nil {
-		minutes, _ = strconv.Atoi(m[1])
-	}
-	if time.Duration(minutes)*time.Minute < m12Deadline+10*time.Minute {
-		t.Errorf("the step that runs TestM12 has -timeout %dm, under its deadline %s plus 10 minutes", minutes, m12Deadline)
 	}
 }

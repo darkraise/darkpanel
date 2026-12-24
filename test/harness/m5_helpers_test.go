@@ -26,7 +26,7 @@ import (
 var m5Flag = flag.Bool("m5", false, "run the M5 node scenarios; needs -os and -m2, and each M5 test is a go test run of its own")
 
 // m5Deadline bounds TestM5Node, a go test run of its own that needs -os, -m2
-// and -m5. The vm-m5 job runs it in a step whose -timeout is 70 minutes: this
+// and -m5. The workflow runs it with a -timeout of 70 minutes: this
 // deadline plus 10 minutes for the cleanups that stop the VMs.
 const m5Deadline = 60 * time.Minute
 

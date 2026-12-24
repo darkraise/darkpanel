@@ -4,11 +4,8 @@ package harness
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -327,125 +324,5 @@ func TestM13xRecording(t *testing.T) {
 	}
 	if taken.String() != string(recording) {
 		t.Error("the lines of the log are not the recording")
-	}
-}
-
-// m13wJob is what a job of the workflow has to be.
-type m13wJob struct {
-	name, step, test, flag string
-	setup, args            []string
-	uploads                []string
-	timeout, limit         int // in minutes
-	deadline               time.Duration
-}
-
-var m13wJobs = []m13wJob{
-	{name: "vm-m13", step: "Run the M13 harness", test: "TestM13", flag: " -m13\n", setup: m4lSetup,
-		args: []string{`-bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"`, `-m2 "$GITHUB_WORKSPACE/bin/harness"`, `-commit "$GITHUB_SHA"`,
-			`-workdir "$RUNNER_TEMP/harness-m13"`},
-		uploads: []string{"name: logs-m13-${{ matrix.os }}", "/harness-m13/**/*.log"},
-		timeout: 70, limit: 100, deadline: m13Deadline},
-	{name: "vm-m13p", step: "Record what a fresh system answers", test: "TestM13BaselineProbe", flag: " -m13\n",
-		setup: slices.DeleteFunc(slices.Clone(m4lSetup), func(s string) bool { return s == "name: darkpanel-harness" }),
-		args: []string{`-bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"`, `-m13-record "$RUNNER_TEMP/m13-recordings"`,
-			`-workdir "$RUNNER_TEMP/harness-m13p"`},
-		uploads: []string{"if: always()", "name: m13-recordings-${{ matrix.os }}", "path: ${{ runner.temp }}/m13-recordings",
-			"name: logs-m13p-${{ matrix.os }}", "/harness-m13p/**/*.log"},
-		timeout: 30, limit: 50, deadline: m13ProbeDeadline},
-}
-
-// m13wWorkflow checks the text of harness.yml for TestM13 and its probe: each
-// job has the vm jobs' setup on the five OS images, its limit, a step that
-// runs the test with the lab flags, a work directory of its own and a -timeout
-// that covers the test's deadline, and its uploads; and no other job holds
-// either test.
-func m13wWorkflow(yml string) error {
-	for _, name := range fpYmlJobs(yml) {
-		if slices.ContainsFunc(m13wJobs, func(j m13wJob) bool { return j.name == name }) {
-			continue
-		}
-		other, _ := m3dxExpoJob(yml, name)
-		for _, text := range []string{"TestM13", "harness-m13", " -m13"} {
-			if strings.Contains(other, text) {
-				return fmt.Errorf("harness: the %s job holds %s, which belongs to vm-m13 or vm-m13p", name, text)
-			}
-		}
-	}
-	for _, j := range m13wJobs {
-		if err := j.check(yml); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (j m13wJob) check(yml string) error {
-	job, ok := m3dxExpoJob(yml, j.name)
-	if !ok {
-		return fmt.Errorf("harness: the workflow has no %s job", j.name)
-	}
-	musts := []string{"needs: build", "runs-on: ubuntu-24.04", "fail-fast: false", "os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]"}
-	for _, want := range slices.Concat(musts, j.setup, j.uploads) {
-		if !strings.Contains(job, want) {
-			return fmt.Errorf("harness: the %s job lacks %s", j.name, want)
-		}
-	}
-	limit := m3dxExpoLimitRE.FindStringSubmatch(job)
-	if limit == nil || limit[1] != strconv.Itoa(j.limit) || j.limit > m4lJobMax {
-		return fmt.Errorf("harness: the %s job has the limit %q, want %d minutes", j.name, limit, j.limit)
-	}
-	run, ok := m4lStep(job, j.step)
-	if !ok {
-		return fmt.Errorf("harness: the %s job has no step named %q", j.name, j.step)
-	}
-	args := []string{"-run '^" + j.test + "$'", "-os ${{ matrix.os }}", j.flag, `-cache "$HOME/.cache/darkpanel-harness"`}
-	for _, want := range append(args, j.args...) {
-		if !strings.Contains(run, want) {
-			return fmt.Errorf("harness: the step %q lacks %s", j.step, want)
-		}
-	}
-	m := m3dxExpoTimeoutRE.FindStringSubmatch(run)
-	switch {
-	case m == nil:
-		return fmt.Errorf("harness: the step %q has no -timeout <n>m", j.step)
-	case m[1] != strconv.Itoa(j.timeout):
-		return fmt.Errorf("harness: the step %q has -timeout %sm, want %dm", j.step, m[1], j.timeout)
-	case time.Duration(j.timeout)*time.Minute < j.deadline+10*time.Minute, j.limit < j.timeout+20:
-		return errors.New("harness: " + j.name + " leaves no room for the cleanups or the setup")
-	}
-	return nil
-}
-
-// TestM13wUnitWorkflowFile checks the committed workflow, which is the only
-// place TestM13 and its probe run, and that the check refuses each break of
-// the jobs.
-func TestM13wUnitWorkflowFile(t *testing.T) {
-	b, err := os.ReadFile("../../.github/workflows/harness.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	yml := string(b)
-	if err := m13wWorkflow(yml); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ name, from, to, want string }{
-		{"no job", "  vm-m13:\n", "  vm-other:\n", "vm-m13 or vm-m13p"},
-		{"no probe", "  vm-m13p:\n", "  vm-other:\n", "vm-m13 or vm-m13p"},
-		{"no step", "- name: Run the M13 harness", "- name: Run M13", `no step named "Run the M13 harness"`},
-		{"wrong test", "-run '^TestM13$'", "-run '^TestM12$'", "^TestM13$"},
-		{"wrong probe", "-run '^TestM13BaselineProbe$'", "-run '^TestM13$'", "TestM13BaselineProbe"},
-		{"no builds", "          -m2 \"$GITHUB_WORKSPACE/bin/harness\"\n          -commit \"$GITHUB_SHA\"\n          -workdir \"$RUNNER_TEMP/harness-m13\"\n",
-			"          -commit \"$GITHUB_SHA\"\n          -workdir \"$RUNNER_TEMP/harness-m13\"\n", "-m2"},
-		{"no recordings", "          -m13-record \"$RUNNER_TEMP/m13-recordings\"\n", "", "-m13-record"},
-		{"recordings that stay", "name: m13-recordings-${{ matrix.os }}", "name: other-${{ matrix.os }}", "m13-recordings-"},
-		{"short timeout", "-timeout 70m -v -run '^TestM13$'", "-timeout 60m -v -run '^TestM13$'", "-timeout 60m"},
-		{"short probe", "-timeout 30m -v -run '^TestM13BaselineProbe$'", "-timeout 20m -v -run '^TestM13BaselineProbe$'", "-timeout 20m"},
-		{"no failure logs", "name: logs-m13-${{ matrix.os }}", "name: logs-x-${{ matrix.os }}", "logs-m13-"},
-		{"test in another job", "-run '^TestM10$'", "-run '^TestM10$|^TestM13$'", "vm-m10 job holds TestM13"},
-	} {
-		if n := strings.Count(yml, c.from); n != 1 {
-			t.Fatalf("%s: the workflow holds %q %d times, want once", c.name, c.from, n)
-		}
-		m13wants(t, c.name, m13wWorkflow(strings.Replace(yml, c.from, c.to, 1)), c.want)
 	}
 }

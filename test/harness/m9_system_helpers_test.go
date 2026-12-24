@@ -25,7 +25,7 @@ import (
 var m9Flag = flag.Bool("m9", false, "run the M9 system module scenarios; needs -os and -m2")
 
 // m9Deadline bounds one TestM9System scenario, each of which boots a lab of
-// its own. The m9-system job runs them all in one step.
+// its own. The workflow runs them in two commands.
 const m9Deadline = 40 * time.Minute
 
 // m9ApplyTimeout covers the longest apply timeout of the system module, the

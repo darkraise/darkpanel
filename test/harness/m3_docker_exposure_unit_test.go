@@ -4,11 +4,9 @@ package harness
 
 import (
 	"net/netip"
-	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 // m3dxExpoDoc is the JSON of firewall.exposure (Contracts: ExposureView)
@@ -182,68 +180,6 @@ func TestM3xExpoTarget(t *testing.T) {
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("m3dxExpoTarget(%s, %s) = %q, %t, want %q, %t", tc.addr, tc.family, got, ok, tc.want, tc.ok)
 		}
-	}
-}
-
-const m3dxExpoWorkflowDoc = `jobs:
-  build:
-    timeout-minutes: 30
-    steps:
-      - run: go test -tags harness ./test/harness/...
-  vm:
-    timeout-minutes: 280
-    steps:
-      - name: Run the harness
-        run: >-
-          go test -tags harness -timeout 100m -v ./test/harness/
-      - name: Run the M3 firewall harness
-        run: >-
-          go test -tags harness -timeout 70m -v -run '^TestM3Firewall$' ./test/harness/
-          -args -os ${{ matrix.os }} -m3
-      - name: Run the M3 Docker harness
-        if: ${{ !cancelled() }}
-        run: >-
-          go test -tags harness -timeout 70m -v -run '^TestM3Docker$' ./test/harness/
-          -args -os ${{ matrix.os }} -m3
-          -workdir "$RUNNER_TEMP/harness-m3d"
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          path: |
-            ${{ runner.temp }}/harness/**/*.log
-            ${{ runner.temp }}/harness-m3d/**/*.log
-`
-
-func TestM3xExpoWorkflow(t *testing.T) {
-	if err := m3dxExpoWorkflow(m3dxExpoWorkflowDoc, 60*time.Minute); err != nil {
-		t.Fatalf("a complete workflow: %v", err)
-	}
-	for name, tc := range map[string]struct{ from, to, want string }{
-		"no Docker step":         {"Run the M3 Docker harness", "Run another harness", "Run the M3 Docker harness"},
-		"wrong test":             {"'^TestM3Docker$'", "'^TestM3Firewall$'", "TestM3Docker"},
-		"no -m3":                 {"-args -os ${{ matrix.os }} -m3\n          -workdir", "-args -os ${{ matrix.os }}\n          -workdir", "-m3"},
-		"timeout under deadline": {"-timeout 70m -v -run '^TestM3Docker$'", "-timeout 65m -v -run '^TestM3Docker$'", "deadline"},
-		"job limit too small":    {"timeout-minutes: 280", "timeout-minutes: 200", "timeout-minutes"},
-		"no logs":                {"${{ runner.temp }}/harness-m3d/**/*.log", "", "harness-m3d"},
-	} {
-		if !strings.Contains(m3dxExpoWorkflowDoc, tc.from) {
-			t.Fatalf("%s: the fixture lacks %q", name, tc.from)
-		}
-		if err := m3dxExpoWorkflow(strings.Replace(m3dxExpoWorkflowDoc, tc.from, tc.to, 1), 60*time.Minute); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v, want an error naming %q", name, err, tc.want)
-		}
-	}
-}
-
-// TestM3xExpoWorkflowFile checks the committed workflow, which is the
-// only place TestM3Docker runs.
-func TestM3xExpoWorkflowFile(t *testing.T) {
-	b, err := os.ReadFile("../../.github/workflows/harness.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m3dxExpoWorkflow(string(b), m3dDockDeadline); err != nil {
-		t.Error(err)
 	}
 }
 

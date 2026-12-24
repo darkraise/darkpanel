@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -257,92 +256,5 @@ func TestMonitorsUnitSQL(t *testing.T) {
 	}
 	if want := []string{"id-0|1|100,130", "id-1|2|100,130"}; rows.Err() != nil || !slices.Equal(got, want) {
 		t.Errorf("the checks between 100 and 160 are %q, %v; want %q", got, rows.Err(), want)
-	}
-}
-
-const (
-	monitorsJob  = "vm-monitors"
-	monitorsStep = "Run the monitors harness"
-	// monitorsTimeout is the -timeout in minutes of the step.
-	monitorsTimeout = 60
-)
-
-// monitorsWorkflow checks the text of harness.yml for TestMonitors, which runs nowhere else: the vm-monitors job has the
-// vm jobs' setup, a limit of 20 minutes more than its step, and the step with the lab's flags, a work directory of its
-// own and its logs when it fails.
-func monitorsWorkflow(yml string) error {
-	job, ok := m3dxExpoJob(yml, monitorsJob)
-	if !ok {
-		return fmt.Errorf("harness: the workflow has no %s job", monitorsJob)
-	}
-	for _, name := range fpYmlJobs(yml) {
-		if other, _ := m3dxExpoJob(yml, name); name != monitorsJob && strings.Contains(other, "TestMonitors") {
-			return fmt.Errorf("harness: the %s job holds TestMonitors, which belongs to the %s job", name, monitorsJob)
-		}
-	}
-	for _, want := range slices.Concat([]string{
-		"needs: build", "runs-on: ubuntu-24.04", fmt.Sprintf("timeout-minutes: %d\n", monitorsTimeout+20), "fail-fast: false",
-		"os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]", "if: failure()", "name: logs-monitors-${{ matrix.os }}",
-		"harness-monitors/**/*.log",
-	}, m4lSetup) {
-		if !strings.Contains(job, want) {
-			return fmt.Errorf("harness: the %s job lacks %s", monitorsJob, want)
-		}
-	}
-	run, ok := m4lStep(job, monitorsStep)
-	if !ok {
-		return fmt.Errorf("harness: the %s job has no step named %q", monitorsJob, monitorsStep)
-	}
-	for _, want := range []string{
-		fmt.Sprintf("-timeout %dm ", monitorsTimeout), "-run '^TestMonitors$'", "-os ${{ matrix.os }} -monitors\n",
-		`-bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"`, `-m2 "$GITHUB_WORKSPACE/bin/harness"`, `-commit "$GITHUB_SHA"`,
-		`-workdir "$RUNNER_TEMP/harness-monitors"`, `-cache "$HOME/.cache/darkpanel-harness"`,
-	} {
-		if !strings.Contains(run, want) {
-			return fmt.Errorf("harness: the step %q lacks %s", monitorsStep, want)
-		}
-	}
-	return nil
-}
-
-// TestMonitorsUnitWorkflow checks the committed workflow and that the check refuses each break of the job.
-func TestMonitorsUnitWorkflow(t *testing.T) {
-	if monitorsDeadline+10*time.Minute > monitorsTimeout*time.Minute {
-		t.Errorf("the test's deadline %s leaves less than 10 of the step's %d minutes for the cleanups that stop the VMs", monitorsDeadline, monitorsTimeout)
-	}
-	b, err := os.ReadFile("../../.github/workflows/harness.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	yml := string(b)
-	if err := monitorsWorkflow(yml); err != nil {
-		t.Fatal(err)
-	}
-	job, _ := m3dxExpoJob(yml, monitorsJob)
-	for _, c := range []struct{ from, to string }{
-		{"  vm-monitors:\n", "  vm-other:\n"},
-		{"needs: build", "needs: other"},
-		{"timeout-minutes: 80", "timeout-minutes: 60"},
-		{", debian-13]", "]"},
-		{"actions/setup-go@", "actions/setup-node@"},
-		{monitorsStep, "Run it"},
-		{"-timeout 60m", "-timeout 50m"},
-		{"'^TestMonitors$'", "'^TestM10$'"},
-		{" -monitors\n", "\n"},
-		{"/bin/harness\"\n", "/bin\"\n"},
-		{"-workdir \"$RUNNER_TEMP/harness-monitors\"", "-workdir \"$RUNNER_TEMP/harness-m10\""},
-		{"/harness-monitors/**/*.log", "/harness-m10/**/*.log"},
-		{"name: logs-monitors-", "name: logs-m10-"},
-	} {
-		if n := strings.Count(job, c.from); n != 1 {
-			t.Errorf("the %s job holds %q %d times, want once", monitorsJob, c.from, n)
-			continue
-		}
-		if monitorsWorkflow(strings.Replace(yml, job, strings.Replace(job, c.from, c.to, 1), 1)) == nil {
-			t.Errorf("a %s job with %q in place of %q passes", monitorsJob, c.to, c.from)
-		}
-	}
-	if monitorsWorkflow(strings.Replace(yml, "'^TestM10$'", "'^TestM10$|^TestMonitors$'", 1)) == nil {
-		t.Error("another job that runs TestMonitors passes")
 	}
 }

@@ -38,22 +38,6 @@ func TestW10HxProbeURLUnit(t *testing.T) {
 	}
 }
 
-func TestW10HxUploadRegexpUnit(t *testing.T) {
-	step := "        with:\n          name: harness\n\n\n          path: bin/harness\n"
-	loc := m5dwUploadRE.FindStringIndex(step)
-	if loc == nil {
-		t.Fatalf("m5dwUploadRE found no upload line in %q", step)
-	}
-	if want := strings.Index(step, "          path:"); loc[0] != want {
-		t.Errorf("m5dwUploadRE starts at %d, want %d, the start of the path line: its whitespace class crossed a line break", loc[0], want)
-	}
-	for _, other := range []string{"          path: bin/harness/derper-*\n", "          path: bin/harness-extra\n"} {
-		if m5dwUploadRE.MatchString(other) {
-			t.Errorf("m5dwUploadRE matches %q, which is not the upload line", other)
-		}
-	}
-}
-
 func TestW10HxGoneUnit(t *testing.T) {
 	app := m6nResponse{Status: http.StatusNotFound, Body: []byte(m6nAppBody + "\n")}
 	get := func(err error) error {

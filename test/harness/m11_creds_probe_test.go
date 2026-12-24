@@ -12,7 +12,7 @@ import (
 	"github.com/darkraise/darkpanel/test/harness/vm"
 )
 
-// m11CredsDeadline stays under the 15-minute -timeout of the vm-m11c step,
+// m11CredsDeadline stays under the 20-minute -timeout of its command,
 // so the lab's cleanups run before go test kills the binary.
 const m11CredsDeadline = 12 * time.Minute
 

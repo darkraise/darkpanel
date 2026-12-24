@@ -17,7 +17,7 @@ const m11XfsDeadline = 30 * time.Minute
 
 // TestM11SwapOnXfs runs the swap file's create, resize and remove through
 // the tuning actions on an agent whose root is xfs, across a reboot. The
-// workflow's vm-m11-xfs job selects it with -os ubuntu-24.04, -m2 and -m11.
+// workflow's vm-xfs job selects it with -os ubuntu-24.04, -m2 and -m11.
 func TestM11SwapOnXfs(t *testing.T) {
 	if *osFlag == "" || *m2Flag == "" || !*m11Flag {
 		t.Skip("no -os, -m2 or -m11 given: the VM tests run in .github/workflows/harness.yml")

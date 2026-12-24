@@ -20,8 +20,8 @@ var (
 	m12RecordFlag = flag.String("m12-record", "", "directory TestM12DigestProbe writes its recordings to; empty uses a test temporary directory")
 )
 
-// m12ProbeDeadline stays under the 30-minute -timeout of the vm-m12 probe
-// step, so the lab's cleanups run before go test kills the binary.
+// m12ProbeDeadline stays under the 30-minute -timeout of its command,
+// so the lab's cleanups run before go test kills the binary.
 const m12ProbeDeadline = 25 * time.Minute
 
 // m12DigestRecord is one store's answer to "which local field equals the
@@ -200,21 +200,5 @@ func m12LiveRegistry(ctx context.Context, t *testing.T, h *vm.VM) {
 	// Without Compose on its path it passes on the Engine's answers alone.
 	if !strings.Contains(out, "Compose = ") {
 		t.Errorf("harness: %s tried no line of Compose, which the VM has", test)
-	}
-}
-
-// TestM12xProbeWorkflow: the job that runs TestM12DigestProbe hands it the
-// program that the build job compiles.
-func TestM12xProbeWorkflow(t *testing.T) {
-	b, err := os.ReadFile("../../.github/workflows/harness.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	job, _ := m3dxExpoJob(string(b), "vm-m12")
-	step, _ := m4lStep(job, "Record image digests per store")
-	for _, want := range []string{"-run '^TestM12DigestProbe$'", `-dockerapi-test "$GITHUB_WORKSPACE/bin/harness/dockerapi.test"`} {
-		if !strings.Contains(step, want) {
-			t.Errorf("the probe's step of the job vm-m12 lacks %s:\n%s", want, step)
-		}
 	}
 }

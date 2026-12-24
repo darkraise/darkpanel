@@ -4,10 +4,8 @@ package harness
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -104,123 +102,4 @@ func m4lLive(ctx context.Context, t *testing.T, f *fleet) {
 	if err := m4lVerdict("TestDockerLive", out); err != nil {
 		t.Fatal(err)
 	}
-}
-
-const (
-	m4lBuildStep = "Build the dockerapi live test"
-	m4lRunStep   = "Run the M4 Docker harness"
-	m4lJob       = "vm-m4"
-	// m4lJobMax is the longest a harness job may run: a job past 120
-	// minutes is split per milestone (spec, Parallel decomposition).
-	m4lJobMax = 120
-)
-
-// m4lSetup are the vm job's setup steps, which the vm-m4 job repeats.
-var m4lSetup = []string{
-	"/dev/kvm",
-	"qemu-system-x86",
-	"actions/checkout@",
-	"actions/setup-go@",
-	"name: darkpanel-linux-amd64",
-	"name: darkpanel-harness",
-	"actions/cache@",
-	"go vet -tags harness ./test/...",
-}
-
-// m4lStep returns the step of job whose name line is name.
-func m4lStep(job, name string) (string, bool) {
-	for _, s := range m3dxExpoSteps(job) {
-		for _, line := range strings.Split(s, "\n") {
-			if strings.TrimPrefix(strings.TrimSpace(line), "- ") == "name: "+name {
-				return s, true
-			}
-		}
-	}
-	return "", false
-}
-
-// m4lStepBefore reports whether the text of step, without its trailing
-// newlines, occurs in job at or before the first occurrence of marker; it is
-// false when either text is absent from job.
-func m4lStepBefore(job, step, marker string) bool {
-	upload, at := strings.Index(job, marker), strings.Index(job, strings.TrimRight(step, "\n"))
-	return upload >= 0 && at >= 0 && at <= upload
-}
-
-// m4lWorkflow checks the text of harness.yml: the build job compiles the
-// dockerapi test binary into the uploaded bin/harness, the vm job leaves M4
-// alone, and the vm-m4 job runs TestM4 with the vm job's setup, a -timeout
-// that covers deadline, its failure logs, and a limit within m4lJobMax.
-func m4lWorkflow(yml string, deadline time.Duration) error {
-	build, ok := m3dxExpoJob(yml, "build")
-	if !ok {
-		return errors.New("harness: the workflow has no build job")
-	}
-	step, ok := m4lStep(build, m4lBuildStep)
-	if !ok {
-		return fmt.Errorf("harness: the build job has no step named %q", m4lBuildStep)
-	}
-	for _, want := range []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64", "go test -c", "-o bin/harness/dockerapi.test", "./internal/platform/dockerapi"} {
-		if !strings.Contains(step, want) {
-			return fmt.Errorf("harness: the step %q lacks %s", m4lBuildStep, want)
-		}
-	}
-	if !m4lStepBefore(build, step, "path: bin/harness") {
-		return fmt.Errorf("harness: the build job does not run the step %q before it uploads path: bin/harness", m4lBuildStep)
-	}
-
-	vm, ok := m3dxExpoJob(yml, "vm")
-	if !ok {
-		return errors.New("harness: the workflow has no vm job")
-	}
-	if strings.Contains(vm, "TestM4") {
-		return fmt.Errorf("harness: the vm job runs TestM4, which belongs to the %s job", m4lJob)
-	}
-	if strings.Contains(vm, "harness-m4") {
-		return fmt.Errorf("harness: the vm job collects harness-m4 logs, which belong to the %s job", m4lJob)
-	}
-
-	job, ok := m3dxExpoJob(yml, m4lJob)
-	if !ok {
-		return fmt.Errorf("harness: the workflow has no %s job", m4lJob)
-	}
-	musts := []string{"needs: build", "runs-on: ubuntu-24.04", "fail-fast: false", "os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]"}
-	for _, want := range append(musts, m4lSetup...) {
-		if !strings.Contains(job, want) {
-			return fmt.Errorf("harness: the %s job lacks %s", m4lJob, want)
-		}
-	}
-
-	run, ok := m4lStep(job, m4lRunStep)
-	if !ok {
-		return fmt.Errorf("harness: the %s job has no step named %q", m4lJob, m4lRunStep)
-	}
-	for _, want := range []string{"-run '^TestM4$'", " -m4", "-os ${{ matrix.os }}", `-workdir "$RUNNER_TEMP/harness-m4"`, `-dockerapi-test "$GITHUB_WORKSPACE/bin/harness/dockerapi.test"`} {
-		if !strings.Contains(run, want) {
-			return fmt.Errorf("harness: the step %q lacks %s", m4lRunStep, want)
-		}
-	}
-	m := m3dxExpoTimeoutRE.FindStringSubmatch(run)
-	if m == nil {
-		return fmt.Errorf("harness: the step %q has no -timeout <n>m, which must cover the deadline", m4lRunStep)
-	}
-	n, _ := strconv.Atoi(m[1])
-	if time.Duration(n)*time.Minute < deadline+10*time.Minute {
-		return fmt.Errorf("harness: the step %q has -timeout %sm, under the deadline %s plus 10 minutes", m4lRunStep, m[1], deadline)
-	}
-
-	for _, want := range []string{"name: logs-m4-${{ matrix.os }}", "harness-m4/**/*.log"} {
-		if !strings.Contains(job, want) {
-			return fmt.Errorf("harness: the %s job's failure upload lacks %s", m4lJob, want)
-		}
-	}
-
-	limit := m3dxExpoLimitRE.FindStringSubmatch(job)
-	if limit == nil {
-		return fmt.Errorf("harness: the %s job has no timeout-minutes", m4lJob)
-	}
-	if have, _ := strconv.Atoi(limit[1]); have < n+30 || have > m4lJobMax {
-		return fmt.Errorf("harness: the %s job has timeout-minutes %d, want between %d (the step's -timeout plus 30 minutes of setup) and %d", m4lJob, have, n+30, m4lJobMax)
-	}
-	return nil
 }

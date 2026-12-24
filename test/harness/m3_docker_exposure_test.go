@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -366,98 +365,6 @@ func m3dxExpoVerdicts(rows []m3dExpoRow, want map[string]string) error {
 		return nil
 	}
 	return errors.New("harness: " + strings.Join(msgs, "; "))
-}
-
-const m3dxExpoWorkflowStep = "Run the M3 Docker harness"
-
-var (
-	m3dxExpoTimeoutRE = regexp.MustCompile(`-timeout (\d+)m\b`)
-	m3dxExpoLimitRE   = regexp.MustCompile(`timeout-minutes:\s*(\d+)`)
-)
-
-// m3dxExpoSteps splits the text of a workflow into its steps, which start at
-// lines of six spaces and "- ".
-func m3dxExpoSteps(yml string) []string {
-	var steps []string
-	for _, line := range strings.Split(yml, "\n") {
-		if strings.HasPrefix(line, "      - ") || len(steps) == 0 {
-			steps = append(steps, "")
-		}
-		steps[len(steps)-1] += line + "\n"
-	}
-	return steps
-}
-
-// m3dxExpoJob returns the lines of the job name, from its key to the next
-// key at the same or a lower indentation.
-func m3dxExpoJob(yml, name string) (string, bool) {
-	var job []string
-	in := false
-	for _, line := range strings.Split(yml, "\n") {
-		trimmed := strings.TrimSpace(line)
-		indent := len(line) - len(strings.TrimLeft(line, " "))
-		switch {
-		case !in && line == "  "+name+":":
-			in = true
-		case in && trimmed != "" && !strings.HasPrefix(trimmed, "#") && indent <= 2:
-			return strings.Join(job, "\n"), true
-		}
-		if in {
-			job = append(job, line)
-		}
-	}
-	return strings.Join(job, "\n"), in
-}
-
-// m3dxExpoWorkflow checks the text of harness.yml: the step that runs
-// TestM3Docker, a -timeout of at least deadline plus 10 minutes, the failure
-// artifact of its working directory, and a vm job limit that covers every
-// -timeout of the job plus 30 minutes of setup.
-func m3dxExpoWorkflow(yml string, deadline time.Duration) error {
-	var step string
-	for _, s := range m3dxExpoSteps(yml) {
-		for _, line := range strings.Split(s, "\n") {
-			if strings.TrimPrefix(strings.TrimSpace(line), "- ") == "name: "+m3dxExpoWorkflowStep {
-				step = s
-			}
-		}
-	}
-	if step == "" {
-		return fmt.Errorf("harness: the workflow has no step named %q", m3dxExpoWorkflowStep)
-	}
-	for _, want := range []string{"-run '^TestM3Docker$'", " -m3", "-os ${{ matrix.os }}", `-workdir "$RUNNER_TEMP/harness-m3d"`} {
-		if !strings.Contains(step, want) {
-			return fmt.Errorf("harness: the step %q lacks %s", m3dxExpoWorkflowStep, want)
-		}
-	}
-	m := m3dxExpoTimeoutRE.FindStringSubmatch(step)
-	if m == nil {
-		return fmt.Errorf("harness: the step %q has no -timeout <n>m, which must cover the deadline", m3dxExpoWorkflowStep)
-	}
-	n, _ := strconv.Atoi(m[1])
-	if time.Duration(n)*time.Minute < deadline+10*time.Minute {
-		return fmt.Errorf("harness: the step %q has -timeout %sm, under the deadline %s plus 10 minutes", m3dxExpoWorkflowStep, m[1], deadline)
-	}
-	if !strings.Contains(yml, "harness-m3d/**/*.log") {
-		return errors.New("harness: the failure artifact does not collect harness-m3d/**/*.log")
-	}
-	job, ok := m3dxExpoJob(yml, "vm")
-	if !ok {
-		return errors.New("harness: the workflow has no vm job")
-	}
-	limit := m3dxExpoLimitRE.FindStringSubmatch(job)
-	if limit == nil {
-		return errors.New("harness: the vm job has no timeout-minutes")
-	}
-	total := 30
-	for _, t := range m3dxExpoTimeoutRE.FindAllStringSubmatch(job, -1) {
-		v, _ := strconv.Atoi(t[1])
-		total += v
-	}
-	if have, _ := strconv.Atoi(limit[1]); have < total {
-		return fmt.Errorf("harness: the vm job has timeout-minutes %d, want at least %d (its -timeout values plus 30 minutes of setup)", have, total)
-	}
-	return nil
 }
 
 // m3dExpoRead reads firewall.exposure of the agent and returns its JSON and

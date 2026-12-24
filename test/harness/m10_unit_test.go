@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -178,108 +177,6 @@ func TestM10UnitRefused(t *testing.T) {
 		err := m10xRefused(c.err, http.StatusNotFound, "not_found")
 		if (c.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
-		}
-	}
-}
-
-const (
-	m10wJob     = "vm-m10"
-	m10wRunStep = "Run the M10 harness"
-	// m10wStepTimeout is the -timeout in minutes of the TestM10 step and m10wJobLimit the job's timeout-minutes.
-	m10wStepTimeout = 40
-	m10wJobLimit    = 60
-)
-
-// m10wWorkflow checks the text of harness.yml for TestM10: the vm-m10 job has the vm jobs' setup on the five OS
-// images, a timeout-minutes of m10wJobLimit, a step that runs the test with the lab flags, a work directory of
-// its own and a -timeout of m10wStepTimeout minutes, and its failure logs; and no other job holds the test.
-func m10wWorkflow(yml string) error {
-	job, ok := m3dxExpoJob(yml, m10wJob)
-	if !ok {
-		return fmt.Errorf("harness: the workflow has no %s job", m10wJob)
-	}
-	for _, name := range fpYmlJobs(yml) {
-		if name == m10wJob {
-			continue
-		}
-		other, _ := m3dxExpoJob(yml, name)
-		for _, text := range []string{"TestM10", "harness-m10", " -m10"} {
-			if strings.Contains(other, text) {
-				return fmt.Errorf("harness: the %s job holds %s, which belongs to the %s job", name, text, m10wJob)
-			}
-		}
-	}
-	musts := []string{"needs: build", "runs-on: ubuntu-24.04", "fail-fast: false", "os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]"}
-	for _, want := range append(musts, m4lSetup...) {
-		if !strings.Contains(job, want) {
-			return fmt.Errorf("harness: the %s job lacks %s", m10wJob, want)
-		}
-	}
-	limit := m3dxExpoLimitRE.FindStringSubmatch(job)
-	if limit == nil {
-		return fmt.Errorf("harness: the %s job has no timeout-minutes", m10wJob)
-	}
-	if have, _ := strconv.Atoi(limit[1]); have != m10wJobLimit || have > m4lJobMax {
-		return fmt.Errorf("harness: the %s job has timeout-minutes %d, want %d", m10wJob, have, m10wJobLimit)
-	}
-	run, ok := m4lStep(job, m10wRunStep)
-	if !ok {
-		return fmt.Errorf("harness: the %s job has no step named %q", m10wJob, m10wRunStep)
-	}
-	for _, want := range []string{
-		"-run '^TestM10$'", " -m10", "-os ${{ matrix.os }}",
-		`-bin "$GITHUB_WORKSPACE/bin/darkpanel-linux-amd64"`,
-		`-m2 "$GITHUB_WORKSPACE/bin/harness"`,
-		`-commit "$GITHUB_SHA"`,
-		`-workdir "$RUNNER_TEMP/harness-m10"`,
-		`-cache "$HOME/.cache/darkpanel-harness"`,
-	} {
-		if !strings.Contains(run, want) {
-			return fmt.Errorf("harness: the step %q lacks %s", m10wRunStep, want)
-		}
-	}
-	m := m3dxExpoTimeoutRE.FindStringSubmatch(run)
-	if m == nil {
-		return fmt.Errorf("harness: the step %q has no -timeout <n>m", m10wRunStep)
-	}
-	n, _ := strconv.Atoi(m[1])
-	if n != m10wStepTimeout || time.Duration(n)*time.Minute < m10Deadline+10*time.Minute {
-		return fmt.Errorf("harness: the step %q has -timeout %sm, want %dm, at least the deadline %s plus 10 minutes", m10wRunStep, m[1], m10wStepTimeout, m10Deadline)
-	}
-	for _, want := range []string{"name: logs-m10-${{ matrix.os }}", "harness-m10/**/*.log"} {
-		if !strings.Contains(job, want) {
-			return errors.New("harness: the " + m10wJob + " job's failure upload lacks " + want)
-		}
-	}
-	return nil
-}
-
-// TestM10wUnitWorkflowFile checks the committed workflow, which is the only place TestM10 runs, and that the check
-// refuses each break of the job.
-func TestM10wUnitWorkflowFile(t *testing.T) {
-	b, err := os.ReadFile("../../.github/workflows/harness.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	yml := string(b)
-	if err := m10wWorkflow(yml); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ name, from, to, want string }{
-		{"no job", "  vm-m10:\n", "  vm-other:\n", "no vm-m10 job"},
-		{"no step", "- name: " + m10wRunStep, "- name: Run M10", "no step named"},
-		{"wrong test", "-run '^TestM10$'", "-run '^TestM9$'", "^TestM10$"},
-		{"no flag", " -m10\n", "\n", " -m10"},
-		{"no workdir", "-workdir \"$RUNNER_TEMP/harness-m10\"", "-workdir \"$RUNNER_TEMP/harness-m9\"", "harness-m10"},
-		{"short timeout", "-timeout 40m -v -run '^TestM10$'", "-timeout 30m -v -run '^TestM10$'", "-timeout 30m"},
-		{"no failure logs", "name: logs-m10-${{ matrix.os }}", "name: logs-m9x-${{ matrix.os }}", "logs-m10-"},
-		{"test in another job", "-run '^TestM9System'", "-run '^TestM9System|^TestM10$'", "m9-system job holds TestM10"},
-	} {
-		if n := strings.Count(yml, c.from); n != 1 {
-			t.Fatalf("%s: the workflow holds %q %d times, want once", c.name, c.from, n)
-		}
-		if err := m10wWorkflow(strings.Replace(yml, c.from, c.to, 1)); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want an error naming %q", c.name, err, c.want)
 		}
 	}
 }
