@@ -118,7 +118,17 @@ func render(ctx context.Context, tx *sql.Tx, e core.NotifyEvent) (core.NotifyEve
 	switch e.Kind {
 	case core.NotifyChangeFailed:
 		e.Title = "Change failed on " + host
-		e.Body = withCode(fmt.Sprintf("Change %s (%s) on %s ended %s", f.ChangeID, f.Action, host, f.State), f.ErrorCode)
+		change := fmt.Sprintf("Change %s (%s) on %s", f.ChangeID, f.Action, host)
+		switch f.State {
+		case core.StateFailed:
+			// An agent's journal tells of the failure before it is known whether the
+			// change was put back.
+			e.Body = withCode(change+" failed", f.ErrorCode) + " Its page says whether it was undone."
+		case core.StateReverted:
+			e.Body = withCode(change+" failed", f.ErrorCode) + " It was undone."
+		default:
+			e.Body = withCode(change+" ended "+f.State, f.ErrorCode)
+		}
 	case core.NotifyChangeAutoReverted:
 		e.Title = "Change reverted automatically on " + host
 		e.Body = fmt.Sprintf("Change %s (%s) on %s was reverted automatically and ended %s.", f.ChangeID, f.Action, host, f.State)

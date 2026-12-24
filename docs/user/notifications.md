@@ -8,6 +8,11 @@ check](modules/baseline.md#messages) of a host finds something new, or a
 container registry no longer takes the sign-in stored on a host. You choose
 where those messages go by adding channels in Settings, then Notifications.
 
+The message about a failed change leads to its page, which says whether the
+change was undone. A failed run of a [scheduled job](modules/jobs.md) sends no
+message: look at the **Jobs** tab of the host, or let the command report by
+itself.
+
 ## Channels
 
 A channel is one destination:

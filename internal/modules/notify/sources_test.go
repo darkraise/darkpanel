@@ -286,6 +286,7 @@ func TestBodiesAreTemplates(t *testing.T) {
 	changeRow(t, db, "c4", "h1", "files.write", core.StateNeedsRepair, "change.needs_repair", canary, at)
 	x.exec(`INSERT INTO core_hosts (id, name, created_at) VALUES ('h2', ?, ?)`, "db\n@everyone", ts)
 	changeRow(t, db, "c5", "h2", "files.write\n<https://evil.example>", core.StateFailed, "code with spaces", canary, at)
+	changeRow(t, db, "c6", "", "core.settings.update", core.StateReverted, "request.invalid_input", canary, at)
 	x.cursorPass(x.cursor())
 	disp := statusDispatcher{ops: map[string][]core.UpdateTransaction{"op1": {{ID: "t1", OperationID: "op1", Kind: "update",
 		State: core.UpdateRolledBack, Error: &core.ErrorDetail{Code: "update.health_failed", Message: canary}}}}}
@@ -300,15 +301,17 @@ func TestBodiesAreTemplates(t *testing.T) {
 
 	want := map[string]eventRow{
 		"change.failed:c1": {Severity: core.SeverityWarning, Title: "Change failed on web",
-			Body: "Change c1 (files.write) on web ended failed with error change.apply_failed."},
+			Body: "Change c1 (files.write) on web failed with error change.apply_failed. Its page says whether it was undone."},
 		"change.auto_reverted:c2": {Severity: core.SeverityWarning, Title: "Change reverted automatically on web",
 			Body: "Change c2 (files.write) on web was reverted automatically and ended reverted."},
 		"change.failed:c3": {Severity: core.SeverityWarning, Title: "Change failed on the controller",
-			Body: "Change c3 (core.group.create) on the controller ended failed."},
+			Body: "Change c3 (core.group.create) on the controller failed. Its page says whether it was undone."},
 		"change.failed:c4": {Severity: core.SeverityWarning, Title: "Change failed on web",
 			Body: "Change c4 (files.write) on web ended needs_repair with error change.needs_repair."},
 		"change.failed:c5": {Severity: core.SeverityWarning, Title: "Change failed on db @everyone",
-			Body: "Change c5 (unknown) on db @everyone ended failed with error unknown."},
+			Body: "Change c5 (unknown) on db @everyone failed with error unknown. Its page says whether it was undone."},
+		"change.failed:c6": {Severity: core.SeverityWarning, Title: "Change failed on the controller",
+			Body: "Change c6 (core.settings.update) on the controller failed with error request.invalid_input. It was undone."},
 		"rollout.failed:r1:h1": {Severity: core.SeverityCritical, Title: "Update rollout failed on web",
 			Body: "Rollout r1 of version 1.4.0 failed on web with error update.health_failed."},
 		"update.rolled_back:r1:h1": {Severity: core.SeverityCritical, Title: "Update rolled back on web",
