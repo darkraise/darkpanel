@@ -216,6 +216,10 @@ func TestPostgresAccessLive(t *testing.T) {
 		for user, db := range map[string]string{"app2": "web", "ro": "web", "web2": "app"} {
 			s.denied(t, user, db, "SELECT 1")
 		}
+		for _, db := range []string{"postgres", "template1"} {
+			s.denied(t, "app", db, "SELECT 1")
+			s.denied(t, "ro", db, "SELECT 1")
+		}
 
 		drop := func(user, db string) facts {
 			t.Helper()

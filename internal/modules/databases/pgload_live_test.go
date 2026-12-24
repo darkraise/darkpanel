@@ -221,6 +221,8 @@ func (pg livePG) database(t *testing.T, db, owner string, coOwners ...string) {
 	if err := createFirst(t.Context(), pg.api, pg.inst, db, owner, livePassword); err != nil {
 		t.Fatal(err)
 	}
+	// The steps change databases from postgres, which is open in an older instance.
+	pg.super(t, "postgres", "GRANT CONNECT ON DATABASE postgres TO PUBLIC")
 	for _, u := range coOwners {
 		pg.user(t, u, db, AccessOwner)
 	}

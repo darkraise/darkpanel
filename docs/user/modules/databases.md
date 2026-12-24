@@ -103,8 +103,18 @@ database and its owner. The whole change may take up to 15 minutes.
 A container on the `darkpanel-data` network reaches the instance at
 `darkpanel-db-app`, port 5432 for PostgreSQL or 3306 for MySQL. PostgreSQL
 is set up with `scram-sha-256` passwords, and a user connects only to the
-databases it owns or was granted. The MySQL `root` user signs in only inside
-the container.
+databases it owns or was granted. A tool that opens the database `postgres` at
+its start needs one of these named instead. The MySQL `root` user signs in only
+inside the container.
+
+An instance that Darkpanel 1.0.0-rc.6 or an older one made lets each of its
+users into the databases `postgres` and `template1` too. They hold nothing of
+yours unless somebody put it there. To close both, make sure that no application
+opens one of them, then run this on the host:
+
+```sh
+docker exec darkpanel-db-<name> psql -U postgres -c 'REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC'
+```
 
 A new instance of PostgreSQL 16 or later starts with
 `max_locks_per_transaction` at 256, so that a database with many tables can be

@@ -680,6 +680,7 @@ func TestCreateFlow(t *testing.T) {
 CREATE DATABASE :"db";
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;
 ALTER DATABASE :"db" OWNER TO :"owner";
+REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC;
 `,
 	}}
 	if !reflect.DeepEqual(r.docker.execs, wantExec) {

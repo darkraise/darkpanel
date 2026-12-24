@@ -654,6 +654,7 @@ func createFirst(ctx context.Context, api Execer, inst Instance, db, owner, pass
 CREATE DATABASE :"db";
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;
 ALTER DATABASE :"db" OWNER TO :"owner";
+REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC;
 `
 	} else {
 		stmt = "CREATE DATABASE `" + db + "`;\n" +
