@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -15,12 +16,17 @@ import (
 
 const (
 	// relayBuffer is how many module stream events wait for a slow client
-	// (spec 1.6); one more ends the stream with overflow.
+	// (spec 1.6); while they do, the agent's stream waits too, and after
+	// relayGrace it ends with overflow.
 	relayBuffer = 256
 	// maxRelayLine bounds one line of an agent's stream body: twice the
 	// agent's 64 KiB event limit leaves room for the line's framing.
 	maxRelayLine = 128 << 10
 )
+
+// relayGrace is how long a client may stay behind before its stream ends: a
+// burst of lines ends earlier, a flood does not. Tests shorten it.
+var relayGrace = 5 * time.Second
 
 // relayEnd is the data of the one end frame of a relayed stream (W4).
 type relayEnd struct {
@@ -96,14 +102,16 @@ func (w *relayWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // relay turns the agent's JSON lines on body into frames on out and closes
 // out after the one end frame. A data frame is sent only while fewer than
 // relayBuffer frames wait, so the end frame always fits in out's last
-// slot: when the client falls that far behind, relay closes body, which
-// ends the agent's stream, and ends with overflow. A line too long or not
+// slot: when the client falls that far behind and does not catch up within
+// relayGrace, relay closes body, which ends the agent's stream, and ends with
+// overflow. A line too long or not
 // JSON is logged on log, since the client sees only internal. admin says
 // whether the reader is one of the host.
 func relay(body io.ReadCloser, out chan<- sseFrame, admin bool, log *slog.Logger) {
 	defer close(out)
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 0, 4096), maxRelayLine)
+	var behind time.Time // since when; zero once the client caught up
 	for sc.Scan() {
 		var line struct {
 			Data json.RawMessage `json:"data"`
@@ -124,10 +132,20 @@ func relay(body io.ReadCloser, out chan<- sseFrame, admin bool, log *slog.Logger
 		case line.Data == nil:
 			out <- endFrame("error", nil)
 			return
-		case len(out) >= relayBuffer:
-			_ = body.Close()
-			out <- endFrame("overflow", nil)
-			return
+		}
+		if len(out) == 0 {
+			behind = time.Time{}
+		}
+		for len(out) >= relayBuffer {
+			if behind.IsZero() {
+				behind = time.Now()
+			}
+			if time.Since(behind) >= relayGrace {
+				_ = body.Close()
+				out <- endFrame("overflow", nil)
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
 		out <- sseFrame{Event: "data", Data: line.Data}
 	}

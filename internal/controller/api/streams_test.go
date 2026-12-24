@@ -211,7 +211,27 @@ func TestRelayLogsBadLines(t *testing.T) {
 	}
 }
 
+// TestRelayBurst: more lines at once than wait for a client that keeps
+// reading all arrive.
+func TestRelayBurst(t *testing.T) {
+	const lines = 4 * relayBuffer
+	body := &relayBody{Reader: strings.NewReader(strings.Repeat(`{"data":1}`+"\n", lines) + `{"end":{"reason":"done"}}` + "\n")}
+	out := make(chan sseFrame, relayBuffer+1)
+	go relay(body, out, true, slog.New(slog.DiscardHandler))
+	n, last := 0, sseFrame{}
+	for f := range out {
+		n, last = n+1, f
+		time.Sleep(10 * time.Microsecond)
+	}
+	if n != lines+1 || string(last.Data) != `{"reason":"done"}` {
+		t.Errorf("%d frames ending %s, want %d data frames and done", n, last.Data, lines)
+	}
+}
+
 func TestRelayOverflow(t *testing.T) {
+	was := relayGrace
+	relayGrace = 20 * time.Millisecond
+	t.Cleanup(func() { relayGrace = was })
 	pr, pw := io.Pipe()
 	body := &relayBody{Reader: pr}
 	wrote := make(chan int, 1)
