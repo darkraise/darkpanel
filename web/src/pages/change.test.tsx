@@ -57,6 +57,23 @@ test("shows the change with its error, cause and links", async () => {
   expect((await screen.findByText("This change recorded no effects.")).textContent).toBe("This change recorded no effects.")
 })
 
+const VERIFY = { code: "core.verify_failed", message: "the service did not start" }
+
+test.each<[string, Partial<Change>, string[]]>([
+  ["completed", { state: "completed", error: null }, ["Plan ok", "Confirm ok", "Apply ok"]],
+  ["being undone", { state: "undoing", error: null }, ["Plan ok", "Confirm ok", "Apply ok", "Undo info"]],
+  ["undone", { state: "reverted", error: null }, ["Plan ok", "Confirm ok", "Apply ok", "Undo ok"]],
+  ["taken back because it failed", { state: "reverted", error: VERIFY }, ["Plan ok", "Confirm ok", "Apply error"]],
+  ["failed", { state: "failed", error: VERIFY }, ["Plan ok", "Confirm ok", "Apply error"]],
+])("the progress of a change that is %s", async (_, over, steps) => {
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange(over) },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
+  })
+  const items = within(await screen.findByRole("list", { name: "Progress" })).getAllByRole("listitem")
+  expect(items.map((li) => `${li.lastElementChild!.textContent} ${li.dataset.status}`)).toEqual(steps)
+})
+
 test("a composite lists its steps in order with links to their changes", async () => {
   const steps: Step[] = [
     { id: "ports", ordinal: 2, host: "h1", action: "cdx.ports.open/v1", state: "pending", attempt: 0, childChangeId: "", earlierChildChangeIds: null, childDeadline: null, error: null },

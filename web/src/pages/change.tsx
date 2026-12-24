@@ -59,11 +59,16 @@ const STEPS = [
   { id: "confirm", label: "Confirm" },
   { id: "apply", label: "Apply" },
 ]
+const UNDO = { id: "undo", label: "Undo" }
 
 // A stored change was planned and confirmed already; it settles once its
-// state is final, failed when the apply did not hold.
-function ChangeProgress({ state }: { state: string }) {
+// state is final, failed when the apply did not hold. One that is taken back
+// without an error did hold until then.
+function ChangeProgress({ state, error }: Change) {
   const status = stateStatus(state)
+  if (error === null && (state === "undoing" || state === "reverted")) {
+    return <Stepper steps={[...STEPS, UNDO]} current={UNDO.id} done={state === "reverted"} />
+  }
   const failed = status === "error" || state === "reverted" || state === "abandoned"
   return <Stepper steps={STEPS} current="apply" failed={failed} done={status === "ok"} />
 }
@@ -104,7 +109,7 @@ function Summary({ change }: { change: Change }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <StatusPill status={stateStatus(change.state)} label={stateLabel(change.state)} live />
-        <ChangeProgress state={change.state} />
+        <ChangeProgress {...change} />
       </div>
       <div className="flex flex-wrap gap-1">
         <Fact label="Class" value={change.class} />
