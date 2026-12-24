@@ -64,6 +64,9 @@ export interface Review extends AnyReview {
 // one that is there goes through Docker alone.
 export const startNeedsCompose = (i: Instance) => i.state === "missing"
 
+// removeNeedsCompose tells whether Compose has a container to take down.
+export const removeNeedsCompose = (i: Instance) => i.state !== "missing"
+
 export const databasesKey = (hostId: string, ...rest: string[]) => ["resource", hostId, "databases", ...rest] as const
 
 interface Engine {

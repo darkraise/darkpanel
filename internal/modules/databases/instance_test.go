@@ -799,6 +799,33 @@ func TestCreateFailures(t *testing.T) {
 		if text, _ := r.treeFile("pg1/compose.yaml"); text == "" {
 			t.Error("the command reads files that are gone")
 		}
+		if want := "; instance pg1 is kept with its data volume: undo this change or remove the instance"; v.Error != nil && !strings.HasSuffix(v.Error.Message, want) {
+			t.Errorf("error %q does not say what is left", v.Error.Message)
+		}
+	})
+
+	t.Run("Compose stops working before anything was started", func(t *testing.T) {
+		r := newRig(t)
+		im := r.keepImages()
+		im.tags[pgRef], im.known[pgFirst] = pgFirst, true
+		r.run.fail["up"], r.run.fail["down"] = 1, 1
+		if v := r.create(pg1); v.State != core.StateFailed {
+			t.Fatalf("create = %s, %+v", v.State, v.Error)
+		}
+		if text, _ := r.treeFile("pg1/compose.yaml"); text != "" || len(r.instances()) != 0 {
+			t.Errorf("the failed create left files (%q) or a record (%v)", text, r.instances())
+		}
+	})
+
+	t.Run("what is left cannot be removed", func(t *testing.T) {
+		r := newRig(t)
+		r.run.fail["up"], r.run.fail["down"] = 1, 1
+		r.run.onFail = func() { r.docker.up("darkpanel-db-pg1"); delete(r.docker.volumes, "darkpanel-db-pg1-data") }
+		v := r.create(pg1)
+		if v.Error == nil || v.Error.Code != string(errcode.DockerComposeUnavailable) ||
+			!strings.HasSuffix(v.Error.Message, "; what it left could not be removed, so instance pg1 is kept: undo this change or remove the instance") {
+			t.Errorf("error = %+v, want what is left", v.Error)
+		}
 	})
 
 	t.Run("the container never becomes healthy", func(t *testing.T) {

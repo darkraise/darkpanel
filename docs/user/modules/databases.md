@@ -56,7 +56,8 @@ plugin to use databases", with the command to run on the host. When there is one
 that cannot run, such as one that somebody other than root could change, the tab
 says so with the command that puts it right. Until then **Add database instance**, **Update**
 and **Remove** are disabled, and so is **Start** of an instance without a
-container; the instances run on.
+container; the instances run on. An instance without a container can be
+removed all the same.
 
 Darkpanel does not upgrade an instance from one major version to another. You
 move its databases by hand to a new instance: see [Moving to a new major
@@ -443,4 +444,6 @@ made and the name is free again. When that is because the image could not be
 pulled, the change's error says that Docker Hub refused it and what to do, or
 names the `docker pull` that shows why. Once the volume exists, the instance is
 kept with its files and record, because the volume's superuser password is
-held only there; undo the change to remove it.
+held only there; undo the change to remove it. The instance is also kept when
+the create ran out of time or what it made could not be removed. The change's
+error says so.

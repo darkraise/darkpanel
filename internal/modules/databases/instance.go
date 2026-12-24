@@ -663,14 +663,19 @@ ALTER DATABASE :"db" OWNER TO :"owner";
 // password is only in the record, and the operator undoes the change or
 // removes the instance.
 func (m module) abandon(ctx context.Context, env core.Env, r record, cause error) error {
+	kept := "instance " + r.Name + " is kept: undo this change or remove the instance"
 	if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return errcode.Wrap(errcode.DeadlineExceeded, cause, fmt.Sprintf("the create did not finish within %s; %s", createTimeout, kept))
+		}
 		return cause
 	}
 	if _, err := m.d.docker.InspectVolume(ctx, volumeName(r.Name)); !dockerapi.IsNotFound(err) {
-		return fmt.Errorf("%w; instance %s is kept with its data volume: undo this change or remove the instance", cause, r.Name)
+		return explained(env, cause, "instance "+r.Name+" is kept with its data volume: undo this change or remove the instance")
 	}
 	if err := m.remove(ctx, env, r.Name); err != nil {
-		return fmt.Errorf("%w; and what it left of instance %s could not be removed: %w", cause, r.Name, err)
+		env.Log.Error("databases: remove what a failed create left", "instance", r.Name, "error", err)
+		return explained(env, cause, "what it left could not be removed, so "+kept)
 	}
 	// The Compose command of cause reads files that are gone now. Compose pulls
 	// the image before it makes the volume, which is what fails most often.
@@ -684,6 +689,18 @@ func (m module) abandon(ctx context.Context, env core.Env, r record, cause error
 		what += " and its image was not pulled" + update.SeeWhy + update.HostCommand([]string{"pull", major.Image()})
 	}
 	return errcode.New(e.Code, what)
+}
+
+// explained is cause with what became of the instance added to its detail,
+// which is all that a change's error shows.
+func explained(env core.Env, cause error, what string) error {
+	e := errcode.From(cause)
+	if e.Code == errcode.Internal {
+		// The detail of an internal error is never shown.
+		env.Log.Error("databases: a create failed", "error", cause)
+		return errcode.Wrap(errcode.Unavailable, cause, "the create failed, and the agent's log on the host says why; "+what)
+	}
+	return errcode.Wrap(e.Code, cause, e.Detail+"; "+what)
 }
 
 // remove takes instance name off the host except for its data volume:
@@ -711,6 +728,24 @@ func (m module) composed(env core.Env, name string) (bool, error) {
 	}
 }
 
+// takesDown reports whether Compose has to take instance name's project down:
+// it can read its file, and there is a container. Without one nothing of the
+// project is left that down removes, and it goes also where Compose cannot run.
+func (m module) takesDown(ctx context.Context, env core.Env, name string) (bool, error) {
+	composed, err := m.composed(env, name)
+	if err != nil || !composed {
+		return false, err
+	}
+	project := projectName(name)
+	list, err := m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{
+		All: true, Filters: dockerapi.Filters{"label": {projectLabel + "=" + project}},
+	})
+	if err != nil {
+		return false, dockerFailure("list", "the containers of project", project, err)
+	}
+	return len(list) > 0, nil
+}
+
 // down stops and removes instance name's container and keeps everything
 // else. Compose does it while the instance's Compose file is there. Without
 // the file Compose has nothing to read, so the container is stopped and
@@ -718,7 +753,7 @@ func (m module) composed(env core.Env, name string) (bool, error) {
 // the instance's.
 func (m module) down(ctx context.Context, env core.Env, name string) error {
 	container := projectName(name)
-	composed, err := m.composed(env, name)
+	composed, err := m.takesDown(ctx, env, name)
 	if err != nil {
 		return err
 	}
@@ -736,8 +771,8 @@ func (m module) down(ctx context.Context, env core.Env, name string) error {
 	case composed:
 		return errcode.New(errcode.Unavailable, "container "+container+" is still there after docker compose down")
 	case c.Config.Labels[projectLabel] != container:
-		return errcode.New(errcode.Unavailable, fmt.Sprintf("instance %s has no %s, and the container named %s is not labelled as "+
-			"its project's, so it is left alone; remove that container on the host, then run this again", name, composeFileName, container))
+		return errcode.New(errcode.Unavailable, fmt.Sprintf("the container named %s is not labelled as that of instance %s, "+
+			"so it is left alone; remove that container on the host, then run this again", container, name))
 	}
 	if _, err := m.d.docker.StopContainer(ctx, container, stopTimeout); err != nil && !dockerapi.IsNotFound(err) {
 		return dockerFailure("stop", "container", container, err)

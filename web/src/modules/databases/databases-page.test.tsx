@@ -198,7 +198,7 @@ describe("the instances", () => {
     }
     expect(await off(first.name)).toEqual(["Update", "Remove"])
     expect(await off(exited.name)).toEqual(["Remove"])
-    expect(await off("gone")).toEqual(["Start", "Remove"])
+    expect(await off("gone")).toEqual(["Start"])
     const sheet = await openSheet(user, exited.name)
     expect(within(sheet).getByText("Compose cannot run on this host")).toBeTruthy()
     expect((within(sheet).getByRole("button", { name: "Start" }) as HTMLButtonElement).disabled).toBe(false)

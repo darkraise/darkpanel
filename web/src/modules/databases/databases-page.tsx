@@ -17,7 +17,7 @@ import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/retu
 import { useReviews } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
-import { databasesKey, engineText, healthStatus, isUp, onHost, startNeedsCompose, stateStatus, type Instance, type InstanceDetail, type InstanceList, type KeptVolume, type NewSecret, type Review, type SuperuserSecret } from "./databases"
+import { databasesKey, engineText, healthStatus, isUp, onHost, removeNeedsCompose, startNeedsCompose, stateStatus, type Instance, type InstanceDetail, type InstanceList, type KeptVolume, type NewSecret, type Review, type SuperuserSecret } from "./databases"
 import { AddDatabaseForm, AddUserForm, AutoUpdateForm, CreateForm, RemoveForm } from "./forms"
 import { InstanceSheet } from "./instance-sheet"
 import { PasswordDialog, SuperuserDialog, type NewPassword } from "./password-dialog"
@@ -42,7 +42,7 @@ function InstanceMenu({ instance, admin, noCompose, onPick }: { instance: Instan
         ["Update", updateOf(name), true],
       ]
     : [["Start", startOf(name), startNeedsCompose(instance)]]
-  if (admin) items.push(["Automatic updates", "updates"], ["Remove", "remove", true])
+  if (admin) items.push(["Automatic updates", "updates"], ["Remove", "remove", removeNeedsCompose(instance)])
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

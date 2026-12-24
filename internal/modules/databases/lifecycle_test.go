@@ -687,10 +687,14 @@ func TestPlansWhereComposeCannotRun(t *testing.T) {
 	}
 	r.docker.down("darkpanel-db-pg1")
 	refused(refStart, NameInput{Name: "pg1"})
+	if _, err := r.planOf(refRemove, RemoveInput{Name: "pg1"}); err != nil {
+		t.Errorf("a removal without a container: %v", err)
+	}
 	if err := os.Remove(filepath.Join(r.treeDir, "pg1", composeFileName)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.planOf(refRemove, RemoveInput{Name: "pg1"}); err != nil {
 		t.Errorf("a removal without a Compose file: %v", err)
 	}
+	r.completed(refRemove, RemoveInput{Name: "pg1"}, "pg1")
 }

@@ -362,7 +362,7 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in RemoveInput) (
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	composed, err := h.m.composed(env, in.Name)
+	composed, err := h.m.takesDown(ctx, env, in.Name)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}

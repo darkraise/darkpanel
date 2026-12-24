@@ -15,7 +15,7 @@ import { formatBytes } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
 import { windowText } from "@/lib/update-window"
-import { databasesKey, engineText, inContainers, isUp, manageable, onHost, revealSuperuser, ROLE_STATUS, startNeedsCompose, stateText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
+import { databasesKey, engineText, inContainers, isUp, manageable, onHost, removeNeedsCompose, revealSuperuser, ROLE_STATUS, startNeedsCompose, stateText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
 import { startOf } from "./reviews"
 
 function ActionsHead() {
@@ -232,7 +232,7 @@ export function InstanceSheet({ hostId, host, instance, composeIssue, operator, 
                   Start
                 </Button>
                 {admin && (
-                  <Button variant="outline" disabled={composeIssue !== undefined} onClick={onRemove}>
+                  <Button variant="outline" disabled={composeIssue !== undefined && removeNeedsCompose(instance)} onClick={onRemove}>
                     Remove
                   </Button>
                 )}
