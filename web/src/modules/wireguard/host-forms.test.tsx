@@ -90,7 +90,7 @@ test("Change address in Add a device leads back to the form with what was typed"
   await user.type(await screen.findByLabelText("Name"), "watch")
   await user.click(screen.getByRole("button", { name: "Change address of home-2" }))
   await screen.findByRole("dialog", { name: "Address of home-2" })
-  expect(screen.queryByRole("dialog", { name: "Add a device" })).toBeNull()
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a device" })).toBeNull())
   await user.click(screen.getByRole("button", { name: "Cancel" }))
   await screen.findByRole("dialog", { name: "Add a device" })
   expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("watch")
