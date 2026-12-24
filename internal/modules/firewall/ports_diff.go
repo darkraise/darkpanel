@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/exposure"
@@ -35,37 +36,78 @@ func (f fw) portLines(ctx context.Context, env core.Env, p prepared) ([]core.Dif
 	before.st = f.exposureDocker(ctx, env, docker)
 	after := before
 	after.cfg, after.cur = p.tg.final, p.tg.pred
-	return portChanges(exposureRows(before), exposureRows(after), dockerOnNFT(p.cur)), nil
+	rows, onNFT := exposureRows(after), dockerOnNFT(p.cur)
+	out := portChanges(exposureRows(before), rows, onNFT)
+	if p.tg.tr == fwstate.TransEnable && !onNFT && !docker.Enabled {
+		out = append(out, unfiltered(rows)...)
+	}
+	return out, nil
+}
+
+// reach is who gets in to the ports of one name over one family, before and after.
+type reach struct {
+	seen                bool // the port listens there
+	was, now            int
+	wasPublic, isPublic int
+	fewer, more         bool
+}
+
+// change is what a plan says of r, "" when nothing changes.
+func (r reach) change() string {
+	switch {
+	case r.was > 0 && r.now == 0:
+		return "closes"
+	case r.wasPublic < 2 && r.isPublic == 2:
+		return "opens to everyone"
+	case r.was == 0 && r.now > 0:
+		return "opens"
+	case r.wasPublic > 0 && r.isPublic == 0:
+		return "closes for the internet"
+	case r.wasPublic == 0 && r.isPublic > 0:
+		return "opens to the internet"
+	case r.fewer:
+		return "stays open to fewer addresses"
+	case r.more:
+		return "opens to more addresses"
+	}
+	return ""
+}
+
+// stays is what is left to say of a family in which nothing changes.
+func (r reach) stays() string {
+	switch {
+	case r.isPublic == 2:
+		return ", stays open to everyone"
+	case r.now > 0:
+		return ", stays open"
+	}
+	return ""
 }
 
 // portChanges compares the rows of the same ports before and after a change, those
-// of the same program or container on several addresses as one. ownWords leaves out
-// the published ports, of which the plan speaks already where Docker uses nftables.
+// of the same program or container on several addresses as one, and names the family
+// where the two differ. ownWords leaves out the published ports, of which the plan
+// speaks already where Docker uses nftables.
 func portChanges(before, after []ExposureRow, ownWords bool) []core.DiffLine {
-	type reach struct {
-		name                string
-		was, now            int
-		wasPublic, isPublic int
-		fewer, more         bool
+	type port struct {
+		name   string
+		v4, v6 reach
 	}
-	var ports []reach
+	var ports []port
 	for i, b := range before {
-		name, published := b.Process, b.Container != nil || b.Process == xvDockerProxy
-		if b.Container != nil {
-			name = b.Container.Name
-		}
-		if published && ownWords {
+		if publishedRow(b) && ownWords {
 			continue
 		}
-		text := strconv.Itoa(int(b.Port)) + "/" + b.Proto
-		if name != "" {
-			text += " (" + name + ")"
-		}
-		at := slices.IndexFunc(ports, func(r reach) bool { return r.name == text })
+		text := portName(b)
+		at := slices.IndexFunc(ports, func(p port) bool { return p.name == text })
 		if at < 0 {
-			at, ports = len(ports), append(ports, reach{name: text})
+			at, ports = len(ports), append(ports, port{name: text})
 		}
-		r := &ports[at]
+		r := &ports[at].v4
+		if b.Family == string(fwstate.V6) {
+			r = &ports[at].v6
+		}
+		r.seen = true
 		for j, c := range b.Classes {
 			was, known := openness(c)
 			if c.Class == "localhost" || !known {
@@ -83,30 +125,71 @@ func portChanges(before, after []ExposureRow, ownWords bool) []core.DiffLine {
 		}
 	}
 	var out []core.DiffLine
-	for _, r := range ports {
-		text := "port " + r.name
+	for _, p := range ports {
+		over4, over6 := p.v4.change(), p.v6.change()
+		text := over4
 		switch {
-		case r.was > 0 && r.now == 0:
-			text += " closes"
-		case r.was == 0 && r.now > 0:
-			text += " opens"
-		case r.wasPublic > 0 && r.isPublic == 0:
-			text += " closes for the internet"
-		case r.wasPublic == 0 && r.isPublic > 0:
-			text += " opens to the internet"
-		case r.fewer:
-			text += " stays open to fewer addresses"
-		case r.more:
-			text += " opens to more addresses"
+		case over4 == over6 || !p.v6.seen:
+		case !p.v4.seen:
+			text = over6
+		case over6 == "":
+			text = over4 + beside(" over IPv4", p.v6.stays(), " over IPv6")
+		case over4 == "":
+			text = over6 + beside(" over IPv6", p.v4.stays(), " over IPv4")
 		default:
-			continue
+			text = over4 + " over IPv4 and " + over6 + " over IPv6"
 		}
-		out = append(out, core.DiffLine{Op: " ", Text: text})
+		if text != "" {
+			out = append(out, core.DiffLine{Op: " ", Text: "port " + p.name + " " + text})
+		}
 	}
 	if n := len(out) - maxPortLines; n > 0 {
 		out = append(out[:maxPortLines], core.DiffLine{Op: " ", Text: fmt.Sprintf("and %d more ports close or open", n)})
 	}
 	return out
+}
+
+// beside names the family of a change and what stays in the other one, unless
+// nobody gets in there anyway.
+func beside(over, stays, other string) string {
+	if stays == "" {
+		return ""
+	}
+	return over + stays + other
+}
+
+func publishedRow(r ExposureRow) bool { return r.Container != nil || r.Process == xvDockerProxy }
+
+// portName names a row's port with the program or container behind it.
+func portName(r ExposureRow) string {
+	name := r.Process
+	if r.Container != nil {
+		name = r.Container.Name
+	}
+	text := strconv.Itoa(int(r.Port)) + "/" + r.Proto
+	if name != "" {
+		text += " (" + name + ")"
+	}
+	return text
+}
+
+// unfiltered says of the published ports among rows, which are those after UFW is
+// turned on, that Docker lets everybody in past it.
+func unfiltered(rows []ExposureRow) []core.DiffLine {
+	var names []string
+	for _, r := range rows {
+		public := slices.ContainsFunc(r.Classes, func(v exposure.Verdict) bool { return v.Class == "internet" && v.Verdict == "open" })
+		if name := portName(r); publishedRow(r) && public && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	if n := len(names) - maxPortLines; n > 0 {
+		names = append(names[:maxPortLines], fmt.Sprintf("and %d more", n))
+	}
+	return []core.DiffLine{{Op: " ", Text: "UFW does not filter the ports that Docker publishes, so these stay open to everyone: " + strings.Join(names, ", ") + ". Turn on the Docker integration to filter them"}}
 }
 
 // openness orders the verdicts by how much gets in; known is false for one that

@@ -236,7 +236,10 @@ the peers, it takes every address for one that could arrive.
 The guard knows only the flows above. The plan of a change that turns UFW or the
 Docker integration on or off, or sets the integration's sources, also names the
 listening ports that close or open for other hosts, such as `port 8000/tcp
-(caddy) closes`. Add a rule first for each port that is to stay open.
+(caddy) closes`, and the address family where only one changes. Add a rule first
+for each port that is to stay open. The plan of turning UFW on also names the
+published ports of containers that stay open to everyone, because Docker lets
+them in past UFW; the [Docker integration](#docker-integration) filters them.
 
 You can override the guard when you know better, for example when you reach
 the host another way. On the command line, add `--override firewall.lockout`.

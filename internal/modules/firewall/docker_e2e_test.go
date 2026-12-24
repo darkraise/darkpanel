@@ -692,7 +692,7 @@ func TestDeeStateDisableCleansTheChains(t *testing.T) {
 	if err != nil || cv.State != core.StatePending || cv.Error != nil {
 		t.Fatalf("state.disable = %+v, %v; want pending after verify", cv, err)
 	}
-	if line := "port 8080/tcp (web) opens to the internet"; !deeHasLine(pv, line) {
+	if line := "port 8080/tcp (web) opens to everyone"; !deeHasLine(pv, line) {
 		t.Errorf("plan diff %+v lacks %q", pv.Diff, line)
 	}
 	cfg := h.config()
