@@ -645,9 +645,11 @@ func listed(ctx context.Context, q querier, r row) (Destination, error) {
 // believe a host that no admin set up.
 func inUse(name string, hosts []user) error {
 	var forget, kit, claim, over, giveUp []string
+	forgotten := false
 	for _, u := range hosts {
 		if !u.canForget() {
 			giveUp = append(giveUp, u.Name)
+			forgotten = forgotten || u.Enrolled
 			continue
 		}
 		forget = append(forget, u.Name)
@@ -677,6 +679,9 @@ func inUse(name string, hosts []user) error {
 		names := strings.Join(over, ", ")
 		detail += fmt.Sprintf("; no setup of the repository of %s stands any more: to delete the destination without a forget, and with it the password "+
 			"the controller holds for %s, name the host in giveUp", names, names)
+	}
+	if forgotten {
+		detail += "; the controller learns of a forget within a minute: if you have just forgotten the repository there, try again then"
 	}
 	if len(giveUp) > 0 {
 		detail += fmt.Sprintf("; on %s the repository cannot be forgotten, because the host is not enrolled or does not have it now: "+
@@ -1393,7 +1398,7 @@ func (destinationDelete) check(ctx context.Context, q querier, in IDInput) (dele
 	}
 	d := deletion{r: r}
 	hosts = slices.DeleteFunc(hosts, func(u user) bool {
-		if u.mustForget() || !slices.Contains(in.GiveUp, u.Name) {
+		if u.mustForget() || !slices.Contains(in.GiveUp, u.Name) && !slices.Contains(in.GiveUp, u.ID) {
 			return false
 		}
 		d.givenUp = append(d.givenUp, u.Name)
@@ -1611,7 +1616,7 @@ type DestinationUpdateInput struct {
 // IDInput is the input of backups.destination.delete/v1.
 type IDInput struct {
 	ID     string   `json:"id" jsonschema:"minLength=1" jsonschema_description:"The destination's id."`
-	GiveUp []string `json:"giveUp,omitempty" jsonschema_description:"Hosts from the destination's cannotForget or credentialsWithheld to give up: their repository passwords are deleted too, though they may still need them."`
+	GiveUp []string `json:"giveUp,omitempty" jsonschema_description:"Hosts from the destination's cannotForget or credentialsWithheld to give up, by name or id: their repository passwords are deleted too, though they may still need them."`
 }
 
 // NoInput is the input of the destination reads.

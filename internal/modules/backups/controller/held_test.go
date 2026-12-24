@@ -352,6 +352,12 @@ func TestDeleteTakesForgottenPasswords(t *testing.T) {
 	}
 
 	r.forget(repoHost)
+	if _, err := r.planDelete(); err == nil || !strings.Contains(err.Error(), "if you have just forgotten the repository there, try again") {
+		t.Errorf("delete before the host said that it forgot the repository: %v", err)
+	}
+	if pv, err := r.planDelete(repoHost); err != nil || !strings.Contains(diffText(pv), "so they may need the password again: web-1") {
+		t.Errorf("delete that gives the host up by its id: %v\n%s", err, diffText(pv))
+	}
 	r.watch(&hostReads{})
 	if got := r.usedBy(); len(got) != 0 {
 		t.Errorf("after the forget the destination is used by %v", got)
