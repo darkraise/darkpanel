@@ -142,6 +142,14 @@ export function ImagesTab({ hostId }: { hostId: string }) {
             if (pending.action === "docker.image.pull") setImage("")
             setPending(null)
           }}
+          onBack={
+            pending.action === "docker.image.pull"
+              ? () => {
+                  setPending(null)
+                  setPulling(true)
+                }
+              : undefined
+          }
         />
       ) : null}
     </div>

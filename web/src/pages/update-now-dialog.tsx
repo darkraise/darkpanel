@@ -150,6 +150,7 @@ export function UpdateNowButton({
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : reset())}
+        onBack={() => setPhase("form")}
         title={`Update ${host.name}`}
         target={{ name: "core.update.rollout", version: 1 }}
         input={{ hosts: [host.id], version: release.version, channel: release.channel }}

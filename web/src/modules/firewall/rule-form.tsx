@@ -156,6 +156,10 @@ export function AddRule({ hostId }: { hostId: string }) {
           setPlanned(null)
           setDraft(EMPTY)
         }}
+        onBack={() => {
+          setPlanned(null)
+          setOpen(true)
+        }}
       />
     </>
   )

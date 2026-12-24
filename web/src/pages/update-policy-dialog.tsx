@@ -155,6 +155,7 @@ export function UpdatePolicyButton({ host, label = "Change update policy", size 
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : reset())}
+        onBack={() => setPhase("form")}
         title={`Update policy for ${host.name}`}
         target={{ name: "core.host.update-policy", version: 1 }}
         input={input}

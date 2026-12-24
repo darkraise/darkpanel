@@ -36,7 +36,7 @@ export function DeployDialog({ onClose }: { onClose: () => void }) {
   }
 
   if (input !== null) {
-    return <DerpChange action="derp.server.deploy" title={`Deploy a DERP server on ${host?.name ?? hostId}`} input={input} onClose={onClose} />
+    return <DerpChange action="derp.server.deploy" title={`Deploy a DERP server on ${host?.name ?? hostId}`} input={input} onClose={onClose} onBack={() => setInput(null)} />
   }
 
   return (

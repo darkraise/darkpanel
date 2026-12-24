@@ -235,6 +235,7 @@ export function DockerSources({ hostId, docker, fallbackFocus }: {
           setSourcesDraft(null)
           setAdd(EMPTY_ADD)
         }}
+        onBack={() => setPending(null)}
         fallbackFocus={fallbackFocus}
       />
     </>

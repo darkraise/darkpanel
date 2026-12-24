@@ -15,6 +15,7 @@ import type { AlertList, AlertRule, AlertRuleList, AlertSeverity } from "@/api/t
 import { ChangeDialog } from "@/components/change-dialog"
 import { NoHosts } from "@/components/no-hosts"
 import { ReadState } from "@/components/section"
+import { backTo } from "@/lib/back-to"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import {
   ALERTS_QUERY_KEY, ALERT_RULES_QUERY_KEY, MONITOR_ALERTS_QUERY_KEY, SEVERITY_LABELS, conditionText, hostPath, minutesText, monitorRow, newestFirst, ruleRow, targetText, type AlertRow,
@@ -34,7 +35,13 @@ import { RuleForm } from "./rule-dialog"
 // lists refetch every minute.
 const ALERTS_REFRESH_MS = 60_000
 
-type Dialogue = { kind: "form"; rule: AlertRule | null } | { kind: "change"; title: string; name: string; input: Record<string, unknown> }
+interface FormDialogue {
+  kind: "form"
+  rule: AlertRule | null
+}
+
+// The form that asked for a change stays mounted, hidden, with what was typed in it.
+type Dialogue = FormDialogue | { kind: "change"; title: string; name: string; input: Record<string, unknown>; form?: FormDialogue }
 
 function listAlerts(): Promise<AlertList> {
   return readAction<AlertList>("metrics.alert.list", 1)
@@ -268,6 +275,7 @@ export function AlertsPage() {
   const [dialogue, setDialogue] = useState<Dialogue | null>(null)
   useFocusFallback(dialogue !== null)
   const close = () => setDialogue(null)
+  const form = dialogue?.kind === "change" ? dialogue.form : dialogue
   const { none, ready } = useSeenHosts()
   const ofRules = useQuery({ queryKey: ALERTS_QUERY_KEY, queryFn: listAlerts, refetchInterval: ALERTS_REFRESH_MS, enabled: ready })
   const ofMonitors = useQuery({ queryKey: MONITOR_ALERTS_QUERY_KEY, queryFn: listMonitorAlerts, refetchInterval: ALERTS_REFRESH_MS, enabled: ready })
@@ -281,15 +289,16 @@ export function AlertsPage() {
       />
       {none ? <NoHosts /> : <AlertsSection ofRules={ofRules} ofMonitors={ofMonitors} />}
       {admin && <RulesSection onPick={setDialogue} hold={!ofRules.isFetched || !ofMonitors.isFetched} />}
-      {dialogue?.kind === "form" && (
+      {form && (
         <RuleForm
-          rule={dialogue.rule}
+          rule={form.rule}
+          hidden={dialogue?.kind === "change"}
           onCancel={close}
           onPlan={(input) =>
             setDialogue(
-              dialogue.rule === null
-                ? { kind: "change", title: `Create the rule ${String(input.name)}`, name: "metrics.alert.create", input }
-                : { kind: "change", title: `Edit ${dialogue.rule.name}`, name: "metrics.alert.update", input },
+              form.rule === null
+                ? { kind: "change", title: `Create the rule ${String(input.name)}`, name: "metrics.alert.create", input, form }
+                : { kind: "change", title: `Edit ${form.rule.name}`, name: "metrics.alert.update", input, form },
             )
           }
         />
@@ -301,6 +310,7 @@ export function AlertsPage() {
           title={dialogue.title}
           target={{ name: dialogue.name, version: 1 }}
           input={dialogue.input}
+          onBack={backTo(dialogue.form, setDialogue)}
           onApplied={(change) => {
             if (!applied(change)) return
             void client.invalidateQueries({ queryKey: ALERT_RULES_QUERY_KEY })

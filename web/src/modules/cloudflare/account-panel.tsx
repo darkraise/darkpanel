@@ -165,7 +165,7 @@ export function AccountPanel() {
           <ConnectForm accountId={accountId} apiToken={apiToken} onAccountId={setAccountId} onApiToken={setApiToken} onPlan={setPending} />
         )}
       </CardContent>
-      {pending !== null && <CloudflareChange action={pending.action} title={pending.title} input={pending.input} onClose={close} />}
+      {pending !== null && <CloudflareChange action={pending.action} title={pending.title} input={pending.input} onClose={close} onBack={() => setPending(null)} />}
     </Card>
   )
 }

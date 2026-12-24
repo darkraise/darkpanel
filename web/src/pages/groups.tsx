@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, USERS_QUERY_KEY, errorMessage, listGroups, listHosts } from "@/api/client"
 import type { HostGroup } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { backTo } from "@/lib/back-to"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -22,19 +23,20 @@ import { applied } from "@/lib/users"
 
 const GROUP_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$/
 
-type Dialogue =
-  | { kind: "create" }
-  | { kind: "rename"; group: HostGroup }
-  | { kind: "members"; group: HostGroup }
-  | { kind: "change"; title: string; name: string; input: Record<string, unknown> }
+type FormDialogue = { kind: "create" } | { kind: "rename"; group: HostGroup } | { kind: "members"; group: HostGroup }
 
-function FormDialog({ title, description, submit, onCancel, onSubmit, children }: { title: string; description: ReactNode; submit: string; onCancel: () => void; onSubmit: () => void; children: ReactNode }) {
+// The form that asked for a change stays mounted, hidden, with what was typed in it.
+type Dialogue =
+  | FormDialogue
+  | { kind: "change"; title: string; name: string; input: Record<string, unknown>; form?: FormDialogue }
+
+function FormDialog({ title, description, hidden, submit, onCancel, onSubmit, children }: { title: string; description: ReactNode; hidden: boolean; submit: string; onCancel: () => void; onSubmit: () => void; children: ReactNode }) {
   function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     onSubmit()
   }
   return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : onCancel())}>
+    <Dialog open={!hidden} onOpenChange={(next) => (next || hidden ? undefined : onCancel())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -54,7 +56,7 @@ function FormDialog({ title, description, submit, onCancel, onSubmit, children }
   )
 }
 
-function NameForm({ title, initial, submit, onCancel, onPlan }: { title: string; initial: string; submit: string; onCancel: () => void; onPlan: (name: string) => void }) {
+function NameForm({ title, initial, submit, hidden, onCancel, onPlan }: { title: string; initial: string; submit: string; hidden: boolean; onCancel: () => void; onPlan: (name: string) => void }) {
   const [name, setName] = useState(initial)
   const [problem, setProblem] = useState<string | null>(null)
   return (
@@ -62,6 +64,7 @@ function NameForm({ title, initial, submit, onCancel, onPlan }: { title: string;
       title={title}
       description="Grants and notification routes name a group, so its hosts share them."
       submit={submit}
+      hidden={hidden}
       onCancel={onCancel}
       onSubmit={() => {
         if (!GROUP_NAME.test(name.trim())) {
@@ -93,7 +96,7 @@ function NameForm({ title, initial, submit, onCancel, onPlan }: { title: string;
 }
 
 // MembersForm edits a group's hosts: a searchable checklist of every host.
-function MembersForm({ group, onCancel, onPlan }: { group: HostGroup; onCancel: () => void; onPlan: (hostIds: string[]) => void }) {
+function MembersForm({ group, hidden, onCancel, onPlan }: { group: HostGroup; hidden: boolean; onCancel: () => void; onPlan: (hostIds: string[]) => void }) {
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(group.hostIds))
   const [search, setSearch] = useState("")
@@ -162,6 +165,7 @@ function MembersForm({ group, onCancel, onPlan }: { group: HostGroup; onCancel: 
       title={`Members of ${group.name}`}
       description={hosts.data === undefined ? "Pick the hosts this group holds." : `${chosen.size} of ${all.length} hosts are members.`}
       submit="Review members"
+      hidden={hidden}
       onCancel={onCancel}
       onSubmit={() => {
         if (hosts.data !== undefined) onPlan([...chosen].sort())
@@ -229,6 +233,8 @@ export function GroupsPage() {
   const groups = useQuery({ queryKey: GROUPS_QUERY_KEY, queryFn: listGroups })
   const [dialogue, setDialogue] = useState<Dialogue | null>(null)
   const close = () => setDialogue(null)
+  const form = dialogue?.kind === "change" ? dialogue.form : dialogue
+  const hidden = dialogue?.kind === "change"
   useFocusFallback(dialogue !== null)
   const create = (
     <Button {...{ [FALLBACK_FOCUS]: "" }} onClick={() => setDialogue({ kind: "create" })}>
@@ -273,30 +279,33 @@ export function GroupsPage() {
     <>
       <PageHeader title="Host groups" description="Sets of hosts that member grants and notification routes name." actions={create} />
       {body}
-      {dialogue?.kind === "create" && (
+      {form?.kind === "create" && (
         <NameForm
           title="Create group"
           initial=""
           submit="Review group"
+          hidden={hidden}
           onCancel={close}
-          onPlan={(name) => setDialogue({ kind: "change", title: `Create the group ${name}`, name: "core.group.create", input: { name } })}
+          onPlan={(name) => setDialogue({ kind: "change", title: `Create the group ${name}`, name: "core.group.create", input: { name }, form })}
         />
       )}
-      {dialogue?.kind === "rename" && (
+      {form?.kind === "rename" && (
         <NameForm
-          title={`Rename ${dialogue.group.name}`}
-          initial={dialogue.group.name}
+          title={`Rename ${form.group.name}`}
+          initial={form.group.name}
           submit="Review change"
+          hidden={hidden}
           onCancel={close}
-          onPlan={(name) => setDialogue({ kind: "change", title: `Rename ${dialogue.group.name}`, name: "core.group.rename", input: { id: dialogue.group.id, name } })}
+          onPlan={(name) => setDialogue({ kind: "change", title: `Rename ${form.group.name}`, name: "core.group.rename", input: { id: form.group.id, name }, form })}
         />
       )}
-      {dialogue?.kind === "members" && (
+      {form?.kind === "members" && (
         <MembersForm
-          group={dialogue.group}
+          group={form.group}
+          hidden={hidden}
           onCancel={close}
           onPlan={(hostIds) =>
-            setDialogue({ kind: "change", title: `Change the members of ${dialogue.group.name}`, name: "core.group.set-members", input: { id: dialogue.group.id, hostIds } })
+            setDialogue({ kind: "change", title: `Change the members of ${form.group.name}`, name: "core.group.set-members", input: { id: form.group.id, hostIds }, form })
           }
         />
       )}
@@ -307,6 +316,7 @@ export function GroupsPage() {
           title={dialogue.title}
           target={{ name: dialogue.name, version: 1 }}
           input={dialogue.input}
+          onBack={backTo(dialogue.form, setDialogue)}
           onApplied={(change) => {
             if (!applied(change)) return
             void client.invalidateQueries({ queryKey: GROUPS_QUERY_KEY })

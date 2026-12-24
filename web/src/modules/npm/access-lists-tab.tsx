@@ -11,6 +11,7 @@ import { Textarea } from "darkraise-ui/components/textarea"
 import { Trash2 } from "lucide-react"
 import { MarkBadges, ReadFailure } from "./list-parts"
 import { readAccessListList } from "./list-replies"
+import { backTo } from "@/lib/back-to"
 import { NpmChange } from "./npm-change"
 import { parseRules } from "./parse"
 import { npmKey, type AccessClientInput, type AccessListView } from "./types"
@@ -20,19 +21,27 @@ interface Pending {
   action: string
   title: string
   input: Record<string, unknown>
+  draft?: Draft // what the form held that asked for it
 }
+
+interface Draft {
+  satisfyAny: boolean
+  text: string
+}
+
+const EMPTY: Draft = { satisfyAny: false, text: "" }
 
 const RULES_HELP = "One rule per line: allow or deny, then an IP address or CIDR."
 
-function AccessListForm({ onPlan }: { onPlan: (satisfyAny: boolean, clients: AccessClientInput[]) => void }) {
-  const [satisfyAny, setSatisfyAny] = useState(false)
-  const [text, setText] = useState("")
+function AccessListForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Draft, clients: AccessClientInput[]) => void }) {
+  const [satisfyAny, setSatisfyAny] = useState(initial.satisfyAny)
+  const [text, setText] = useState(initial.text)
   const rules = parseRules(text)
   const refusal = !rules.ok && text.trim() !== "" ? rules.error : null
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (rules.ok) onPlan(satisfyAny, rules.clients)
+    if (rules.ok) onPlan({ satisfyAny, text }, rules.clients)
   }
 
   return (
@@ -106,7 +115,7 @@ function AccessListTable({ items, onRemove }: { items: AccessListView[]; onRemov
 // through the change dialog.
 export function AccessListsTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<Draft | null>(null)
   const query = useQuery({
     queryKey: npmKey(hostId, "accesslist.list"),
     queryFn: () => readAccessListList(hostId),
@@ -130,23 +139,25 @@ export function AccessListsTab({ hostId }: { hostId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <Can need="operate"><Button onClick={() => setOpen(true)}>Add access list</Button></Can>
+        <Can need="operate"><Button onClick={() => setOpen(EMPTY)}>Add access list</Button></Can>
       </div>
       {content}
-      {open && (
-        <Dialog open onOpenChange={setOpen}>
+      {open !== null && (
+        <Dialog open onOpenChange={(next) => (next ? undefined : setOpen(null))}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Add an access list</DialogTitle>
               <DialogDescription>The next step shows what the access list changes before anything is applied.</DialogDescription>
             </DialogHeader>
             <AccessListForm
-              onPlan={(satisfyAny, clients) => {
-                setOpen(false)
+              initial={open}
+              onPlan={(draft, clients) => {
+                setOpen(null)
                 setPending({
                   action: "npm.accesslist.add",
                   title: `Add an access list with ${clients.length} ${clients.length === 1 ? "rule" : "rules"}`,
-                  input: { satisfyAny, clients },
+                  input: { satisfyAny: draft.satisfyAny, clients },
+                  draft,
                 })
               }}
             />
@@ -159,6 +170,10 @@ export function AccessListsTab({ hostId }: { hostId: string }) {
         title={pending?.title ?? ""}
         input={pending?.input ?? null}
         onClose={() => setPending(null)}
+        onBack={backTo(pending?.draft, (draft) => {
+          setPending(null)
+          setOpen(draft)
+        })}
       />
     </div>
   )

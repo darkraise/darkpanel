@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { Lock, Trash2 } from "lucide-react"
 import { readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
+import { backTo } from "@/lib/back-to"
 import { DockerChange } from "./docker-change"
 import { DOCKER_MODULE, dockerKey, type DockerNetwork } from "./types"
 import { Can } from "@/session/can"
@@ -18,6 +19,7 @@ interface Pending {
   action: string
   title: string
   input: Record<string, unknown>
+  draft?: Draft // what the form held that asked for it
 }
 
 interface Draft {
@@ -77,14 +79,14 @@ function Flag({ id, label, checked, onChange }: { id: string; label: string; che
 }
 
 // NetworkForm holds one opening's draft; it mounts when the dialog opens, so
-// the next opening starts empty.
-function NetworkForm({ onPlan }: { onPlan: (input: Record<string, unknown>) => void }) {
-  const [draft, setDraft] = useState<Draft>(EMPTY)
+// each opening starts from its own initial values.
+function NetworkForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Draft) => void }) {
+  const [draft, setDraft] = useState<Draft>(initial)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }))
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    onPlan(createInput(draft))
+    onPlan(draft)
   }
 
   return (
@@ -103,10 +105,9 @@ function NetworkForm({ onPlan }: { onPlan: (input: Record<string, unknown>) => v
   )
 }
 
-function CreateNetwork({ onPlan }: { onPlan: (input: Record<string, unknown>) => void }) {
-  const [open, setOpen] = useState(false)
+function CreateNetwork({ draft, onDraft, onPlan }: { draft: Draft | null; onDraft: (draft: Draft | null) => void; onPlan: (draft: Draft) => void }) {
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={draft !== null} onOpenChange={(open) => onDraft(open ? EMPTY : null)}>
       <DialogTrigger asChild>
         <Button>Create network</Button>
       </DialogTrigger>
@@ -116,9 +117,10 @@ function CreateNetwork({ onPlan }: { onPlan: (input: Record<string, unknown>) =>
           <DialogDescription>The next step shows what the network changes before anything is applied.</DialogDescription>
         </DialogHeader>
         <NetworkForm
-          onPlan={(input) => {
-            onPlan(input)
-            setOpen(false)
+          initial={draft ?? EMPTY}
+          onPlan={(planned) => {
+            onPlan(planned)
+            onDraft(null)
           }}
         />
       </DialogContent>
@@ -184,6 +186,7 @@ function NetworkTable({ networks, onRemove }: { networks: DockerNetwork[]; onRem
 // through the change dialog.
 export function NetworksTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
+  const [creating, setCreating] = useState<Draft | null>(null)
   const query = useQuery({
     queryKey: dockerKey(hostId, "networks"),
     queryFn: () => readResource<{ networks: DockerNetwork[] }>(hostId, DOCKER_MODULE, "networks"),
@@ -203,7 +206,9 @@ export function NetworksTab({ hostId }: { hostId: string }) {
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
         <Can need="operate"><CreateNetwork
-          onPlan={(input) => setPending({ action: "docker.network.create", title: `Create network ${String(input.name)}`, input })}
+          draft={creating}
+          onDraft={setCreating}
+          onPlan={(draft) => setPending({ action: "docker.network.create", title: `Create network ${draft.name.trim()}`, input: createInput(draft), draft })}
         /></Can>
       </div>
       <ReadState what="the networks" read={query} />
@@ -214,6 +219,10 @@ export function NetworksTab({ hostId }: { hostId: string }) {
         title={pending?.title ?? ""}
         input={pending?.input ?? null}
         onClose={() => setPending(null)}
+        onBack={backTo(pending?.draft, (draft) => {
+          setPending(null)
+          setCreating(draft)
+        })}
       />
     </div>
   )

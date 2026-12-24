@@ -9,13 +9,14 @@ export interface NpmChangeProps {
   title: string
   input: Record<string, unknown> | null // null keeps the dialog closed
   onClose: () => void
+  onBack?: () => void
   onApplied?: (change: Change) => void
 }
 
 // NpmChange plans and applies one agent action on a host. On close it
 // refetches that host's resources, which the NPM page reads under
 // ["resource", hostId, ...], and the fleet read the banner uses.
-export function NpmChange({ hostId, action, title, input, onClose, onApplied }: NpmChangeProps) {
+export function NpmChange({ hostId, action, title, input, onClose, onBack, onApplied }: NpmChangeProps) {
   const client = useQueryClient()
   return (
     <ChangeDialog
@@ -29,6 +30,7 @@ export function NpmChange({ hostId, action, title, input, onClose, onApplied }: 
       title={title}
       target={{ name: action, version: NPM_ACTION_VERSION, hostId, module: NPM_MODULE }}
       input={input ?? undefined}
+      onBack={onBack}
       onApplied={onApplied}
     />
   )
@@ -40,13 +42,14 @@ export interface NpmControllerChangeProps {
   title: string
   input: Record<string, unknown> | null // null keeps the dialog closed
   onClose: () => void
+  onBack?: () => void
 }
 
 // NpmControllerChange plans and applies one composite action on the
 // controller. On close it refetches the fleet read the banner uses and, when
 // the input names a host, that host's resources, because a composite changes
 // what that host's NPM page reads.
-export function NpmControllerChange({ action, version = NPM_ACTION_VERSION, title, input, onClose }: NpmControllerChangeProps) {
+export function NpmControllerChange({ action, version = NPM_ACTION_VERSION, title, input, onClose, onBack }: NpmControllerChangeProps) {
   const client = useQueryClient()
   const hostId = input !== null && typeof input.hostId === "string" ? input.hostId : null
   return (
@@ -61,6 +64,7 @@ export function NpmControllerChange({ action, version = NPM_ACTION_VERSION, titl
       title={title}
       target={{ name: action, version }}
       input={input ?? undefined}
+      onBack={onBack}
     />
   )
 }

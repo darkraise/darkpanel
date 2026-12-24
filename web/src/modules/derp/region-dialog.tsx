@@ -52,7 +52,7 @@ export function RegionDialog({ server, probe, onClose }: { server: DerpServerVie
   }
 
   if (input !== null) {
-    return <DerpChange action="derp.region.set" title={`Publish region ${code}`} input={input} onClose={onClose} />
+    return <DerpChange action="derp.region.set" title={`Publish region ${code}`} input={input} onClose={onClose} onBack={() => setInput(null)} />
   }
 
   return (

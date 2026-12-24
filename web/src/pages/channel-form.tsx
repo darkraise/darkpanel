@@ -52,7 +52,7 @@ function note(id: string, errors: Errors, key: string, hint: boolean) {
 // ChannelForm collects a channel's settings for notify.channel.create, or
 // for notify.channel.update when channel is set. Secrets are inputs only: a
 // blank secret field keeps the stored value.
-export function ChannelForm({ kind, channel, onCancel, onBack, onPlan }: { kind: ChannelKind; channel: NotifyChannel | null; onCancel: () => void; onBack?: () => void; onPlan: (input: Record<string, unknown>) => void }) {
+export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }: { kind: ChannelKind; channel: NotifyChannel | null; hidden: boolean; onCancel: () => void; onBack?: () => void; onPlan: (input: Record<string, unknown>) => void }) {
   const groups = useQuery({ queryKey: GROUPS_QUERY_KEY, queryFn: listGroups })
   const editing = channel !== null
   const [name, setName] = useState(channel?.name ?? "")
@@ -145,7 +145,7 @@ export function ChannelForm({ kind, channel, onCancel, onBack, onPlan }: { kind:
   const label = KIND_LABELS[kind]
   const title = editing ? `Edit ${channel.name}` : `Add ${kind === "email" ? "an email" : `a ${label}`} channel`
   return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : onCancel())}>
+    <Dialog open={!hidden} onOpenChange={(next) => (next || hidden ? undefined : onCancel())}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

@@ -76,6 +76,7 @@ export interface ChangeDialogProps {
   // takes the place of the alert, so it has to bring one.
   refusal?: (failure: Failure) => ReactNode
   onApplied?: (change: Change) => void
+  onBack?: () => void // offers the way back, until the change is applied, to the form that asked for it, with what was typed there
   after?: ReactNode // shown once the applied change is done, such as what it left out
 }
 
@@ -376,7 +377,7 @@ interface BodyProps extends Omit<ChangeDialogProps, "open" | "onOpenChange" | "t
 
 // ChangeDialogBody holds one opening's state; it mounts when the dialog
 // opens, so closing forgets the plan, the overrides and the outcome.
-export function ChangeDialogBody({ target, choices, input, plan: given, applying, doing, refusal, onApplied, after, busy, setBusy, close }: BodyProps) {
+export function ChangeDialogBody({ target, choices, input, plan: given, applying, doing, refusal, onApplied, onBack, after, busy, setBusy, close }: BodyProps) {
   const [overrides, setOverrides] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [timeoutText, setTimeoutText] = useState(String(target.revertSeconds ?? CONFIRM_TIMEOUT_DEFAULT))
@@ -542,6 +543,11 @@ export function ChangeDialogBody({ target, choices, input, plan: given, applying
         </p>
       )}
       <DialogFooter>
+        {onBack !== undefined && applied === null && (
+          <Button type="button" variant="outline" disabled={busy} onClick={onBack}>
+            Back
+          </Button>
+        )}
         {/* One button, so the focus stays in the dialog when Apply turns into Close. */}
         <BusyButton
           ref={closeButton}
@@ -568,9 +574,10 @@ export function ChangeDialog({ open, onOpenChange, title, note, ...body }: Chang
   const [busy, setBusy] = useState(false)
 
   // While an apply is in flight the dialog stays open, so its outcome
-  // cannot be lost.
+  // cannot be lost. One that has closed still reports a press outside it until
+  // its exit animation ends, such as in the form that Back leads to.
   function changeOpen(next: boolean) {
-    if (!next && busy) return
+    if (!next && (busy || !open)) return
     onOpenChange(next)
   }
 

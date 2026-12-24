@@ -8,12 +8,13 @@ export interface DockerChangeProps {
   title: string
   input: Record<string, unknown> | null // null keeps the dialog closed
   onClose: () => void
+  onBack?: () => void
 }
 
 // DockerChange plans and applies one Docker action through the change
 // dialog. A Docker change is not reverted by a timer, so no revert timeout is
 // asked. The host's resources are read again when the dialog closes.
-export function DockerChange({ hostId, action, title, input, onClose }: DockerChangeProps) {
+export function DockerChange({ hostId, action, title, input, onClose, onBack }: DockerChangeProps) {
   const client = useQueryClient()
   return (
     <ChangeDialog
@@ -26,6 +27,7 @@ export function DockerChange({ hostId, action, title, input, onClose }: DockerCh
       title={title}
       target={{ name: action, version: DOCKER_ACTION_VERSION, hostId, module: DOCKER_MODULE }}
       input={input ?? undefined}
+      onBack={onBack}
     />
   )
 }

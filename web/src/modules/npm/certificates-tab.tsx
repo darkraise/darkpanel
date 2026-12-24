@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { Trash2 } from "lucide-react"
 import { Field, MarkBadges, ReadFailure } from "./list-parts"
 import { readCertificateList } from "./list-replies"
+import { backTo } from "@/lib/back-to"
 import { NpmChange } from "./npm-change"
 import { parseDomains } from "./parse"
 import { npmKey, type CertificateView } from "./types"
@@ -17,19 +18,20 @@ interface Pending {
   action: string
   title: string
   input: Record<string, unknown>
+  draft?: string // what the form held that asked for it
 }
 
 function certLabel(c: CertificateView): string {
   return c.name !== "" ? c.name : c.domains.join(", ")
 }
 
-function RequestForm({ onPlan }: { onPlan: (domains: string[]) => void }) {
-  const [text, setText] = useState("")
+function RequestForm({ initial, onPlan }: { initial: string; onPlan: (draft: string, domains: string[]) => void }) {
+  const [text, setText] = useState(initial)
   const domains = parseDomains(text)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (domains.length > 0) onPlan(domains)
+    if (domains.length > 0) onPlan(text, domains)
   }
 
   return (
@@ -85,7 +87,7 @@ function CertificateTable({ items, onRemove }: { items: CertificateView[]; onRem
 // one through the change dialog.
 export function CertificatesTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
   const query = useQuery({
     queryKey: npmKey(hostId, "certificate.list"),
     queryFn: () => readCertificateList(hostId),
@@ -109,20 +111,21 @@ export function CertificatesTab({ hostId }: { hostId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <Can need="operate"><Button onClick={() => setOpen(true)}>Request certificate</Button></Can>
+        <Can need="operate"><Button onClick={() => setOpen("")}>Request certificate</Button></Can>
       </div>
       {content}
-      {open && (
-        <Dialog open onOpenChange={setOpen}>
+      {open !== null && (
+        <Dialog open onOpenChange={(next) => (next ? undefined : setOpen(null))}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Request a certificate</DialogTitle>
               <DialogDescription>The next step shows what the request changes before anything is applied.</DialogDescription>
             </DialogHeader>
             <RequestForm
-              onPlan={(domains) => {
-                setOpen(false)
-                setPending({ action: "npm.certificate.request", title: `Request a certificate for ${domains.join(", ")}`, input: { domains } })
+              initial={open}
+              onPlan={(draft, domains) => {
+                setOpen(null)
+                setPending({ action: "npm.certificate.request", title: `Request a certificate for ${domains.join(", ")}`, input: { domains }, draft })
               }}
             />
           </DialogContent>
@@ -134,6 +137,10 @@ export function CertificatesTab({ hostId }: { hostId: string }) {
         title={pending?.title ?? ""}
         input={pending?.input ?? null}
         onClose={() => setPending(null)}
+        onBack={backTo(pending?.draft, (draft) => {
+          setPending(null)
+          setOpen(draft)
+        })}
       />
     </div>
   )

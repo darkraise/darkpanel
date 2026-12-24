@@ -130,6 +130,7 @@ export function StartRolloutFlow({ onClose }: { onClose: () => void }) {
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : onClose())}
+        onBack={() => setPhase("form")}
         title="Start a rollout"
         target={{ name: "core.update.rollout", version: 1 }}
         input={{ hosts: selected, version: release.version, channel: release.channel }}

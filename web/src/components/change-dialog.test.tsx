@@ -74,6 +74,20 @@ test("plans on open, shows the diff and applies the plan", async () => {
   expect(within(dialog).getByRole("link", { name: "View change" }).getAttribute("href")).toBe("/changes/c1")
 })
 
+test("the way back to a form stands beside Apply until the change is applied", async () => {
+  const onBack = vi.fn()
+  const { onOpenChange } = cdxRender({ [PLAN]: { body: cdxPlan() }, [APPLY]: { body: cdxChange() } }, { onBack })
+  const dialog = await screen.findByRole("dialog")
+  const user = userEvent.setup()
+  await within(dialog).findByLabelText("Planned changes")
+  await user.click(within(dialog).getByRole("button", { name: "Back" }))
+  expect(onBack).toHaveBeenCalledOnce()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  await user.click(within(dialog).getByRole("button", { name: "Apply" }))
+  await within(dialog).findByText("completed")
+  expect(within(dialog).queryByRole("button", { name: "Back" })).toBeNull()
+})
+
 test("a failed overridable guard can be overridden, which plans again with overrides", async () => {
   const plans: unknown[] = []
   cdxRender({

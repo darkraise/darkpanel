@@ -67,6 +67,9 @@ export function CreateHostDialog({ entries = moduleRegistry }: { entries?: Modul
     setPhase("plan")
   }
 
+  // The fields hold their own values, which are gone once the plan takes their place.
+  const typed = (key: string) => (typeof input[key] === "string" ? input[key] : undefined)
+
   function applied(change: Change) {
     if (changeError(change) !== null || changeInProgress(change)) return
     // The token exists only in this answer, so a host created without one
@@ -95,6 +98,7 @@ export function CreateHostDialog({ entries = moduleRegistry }: { entries?: Modul
               <Input
                 id="host-name"
                 name="name"
+                defaultValue={typed("name")}
                 required
                 maxLength={63}
                 autoComplete="off"
@@ -108,6 +112,7 @@ export function CreateHostDialog({ entries = moduleRegistry }: { entries?: Modul
               <Input
                 id="host-controller-address"
                 name="controllerAddress"
+                defaultValue={typed("controllerAddress")}
                 placeholder="controller.example:7443"
                 autoComplete="off"
                 aria-invalid={problems.address !== undefined}
@@ -134,6 +139,7 @@ export function CreateHostDialog({ entries = moduleRegistry }: { entries?: Modul
         onOpenChange={(next) => {
           if (!next) reset()
         }}
+        onBack={() => setPhase("form")}
         title="Add a host"
         target={{ name: "core.host.create", version: 1 }}
         input={input}

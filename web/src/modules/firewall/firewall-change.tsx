@@ -11,6 +11,7 @@ export interface FirewallChangeProps {
   title: string
   input: Record<string, unknown> | null // null keeps the dialog closed
   onClose: () => void
+  onBack?: () => void // leads back to the form that asked for the change
   // fallbackFocus takes focus when the dialog closes with focus still inside
   // it, because the control that opened it is gone, such as the row of a
   // rule just deleted.
@@ -33,7 +34,7 @@ interface Consent {
 // that it changes a manual rule, or stops traffic forwarded for others, is
 // refused with firewall.manual_required; the operator is asked, and the plan
 // is made again with manual: true once they agree.
-export function FirewallChange({ hostId, action, title, input, onClose, fallbackFocus }: FirewallChangeProps) {
+export function FirewallChange({ hostId, action, title, input, onClose, onBack, fallbackFocus }: FirewallChangeProps) {
   const client = useQueryClient()
   const [consent, setConsent] = useState<Consent | null>(null)
   const wasOpen = useRef(false)
@@ -84,6 +85,14 @@ export function FirewallChange({ hostId, action, title, input, onClose, fallback
     refresh()
   }
 
+  const back =
+    onBack === undefined
+      ? undefined
+      : () => {
+          setConsent(null)
+          onBack()
+        }
+
   return (
     <>
       <ChangeDialog
@@ -95,8 +104,9 @@ export function FirewallChange({ hostId, action, title, input, onClose, fallback
         target={{ name: action, version: FIREWALL_ACTION_VERSION, hostId, module: FIREWALL_MODULE, revertible: true }}
         input={planned ?? undefined}
         onApplied={refresh}
+        onBack={back}
       />
-      <ManualConsent refused={refused} onCancel={close} onAgree={() => setConsent({ key, refused: null, manual: true })} />
+      <ManualConsent refused={refused} onCancel={back ?? close} onAgree={() => setConsent({ key, refused: null, manual: true })} />
     </>
   )
 }

@@ -149,6 +149,7 @@ export function PrefsForm({ hostId, status, prefs }: { hostId: string; status: T
             setPending(null)
             setDraft({})
           }}
+          onBack={() => setPending(null)}
         />
       )}
     </Card>

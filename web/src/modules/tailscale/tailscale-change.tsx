@@ -8,6 +8,7 @@ export interface TailscaleChangeProps {
   title: string
   input: Record<string, unknown> | null // null keeps the dialog closed
   onClose: () => void
+  onBack?: () => void
 }
 
 const PREFS_SET = "tailscale.prefs.set"
@@ -17,7 +18,7 @@ const PREFS_SET = "tailscale.prefs.set"
 // for the revert timeout. The host's resources are read again once the
 // change applies and when the dialog closes, since a revert by the timer
 // raises no event that names them.
-export function TailscaleChange({ hostId, action, title, input, onClose }: TailscaleChangeProps) {
+export function TailscaleChange({ hostId, action, title, input, onClose, onBack }: TailscaleChangeProps) {
   const client = useQueryClient()
   const refresh = () => void client.invalidateQueries({ queryKey: ["resource", hostId] })
   return (
@@ -31,6 +32,7 @@ export function TailscaleChange({ hostId, action, title, input, onClose }: Tails
       title={title}
       target={{ name: action, version: TAILSCALE_ACTION_VERSION, hostId, module: TAILSCALE_MODULE, revertible: action === PREFS_SET }}
       input={input ?? undefined}
+      onBack={onBack}
       onApplied={refresh}
     />
   )

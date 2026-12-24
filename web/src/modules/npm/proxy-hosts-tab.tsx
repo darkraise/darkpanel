@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { Pencil, Trash2 } from "lucide-react"
 import { Field, MarkBadges, ReadFailure } from "./list-parts"
 import { readProxyHostList } from "./list-replies"
+import { backTo } from "@/lib/back-to"
 import { NpmChange } from "./npm-change"
 import { parseDomains, parseOptionalId, parsePort } from "./parse"
 import { npmKey, type ProxyHostView } from "./types"
@@ -20,6 +21,12 @@ interface Pending {
   action: string
   title: string
   input: Record<string, unknown>
+  form?: OpenForm // the form that asked for it
+}
+
+interface OpenForm {
+  editing: ProxyHostView | null
+  draft: Draft
 }
 
 type Scheme = "http" | "https"
@@ -79,7 +86,7 @@ function Flag({ id, label, checked, onChange }: { id: string; label: string; che
 
 // ProxyHostForm holds one opening's draft; it mounts when the dialog opens,
 // so the next opening starts from its own initial values.
-function ProxyHostForm({ initial, onPlan }: { initial: Draft; onPlan: (domains: string[], input: Record<string, unknown>) => void }) {
+function ProxyHostForm({ initial, onPlan }: { initial: Draft; onPlan: (draft: Draft, domains: string[], input: Record<string, unknown>) => void }) {
   const [draft, setDraft] = useState<Draft>(initial)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }))
 
@@ -93,7 +100,7 @@ function ProxyHostForm({ initial, onPlan }: { initial: Draft; onPlan: (domains: 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!ready) return
-    onPlan(domains, {
+    onPlan(draft, domains, {
       domains,
       forwardScheme: draft.scheme,
       forwardHost: host,
@@ -187,20 +194,21 @@ function ProxyHostTable({ items, onEdit, onRemove }: { items: ProxyHostView[]; o
 // one through the change dialog.
 export function ProxyHostsTab({ hostId }: { hostId: string }) {
   const [pending, setPending] = useState<Pending | null>(null)
-  const [dialog, setDialog] = useState<{ editing: ProxyHostView | null } | null>(null)
+  const [dialog, setDialog] = useState<OpenForm | null>(null)
   const query = useQuery({
     queryKey: npmKey(hostId, "proxyhost.list"),
     queryFn: () => readProxyHostList(hostId),
   })
 
-  function plan(domains: string[], input: Record<string, unknown>) {
+  function plan(draft: Draft, domains: string[], input: Record<string, unknown>) {
     const editing = dialog?.editing ?? null
     const names = domains.join(", ")
+    const form = { editing, draft }
     setDialog(null)
     if (editing === null) {
-      setPending({ action: "npm.proxyhost.add", title: `Add proxy host ${names}`, input })
+      setPending({ action: "npm.proxyhost.add", title: `Add proxy host ${names}`, input, form })
     } else {
-      setPending({ action: "npm.proxyhost.update", title: `Update proxy host ${names}`, input: { id: editing.id, ...input } })
+      setPending({ action: "npm.proxyhost.update", title: `Update proxy host ${names}`, input: { id: editing.id, ...input }, form })
     }
   }
 
@@ -213,7 +221,7 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
         {query.isError && <ReadFailure error={query.error} />}
         <ProxyHostTable
           items={query.data.items}
-          onEdit={(h) => setDialog({ editing: h })}
+          onEdit={(h) => setDialog({ editing: h, draft: draftOf(h) })}
           onRemove={(h) => setPending({ action: "npm.proxyhost.remove", title: `Remove proxy host ${namesOf(h)}`, input: { id: h.id } })}
         />
       </>
@@ -223,7 +231,7 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <Can need="operate"><Button onClick={() => setDialog({ editing: null })}>Add proxy host</Button></Can>
+        <Can need="operate"><Button onClick={() => setDialog({ editing: null, draft: EMPTY })}>Add proxy host</Button></Can>
       </div>
       {content}
       {dialog !== null && (
@@ -233,7 +241,7 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
               <DialogTitle>{dialog.editing === null ? "Add a proxy host" : "Edit a proxy host"}</DialogTitle>
               <DialogDescription>The next step shows what the proxy host changes before anything is applied.</DialogDescription>
             </DialogHeader>
-            <ProxyHostForm initial={dialog.editing === null ? EMPTY : draftOf(dialog.editing)} onPlan={plan} />
+            <ProxyHostForm initial={dialog.draft} onPlan={plan} />
           </DialogContent>
         </Dialog>
       )}
@@ -243,6 +251,10 @@ export function ProxyHostsTab({ hostId }: { hostId: string }) {
         title={pending?.title ?? ""}
         input={pending?.input ?? null}
         onClose={() => setPending(null)}
+        onBack={backTo(pending?.form, (form) => {
+          setPending(null)
+          setDialog(form)
+        })}
       />
     </div>
   )

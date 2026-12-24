@@ -13,6 +13,7 @@ import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { GROUPS_QUERY_KEY, USERS_QUERY_KEY, errorMessage, listGroups, listUsers, readAction } from "@/api/client"
+import { backTo } from "@/lib/back-to"
 import { useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import type { DirectoryUser, Grant, HostGroup, Invitation, Role, TailnetDevice } from "@/api/types"
 import { ChangeDialog, type ChangeTarget } from "@/components/change-dialog"
@@ -35,11 +36,15 @@ function stateText(user: DirectoryUser): string {
   return expires.getTime() <= Date.now() ? "Invited, link expired" : `Invited, expires ${dayFormat.format(expires)}`
 }
 
+interface FormDialogue {
+  kind: "role" | "access" | "identity"
+  user: DirectoryUser
+}
+
+// The form that asked for a change stays mounted, hidden, with what was typed in it.
 type Dialogue =
-  | { kind: "role"; user: DirectoryUser }
-  | { kind: "access"; user: DirectoryUser }
-  | { kind: "identity"; user: DirectoryUser }
-  | { kind: "change"; user: DirectoryUser; title: string; target: ChangeTarget; input: Record<string, unknown>; link?: boolean }
+  | FormDialogue
+  | { kind: "change"; user: DirectoryUser; title: string; target: ChangeTarget; input: Record<string, unknown>; link?: boolean; form?: FormDialogue }
   | { kind: "devices"; user: DirectoryUser }
 
 function RowMenu({ user, onPick }: { user: DirectoryUser; onPick: (d: Dialogue) => void }) {
@@ -140,13 +145,13 @@ function DevicesDialog({ user, onClose }: { user: DirectoryUser; onClose: () => 
 }
 
 // FormDialog collects an edit's input, then hands it to the change dialog.
-function FormDialog({ title, description, onCancel, onSubmit, children }: { title: string; description: string; onCancel: () => void; onSubmit: () => void; children: React.ReactNode }) {
+function FormDialog({ title, description, hidden, onCancel, onSubmit, children }: { title: string; description: string; hidden: boolean; onCancel: () => void; onSubmit: () => void; children: React.ReactNode }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     onSubmit()
   }
   return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : onCancel())}>
+    <Dialog open={!hidden} onOpenChange={(next) => (next || hidden ? undefined : onCancel())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -166,10 +171,10 @@ function FormDialog({ title, description, onCancel, onSubmit, children }: { titl
   )
 }
 
-function RoleForm({ user, onCancel, onPlan }: { user: DirectoryUser; onCancel: () => void; onPlan: (role: Role) => void }) {
+function RoleForm({ user, hidden, onCancel, onPlan }: { user: DirectoryUser; hidden: boolean; onCancel: () => void; onPlan: (role: Role) => void }) {
   const [role, setRole] = useState<Role>(user.role)
   return (
-    <FormDialog title={`Change the role of ${user.username}`} description="An admin can do everything; a member only what its access grants." onCancel={onCancel} onSubmit={() => onPlan(role)}>
+    <FormDialog title={`Change the role of ${user.username}`} description="An admin can do everything; a member only what its access grants." hidden={hidden} onCancel={onCancel} onSubmit={() => onPlan(role)}>
       <SegmentGroup value={role} onValueChange={(v) => setRole(v as Role)} aria-label="Role" variant="outline">
         <SegmentGroupIndicator />
         <SegmentGroupItem value="member">Member</SegmentGroupItem>
@@ -179,12 +184,13 @@ function RoleForm({ user, onCancel, onPlan }: { user: DirectoryUser; onCancel: (
   )
 }
 
-function AccessForm({ user, onCancel, onPlan }: { user: DirectoryUser; onCancel: () => void; onPlan: (grants: Grant[]) => void }) {
+function AccessForm({ user, hidden, onCancel, onPlan }: { user: DirectoryUser; hidden: boolean; onCancel: () => void; onPlan: (grants: Grant[]) => void }) {
   const [draft, setDraft] = useState<AccessDraft>(() => draftOf(user.grants))
   return (
     <FormDialog
       title={`Edit the access of ${user.username}`}
       description={user.role === "admin" ? "This user is an admin: its access applies once it is a member." : "Pick the hosts this member may read or operate."}
+      hidden={hidden}
       onCancel={onCancel}
       onSubmit={() => onPlan(grantsOf(draft))}
     >
@@ -193,7 +199,7 @@ function AccessForm({ user, onCancel, onPlan }: { user: DirectoryUser; onCancel:
   )
 }
 
-function IdentityForm({ user, onCancel, onPlan }: { user: DirectoryUser; onCancel: () => void; onPlan: (email: string, tailnetLogin: string) => void }) {
+function IdentityForm({ user, hidden, onCancel, onPlan }: { user: DirectoryUser; hidden: boolean; onCancel: () => void; onPlan: (email: string, tailnetLogin: string) => void }) {
   const emailField = useRef<HTMLInputElement>(null)
   const [email, setEmail] = useState(user.email)
   const [tailnet, setTailnet] = useState(user.tailnetLogin)
@@ -202,6 +208,7 @@ function IdentityForm({ user, onCancel, onPlan }: { user: DirectoryUser; onCance
     <FormDialog
       title={`Edit the sign-in links of ${user.username}`}
       description="An OIDC or Tailscale sign-in reaches this user when its address or login matches."
+      hidden={hidden}
       onCancel={onCancel}
       onSubmit={() => {
         const reachable = email.trim() === "" || EMAIL.test(email.trim())
@@ -302,8 +309,9 @@ export function UsersPage() {
     setFocusTick((n) => n + 1)
   }
 
-  function plan(user: DirectoryUser, title: string, name: string, input: Record<string, unknown>) {
-    setDialogue({ kind: "change", user, title, target: { name, version: 1 }, input: { username: user.username, ...input } })
+  function plan(form: FormDialogue, title: string, name: string, input: Record<string, unknown>) {
+    const user = form.user
+    setDialogue({ kind: "change", user, title, target: { name, version: 1 }, input: { username: user.username, ...input }, form })
   }
 
   let body
@@ -331,21 +339,24 @@ export function UsersPage() {
   }
 
   const close = () => setDialogue(null)
+  const form = dialogue?.kind === "change" ? dialogue.form : dialogue?.kind === "devices" ? undefined : dialogue
+  const hidden = dialogue?.kind === "change"
   return (
     <>
       <PageHeader title="Users" description="People who sign in to this panel, and what they may do." actions={<InviteUser onDone={focusLater} />} />
       {body}
-      {dialogue?.kind === "role" && (
-        <RoleForm user={dialogue.user} onCancel={close} onPlan={(role) => plan(dialogue.user, `Change the role of ${dialogue.user.username}`, "core.user.set-role", { role })} />
+      {form?.kind === "role" && (
+        <RoleForm user={form.user} hidden={hidden} onCancel={close} onPlan={(role) => plan(form, `Change the role of ${form.user.username}`, "core.user.set-role", { role })} />
       )}
-      {dialogue?.kind === "access" && (
-        <AccessForm user={dialogue.user} onCancel={close} onPlan={(grants) => plan(dialogue.user, `Edit the access of ${dialogue.user.username}`, "core.user.set-grants", { grants })} />
+      {form?.kind === "access" && (
+        <AccessForm user={form.user} hidden={hidden} onCancel={close} onPlan={(grants) => plan(form, `Edit the access of ${form.user.username}`, "core.user.set-grants", { grants })} />
       )}
-      {dialogue?.kind === "identity" && (
+      {form?.kind === "identity" && (
         <IdentityForm
-          user={dialogue.user}
+          user={form.user}
+          hidden={hidden}
           onCancel={close}
-          onPlan={(email, tailnetLogin) => plan(dialogue.user, `Edit the sign-in links of ${dialogue.user.username}`, "core.user.set-identity", { email, tailnetLogin })}
+          onPlan={(email, tailnetLogin) => plan(form, `Edit the sign-in links of ${form.user.username}`, "core.user.set-identity", { email, tailnetLogin })}
         />
       )}
       {dialogue?.kind === "devices" && <DevicesDialog user={dialogue.user} onClose={close} />}
@@ -356,6 +367,7 @@ export function UsersPage() {
           title={dialogue.title}
           target={dialogue.target}
           input={dialogue.input}
+          onBack={backTo(dialogue.form, setDialogue)}
           onApplied={(change) => {
             if (!applied(change)) return
             void client.invalidateQueries({ queryKey: USERS_QUERY_KEY })

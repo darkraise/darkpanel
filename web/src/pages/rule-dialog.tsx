@@ -36,7 +36,7 @@ function note(id: string, error: string | undefined, hint: boolean) {
 // RuleForm creates a rule, or edits one when rule is set; onPlan gets the
 // action's input. Offline ignores the comparator and threshold, so they are
 // neither shown nor sent for it.
-export function RuleForm({ rule, onCancel, onPlan }: { rule: AlertRule | null; onCancel: () => void; onPlan: (input: Record<string, unknown>) => void }) {
+export function RuleForm({ rule, hidden, onCancel, onPlan }: { rule: AlertRule | null; hidden: boolean; onCancel: () => void; onPlan: (input: Record<string, unknown>) => void }) {
   const groups = useQuery({ queryKey: GROUPS_QUERY_KEY, queryFn: listGroups })
   const [name, setName] = useState(rule?.name ?? "")
   const [metric, setMetric] = useState<AlertMetric>(rule?.metric ?? "cpu")
@@ -71,7 +71,7 @@ export function RuleForm({ rule, onCancel, onPlan }: { rule: AlertRule | null; o
 
   const side = comparator === "<" ? "Below" : "Above"
   return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : onCancel())}>
+    <Dialog open={!hidden} onOpenChange={(next) => (next || hidden ? undefined : onCancel())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{rule === null ? "New rule" : `Edit ${rule.name}`}</DialogTitle>

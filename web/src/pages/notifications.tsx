@@ -13,6 +13,7 @@ import { GROUPS_QUERY_KEY, errorMessage, listGroups, readAction } from "@/api/cl
 import type { ChannelKind, ChannelList, ChannelTestResult, HostGroup, NotifyChannel } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
+import { backTo } from "@/lib/back-to"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { formatTime } from "@/lib/format"
 import { CHANNELS_QUERY_KEY, CHANNEL_KINDS, KIND_LABELS, lastDeliveryText, routingText } from "@/lib/notify"
@@ -22,10 +23,14 @@ import { ChannelForm } from "./channel-form"
 
 const ICONS: Record<ChannelKind, LucideIcon> = { ntfy: Bell, telegram: Send, discord: MessageCircle, email: Mail, webhook: Webhook }
 
-type Dialogue =
-  | { kind: "pick" }
-  | { kind: "form"; channelKind: ChannelKind; channel: NotifyChannel | null }
-  | { kind: "change"; title: string; name: string; input: Record<string, unknown> }
+interface FormDialogue {
+  kind: "form"
+  channelKind: ChannelKind
+  channel: NotifyChannel | null
+}
+
+// The form that asked for a change stays mounted, hidden, with what was typed in it.
+type Dialogue = { kind: "pick" } | FormDialogue | { kind: "change"; title: string; name: string; input: Record<string, unknown>; form?: FormDialogue }
 
 type TestState = { state: "pending" } | { state: "done"; text: string; ok: boolean }
 
@@ -135,6 +140,7 @@ export function NotificationsPage() {
   const [dialogue, setDialogue] = useState<Dialogue | null>(null)
   useFocusFallback(dialogue !== null)
   const close = () => setDialogue(null)
+  const form = dialogue?.kind === "change" ? dialogue.form : dialogue?.kind === "form" ? dialogue : undefined
 
   let body
   if (channels.isPending) {
@@ -183,17 +189,18 @@ export function NotificationsPage() {
       />
       {body}
       {dialogue?.kind === "pick" && <KindPicker onCancel={close} onPick={(k) => setDialogue({ kind: "form", channelKind: k, channel: null })} />}
-      {dialogue?.kind === "form" && (
+      {form !== undefined && (
         <ChannelForm
-          kind={dialogue.channelKind}
-          channel={dialogue.channel}
+          kind={form.channelKind}
+          channel={form.channel}
+          hidden={dialogue?.kind === "change"}
           onCancel={close}
-          onBack={dialogue.channel === null ? () => setDialogue({ kind: "pick" }) : undefined}
+          onBack={form.channel === null ? () => setDialogue({ kind: "pick" }) : undefined}
           onPlan={(input) =>
             setDialogue(
-              dialogue.channel === null
-                ? { kind: "change", title: `Add the channel ${String(input.name)}`, name: "notify.channel.create", input }
-                : { kind: "change", title: `Edit ${dialogue.channel.name}`, name: "notify.channel.update", input },
+              form.channel === null
+                ? { kind: "change", title: `Add the channel ${String(input.name)}`, name: "notify.channel.create", input, form }
+                : { kind: "change", title: `Edit ${form.channel.name}`, name: "notify.channel.update", input, form },
             )
           }
         />
@@ -205,6 +212,7 @@ export function NotificationsPage() {
           title={dialogue.title}
           target={{ name: dialogue.name, version: 1 }}
           input={dialogue.input}
+          onBack={backTo(dialogue.form, setDialogue)}
           onApplied={(change) => {
             if (applied(change)) void client.invalidateQueries({ queryKey: CHANNELS_QUERY_KEY })
           }}

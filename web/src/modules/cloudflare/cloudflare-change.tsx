@@ -11,6 +11,7 @@ export interface CloudflareChangeProps {
   // Set for an agent action: the host it runs on, whose module availability the dialog checks.
   hostId?: string
   onClose: () => void
+  onBack?: () => void
 }
 
 /**
@@ -18,7 +19,7 @@ export interface CloudflareChangeProps {
  * `hostId` names, in a dialog that is open while `input` is set. However the
  * dialog closes, it calls `onClose` and then refreshes the Cloudflare queries.
  */
-export function CloudflareChange({ action, title, input, hostId, onClose }: CloudflareChangeProps) {
+export function CloudflareChange({ action, title, input, hostId, onClose, onBack }: CloudflareChangeProps) {
   const client = useQueryClient()
   function changeOpen(open: boolean) {
     if (open) return
@@ -32,6 +33,7 @@ export function CloudflareChange({ action, title, input, hostId, onClose }: Clou
       title={title}
       target={{ name: action, version: CLOUDFLARE_ACTION_VERSION, ...(hostId !== undefined && { hostId, module: CLOUDFLARE_MODULE }) }}
       input={input ?? undefined}
+      onBack={onBack}
     />
   )
 }

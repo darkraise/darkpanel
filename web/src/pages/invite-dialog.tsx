@@ -251,6 +251,7 @@ export function InviteUser({ onDone }: { onDone: (username: string) => void }) {
       <ChangeDialog
         open={phase === "plan"}
         onOpenChange={(next) => (next ? undefined : invitation !== null || missing ? setPhase("link") : reset())}
+        onBack={() => setPhase("form")}
         title={`Invite ${input.username}`}
         target={{ name: "core.user.invite", version: 1 }}
         input={input}
