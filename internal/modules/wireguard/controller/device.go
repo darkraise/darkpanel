@@ -106,6 +106,9 @@ func (a deviceAdd) Plan(ctx context.Context, env core.Env, in mesh.DeviceAddInpu
 		if m.endpoint.Addr().IsPrivate() {
 			lines = append(lines, line(" ", "%s reaches %s only inside %s", d.name, m.name, m.inside()))
 		}
+		if m.port != n.port {
+			lines = append(lines, line(" ", "%s listens on %d/udp instead of %d/udp", m.name, m.port, n.port))
+		}
 		lines = append(lines, n.cautions(m)...)
 	}
 	if in.PublicKey == "" {

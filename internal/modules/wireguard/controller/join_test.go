@@ -164,6 +164,7 @@ func TestMemberPort(t *testing.T) {
 	if of2, _, err := controller.Wanted(e.Context(), e.db, "office", "web-2"); err != nil || of2.Port != 51822 {
 		t.Errorf("web-2 listens on %d, %v", of2.Port, err)
 	}
+	e.says(e.planned("device.add", phone("web-1", "web-2")), "  web-2 listens on 51822/udp instead of 51820/udp", "not:   web-1 listens on 51820/udp instead of 51820/udp")
 	// Another network of Darkpanel counts, whatever the host says.
 	in := office("web-1")
 	in.Name, in.Range, in.Port = "lab", "10.84.0.0/24", 51820
