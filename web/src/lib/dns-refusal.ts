@@ -10,7 +10,10 @@ const PROVIDER: Record<string, string> = {
 }
 
 // failureText is what to say of a refused or failed change of a DNS record.
-export const failureText = ({ code, cause = "", message }: Failure) => PROVIDER[cause] ?? PROVIDER[code] ?? message
+export const failureText = ({ code, cause = "", message }: Pick<Failure, "code" | "cause" | "message">) => PROVIDER[cause] ?? PROVIDER[code] ?? message
+
+// ownText is what the page of the failed change itself says: it sends nobody to itself.
+export const ownText = (failure: Pick<Failure, "code" | "cause" | "message">) => failureText(failure).replace(" Open the change to check.", "")
 
 // inWords gives err the words for what the provider answered, if there are any, and
 // answers it.

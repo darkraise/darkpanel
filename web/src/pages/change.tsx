@@ -22,7 +22,7 @@ import {
   resolveEffect,
   stepsQueryKey,
 } from "@/api/client"
-import type { Change, Effect, EffectKind, StateDoc } from "@/api/types"
+import type { Change, ChangeError, Effect, EffectKind, StateDoc } from "@/api/types"
 import { RegistryHelp } from "@/components/registry-help"
 import { Fact } from "@/components/visual/fact"
 import { StatusDot } from "@/components/visual/status-dot"
@@ -32,7 +32,7 @@ import { statusText, type Status } from "@/components/visual/status"
 import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
-import { inWordsFor } from "@/lib/refusal"
+import { hasWords, inWordsFor, ownWordsFor } from "@/lib/refusal"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { visible } from "@/lib/visible"
 import { isAdmin } from "@/session/can"
@@ -104,6 +104,52 @@ function LinkFact({ label, id }: { label: string; id: string }) {
   )
 }
 
+function EngineError({ error }: { error: ChangeError }) {
+  return (
+    <>
+      <p>
+        <span className="font-mono">{error.code}</span>
+        {`: ${error.message}`}
+      </p>
+      {error.cause !== undefined && error.cause !== "" && (
+        <p>
+          {"Cause: "}
+          <span className="font-mono">{error.cause}</span>
+        </p>
+      )}
+    </>
+  )
+}
+
+// ChangeErrorAlert says what a change failed with. The engine's own text names internal
+// ids, so it stands behind Details where the action has words for people.
+function ChangeErrorAlert({ action, error }: { action: string; error: ChangeError }) {
+  const words = useQuery({
+    queryKey: ["change-error-words", action, error],
+    queryFn: () => ownWordsFor(action, error),
+    enabled: hasWords(action),
+    staleTime: Infinity,
+  })
+  if (words.isLoading) return null
+  return (
+    <Alert variant="destructive" role="alert">
+      <AlertDescription className="wrap-anywhere">
+        {words.data === undefined || words.data === error.message ? (
+          <EngineError error={error} />
+        ) : (
+          <>
+            <p>{words.data}</p>
+            <details className="mt-1">
+              <summary className="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">Details</summary>
+              <EngineError error={error} />
+            </details>
+          </>
+        )}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 function Summary({ change }: { change: Change }) {
   return (
     <div className="flex flex-col gap-4">
@@ -124,22 +170,7 @@ function Summary({ change }: { change: Change }) {
         {change.repairOutcome !== null && <Fact label="Repair outcome" value={change.repairOutcome} />}
         {change.compensatedBy !== null && <Fact label="Compensated by" value={change.compensatedBy} mono />}
       </div>
-      {change.error !== null && (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription>
-            <p>
-              <span className="font-mono">{change.error.code}</span>
-              {`: ${change.error.message}`}
-            </p>
-            {change.error.cause !== undefined && change.error.cause !== "" && (
-              <p>
-                {"Cause: "}
-                <span className="font-mono">{change.error.cause}</span>
-              </p>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
+      {change.error !== null && <ChangeErrorAlert action={change.action} error={change.error} />}
       {change.error !== null && <RegistryHelp error={change.error} hostId={change.hostId} />}
     </div>
   )

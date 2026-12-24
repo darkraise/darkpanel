@@ -74,6 +74,23 @@ test.each<[string, Partial<Change>, string[]]>([
   expect(items.map((li) => `${li.lastElementChild!.textContent} ${li.dataset.status}`)).toEqual(steps)
 })
 
+test("a DNS record in doubt is told in the words of the DNS pages, with the engine's own at hand", async () => {
+  const raw = "unresolved effects: 1 cloudflare.record:?e0cca/A/www.example.com (uncertain)"
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange({ action: "cloudflare.record.create", error: { code: "core.needs_repair", message: raw, cause: "cloud.uncertain_outcome" } }) },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [cpgEffect()] } },
+  })
+  const alert = await screen.findByRole("alert")
+  const told = within(alert).getByText(/^Cloudflare did not say/)
+  // It is this page that the dialog and the toast send people to.
+  expect(told.textContent).not.toContain("Open the change")
+  const own = within(alert).getByText(new RegExp(raw.replace(/[?().]/g, "\\$&")))
+  expect(own.closest("details")?.open).toBe(false)
+  await userEvent.click(within(alert).getByText("Details"))
+  expect(own.closest("details")?.open).toBe(true)
+  expect(own.closest("details")?.textContent).toContain("cloud.uncertain_outcome")
+})
+
 test("a composite lists its steps in order with links to their changes", async () => {
   const steps: Step[] = [
     { id: "ports", ordinal: 2, host: "h1", action: "cdx.ports.open/v1", state: "pending", attempt: 0, childChangeId: "", earlierChildChangeIds: null, childDeadline: null, error: null },
