@@ -414,6 +414,8 @@ function names(detail: string, field: FieldError): boolean {
 // error's own detail leaves out.
 export function errorMessage(err: unknown): string {
   if (!(err instanceof ApiError)) return "Something went wrong. Try again."
+  // The detail names the host by its id alone, and the page shows which one it is.
+  if (err.code === "host.offline") return "The host is offline."
   const untold = err.fields.filter((f) => f.message !== "" && !err.message.includes(f.message) && !names(err.message, f))
   if (untold.length === 0) return err.message
   return VAGUE.has(err.message) ? fieldReasons(untold) : `${err.message}. ${fieldReasons(untold)}`

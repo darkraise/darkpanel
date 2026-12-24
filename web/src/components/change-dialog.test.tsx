@@ -261,7 +261,7 @@ test("Apply waits for the availability check and stays disabled when it fails", 
   cdxRender({ [PLAN]: { body: cdxPlan() }, [AVAILABILITY]: { status: 503, body: problem } })
   const dialog = await screen.findByRole("dialog")
   expect((await within(dialog).findByText("Availability unknown")).textContent).toBe("Availability unknown")
-  expect(within(dialog).getByText(/host h1 is offline/).textContent).toBe("Whether the action is available could not be checked: host h1 is offline")
+  expect(within(dialog).getByText(/The host is offline/).textContent).toBe("Whether the action is available could not be checked: The host is offline.")
   await within(dialog).findByLabelText("Planned changes")
   expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(true)
 })
