@@ -93,6 +93,30 @@ test("an admin invite sends no grants and hides the access list", async () => {
   })
 })
 
+test("an email address that is none is told at its field, in an invite and in an edit", async () => {
+  const calls = stub(() => [admin, dirUser({ username: "mia" })])
+  renderWithProviders(<UsersPage />)
+  const user = userEvent.setup()
+  const told = (field: HTMLElement) => document.getElementById(field.getAttribute("aria-describedby")!.split(" ")[0]!)?.textContent
+  await user.click(await screen.findByRole("button", { name: "Invite user" }))
+  const form = await screen.findByRole("dialog", { name: "Invite user" })
+  await user.type(within(form).getByLabelText("Username"), "noor")
+  const email = within(form).getByLabelText("Email (optional)")
+  await user.type(email, "kein-email")
+  await user.click(within(form).getByRole("button", { name: "Review invite" }))
+  await waitFor(() => expect(document.activeElement).toBe(email))
+  expect(told(email)).toBe("Enter an email address, such as noor@example.com.")
+  await user.click(within(form).getByRole("button", { name: "Cancel" }))
+
+  await user.click(screen.getByRole("button", { name: "Actions for mia" }))
+  await user.click(await screen.findByRole("menuitem", { name: "Edit sign-in links" }))
+  const edit = await screen.findByRole("dialog", { name: "Edit the sign-in links of mia" })
+  await user.type(within(edit).getByLabelText("Email"), "kein-email")
+  await user.click(within(edit).getByRole("button", { name: "Review change" }))
+  expect(told(within(edit).getByLabelText("Email"))).toBe("Enter an email address, such as noor@example.com.")
+  expect(calls.filter((c) => c.path.endsWith("/plan"))).toEqual([])
+})
+
 test("UI-1 row menu and access column", async () => {
   stub(() => [
     admin,

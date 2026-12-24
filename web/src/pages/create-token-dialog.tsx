@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { ClipboardControl, ClipboardInput, ClipboardLabel, ClipboardTrigger } from "darkraise-ui/components/clipboard"
 import { BusyButton } from "@/components/busy-button"
+import { FieldProblem } from "@/components/field-problem"
 import { SecretClipboard } from "@/components/secret-clipboard"
 import {
   Dialog,
@@ -19,6 +20,8 @@ import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { TOKENS_QUERY_KEY, applyPlan, changeError, errorMessage, planAction } from "@/api/client"
 import type { NewToken, Scope } from "@/api/types"
+import { focusFirstInvalid } from "@/lib/focus-invalid"
+import { whole } from "@/lib/form"
 
 const SCOPES: Array<{ value: Scope; label: string; description: string }> = [
   { value: "read", label: "Read", description: "Reads hosts, resources, changes and the audit log." },
@@ -32,6 +35,7 @@ export function CreateTokenDialog() {
   const [scope, setScope] = useState<Scope>("read")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [problems, setProblems] = useState<{ name?: string; days?: string }>({})
   const [created, setCreated] = useState<NewToken | null>(null)
 
   // Closing forgets the token, so it is shown exactly once. While a creation
@@ -43,6 +47,7 @@ export function CreateTokenDialog() {
     if (!next) {
       setScope("read")
       setError(null)
+      setProblems({})
       setCreated(null)
     }
   }
@@ -52,8 +57,15 @@ export function CreateTokenDialog() {
     if (busy) return
     const form = new FormData(event.currentTarget)
     const name = String(form.get("name") ?? "").trim()
-    if (name === "") {
-      setError("Enter a name for the token.")
+    const days = whole(String(form.get("expiresInDays") ?? "").trim(), 1, 365)
+    const wrong = {
+      ...(name === "" && { name: "Enter a name for the token." }),
+      ...(days === null && { days: "Enter a whole number of days from 1 to 365." }),
+    }
+    setProblems(wrong)
+    if (days === null || name === "") {
+      setError(null)
+      focusFirstInvalid(event.currentTarget)
       return
     }
     setBusy(true)
@@ -62,7 +74,7 @@ export function CreateTokenDialog() {
       const plan = await planAction("core.token.create", 1, {
         name,
         scope,
-        expiresInDays: Number(form.get("expiresInDays")),
+        expiresInDays: days,
       })
       const change = await applyPlan<NewToken>(plan)
       const failure = changeError(change)
@@ -95,10 +107,19 @@ export function CreateTokenDialog() {
           </DialogDescription>
         </DialogHeader>
         {created === null ? (
-          <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+          <form className="flex flex-col gap-4" noValidate onSubmit={(event) => void submit(event)}>
             <div className="flex flex-col gap-2">
               <Label htmlFor="token-name">Name</Label>
-              <Input id="token-name" name="name" required maxLength={64} autoComplete="off" />
+              <Input
+                id="token-name"
+                name="name"
+                required
+                maxLength={64}
+                autoComplete="off"
+                aria-invalid={problems.name !== undefined}
+                aria-describedby={problems.name === undefined ? undefined : "token-name-error"}
+              />
+              <FieldProblem id="token-name-error" text={problems.name} />
             </div>
             <fieldset className="flex flex-col gap-2">
               <legend className="text-sm font-medium">Scope</legend>
@@ -118,7 +139,18 @@ export function CreateTokenDialog() {
             </fieldset>
             <div className="flex flex-col gap-2">
               <Label htmlFor="token-expiry">Expires after (days)</Label>
-              <Input id="token-expiry" name="expiresInDays" type="number" min={1} max={365} defaultValue={90} required />
+              <Input
+                id="token-expiry"
+                name="expiresInDays"
+                type="number"
+                min={1}
+                max={365}
+                defaultValue={90}
+                required
+                aria-invalid={problems.days !== undefined}
+                aria-describedby={problems.days === undefined ? undefined : "token-expiry-error"}
+              />
+              <FieldProblem id="token-expiry-error" text={problems.days} />
             </div>
             {error !== null && (
               <Alert variant="destructive" role="alert">

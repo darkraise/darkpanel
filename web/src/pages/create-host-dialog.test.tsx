@@ -100,6 +100,26 @@ test("module inputs of modules enabled on the controller's host merge into the i
   )
 })
 
+test("a wrong name or address is told at its field, and nothing is planned", async () => {
+  const calls = stubFetch({ [HOSTS]: { body: { output: { hosts: [chdHost([])] } } }, [PLAN]: { body: chdPlan } })
+  renderWithProviders(<CreateHostDialog />)
+  const user = userEvent.setup()
+  const form = await chdFill(user, "Büro-Süd")
+  const address = within(form).getByLabelText("Controller address (optional)")
+  await user.type(address, "192.0.2.10")
+  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  const name = within(form).getByLabelText("Name")
+  expect(name.getAttribute("aria-invalid")).toBe("true")
+  expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe("Use lowercase letters, digits, dots and hyphens, starting with a letter or digit.")
+  expect(document.getElementById(address.getAttribute("aria-describedby")!)?.textContent).toBe("Enter host:port, such as panel.example.com:7443.")
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  await user.clear(name)
+  await user.type(name, "buero-sued")
+  await user.type(address, ":7443")
+  await user.click(within(form).getByRole("button", { name: "Continue" }))
+  await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/plan")).map((c) => c.body)).toEqual([{ input: { name: "buero-sued", controllerAddress: "192.0.2.10:7443" } }]))
+})
+
 test("a module that is not enabled on the controller's host adds no inputs", async () => {
   stubFetch({ [HOSTS]: { body: { output: { hosts: [chdHost([{ id: "chdjoin", version: 1, enabled: false, available: true, reason: null, checkedAt: null }])] } } } })
   renderWithProviders(<CreateHostDialog entries={chdEntries} />)

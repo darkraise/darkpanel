@@ -13,6 +13,8 @@ import { GROUPS_QUERY_KEY, USERS_QUERY_KEY, errorMessage, listGroups } from "@/a
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { GrantRole, HostGroup, Invitation, Role } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { FieldProblem } from "@/components/field-problem"
+import { EMAIL, WRONG_EMAIL } from "@/lib/form"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SecretClipboard } from "@/components/secret-clipboard"
 import { formatTime } from "@/lib/format"
@@ -127,6 +129,7 @@ export function InviteUser({ onDone }: { onDone: (username: string) => void }) {
   const [email, setEmail] = useState("")
   const [tailnet, setTailnet] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
+  const [emailProblem, setEmailProblem] = useState<string>()
   const [invitation, setInvitation] = useState<Invitation | null>(null)
   const [missing, setMissing] = useState(false)
 
@@ -138,18 +141,21 @@ export function InviteUser({ onDone }: { onDone: (username: string) => void }) {
     setEmail("")
     setTailnet("")
     setProblem(null)
+    setEmailProblem(undefined)
     setInvitation(null)
     setMissing(false)
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!USERNAME.test(username.trim())) {
-      setProblem("A username is 1 to 64 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.")
+    const named = USERNAME.test(username.trim())
+    const reachable = email.trim() === "" || EMAIL.test(email.trim())
+    setProblem(named ? null : "A username is 1 to 64 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.")
+    setEmailProblem(reachable ? undefined : WRONG_EMAIL)
+    if (!named || !reachable) {
       focusFirstInvalid(event.currentTarget)
       return
     }
-    setProblem(null)
     setPhase("plan")
   }
 
@@ -211,7 +217,17 @@ export function InviteUser({ onDone }: { onDone: (username: string) => void }) {
             )}
             <div className="flex flex-col gap-2">
               <Label htmlFor="invite-email">Email (optional)</Label>
-              <Input id="invite-email" type="email" value={email} autoComplete="off" placeholder="noor@example.com" aria-describedby="invite-email-hint" onChange={(e) => setEmail(e.target.value)} />
+              <Input
+                id="invite-email"
+                type="email"
+                value={email}
+                autoComplete="off"
+                placeholder="noor@example.com"
+                aria-invalid={emailProblem !== undefined}
+                aria-describedby={emailProblem === undefined ? "invite-email-hint" : "invite-email-error invite-email-hint"}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <FieldProblem id="invite-email-error" text={emailProblem} />
               <p id="invite-email-hint" className="text-xs text-muted-foreground">
                 Links an OIDC account with this address.
               </p>

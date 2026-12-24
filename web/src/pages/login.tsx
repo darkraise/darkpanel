@@ -127,7 +127,7 @@ function CodeStep({ username, remember, onSession, onBack }: { username: string 
       <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
         <div className="flex flex-col gap-2">
           <Label htmlFor="step-code">Authentication code</Label>
-          <Input id="step-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
+          <Input id="step-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="The 6 digits that your authenticator app shows" maxLength={6} required autoFocus />
         </div>
         <ErrorAlert message={error} />
         <BusyButton type="submit" busy={busy}>
@@ -242,7 +242,7 @@ export function LoginPage() {
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="login-code">Authentication code</Label>
-          <Input id="login-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
+          <Input id="login-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="The 6 digits that your authenticator app shows" maxLength={6} required />
         </div>
         <ErrorAlert message={error} />
         <BusyButton type="submit" busy={busy}>

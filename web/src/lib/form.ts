@@ -7,6 +7,13 @@ export function whole(text: string, min: number, max: number): number | null {
   return n >= min && n <= max ? n : null
 }
 
+export const CONTROLLER_ADDRESS = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/
+export const WRONG_ADDRESS = "Enter host:port, such as panel.example.com:7443."
+
+// The controller takes any text with one @ in it and no spaces as an email address.
+export const EMAIL = /^[^\s@]+@[^\s@]+$/
+export const WRONG_EMAIL = "Enter an email address, such as noor@example.com."
+
 // lines are the lines typed, without the blank ones.
 export const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l !== "")
 

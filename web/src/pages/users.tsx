@@ -17,6 +17,8 @@ import { useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import type { DirectoryUser, Grant, HostGroup, Invitation, Role, TailnetDevice } from "@/api/types"
 import { ChangeDialog, type ChangeTarget } from "@/components/change-dialog"
 import { TailnetDevicesTable } from "@/components/tailnet-devices-table"
+import { FieldProblem } from "@/components/field-problem"
+import { EMAIL, WRONG_EMAIL } from "@/lib/form"
 import { usePageTitle } from "@/lib/page-title"
 import { deviceName } from "@/lib/tailnet-devices"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -192,18 +194,35 @@ function AccessForm({ user, onCancel, onPlan }: { user: DirectoryUser; onCancel:
 }
 
 function IdentityForm({ user, onCancel, onPlan }: { user: DirectoryUser; onCancel: () => void; onPlan: (email: string, tailnetLogin: string) => void }) {
+  const emailField = useRef<HTMLInputElement>(null)
   const [email, setEmail] = useState(user.email)
   const [tailnet, setTailnet] = useState(user.tailnetLogin)
+  const [problem, setProblem] = useState<string>()
   return (
     <FormDialog
       title={`Edit the sign-in links of ${user.username}`}
       description="An OIDC or Tailscale sign-in reaches this user when its address or login matches."
       onCancel={onCancel}
-      onSubmit={() => onPlan(email.trim(), tailnet.trim())}
+      onSubmit={() => {
+        const reachable = email.trim() === "" || EMAIL.test(email.trim())
+        setProblem(reachable ? undefined : WRONG_EMAIL)
+        if (reachable) onPlan(email.trim(), tailnet.trim())
+        else emailField.current?.focus()
+      }}
     >
       <div className="flex flex-col gap-2">
         <Label htmlFor="identity-email">Email</Label>
-        <Input id="identity-email" type="email" value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
+        <Input
+          ref={emailField}
+          id="identity-email"
+          type="email"
+          value={email}
+          autoComplete="off"
+          aria-invalid={problem !== undefined}
+          aria-describedby={problem === undefined ? undefined : "identity-email-error"}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <FieldProblem id="identity-email-error" text={problem} />
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="identity-tailnet">Tailnet login</Label>

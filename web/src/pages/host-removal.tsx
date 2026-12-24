@@ -8,12 +8,11 @@ import { Label } from "darkraise-ui/components/label"
 import { HOSTS_QUERY_KEY, changeError, changeInProgress } from "@/api/client"
 import type { Change, EnrollmentGrant, Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { CONTROLLER_ADDRESS, WRONG_ADDRESS } from "@/lib/form"
 import { isGrant } from "@/lib/grant"
 import { GrantDialog } from "./grant-dialog"
 
 type Phase = "closed" | "revoke" | "delete" | "token-form" | "token-plan" | "grant"
-
-const ADDRESS = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}$/
 
 function applied(change: Change): boolean {
   return changeError(change) === null && !changeInProgress(change)
@@ -66,8 +65,8 @@ export function HostRemoval({ host }: { host: Host }) {
   function submitToken(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const typed = address.trim()
-    if (typed !== "" && !ADDRESS.test(typed)) {
-      setAddressError("Enter host:port, such as panel.example.com:7443.")
+    if (typed !== "" && !CONTROLLER_ADDRESS.test(typed)) {
+      setAddressError(WRONG_ADDRESS)
       addressRef.current?.focus()
       return
     }
