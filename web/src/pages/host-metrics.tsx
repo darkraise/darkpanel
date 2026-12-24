@@ -105,7 +105,9 @@ function Charts({ host, range }: { host: Host; range: MetricsRange }) {
         {!collecting && <p className="text-sm text-muted-foreground">{`No samples in the ${RANGE_TEXT[shown]}.`}</p>}
       </>
     )
-  const cpus = info.data?.cpu.logicalCount ?? null
+  // A container's CPUs say nothing of the load of the machine around it.
+  const whole = info.data?.load?.ofMachine === true
+  const cpus = whole ? null : (info.data?.cpu.logicalCount ?? null)
   const c = charts(h, cpus)
   const daily = h.resolution === "1h" || shown === "7d"
   const common = { daily, rangeText: RANGE_TEXT[shown] }
@@ -117,7 +119,7 @@ function Charts({ host, range }: { host: Host; range: MetricsRange }) {
         <MetricChart title="Memory (GiB)" unit=" GiB" data={c.memory} area {...common} />
         <MetricChart title="Disk per mount (%)" unit=" %" data={c.disk} {...common} />
         <MetricChart title="Network per interface (MB/s)" unit=" MB/s" data={c.network} {...common} />
-        <MetricChart title={c.perCpu ? "Load per CPU" : "Load"} unit="" data={c.load} {...common} />
+        <MetricChart title={whole ? "Load of the whole machine" : c.perCpu ? "Load per CPU" : "Load"} unit="" data={c.load} {...common} />
       </div>
     </>
   )

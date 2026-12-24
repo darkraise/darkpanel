@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"math"
 	"net"
 	"os"
 	"runtime"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/buildinfo"
 	"github.com/darkraise/darkpanel/internal/core"
@@ -67,6 +70,8 @@ type Load struct {
 	One     float64 `json:"one"`
 	Five    float64 `json:"five"`
 	Fifteen float64 `json:"fifteen"`
+	// OfMachine is optional: an older agent leaves it out.
+	OfMachine bool `json:"ofMachine,omitempty" jsonschema_description:"The host is a container and these are the load averages of the whole machine around it, its other guests included."`
 }
 
 // RootFS is what the filesystem mounted at / can hold for ordinary users, in
@@ -82,7 +87,10 @@ type Source struct {
 	FS       fs.FS
 	Hostname func() (string, error)
 	Statfs   func(path string) (totalBytes, availableBytes uint64, err error)
-	Version  func() string
+	// KernelLoad is the 15 minute load average of all that the kernel runs,
+	// whatever container asks.
+	KernelLoad func() (float64, error)
+	Version    func() string
 
 	Interfaces func() ([]net.Interface, error)
 	Addresses  func() ([]netstat.Address, error)
@@ -100,6 +108,7 @@ func Module() core.Module {
 		Statfs:   statfs,
 		Version:  func() string { return buildinfo.Version },
 
+		KernelLoad: kernelLoad,
 		Interfaces: net.Interfaces,
 		Addresses:  netstat.Addresses,
 		RouteGet:   netstat.RouteGet,
@@ -111,8 +120,28 @@ func statfs(path string) (uint64, uint64, error) {
 	return used + available, available, err
 }
 
+func kernelLoad() (float64, error) {
+	var si unix.Sysinfo_t
+	if err := unix.Sysinfo(&si); err != nil {
+		return 0, fmt.Errorf("sysinfo: %w", err)
+	}
+	return float64(si.Loads[2]) / (1 << 16), nil
+}
+
 type module struct {
 	src Source
+}
+
+// loadOfMachine reports whether load is the machine's around this container.
+// A container may have a load average of its own, where the machine provides
+// one; the kernel's own then differs from it.
+func (m module) loadOfMachine(load loadAvg) bool {
+	if _, err := fs.Stat(m.src.FS, "run/systemd/container"); err != nil {
+		return false
+	}
+	kernel, err := m.src.KernelLoad()
+	// The kernel counts anew every five seconds, perhaps between the two reads.
+	return err != nil || math.Abs(load.Fifteen-kernel) <= 0.1+kernel*0.1
 }
 
 // Manifest declares the module: one resource, no actions, no migrations.
@@ -171,7 +200,7 @@ func (m module) summary(_ context.Context, env core.Env) (Summary, error) {
 	if err != nil {
 		return Summary{}, fmt.Errorf("hostinfo: %w", err)
 	}
-	s.Load = Load(load)
+	s.Load = Load{One: load.One, Five: load.Five, Fifteen: load.Fifteen, OfMachine: m.loadOfMachine(load)}
 	if s.RootFS.TotalBytes, s.RootFS.AvailableBytes, err = m.src.Statfs("/"); err != nil {
 		return Summary{}, fmt.Errorf("hostinfo: %w", err)
 	}

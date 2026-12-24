@@ -89,7 +89,8 @@ function FigureRow({ host }: { host: Host }) {
       {host.online && s !== undefined && <div className="flex justify-center">{figure(s)}</div>}
     </Tile>
   )
-  const load = !host.online || s === undefined || s.cpu.logicalCount <= 0 ? DASH : (s.load.one / s.cpu.logicalCount).toFixed(2)
+  const whole = s?.load.ofMachine === true
+  const load = !host.online || s === undefined || (!whole && s.cpu.logicalCount <= 0) ? DASH : (whole ? s.load.one : s.load.one / s.cpu.logicalCount).toFixed(2)
   return (
     <div className={ROW}>
       {gauge("Memory", ({ memory: m }) => <Gauge value={gib(m.totalBytes - m.availableBytes)} max={gib(m.totalBytes)} label="Memory" unit="GiB" />)}
@@ -98,7 +99,7 @@ function FigureRow({ host }: { host: Host }) {
         w.totalBytes === 0 ? <Muted>No swap</Muted> : <Gauge value={gib(w.totalBytes - w.freeBytes)} max={gib(w.totalBytes)} label="Swap" unit="GiB" />,
       )}
       <div className="flex flex-col gap-4">
-        <StatTile icon={Cpu} figure={load} caption="Load per core" />
+        <StatTile icon={Cpu} figure={load} caption={whole ? "Load of the whole machine" : "Load per core"} />
         <StatTile icon={Clock} figure={!host.online || s === undefined ? DASH : formatUptime(s.uptimeSeconds)} caption="Uptime" />
       </div>
     </div>

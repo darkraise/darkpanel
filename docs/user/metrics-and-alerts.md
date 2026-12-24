@@ -44,6 +44,10 @@ condition holds for its whole duration:
 | load | the 1-minute load per CPU |
 | offline | fires when the host has no connection |
 
+A container, such as an LXC guest, usually sees the load of the whole machine
+around it, which its neighbours raise as well, and the rule divides that by the
+container's own CPUs. Watch the CPU of such a host in place of its load.
+
 Two rules exist from the start: "Host offline" (5 minutes, critical) and "Disk
 almost full" (above 90 % for 10 minutes, warning). Edit or delete them like
 any other.

@@ -36,6 +36,16 @@ function render(h: MetricsHistory | null, hostOver: Parameters<typeof makeHost>[
   return calls
 }
 
+test("the load chart of a container shows the machine's load, undivided", async () => {
+  stubFetch({
+    [HISTORY]: { body: { output: history([point(0), point(1)]) } },
+    [SUMMARY]: { body: { cpu: { logicalCount: 4 }, load: { one: 2, five: 1, fifteen: 1, ofMachine: true } } },
+  })
+  renderWithProviders(<MetricsSection host={makeHost({ id: "h1", name: "web-1", online: true, modules: [metricsOn] })} />, { hostScope: "admin" })
+  await screen.findByRole("img", { name: /^Load of the whole machine/ })
+  expect(screen.queryByRole("img", { name: /^Load per CPU/ })).toBeNull()
+})
+
 describe("states", () => {
   test("UX-7 no data yet says the first samples are coming", async () => {
     render(history([], null))

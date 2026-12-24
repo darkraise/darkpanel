@@ -48,6 +48,7 @@ func fixtureSource(fsys fstest.MapFS) Source {
 			return 50 << 30, 20 << 30, nil
 		},
 		Version:    func() string { return "v0.1.0" },
+		KernelLoad: func() (float64, error) { return 0.01, nil },
 		Interfaces: func() ([]net.Interface, error) { return []net.Interface{{Name: "eth0", Flags: net.FlagUp}}, nil },
 		Addresses: func() ([]netstat.Address, error) {
 			return []netstat.Address{{Iface: "eth0", Prefix: netip.MustParsePrefix("203.0.113.10/24")}}, nil
@@ -113,6 +114,34 @@ func TestSummaryPerOSAndArch(t *testing.T) {
 					t.Errorf("summary =\n%+v\nwant\n%+v", got, want)
 				}
 			})
+		}
+	}
+}
+
+func TestLoadOfTheMachineAroundAContainer(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		container bool
+		kernel    float64
+		want      bool
+	}{
+		{"a machine of its own", false, 0.01, false},
+		{"a container that shows the machine's", true, 0.02, true},
+		{"a container with a load of its own", true, 7.5, false},
+	} {
+		fsys := fixtureFS(t, "debian-12", "amd64")
+		if c.container {
+			fsys["run/systemd/container"] = &fstest.MapFile{Data: []byte("lxc")}
+		}
+		src := fixtureSource(fsys)
+		src.KernelLoad = func() (float64, error) { return c.kernel, nil }
+		raw, err := readSummary(t, New(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Summary
+		if err := json.Unmarshal(raw, &got); err != nil || got.Load.OfMachine != c.want {
+			t.Errorf("%s: load %+v, %v; want ofMachine %v", c.name, got.Load, err, c.want)
 		}
 	}
 }

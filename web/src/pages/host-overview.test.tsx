@@ -134,6 +134,14 @@ test("A12: gauges, load per core, uptime and the four service tiles", async () =
   within(screen.getByRole("region", { name: "Updates" })).getByText("Reboot needed")
 })
 
+test("a container that shows the load of the machine around it says so, undivided", async () => {
+  stubFetch({
+    "GET /api/v1/hosts/h1/resources/hostinfo/summary": { body: { cpu: { model: "QEMU", logicalCount: 4 }, memory: { totalBytes: GiB, availableBytes: GiB }, swap: { totalBytes: 0, freeBytes: 0 }, rootFs: { totalBytes: GiB, availableBytes: GiB }, load: { one: 1.2, five: 1, fifteen: 0.8, ofMachine: true }, uptimeSeconds: 90000, bootTime: "2026-11-18T11:00:00Z" } },
+  })
+  renderWithProviders(<HostOverview host={makeHost({ id: "h1" })} />)
+  await screen.findByRole("group", { name: "Load of the whole machine: 1.20" })
+})
+
 test("UX-9: an offline host keeps the tile grid with last seen in place of each gauge and its agent actions disabled", () => {
   stubFetch({})
   renderWithProviders(<HostOverview host={makeHost({ id: "h1", online: false, lastSeenAt: "2026-11-19T10:00:00Z" })} />)

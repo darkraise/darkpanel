@@ -78,7 +78,7 @@ export function SummaryPage({ hostId }: { hostId: string }) {
         </GaugeCard>
         <div className="flex flex-col gap-4">
           <StatTile icon={Clock} figure={formatUptime(s.uptimeSeconds)} caption="Uptime" />
-          <StatTile icon={Cpu} figure={[s.load.one, s.load.five, s.load.fifteen].map((n) => n.toFixed(2)).join(" / ")} caption="Load average">
+          <StatTile icon={Cpu} figure={[s.load.one, s.load.five, s.load.fifteen].map((n) => n.toFixed(2)).join(" / ")} caption={s.load.ofMachine === true ? "Load average of the whole machine" : "Load average"}>
             <span className="text-muted-foreground text-xs">{`${s.cpu.model} (${s.cpu.logicalCount} logical ${s.cpu.logicalCount === 1 ? "CPU" : "CPUs"})`}</span>
           </StatTile>
         </div>
