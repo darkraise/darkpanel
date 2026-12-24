@@ -144,7 +144,7 @@ func TestRolloutAction(t *testing.T) {
 	for _, l := range plan.Diff {
 		diff.WriteString(l.Op + " " + l.Text + "\n")
 	}
-	if !strings.Contains(diff.String(), "+ darkpanel 1.3.0 (stable) on 2 hosts, one at a time: OWN, A") {
+	if !strings.Contains(diff.String(), "+ darkpanel 1.3.0 (stable) on 2 hosts, one at a time: host-OWN (runs 1.2.0), host-A (runs 1.2.0)") {
 		t.Errorf("diff = %q", diff.String())
 	}
 	v, err := eng.Apply(context.Background(), admin, plan.PlanID, core.ApplyOptions{})
@@ -186,9 +186,40 @@ func actionDef(t *testing.T, defs []core.ActionDef, name string) core.ActionDef 
 	return defs[i]
 }
 
+// TestRolloutPlanRefusesNoNewerVersion: each host would refuse the update itself, but only once the rollout reached it.
+func TestRolloutPlanRefusesNoNewerVersion(t *testing.T) {
+	db := openDB(t)
+	addHost(t, db, "OWN", true, "1.3.0-rc.2")
+	addHost(t, db, "A", false, "1.2.0")
+	addHost(t, db, "DEV", false, "dev")
+	eng := newEngine(t, db, coretest.NewFakeClock(testStart), "1.3.0-rc.2")
+	for _, tt := range []struct {
+		hosts, version, want string
+		ok                   bool
+	}{
+		{`"OWN"`, "1.3.0-rc.2", "host-OWN already runs 1.3.0-rc.2", false},
+		{`"OWN"`, "1.3.0-rc.1", "host-OWN runs 1.3.0-rc.2, which is newer than 1.3.0-rc.1", false},
+		{`"A","OWN"`, "1.3.0-rc.2", "host-OWN already runs 1.3.0-rc.2", false},
+		{`"OWN","A"`, "1.3.0", "no host is known to run 1.3.0", true},
+		{`"DEV"`, "1.3.0-rc.2", "no host is known to run 1.3.0-rc.2", true},
+	} {
+		plan, err := eng.Plan(context.Background(), admin, core.ActionRef{Name: ActionRollout, Version: 1},
+			json.RawMessage(`{"hosts":[`+tt.hosts+`],"version":"`+tt.version+`","channel":"beta"}`), core.PlanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Guards) != 1 || plan.Guards[0].OK != tt.ok || !strings.Contains(plan.Guards[0].Message, tt.want) {
+			t.Errorf("%s to %s: guards = %+v, want ok=%v with %q", tt.hosts, tt.version, plan.Guards, tt.ok, tt.want)
+		}
+		if tt.hosts == `"DEV"` && plan.Diff[0].Text != "darkpanel 1.3.0-rc.2 (beta) on host-DEV (runs dev)" {
+			t.Errorf("one host: %q", plan.Diff[0].Text)
+		}
+	}
+}
+
 func TestRolloutActionRefusals(t *testing.T) {
 	db := openDB(t)
-	addHost(t, db, "A", false, "1.2.0")
+	addHost(t, db, "A", false, "1.1.0")
 	addHost(t, db, "OWN", true, "1.2.0")
 	eng := newEngine(t, db, coretest.NewFakeClock(testStart), "1.2.0")
 	_, err := planApply(eng, ActionRollout, `{"hosts":["A"],"version":"1.3.0","channel":"stable"}`, "")

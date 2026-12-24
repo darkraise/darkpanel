@@ -110,6 +110,7 @@ export function StartRolloutFlow({ onClose }: { onClose: () => void }) {
                     <Label htmlFor={`${id}-host-${h.id}`} className="break-all">
                       {h.isLocal ? `${h.name} (updates first)` : h.name}
                     </Label>
+                    {h.agentVersion !== null && <span className="text-muted-foreground font-mono text-xs">{h.agentVersion}</span>}
                   </div>
                 ))}
               </div>

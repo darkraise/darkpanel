@@ -11,6 +11,8 @@ import type { Channel, Host } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { useReturnFocus } from "@/lib/return-focus"
 
+const RELEASES = "https://github.com/Darkraise/darkpanel/releases"
+
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/
 
 // Exported beside the dialog because Contracts fix its home; the start-rollout
@@ -46,13 +48,20 @@ export function ReleaseFields({
           value={value.version}
           onChange={(e) => onChange({ ...value, version: e.target.value })}
           aria-invalid={errors.version !== undefined}
-          aria-describedby={errors.version !== undefined ? "release-version-error" : undefined}
+          aria-describedby={errors.version !== undefined ? "release-version-error release-version-hint" : "release-version-hint"}
         />
         {errors.version !== undefined && (
           <p id="release-version-error" className="text-sm text-destructive-text">
             {errors.version}
           </p>
         )}
+        <p id="release-version-hint" className="text-xs text-muted-foreground">
+          {"The newest versions of both channels are on the "}
+          <a href={RELEASES} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+            releases page
+          </a>
+          {". A pre-release is on Beta."}
+        </p>
       </div>
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm font-medium">Channel</legend>
@@ -126,7 +135,9 @@ export function UpdateNowButton({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{`Update ${host.name}`}</DialogTitle>
-            <DialogDescription>The update runs as a rollout of this one host.</DialogDescription>
+            <DialogDescription>
+              {`${host.agentVersion === null ? "" : `It runs ${host.agentVersion} now. `}The update runs as a rollout of this one host.`}
+            </DialogDescription>
           </DialogHeader>
           <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
             <ReleaseFields value={release} onChange={setRelease} errors={errors} />

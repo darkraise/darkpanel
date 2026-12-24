@@ -349,7 +349,8 @@ seconds to end. A page or a command that still waits then gets "Unavailable"
   rolls back although an enrolled agent runs a newer version. It cannot be
   undone.
 - `core.update.rollout`: `darkpanel update rollout --hosts <id> --version <version> --channel stable`
-  needs `admin`. It updates the listed hosts in turn. Undo it with
+  needs `admin`. It updates the listed hosts in turn. A plan that lists a host
+  on this or a newer version is refused. Undo it with
   `core.update.rollout-cancel`.
 - `core.update.rollout-cancel`: `darkpanel update rollout-cancel --rollout-id <id>`
   needs `admin`. It stops a rollout, so that no further host is updated.

@@ -46,6 +46,14 @@ test("UX-7, UX-11: a bad version is refused by the field and keeps focus there",
   expect(calls).toHaveLength(0)
 })
 
+test("update now names the version that runs and where the newer ones are", async () => {
+  stubFetch({})
+  renderWithProviders(<UpdateNowButton host={makeHost({ agentVersion: "1.2.0" })} />)
+  await userEvent.click(screen.getByRole("button", { name: "Update now" }))
+  screen.getByText("It runs 1.2.0 now. The update runs as a rollout of this one host.")
+  expect(screen.getByRole("link", { name: "releases page" }).getAttribute("href")).toBe("https://github.com/Darkraise/darkpanel/releases")
+})
+
 test("UX-7: update now shows only for an enrolled host", () => {
   renderWithProviders(<UpdateNowButton host={makeHost({ state: "pending" })} />)
   expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()

@@ -160,15 +160,44 @@ func (h rolloutAction) Plan(ctx context.Context, env core.Env, in core.RolloutIn
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	state := append([]string{h.cfg.Version, in.Version, in.Channel}, hosts...)
+	names := make([]string, len(hosts))
+	var upToDate []string
+	for i, id := range hosts {
+		var name string
+		var running sql.NullString
+		if err := db.Read().QueryRowContext(ctx, "SELECT name, agent_version FROM core_hosts WHERE id = ?", id).Scan(&name, &running); err != nil {
+			return core.PlanOutcome{}, fmt.Errorf("rollout: read host %s: %w", id, err)
+		}
+		state = append(state, running.String)
+		names[i] = name
+		if running.String == "" {
+			continue
+		}
+		names[i] += " (runs " + running.String + ")"
+		switch {
+		case sameVersion(running.String, in.Version):
+			upToDate = append(upToDate, fmt.Sprintf("%s already runs %s", name, running.String))
+		case !olderThan(running.String, in.Version):
+			upToDate = append(upToDate, fmt.Sprintf("%s runs %s, which is newer than %s", name, running.String, in.Version))
+		}
+	}
+	where := names[0]
+	if len(names) > 1 {
+		where = fmt.Sprintf("%d hosts, one at a time: %s", len(names), strings.Join(names, ", "))
+	}
+	guard := core.Guard{ID: "hosts-older", OK: len(upToDate) == 0, Message: "no host is known to run " + in.Version + " or a newer version"}
+	if !guard.OK {
+		guard.Message = strings.Join(upToDate, "; ") + ". A rollout only goes to a newer version"
+	}
 	return core.PlanOutcome{
 		Diff: []core.DiffLine{
-			{Op: "+", Text: fmt.Sprintf("darkpanel %s (%s) on %d hosts, one at a time: %s",
-				in.Version, in.Channel, len(hosts), strings.Join(hosts, ", "))},
+			{Op: "+", Text: fmt.Sprintf("darkpanel %s (%s) on %s", in.Version, in.Channel, where)},
 			{Op: " ", Text: "the rollout stops at the first host whose update fails"},
 			{Op: " ", Text: "compensated by core.update.rollout-cancel with the new rollout's id"},
 		},
-		Guards:    []core.Guard{},
-		StateHash: stateHash(append([]string{h.cfg.Version, in.Version, in.Channel}, hosts...)...),
+		Guards:    []core.Guard{guard},
+		StateHash: stateHash(state...),
 	}, nil
 }
 
