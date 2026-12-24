@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { formatAgo, formatBytes, formatDay, formatDuration, formatTime, formatTimeExact, formatUptime } from "./format"
+import { formatAgo, formatBytes, formatDay, formatDuration, formatTime, formatTimeExact, formatUptime, zoneNote } from "./format"
 
 afterEach(() => void vi.unstubAllEnvs())
 
@@ -98,6 +98,21 @@ describe("formatAgo", () => {
     ["soon", "soon"],
   ])("%s is %s", (iso, want) => {
     expect(formatAgo(iso, Date.parse("2026-12-12T09:40:00Z"))).toBe(want)
+  })
+})
+
+describe("zoneNote", () => {
+  test.each([
+    ["Etc/UTC", "UTC", false],
+    ["Asia/Ho_Chi_Minh", "Asia/Ho_Chi_Minh", false],
+    ["Asia/Ho_Chi_Minh", "Asia/Saigon", false],
+    ["Asia/Kolkata", "Asia/Calcutta", false],
+    ["Asia/Ho_Chi_Minh", "Europe/Berlin", true],
+    ["Mars/Olympus_Mons", "UTC", true],
+    [undefined, "UTC", false],
+  ])("a host in %s seen from %s", (host, own, told) => {
+    vi.stubEnv("TZ", own)
+    expect(zoneNote(host) !== null).toBe(told)
   })
 })
 

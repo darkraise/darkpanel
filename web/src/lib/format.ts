@@ -49,8 +49,19 @@ export function formatTime(iso: string | null): string {
 // nothing when they are the same or the host does not name its zone.
 export function zoneNote(hostZone: string | undefined): string | null {
   const own = new Intl.DateTimeFormat().resolvedOptions().timeZone
-  if (hostZone === undefined || hostZone === own) return null
+  if (hostZone === undefined || hostZone === own || browserName(hostZone) === own) return null
   return `Schedules are in the host's time zone, ${hostZone}. Dates here are in yours, ${own}.`
+}
+
+// browserName is the name that the browser gives a zone. A host has the current
+// one of tzdata, such as Asia/Ho_Chi_Minh, and many browsers still answer the
+// former one, Asia/Saigon.
+function browserName(zone: string): string {
+  try {
+    return new Intl.DateTimeFormat(undefined, { timeZone: zone }).resolvedOptions().timeZone
+  } catch {
+    return zone
+  }
 }
 
 // formatTimeExact is formatTime with the seconds, where several things of one
