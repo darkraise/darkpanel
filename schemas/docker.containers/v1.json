@@ -58,6 +58,10 @@
                 "type": "null"
               }
             ]
+          },
+          "health": {
+            "type": "string",
+            "description": "What the container's healthcheck says: starting, healthy or unhealthy. Absent without a healthcheck, and while the container does not run."
           }
         },
         "type": "object",

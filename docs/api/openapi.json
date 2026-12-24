@@ -2333,6 +2333,10 @@
               "$ref": "#/components/schemas/backups.plan.list.v1.output.PlanView"
             },
             "type": "array"
+          },
+          "timeZone": {
+            "description": "The host's time zone, such as Europe/Berlin, in which systemd reads a schedule that names none; left out when it is not known.",
+            "type": "string"
           }
         },
         "required": [
@@ -3885,6 +3889,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "timeZone": {
+            "description": "The host's time zone, in which systemd reads an expression that names none; left out when it is not known.",
+            "type": "string"
           }
         },
         "required": [
@@ -13516,8 +13524,15 @@
       "databases.instance.list.v1.output.InstanceList": {
         "properties": {
           "composeIssue": {
-            "$ref": "#/components/schemas/databases.instance.list.v1.output.ComposeIssue",
-            "description": "Why no instance can be created, updated or removed on this host; absent when they can."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/databases.instance.list.v1.output.ComposeIssue",
+                "description": "Why no instance can be created, updated or removed on this host; absent when they can."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "instances": {
             "items": {
@@ -15628,6 +15643,17 @@
           "finishedAt": {
             "type": "string"
           },
+          "health": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/docker.container.inspect.v1.output.Health",
+                "description": "The container's healthcheck; absent without one, and while the container does not run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -15684,6 +15710,13 @@
           },
           "state": {
             "type": "string"
+          },
+          "unpublishedPorts": {
+            "description": "Ports that the running container is set up to publish and that Docker does not publish, as when another program had them at its start.",
+            "items": {
+              "$ref": "#/components/schemas/docker.container.inspect.v1.output.Port"
+            },
+            "type": "array"
           },
           "user": {
             "type": "string"
@@ -15754,6 +15787,32 @@
         "required": [
           "name",
           "value"
+        ],
+        "type": "object"
+      },
+      "docker.container.inspect.v1.output.Health": {
+        "properties": {
+          "exitCode": {
+            "description": "The exit code of the last check.",
+            "type": "integer"
+          },
+          "failingStreak": {
+            "description": "How many checks failed in a row.",
+            "type": "integer"
+          },
+          "output": {
+            "description": "What the last check printed, cut to 1000 characters.",
+            "type": "string"
+          },
+          "status": {
+            "description": "starting, healthy or unhealthy.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "failingStreak",
+          "exitCode"
         ],
         "type": "object"
       },
@@ -16067,6 +16126,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "health": {
+            "description": "What the container's healthcheck says: starting, healthy or unhealthy. Absent without a healthcheck, and while the container does not run.",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -16214,8 +16277,15 @@
             "type": "boolean"
           },
           "composeIssue": {
-            "$ref": "#/components/schemas/docker.engine.output.ComposeIssue",
-            "description": "Why no Compose action can run on this host; absent when they can."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/docker.engine.output.ComposeIssue",
+                "description": "Why no Compose action can run on this host; absent when they can."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "containers": {
             "type": "integer"
@@ -17389,6 +17459,10 @@
             },
             "type": "array"
           },
+          "filesIssue": {
+            "description": "Why no Compose action runs the project's files, and what to do; absent when nothing is wrong with them, and for a project of a Git stack or a database.",
+            "type": "string"
+          },
           "firstSeen": {
             "format": "date-time",
             "type": "string"
@@ -17417,6 +17491,10 @@
             "type": "array"
           },
           "running": {
+            "type": "integer"
+          },
+          "unhealthy": {
+            "description": "How many of the running containers fail their healthcheck.",
             "type": "integer"
           }
         },
@@ -26142,6 +26220,10 @@
           "five": {
             "type": "number"
           },
+          "ofMachine": {
+            "description": "The host is a container and these are the load averages of the whole machine around it, its other guests included.",
+            "type": "boolean"
+          },
           "one": {
             "type": "number"
           }
@@ -26581,6 +26663,10 @@
             },
             "type": "array"
           },
+          "timeZone": {
+            "description": "The host's time zone, such as Europe/Berlin, in which systemd and cron read a schedule that names none; left out when it is not known.",
+            "type": "string"
+          },
           "timers": {
             "items": {
               "$ref": "#/components/schemas/jobs.job.list.v1.output.OtherTimer"
@@ -26761,6 +26847,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "timeZone": {
+            "description": "The host's time zone, in which systemd reads an expression that names none; left out when it is not known.",
+            "type": "string"
           }
         },
         "required": [
@@ -35318,8 +35408,15 @@
       "stacks.stack.list.v1.output.StackList": {
         "properties": {
           "composeIssue": {
-            "$ref": "#/components/schemas/stacks.stack.list.v1.output.ComposeIssue",
-            "description": "Why no stack can be deployed or updated on this host; absent when they can."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/stacks.stack.list.v1.output.ComposeIssue",
+                "description": "Why no stack can be deployed or updated on this host; absent when they can."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "stacks": {
             "items": {
@@ -38756,6 +38853,10 @@
         "properties": {
           "darkpanel": {
             "description": "Darkpanel created it; other swap is read-only.",
+            "type": "boolean"
+          },
+          "off": {
+            "description": "Darkpanel's file is there and not turned on.",
             "type": "boolean"
           },
           "path": {

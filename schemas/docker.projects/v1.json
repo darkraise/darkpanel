@@ -45,6 +45,10 @@
           "running": {
             "type": "integer"
           },
+          "unhealthy": {
+            "type": "integer",
+            "description": "How many of the running containers fail their healthcheck."
+          },
           "firstSeen": {
             "type": "string",
             "format": "date-time"
@@ -59,6 +63,10 @@
                 "type": "null"
               }
             ]
+          },
+          "filesIssue": {
+            "type": "string",
+            "description": "Why no Compose action runs the project's files, and what to do; absent when nothing is wrong with them, and for a project of a Git stack or a database."
           }
         },
         "type": "object",

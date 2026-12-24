@@ -50,6 +50,17 @@
           "running": {
             "type": "boolean"
           },
+          "health": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Health",
+                "description": "The container's healthcheck; absent without one, and while the container does not run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "startedAt": {
             "type": "string"
           },
@@ -97,6 +108,13 @@
               "$ref": "#/$defs/Port"
             },
             "type": "array"
+          },
+          "unpublishedPorts": {
+            "items": {
+              "$ref": "#/$defs/Port"
+            },
+            "type": "array",
+            "description": "Ports that the running container is set up to publish and that Docker does not publish, as when another program had them at its start."
           },
           "mounts": {
             "items": {
@@ -183,6 +201,32 @@
         "required": [
           "name",
           "value"
+        ]
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "starting, healthy or unhealthy."
+          },
+          "failingStreak": {
+            "type": "integer",
+            "description": "How many checks failed in a row."
+          },
+          "exitCode": {
+            "type": "integer",
+            "description": "The exit code of the last check."
+          },
+          "output": {
+            "type": "string",
+            "description": "What the last check printed, cut to 1000 characters."
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "failingStreak",
+          "exitCode"
         ]
       },
       "Mount": {

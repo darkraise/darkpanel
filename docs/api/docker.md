@@ -192,6 +192,7 @@ Returned in the `output` field of the response.
 | `env[].value` | string | yes |  |
 | `exitCode` | integer | yes |  |
 | `finishedAt` | string | no |  |
+| `health` | object or null | no |  |
 | `id` | string | yes |  |
 | `image` | string | yes |  |
 | `imageId` | string | yes |  |
@@ -223,6 +224,11 @@ Returned in the `output` field of the response.
 | `service` | string | no |  |
 | `startedAt` | string | no |  |
 | `state` | string | yes |  |
+| `unpublishedPorts` | array of object | no | Ports that the running container is set up to publish and that Docker does not publish, as when another program had them at its start. |
+| `unpublishedPorts[].ip` | string | no |  |
+| `unpublishedPorts[].privatePort` | integer | yes |  |
+| `unpublishedPorts[].proto` | string | yes |  |
+| `unpublishedPorts[].publicPort` | integer | no |  |
 | `user` | string | no |  |
 | `workingDir` | string | no |  |
 
@@ -420,6 +426,7 @@ Returned in the `output` field of the response.
 |---|---|---|---|
 | `containers` | array of object | yes |  |
 | `containers[].created` | string (date-time) | yes |  |
+| `containers[].health` | string | no | What the container's healthcheck says: starting, healthy or unhealthy. Absent without a healthcheck, and while the container does not run. |
 | `containers[].id` | string | yes |  |
 | `containers[].image` | string | yes |  |
 | `containers[].imageId` | string | yes |  |
@@ -456,9 +463,7 @@ Returned in the `output` field of the response.
 | `apiVersion` | string | no |  |
 | `arch` | string | no |  |
 | `available` | boolean | yes |  |
-| `composeIssue` | object | no | Why no Compose action can run on this host; absent when they can. |
-| `composeIssue.command` | string | no | The command that puts it right, for a shell on the host. |
-| `composeIssue.reason` | string | yes | What keeps Compose from running as root on this host. |
+| `composeIssue` | object or null | no |  |
 | `containers` | integer | yes |  |
 | `images` | integer | yes |  |
 | `os` | string | no |  |
@@ -908,12 +913,14 @@ Returned in the `output` field of the response.
 | `projects[].directory` | string | yes |  |
 | `projects[].envFiles` | array of string | yes |  |
 | `projects[].files` | array of string | yes |  |
+| `projects[].filesIssue` | string | no | Why no Compose action runs the project's files, and what to do; absent when nothing is wrong with them, and for a project of a Git stack or a database. |
 | `projects[].firstSeen` | string (date-time) | yes |  |
 | `projects[].hashChanged` | boolean | yes |  |
 | `projects[].lastRun` | string (date-time) or null | no |  |
 | `projects[].name` | string | yes |  |
 | `projects[].profiles` | array of string | yes |  |
 | `projects[].running` | integer | yes |  |
+| `projects[].unhealthy` | integer | no | How many of the running containers fail their healthcheck. |
 
 ## docker.registry.list v1
 

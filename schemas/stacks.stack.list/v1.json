@@ -80,8 +80,15 @@
             "type": "array"
           },
           "composeIssue": {
-            "$ref": "#/$defs/ComposeIssue",
-            "description": "Why no stack can be deployed or updated on this host; absent when they can."
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ComposeIssue",
+                "description": "Why no stack can be deployed or updated on this host; absent when they can."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

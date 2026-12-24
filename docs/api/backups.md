@@ -447,6 +447,7 @@ Returned in the `output` field of the response.
 | `plans[].sources.volumes[].name` | string | yes |  |
 | `plans[].sources.volumes[].stopContainers` | boolean | no | Stop the containers that mount the volume while it is read. |
 | `plans[].timeoutSeconds` | integer | yes |  |
+| `timeZone` | string | no | The host's time zone, such as Europe/Berlin, in which systemd reads a schedule that names none; left out when it is not known. |
 
 ## backups.plan.run v1
 
@@ -1051,6 +1052,7 @@ Returned in the `output` field of the response.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `next` | array of string | yes |  |
+| `timeZone` | string | no | The host's time zone, in which systemd reads an expression that names none; left out when it is not known. |
 
 ## backups.snapshot.list v1
 

@@ -34,6 +34,10 @@
           "darkpanel": {
             "type": "boolean",
             "description": "Darkpanel created it; other swap is read-only."
+          },
+          "off": {
+            "type": "boolean",
+            "description": "Darkpanel's file is there and not turned on."
           }
         },
         "type": "object",

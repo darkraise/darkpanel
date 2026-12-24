@@ -29,6 +29,10 @@
           },
           "fifteen": {
             "type": "number"
+          },
+          "ofMachine": {
+            "type": "boolean",
+            "description": "The host is a container and these are the load averages of the whole machine around it, its other guests included."
           }
         },
         "type": "object",

@@ -163,6 +163,7 @@ Returned in the `output` field of the response.
 | `jobs[].slug` | string | yes |  |
 | `jobs[].timeoutSeconds` | integer | yes |  |
 | `jobs[].user` | string | yes |  |
+| `timeZone` | string | no | The host's time zone, such as Europe/Berlin, in which systemd and cron read a schedule that names none; left out when it is not known. |
 | `timers` | array of object | yes |  |
 | `timers[].lastRun` | string | no |  |
 | `timers[].name` | string | yes |  |
@@ -258,3 +259,4 @@ Returned in the `output` field of the response.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `next` | array of string | yes |  |
+| `timeZone` | string | no | The host's time zone, in which systemd reads an expression that names none; left out when it is not known. |

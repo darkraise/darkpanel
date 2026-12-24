@@ -58,8 +58,15 @@
             "description": "The engines and majors databases.instance.create accepts, oldest first for each engine."
           },
           "composeIssue": {
-            "$ref": "#/$defs/ComposeIssue",
-            "description": "Why no instance can be created, updated or removed on this host; absent when they can."
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ComposeIssue",
+                "description": "Why no instance can be created, updated or removed on this host; absent when they can."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

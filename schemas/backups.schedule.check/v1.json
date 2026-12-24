@@ -36,6 +36,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "The host's time zone, in which systemd reads an expression that names none; left out when it is not known."
           }
         },
         "type": "object",

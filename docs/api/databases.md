@@ -185,9 +185,7 @@ Returned in the `output` field of the response.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `composeIssue` | object | no | Why no instance can be created, updated or removed on this host; absent when they can. |
-| `composeIssue.command` | string | no | The command that puts it right, for a shell on the host. |
-| `composeIssue.reason` | string | yes | What keeps Compose from running as root on this host. |
+| `composeIssue` | object or null | no |  |
 | `instances` | array of object | yes |  |
 | `instances[].createdAt` | string | yes |  |
 | `instances[].dataBytes` | integer or null | yes |  |

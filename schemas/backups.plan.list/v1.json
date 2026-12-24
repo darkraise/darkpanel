@@ -26,6 +26,10 @@
               "$ref": "#/$defs/PlanView"
             },
             "type": "array"
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "The host's time zone, such as Europe/Berlin, in which systemd reads a schedule that names none; left out when it is not known."
           }
         },
         "type": "object",

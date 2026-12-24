@@ -50,8 +50,15 @@
             "type": "integer"
           },
           "composeIssue": {
-            "$ref": "#/$defs/ComposeIssue",
-            "description": "Why no Compose action can run on this host; absent when they can."
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ComposeIssue",
+                "description": "Why no Compose action can run on this host; absent when they can."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

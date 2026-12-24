@@ -57,6 +57,7 @@ Returned in the `output` field of the response.
 | `memoryTotal` | integer | yes | Bytes. |
 | `swaps` | array of object | yes |  |
 | `swaps[].darkpanel` | boolean | yes | Darkpanel created it; other swap is read-only. |
+| `swaps[].off` | boolean | no | Darkpanel's file is there and not turned on. |
 | `swaps[].path` | string | yes |  |
 | `swaps[].size` | integer | yes | Bytes. |
 | `swaps[].type` | string | yes | file or partition. |

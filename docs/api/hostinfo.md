@@ -29,6 +29,7 @@ Returned in the `output` field of the response.
 | `load` | object | yes |  |
 | `load.fifteen` | number | yes |  |
 | `load.five` | number | yes |  |
+| `load.ofMachine` | boolean | no | The host is a container and these are the load averages of the whole machine around it, its other guests included. |
 | `load.one` | number | yes |  |
 | `memory` | object | yes |  |
 | `memory.availableBytes` | integer | yes |  |
