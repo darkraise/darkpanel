@@ -3,6 +3,7 @@ package firewall
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"reflect"
@@ -222,5 +223,55 @@ func TestRuleDelete(t *testing.T) {
 	}
 	if err := f.ruleDelete().Handler.Verify(ctx, env, json.RawMessage(`{"id":"`+fhTag+`"}`), json.RawMessage(`{}`)); errcode.From(err).Code != errcode.FirewallPredictionMismatch {
 		t.Errorf("verify with the rule present = %v, want a prediction mismatch", err)
+	}
+}
+
+// TestRuleOfAContainerRule: the rule that realizes a stored container rule is not
+// deleted, alone or in a batch, because it would come back; one whose container
+// rule is gone, and a manual rule with such a comment, are.
+func TestRuleOfAContainerRule(t *testing.T) {
+	ctx := context.Background()
+	h, f, env := ruHost(t)
+	const kept, stray = "01J00000000000000000000081", "01J00000000000000000000082"
+	s := h.state()
+	s.Rules4 = append(s.Rules4, ruTuple("8080", model.Tag(kept, "ctr "+ctrRow1)), ruTuple("8081", model.Tag(stray, "ctr "+ctrRow2)),
+		ruTuple("8082", "ctr "+ctrRow1))
+	h.setState(s)
+	for _, port := range []string{"8080", "8081", "8082"} {
+		h.ufw["delete allow in proto tcp from 0.0.0.0/0 to 0.0.0.0/0 port "+port] = func(*fhState) int { return 0 }
+	}
+	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		return insertContainerRule(ctx, tx, ctrAllowRow(ctrRow1, ctrBinding()), h.clock.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		def       core.ActionDef
+		raw, path string
+	}{
+		{f.ruleDelete(), `{"id":"` + kept + `"}`, "/id"},
+		{f.rulesApply(), `{"delete":["` + stray + `","` + kept + `"]}`, "/delete/1"},
+	} {
+		_, err := c.def.Handler.Plan(ctx, env, json.RawMessage(c.raw))
+		e := errcode.From(err)
+		if e.Code != errcode.InvalidInput || len(e.Fields) != 1 || e.Fields[0].Path != c.path {
+			t.Fatalf("%s %s = %v, want an invalid input at %s", c.path, c.raw, err, c.path)
+		}
+		for _, want := range []string{"web:8080/tcp", ctrRow1, "firewall.container.remove"} {
+			if !strings.Contains(e.Detail, want) {
+				t.Errorf("%s: %q does not name %s", c.path, e.Detail, want)
+			}
+		}
+	}
+
+	tuple, err := model.ParseTuple(ruTuple("8082", "ctr "+ctrRow1), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{stray, model.Merge([]model.Tuple{tuple}, nil)[0].ID} {
+		if _, err := f.ruleDelete().Handler.Plan(ctx, env, json.RawMessage(`{"id":"`+id+`","manual":true}`)); err != nil {
+			t.Errorf("deleting %s: %v", id, err)
+		}
 	}
 }

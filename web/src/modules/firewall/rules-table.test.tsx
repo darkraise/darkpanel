@@ -70,6 +70,21 @@ test("deletes a Darkpanel rule by its id through the change dialog", async () =>
   expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { id: "01JD0000000000000000000001" } })
 })
 
+test("deleting a rule that stands for a container rule removes the container rule", async () => {
+  const container = { id: "01JD000000000000000000000C", binding: { selector: "shop/web", hostPort: 8080, proto: "tcp" as const }, kind: "allow" as const, from: "192.0.2.0/24" }
+  const calls = stubFetch({
+    "GET /api/v1/hosts/h1/modules/firewall/availability": { body: { module: "firewall", available: true, reason: null, actions: [] } },
+    "POST /api/v1/hosts/h1/actions/firewall.container.remove/v1/plan": { body: { ...rtPlan(), action: "firewall.container.remove" } },
+  })
+  renderWithProviders(<RulesTable hostId="h1" containers={[container]} rules={[fwRule({ comment: `ctr ${container.id}` })]} />)
+  await userEvent.setup().click(screen.getByRole("button", { name: "Delete rule 1" }))
+  const dialog = await screen.findByRole("dialog", { name: "Remove container rule: allow 192.0.2.0/24 to shop/web on 8080/tcp" })
+  await within(dialog).findByLabelText("Planned changes")
+  expect(calls.filter((c) => c.path.endsWith("/plan")).map((c) => [c.path, c.body])).toEqual([
+    ["/api/v1/hosts/h1/actions/firewall.container.remove/v1/plan", { input: { id: container.id } }],
+  ])
+})
+
 test("a manual rule is deleted only after the operator agrees, with manual: true", async () => {
   const calls = rtRender()
   const user = userEvent.setup()

@@ -7,6 +7,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
@@ -178,14 +179,37 @@ func deleteOp(cfg fwstate.Config, id, path string) (ufwOp, error) {
 	return deleteRuleOp(groups[0].Rule), nil
 }
 
+// keptByContainerRule refuses to delete the rule with id when it realizes a stored
+// container rule: the reconcile task would draw it again and the port stay open.
+func keptByContainerRule(ctx context.Context, env core.Env, cfg fwstate.Config, id, path string) error {
+	for _, g := range findRules(cfg, id) {
+		row, ok := dockerfw.RuleOf(g.Rule.Comment)
+		if !ok || g.Rule.Origin != model.OriginDarkpanel {
+			continue
+		}
+		r, stored, err := containerRule(ctx, env.DB, row)
+		if err != nil {
+			return err
+		}
+		if stored {
+			return ctrInvalid(path, fmt.Sprintf("rule %s belongs to the container rule for %s:%d/%s and would come back at once; "+
+				"remove the container rule %s with firewall.container.remove instead", id, r.Binding.Selector, r.Binding.HostPort, r.Binding.Proto, r.ID))
+		}
+	}
+	return nil
+}
+
 // ruleDelete is firewall.rule.delete.
 func (f fw) ruleDelete() core.ActionDef {
 	return defineMutation(core.ActionSpec{Name: "firewall.rule.delete", Summary: "Delete a firewall rule."}, mutation[RuleDeleteInput]{
 		f:       f,
 		guarded: func(in RuleDeleteInput) core.Guarded { return in.Guarded },
 		manual:  func(in RuleDeleteInput) bool { return in.Manual },
-		build: func(_ context.Context, _ core.Env, in RuleDeleteInput) buildFunc {
+		build: func(ctx context.Context, env core.Env, in RuleDeleteInput) buildFunc {
 			return func(cfg fwstate.Config, _ fwstate.Loaded) (change, error) {
+				if err := keptByContainerRule(ctx, env, cfg, in.ID, "/id"); err != nil {
+					return change{}, err
+				}
 				op, err := deleteOp(cfg, in.ID, "/id")
 				if err != nil {
 					return change{}, err

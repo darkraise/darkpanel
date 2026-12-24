@@ -123,8 +123,15 @@ func (f fw) rulesApply() core.ActionDef {
 			f:       f,
 			guarded: func(in RulesApplyInput) core.Guarded { return in.Guarded },
 			manual:  func(in RulesApplyInput) bool { return in.Manual },
-			build: func(_ context.Context, _ core.Env, in RulesApplyInput) buildFunc {
-				return func(cfg fwstate.Config, _ fwstate.Loaded) (change, error) { return f.batchChange(cfg, in) }
+			build: func(ctx context.Context, env core.Env, in RulesApplyInput) buildFunc {
+				return func(cfg fwstate.Config, _ fwstate.Loaded) (change, error) {
+					for i, id := range in.Delete {
+						if err := keptByContainerRule(ctx, env, cfg, id, fmt.Sprintf("/delete/%d", i)); err != nil {
+							return change{}, err
+						}
+					}
+					return f.batchChange(cfg, in)
+				}
 			},
 			check: func(_ context.Context, _ core.Env, in RulesApplyInput, cfg fwstate.Config) error {
 				var rules []model.Rule

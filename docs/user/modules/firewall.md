@@ -162,6 +162,12 @@ yours.
 id as the status lists it, and `firewall.rules.apply` adds and deletes a batch
 as one change with one label.
 
+A rule with the comment `ctr <id>` belongs to a [container rule](#container-policy),
+which would draw it again. `firewall.rule.delete` and `firewall.rules.apply`
+refuse to delete it with `request.invalid_input` and name the container rule to
+remove. The button **Delete** of such a row in the rules table removes the
+container rule, with every other rule drawn for it.
+
 ## Settings
 
 - `firewall.state.enable` and `firewall.state.disable` turn UFW on and off.

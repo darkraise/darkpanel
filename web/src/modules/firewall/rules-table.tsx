@@ -83,27 +83,40 @@ function ManualConsent({ rule, onCancel, onConfirm }: { rule: Rule | null; onCan
   )
 }
 
-// commentText is a rule's comment, or for one that stands for a container rule, whose
-// comment is "ctr <id>", the container that rule selects.
-function commentText(comment: string | undefined, containers: ContainerRule[]): string {
-  const row = containers.find((c) => comment === `ctr ${c.id}`)
-  return row === undefined ? (comment ?? "") : `container ${row.binding.selector}`
+// containerRuleOf is the container rule that a rule stands for, whose comment is
+// "ctr <id>". Somebody can type the same comment on a manual rule.
+function containerRuleOf(rule: Rule, containers: ContainerRule[]): ContainerRule | undefined {
+  return rule.origin === "manual" ? undefined : containers.find((c) => rule.comment === `ctr ${c.id}`)
+}
+
+function commentText(rule: Rule, containers: ContainerRule[]): string {
+  const row = containerRuleOf(rule, containers)
+  return row === undefined ? (rule.comment ?? "") : `container ${row.binding.selector}`
+}
+
+// removalTitle names a container rule by what it does. One of them can stand behind
+// several rules of the table, and all of these go with it.
+function removalTitle({ kind, from, binding: b }: ContainerRule): string {
+  const addr = b.hostAddr === undefined ? "" : `${b.hostAddr.includes(":") ? `[${b.hostAddr}]` : b.hostAddr}:`
+  return `Remove container rule: ${kind} ${from ?? "any source"} to ${b.selector} on ${addr}${b.hostPort}/${b.proto}`
 }
 
 // RulesTable lists UFW's rules in file order with who made each. A rule
 // the model cannot express is shown read-only with its raw tuple; every
-// other rule can be deleted through the change dialog.
+// other rule can be deleted through the change dialog. For a rule that stands for a
+// container rule that one goes, because the rule alone would be drawn again.
 export function RulesTable({ hostId, rules, containers = [] }: { hostId: string; rules: Rule[]; containers?: ContainerRule[] }) {
   const [asking, setAsking] = useState<Rule | null>(null)
-  const [deleting, setDeleting] = useState<{ rule: Rule; manual: boolean } | null>(null)
+  const [deleting, setDeleting] = useState<{ rule: Rule; manual: boolean; container?: ContainerRule } | null>(null)
   const region = useRef<HTMLElement>(null)
 
   function startDelete(rule: Rule) {
     if (rule.origin === "manual") setAsking(rule)
-    else setDeleting({ rule, manual: false })
+    else setDeleting({ rule, manual: false, container: containerRuleOf(rule, containers) })
   }
 
-  const input = deleting === null ? null : deleting.manual ? { id: deleting.rule.id, manual: true } : { id: deleting.rule.id }
+  const container = deleting?.container
+  const input = deleting === null ? null : deleting.manual ? { id: deleting.rule.id, manual: true } : { id: container?.id ?? deleting.rule.id }
   return (
     <section aria-label="Rules" tabIndex={-1} ref={region}>
       {rules.length === 0 ? (
@@ -152,7 +165,7 @@ export function RulesTable({ hostId, rules, containers = [] }: { hostId: string;
                     <TableCell className="font-mono">{iface(r)}</TableCell>
                     <TableCell>{r.family}</TableCell>
                     <TableCell>{r.log ?? "off"}</TableCell>
-                    <TableCell title={r.comment}>{commentText(r.comment, containers)}</TableCell>
+                    <TableCell title={r.comment}>{commentText(r, containers)}</TableCell>
                   </>
                 )}
                 <TableCell>
@@ -181,8 +194,8 @@ export function RulesTable({ hostId, rules, containers = [] }: { hostId: string;
       />
       <FirewallChange
         hostId={hostId}
-        action="firewall.rule.delete"
-        title={deleting === null ? "Delete a rule" : `Delete rule: ${ruleSummary(deleting.rule)}`}
+        action={container === undefined ? "firewall.rule.delete" : "firewall.container.remove"}
+        title={deleting === null ? "Delete a rule" : container === undefined ? `Delete rule: ${ruleSummary(deleting.rule)}` : removalTitle(container)}
         input={input}
         onClose={() => setDeleting(null)}
         fallbackFocus={region}
