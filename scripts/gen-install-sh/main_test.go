@@ -402,7 +402,22 @@ type fixture struct {
 
 const (
 	fixtureVersion = "1.10.0"
-	fixtureStub    = "#!/bin/sh\nif [ \"$3\" = --help ]; then echo '      --web-listen stringArray'; exit 0; fi\nprintf '%s\\n' \"$@\" >\"$DARKPANEL_STUB_LOG.args\"\ncat >\"$DARKPANEL_STUB_LOG.stdin\"\n"
+	// fixtureStub refuses --check while the file <log>.refuse is there.
+	fixtureStub = `#!/bin/sh
+case " $* " in
+*" --help "*)
+	echo '      --web-listen stringArray --web-port port'
+	exit 0
+	;;
+*" --check "*)
+	printf '%s\n' "$@" >"$DARKPANEL_STUB_LOG.check"
+	[ ! -e "$DARKPANEL_STUB_LOG.refuse" ] || { echo 'the controller could not listen here' >&2; exit 1; }
+	exit 0
+	;;
+esac
+printf '%s\n' "$@" >"$DARKPANEL_STUB_LOG.args"
+cat >"$DARKPANEL_STUB_LOG.stdin"
+`
 	// oldStub is a darkpanel from before --web-listen: its help lists no such flag.
 	oldStub = "#!/bin/sh\nif [ \"$3\" = --help ]; then echo '      --agent-listen stringArray'; exit 0; fi\nprintf '%s\\n' \"$@\" >\"$DARKPANEL_STUB_LOG.args\"\ncat >\"$DARKPANEL_STUB_LOG.stdin\"\n"
 )

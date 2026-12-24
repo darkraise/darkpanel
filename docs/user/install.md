@@ -14,6 +14,9 @@ You need:
 - Root access. Run the installer with `sudo`.
 - These tools on the host: `openssl`, `sha256sum`, `tar`, `base64`, `od`, and
   either `curl` or `wget`. `install.sh` names the first one it cannot find.
+- On the controller's host, the TCP ports 8080 and 7443 of the loopback
+  address. When another program holds 8080, [choose another
+  port](#when-a-port-is-taken) for the web interface.
 
 ## Install the controller
 
@@ -58,6 +61,10 @@ connect to. Use a name or an IP address that every host you add can reach.
   listener. Repeat it for more than one address.
 - `--agent-advertise <host>:<port>` sets the address enrollment tokens carry
   when a request names none.
+- `--web-port <port>` serves the web interface on another port of the loopback
+  address than 8080, from 1024 to 65535. Without it, a host that has a
+  controller keeps its port. See [When a port is
+  taken](#when-a-port-is-taken).
 - `--web-listen http://<ip>:<port>` adds a plain-HTTP or HTTPS web listener on
   an address of this host (`https://<ip>:<port>` for HTTPS). Repeat it for
   more than one address. See [Open the web UI on a public
@@ -65,10 +72,9 @@ connect to. Use a name or an IP address that every host you add can reach.
 - `--token-file <token-file>` reads the enrollment token or bootstrap bundle of
   an agent from a file. See the section on adding a host.
 
-`--agent-listen`, `--agent-advertise` and `--web-listen` are for the controller
-role only, and
-`--token-file` is for the agent role only. `install.sh` refuses a command line
-that mixes them.
+`--agent-listen`, `--agent-advertise`, `--web-port` and `--web-listen` are for
+the controller role only, and `--token-file` is for the agent role only.
+`install.sh` refuses a command line that mixes them.
 
 ## Install a release candidate
 
@@ -95,16 +101,22 @@ its Overview tab for it to take the next release candidate automatically.
    release keys embedded in `install.sh`. The signature must name exactly the
    version being installed.
 3. It checks the tarball against the SHA-256 in `checksums.txt`.
-4. It installs the binary under `/usr/local/lib/darkpanel/` and points
+4. For the controller role it checks with the new binary that the controller can
+   listen on its addresses. When another program holds one, it stops here and
+   has changed nothing.
+5. It installs the binary under `/usr/local/lib/darkpanel/` and points
    `/usr/local/bin/darkpanel` at it.
-5. It runs `darkpanel system install` for the role.
+6. It runs `darkpanel system install` for the role.
 
 `darkpanel system install` creates the `darkpanel` user, the data and key
 directories and the systemd units. For the controller role it then starts
 `darkpanel-controller.service`, enrolls the host's own agent and starts
 `darkpanel-agent.service`. The controller runs as `darkpanel` and the agent
-runs as root. You can run `install.sh` or `sudo darkpanel system install` again
-at any time: it finishes or repairs an install.
+runs as root. When the controller does not come up, the command ends with the
+last lines of its log. You can run `install.sh` or `sudo darkpanel system
+install` again at any time: it finishes or repairs an install. Repeat
+`--agent-listen`, `--agent-advertise` and `--web-listen` when you do, because a
+rerun without them removes them. The port of `--web-port` stays.
 
 The installed host looks like this:
 
@@ -116,7 +128,38 @@ The installed host looks like this:
   The options are written to
   `/etc/systemd/system/darkpanel-controller.service.d/10-agent.conf`.
 - The web interface is served over HTTP on `127.0.0.1:8080` and `[::1]:8080`,
-  and over HTTPS on port 8443 of each Tailscale address.
+  or the port of `--web-port`, and over HTTPS on port 8443 of each Tailscale
+  address.
+
+## When a port is taken
+
+The installer stops before it changes anything when another program holds an
+address that the controller needs, and names the address and the program:
+
+```text
+darkpanel: install: nothing was changed, because the controller could not listen here:
+    127.0.0.1:8080 is in use by docker-proxy (process 812): choose another port for the web UI with --web-port 8081
+```
+
+Run the same command again with that option. Without options, `install.sh` asks
+for the port itself and offers the next free one:
+
+```sh
+sudo sh install.sh --role controller --web-port 8081 --agent-advertise <address agents reach>:7443
+```
+
+The `darkpanel` CLI on the controller's host finds the port by itself. Later runs
+of the installer and updates keep it, and `--web-port 8080` goes back.
+
+Port 7443, and on a host with Tailscale port 8443 of its Tailscale address,
+cannot be changed: stop the other program, or move it to another port.
+
+To only check a host, run `sudo darkpanel system install --role controller
+--check` with the options you want to use. It changes nothing.
+
+A version whose `darkpanel system install --help` does not list `--web-port`
+still starts on your port after a rollback, but `install.sh` refuses to install
+such a version on this host.
 
 ## Check install.sh before you run it
 
@@ -192,7 +235,8 @@ credentials were revoked.
 
 The loopback listener is only reachable from the controller's host. From
 another machine, forward the port over SSH and open `http://127.0.0.1:8080` in
-your browser:
+your browser. If you installed with `--web-port`, use that port in place of each
+8080:
 
 ```sh
 ssh -L 8080:127.0.0.1:8080 <host>
@@ -219,15 +263,19 @@ of `darkpanel-controller.service` in a systemd drop-in. You can repeat it, and
 each value is `loopback`, `tailscale`, `https://<ip>:<port>` or
 `http://<ip>:<port>`. A listener you list on an address other than loopback
 that cannot bind does not stop the controller: it is retried at every check,
-and the footer names it until it binds.
+and the footer names it until it binds. While such a drop-in is there, the
+options of `system install` have no effect. The installer says so, and names the
+listeners that the drop-in gives. For another loopback port you need no drop-in:
+remove it and use `--web-port`.
 
 ## Open the web UI on a public address
 
 The installer's wizard asks whether to open the web UI on this server's
-address, port 8080 by default, over plain HTTP. Plain HTTP is not encrypted:
-passwords, session cookies, enrollment tokens, bootstrap bundles, API tokens
-and tailnet auth keys cross the network in cleartext. Sign in and create those
-secrets over Tailscale or an SSH tunnel instead whenever you can.
+address, by default on the same port as on loopback, over plain HTTP. Plain HTTP
+is not encrypted: passwords, session cookies, enrollment tokens, bootstrap
+bundles, API tokens and tailnet auth keys cross the network in cleartext. Sign
+in and create those secrets over Tailscale or an SSH tunnel instead whenever you
+can.
 
 Open the port in the host's firewall and in any cloud security group in front
 of it. The address must be one of this host's own addresses: behind NAT, give

@@ -165,6 +165,10 @@ machine, forward the port and open `http://127.0.0.1:8080`:
 ssh -L 8080:127.0.0.1:8080 <host>
 ```
 
+If another program holds port 8080 there, the installer says so before it changes
+anything; [choose another port](docs/user/install.md#when-a-port-is-taken) with
+`--web-port`.
+
 Add each other server from the Hosts page, or with `darkpanel host create
 --name <name>`, and run the same install command there as an agent with the
 enrollment token it shows.

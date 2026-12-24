@@ -11,7 +11,7 @@
 #       /dev/tty, so curl ... | sudo sh works too.
 #   sudo sh install.sh --role controller [--version X.Y.Z] [--base-url URL]
 #       [--agent-listen ADDR:PORT]... [--agent-advertise HOST:PORT]
-#       [--web-listen http://<ip>:<port>]...
+#       [--web-port PORT] [--web-listen http://<ip>:<port>]...
 #   sudo sh install.sh --role agent [--version X.Y.Z] [--base-url URL]
 #       [--token-file PATH]
 #
@@ -25,7 +25,8 @@
 # Test hooks:
 #   DARKPANEL_INSTALL_SH_LIB=1 defines the functions and runs nothing.
 #   DARKPANEL_INSTALL_ROOT=<dir> prefixes every path the script reads or
-#   writes under /etc and /usr/local, and only then skips the root check. That
+#   writes under /etc and /usr/local and the socket tables it reads under
+#   /proc/net, and only then skips the root check. That
 #   is safe because the variable only narrows where the script writes: a
 #   caller who is not root can write only what it could write anyway, and sudo
 #   does not pass the variable through by default.
@@ -159,7 +160,9 @@ verify_checksum() {
 
 # install_binary extracts the binary from the tarball $1 into the binary
 # directory and points the link at it. The copy is synced before the rename,
-# so a crash leaves the old binary or the complete new one.
+# so a crash leaves the old binary or the complete new one. A controller that
+# could not start stops it before the rename; /tmp may forbid running programs,
+# so the check runs from the binary directory.
 install_binary() {
 	bindir="$ROOT/usr/local/lib/darkpanel"
 	mkdir -p "$tmp/extract"
@@ -169,10 +172,29 @@ install_binary() {
 	cp "$tmp/extract/darkpanel" "$bindir/darkpanel.new-install"
 	chmod 0755 "$bindir/darkpanel.new-install"
 	sync "$bindir/darkpanel.new-install"
+	if [ "$role" = controller ] && ! check_controller "$bindir/darkpanel.new-install"; then
+		rm -f "$bindir/darkpanel.new-install"
+		rmdir "$bindir" 2>/dev/null || true
+		exit 1
+	fi
 	mv -f "$bindir/darkpanel.new-install" "$bindir/darkpanel"
 	sync "$bindir"
 	mkdir -p "$ROOT/usr/local/bin"
 	ln -sfn "$bindir/darkpanel" "$ROOT/usr/local/bin/darkpanel"
+}
+
+# check_controller asks the binary $1 whether the controller could start with
+# the chosen options, which it can tell from --web-port on.
+check_controller() {
+	if ! "$1" system install --help </dev/null 2>/dev/null | grep -q -- --web-port; then
+		[ "$web_port" != 8080 ] && ! overridden || return 0
+		echo "install.sh: darkpanel $version serves the web UI on port 8080 only, and this server uses port $web_port; choose a newer version" >&2
+		return 1
+	fi
+	set -f
+	# shellcheck disable=SC2086 # the arguments hold checked words
+	"$1" system install --role controller --check $port_args $listen_args $web_args </dev/null >/dev/null || return 1
+	set +f
 }
 
 # read_token_file reads the enrollment token or bootstrap bundle from $1,
@@ -241,7 +263,7 @@ read_token() {
 }
 
 usage() {
-	die "usage: install.sh --role controller|agent [--version X.Y.Z] [--base-url URL] [--token-file PATH] [--agent-listen ADDR:PORT]... [--agent-advertise HOST:PORT] [--web-listen URL]...; with --role agent, the token file holds an enrollment token or bootstrap bundle"
+	die "usage: install.sh --role controller|agent [--version X.Y.Z] [--base-url URL] [--token-file PATH] [--agent-listen ADDR:PORT]... [--agent-advertise HOST:PORT] [--web-port PORT] [--web-listen URL]...; with --role agent, the token file holds an enrollment token or bootstrap bundle"
 }
 
 # valid_address succeeds for a plain host:port; check_address refuses
@@ -264,6 +286,58 @@ check_web() {
 '*) die "--web-listen $1 is not http://<ip>:<port> or https://<ip>:<port>" ;; esac
 	printf '%s' "$1" | grep -Eq '^https?://([0-9]{1,3}(\.[0-9]{1,3}){3}|\[[0-9A-Fa-f:.]+\]):[0-9]{1,5}$' ||
 		die "--web-listen $1 is not http://<ip>:<port> or https://<ip>:<port>"
+}
+
+valid_port() {
+	case $1 in
+	'' | 0* | *[!0-9]* | ??????*) return 1 ;;
+	esac
+	[ "$1" -ge 1024 ] && [ "$1" -le 65535 ]
+}
+
+DROPINS=/etc/systemd/system/darkpanel-controller.service.d
+
+# controller_command prints the command that the drop-ins of the controller's
+# unit set, where the last one counts; nothing without a controller.
+controller_command() {
+	for cc_file in "$ROOT$DROPINS"/*.conf; do
+		[ -f "$cc_file" ] || continue
+		sed -e ':a' -e '/\\$/{' -e 'N' -e 's/\\\n/ /' -e 'ba' -e '}' "$cc_file"
+		echo
+	done | sed -n 's/^[[:space:]]*ExecStart[[:space:]]*=[[:space:]]*\([^[:space:]]\)/\1/p' | tail -n 1 | tr -d "\"'"
+}
+
+# overridden succeeds when a drop-in made by hand sets the command, so that
+# the options of darkpanel system install have no effect.
+overridden() {
+	ov_file=$(grep -ls '^[[:space:]]*ExecStart[[:space:]]*=[[:space:]]*[^[:space:]]' "$ROOT$DROPINS"/*.conf | tail -n 1)
+	[ -n "$ov_file" ] && [ "${ov_file##*/}" != 10-agent.conf ]
+}
+
+# current_port prints the port of the web UI on loopback: that of the
+# controller on this server, or the default.
+current_port() (
+	cp_command=$(controller_command)
+	set -f
+	cp_flag=
+	for cp_word in $cp_command; do
+		[ "$cp_flag" != --listen ] || cp_word="--listen=$cp_word"
+		case $cp_word in
+		--listen=loopback) break ;;
+		--listen=http://127.* | '--listen=http://[::1]:'*)
+			echo "${cp_word##*:}"
+			return
+			;;
+		esac
+		cp_flag=$cp_word
+	done
+	echo 8080
+)
+
+# port_used succeeds when a program of this server listens on TCP port $1.
+port_used() {
+	cat "$ROOT/proc/net/tcp" "$ROOT/proc/net/tcp6" 2>/dev/null |
+		awk -v port="$(printf ':%04X' "$1")" '$4 == "0A" && substr($2, length($2) - 4) == port { used = 1 } END { exit !used }'
 }
 
 # release_versions prints every well-formed version the release index $1
@@ -538,8 +612,30 @@ choose_addresses() {
 	[ -z "$advertise" ] || listen_args="$listen_args --agent-advertise $advertise"
 }
 
-# choose_token sets token, or leaves it empty to reinstall with the saved
-# agent credentials.
+# choose_web_port asks for another port for the web UI when another program
+# holds the one it would get. A running controller holds its own.
+choose_web_port() {
+	if overridden || systemctl -q is-active darkpanel-controller 2>/dev/null || ! port_used "$web_port"; then
+		return 0
+	fi
+	u_port=$web_port
+	while port_used "$u_port" || [ "$u_port" = 7443 ]; do
+		u_port=$((u_port + 1))
+	done
+	while :; do
+		ui_input "Port $web_port of this server is in use by another program. Port for the web UI" "$u_port"
+		if ! valid_port "$answer"; then
+			ui_error "$answer is not a port from 1024 to 65535"
+		elif port_used "$answer" || [ "$answer" = 7443 ]; then
+			ui_error "port $answer is taken on this server"
+		else
+			break
+		fi
+	done
+	web_port=$answer
+	port_args=" --web-port $web_port"
+}
+
 # valid_web_address succeeds when $1 is <IPv4>:<port> and, where the ip tool
 # exists, the IPv4 address is one of this server's.
 valid_web_address() {
@@ -566,19 +662,19 @@ valid_web_address() {
 # --listen values of an existing drop-in that the menu cannot express (HTTPS,
 # IPv6 or several values) are kept without asking; otherwise the operator
 # picks a public plain-HTTP listener or none, with the drop-in's choice as the
-# default.
+# default. The drop-in's loopback listeners, on port $1, are not such values.
 choose_web() {
 	web_args=
 	web_url=
 	u_values=
-	u_dropin="$ROOT/etc/systemd/system/darkpanel-controller.service.d/10-agent.conf"
+	u_dropin="$ROOT$DROPINS/10-agent.conf"
 	set -f
 	if [ -f "$u_dropin" ]; then
 		u_next=
 		for u_w in $(grep '^ExecStart=.' "$u_dropin" | tail -n 1); do
 			if [ -n "$u_next" ]; then
 				case $u_w in
-				loopback | tailscale) ;;
+				loopback | tailscale | "http://127.0.0.1:$1" | "http://[::1]:$1") ;;
 				*) u_values="$u_values $u_w" ;;
 				esac
 			fi
@@ -604,11 +700,11 @@ choose_web() {
 		return 0
 	fi
 	set +f
-	u_custom=${route_ip:+$route_ip:8080}
+	u_custom=${route_ip:+$route_ip:$web_port}
 	if [ -f "$u_dropin" ]; then
 		case $u_values in
 		'') u_default=no ;;
-		"http://$route_ip:8080") u_default=route ;;
+		"http://$route_ip:$web_port") u_default=route ;;
 		*)
 			u_default=custom
 			u_custom=${u_values#http://}
@@ -620,20 +716,20 @@ choose_web() {
 		u_default=no
 	fi
 	set --
-	[ -z "$route_ip" ] || set -- route "This server's address http://$route_ip:8080 (port 8080 must be open)"
+	[ -z "$route_ip" ] || set -- route "This server's address http://$route_ip:$web_port (port $web_port must be open)"
 	ui_menu 'Open the web UI on a public address? It serves plain HTTP: passwords, sessions and the tokens and keys the panel shows cross the network unencrypted.' \
 		"$u_default" "$@" \
 		custom 'Another address of this server' \
 		no 'No - reach it through an SSH tunnel or Tailscale'
 	case $answer in
-	route) web_url=http://$route_ip:8080 ;;
+	route) web_url=http://$route_ip:$web_port ;;
 	custom)
 		while :; do
 			ui_input 'Address of this server for the web UI (IPv4, optionally :port)' "$u_custom"
 			[ -n "$answer" ] || continue
 			case $answer in
 			*:*) u_addr=$answer ;;
-			*) u_addr=$answer:8080 ;;
+			*) u_addr=$answer:$web_port ;;
 			esac
 			if valid_web_address "$u_addr"; then
 				[ "${u_addr##*:}" -ge 1024 ] && break
@@ -653,6 +749,8 @@ choose_web() {
 	fi
 }
 
+# choose_token sets token, or leaves it empty to reinstall with the saved
+# agent credentials.
 choose_token() {
 	if [ -e "$ROOT/etc/darkpanel/agent/current" ] &&
 		ui_yesno 'Saved agent credentials were found on this server.' 'Reinstall with them? Answer no to enter a new enrollment token.'; then
@@ -686,13 +784,16 @@ wizard() {
 	u_cmd="sudo sh install.sh --role $role --version $version"
 	if [ "$role" = controller ]; then
 		choose_addresses
-		choose_web
-		u_cmd="$u_cmd$listen_args$web_args"
+		u_kept_port=$web_port
+		choose_web_port
+		choose_web "$u_kept_port"
+		u_cmd="$u_cmd$listen_args$port_args$web_args"
 		u_summary="Role: controller
 Version: $version
 Agents connect to: ${advertise:-the address each enrollment token names}
 Agent listener: loopback and Tailscale addresses${listen:+, $listen}
-$web_summary"
+$web_summary${port_args:+
+Web UI on this server: http://127.0.0.1:$web_port}"
 	else
 		choose_token
 		if [ -n "$token" ]; then
@@ -730,8 +831,8 @@ Next steps:
   1. Create the first admin:
        sudo darkpanel user create --username admin
 $u_open
-       ssh -L 8080:127.0.0.1:8080 <this server>
-     then browse to http://127.0.0.1:8080${ts_ip:+
+       ssh -L $web_port:127.0.0.1:$web_port <this server>
+     then browse to http://127.0.0.1:$web_port${ts_ip:+
      or, over Tailscale, to https://$ts_ip:8443}
   3. Add hosts on the Hosts page.
 EOF
@@ -748,6 +849,8 @@ main() {
 	listen_args=''
 	web_args=''
 	web_url=''
+	web_port=''
+	port_args=''
 	interactive=
 	[ $# -gt 0 ] || interactive=1
 	while [ $# -gt 0 ]; do
@@ -764,6 +867,11 @@ main() {
 		--agent-advertise)
 			check_address "$2"
 			listen_args="$listen_args --agent-advertise $2"
+			;;
+		--web-port)
+			valid_port "$2" || die "--web-port $2 is not a port from 1024 to 65535"
+			web_port=$2
+			port_args=" --web-port $2"
 			;;
 		--web-listen)
 			check_web "$2"
@@ -782,6 +890,7 @@ main() {
 		agent)
 			[ -z "$listen_args" ] || die "--agent-listen and --agent-advertise are for --role controller"
 			[ -z "$web_args" ] || die "--web-listen is for --role controller"
+			[ -z "$port_args" ] || die "--web-port is for --role controller"
 			;;
 		*) usage ;;
 		esac
@@ -805,6 +914,7 @@ main() {
 	*) die "--base-url must start with https:// or http://" ;;
 	esac
 
+	[ -n "$web_port" ] || web_port=$(current_port)
 	tmp=$(mktemp -d) || die "cannot create a temporary directory"
 	# A shell killed by a signal skips the EXIT trap; exiting from the
 	# signal's own trap runs it.
@@ -843,8 +953,8 @@ main() {
 			web_url=''
 		fi
 		set -f
-		# shellcheck disable=SC2086 # listen_args and web_args hold checked words
-		"$bin" system install --role controller $listen_args $web_args </dev/null
+		# shellcheck disable=SC2086 # the arguments hold checked words
+		"$bin" system install --role controller $listen_args $port_args $web_args </dev/null
 		set +f
 	elif [ -n "$token" ]; then
 		printf '%s\n' "$token" | "$bin" system install --role agent
