@@ -270,6 +270,12 @@ change end in `needs_repair` and hold Docker's other changes on the host. Two
 minutes later, run `darkpanel change resolve <id> reconcile --effect 1`, which
 compares the object with what the change did, and then undo the change.
 
+An undo that Docker refuses ends in `needs_repair` too, and holds the other
+changes as well: the undo of a restart, for example, starts the container, which
+fails while its port is taken. Remove the reason and undo the change again, or
+give it up with `darkpanel change release <id>`, which leaves everything
+as it is.
+
 ## Containers, images, networks and volumes
 
 The tabs of the web page show the resources. The containers tab starts, stops,
