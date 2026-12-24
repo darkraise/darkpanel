@@ -216,3 +216,55 @@ func TestLocalURL(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallShowsTheLogOfAControllerThatDoesNotStart(t *testing.T) {
+	entry := func(unit, pid, message string) string {
+		return `{"_SYSTEMD_UNIT":"` + unit + `","_PID":"` + pid + `","MESSAGE":"` + message + `"}` + "\n"
+	}
+	journal := entry(update.ControllerUnit, "41", "an earlier attempt") +
+		entry(update.ControllerUnit, "42", "opening the database") +
+		entry(update.ControllerUnit, "42", "darkpanel: the database is newer than this version") +
+		entry("init.scope", "1", "Start request repeated too quickly.")
+	const tail = "\nThe end of its log (journalctl -u darkpanel-controller.service):\nopening the database\ndarkpanel: the database is newer than this version"
+	t.Run("failed", func(t *testing.T) {
+		h := newTestHost(t)
+		h.runner.journal, h.controller.unhealthy = journal, 1<<30
+		cfg := h.config(RoleController)
+		cfg.Systemd = failingController{h.systemd}
+		err := Install(context.Background(), cfg)
+		if want := "install: controller: the controller does not start" + tail; err == nil || err.Error() != want {
+			t.Errorf("Install = %v\nwant %s", err, want)
+		}
+	})
+	t.Run("never healthy", func(t *testing.T) {
+		h := newTestHost(t)
+		h.runner.journal, h.controller.unhealthy = journal, 1<<30
+		cfg := h.config(RoleController)
+		cfg.HealthTimeout = 1
+		err := Install(context.Background(), cfg)
+		if err == nil || !strings.Contains(err.Error(), "did not answer /healthz") || !strings.HasSuffix(err.Error(), tail) {
+			t.Errorf("Install = %v\nwant it to end with %s", err, tail)
+		}
+	})
+	t.Run("no log", func(t *testing.T) {
+		h := newTestHost(t)
+		h.controller.unhealthy = 1 << 30
+		cfg := h.config(RoleController)
+		cfg.HealthTimeout = 1
+		if err := Install(context.Background(), cfg); err == nil || !strings.HasSuffix(err.Error(), "; see journalctl -u darkpanel-controller.service") {
+			t.Errorf("Install = %v, want it to say where the log is", err)
+		}
+	})
+}
+
+// failingController is a systemd whose controller unit has failed once it was
+// started, as after its start limit.
+type failingController struct{ *fakeSystemd }
+
+func (f failingController) State(ctx context.Context, unit string) (platform.UnitState, error) {
+	st, err := f.fakeSystemd.State(ctx, unit)
+	if unit == update.ControllerUnit && st.ActiveState == "active" {
+		st.ActiveState = "failed"
+	}
+	return st, err
+}

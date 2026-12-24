@@ -1,7 +1,9 @@
 package install
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -523,6 +525,7 @@ func (in *installer) startController(ctx context.Context) (string, error) {
 	if in.cfg.Role != RoleController {
 		return "", nil
 	}
+	started := in.cfg.Clock.Now()
 	if err := in.restart(ctx, update.ControllerUnit); err != nil {
 		return "", err
 	}
@@ -533,13 +536,51 @@ func (in *installer) startController(ctx context.Context) (string, error) {
 		if err == nil {
 			return "started and healthy", nil
 		}
+		if st, serr := in.cfg.Systemd.State(ctx, update.ControllerUnit); serr == nil && st.ActiveState == "failed" {
+			return "", errors.New("the controller does not start" + in.controllerLog(ctx, started))
+		}
 		select {
 		case <-wait.Done():
-			return "", fmt.Errorf("the controller did not answer /healthz on its socket within %s (see journalctl -u %s): %w",
-				in.cfg.HealthTimeout, update.ControllerUnit, err)
+			return "", fmt.Errorf("the controller did not answer /healthz on its socket within %s: %w%s",
+				in.cfg.HealthTimeout, err, in.controllerLog(ctx, started))
 		case <-time.After(in.cfg.PollInterval):
 		}
 	}
+}
+
+// logLines is how much of its log a controller that does not come up shows.
+const logLines = 10
+
+// controllerLog is the end of what the controller's last process logged since
+// the given time, for the end of an error message.
+func (in *installer) controllerLog(ctx context.Context, since time.Time) string {
+	where := "journalctl -u " + update.ControllerUnit
+	res, err := in.cfg.Exec.Run(ctx, core.Cmd{Path: platform.JournalctlPath, Args: platform.JournalctlRead(platform.JournalArgs{
+		Unit: update.ControllerUnit, Priority: -1, Since: since.Unix(), Lines: 200,
+	})})
+	if err != nil {
+		return "; see " + where
+	}
+	var lines []string
+	pid := ""
+	for line := range bytes.Lines(res.Stdout) {
+		var e struct {
+			Unit    string `json:"_SYSTEMD_UNIT"` // of systemd's own messages about the unit, init.scope
+			PID     string `json:"_PID"`
+			Message string `json:"MESSAGE"`
+		}
+		if json.Unmarshal(line, &e) != nil || e.Unit != update.ControllerUnit {
+			continue
+		}
+		if e.PID != pid {
+			pid, lines = e.PID, nil
+		}
+		lines = append(lines, e.Message)
+	}
+	if len(lines) == 0 {
+		return "; see " + where
+	}
+	return "\nThe end of its log (" + where + "):\n" + strings.Join(lines[max(0, len(lines)-logLines):], "\n")
 }
 
 // enroll keeps saved credentials the controller accepts, and otherwise
