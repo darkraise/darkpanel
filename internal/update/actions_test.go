@@ -207,7 +207,7 @@ func TestApplyActionWaitsForABackupRun(t *testing.T) {
 	}
 	_, err := eng.Plan(ctx, actionPrincipal, ref, input, core.PlanOptions{})
 	wantCode(t, err, errcode.LockHeld)
-	if !strings.Contains(err.Error(), "backup-run:nightly") {
+	if !strings.Contains(err.Error(), "backup run nightly") {
 		t.Errorf("refusal = %v, want the run named", err)
 	}
 	if err := lifecycle.ReleaseLockOwner(ctx, e.db, "backup-run:nightly"); err != nil {
@@ -242,7 +242,7 @@ func TestApplyActionWaitsForARunningChange(t *testing.T) {
 	exec("INSERT INTO core_locks (key, owner) VALUES ('backups:restore', 'C1')")
 	_, err := eng.Plan(ctx, actionPrincipal, ref, input, core.PlanOptions{})
 	wantCode(t, err, errcode.LockHeld)
-	if !strings.Contains(err.Error(), "change C1, which is applying") {
+	if !strings.Contains(err.Error(), "backups.restore.inplace (change C1) is still running") {
 		t.Errorf("refusal = %v, want the change named", err)
 	}
 	exec("UPDATE core_changes SET state = 'needs_repair', recovery_owner = '' WHERE id = 'C1'")

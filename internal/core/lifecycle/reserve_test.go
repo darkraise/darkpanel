@@ -298,28 +298,28 @@ func TestReserveNamesTheFirstHeldLock(t *testing.T) {
 		{"a change holds it", func(f *fixture) string {
 			id := f.recoverSeed("", refAdd, core.ClassCompensable, core.StateNeedsRepair, "")
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('zz', ?), ('fix', ?)", id, id)
-			return "lock fix is held by change " + id + ", which is needs_repair; wait for it to finish"
+			return refAdd.Name + " (change " + id + ") needs repair and holds the lock fix; repair or release it, then try again"
 		}, errcode.UpdateUnconfirmedChanges},
 		{"a running change", func(f *fixture) string {
 			id := f.holds(core.ClassCompensable, core.StateApplying, "fix")
-			return "lock fix is held by change " + id + ", which is applying; wait for it to finish"
+			return refAdd.Name + " (change " + id + ") is still running and holds the lock fix; try again when it has ended"
 		}, errcode.LockHeld},
 		{"a change that needs repair, with a later key than a running one", func(f *fixture) string {
 			f.holds(core.ClassCompensable, core.StateUndoing, "a")
 			id := f.holds(core.ClassCompensable, core.StateNeedsRepair, "b")
-			return "lock b is held by change " + id + ", which is needs_repair; wait for it to finish"
+			return refAdd.Name + " (change " + id + ") needs repair and holds the lock b; repair or release it, then try again"
 		}, errcode.UpdateUnconfirmedChanges},
 		{"an owner that is not a change", func(f *fixture) string {
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('fix', '01CHANGE')")
-			return "lock fix is held by 01CHANGE; wait for it to finish"
+			return "change 01CHANGE is still running and holds the lock fix; try again when it has ended"
 		}, errcode.UpdateUnconfirmedChanges},
 		{"a backup run", func(f *fixture) string {
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly')")
-			return "lock compose:shop is held by backup-run:nightly; wait for it to finish"
+			return "backup run nightly is still running and holds the lock compose:shop; try again when it has ended"
 		}, errcode.LockHeld},
 		{"a change beside a backup run", func(f *fixture) string {
 			f.recoverExec("INSERT INTO core_locks (key, owner) VALUES ('compose:shop', 'backup-run:nightly'), ('fix', '01CHANGE')")
-			return "lock fix is held by 01CHANGE; wait for it to finish"
+			return "change 01CHANGE is still running and holds the lock fix; try again when it has ended"
 		}, errcode.UpdateUnconfirmedChanges},
 	}
 	for _, c := range cases {

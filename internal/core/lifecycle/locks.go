@@ -226,7 +226,7 @@ func takeLocks(ctx context.Context, tx *sql.Tx, owner string, keys []string, bum
 			return nil, err
 		}
 		if held != owner {
-			return nil, errcode.New(errcode.LockHeld, fmt.Sprintf("lock %s is held by change %s", key, held))
+			return nil, lockHeld(ctx, tx, key, held)
 		}
 		if _, seen := epochs[key]; !bump || seen {
 			continue

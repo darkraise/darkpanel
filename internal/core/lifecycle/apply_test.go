@@ -276,7 +276,7 @@ func TestApplyLockHeld(t *testing.T) {
 	first := f.apply(alice, f.plan(alice, refSet, `{"name":"a","value":"1"}`).PlanID, core.ApplyOptions{})
 	pl := f.plan(alice, refAdd, `{"name":"b","value":"2"}`)
 	_, err := f.eng.Apply(context.Background(), alice, pl.PlanID, core.ApplyOptions{})
-	wantCode(t, err, errcode.LockHeld)
+	wantRefusal(t, err, errcode.LockHeld, refSet.Name+" (change "+first.ID+") waits for its confirmation and holds the lock ")
 	if n := f.count("SELECT count(*) FROM core_changes WHERE id != ?", first.ID); n != 0 {
 		t.Errorf("changes besides the lock holder = %d, want 0", n)
 	}

@@ -470,7 +470,7 @@ func locksFree(ctx context.Context, db *sql.DB, owner string, keys []string) err
 		case err != nil:
 			return fmt.Errorf("lifecycle: read lock %s: %w", key, err)
 		default:
-			return errcode.New(errcode.LockHeld, fmt.Sprintf("lock %s is held by change %s", key, held))
+			return lockHeld(ctx, db, key, held)
 		}
 	}
 	return nil

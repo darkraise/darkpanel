@@ -694,7 +694,7 @@ func TestTaskUndoCheck(t *testing.T) {
 		f, id, asked := installed(t, func(context.Context) error { return refusal })
 		f.sqlExec("INSERT INTO core_locks (key, owner) VALUES ('tsk', 'backup-run:nightly')")
 		_, err := f.eng.Undo(ctx, bob, id, nil)
-		wantRefusal(t, err, errcode.LockHeld, "backup-run:nightly")
+		wantRefusal(t, err, errcode.LockHeld, "backup run nightly")
 		if *asked != 0 {
 			t.Error("UndoCheck read a host that the holder of the lock may be changing")
 		}

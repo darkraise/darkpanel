@@ -119,26 +119,33 @@ func HeldForNow(ctx context.Context, db *store.DB) error {
 // those hold one the refusal is lock.held, which a rollout waits out. Else it
 // names the first other lock, by key, with its owner and that change's state.
 func heldErr(ctx context.Context, q rowQuerier, key, owner string) error {
-	var held, holder, state string
+	var held, holder, action, state string
 	var passes bool
 	err := q.QueryRowContext(ctx,
-		`SELECT l.key, l.owner, coalesce(c.state, ''),
+		`SELECT l.key, l.owner, coalesce(c.action, ''), coalesce(c.state, ''),
 		 l.owner LIKE ? OR coalesce(c.class <> ? AND c.state IN (?, ?, ?), 0) AS passes
 		 FROM core_locks l LEFT JOIN core_changes c ON c.id = l.owner
 		 WHERE NOT (l.key = ? AND l.owner = ?) ORDER BY passes, l.key, l.owner LIMIT 1`,
 		runOwner+"%", string(core.ClassRevertible), core.StateApplying, core.StateUndoing, core.StateRecovering, key, owner).
-		Scan(&held, &holder, &state, &passes)
+		Scan(&held, &holder, &action, &state, &passes)
 	if err != nil {
 		return err
 	}
-	code, by := errcode.UpdateUnconfirmedChanges, holder
+	code := errcode.UpdateUnconfirmedChanges
 	if passes {
 		code = errcode.LockHeld
 	}
-	if state != "" {
-		by = "change " + holder + ", which is " + state
+	return errcode.New(code, Holder{Owner: holder, Action: action, State: state}.holds(held))
+}
+
+// lockHeld is the refusal of a change that needs key while owner has it.
+func lockHeld(ctx context.Context, q rowQuerier, key, owner string) error {
+	h := Holder{Owner: owner}
+	err := q.QueryRowContext(ctx, "SELECT action, state FROM core_changes WHERE id = ?", owner).Scan(&h.Action, &h.State)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("lifecycle: read the holder of lock %s: %w", key, err)
 	}
-	return errcode.New(code, fmt.Sprintf("lock %s is held by %s; wait for it to finish", held, by))
+	return errcode.New(errcode.LockHeld, h.holds(key))
 }
 
 // Holder is who holds a lock on a host: a change that has not ended, with its
@@ -153,6 +160,23 @@ func (h Holder) String() string {
 		return "update operation " + op
 	}
 	return fmt.Sprintf("%s (%s, %s)", h.Owner, h.Action, h.State)
+}
+
+// holds says that h runs and has the lock key, and what frees it.
+func (h Holder) holds(key string) string {
+	who := h.String()
+	if h.Action != "" {
+		who = fmt.Sprintf("%s (change %s)", h.Action, h.Owner)
+	} else if !strings.Contains(h.Owner, ":") {
+		who = "change " + h.Owner
+	}
+	switch h.State {
+	case core.StatePending, core.StateAwaitingConfirmation:
+		return fmt.Sprintf("%s waits for its confirmation and holds the lock %s; confirm or revert it, then try again", who, key)
+	case core.StateNeedsRepair:
+		return fmt.Sprintf("%s needs repair and holds the lock %s; repair or release it, then try again", who, key)
+	}
+	return fmt.Sprintf("%s is still running and holds the lock %s; try again when it has ended", who, key)
 }
 
 // Holders lists every holder but owner, by id: all that has not finished on a
@@ -213,5 +237,5 @@ func notReserved(ctx context.Context, q rowQuerier, owner, key string) error {
 		return fmt.Errorf("lifecycle: read lock %s: %w", ReserveAll, err)
 	}
 	return errcode.New(errcode.LockHeld,
-		fmt.Sprintf("lock %s is unavailable while update operation %s holds every lock", key, holder))
+		fmt.Sprintf("%s is still running and holds every lock, %s too; try again when it has ended", Holder{Owner: holder}, key))
 }
