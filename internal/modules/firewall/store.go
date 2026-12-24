@@ -98,6 +98,10 @@ type snapshotState struct {
 	// closed, so a snapshot of an older agent, which does not say, counts as one with
 	// the block.
 	NoBlock bool `json:"noBlock,omitempty"`
+
+	// ForwardDrop are the families whose FORWARD policy was DROP while UFW was off,
+	// as Docker sets it.
+	ForwardDrop []fwstate.Family `json:"forwardDrop,omitempty"`
 }
 
 // snapshotFilter narrows listSnapshots.

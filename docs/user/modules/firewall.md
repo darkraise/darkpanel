@@ -163,7 +163,10 @@ as one change with one label.
 - `firewall.state.enable` and `firewall.state.disable` turn UFW on and off.
   Turning it off while the Docker integration is on also removes the
   integration's chains, or its table where Docker uses nftables. Docker alone
-  decides then, and published ports are open to everyone.
+  decides then, and published ports are open to everyone. UFW leaves the
+  `FORWARD` policy at `ACCEPT`, so a host that forwards traffic does so for
+  everyone, also when Docker had set `DROP`. `sudo iptables -P FORWARD DROP`
+  brings that back.
 - `firewall.state.repair` reloads UFW so the loaded state matches the
   configuration, and loads Darkpanel's table for Docker from its file when the
   two differ. You also use it to repair a change whose revert failed, as
@@ -243,10 +246,15 @@ change completely and the host as it stands would cut a flow you depend on, the
 module restores the whole snapshot even over those edits, because keeping you
 connected comes first.
 
-One thing can stay after a revert. While the Docker integration is on and Docker
+Two things can stay after a revert. While the Docker integration is on and Docker
 uses nftables, Darkpanel's table for Docker stays loaded, with the container
 rules from before the change. Without it a source that a rule denies would reach
 its port after the next start of the host.
+
+The revert of `firewall.state.enable` also sets the `FORWARD` policy back to
+`DROP` where it was that before, as Docker sets it. The other thing that stays is
+the kernel setting `accept_redirects`: UFW turns it off when it starts, as
+`/etc/ufw/sysctl.conf` says, and it stays off until the next start of the host.
 
 When a revert cannot finish, the change becomes `needs_repair`. Run
 `darkpanel change repair <id>`; it plans `firewall.state.repair`. Its option

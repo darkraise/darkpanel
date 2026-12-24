@@ -156,6 +156,33 @@ func TestE2EEnableAfterARevertedEnable(t *testing.T) {
 	}
 }
 
+// TestE2ERevertedEnableKeepsForwardDrop: UFW leaves the FORWARD policy at ACCEPT
+// when it stops, and the revert of an enable sets back the DROP that was there. A
+// policy of ACCEPT stays, and so do the other policies.
+func TestE2ERevertedEnableKeepsForwardDrop(t *testing.T) {
+	for _, before := range []string{"DROP", "ACCEPT"} {
+		ctx := context.Background()
+		h := newE2EHost(t, "fresh", "fresh")
+		h.loaded.V4 = fhParse(t, "*filter\n:INPUT ACCEPT [0:0]\n:FORWARD "+before+" [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n")
+		eng := eeEngine(t, h)
+		_, cv, err := eePlanApply(t, eng, "firewall.state.enable", `{"overrides":["firewall.lockout"]}`)
+		if err != nil || cv.State != core.StatePending {
+			t.Fatalf("enable = %+v (%v), want pending", cv, err)
+		}
+		if cv, err = eng.Revert(ctx, eeUser, cv.ID); err != nil || cv.State != core.StateReverted {
+			t.Fatalf("revert = %+v (%v), want reverted", cv, err)
+		}
+		for rs, want := range map[*netfilter.Ruleset]string{h.loaded.V4: before, h.loaded.V6: "ACCEPT"} {
+			if got := chainOf(rs, "filter", "FORWARD").Policy; got != want {
+				t.Errorf("FORWARD policy after the revert %s, want %s", got, want)
+			}
+			if got := chainOf(rs, "filter", "INPUT").Policy; got != "ACCEPT" {
+				t.Errorf("INPUT policy after the revert %s, want ACCEPT", got)
+			}
+		}
+	}
+}
+
 // TestE2EApplyGuard: through the engine, a change that would cut the SSH
 // session is planned with the failing guard and refused at apply; planned
 // with the guard overridden it applies, and confirming keeps it.

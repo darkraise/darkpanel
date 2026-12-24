@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -444,4 +445,21 @@ func (*e2eHost) Stream(context.Context, string, []string, func([]byte) error) er
 
 func (*e2eHost) Pipe(context.Context, core.Cmd, io.Reader, io.Writer) error {
 	return errors.New("e2eHost: Pipe is not faked")
+}
+
+// TestE2EPlanDisableSaysThatForwardingOpens: UFW leaves the FORWARD policy at ACCEPT
+// when it stops, which the plan says on a host that forwards.
+func TestE2EPlanDisableSaysThatForwardingOpens(t *testing.T) {
+	for _, forward := range []string{"0", "1"} {
+		h := newE2EHost(t, "rules", "rules")
+		h.sysctl["net/ipv4/ip_forward"] = forward
+		out, err := e2ePlan(t, h, "firewall.state.disable", `{}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return l.Text == forwardOpens })
+		if said != (forward == "1") {
+			t.Errorf("ip_forward=%s: plan %+v", forward, out.Diff)
+		}
+	}
 }

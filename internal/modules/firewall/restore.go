@@ -99,6 +99,9 @@ func restoreKeep(_ fwstate.Family, table, chain string) bool {
 // the record. Built-in chains the before-image had to leave as they are
 // make it fail after the rest is restored and verified.
 //
+// Stopping UFW leaves the FORWARD policy at ACCEPT. The restore of a change sets it
+// back to the DROP that Docker, for one, had set before.
+//
 // The gate of the snapshot is loaded before all that, and one the snapshot does
 // not have goes after it, so that no port opens in between. A gate that does not
 // load fails the restore only at its end: UFW's part may be what lets the admin in
@@ -287,6 +290,11 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 	if err := verifyRestore(d, verified, tr, kp.without(before), kp.without(after), plan); err != nil {
 		return rep, err
 	}
+	if env.ChangeID != "" && tr == fwstate.TransDisable {
+		if err := putForwardDrop(ctx, env, snap.State.ForwardDrop, after); err != nil {
+			return rep, err
+		}
+	}
 	if gate == nil || gate.File == nil {
 		gateErr = f.undoGate(ctx, env, snap, after, emergency != nil || rec.Emergency != nil)
 	}
@@ -307,6 +315,31 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 			"snapshot", snap.ID, "chains", joinRefs(rep.Excluded))
 	}
 	return rep, nil
+}
+
+// forwardDrops lists the families whose FORWARD policy is DROP in st.
+func forwardDrops(st fwstate.Loaded) []fwstate.Family {
+	var out []fwstate.Family
+	for _, fam := range preserveFamilies {
+		if c := chainOf(familyRules(st, fam), "filter", "FORWARD"); c != nil && c.Policy == "DROP" {
+			out = append(out, fam)
+		}
+	}
+	return out
+}
+
+// putForwardDrop sets the FORWARD policy of fams to DROP in the loaded state st.
+func putForwardDrop(ctx context.Context, env core.Env, fams []fwstate.Family, st fwstate.Loaded) error {
+	for _, fam := range fams {
+		if familyRules(st, fam) == nil {
+			continue
+		}
+		cmd := core.Cmd{Path: restoreProgram(fam, st.Variant), Args: []string{"-n"}, Stdin: []byte("*filter\n:FORWARD DROP [0:0]\nCOMMIT\n")}
+		if res, err := env.Exec.Run(ctx, cmd); err != nil || res.ExitCode != 0 {
+			return fmt.Errorf("firewall: restore the %s FORWARD policy: %w", fam, runFailure(cmd, res, err))
+		}
+	}
+	return nil
 }
 
 // restorePin undoes what the change did to the setting that keeps Docker on

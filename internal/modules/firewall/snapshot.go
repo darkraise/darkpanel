@@ -120,6 +120,9 @@ func capture(ctx context.Context, env core.Env, d deps, gc *core.GuardContext, k
 		Gate:           gate,
 		NoBlock:        !cfg.Enabled && !blockChainsLeft(st),
 	}
+	if !cfg.Enabled && !ufwRunning(st) {
+		state.ForwardDrop = forwardDrops(st)
+	}
 	if state.Sysctl == nil {
 		state.Sysctl = map[string]string{}
 	}

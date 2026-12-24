@@ -104,12 +104,15 @@ func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepare
 	return prepared{cfg0: cfg0, cur: cur, c: c, tg: tg}, nil
 }
 
+// forwardOpens is what the plan of turning UFW off says on a host that forwards.
+const forwardOpens = "traffic that this host forwards for others passes from then on (FORWARD policy ACCEPT)"
+
 // plan is the plan of every mutating firewall action (spec 2.1-2.3). After
 // prepare it refuses a change of manual rules, and one that stops traffic the
 // host forwards, without manual: true (firewall.manual_required); lists every
 // change of the logical state (R39) and, on a host out of sync with its
-// configuration, each differing chain, the gate's included; reports the lockout
-// guard; and hashes the input with the state it read. On an out-of-sync host
+// configuration, each differing chain, the gate's included; says that a host which
+// forwards does so for everybody once UFW is off; reports the lockout guard; and hashes the input with the state it read. On an out-of-sync host
 // the guard fails as a hard refusal, which overrides cannot pass, except for a
 // repair whose difference lies in UFW's and Darkpanel's own chains: its guard
 // runs on the target as usual. Otherwise the guard runs on the predicted loaded
@@ -142,6 +145,9 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 		return core.PlanOutcome{}, err
 	}
 	out.Diff = slices.Concat(out.Diff, docker, stopLines)
+	if p.tg.tr == fwstate.TransDisable && len(forwardDrops(p.cur)) > 0 && p.cur.Sysctl["net/ipv4/ip_forward"] == "1" {
+		out.Diff = append(out.Diff, core.DiffLine{Op: " ", Text: forwardOpens})
+	}
 	for _, d := range diffs {
 		out.Diff = append(out.Diff, core.DiffLine{Op: " ", Text: "out of sync: " + chainDiffText(d)})
 	}
