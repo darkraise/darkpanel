@@ -268,7 +268,10 @@ inEveryView("hosts, devices and the network are changed and removed", async (pag
   expect(unhandled).toEqual([])
 
   // Somebody else has the page of a network that is deleted.
-  await open(page, "/wireguard/gone", {}, page.getByText("There is no network gone."))
+  await open(page, OFFICE, { network: "settingUp" }, heading(page, "office"))
+  await become(page, { network: "worst" })
+  await expect(page.getByText("There is no network office.")).toBeVisible({ timeout: 30_000 })
+  await expect(button(page, "Add host")).toHaveCount(0)
   await page.getByRole("link", { name: "All networks" }).click()
   await expect(heading(page, "WireGuard")).toBeVisible()
 })

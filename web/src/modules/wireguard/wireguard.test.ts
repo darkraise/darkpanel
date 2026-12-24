@@ -23,6 +23,15 @@ test("a host whose part is undone again and again says so, with its next try", (
   expect(steps(networks.undone)).toMatchObject([{ status: "warn", line: expect.stringMatching(/^Something on web-2 undoes what Darkpanel sets up there\. Next try at /) as string, change: { label: "Try again" } }])
 })
 
+test("a key that a host must not use, and each deleted rule, have their step", () => {
+  expect(steps(networks.anotherKey)[1]).toMatchObject({ status: "error", line: expect.stringMatching(/^web-3 uses a key it must not use\. Next try at /) as string, said: "51821/udp is in use by dnsmasq", change: { label: "Try again" } })
+  expect(steps(networks.ruleDeleted).map((s) => [s.line, s.change?.label, s.change?.review.action])).toEqual([
+    ["The rule for 51820/udp was deleted on web-2.", "Put it back", "wireguard.host.sync"],
+    ["The rule that lets hosts in was deleted on web-3.", "Put it back", "wireguard.host.sync"],
+    ["The rule that lets devices in was deleted on web-3.", "Put it back", "wireguard.host.sync"],
+  ])
+})
+
 test("only at a host that cannot be told a lost device is cut off by hand, and that says what else it ends", () => {
   const { network, members, devices } = networks.deviceStates
   const gone = devices.find((d) => d.state === "removed")!

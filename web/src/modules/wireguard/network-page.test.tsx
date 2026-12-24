@@ -1,20 +1,24 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
-import { renderWithProviders, stubFetch } from "@/test/utils"
+import { renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { networks } from "./fixtures"
 import { NetworkPage } from "./network-page"
 import type { NetworkDetails } from "./types"
+import { wireguardKey } from "./wireguard"
 
-function show(details: NetworkDetails) {
-  stubFetch({ "POST /api/v1/actions/wireguard.network.get/v1/read": { body: { output: details } } })
-  renderWithProviders(
+function show(answer: StubHandler) {
+  stubFetch({ "POST /api/v1/actions/wireguard.network.get/v1/read": answer })
+  return renderWithProviders(
     <Routes>
       <Route path="/wireguard/:network" element={<NetworkPage />} />
     </Routes>,
     { path: "/wireguard/office" },
   )
 }
+
+const ok = (details: NetworkDetails) => ({ body: { output: details } })
 
 // reached is what the page says of who may reach what, with the exceptions its tip lists.
 async function reached(who: "Hosts" | "Devices"): Promise<string[]> {
@@ -31,7 +35,7 @@ async function reached(who: "Hosts" | "Devices"): Promise<string[]> {
 }
 
 test("Hosts reach and Devices reach name each host that lets in something else than the network says", async () => {
-  show(networks.exceptions)
+  show(ok(networks.exceptions))
   expect(await reached("Hosts")).toEqual([
     "open ports only, with 5 exceptions",
     "web-1: also the ports its containers publish",
@@ -45,7 +49,32 @@ test("Hosts reach and Devices reach name each host that lets in something else t
 })
 
 test("a deleted rule is an exception where every port shall be open", async () => {
-  show(networks.ruleDeleted)
+  show(ok(networks.ruleDeleted))
   expect(await reached("Hosts")).toEqual(["every port of each other, with 1 exception", "web-3: not every port, the rule was deleted"])
   expect(await reached("Devices")).toEqual(["every port of their hosts, with 1 exception", "web-3: not every port, the rule was deleted"])
+})
+
+test("the page of a network that somebody else deletes says so, also with a dialog open", async () => {
+  let deleted = false
+  const { client } = show(() => (deleted ? { status: 404, body: { code: "not_found", detail: "there is no network office", status: 404 } } : ok(networks.connected)))
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Add device" }))
+  await screen.findByRole("dialog", { name: "Add a device" })
+  deleted = true
+  await act(() => client.invalidateQueries({ queryKey: wireguardKey() }))
+  await screen.findByText("There is no network office.")
+  expect(screen.getByRole("link", { name: "All networks" }).getAttribute("href")).toBe("/wireguard")
+  expect([screen.queryByRole("dialog"), screen.queryByRole("table"), screen.queryByRole("button")]).toEqual([null, null, null])
+})
+
+test("What to change is offered for a device with a new key or address of a host only", async () => {
+  show(ok(networks.deviceStates))
+  const user = userEvent.setup()
+  const offered: string[] = []
+  for (const { name } of networks.deviceStates.devices.filter((d) => d.state !== "removed")) {
+    await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }))
+    await screen.findByRole("menuitem", { name: "Remove" })
+    if (screen.queryByRole("menuitem", { name: "What to change" }) !== null) offered.push(name)
+    await user.keyboard("{Escape}")
+  }
+  expect(offered).toEqual(["desktop", "printer"])
 })
