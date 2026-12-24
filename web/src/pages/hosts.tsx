@@ -145,7 +145,7 @@ export function HostsPage() {
     )
   }
   return (
-    <>
+    <div className="flex flex-col gap-4">
       <SectionHeader
         level={1}
         icon={Server}
@@ -161,6 +161,6 @@ export function HostsPage() {
         }
       />
       <HostsBody view={view} />
-    </>
+    </div>
   )
 }
