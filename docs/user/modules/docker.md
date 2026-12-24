@@ -358,8 +358,10 @@ project name.
 
 The plan of `up` names each service without a container, and each whose
 configuration changed since its container was made, be it in the Compose files,
-in an `env_file` or in the project's `.env`. When there is none, it says that no
-container is recreated. It names no value, and says
+in an `env_file` or in the project's `.env`. It also names each service whose
+`pull_policy` lets Compose pull an image that the host has, such as `always` or
+`daily`: its containers are recreated when the registry has another one. When
+there is nothing to name, it says that no container is recreated. It names no value, and says
 "perhaps" when Compose does not answer in time. Containers that use the network,
 processes, IPC or volumes of a service it names are recreated too.
 

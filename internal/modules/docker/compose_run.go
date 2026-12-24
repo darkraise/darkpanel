@@ -181,6 +181,10 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 			line("+", "service %s is given %s by its value, and the project's files include others, which Darkpanel does not compare: "+
 				"a container that is made anew gets the value they have now", s, given)
 		}
+		if declared := r.Config.Services[s]; declared.MayPull() {
+			sure = false
+			line(" ", "service %s has the pull policy %s: its image may be pulled, and its containers are recreated when the registry has another one", s, declared.PullPolicy)
+		}
 		ref := of[0].Config.Image
 		img, err := k.d.docker.InspectImage(ctx, ref)
 		sure = sure && err == nil

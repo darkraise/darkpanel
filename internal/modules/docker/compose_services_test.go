@@ -792,3 +792,16 @@ func TestUpRenewsWhatIsGivenByValue(t *testing.T) {
 	w.h.files["/srv/shop/.env"] = dkFile{Mode: 0o600, Data: []byte("V=two\n")}
 	run("after a change", true)
 }
+
+// Compose pulls the image of some services at an up although the host has it,
+// so the plan cannot say that no container is recreated.
+func TestUpPlanNamesWhatCanBePulled(t *testing.T) {
+	w := newUpWorld(t)
+	for policy, pulls := range map[string]bool{"always": true, "daily": true, "every_12h": true, "missing": false, "if_not_present": false, "never": false, "build": false} {
+		w.declare(`{"web": {"image": "nginx:1.27", "pull_policy": "`+policy+`", "networks": {"default": null}}}`, "")
+		out, err := w.plan(w.h.dk().composeUp())
+		if err != nil || says(out, "service web has the pull policy "+policy+": ") != pulls || says(out, "no service changes") == pulls {
+			t.Errorf("with the pull policy %s the plan is %+v (%v), want a line about a pull: %v", policy, out.Diff, err, pulls)
+		}
+	}
+}

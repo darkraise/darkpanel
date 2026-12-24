@@ -37,8 +37,9 @@ type Config struct {
 type Service struct {
 	Keys          []string // every key of the service, sorted
 	Image         string
-	Build         bool // a build member is present
-	Provider      bool // a provider member is present
+	PullPolicy    string // "" when it gives none
+	Build         bool   // a build member is present
+	Provider      bool   // a provider member is present
 	ContainerName string
 	Networks      []string // network keys the service joins, sorted
 	Volumes       []string // named-volume sources of its volume mounts, sorted
@@ -62,6 +63,16 @@ func (s Service) Containers() int {
 		return 1
 	}
 	return *s.Scale
+}
+
+// MayPull reports whether an up may pull the image of s although the host has
+// it: always, or once the last pull is as old as the policy says.
+func (s Service) MayPull() bool {
+	switch s.PullPolicy {
+	case "", "missing", "if_not_present", "never", "build":
+		return false
+	}
+	return true
 }
 
 // GivenByValue is the first config or secret that service gets as a value and
@@ -254,6 +265,8 @@ func parseService(path string, raw json.RawMessage) (Service, error) {
 					refs = append(refs, ref)
 				}
 			}
+		case "pull_policy":
+			s.PullPolicy, err = stringOf(m.val, p)
 		case "image":
 			s.Image, err = stringOf(m.val, p)
 		case "container_name":
