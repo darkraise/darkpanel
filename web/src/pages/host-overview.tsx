@@ -9,6 +9,7 @@ import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
 import type { Host, UpdateStatus } from "@/api/types"
+import { amount } from "@/components/visual/figures"
 import { Gauge } from "@/components/visual/gauge"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatTile } from "@/components/visual/stat-tile"
@@ -49,8 +50,6 @@ function OverviewCard({ title, children }: { title: string; children: ReactNode 
     </section>
   )
 }
-
-const gib = (bytes: number) => Math.round((bytes / 2 ** 30) * 10) / 10
 
 // Absent is a tool that the host does not have, or that does not run there: no
 // failure of anything.
@@ -118,10 +117,10 @@ function FigureRow({ host }: { host: Host }) {
   const load = !host.online || s === undefined || (!whole && s.cpu.logicalCount <= 0) ? DASH : (whole ? s.load.one : s.load.one / s.cpu.logicalCount).toFixed(2)
   return (
     <div className={ROW}>
-      {gauge("Memory", ({ memory: m }) => <Gauge value={gib(m.totalBytes - m.availableBytes)} max={gib(m.totalBytes)} label="Memory" unit="GiB" />)}
-      {gauge("Disk", ({ rootFs: d }) => <Gauge value={gib(d.totalBytes - d.availableBytes)} max={gib(d.totalBytes)} label="Disk" unit="GiB" />)}
+      {gauge("Memory", ({ memory: m }) => <Gauge {...amount(m.totalBytes - m.availableBytes, m.totalBytes)} label="Memory" />)}
+      {gauge("Disk", ({ rootFs: d }) => <Gauge {...amount(d.totalBytes - d.availableBytes, d.totalBytes)} label="Disk" />)}
       {gauge("Swap", ({ swap: w }) =>
-        w.totalBytes === 0 ? <Muted>No swap</Muted> : <Gauge value={gib(w.totalBytes - w.freeBytes)} max={gib(w.totalBytes)} label="Swap" unit="GiB" />,
+        w.totalBytes === 0 ? <Muted>No swap</Muted> : <Gauge {...amount(w.totalBytes - w.freeBytes, w.totalBytes)} label="Swap" />,
       )}
       <div className="flex flex-col gap-4">
         <StatTile icon={Cpu} figure={load} caption={whole ? "Load of the whole machine" : "Load per core"} />

@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react"
 import { expect, test } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
+import { amount } from "./figures"
 import { Gauge } from "./gauge"
 import { UsageBar } from "./usage-bar"
 import { StatusDonut } from "./status-donut"
@@ -13,6 +14,13 @@ test("A6: a gauge and a usage bar expose value and limit as text", () => {
   expect(screen.getByRole("img", { name: "Memory: 6.2 of 8 GiB (78%)" })).toBeTruthy()
   expect(screen.getByRole("img", { name: "Disk: 41 of 100 GiB (41%)" })).toBeTruthy()
   screen.getByText("41 / 100 GiB")
+})
+
+test("a gauge of bytes works its share out before it rounds", () => {
+  const MiB = 2 ** 20
+  render(<><Gauge {...amount(50 * MiB, 512 * MiB)} label="Swap" /><Gauge {...amount(50 * MiB, 1024 * MiB)} label="Memory" /></>)
+  screen.getByRole("img", { name: "Swap: 50 of 512 MiB (10%)" })
+  screen.getByRole("img", { name: "Memory: 0 of 1 GiB (5%)" })
 })
 
 test("A6: a gauge clamps an over-limit value and a zero limit", () => {

@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Card, CardContent } from "darkraise-ui/components/card"
 import { Activity, Clock, Cpu, HardDrive, MemoryStick } from "lucide-react"
+import { amount } from "@/components/visual/figures"
 import { Gauge } from "@/components/visual/gauge"
 import { StatTile } from "@/components/visual/stat-tile"
 import { Spinner } from "darkraise-ui/components/spinner"
@@ -13,8 +14,6 @@ import { formatTime, formatUptime } from "@/lib/format"
 import type { Summary } from "./types"
 
 export type { Summary } from "./types"
-
-const gib = (bytes: number) => Math.round((bytes / 2 ** 30) * 10) / 10
 
 function GaugeCard({ title, icon: Icon, children }: { title: string; icon: typeof Cpu; children: ReactNode }) {
   return (
@@ -64,16 +63,16 @@ export function SummaryPage({ hostId }: { hostId: string }) {
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <GaugeCard title="Memory" icon={MemoryStick}>
-          <Gauge value={gib(s.memory.totalBytes - s.memory.availableBytes)} max={gib(s.memory.totalBytes)} label="Memory" unit="GiB" />
+          <Gauge {...amount(s.memory.totalBytes - s.memory.availableBytes, s.memory.totalBytes)} label="Memory" />
         </GaugeCard>
         <GaugeCard title="Root filesystem" icon={HardDrive}>
-          <Gauge value={gib(s.rootFs.totalBytes - s.rootFs.availableBytes)} max={gib(s.rootFs.totalBytes)} label="Disk" unit="GiB" />
+          <Gauge {...amount(s.rootFs.totalBytes - s.rootFs.availableBytes, s.rootFs.totalBytes)} label="Disk" />
         </GaugeCard>
         <GaugeCard title="Swap" icon={Activity}>
           {s.swap.totalBytes === 0 ? (
             <p className="text-muted-foreground text-sm">No swap</p>
           ) : (
-            <Gauge value={gib(s.swap.totalBytes - s.swap.freeBytes)} max={gib(s.swap.totalBytes)} label="Swap" unit="GiB" />
+            <Gauge {...amount(s.swap.totalBytes - s.swap.freeBytes, s.swap.totalBytes)} label="Swap" />
           )}
         </GaugeCard>
         <div className="flex flex-col gap-4">

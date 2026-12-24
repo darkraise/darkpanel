@@ -11,6 +11,7 @@ import { ModuleIcon } from "@/components/visual/module-icon"
 import { ResourceCard } from "@/components/visual/resource-card"
 import { StatusDot } from "@/components/visual/status-dot"
 import { StatusPill } from "@/components/visual/status-pill"
+import { amount } from "@/components/visual/figures"
 import { UsageBar } from "@/components/visual/usage-bar"
 import { formatTime } from "@/lib/format"
 import type { Summary } from "@/modules/hostinfo/summary-page"
@@ -74,7 +75,11 @@ function readUsage(hostId: string, outer: AbortSignal): Promise<Usage> {
   )
 }
 
-const gib = (bytes: number) => Math.round((bytes / 2 ** 30) * 10) / 10
+// BytesBar is a bar of bytes used of a total.
+function BytesBar({ used, total, label }: { used: number; total: number; label: string }) {
+  const { value, max, ...rest } = amount(used, total)
+  return <UsageBar used={value} total={max} label={label} {...rest} />
+}
 
 function useUsage(hostId: string) {
   return useQuery({
@@ -97,7 +102,7 @@ function UsageError({ error }: { error: unknown }) {
 }
 
 const memoryBar = (memory: Usage["memory"]) => (
-  <UsageBar used={gib(memory.totalBytes - memory.availableBytes)} total={gib(memory.totalBytes)} label="Memory" unit="GiB" />
+  <BytesBar used={memory.totalBytes - memory.availableBytes} total={memory.totalBytes} label="Memory" />
 )
 
 function UsageFigures({ hostId }: { hostId: string }) {
@@ -116,7 +121,7 @@ function UsageFigures({ hostId }: { hostId: string }) {
   return (
     <>
       {memoryBar(memory)}
-      <UsageBar used={gib(rootFs.totalBytes - rootFs.availableBytes)} total={gib(rootFs.totalBytes)} label="Disk" unit="GiB" />
+      <BytesBar used={rootFs.totalBytes - rootFs.availableBytes} total={rootFs.totalBytes} label="Disk" />
     </>
   )
 }
