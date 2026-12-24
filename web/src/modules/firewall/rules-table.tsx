@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { FirewallChange } from "./firewall-change"
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, Check, Gauge as Limit, X } from "lucide-react"
 import type { ContainerRule, Rule } from "./types"
+import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL, WRAPPED } from "@/lib/table"
 import { Can } from "@/session/can"
 
 const ACTION_ICON = { allow: Check, deny: X, reject: Ban, limit: Limit } as const
@@ -101,6 +102,11 @@ function removalTitle({ kind, from, binding: b }: ContainerRule): string {
   return `Remove container rule: ${kind} ${from ?? "any source"} to ${b.selector} on ${addr}${b.hostPort}/${b.proto}`
 }
 
+// Held keeps a long address or name from pushing the last columns out of the frame.
+function Held({ children }: { children: string }) {
+  return <div className={`max-w-[max(12cqi,7rem)] ${WRAPPED}`}>{children}</div>
+}
+
 // RulesTable lists UFW's rules in file order with who made each. A rule
 // the model cannot express is shown read-only with its raw tuple; every
 // other rule can be deleted through the change dialog. For a rule that stands for a
@@ -122,8 +128,9 @@ export function RulesTable({ hostId, rules, containers = [] }: { hostId: string;
       {rules.length === 0 ? (
         <EmptyState title="No rules" description="UFW has no rules on this host." />
       ) : (
-      <Table aria-label="Firewall rules">
-        <TableHeader>
+      <div className={STACKED_FRAME}>
+      <Table aria-label="Firewall rules" className={`[--density-container-p:0.5rem] ${STACKED_TABLE}`}>
+        <TableHeader className={STACKED_HEAD}>
           <TableRow>
             <TableHead>#</TableHead>
             <TableHead>Action</TableHead>
@@ -141,37 +148,37 @@ export function RulesTable({ hostId, rules, containers = [] }: { hostId: string;
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className={STACKED_BODY}>
           {rules.map((r, i) => {
             const readOnly = r.raw !== undefined && r.raw !== ""
             return (
-              <TableRow key={r.id ?? `row-${i}`}>
-                <TableCell>{i + 1}</TableCell>
+              <TableRow key={r.id ?? `row-${i}`} className={STACKED_ROW}>
+                <TableCell data-label="#" className={STACKED_CELL}>{i + 1}</TableCell>
                 {readOnly ? (
-                  <TableCell colSpan={9}>
-                    <code className="font-mono text-xs">{r.raw}</code>
+                  <TableCell colSpan={9} data-label="Rule" className={STACKED_WIDE_CELL}>
+                    <code className="font-mono text-xs whitespace-normal wrap-anywhere">{r.raw}</code>
                   </TableCell>
                 ) : (
                   <>
-                    <TableCell className="font-medium">
+                    <TableCell data-label="Action" className={`font-medium ${STACKED_CELL}`}>
                       <ActionCell action={r.action} />
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label="Direction" className={STACKED_CELL}>
                       <DirectionCell direction={r.direction} />
                     </TableCell>
-                    <TableCell>{r.proto}</TableCell>
-                    <TableCell className="font-mono">{endpoint(r.from, r.fromPort)}</TableCell>
-                    <TableCell className="font-mono">{endpoint(r.to, r.toPort)}</TableCell>
-                    <TableCell className="font-mono">{iface(r)}</TableCell>
-                    <TableCell>{r.family}</TableCell>
-                    <TableCell>{r.log ?? "off"}</TableCell>
-                    <TableCell title={r.comment}>{commentText(r, containers)}</TableCell>
+                    <TableCell data-label="Protocol" className={STACKED_CELL}>{r.proto}</TableCell>
+                    <TableCell data-label="From" className={`font-mono text-xs ${STACKED_CELL}`}><Held>{endpoint(r.from, r.fromPort)}</Held></TableCell>
+                    <TableCell data-label="To" className={`font-mono text-xs ${STACKED_CELL}`}><Held>{endpoint(r.to, r.toPort)}</Held></TableCell>
+                    <TableCell data-label="Interface" className={`font-mono text-xs ${STACKED_CELL} ${iface(r) === "" ? "@max-3xl:hidden" : ""}`}><Held>{iface(r)}</Held></TableCell>
+                    <TableCell data-label="Family" className={STACKED_CELL}>{r.family}</TableCell>
+                    <TableCell data-label="Log" className={STACKED_CELL}>{r.log ?? "off"}</TableCell>
+                    <TableCell title={r.comment} data-label="Comment" className={STACKED_CELL}><Held>{commentText(r, containers)}</Held></TableCell>
                   </>
                 )}
-                <TableCell>
+                <TableCell data-label="Origin" className={STACKED_CELL}>
                   <OriginBadge rule={r} />
                 </TableCell>
-                <TableCell>
+                <TableCell className={STACKED_CELL}>
                   <Can need="operate">{!readOnly && r.id !== undefined && (
                     <Button variant="outline" size="sm" aria-label={`Delete rule ${i + 1}`} onClick={() => startDelete(r)}>
                       Delete
@@ -183,6 +190,7 @@ export function RulesTable({ hostId, rules, containers = [] }: { hostId: string;
           })}
         </TableBody>
       </Table>
+      </div>
       )}
       <ManualConsent
         rule={asking}
