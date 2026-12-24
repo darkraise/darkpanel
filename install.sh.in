@@ -334,10 +334,31 @@ current_port() (
 	echo 8080
 )
 
-# port_used succeeds when a program of this server listens on TCP port $1.
+# running succeeds when the controller of this server runs, which then holds
+# its addresses itself.
+running() {
+	systemctl -q is-active darkpanel-controller 2>/dev/null
+}
+
+# port_used succeeds when a program of this server listens on TCP port $2 of
+# the IPv4 address $1, or of every address. For 127.0.0.1 one on ::1 counts
+# too, because the web UI needs both. The kernel prints each address as
+# hexadecimal words in the byte order of the processor, here little-endian.
 port_used() {
 	cat "$ROOT/proc/net/tcp" "$ROOT/proc/net/tcp6" 2>/dev/null |
-		awk -v port="$(printf ':%04X' "$1")" '$4 == "0A" && substr($2, length($2) - 4) == port { used = 1 } END { exit !used }'
+		awk -v ip="$1" -v port="$2" '
+			BEGIN {
+				split(ip, b, ".")
+				v4 = sprintf("%02X%02X%02X%02X", b[4], b[3], b[2], b[1])
+				port = sprintf("%04X", port)
+				taken["00000000"]
+				taken[v4]
+				taken["00000000000000000000000000000000"]
+				taken["0000000000000000FFFF0000" v4]
+				if (ip == "127.0.0.1") taken["00000000000000000000000001000000"]
+			}
+			$4 == "0A" { split($2, l, ":"); if (l[2] == port && l[1] in taken) used = 1 }
+			END { exit !used }'
 }
 
 # release_versions prints every well-formed version the release index $1
@@ -615,18 +636,18 @@ choose_addresses() {
 # choose_web_port asks for another port for the web UI when another program
 # holds the one it would get. A running controller holds its own.
 choose_web_port() {
-	if overridden || systemctl -q is-active darkpanel-controller 2>/dev/null || ! port_used "$web_port"; then
+	if overridden || running || ! port_used 127.0.0.1 "$web_port"; then
 		return 0
 	fi
 	u_port=$web_port
-	while port_used "$u_port" || [ "$u_port" = 7443 ]; do
+	while port_used 127.0.0.1 "$u_port" || [ "$u_port" = 7443 ]; do
 		u_port=$((u_port + 1))
 	done
 	while :; do
 		ui_input "Port $web_port of this server is in use by another program. Port for the web UI" "$u_port"
 		if ! valid_port "$answer"; then
 			ui_error "$answer is not a port from 1024 to 65535"
-		elif port_used "$answer" || [ "$answer" = 7443 ]; then
+		elif port_used 127.0.0.1 "$answer" || [ "$answer" = 7443 ]; then
 			ui_error "port $answer is taken on this server"
 		else
 			break
@@ -656,6 +677,17 @@ valid_web_address() {
 	if command -v ip >/dev/null 2>&1; then
 		ip -4 -o addr show 2>/dev/null | grep -qF " inet $u_ip/" || return 1
 	fi
+}
+
+# web_taken succeeds when the web UI cannot have the address <IPv4>:<port> $1:
+# the agent listener gets it, or another program holds it. What a running
+# controller holds itself is its loopback port and its public address.
+web_taken() {
+	[ "$1" != "$listen" ] || return 0
+	port_used "${1%:*}" "${1##*:}" && ! overridden || return 1
+	case $1 in
+	"127.0.0.1:$web_port" | "${u_values#http://}") ! running ;;
+	esac
 }
 
 # choose_web sets web_args, web_url and web_summary for the controller. The
@@ -700,29 +732,30 @@ choose_web() {
 		return 0
 	fi
 	set +f
-	u_custom=${route_ip:+$route_ip:$web_port}
-	if [ -f "$u_dropin" ]; then
-		case $u_values in
-		'') u_default=no ;;
-		"http://$route_ip:$web_port") u_default=route ;;
-		*)
-			u_default=custom
-			u_custom=${u_values#http://}
-			;;
-		esac
-	elif [ -n "$route_ip" ]; then
+	u_open=$web_port
+	while [ -n "$route_ip" ] && web_taken "$route_ip:$u_open"; do
+		u_open=$((u_open + 1))
+	done
+	u_custom=${u_values#http://}
+	if [ -n "$u_custom" ] && web_taken "$u_custom"; then
+		u_custom=${u_custom%:*}:$u_open
+	fi
+	if [ -n "$route_ip" ] && { [ ! -f "$u_dropin" ] || [ "$u_custom" = "$route_ip:$u_open" ]; }; then
 		u_default=route
+	elif [ -n "$u_custom" ]; then
+		u_default=custom
 	else
 		u_default=no
 	fi
+	[ -n "$u_custom" ] || u_custom=${route_ip:+$route_ip:$u_open}
 	set --
-	[ -z "$route_ip" ] || set -- route "This server's address http://$route_ip:$web_port (port $web_port must be open)"
+	[ -z "$route_ip" ] || set -- route "This server's address http://$route_ip:$u_open (port $u_open must be open)"
 	ui_menu 'Open the web UI on a public address? It serves plain HTTP: passwords, sessions and the tokens and keys the panel shows cross the network unencrypted.' \
 		"$u_default" "$@" \
 		custom 'Another address of this server' \
 		no 'No - reach it through an SSH tunnel or Tailscale'
 	case $answer in
-	route) web_url=http://$route_ip:$web_port ;;
+	route) web_url=http://$route_ip:$u_open ;;
 	custom)
 		while :; do
 			ui_input 'Address of this server for the web UI (IPv4, optionally :port)' "$u_custom"
@@ -732,8 +765,13 @@ choose_web() {
 			*) u_addr=$answer:$web_port ;;
 			esac
 			if valid_web_address "$u_addr"; then
-				[ "${u_addr##*:}" -ge 1024 ] && break
-				ui_error "port ${u_addr##*:} needs root and the panel runs as darkpanel; use port 1024 or higher, such as 8080"
+				if [ "${u_addr##*:}" -lt 1024 ]; then
+					ui_error "port ${u_addr##*:} needs root and the panel runs as darkpanel; use port 1024 or higher, such as 8080"
+				elif web_taken "$u_addr"; then
+					ui_error "port ${u_addr##*:} is taken on this server"
+				else
+					break
+				fi
 				continue
 			fi
 			ui_error "address $answer is not an IPv4 address of this server"

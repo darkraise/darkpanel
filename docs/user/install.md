@@ -274,12 +274,12 @@ port you need no drop-in: remove it and use `--web-port`.
 
 ## Open the web UI on a public address
 
-The installer's wizard asks whether to open the web UI on this server's
-address, by default on the same port as on loopback, over plain HTTP. Plain HTTP
-is not encrypted: passwords, session cookies, enrollment tokens, bootstrap
-bundles, API tokens and tailnet auth keys cross the network in cleartext. Sign
-in and create those secrets over Tailscale or an SSH tunnel instead whenever you
-can.
+The installer's wizard asks whether to open the web UI on this server's address,
+over plain HTTP, by default on the same port as on loopback or the next one that
+is free on that address. Plain HTTP is not encrypted: passwords, session
+cookies, enrollment tokens, bootstrap bundles, API tokens and tailnet auth keys
+cross the network in cleartext. Sign in and create those secrets over Tailscale
+or an SSH tunnel instead whenever you can.
 
 Open the port in the host's firewall and in any cloud security group in front
 of it. The address must be one of this host's own addresses: behind NAT, give

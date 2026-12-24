@@ -11,16 +11,46 @@ import (
 	"github.com/darkraise/darkpanel/internal/update/trustedkeys"
 )
 
-// listening writes the socket tables of a server with a listener on 0.0.0.0:8080
-// and [::]:8081, and a connection from port 8082.
-func (f *fixture) listening(t *testing.T) {
+// The local addresses of sockets, as the kernel prints them.
+const (
+	any4       = "00000000"
+	loopback4  = "0100007F"
+	route4     = "057100CB" // 203.0.113.5
+	any6       = "00000000000000000000000000000000"
+	loopback6  = "00000000000000000000000001000000"
+	mapped4    = "0000000000000000FFFF0000"
+	port8080   = ":1F90"
+	port8081   = ":1F91"
+	port8082   = ":1F92"
+	connection = " 0100007F:01BB 01 "
+)
+
+// sockets writes the socket tables of a server with a listener on each of
+// locals, or the state given after its address.
+func (f *fixture) sockets(t *testing.T, locals ...string) {
 	t.Helper()
 	const header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
-	writeFile(t, filepath.Join(f.root, "proc/net/tcp"), header+
-		"   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1 1 0 100 0 0 10 0\n"+
-		"   1: 0100007F:1F92 0100007F:01BB 01 00000000:00000000 00:00000000 00000000     0        0 2 1 0 100 0 0 10 0\n")
-	writeFile(t, filepath.Join(f.root, "proc/net/tcp6"), header+
-		"   0: 00000000000000000000000000000000:1F91 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 3 1 0 100 0 0 10 0\n")
+	tables := map[string]string{"tcp": header, "tcp6": header}
+	for _, local := range locals {
+		table := "tcp"
+		if strings.Index(local, ":") > 8 {
+			table = "tcp6"
+		}
+		if !strings.Contains(local, " ") {
+			local += " 00000000:0000 0A "
+		}
+		tables[table] += "   0: " + local + "00000000:00000000 00:00000000 00000000     0        0 1 1 0 100 0 0 10 0\n"
+	}
+	for name, text := range tables {
+		writeFile(t, filepath.Join(f.root, "proc/net", name), text)
+	}
+}
+
+// listening is a server with a listener on 0.0.0.0:8080 and [::]:8081, and a
+// connection from port 8082.
+func (f *fixture) listening(t *testing.T) {
+	t.Helper()
+	f.sockets(t, any4+port8080, any6+port8081, loopback4+port8082+connection)
 }
 
 func (f *fixture) dropIn(t *testing.T, name, text string) {
@@ -152,6 +182,109 @@ func TestCurrentPort(t *testing.T) {
 	}
 }
 
+func TestPortUsed(t *testing.T) {
+	needTools(t, "sh", "awk")
+	p := script(t, []trustedkeys.Key{newSigner(t).key}, "https://example.com")
+	for _, tt := range []struct {
+		name, socket string
+		want         string // for 127.0.0.1 and for 203.0.113.5
+	}{
+		{"every address", any4 + port8080, "yes yes "},
+		{"every address, IPv6 too", any6 + port8080, "yes yes "},
+		{"loopback", loopback4 + port8080, "yes no "},
+		{"IPv6 loopback", loopback6 + port8080, "yes no "},
+		{"IPv4 loopback of an IPv6 socket", mapped4 + loopback4 + port8080, "yes no "},
+		{"another address", route4 + port8080, "no yes "},
+		{"another address of an IPv6 socket", mapped4 + route4 + port8080, "no yes "},
+		{"another port", any4 + port8081, "no no "},
+		{"a connection", loopback4 + port8080 + connection, "no no "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fixture{root: t.TempDir()}
+			f.sockets(t, tt.socket)
+			const call = `for ip in 127.0.0.1 203.0.113.5; do if port_used $ip 8080; then printf 'yes '; else printf 'no '; fi; done`
+			if got := libCall(t, p, []string{"DARKPANEL_INSTALL_ROOT=" + f.root}, call); got != tt.want {
+				t.Errorf("port_used = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestWizardPublicAddress: the public address that the wizard offers is one
+// the controller can have, and it refuses one that another program holds.
+func TestWizardPublicAddress(t *testing.T) {
+	const own = "ExecStart=/x serve --listen loopback --listen tailscale --listen http://203.0.113.5:"
+	stopped, active := noTool, "exit 0\n"
+	for _, tt := range []struct {
+		name, dropIn string
+		sockets      []string
+		systemctl    string
+		askPort      bool
+		choice       string // the default, 1 for the server's address on port, 2 for another one
+		port, custom string
+	}{
+		{"both are taken", own + "8080\n", []string{any4 + port8080}, stopped, true, "1", "8081", ""},
+		{"only the public one is", own + "8080\n", []string{route4 + port8080}, stopped, false, "1", "8081", ""},
+		{"only loopback is", own + "8080\n", []string{loopback4 + port8080}, stopped, true, "2", "8081", "203.0.113.5:8080"},
+		{"the running controller holds it", own + "8080\n", []string{loopback4 + port8080, route4 + port8080}, active, false, "1", "8080", ""},
+		{"the running controller holds another", own + "8082\n", []string{loopback4 + port8080, route4 + port8080, route4 + port8082}, active, false, "2", "8081", "203.0.113.5:8082"},
+		{"a first install", "", []string{route4 + port8080}, stopped, false, "1", "8081", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.sockets(t, tt.sockets...)
+			if tt.dropIn != "" {
+				f.dropIn(t, "10-agent.conf", tt.dropIn)
+			}
+			tm := f.wizard(t, map[string]string{"ip": fakeIPAddrs, "systemctl": tt.systemctl}, "TERM=dumb")
+			for _, a := range []string{"", "", "4"} {
+				tm.expect("]: ")
+				tm.send(a)
+			}
+			if tt.askPort {
+				tm.expect("Port for the web UI [8081]: ")
+				tm.send("")
+			}
+			tm.expect("1) This server's address http://203.0.113.5:" + tt.port + " (port " + tt.port + " must be open)")
+			tm.expect("Choice [" + tt.choice + ", q to quit]: ")
+			tm.send("")
+			want := "203.0.113.5:" + tt.port
+			if tt.custom != "" {
+				want = tt.custom
+				tm.expect("[" + want + "]: ")
+				tm.send("")
+			}
+			tm.expect("--web-listen http://" + want)
+			tm.expect("Install now? [Y/n]: ")
+			tm.send("n")
+			_, _ = tm.wait()
+		})
+	}
+	t.Run("a typed one", func(t *testing.T) {
+		f := newFixture(t)
+		f.sockets(t, route4+port8081)
+		tm := f.wizard(t, map[string]string{"ip": fakeIPAddrs, "systemctl": stopped}, "TERM=dumb")
+		for _, a := range []string{"", "", "2"} {
+			tm.expect("]: ")
+			tm.send(a)
+		}
+		tm.expect("Open the web UI on a public address?")
+		tm.expect("Choice [1, q to quit]: ")
+		tm.send("2")
+		for _, port := range []string{"8081", "7443"} {
+			tm.expect("[203.0.113.5:8080]: ")
+			tm.send("203.0.113.5:" + port)
+			tm.expect("port " + port + " is taken on this server")
+		}
+		tm.expect("[203.0.113.5:8080]: ")
+		tm.send("203.0.113.5:8082")
+		tm.expect("--web-listen http://203.0.113.5:8082")
+		tm.expect("Install now? [Y/n]: ")
+		tm.send("n")
+		_, _ = tm.wait()
+	})
+}
+
 func TestWizardOffersAFreeWebPort(t *testing.T) {
 	const prompt = "Port 8080 of this server is in use by another program. Port for the web UI [8082]: "
 	f := newFixture(t)
@@ -216,7 +349,10 @@ func TestWizardKeepsTheWebPort(t *testing.T) {
 		port  string
 	}{
 		{"chosen earlier", func(f *fixture) { f.dropIn(t, "10-agent.conf", own) }, map[string]string{"systemctl": noTool}, "18080"},
-		{"a running controller holds it", func(f *fixture) { f.dropIn(t, "10-agent.conf", "ExecStart=/x serve\n") }, map[string]string{"systemctl": "exit 0\n"}, "8080"},
+		{"a running controller holds it", func(f *fixture) {
+			f.sockets(t, loopback4+port8080, loopback6+port8080)
+			f.dropIn(t, "10-agent.conf", "ExecStart=/x serve\n")
+		}, map[string]string{"systemctl": "exit 0\n"}, "8080"},
 		{"set by hand", func(f *fixture) {
 			f.dropIn(t, "10-agent.conf", "ExecStart=/x serve\n")
 			f.dropIn(t, "override.conf", own)
