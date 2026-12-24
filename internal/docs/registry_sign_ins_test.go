@@ -47,9 +47,11 @@ func TestRegistryDocuments(t *testing.T) {
 		"Residual risk": {
 			"can run every image that the host's sign-ins can read",
 			"Root on a host reads the passwords of that host's sign-ins",
+			"own Compose project that mounts their file or sets `use_api_socket`",
 			"`uninstall --keep-data` keeps all of this and the file",
 			"A registry gets the password that is typed for it",
 			"The writer of a stack can name an image at a registry of their own",
+			"A compromised controller sees the passwords that are typed",
 			"The first Compose run after a token expired sends it once for each image",
 			"read from Docker's words",
 			"can remove the sign-ins by uninstalling Docker",

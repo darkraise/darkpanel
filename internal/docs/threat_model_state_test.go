@@ -77,7 +77,7 @@ func TestV1r25PageStatesWhatTheCodeNowDoes(t *testing.T) {
 		{"Agent protocol/Residual risk", []string{"global enrollment budget"}, nil},
 		{"Command execution/Mitigations", []string{"`withComment`", "`darkpanel:`"},
 			[]string{"the input schema patterns refuse a value that starts with `-`"}},
-		{"Compose execution/Mitigations", []string{"exit status", "Compose's stderr"}, nil},
+		{"Compose execution/Mitigations", []string{"exit status", "Compose's stderr", "no `HOME`", "searched for a registry's refusal"}, nil},
 		{"Secret handling and delivery/Mitigations", []string{
 			"a JSON input file named with `--input`", "opens the copy without following a link", "a keyed fingerprint",
 			"label values are secret inputs", "every element of a container's `Cmd`",
@@ -97,7 +97,7 @@ func TestV1r25PageStatesWhatTheCodeNowDoes(t *testing.T) {
 			"no symlink beneath the service directory", "1 MiB", "`operate`", "CGNAT", "ULA", "`no_stun_answer`",
 		}, []string{"created and kept at mode 0700"}},
 		{"DERP host/Residual risk", []string{"debug log"}, nil},
-		{"Data services/Residual risk", nil, []string{"The statements of a restored dump run as the instance's superuser", "inferred"}},
+		{"Data services/Residual risk", []string{"with the rights of whoever uses it", "burn time for 24 hours"}, []string{"The statements of a restored dump run as the instance's superuser", "inferred"}},
 	} {
 		got := v1r25Part(d, tc.key)
 		for _, name := range dcMissing(got, tc.must) {
