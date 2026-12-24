@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -148,7 +149,8 @@ func (m module) checkFilter(ctx context.Context, env core.Env, unit string, prio
 		if len(substring) > substringMax || !utf8.ValidString(substring) || strings.ContainsFunc(substring, isControl) {
 			return filter{}, invalid("/substring", fmt.Sprintf("substring is at most %d characters of text without control characters", substringMax))
 		}
-		if m.grepSupported(ctx, env) {
+		// journalctl tells the case of letters beyond ASCII apart.
+		if ascii(substring) && m.grepSupported(ctx, env) {
 			f.args.Grep = literalPattern(substring)
 		} else {
 			f.substring = strings.ToLower(substring)
@@ -158,6 +160,10 @@ func (m module) checkFilter(ctx context.Context, env core.Env, unit string, prio
 }
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
+
+func ascii(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r > unicode.MaxASCII })
+}
 
 // literalPattern quotes s for PCRE2 as \Q<s>\E. An \E inside s would end
 // the quote, so each one becomes \E (end), \\E (a backslash and an E) and
@@ -315,7 +321,7 @@ func (h queryHandler) Read(ctx context.Context, env core.Env, in JournalQuery) (
 	case err != nil && errors.Is(context.Cause(ctx), errQueryTimout) && last != "":
 		page.More, page.Cursor = true, last
 	case err != nil && errors.Is(context.Cause(ctx), errQueryTimout):
-		return JournalPage{}, errcode.New(errcode.Internal, "the journal query found nothing within 10 seconds; narrow the filters")
+		return JournalPage{}, errcode.New(errcode.DeadlineExceeded, "the journal query found nothing within 10 seconds; narrow the filters")
 	case err != nil:
 		return JournalPage{}, fmt.Errorf("services: read the journal: %w", err)
 	}

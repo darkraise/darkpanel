@@ -291,6 +291,17 @@ func TestJournalSubstring(t *testing.T) {
 	}
 }
 
+func TestJournalSubstringBeyondASCII(t *testing.T) {
+	f := &fakeJournal{grep: true, entries: []map[string]any{entry(1, "Größe Übung ổn định"), entry(2, "nothing")}}
+	m, env := journalRig(f)
+	if page := query(t, m, env, JournalQuery{Substring: "übung"}); len(page.Entries) != 1 {
+		t.Errorf("entries %+v, want the one with Übung", page.Entries)
+	}
+	if args := f.lastStream(); slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--grep=") }) {
+		t.Errorf("journalctl %v matches, which tells ü and Ü apart", args)
+	}
+}
+
 func TestJournalFollowLimit(t *testing.T) {
 	f := &fakeJournal{entries: []map[string]any{entry(1, "booted")}, started: make(chan struct{}, 16), ended: make(chan struct{}, 16)}
 	m, env := journalRig(f)
