@@ -596,12 +596,16 @@ func (r *m11Run) consoleRevoked(t *testing.T) {
 	if err := a.do(r.ctx, http.MethodPost, "/api/v1/auth/logout", nil, nil); err != nil {
 		t.Fatalf("sign out: %v", err)
 	}
+	// The session is looked at every 30 s from the terminal's start, a moment before
+	// the sign-out; the rest is for the close to arrive.
+	signedOut := time.Now()
 	select {
 	case <-tm.done:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the terminal stayed open 30 s after its session was signed out")
+	case <-time.After(35 * time.Second):
+		t.Fatal("the terminal stayed open 35 s after its session was signed out")
 	}
 	closedAt := time.Now()
+	t.Logf("the terminal closed %s after its session was signed out", closedAt.Sub(signedOut).Round(time.Millisecond))
 	if reason := m11CloseReason(tm.closed()); !strings.Contains(reason, `reason "revoked"`) {
 		t.Errorf("the terminal closed with %s, want reason revoked", reason)
 	}
