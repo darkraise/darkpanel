@@ -141,11 +141,11 @@ func (f fw) ruleAdd() core.ActionDef {
 				if err != nil {
 					return change{}, err
 				}
-				op, _, err := f.addOp(cfg, r, "/rule")
+				op, next, err := f.addOp(cfg, r, "/rule")
 				if err != nil {
 					return change{}, err
 				}
-				return change{ops: []ufwOp{op}}, nil
+				return change{ops: []ufwOp{op}, held: orderNotes(next, []string{r.ID})}, nil
 			}
 		},
 		check: func(_ context.Context, env core.Env, _ RuleAddInput, cfg fwstate.Config) error {

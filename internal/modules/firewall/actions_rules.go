@@ -189,6 +189,7 @@ func (f fw) batchChange(cfg fwstate.Config, in RulesApplyInput) (change, error) 
 		return change{}, err
 	}
 	var c change
+	var added []string
 	for i, r := range rules {
 		path := fmt.Sprintf("/add/%d", i)
 		switch groups := findRules(cfg, r.ID); {
@@ -208,7 +209,7 @@ func (f fw) batchChange(cfg fwstate.Config, in RulesApplyInput) (change, error) 
 		if err != nil {
 			return change{}, err
 		}
-		c.ops, cfg = append(c.ops, op), next
+		c.ops, cfg, added = append(c.ops, op), next, append(added, r.ID)
 	}
 	for i, id := range in.Delete {
 		if len(findRules(cfg, id)) == 0 {
@@ -224,6 +225,7 @@ func (f fw) batchChange(cfg fwstate.Config, in RulesApplyInput) (change, error) 
 		}
 		c.ops, cfg = append(c.ops, op), next
 	}
+	c.held = append(c.held, orderNotes(cfg, added)...)
 	return c, nil
 }
 

@@ -158,6 +158,17 @@ rule allows, would take its place. Darkpanel refuses it with
 `request.invalid_input` and names the rule. Delete that one first, then add
 yours.
 
+UFW goes by the first rule that matches a packet, and a new rule comes last. A
+`deny` for one address therefore does nothing about a port that a rule before it
+allows to everyone. The plan says so and names that rule. There are two ways to
+put yours first:
+
+- Delete the other rule, add yours, and add the other one again.
+- Where that would cut your own access, as with the rule for SSH, put yours in
+  front on the host, for example with
+  `sudo ufw insert 1 deny from 192.0.2.7 to any port 22 proto tcp`. It is a
+  manual rule then.
+
 `firewall.rule.add` adds one rule, `firewall.rule.delete` removes one by its
 id as the status lists it, and `firewall.rules.apply` adds and deletes a batch
 as one change with one label.
