@@ -39,10 +39,12 @@ async function pick(slug: string, item: string) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe("jobs flows", () => {
   test("the page names the host's time zone where it is not the browser's", async () => {
+    vi.stubEnv("TZ", "Europe/Berlin")
     render("admin", {}, { ...jobsDefault, timeZone: "Asia/Ho_Chi_Minh" })
     expect(await screen.findByText(/^Schedules are in the host's time zone, Asia\/Ho_Chi_Minh\. Dates here are in yours, /)).toBeTruthy()
   })
