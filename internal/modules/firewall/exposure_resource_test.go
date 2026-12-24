@@ -917,7 +917,7 @@ func TestExposureDockerUnavailable(t *testing.T) {
 	for _, tt := range []struct {
 		d    dockerAPI
 		want string
-	}{{newFakeDocker(), ""}, {unreachable, dfUnreachable}, {broken, "dockerapi: GET /networks: 500"}, {slow, "Docker did not answer in time"}} {
+	}{{newFakeDocker(), ""}, {unreachable, dfUnreachable}, {broken, dfUnlisted}, {slow, "Docker did not answer in time"}} {
 		h := xvHost(t)
 		d := xvDeps(h, nil, socks)
 		d.docker = tt.d
@@ -950,7 +950,7 @@ func TestExposureLeavesAStoppedDockerAlone(t *testing.T) {
 		units mfUnits
 		want  string // why Docker is not asked
 	}{{mfUnits{sub: "running"}, ""}, {mfUnits{sub: "dead"}, ""}, {mfUnits{sub: "listening"}, "Docker is stopped"}, {mfUnits{sub: "running", active: "deactivating"}, "Docker is stopped"},
-		{mfUnits{err: errors.New("no bus")}, "no bus"}} {
+		{mfUnits{err: errors.New("no bus")}, dfUnlisted}} {
 		for name, read := range map[string]func(units core.Units, d *fakeDocker) ExposureView{
 			"the module's": func(units core.Units, d *fakeDocker) ExposureView {
 				h := xvHost(t)

@@ -20,7 +20,10 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
-const dfUnreachable = "the Docker daemon is not reachable"
+const (
+	dfUnreachable = "the Docker daemon is not reachable"
+	dfUnlisted    = "Docker's containers and networks could not be read; the agent's log says why"
+)
 
 // gatePath is Darkpanel's nftables table as text, which a unit loads at boot.
 const gatePath = "/etc/ufw/darkpanel-docker.nft"

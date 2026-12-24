@@ -213,8 +213,13 @@ func (f fw) exposureDocker(ctx context.Context, env core.Env, cfg dockerConfig) 
 		st.reason = dfUnreachable
 	case errors.Is(err, context.DeadlineExceeded):
 		st.reason = errDockerHangs.Error()
-	case err != nil:
+	case errors.Is(err, ErrDockerStopped):
 		st.reason = err.Error()
+	case err != nil:
+		// Everybody who reads the host reads the reason, and Docker can quote
+		// anything in an answer.
+		env.Log.Warn("firewall: cannot read Docker's containers and networks", "error", err)
+		st.reason = dfUnlisted
 	default:
 		st.available, st.facts = true, facts
 	}

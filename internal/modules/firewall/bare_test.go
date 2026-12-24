@@ -155,7 +155,7 @@ func TestBareExposureWithoutDocker(t *testing.T) {
 	for _, tt := range []struct {
 		d    dockerAPI
 		want string
-	}{{unreachable, dfUnreachable}, {broken, "dockerapi: GET /networks: 500"}, {slow, "Docker did not answer in time"}} {
+	}{{unreachable, dfUnreachable}, {broken, dfUnlisted}, {slow, "Docker did not answer in time"}} {
 		v := brView(t, brNoUFW(t), tt.d)
 		if v.DockerUnavailable != tt.want || len(v.Notes) != 1 || !strings.Contains(v.Notes[0], tt.want) {
 			t.Errorf("dockerUnavailable %q, notes %q; want %q", v.DockerUnavailable, v.Notes, tt.want)
