@@ -200,14 +200,14 @@ func sshHost(host string) string {
 func knownHostsLine(line, host string, port int) (string, string) {
 	line = strings.TrimSpace(line)
 	if line == "" || strings.ContainsAny(line, "\r\n") {
-		return "", "is one known_hosts line"
+		return "", "must be one known_hosts line"
 	}
 	marker, hosts, _, _, rest, err := ssh.ParseKnownHosts([]byte(line))
 	switch {
 	case err != nil, len(strings.TrimSpace(string(rest))) > 0:
-		return "", "is a known_hosts line: the host, the key type and the base64 key"
+		return "", "must be a known_hosts line: the host, the key type and the base64 key"
 	case marker != "":
-		return "", "is a plain known_hosts line, without " + marker
+		return "", "must be a plain known_hosts line, without " + marker
 	}
 	want := host
 	if port != defaultSFTPPort {
@@ -218,7 +218,7 @@ func knownHostsLine(line, host string, port int) (string, string) {
 			return line, ""
 		}
 	}
-	return "", "names the host as " + want
+	return "", "must name the host as " + want
 }
 
 // definition is what create and update both take.

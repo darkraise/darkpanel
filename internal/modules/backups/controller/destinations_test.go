@@ -411,7 +411,7 @@ func TestDestinationKeepsTheShortAddress(t *testing.T) {
 	}
 }
 
-// Told that the known_hosts line names the host as [2001:db8::1], an admin
+// Told that the known_hosts line must name the host as [2001:db8::1], an admin
 // would change a line that is right.
 func TestDestinationHostInBrackets(t *testing.T) {
 	in := sftpInput(t, "box")
