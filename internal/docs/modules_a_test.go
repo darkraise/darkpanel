@@ -177,6 +177,8 @@ func TestDmDockerBackends(t *testing.T) {
 		`Docker <version> uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in <file> and restart Docker`,
 		"Docker Swarm is on, which Darkpanel does not support with Docker's nftables backend",
 		`Docker's firewall rules are switched off ("iptables": false in <file>)`,
+		"UFW's iptables variant is not known",
+		"install the nftables package so Darkpanel can read every rule",
 		"the packet mark {0x1000000} is used by a rule that is not Darkpanel's: <rule>",
 		`interface {"}<name>{"} is not Docker's, and Darkpanel's table would take it for Docker's: its name has other characters than letters, digits, '_', '-' and '.'`,
 

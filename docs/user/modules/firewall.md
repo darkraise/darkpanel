@@ -336,6 +336,8 @@ nftables:
 | `Docker <version> uses its nftables backend, which Darkpanel supports from Docker 29.10.0: update Docker, or set "firewall-backend" to "iptables" in <file> and restart Docker` | One of the two. |
 | `Docker Swarm is on, which Darkpanel does not support with Docker's nftables backend` | [Go back to iptables](#go-back-to-iptables), or leave the Swarm. |
 | `Docker's firewall rules are switched off ("iptables": false in <file>)` | Take the setting out and restart Docker. |
+| `UFW's iptables variant is not known` | `iptables --version` has to end in `(nf_tables)` or `(legacy)`. Install the `iptables` package of your distribution. |
+| `install the nftables package so Darkpanel can read every rule` | Run `sudo apt install nftables`. |
 | `the packet mark 0x1000000 is used by a rule that is not Darkpanel's: <rule>` | Give that rule another mark. Docker's option `bridge-accept-fwmark` makes such a rule too. |
 | `interface "<name>" is not Docker's, and Darkpanel's table would take it for Docker's: its name has other characters than letters, digits, '_', '-' and '.'` | Give that bridge another name. |
 
