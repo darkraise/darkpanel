@@ -89,12 +89,43 @@ func (f fw) addOp(cfg fwstate.Config, r model.Rule, path string) (ufwOp, fwstate
 		return ufwOp{}, fwstate.Config{}, &errcode.Error{Code: errcode.InvalidInput, Detail: "UFW already holds this rule",
 			Fields: []errcode.FieldError{{Path: path, Message: "UFW already holds this rule under another comment"}}}
 	}
-	if _, gone := unmatched(model.Merge(cfg.Rules4, cfg.Rules6), model.Merge(next.Rules4, next.Rules6)); len(gone) > 0 {
-		msg := "UFW keeps one rule for the same traffic, and there is one already; delete it first: " + ruleText(gone[0])
+	if replaces(cfg, next, r.ID) {
+		msg := "UFW keeps one rule for the same traffic, and there is one already; delete it first"
+		if old := replaced(cfg, next); old != "" {
+			msg += ": " + old
+		}
 		return ufwOp{}, fwstate.Config{}, &errcode.Error{Code: errcode.InvalidInput, Detail: msg,
 			Fields: []errcode.FieldError{{Path: path, Message: msg}}}
 	}
 	return op, next, nil
+}
+
+// replaces reports whether the rule tagged id took the place of others on the
+// way from cfg to next: neither family has grown by the rule's own tuples then.
+// The rules' texts do not tell it, because UFW writes every line of its files
+// anew, which gives a manual rule in an older form another id.
+func replaces(cfg, next fwstate.Config, id string) bool {
+	return len(next.Rules4)-len(cfg.Rules4) != taggedTuples(next.Rules4, id) ||
+		len(next.Rules6)-len(cfg.Rules6) != taggedTuples(next.Rules6, id)
+}
+
+// replaced is the text of the first rule of cfg that next lacks, by what it
+// does and not by its id, "" when each has its like there.
+func replaced(cfg, next fwstate.Config) string {
+	plain := func(r model.Rule) string {
+		r.ID = ""
+		return ruleText(r)
+	}
+	left := map[string]int{}
+	for _, r := range model.Merge(next.Rules4, next.Rules6) {
+		left[plain(r)]++
+	}
+	for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
+		if left[plain(r)]--; left[plain(r)] < 0 {
+			return ruleText(r)
+		}
+	}
+	return ""
 }
 
 // ruleAdd is firewall.rule.add.

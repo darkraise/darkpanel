@@ -172,6 +172,19 @@ func TestRuleAddRefusesAReplacement(t *testing.T) {
 		`{"rule":{"direction":"in","proto":"tcp","from":"203.0.113.0/24","to":"any","action":"deny","toPort":"22","family":"v4"}}`)); err != nil {
 		t.Errorf("a rule for other sources: %v", err)
 	}
+
+	// UFW still reads a tuple without its direction, as older releases wrote it,
+	// and writes it with one the next time.
+	h.write("/etc/ufw/user.rules", bytes.Replace(h.config().Files["/etc/ufw/user.rules"].Data, []byte(manual), []byte(strings.TrimSuffix(manual, " in")), 1))
+	if _, err := f.ruleAdd().Handler.Plan(ctx, env, json.RawMessage(
+		`{"manual":true,"rule":{"direction":"in","proto":"tcp","from":"any","to":"any","action":"allow","toPort":"7777","family":"both"}}`)); err != nil {
+		t.Errorf("a rule beside one in the older form: %v", err)
+	}
+	_, err := f.ruleAdd().Handler.Plan(ctx, env, json.RawMessage(
+		`{"manual":true,"rule":{"direction":"in","proto":"tcp","from":"any","to":"any","action":"deny","toPort":"5005","family":"both"}}`))
+	if e := errcode.From(err); e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "port 5005") {
+		t.Errorf("a rule in place of one in the older form: %v, want it refused with the rule to delete", err)
+	}
 }
 
 // TestRuleDelete: a Darkpanel rule is deleted by id; a manual rule needs

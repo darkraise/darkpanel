@@ -157,8 +157,7 @@ func runUfw(ctx context.Context, env core.Env, d deps, op ufwOp) error {
 		_, id, _ := splitResource(op.Resource)
 		// ufw replaces a rule that differs only in action, log type or
 		// comment; journaled as a creation, its undo would lose that rule.
-		if len(next.Rules4)-len(cfg.Rules4) != taggedTuples(next.Rules4, id) ||
-			len(next.Rules6)-len(cfg.Rules6) != taggedTuples(next.Rules6, id) {
+		if replaces(cfg, next, id) {
 			return fmt.Errorf("firewall: ufw %s would replace an existing rule", strings.Join(op.Args, " "))
 		}
 		e.Resource, e.Recovery = nounRule+":?"+id, &core.RecoveryID{Kind: "marker", Value: id}
