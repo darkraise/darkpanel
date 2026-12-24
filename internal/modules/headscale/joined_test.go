@@ -26,6 +26,7 @@ func (f *fleet) planned(name string, in any) (core.PlanView, error) {
 func TestNameOfNewServer(t *testing.T) {
 	f := newFleet(t)
 	second := wire.DeployInput{HostID: "h2", Domain: rigDomain, Proxy: wire.ProxyOwn}
+	began := f.clock.Now()
 	early, err := f.planned("server.deploy", second)
 	if err != nil {
 		t.Fatalf("before there is a server: %v", err)
@@ -37,6 +38,8 @@ func TestNameOfNewServer(t *testing.T) {
 	if _, err := f.planned("server.deploy", second); errcode.From(err).Code != errcode.HeadscaleNameTaken || errcode.From(err).Detail != why {
 		t.Errorf("a second server of the name: %v, want %s: %s", err, errcode.HeadscaleNameTaken, why)
 	}
+	// The deployment moves the clock on for as long as the machine makes it wait, which can be longer than a plan is valid.
+	f.clock.StepBack(f.clock.Now().Sub(began))
 	if c, err := f.kids[""].Apply(t.Context(), rigAdmin, early.PlanID, core.ApplyOptions{}); errcode.From(err).Code != errcode.HeadscaleNameTaken {
 		t.Errorf("a plan from before the first server was applied: %+v, %v", c, err)
 	}
