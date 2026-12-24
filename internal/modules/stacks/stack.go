@@ -318,7 +318,7 @@ func (m module) nameFree(ctx context.Context, env core.Env, name string) error {
 		return fmt.Errorf("stacks: look for %s: %w", dir, err)
 	}
 	// The docker module records each project whose containers it sees, those a
-	// deleted stack left included. One recorded in this directory was a stack
+	// deleted stack left included. Once its files are gone the name is free. One recorded in this directory was a stack
 	// of this name, and what is left of it is found by its label below.
 	switch recorded, ok, err := docker.ProjectDir(ctx, env.DB, name); {
 	case err != nil:
@@ -422,6 +422,9 @@ func (h create) Apply(ctx context.Context, env core.Env, in CreateInput) (Create
 	// The record goes first: from here on a stack with this name exists, so
 	// a create that is cut off can be undone by name.
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		if err := docker.ForgetProject(ctx, tx, r.Name); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO stacks_stacks (name, url, branch, subdirectory, files_json, profiles_json, auth,
 			known_hosts, poll_minutes, health_minutes, auto_deploy, key_ct, key_public, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.Name, r.URL, r.Branch, r.Subdirectory, string(files), string(profiles),

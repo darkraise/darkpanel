@@ -609,11 +609,17 @@ func TestCreateLayout(t *testing.T) {
 
 func TestCreateNameTaken(t *testing.T) {
 	for name, take := range map[string]func(r *rig){
-		"a recorded Compose project": func(r *rig) { r.discovered("shop", "/srv/shop") },
-		"a container":                func(r *rig) { r.docker.containers["shop"] = 1 },
-		"a volume":                   func(r *rig) { r.docker.volumes["shop"] = 2 },
-		"a network":                  func(r *rig) { r.docker.networks["shop"] = 1 },
-		"a stack":                    func(r *rig) { r.done(refCreate, shopHTTPS) },
+		"a recorded Compose project": func(r *rig) {
+			dir := r.t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), nil, 0o600); err != nil {
+				r.t.Fatal(err)
+			}
+			r.discovered("shop", dir)
+		},
+		"a container": func(r *rig) { r.docker.containers["shop"] = 1 },
+		"a volume":    func(r *rig) { r.docker.volumes["shop"] = 2 },
+		"a network":   func(r *rig) { r.docker.networks["shop"] = 1 },
+		"a stack":     func(r *rig) { r.done(refCreate, shopHTTPS) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
@@ -637,6 +643,18 @@ func TestCreateNameTaken(t *testing.T) {
 	want := []string{"containers com.docker.compose.project=shop", "volumes com.docker.compose.project=shop", "networks com.docker.compose.project=shop"}
 	if !slices.Equal(r.docker.asked, want) {
 		t.Errorf("the daemon was asked %q, want %q", r.docker.asked, want)
+	}
+}
+
+// The record of a Compose project whose files are gone holds no name, and the
+// stack that takes it is no project of that directory.
+func TestCreateTakesTheNameOfAGoneProject(t *testing.T) {
+	r := newRig(t)
+	r.discovered("shop", filepath.Join(r.t.TempDir(), "gone"))
+	r.done(refCreate, shopHTTPS)
+	var n int
+	if err := r.db.Read().QueryRow("SELECT count(*) FROM docker_projects WHERE name = 'shop'").Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d records of the gone project (%v), want none", n, err)
 	}
 }
 

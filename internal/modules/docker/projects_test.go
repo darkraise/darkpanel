@@ -71,6 +71,9 @@ func TestPjProjectsResourceListsDiscoveredProjects(t *testing.T) {
 			t.Errorf("containers listed with %+v, want stopped containers included", d.opts)
 		}
 	}()
+	for _, dir := range []string{"/", "/srv", "/srv/blog"} {
+		h.files[dir] = dkFile{Mode: ccDirMode}
+	}
 	h.files["/srv/blog/compose.yaml"] = dkFile{Data: []byte("services: {}\n")}
 	h.files["/srv/blog/.env"] = dkFile{Data: []byte("A=1\n")}
 
@@ -110,12 +113,24 @@ func TestPjProjectsResourceListsDiscoveredProjects(t *testing.T) {
 		t.Errorf("with a missing file: %+v, want an empty hash and no change", p)
 	}
 
+	h.files["/srv/blog/compose.yaml"] = dkFile{Data: []byte("services: {}\n")}
+
 	// The project stays listed once its containers are gone (after down).
 	d.listed = nil
 	got, err = pjRead(t, h, k)
 	if err != nil || len(got.Projects) != 1 || got.Projects[0].Name != "blog" || got.Projects[0].Running != 0 ||
 		!reflect.DeepEqual(got.Projects[0].Containers, []string{}) {
 		t.Errorf("after down: %+v (%v), want blog listed without containers", got.Projects, err)
+	}
+
+	// It goes with its files, and comes back with them.
+	delete(h.files, "/srv/blog/compose.yaml")
+	if got, err = pjRead(t, h, k); err != nil || len(got.Projects) != 0 {
+		t.Errorf("without containers and files: %+v (%v), want no project", got.Projects, err)
+	}
+	h.files["/srv/blog/compose.yaml"] = dkFile{Data: []byte("services: {}\n")}
+	if got, err = pjRead(t, h, k); err != nil || len(got.Projects) != 1 || !reflect.DeepEqual(got.Projects[0].Profiles, []string{"web"}) {
+		t.Errorf("with its files again: %+v (%v), want blog with its profiles", got.Projects, err)
 	}
 }
 

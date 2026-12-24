@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -121,9 +122,12 @@ func (k dk) findProject(ctx context.Context, env core.Env, name string) (project
 }
 
 // ProjectDir returns the directory project name is recorded in; ok is false
-// when it is not recorded.
+// when it is not recorded, or its files are gone.
 func ProjectDir(ctx context.Context, db *store.DB, name string) (dir string, ok bool, err error) {
 	p, ok, err := loadProject(ctx, db, name)
+	if ok && filesGone(os.Lstat, p) {
+		return "", false, err
+	}
 	return p.Directory, ok, err
 }
 

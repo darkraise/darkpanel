@@ -2,6 +2,8 @@ package docker
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -14,7 +16,8 @@ func (k dk) projectsResource() core.ResourceDef {
 }
 
 // projects lists every recorded Compose project. A project stays listed after
-// its containers are gone, so it can be brought up again.
+// its containers are gone, so it can be brought up again, until its files are
+// gone too.
 func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 	// Stopped containers still name their project.
 	containers, err := k.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true})
@@ -42,6 +45,9 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 	}
 	out := make([]Project, 0, len(rows))
 	for _, row := range rows {
+		if len(names[row.Name]) == 0 && filesGone(k.d.lstat, row) {
+			continue
+		}
 		hash := k.configHash(row)
 		members := slices.Clone(names[row.Name])
 		if members == nil {
@@ -60,6 +66,14 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 		out = append(out, p)
 	}
 	return ProjectList{Projects: out}, nil
+}
+
+// filesGone reports whether none of p's Compose files is there any more.
+func filesGone(lstat func(string) (fs.FileInfo, error), p projectRow) bool {
+	return len(p.Files) > 0 && !slices.ContainsFunc(p.Files, func(path string) bool {
+		_, err := lstat(path)
+		return !errors.Is(err, fs.ErrNotExist)
+	})
 }
 
 func projectContainerName(names []string) string {

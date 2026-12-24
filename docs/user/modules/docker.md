@@ -374,9 +374,11 @@ files those labels name. When you start a project without `--env-file`, Compose
 reads the file `.env` in the project's directory and no label says so. Darkpanel
 counts that file as one of the project's files too. It records each project the
 first time it sees it, so a project stays in the list after `down` has removed
-its containers. The project of a stack leaves the list when the stack is
-deleted. A project that Darkpanel has never seen, and that has no container on
-the host now, cannot be run: start it once with Compose yourself.
+its containers. It leaves the list once its Compose files are deleted too, and
+comes back with them; a new stack can have its name then. The project of a stack
+leaves the list when the stack is deleted. A project that Darkpanel has never
+seen, and that has no container on the host now, cannot be run: start it once
+with Compose yourself.
 
 Compose profiles are not stored in the labels. Each project has a `profile`
 list of its own that you set, empty by default. Every run passes it as

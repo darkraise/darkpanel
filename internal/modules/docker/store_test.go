@@ -339,9 +339,15 @@ func TestPjConfigHashLooksOnce(t *testing.T) {
 func TestPjForgetProject(t *testing.T) {
 	ctx := context.Background()
 	db := pjDB(t)
+	blog, shop := t.TempDir(), t.TempDir()
+	for _, dir := range []string{blog, shop} {
+		if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cs := []dockerapi.ContainerSummary{
-		pjSummary("blog-web", "blog", "/srv/blog", "/srv/blog/compose.yaml", ""),
-		pjSummary("shop-web", "shop", "/srv/shop", "/srv/shop/compose.yaml", ""),
+		pjSummary("blog-web", "blog", blog, blog+"/compose.yaml", ""),
+		pjSummary("shop-web", "shop", shop, shop+"/compose.yaml", ""),
 	}
 	if err := discoverProjects(ctx, db, pjNow, cs); err != nil {
 		t.Fatal(err)
@@ -352,16 +358,20 @@ func TestPjForgetProject(t *testing.T) {
 			t.Errorf("ProjectDir(%s) = %q, %v, %v; want %q", name, got, ok, err, want)
 		}
 	}
-	dir("shop", "/srv/shop")
+	dir("shop", shop)
 	for range 2 {
 		if err := db.Write(ctx, func(tx *sql.Tx) error { return ForgetProject(ctx, tx, "shop") }); err != nil {
 			t.Fatal(err)
 		}
 		dir("shop", "")
 	}
-	dir("blog", "/srv/blog")
+	dir("blog", blog)
 	if err := discoverProjects(ctx, db, pjNow, cs); err != nil {
 		t.Fatal(err)
 	}
-	dir("shop", "/srv/shop")
+	dir("shop", shop)
+	if err := os.Remove(filepath.Join(shop, "compose.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	dir("shop", "") // its files are gone
 }

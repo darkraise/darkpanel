@@ -52,6 +52,7 @@ func TestStacksTreeOwned(t *testing.T) {
 	if len(h.cmds) != 0 {
 		t.Errorf("ran %d commands for a stacks project, want none", len(h.cmds))
 	}
+	h.files[dir+"/compose.yaml"] = dkFile{Mode: 0o644}
 	list, err := k.projects(context.Background(), h.env(""))
 	if err != nil {
 		t.Fatal(err)
