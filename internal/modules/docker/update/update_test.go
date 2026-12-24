@@ -478,9 +478,11 @@ func TestUpdatePullsWhatARegistryHas(t *testing.T) {
 	if some, err := ImagesOf(ctx, api, []byte(resolved), "never", "web"); err != nil || !slices.Equal(some.Pull, []string{"web"}) || len(some.Try) != 0 || len(some.Keep) != 1 {
 		t.Errorf("the images of two services are %+v, %v", some, err)
 	}
-	api.imageErr = &dockerapi.APIError{StatusCode: 500, Message: "daemon is down"}
-	if _, err := ImagesOf(ctx, api, []byte(resolved)); errcode.From(err).Code != errcode.Unavailable {
-		t.Errorf("without an answer of Docker: %v, want %s", err, errcode.Unavailable)
+	for want, err := range map[errcode.Code]error{errcode.DockerFailed: &dockerapi.APIError{StatusCode: 500, Message: "placeholder"}, errcode.Unavailable: dockerapi.ErrUnavailable} {
+		api.imageErr = err
+		if _, err := ImagesOf(ctx, api, []byte(resolved)); errcode.From(err).Code != want {
+			t.Errorf("when Docker does not tell: %v, want %s", err, want)
+		}
 	}
 }
 
@@ -1110,7 +1112,9 @@ func TestFailureNamesACommonCause(t *testing.T) {
 		"dependency failed to start: container shop-db-1 exited (1)\n":                                                                                                                                                ": container shop-db-1, which another one waits for, exited (1); its log may say why",
 		"service \"migrate\" didn't complete successfully: exit 3\n":                                                                                                                                                  ": service migrate, which another one waits for, ended with exit 3; its log may say why",
 		"failed to create network shop_default: Error response from daemon: all predefined address pools have been fully subnetted\n":                                                                                 ": Docker has no free subnet left for a network; remove networks that nothing uses",
-		"no such service: hunter2\n": " with exit status 1; what it printed is not shown, because it can hold env values",
+		"Error response from daemon: OCI runtime create failed: exec: \"hunter2\": executable file not found in $PATH: unknown\n":                                                                                     ": the program that the container starts is not in its image",
+		"open hunter2: no space left on device\n": " with exit status 1; what it printed is not shown, because it can hold env values",
+		"no such service: hunter2\n":              " with exit status 1; what it printed is not shown, because it can hold env values",
 	} {
 		err := failure(Project{Name: "shop", Commit: "0123abc"}, nil, "up", core.CmdResult{ExitCode: 1, Stderr: []byte(printed + stderr)})
 		if got := errcode.From(err).Detail; got != "the docker compose up command of project shop failed"+want {
@@ -1144,7 +1148,7 @@ func TestUpMakesAnew(t *testing.T) {
 			"up -d --no-build --remove-orphans --no-deps --scale=db=1 --scale=web=1 -- db web",
 			"up -d --no-build --pull missing --force-recreate --no-deps --scale=web=1 -- web",
 			"up -d --no-build --pull missing --remove-orphans --no-deps --scale=db=1 --scale=web=1 -- db web"}},
-		"the project fails": {stderr: []string{"Bind for 0.0.0.0:80 failed: port is already allocated"}, want: []string{all}, fails: "port 80"},
+		"the project fails": {stderr: []string{"Error response from daemon: Bind for 0.0.0.0:80 failed: port is already allocated"}, want: []string{all}, fails: "port 80"},
 		"it waits for the old value": {stderr: []string{"dependency failed to start: container shop-web-1 is unhealthy"},
 			want: []string{all, web, missing}},
 		"it waits for another one": {stderr: []string{"dependency failed to start: container shop-db-1 is unhealthy", "", "dependency failed to start: container shop-db-1 is unhealthy"},
@@ -1159,7 +1163,7 @@ func TestUpMakesAnew(t *testing.T) {
 			db.HostConfig = tc.use
 			api.containers["c-db"] = db
 			ups := 0
-			run.answer = func(_ context.Context, cmd core.Cmd, verb string) *core.CmdResult {
+			run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
 				if verb != "up" {
 					return &core.CmdResult{}
 				}

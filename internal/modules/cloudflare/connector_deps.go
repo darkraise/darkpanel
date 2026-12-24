@@ -12,6 +12,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -121,14 +122,14 @@ func productionAgentDeps() agentDeps {
 	return agentDeps{docker: engineClient{dockerapi.New(socket)}, lstat: os.Lstat, readFile: os.ReadFile}
 }
 
-// engineCoded maps an unreachable Engine to docker.engine_unavailable and what the Engine refused to docker.failed with
-// its reason, keeping err as the cause, and returns any other error unchanged.
+// engineCoded maps an unreachable Engine to docker.engine_unavailable and what the Engine refused to the error
+// of engine.Refused, keeping err as the cause, and returns any other error unchanged.
 func engineCoded(err error) error {
 	if errors.Is(err, dockerapi.ErrUnavailable) {
 		return errcode.Wrap(errcode.DockerEngineUnavailable, err, "the Docker Engine is not reachable")
 	}
 	if dockerapi.IsAnswer(err) {
-		return errcode.Wrap(errcode.DockerFailed, err, dockerapi.Reason(err))
+		return engine.Refused("", err)
 	}
 	return err
 }

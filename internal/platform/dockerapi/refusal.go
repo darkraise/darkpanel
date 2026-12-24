@@ -45,16 +45,51 @@ func TakenPort(text string) string {
 	return ""
 }
 
-// Reason is why the daemon refused or failed the call that err ended, on one
-// line and cut to a length a person reads, or "" when err is no answer. The value of a password option and the user part of a URL, which a
-// volume driver quotes, are left out.
+// causes are common reasons of the daemon in words that hold nothing of its
+// own. The first that matches is the cause.
+var causes = []struct {
+	says *lazyregexp.Regexp
+	why  string
+}{
+	{lazyregexp.New(`(?i)pool overlaps with other one on this address space`), "the subnet overlaps with that of another network"},
+	{lazyregexp.New(`all predefined address pools have been fully subnetted`), "Docker has no free subnet left for a network; remove networks that nothing uses"},
+	{lazyregexp.New(`cannot assign requested address`), "an address that a port is published on is none of this host's"},
+	{lazyregexp.New(`chdir to cwd|current working directory is outside of container mount namespace`), "the container's working directory does not exist or cannot be entered"},
+	{lazyregexp.New(`exec format error|does not provide the specified platform|does not match the (?:specified|detected host) platform`), "the image is not made for the platform of this host"},
+	{lazyregexp.New(`(?s)exec: .*: (?:executable file not found in \$PATH|no such file or directory)`), "the program that the container starts is not in its image"},
+	{lazyregexp.New(`(?s)exec: .*: permission denied`), "the program that the container starts may not be run; it is not executable, or the host does not permit it"},
+	{lazyregexp.New(`container name \S+ is already in use`), "another container has the name"},
+	{lazyregexp.New(`network with name \S+ already exists`), "another network has the name"},
+	{lazyregexp.New(`no space left on device`), "no space is left on the disk that Docker uses"},
+	{lazyregexp.New(`error gathering device information`), "a device that the container uses is not on this host"},
+	{lazyregexp.New(`unknown or invalid runtime name|could not select device driver`), "a runtime or device driver that the container needs is not installed on this host"},
+	{lazyregexp.New(`bind source path does not exist`), "a file or directory of this host that the container mounts does not exist"},
+	{lazyregexp.New(`(?is)(?:OCI runtime|runc).*(?:apparmor|permission denied|operation not permitted)`), "the kernel or AppArmor does not permit what the container needs"},
+}
+
+// Cause is the common reason that text, an answer of the daemon or what Compose
+// printed of one, has, in words of Darkpanel's own, or "" when it is another.
+func Cause(text string) string {
+	if port := TakenPort(text); port != "" {
+		return "port " + port + " is already in use on this host; stop what uses it, or publish another port"
+	}
+	for _, c := range causes {
+		if c.says.MatchString(text) {
+			return c.why
+		}
+	}
+	return ""
+}
+
+// Reason is why the daemon refused or failed the call that err ended, in its own
+// words, on one line and cut to a length a person reads, or "" when err is no
+// answer. They may quote a command line, an environment or a file, so they are
+// for admins alone. The value of a password option and the user part of a URL,
+// which a volume driver quotes, are left out all the same.
 func Reason(err error) string {
 	var e *APIError
 	if !errors.As(err, &e) {
 		return ""
-	}
-	if port := TakenPort(e.Message); port != "" {
-		return "port " + port + " is already in use on this host; stop what uses it, or publish another port"
 	}
 	clean := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

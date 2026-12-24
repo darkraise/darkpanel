@@ -70,7 +70,7 @@ func TestEFEngineError(t *testing.T) {
 		"empty id":     {empty, errcode.InvalidInput, ""},
 		"definite 404": {core.Definite(notFound), errcode.NotFound, "container web not found"},
 		"409":          {&dockerapi.APIError{StatusCode: 409, Message: "in use"}, errcode.DockerFailed, "container web: Docker answered: in use"},
-		"port taken":   {efPortTaken, errcode.DockerFailed, "container web: port 18090 is already in use on this host; stop what uses it, or publish another port"},
+		"port taken":   {efPortTaken, errcode.DockerNotPossible, "container web: port 18090 is already in use on this host; stop what uses it, or publish another port"},
 	} {
 		got := engineError("container", "web", c.in)
 		var coded *errcode.Error
@@ -294,8 +294,8 @@ func TestRefusalWithStatus500(t *testing.T) {
 			if len(effects) != 1 || effects[0].State != tc.state || core.IsDefinite(err) != (tc.state == core.EffectSkipped) {
 				t.Fatalf("err = %v (definite %v), effects %+v; want one %s", err, core.IsDefinite(err), effects, tc.state)
 			}
-			if e := errcode.From(err); e.Code != errcode.DockerFailed || !strings.Contains(e.Detail, tc.detail) || !strings.Contains(e.Detail, "port 18090 is already in use on this host") {
-				t.Errorf("error %s %q, want %s with the reason and %q", e.Code, e.Detail, errcode.DockerFailed, tc.detail)
+			if e := errcode.From(err); e.Code != errcode.DockerNotPossible || !strings.Contains(e.Detail, tc.detail) || !strings.Contains(e.Detail, "port 18090 is already in use on this host") {
+				t.Errorf("error %s %q, want %s with the reason and %q", e.Code, e.Detail, errcode.DockerNotPossible, tc.detail)
 			}
 		})
 	}
@@ -314,8 +314,8 @@ func TestUndoRefusedWithStatus500(t *testing.T) {
 	e := h.journal.effects()[0]
 	d := efEngine{fakeDocker: h.docker, err: efPortTaken}
 	k.d.docker = d
-	if _, err := k.containerStop().Handler.Inverse(ctx, h.env("c1"), e); !core.IsDefinite(err) || errcode.From(err).Code != errcode.DockerFailed {
-		t.Errorf("undo of a stop = %v (definite %v), want a definite %s", err, core.IsDefinite(err), errcode.DockerFailed)
+	if _, err := k.containerStop().Handler.Inverse(ctx, h.env("c1"), e); !core.IsDefinite(err) || errcode.From(err).Code != errcode.DockerNotPossible {
+		t.Errorf("undo of a stop = %v (definite %v), want a definite %s", err, core.IsDefinite(err), errcode.DockerNotPossible)
 	}
 	d.change = func() { _, _ = h.docker.StartContainer(ctx, dkID("web")) }
 	k.d.docker = d

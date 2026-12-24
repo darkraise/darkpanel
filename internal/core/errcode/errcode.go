@@ -315,9 +315,13 @@ const DockerImageGone Code = "docker.image_gone"
 // whose configuration differs from the one its containers run with.
 const DockerComposeConfigChanged Code = "docker.compose_config_changed"
 
-// DockerFailed says that the Docker Engine refused a call or could not finish
-// it. The detail has its reason.
-const DockerFailed Code = "docker.failed"
+// Codes of a call that the Docker Engine refused or could not finish.
+const (
+	// DockerFailed carries Docker's own words, see AdminDetail.
+	DockerFailed Code = "docker.failed"
+	// DockerNotPossible is for a cause that Darkpanel knows and words itself.
+	DockerNotPossible Code = "docker.not_possible"
+)
 
 // Codes of what a container registry answered the host's Docker Engine. No
 // detail holds the registry's own words, which may repeat a password.
@@ -549,6 +553,7 @@ var registry = map[Code]info{
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
 	DockerFailed:                     {http.StatusConflict, "Refused by Docker"},
+	DockerNotPossible:                {http.StatusConflict, "Not possible for Docker"},
 	DockerRegistryRefused:            {http.StatusUnprocessableEntity, "Refused by the registry"},
 	DockerRegistryUnreachable:        {http.StatusConflict, "Registry not reachable"},
 	DockerRegistryInvalid:            {http.StatusUnprocessableEntity, "Not a container registry"},
@@ -593,7 +598,13 @@ func (c Code) Title() string {
 // admins only. Everybody else reads the code's title instead, see ForEveryone,
 // and so does the controller's log, see Received.
 func (c Code) AdminDetail() bool {
-	return c == DatabasesEngineRefused || c == BackupsSuperuserNeeded || strings.HasPrefix(string(c), "headscale.")
+	switch c {
+	case DatabasesEngineRefused, BackupsSuperuserNeeded:
+		return true
+	case DockerFailed:
+		return true
+	}
+	return strings.HasPrefix(string(c), "headscale.")
 }
 
 // ForEveryone is message, the text of an error with codes, as somebody may

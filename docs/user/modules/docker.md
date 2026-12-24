@@ -262,8 +262,10 @@ container you stopped, the undo does not reverse that later change and reports
 a conflict instead.
 
 When Docker refuses a change, for example because another program has the port
-that a container publishes, the change fails with `docker.failed` and the
-reason, and holds nothing back. A restart stops the container first, so one
+that a container publishes, the change fails and holds nothing back. A common
+reason comes in Darkpanel's words with the code `docker.not_possible`. Any other
+has the code `docker.failed` and Docker's own words, which only admins of the
+host see, because they can quote a command line or a file. A restart stops the container first, so one
 that cannot start again is stopped afterwards, and the message says so. Only
 when Docker's answer is lost, as when its service stops in between, does the
 change end in `needs_repair` and hold Docker's other changes on the host. Two
@@ -866,7 +868,8 @@ network](wireguard.md#what-is-open-inside-a-network) are private too.
 | Code | Cause | What to do |
 |---|---|---|
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
-| `docker.failed` | Docker refused the change or could not finish it. The message has its reason, such as a port that is already in use on the host. | Remove the reason and try again. For a port, stop the program or container that uses it (`ss -ltnp` on the host names it), or publish another one. |
+| `docker.not_possible` | Docker could not do what was asked, for the reason in the message, such as a port that is already in use on the host. | Remove the reason and try again. For a port, stop the program or container that uses it (`ss -ltnp` on the host names it), or publish another one. |
+| `docker.failed` | Docker refused the change or could not finish it. An admin of the host reads Docker's own words in the message; everyone else reads only that it refused. | Remove the reason and try again. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
 | `backups.busy` | A backup run or a restore in place keeps the container stopped, or works on its volume or the volume you are removing. | Wait until it has ended; it starts the containers again itself. The message names the [backup plan or the restore](backups.md#runs). |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |

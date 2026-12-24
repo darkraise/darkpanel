@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -265,9 +266,9 @@ func updateDetail(name string, err error) (errcode.Code, string) {
 func (h updateHandler) failed(ctx context.Context, env core.Env, name string, seq int, rec update.Record, cause error) error {
 	code, detail := updateDetail(name, cause)
 	if rerr := h.restore(ctx, env, name, rec, cause); rerr != nil {
-		_, why := updateDetail(name, rerr)
+		its, why := updateDetail(name, rerr)
 		env.Log.Error("databases: an update failed and its rollback failed", "instance", name, "update", cause, "rollback", rerr)
-		return errcode.New(code, detail+"; the rollback failed too, so the instance may still run the new image: "+why+
+		return errcode.New(code, detail+"; the rollback failed too, so the instance may still run the new image: "+engine.Beside(code, its, why)+
 			"; undo this change, or check the instance on the host")
 	}
 	env.Log.Warn("databases: an update failed and was rolled back", "instance", name, "update", cause)

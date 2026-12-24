@@ -177,6 +177,7 @@ func TestSection11Codes(t *testing.T) {
 		{DockerRegistryUnreachable, "docker.registry_unreachable", 409, "Registry not reachable"},
 		{DockerRegistryInvalid, "docker.registry_invalid", 422, "Not a container registry"},
 		{DockerFailed, "docker.failed", 409, "Refused by Docker"},
+		{DockerNotPossible, "docker.not_possible", 409, "Not possible for Docker"},
 		{DockerPullFailed, "docker.pull_failed", 409, "Image not pulled"},
 		{TailscaleUnavailable, "tailscale.unavailable", 503, "Tailscale unavailable"},
 		{TailscaleRepoConflict, "tailscale.repo_conflict", 409, "Conflicting Tailscale repository"},
@@ -259,7 +260,7 @@ func TestSection11Codes(t *testing.T) {
 
 func TestAdminDetail(t *testing.T) {
 	for code := range registry {
-		if got, want := code.AdminDetail(), code == DatabasesEngineRefused || code == BackupsSuperuserNeeded || strings.HasPrefix(string(code), "headscale."); got != want {
+		if got, want := code.AdminDetail(), code == DatabasesEngineRefused || code == BackupsSuperuserNeeded || code == DockerFailed || strings.HasPrefix(string(code), "headscale."); got != want {
 			t.Errorf("%s.AdminDetail() = %t, want %t", code, got, want)
 		}
 	}

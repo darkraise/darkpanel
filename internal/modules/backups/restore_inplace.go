@@ -23,6 +23,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -842,7 +843,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 	err = func() error {
 		for _, c := range use.down() {
 			if err := stopListed(ctx, docker, tree, file, &st, c.ID); err != nil {
-				return errcode.New(errcode.Unavailable, fmt.Sprintf("container %s did not stop, so nothing was restored: %v", c.name(), err))
+				return engine.Failed("container "+c.name()+" did not stop, so nothing was restored", err)
 			}
 		}
 		quiet := watch{docker: docker, volume: t.volume}

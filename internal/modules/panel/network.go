@@ -15,6 +15,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 	"github.com/darkraise/darkpanel/internal/platform/subnets"
 )
@@ -52,7 +53,7 @@ func networkEngineCoded(err error) error {
 		return errcode.Wrap(errcode.DockerEngineUnavailable, err, "the Docker Engine is not reachable")
 	}
 	if dockerapi.IsAnswer(err) {
-		return errcode.Wrap(errcode.DockerFailed, err, dockerapi.Reason(err))
+		return engine.Refused("", err)
 	}
 	return err
 }

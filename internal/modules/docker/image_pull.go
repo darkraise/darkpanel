@@ -13,6 +13,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -122,8 +123,9 @@ func (h imagePullHandler) Apply(ctx context.Context, env core.Env, in ImagePullI
 	})
 	if err != nil {
 		err = engineError("image", in.Image, err)
+		// Whoever may see the host follows the pull.
 		e := errcode.From(err)
-		publish(PullEvent{Error: cmp.Or(e.Detail, e.Code.Title())})
+		publish(PullEvent{Error: cmp.Or(engine.Beside("", e.Code, e.Detail), e.Code.Title())})
 		return PulledImage{}, err
 	}
 	img, err := h.k.d.docker.InspectImage(ctx, in.Image)

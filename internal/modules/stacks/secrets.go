@@ -19,6 +19,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -668,7 +669,7 @@ func projectFilter(name string) dockerapi.Filters {
 }
 
 func dockerFailure(verb, what string, err error) error {
-	return errcode.New(errcode.Unavailable, "Docker could not "+verb+" "+what+": "+err.Error())
+	return engine.Failed("Docker could not "+verb+" "+what, err)
 }
 
 // The objects of stack name's Compose project. Each label is checked again

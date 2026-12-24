@@ -31,13 +31,41 @@ func TestTakenPort(t *testing.T) {
 	}
 }
 
+// The daemon quotes what is somebody's in most of these.
+func TestCause(t *testing.T) {
+	const create = "failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: "
+	for text, want := range map[string]string{
+		"driver failed programming external connectivity on endpoint web: Bind for 0.0.0.0:80 failed: port is already allocated": "port 80 is already in use on this host; stop what uses it, or publish another port",
+		"invalid pool request: Pool overlaps with other one on this address space":                                               "the subnet overlaps",
+		"all predefined address pools have been fully subnetted":                                                                 "no free subnet",
+		"failed to bind host port 192.0.2.1:80/tcp: cannot assign requested address":                                             "none of this host's",
+		create + `error during container init: exec: "run --password placeholder\n x": executable file not found in $PATH`:       "is not in its image",
+		create + `exec: "/placeholder": stat /placeholder: no such file or directory: unknown`:                                   "is not in its image",
+		create + `exec: "/placeholder": permission denied: unknown`:                                                              "may not be run",
+		create + `chdir to cwd ("/placeholder") set in config.json failed: no such file or directory: unknown`:                   "working directory",
+		create + `unable to apply apparmor profile: placeholder`:                                                                 "the kernel or AppArmor",
+		"exec /placeholder: exec format error":                                                                                   "platform",
+		"image with reference placeholder was found but does not provide the specified platform (linux/arm64)":                   "platform",
+		`Conflict. The container name "/placeholder" is already in use by container "4f1c"`:                                      "another container has the name",
+		"network with name placeholder already exists":                                                                           "another network has the name",
+		"write /var/lib/docker/placeholder: no space left on device":                                                             "no space",
+		`error gathering device information while adding custom device "/dev/placeholder": no such file or directory`:            "a device",
+		"unknown or invalid runtime name: placeholder":                                                                           "a runtime",
+		`invalid mount config for type "bind": bind source path does not exist: /placeholder`:                                    "that the container mounts does not exist",
+		"something about placeholder":                                                                                            "",
+	} {
+		got := Cause(text)
+		if strings.Contains(got, "placeholder") || !strings.Contains(got, want) || (want == "") != (got == "") {
+			t.Errorf("Cause(%q) = %q, want words of our own with %q", text, got, want)
+		}
+	}
+}
+
 func TestReason(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err  error
 		want string
 	}{
-		"taken port": {fmt.Errorf("x: %w", &APIError{500, "Bind for 0.0.0.0:80 failed: port is already allocated"}),
-			"port 80 is already in use on this host; stop what uses it, or publish another port"},
 		"one line": {&APIError{403, "invalid pool\n\trequest:\x1b[0m  Pool overlaps"}, "Docker answered: invalid pool request: [0m Pool overlaps"},
 		"an ID": {&APIError{500, "Cannot restart container " + strings.Repeat("0123456789abcdef", 4) + ": no such file"},
 			"Docker answered: Cannot restart container 0123456789ab: no such file"},

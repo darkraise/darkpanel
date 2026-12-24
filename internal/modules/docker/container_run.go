@@ -161,7 +161,7 @@ func (h runHandler) Verify(ctx context.Context, _ core.Env, in ContainerInput, _
 	switch want := h.op != opContainerStop; {
 	case c.State.Running == want:
 	case want:
-		return errcode.New(errcode.DockerFailed, fmt.Sprintf("container %s started and ended at once with exit code %d; its log may say why",
+		return errcode.New(errcode.DockerNotPossible, fmt.Sprintf("container %s started and ended at once with exit code %d; its log may say why",
 			in.Container, c.State.ExitCode))
 	default:
 		return fmt.Errorf("docker: container %s is %s, want %s", in.Container, runWord(c.State.Running), runWord(want))

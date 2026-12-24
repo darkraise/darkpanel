@@ -11,6 +11,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -291,7 +292,7 @@ type watch struct {
 func (w *watch) look(ctx context.Context, result string) error {
 	list, err := mounting(ctx, w.docker, w.volume)
 	if err != nil {
-		return errcode.New(errcode.Unavailable, result+": Docker did not say which containers ran meanwhile: "+err.Error())
+		return engine.Failed(result+": Docker did not say which containers ran meanwhile", err)
 	}
 	if w.started == nil {
 		w.started = map[string]string{}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -63,11 +64,11 @@ func volumeLockKeys(input json.RawMessage) ([]string, error) {
 // dockerFailure is a call the daemon refused or could not finish, as the
 // operator reads it.
 func dockerFailure(verb, kind, name string, err error) error {
-	code := errcode.Unavailable
+	what := "Docker could not " + verb + " " + kind + " " + name
 	if dockerapi.IsConflict(err) {
-		code = errcode.DockerInUse
+		return errcode.New(errcode.DockerInUse, what+", because something else on the host uses it or changes it now")
 	}
-	return errcode.New(code, fmt.Sprintf("Docker could not %s %s %s: %v", verb, kind, name, err))
+	return engine.Failed(what, err)
 }
 
 // NameInput names an instance.

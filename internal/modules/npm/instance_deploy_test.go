@@ -731,7 +731,7 @@ func TestDpApplyFailsAtEachStep(t *testing.T) {
 				if err == nil || core.IsDefinite(err) != wantDefinite {
 					t.Fatalf("error %v (definite %t), want definite %t: only a refusal of the first step proves that nothing changed", err, core.IsDefinite(err), wantDefinite)
 				}
-				if code := errcode.From(err).Code; refused != (code == errcode.DockerFailed) {
+				if code := errcode.From(err).Code; refused != (code == errcode.DockerNotPossible || code == errcode.DockerFailed) {
 					t.Errorf("code %s of %v", code, err)
 				}
 				effs := h.journal.effects()

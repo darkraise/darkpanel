@@ -171,8 +171,8 @@ func ClearCut(ctx context.Context, api API, project string, services ...string) 
 			continue
 		}
 		if err := api.RemoveContainer(ctx, c.ID, dockerapi.RemoveContainerOptions{}); err != nil && !dockerapi.IsNotFound(err) {
-			return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not remove container %s, which an interrupted up of project %s left: %v",
-				strings.TrimPrefix(c.Name, "/"), project, err))
+			return engine.Failed(fmt.Sprintf("Docker could not remove container %s, which an interrupted up of project %s left",
+				strings.TrimPrefix(c.Name, "/"), project), err)
 		}
 	}
 	return nil
@@ -414,8 +414,6 @@ var (
 	notStarted = lazyregexp.New(`dependency failed to start: container ([a-zA-Z0-9][a-zA-Z0-9_.-]*) (is unhealthy|exited \(\d+\))`)
 	// notCompleted is that line about a service that has to end first.
 	notCompleted = lazyregexp.New(`service "([a-zA-Z0-9._-]+)" didn't complete successfully: (exit \d+)`)
-	// noSubnet is what the Engine says when it has no addresses for a network.
-	noSubnet = lazyregexp.New(`all predefined address pools have been fully subnetted`)
 )
 
 // errWaited is the cause of a failure that ended a wait for another container.
@@ -423,19 +421,21 @@ var errWaited = errors.New("a container that another one waits for did not get r
 
 // cause names, of the common reasons of a failed run, the one that Compose
 // wrote to stderr, "" when it is none of them. It repeats a port and the name of
-// a container or a service and nothing else.
+// a container or a service and nothing else. is is errWaited for a wait that
+// ended.
 func cause(stderr string) (why string, is error) {
-	if port := dockerapi.TakenPort(stderr); port != "" {
-		return "port " + port + " is already in use on this host; stop what uses it, or publish another port", nil
-	}
 	if m := notStarted.FindStringSubmatch(stderr); m != nil {
 		return "container " + m[1] + ", which another one waits for, " + m[2] + "; its log may say why", errWaited
 	}
 	if m := notCompleted.FindStringSubmatch(stderr); m != nil {
 		return "service " + m[1] + ", which another one waits for, ended with " + m[2] + "; its log may say why", errWaited
 	}
-	if noSubnet.MatchString(stderr) {
-		return "Docker has no free subnet left for a network; remove networks that nothing uses", nil
+	for line := range strings.Lines(stderr) {
+		if _, answer, ok := strings.Cut(line, "Error response from daemon: "); ok {
+			if why := dockerapi.Cause(answer); why != "" {
+				return why, nil
+			}
+		}
 	}
 	return "", nil
 }
@@ -465,7 +465,7 @@ func containers(ctx context.Context, api API, project string, services ...string
 		All: true, Filters: dockerapi.Filters{"label": {projectLabel + "=" + project}},
 	})
 	if err != nil {
-		return nil, errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not list the containers of project %s: %v", project, err))
+		return nil, engine.Failed("Docker could not list the containers of project "+project, err)
 	}
 	var out []dockerapi.ContainerJSON
 	for _, s := range list {
@@ -475,7 +475,7 @@ func containers(ctx context.Context, api API, project string, services ...string
 			continue
 		}
 		if err != nil {
-			return nil, errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not inspect container %s of project %s: %v", s.ID, project, err))
+			return nil, engine.Failed(fmt.Sprintf("Docker could not inspect container %s of project %s", s.ID, project), err)
 		}
 		// The daemon's filter is not relied on.
 		l := c.Config.Labels
@@ -556,7 +556,7 @@ func ImagesOf(ctx context.Context, api identityAPI, resolved []byte, services ..
 		img, err := api.InspectImageIdentity(ctx, s.Image)
 		switch {
 		case err != nil && !dockerapi.IsNotFound(err):
-			return Images{}, errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not look up the image of service %s: %v", name, err))
+			return Images{}, engine.Failed("Docker could not look up the image of service "+name, err)
 		case err == nil && imagecheck.IsLocal(img):
 			out.Keep[name] = "it came from no registry"
 		case s.Build != nil:
@@ -690,8 +690,8 @@ func oldestFirst(ctx context.Context, d Deps, p Project, r Record) ([]string, er
 				"the image %s that service %s of project %s ran is no longer on this host, so it cannot be restored; nothing was changed",
 				img.ID, s, p.Name)))
 		case err != nil:
-			return nil, core.Definite(errcode.New(errcode.Unavailable, fmt.Sprintf(
-				"Docker could not look up image %s of service %s in project %s: %v; nothing was changed", img.ID, s, p.Name, err)))
+			return nil, core.Definite(engine.Failed(fmt.Sprintf(
+				"nothing was changed, because Docker could not look up image %s of service %s in project %s", img.ID, s, p.Name), err))
 		default:
 			built[s] = i.Created
 		}
@@ -704,8 +704,7 @@ func oldestFirst(ctx context.Context, d Deps, p Project, r Record) ([]string, er
 // tag gives img, which service ran, its reference back.
 func (d Deps) tag(ctx context.Context, p Project, service string, img Image, repo, tag string) error {
 	if err := d.Docker.TagImage(ctx, img.ID, repo, tag); err != nil {
-		return errcode.New(errcode.Unavailable, fmt.Sprintf("Docker could not tag image %s as %s for service %s of project %s: %v",
-			img.ID, img.Ref, service, p.Name, err))
+		return engine.Failed(fmt.Sprintf("Docker could not tag image %s as %s for service %s of project %s", img.ID, img.Ref, service, p.Name), err)
 	}
 	return nil
 }

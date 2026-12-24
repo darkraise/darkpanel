@@ -10,6 +10,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -183,7 +184,7 @@ func engineError(kind, name string, err error) error {
 	case errors.Is(err, dockerapi.ErrEmptyID):
 		return errcode.Wrap(errcode.InvalidInput, err, kind+" name or id is empty")
 	case dockerapi.IsAnswer(err):
-		return errcode.Wrap(errcode.DockerFailed, err, strings.TrimSpace(kind+" "+name)+": "+dockerapi.Reason(err))
+		return engine.Refused(strings.TrimSpace(kind+" "+name), err)
 	default:
 		return err
 	}
