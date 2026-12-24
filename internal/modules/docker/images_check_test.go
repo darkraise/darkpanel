@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -1120,7 +1119,6 @@ func TestRegistryAsksRarely(t *testing.T) {
 	}
 	// Then somebody presses Check now, pulls and runs Compose every minute.
 	p := ccProject(t, r.h, "shop")
-	r.h.files[pluginDir], r.h.files[pluginDir+"/docker-compose"] = dkFile{Mode: fs.ModeDir | 0o755}, dkFile{Mode: 0o755}
 	ccConfig(r.h, p, p.Profiles, `{"name":"shop","services":{"web":{"image":"`+app+`"}}}`)
 	r.h.results[cuKey(composeArgs(p, p.Profiles, "pull"))] = core.CmdResult{ExitCode: 18, Stderr: registryauthtest.Denied(app)}
 	before := r.questions()

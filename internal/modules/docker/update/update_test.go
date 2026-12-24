@@ -1063,8 +1063,8 @@ func TestComposeRunCheck(t *testing.T) {
 	t.Run("a failing check runs no command", func(t *testing.T) {
 		_, run, d := shopRig()
 		d.Lstat = func(path string) (fs.FileInfo, error) {
-			if path == shadow+"/docker-compose" {
-				return enginetest.File{Perm: 0o755}, nil
+			if path == shadow {
+				return enginetest.File{Perm: fs.ModeDir | 0o777}, nil
 			}
 			return enginetest.Lstat(path)
 		}

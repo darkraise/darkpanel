@@ -2,6 +2,7 @@ package engine
 
 import (
 	"io/fs"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -34,12 +35,25 @@ type runHost struct {
 func cleanHost() *runHost {
 	return &runHost{
 		files: map[string]runFile{
-			PluginDir:       {mode: fs.ModeDir | 0o755},
-			ComposePlugin:   {mode: 0o755},
-			DockerConfigDir: {mode: fs.ModeDir | 0o700},
+			"/":                   {mode: fs.ModeDir | 0o755},
+			"/usr":                {mode: fs.ModeDir | 0o755},
+			"/usr/libexec":        {mode: fs.ModeDir | 0o755},
+			"/usr/libexec/docker": {mode: fs.ModeDir | 0o755},
+			PluginDir:             {mode: fs.ModeDir | 0o755},
+			ComposePlugin:         {mode: 0o755},
+			DockerConfigDir:       {mode: fs.ModeDir | 0o700},
 		},
 		data: map[string]string{DockerConfigDir + "/config.json": "{}\n"},
 	}
+}
+
+// install puts a root-owned docker-compose into dir, with the directories on
+// its path.
+func (h *runHost) install(dir string) {
+	for path := dir; path != "/"; path = filepath.Dir(path) {
+		h.files[path] = runFile{mode: fs.ModeDir | 0o755}
+	}
+	h.files[dir+"/docker-compose"] = runFile{mode: 0o755}
 }
 
 func (h *runHost) lstat(path string) (fs.FileInfo, error) {
@@ -66,10 +80,6 @@ func TestCheckComposeRun(t *testing.T) {
 		host  func(h *runHost)
 		wants []string
 	}{
-		{"a shadowing docker-compose", func(h *runHost) {
-			h.files[ShadowPluginDirs[0]] = runFile{mode: fs.ModeDir | 0o755}
-			h.files[ShadowPluginDirs[0]+"/docker-compose"] = runFile{mode: 0o755}
-		}, []string{ShadowPluginDirs[0] + "/docker-compose", "instead of"}},
 		{"a group-writable plugin directory", func(h *runHost) {
 			h.files[PluginDir] = runFile{mode: fs.ModeDir | 0o775}
 		}, []string{PluginDir, "writable by its group or others"}},
@@ -82,6 +92,9 @@ func TestCheckComposeRun(t *testing.T) {
 		{"a symlinked plugin", func(h *runHost) {
 			h.files[ComposePlugin] = runFile{mode: fs.ModeSymlink | 0o777}
 		}, []string{ComposePlugin, "symlink"}},
+		{"a plugin below a directory another user owns", func(h *runHost) {
+			h.files["/usr/libexec/docker"] = runFile{mode: fs.ModeDir | 0o755, uid: 1000}
+		}, []string{"/usr/libexec/docker is owned by uid 1000", "Run on the host: sudo chown root /usr/libexec/docker"}},
 		{"no plugin", func(h *runHost) {
 			delete(h.files, ComposePlugin)
 		}, []string{ComposePlugin, "install the Docker Compose plugin"}},
@@ -126,4 +139,90 @@ func TestCheckComposeRun(t *testing.T) {
 			t.Error("a check without lstat or readFile passed")
 		}
 	})
+}
+
+// An administrator's copy that the Docker CLI runs first is held to what
+// Docker's package is held to, wherever the package's copy stands.
+func TestCheckComposeRunOfASecondPlugin(t *testing.T) {
+	const user = 1000
+	for _, dir := range ShadowPluginDirs {
+		plugin := dir + "/docker-compose"
+		cases := []struct {
+			name    string
+			host    func(h *runHost)
+			reason  string // "" when the copy is accepted
+			command string
+		}{
+			{"root's and closed", func(*runHost) {}, "", ""},
+			{"without the package's", func(h *runHost) { delete(h.files, ComposePlugin) }, "", ""},
+			{"without the package's directory", func(h *runHost) {
+				delete(h.files, ComposePlugin)
+				delete(h.files, PluginDir)
+			}, "", ""},
+			{"beside a package's that is another user's and never runs", func(h *runHost) {
+				h.files[ComposePlugin] = runFile{mode: 0o755, uid: user}
+			}, "", ""},
+			{"another user's", func(h *runHost) { h.files[plugin] = runFile{mode: 0o755, uid: user} },
+				plugin + " is owned by uid 1000, not root", "sudo rm " + plugin},
+			{"another user's without the package's", func(h *runHost) {
+				h.files[plugin] = runFile{mode: 0o755, uid: user}
+				delete(h.files, ComposePlugin)
+			}, plugin + " is owned by uid 1000, not root", "sudo rm " + plugin + " && sudo apt-get install docker-compose-plugin"},
+			{"writable by others", func(h *runHost) { h.files[plugin] = runFile{mode: 0o757} },
+				plugin + " is writable by its group or others", "sudo rm " + plugin},
+			{"a link", func(h *runHost) { h.files[plugin] = runFile{mode: fs.ModeSymlink | 0o777} },
+				plugin + " is a symlink", "sudo rm " + plugin},
+			{"a directory", func(h *runHost) { h.files[plugin] = runFile{mode: fs.ModeDir | 0o755} },
+				plugin + " is not a regular file", "sudo rm " + plugin},
+			{"not executable", func(h *runHost) { h.files[plugin] = runFile{mode: 0o644} },
+				plugin + " is not executable", "sudo chmod 755 " + plugin},
+			{"in another user's directory", func(h *runHost) { h.files[dir] = runFile{mode: fs.ModeDir | 0o755, uid: user} },
+				dir + " is owned by uid 1000, not root", "sudo chown root " + dir},
+			{"in a linked directory", func(h *runHost) { h.files[dir] = runFile{mode: fs.ModeSymlink | 0o777} },
+				dir + " is a symlink", "sudo rm " + dir},
+			{"below a directory its group can write", func(h *runHost) {
+				h.files[filepath.Dir(dir)] = runFile{mode: fs.ModeDir | 0o775}
+			}, filepath.Dir(dir) + " is writable by its group or others", "sudo chmod go-w " + filepath.Dir(dir)},
+			{"below a link", func(h *runHost) { h.files["/usr"] = runFile{mode: fs.ModeSymlink | 0o777} },
+				"/usr is a symlink", "sudo rm " + plugin},
+		}
+		for _, c := range cases {
+			t.Run(dir+" "+c.name, func(t *testing.T) {
+				h := cleanHost()
+				h.install(dir)
+				c.host(h)
+				issue, err := FindComposeIssue(h.lstat, h.readFile), CheckComposeRun(h.lstat, h.readFile)
+				if c.reason == "" {
+					if issue != nil || err != nil {
+						t.Fatalf("refused: %v, %+v", err, issue)
+					}
+					return
+				}
+				if e := errcode.From(err); e.Code != errcode.DockerComposeUnavailable || !core.IsDefinite(err) {
+					t.Fatalf("error = %v, want a Definite %s", err, errcode.DockerComposeUnavailable)
+				}
+				if issue == nil || !strings.HasPrefix(issue.Reason, c.reason) || issue.Command != c.command {
+					t.Errorf("issue = %+v, want %q and the command %q", issue, c.reason, c.command)
+				}
+				if !strings.HasSuffix(err.Error(), "Run on the host: "+c.command) {
+					t.Errorf("the refusal %q does not end with the command", err)
+				}
+			})
+		}
+	}
+}
+
+func TestFindComposeIssue(t *testing.T) {
+	h := cleanHost()
+	delete(h.files, ComposePlugin)
+	want := ComposeIssue{Reason: ComposePlugin + " does not exist; install the Docker Compose plugin", Command: "sudo apt-get install docker-compose-plugin"}
+	if got := FindComposeIssue(h.lstat, h.readFile); got == nil || *got != want {
+		t.Errorf("without a plugin: %+v, want %+v", got, want)
+	}
+	h = cleanHost()
+	h.files[DockerConfigDir+"/cli-plugins"] = runFile{mode: fs.ModeDir | 0o700}
+	want = ComposeIssue{Reason: DockerConfigDir + "/cli-plugins must not exist"}
+	if got := FindComposeIssue(h.lstat, h.readFile); got == nil || *got != want {
+		t.Errorf("with a refused DOCKER_CONFIG: %+v, want %+v", got, want)
+	}
 }

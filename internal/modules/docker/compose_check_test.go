@@ -72,8 +72,7 @@ func ccProject(t *testing.T, h *dkHost, name string) projectRow {
 	h.files[dir] = dkFile{Mode: ccDirMode}
 	h.files[dir+"/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("services:\n  web:\n    image: nginx:1.27\n")}
 	h.files[dir+"/.env"] = dkFile{Mode: 0o600, Data: []byte("TAG=1.27\n")}
-	h.files[pluginDir] = dkFile{Mode: ccDirMode}
-	h.files[pluginDir+"/docker-compose"] = dkFile{Mode: 0o755, Data: []byte("plugin")}
+	h.installCompose(pluginDir)
 	return ccDiscover(t, h, name, dir, []string{dir + "/compose.yaml"}, []string{dir + "/.env"})
 }
 
@@ -488,7 +487,6 @@ func TestCCPrepareChecksThePluginDirectoryAndThePlugin(t *testing.T) {
 		mutate func(h *dkHost)
 		detail []string
 	}{
-		{"plugin directory missing", func(h *dkHost) { delete(h.files, pluginDir) }, []string{pluginDir, "does not exist"}},
 		{"plugin directory group-writable", func(h *dkHost) { h.files[pluginDir] = dkFile{Mode: fs.ModeDir | 0o775} }, []string{pluginDir, "writable"}},
 		{"plugin directory owned by a user", func(h *dkHost) { h.files[pluginDir] = dkFile{Mode: ccDirMode, UID: 1000} }, []string{pluginDir, "owned by"}},
 		{"plugin directory is a symlink", func(h *dkHost) { h.files[pluginDir] = dkFile{Symlink: true, Mode: 0o777} }, []string{pluginDir, "symlink"}},
@@ -654,12 +652,17 @@ func TestCCOwnerOfAContainerByIDPrefix(t *testing.T) {
 	}
 }
 
-func TestCCPrepareRefusesAShadowingPlugin(t *testing.T) {
+func TestCCPrepareChecksAnotherCopyOfThePlugin(t *testing.T) {
 	for _, dir := range engine.ShadowPluginDirs {
 		h := newDKHost(t)
 		p := ccProject(t, h, "shop")
 		ccConfig(h, p, nil, ccSimple)
-		h.files[dir+"/docker-compose"] = dkFile{Mode: 0o755, Data: []byte("other")}
+		h.installCompose(dir)
+		if _, err := ccPrepare(h, "shop", nil); err != nil {
+			t.Errorf("%s: a copy that only root can change was refused: %v", dir, err)
+		}
+		h.cmds = nil
+		h.files[dir+"/docker-compose"] = dkFile{Mode: 0o755, UID: 1000}
 		_, err := ccPrepare(h, "shop", nil)
 		ccRefused(t, err, errcode.DockerComposeUnavailable, dir+"/docker-compose")
 		if len(h.cmds) != 0 {

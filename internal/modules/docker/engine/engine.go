@@ -25,25 +25,24 @@ const Timeout = 10 * time.Second
 // ErrNoAnswer is Check's error for a daemon silent for Timeout.
 var ErrNoAnswer = fmt.Errorf("docker: the Docker daemon did not answer on %s within %s", dockerapi.DefaultSocket, Timeout)
 
-// PluginDir is the system directory of the Docker CLI plugins, and
-// ComposePlugin the Compose plugin in it.
+// PluginDir is the system directory that Docker's packages put CLI plugins in,
+// and ComposePlugin the Compose plugin in it.
 const (
 	PluginDir     = "/usr/libexec/docker/cli-plugins"
 	ComposePlugin = PluginDir + "/docker-compose"
 )
 
-// CheckCompose reports why the Docker Compose plugin cannot be used, or
-// nil: lstat finds ComposePlugin. It checks presence alone; the docker
-// module checks the plugin's owner and mode before each Compose run.
+// CheckCompose reports why there is no Docker Compose plugin to use, or nil:
+// lstat finds one where the Docker CLI looks for it. It checks presence alone;
+// CheckComposeRun checks who can change the plugin before each Compose run.
 func CheckCompose(lstat func(string) (fs.FileInfo, error)) error {
-	switch _, err := lstat(ComposePlugin); {
-	case err == nil:
-		return nil
-	case errors.Is(err, fs.ErrNotExist):
+	switch dir, err := composeDir(lstat); {
+	case err != nil:
+		return err
+	case dir == "":
 		return fmt.Errorf("docker: the Docker Compose plugin %s is missing; install the Docker Compose plugin", ComposePlugin)
-	default:
-		return fmt.Errorf("docker: check %s: %w", ComposePlugin, err)
 	}
+	return nil
 }
 
 // API is the one Engine call the check makes; *dockerapi.Client has it.

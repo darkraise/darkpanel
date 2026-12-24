@@ -20,14 +20,47 @@ that, the module reports itself unavailable, and its actions fail with
 `docker.engine_unavailable` and the reason, for example that the socket is
 missing, that the daemon does not answer, or that the API is older than `1.44`.
 
-Compose actions also need the Docker Compose plugin, installed where Docker
-puts system plugins, in `/usr/libexec/docker/cli-plugins/docker-compose`.
-"Compose" below lists everything they check.
+Compose actions also need the Docker Compose plugin, as do
+[databases](databases.md) and [stacks](stacks.md); see "The Compose plugin"
+below. "Compose" further down lists everything else they check.
 
 Commands for a host take `--host <host>`; you can leave it out when you have
 one host. The agent-side commands also take `--local`, which sends them to the
 agent's socket on the host you are on, as root. `docker.container.reveal-env`
 is the exception: it runs only through the controller.
+
+### The Compose plugin
+
+Docker's package `docker-compose-plugin` puts the plugin in
+`/usr/libexec/docker/cli-plugins/docker-compose`. The Docker CLI looks for one
+in these directories first, in this order, and runs the first it finds:
+
+1. `/usr/local/lib/docker/cli-plugins`, where many guides put a copy by hand
+2. `/usr/local/libexec/docker/cli-plugins`
+3. `/usr/lib/docker/cli-plugins`
+
+Darkpanel runs the same copy as `sudo docker compose` does, with the package
+installed or without it. A copy put there by hand gets no updates with the
+host's packages; `sudo docker compose version` shows which version runs.
+
+Compose runs as root, so Darkpanel refuses a copy that somebody other than root
+can change. The file that the CLI runs must be a regular, executable file, and
+neither it nor a directory on its path may be a symlink, belong to anyone but
+root, or be writable by its group or others. One of the directories above that
+exists without a copy must belong to root and be closed in the same way.
+
+The refusal names the file or directory, what is wrong with it and the command that
+puts it right:
+
+| What is wrong | Command |
+|---|---|
+| A copy put there by hand is a symlink, belongs to somebody else or can be changed by others | `sudo rm <file>`; the package's copy is then used. Without the package, also `sudo apt-get install docker-compose-plugin` |
+| The package's copy is | `sudo apt-get install --reinstall docker-compose-plugin` |
+| A directory belongs to somebody else, or can be changed by others | `sudo chown root <directory>`, or `sudo chmod go-w <directory>` |
+| The file is not executable | `sudo chmod 755 <file>` |
+
+To keep a copy of your own instead, install it again as root, with
+`sudo install -m 755 <downloaded file> <file>`. Reload the page afterwards.
 
 ## Install, update and uninstall Docker Engine
 
@@ -343,13 +376,8 @@ checks before it plans and again before it applies. It refuses with
   not a directory or is not owned by root; or its `config.json` sets
   `credsStore`, `credHelpers` or `cliPluginsExtraDirs`; or it holds a
   `cli-plugins` entry;
-- the Compose plugin `/usr/libexec/docker/cli-plugins/docker-compose` or
-  its directory is a symlink, is not owned by root, or is writable by its
-  group or others; or a `docker-compose` exists in
-  `/usr/local/lib/docker/cli-plugins`,
-  `/usr/local/libexec/docker/cli-plugins` or `/usr/lib/docker/cli-plugins`,
-  which the Docker CLI would run first; or one of those three directories
-  exists and is not owned by root or is writable by its group or others;
+- the Compose plugin is missing, or somebody other than root can change the copy
+  that the Docker CLI runs; see [The Compose plugin](#the-compose-plugin);
 - `docker compose config` fails, which includes a remote `include` or `extends`
   from Git or OCI, because Darkpanel turns both remote loaders off, and an
   `env_file` that does not exist or cannot be read. The message names that file
@@ -776,7 +804,7 @@ network](wireguard.md#what-is-open-inside-a-network) are private too.
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
 | `backups.busy` | A backup run or a restore in place keeps the container stopped, or works on its volume or the volume you are removing. | Wait until it has ended; it starts the containers again itself. The message names the [backup plan or the restore](backups.md#runs). |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |
-| `docker.compose_unavailable` | Compose cannot run the project, or the module refuses it. The message gives the reason, or the command that shows it. | Fix the reason in "What a project must satisfy" and plan again. |
+| `docker.compose_unavailable` | Compose cannot run the project, or the module refuses it. The message gives the reason, or the command that shows it. | Fix the reason in "What a project must satisfy" and plan again. A message about the Compose plugin ends with the command to run on the host. |
 | `docker.compose_config_changed` | An image update, or its undo, would change more than the images: the message names what the project's files declare otherwise than its containers have it, or a service that is missing. | Run `docker.compose.up`, whose plan names what it changes, then update again. For an undo, put the project's files back as they were when it was updated. |
 | `docker.image_gone` | An image that an undo puts back is no longer on the host. | Pull it again by its digest, or leave the update as it is. |
 | `docker.registry_refused` | The registry refused the user and password of a sign-in, or an image: it asks for a sign-in, no longer takes the one stored on the host, or does not give it this image. A registry answers the same for an image that it does not have. | Check the image's name. Then sign the host in, or replace its sign-in, as the message says; see [Registry sign-ins](#registry-sign-ins). |

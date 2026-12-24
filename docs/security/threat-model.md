@@ -201,6 +201,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 - A Compose file that runs a host program.
 - A remote `include` or `extends` reaching Git or an OCI registry.
 - A build that starts a host plugin.
+- A Compose plugin, or a credential helper, that another user of the host places or replaces and that the root run then starts.
 - A project that touches Darkpanel's own objects.
 - Hostile Compose output.
 
@@ -208,6 +209,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 
 - Compose files are operator-authored and trusted like any root-run configuration. Darkpanel never writes them, running them is an `admin` action, and the plan says it runs the project's file as root (`internal/modules/docker`).
 - Validation requires absolute paths owned by root or the directory's owner with no symlink. A service with a `provider` key, or any key outside the documented set, is refused (`internal/modules/docker/compose_check.go`, `internal/modules/docker/compose/validate.go`).
+- Before each run the agent looks for the Compose plugin as the Docker CLI does and takes the first copy, whether Docker's package or an administrator installed it: root's own `docker compose` runs the same. That file must be a regular one, and it and every directory on its path up to `/` root-owned, closed to group and others, and no symlink, so that only root can replace it. A plugin directory that is searched earlier and has no copy must be root-owned and closed too, and the `DOCKER_CONFIG` of the runs may name no plugin directory and no credential helper (`internal/modules/docker/engine/compose_run.go`).
 - Both remote loaders are switched off with `COMPOSE_EXPERIMENTAL_GIT_REMOTE=false` and the OCI equivalent, `up` always runs with `--no-build`, and nothing is inherited from the agent's environment: it holds the runner's fixed base, the Darkpanel-owned `DOCKER_CONFIG` and the two remote-loader switches. There is no `HOME`, so Compose reads a path that starts with `~` below the project's directory, and it leads neither to root's files nor to those of `DOCKER_CONFIG` (`internal/platform/exec_rules.go`, `internal/modules/docker/compose_run.go`, `internal/modules/docker/compose`).
 - A project named `darkpanel*`, or one that touches an object labelled `darkpanel.module`, is refused with `docker.owned` (`internal/modules/docker/compose_check.go`).
 - The resolved configuration is read as strict JSON and fuzzed (`internal/modules/docker/compose`).
@@ -219,6 +221,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 
 - A Compose file can still mount host paths and start privileged containers, which is root-equivalent by design.
 - The key allowlist follows the Compose version installed on the host.
+- A Compose plugin that an administrator installed by hand runs in place of the packaged one and gets no update from the host's packages, so a flaw in it stays until somebody replaces it.
 
 ### Secret handling and delivery
 

@@ -4,6 +4,7 @@ package enginetest
 
 import (
 	"io/fs"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,14 +35,14 @@ func (f File) IsDir() bool { return f.Perm.IsDir() }
 // Sys carries the owner as the check reads it.
 func (f File) Sys() any { return &syscall.Stat_t{Uid: f.UID} }
 
-// Lstat answers the root-owned plugin directory and Compose plugin, and no
-// other path.
+// Lstat answers the root-owned Compose plugin of Docker's package and the
+// directories on its path, and no other path.
 func Lstat(path string) (fs.FileInfo, error) {
-	switch path {
-	case engine.PluginDir:
-		return File{Perm: fs.ModeDir | 0o755}, nil
-	case engine.ComposePlugin:
+	switch {
+	case path == engine.ComposePlugin:
 		return File{Perm: 0o755}, nil
+	case path == "/", strings.HasPrefix(engine.ComposePlugin, path+"/"):
+		return File{Perm: fs.ModeDir | 0o755}, nil
 	}
 	return nil, fs.ErrNotExist
 }

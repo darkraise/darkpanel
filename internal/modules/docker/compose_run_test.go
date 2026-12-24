@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -65,8 +64,6 @@ func cuConfig(h *dkHost, p projectRow, profiles []string) {
 func cuProject(t *testing.T, h *dkHost) projectRow {
 	t.Helper()
 	p := ccProject(t, h, "shop")
-	h.files[pluginDir] = dkFile{Mode: fs.ModeDir | 0o755}
-	h.files[pluginDir+"/docker-compose"] = dkFile{Mode: 0o755}
 	cuConfig(h, p, p.Profiles)
 	return p
 }

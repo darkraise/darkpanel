@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -22,6 +23,13 @@ const DockerConfigDir = "/var/lib/darkpanel/agent/docker-config"
 // ShadowPluginDirs are the system plugin directories the Docker CLI searches
 // before PluginDir; it runs the first docker-compose it finds.
 var ShadowPluginDirs = []string{"/usr/local/lib/docker/cli-plugins", "/usr/local/libexec/docker/cli-plugins", "/usr/lib/docker/cli-plugins"}
+
+const (
+	installPlugin   = "sudo apt-get install docker-compose-plugin"
+	reinstallPlugin = "sudo apt-get install --reinstall docker-compose-plugin"
+	// commandMark stands in a refusal before the command that puts it right.
+	commandMark = ". Run on the host: "
+)
 
 // composeConfigMembers are the config.json members that make the Docker CLI
 // run a program of the file's choosing.
@@ -44,6 +52,28 @@ func CheckComposeRun(lstat func(string) (fs.FileInfo, error), readFile func(stri
 		return err
 	}
 	return checkPlugins(lstat)
+}
+
+// ComposeIssue is why no Compose action can run on a host. The reads of the
+// modules that run Compose carry it, so that it is known before a plan.
+type ComposeIssue struct {
+	Reason  string `json:"reason" jsonschema_description:"What keeps Compose from running as root on this host."`
+	Command string `json:"command,omitempty" jsonschema_description:"The command that puts it right, for a shell on the host."`
+}
+
+// FindComposeIssue is the refusal of CheckComposeRun as an issue, or nil when
+// Compose can run.
+func FindComposeIssue(lstat func(string) (fs.FileInfo, error), readFile func(string) ([]byte, error)) *ComposeIssue {
+	err := CheckComposeRun(lstat, readFile)
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	if coded, ok := errors.AsType[*errcode.Error](err); ok {
+		text = coded.Detail
+	}
+	reason, command, _ := strings.Cut(text, commandMark)
+	return &ComposeIssue{Reason: reason, Command: command}
 }
 
 // FileOwner is the uid that owns path.
@@ -114,63 +144,122 @@ func checkDockerConfig(lstat func(string) (fs.FileInfo, error), readFile func(st
 	return nil
 }
 
-// checkPlugins checks the plugin directory and the Compose plugin, which the
-// root CLI runs: only root may be able to replace either. Every system plugin
-// directory the CLI searches first must hold no docker-compose and, when it
-// exists, be root-owned and closed to its group and others, so that no other
-// user can place a docker-compose there that the CLI would run first.
-func checkPlugins(lstat func(string) (fs.FileInfo, error)) error {
-	for _, dir := range ShadowPluginDirs {
+// composeDir is the plugin directory whose docker-compose the Docker CLI runs,
+// the first that has one, or "" when none has.
+func composeDir(lstat func(string) (fs.FileInfo, error)) (string, error) {
+	for _, dir := range append(slices.Clone(ShadowPluginDirs), PluginDir) {
 		_, err := lstat(dir + "/docker-compose")
 		if err == nil {
-			return unavailable("%s/docker-compose exists; the Docker CLI would run it instead of %s/docker-compose", dir, PluginDir)
+			return dir, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("docker: check %s/docker-compose: %w", dir, err)
+			return "", fmt.Errorf("docker: check %s/docker-compose: %w", dir, err)
 		}
-		_, err = lstat(dir)
-		if errors.Is(err, fs.ErrNotExist) {
+	}
+	return "", nil
+}
+
+// checkPlugins checks the docker-compose that the root CLI runs, whether
+// Docker's package or an administrator put it there: only root may be able to
+// replace it, so it and every directory on its path must be root-owned, closed
+// to group and others, and no symlink. A plugin directory the CLI searches
+// before that one must, when it exists, be root-owned and closed too, so that
+// no other user can place a docker-compose there that the CLI would run first.
+func checkPlugins(lstat func(string) (fs.FileInfo, error)) error {
+	found, err := composeDir(lstat)
+	if err != nil {
+		return err
+	}
+	for _, dir := range append(slices.Clone(ShadowPluginDirs), PluginDir) {
+		if dir == found {
+			return checkPlugin(lstat, dir)
+		}
+		if _, err := lstat(dir); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err != nil {
-			return fmt.Errorf("docker: check %s: %w", dir, err)
-		}
-		if err = systemPath(lstat, dir, true, ""); err != nil {
+		if err := systemPath(lstat, dir, true, "sudo rm "+dir); err != nil {
 			return err
 		}
 	}
-	if err := systemPath(lstat, PluginDir, true, ""); err != nil {
-		return err
-	}
-	return systemPath(lstat, ComposePlugin, false, "; install the Docker Compose plugin")
+	return unavailable("%s does not exist; install the Docker Compose plugin%s%s", ComposePlugin, commandMark, installPlugin)
 }
 
-func systemPath(lstat func(string) (fs.FileInfo, error), path string, dir bool, missingHint string) error {
-	info, err := lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return unavailable("%s does not exist%s", path, missingHint)
+func checkPlugin(lstat func(string) (fs.FileInfo, error), dir string) error {
+	plugin := dir + "/docker-compose"
+	remove := func(path string) string {
+		if _, err := lstat(ComposePlugin); errors.Is(err, fs.ErrNotExist) {
+			return "sudo rm " + path + " && " + installPlugin
+		}
+		return "sudo rm " + path
 	}
+	for i, c := range plugin {
+		if c != '/' {
+			continue
+		}
+		path := plugin[:max(i, 1)]
+		replace := ""
+		switch {
+		case dir == PluginDir:
+			// No one command puts a directory of Docker's package back.
+		case path == dir:
+			replace = remove(dir)
+		default:
+			// A link further up can lead to more than the plugin, so it stays.
+			replace = remove(plugin)
+		}
+		if err := systemPath(lstat, path, true, replace); err != nil {
+			return err
+		}
+	}
+	replace := reinstallPlugin
+	if dir != PluginDir {
+		replace = remove(plugin)
+	}
+	return systemPath(lstat, plugin, false, replace)
+}
+
+// systemPath checks that only root can change path, a directory or a program,
+// which exists. replace is the command that puts another in its place, "" when
+// there is none.
+func systemPath(lstat func(string) (fs.FileInfo, error), path string, dir bool, replace string) error {
+	info, err := lstat(path)
 	if err != nil {
 		return fmt.Errorf("docker: check %s: %w", path, err)
 	}
+	refused := func(command, format string, args ...any) error {
+		text := path + " " + fmt.Sprintf(format, args...) + ". Compose runs as root, so only root may be able to change the program that the Docker CLI runs for it"
+		if command != "" {
+			text += commandMark + command
+		}
+		return unavailable("%s", text)
+	}
 	if info.Mode()&fs.ModeSymlink != 0 {
-		return unavailable("%s is a symlink", path)
+		return refused(replace, "is a symlink")
 	}
 	if dir && !info.IsDir() {
-		return unavailable("%s is not a directory", path)
+		return refused(replace, "is not a directory")
 	}
 	if !dir && !info.Mode().IsRegular() {
-		return unavailable("%s is not a regular file", path)
+		return refused(replace, "is not a regular file")
 	}
 	uid, err := FileOwner(path, info)
 	if err != nil {
 		return err
 	}
+	// Whoever could write a program may have changed it already, so it is
+	// replaced, while the programs in a directory are checked on their own.
+	owner, mode := replace, replace
+	if dir {
+		owner, mode = "sudo chown root "+path, "sudo chmod go-w "+path
+	}
 	if uid != 0 {
-		return unavailable("%s is owned by uid %d, not root", path, uid)
+		return refused(owner, "is owned by uid %d, not root", uid)
 	}
 	if info.Mode().Perm()&0o022 != 0 {
-		return unavailable("%s is writable by its group or others", path)
+		return refused(mode, "is writable by its group or others")
+	}
+	if !dir && info.Mode().Perm()&0o111 == 0 {
+		return unavailable("%s is not executable, so the Docker CLI has no compose command%ssudo chmod 755 %s", path, commandMark, path)
 	}
 	return nil
 }

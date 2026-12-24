@@ -74,6 +74,18 @@ type dkHost struct {
 	db      *store.DB
 }
 
+// installCompose puts a root-owned docker-compose into the plugin directory
+// dir, with the directories on its path.
+func (h *dkHost) installCompose(dir string) {
+	for path := dir; ; path = filepath.Dir(path) {
+		h.files[path] = dkFile{Mode: fs.ModeDir | 0o755}
+		if path == "/" {
+			break
+		}
+	}
+	h.files[dir+"/docker-compose"] = dkFile{Mode: 0o755, Data: []byte("plugin")}
+}
+
 func newDKHost(t *testing.T) *dkHost {
 	t.Helper()
 	ctx := context.Background()

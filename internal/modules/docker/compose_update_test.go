@@ -498,7 +498,7 @@ func newComposeShop(t *testing.T, file string) *composeShop {
 	for p := s.dir; p != "/"; p = filepath.Dir(p) {
 		s.h.files[p] = dkFile{Mode: ccDirMode}
 	}
-	s.h.files[pluginDir], s.h.files[pluginDir+"/docker-compose"] = dkFile{Mode: ccDirMode}, dkFile{Mode: 0o755}
+	s.h.installCompose(pluginDir)
 	s.h.docker.putNetwork(dkNetwork("shop_default"))
 	s.k = s.h.dk()
 	fake := s.k.d.lstat
