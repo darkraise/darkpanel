@@ -416,7 +416,7 @@ func execMatchDocker(args []string) error {
 
 // execComposeServices is the verb of args without the services it names:
 // pull [--policy always [--ignore-pull-failures]] -- <service>+, or up ...
-// [--force-recreate] --no-deps (--scale=<service>=<n>)* -- <service>+. A name
+// [[--no-start] --force-recreate] --no-deps (--scale=<service>=<n>)* -- <service>+. A name
 // comes after --, so none is an option.
 func execComposeServices(args []string) ([]string, error) {
 	i := slices.Index(args, "--")
@@ -432,7 +432,9 @@ func execComposeServices(args []string) ([]string, error) {
 			verb = verb[:len(verb)-1]
 		}
 		if rest, alone := cutLast(verb, "--no-deps"); alone {
-			rest, _ = cutLast(rest, "--force-recreate")
+			if anew, ok := cutLast(rest, "--force-recreate"); ok {
+				rest, _ = cutLast(anew, "--no-start")
+			}
 			return rest, nil
 		}
 	}

@@ -1,10 +1,13 @@
 package update
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -91,11 +94,15 @@ func (a *fakeAPI) InspectContainer(_ context.Context, id string) (dockerapi.Cont
 	if err := a.inspectErr[id]; err != nil {
 		return dockerapi.ContainerJSON{}, err
 	}
-	c, ok := a.containers[id]
-	if !ok {
-		return dockerapi.ContainerJSON{}, errNoSuch
+	if c, ok := a.containers[id]; ok {
+		return c, nil
 	}
-	return c, nil
+	for _, c := range a.containers {
+		if c.Name == "/"+id {
+			return c, nil
+		}
+	}
+	return dockerapi.ContainerJSON{}, errNoSuch
 }
 
 func (a *fakeAPI) InspectImage(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
@@ -1229,6 +1236,160 @@ func TestUpMakesAnew(t *testing.T) {
 			}
 			if tc.fails == "" && err != nil || tc.fails != "" && (err == nil || !strings.Contains(err.Error(), tc.fails)) {
 				t.Errorf("the up answers %v, want an error with %q", err, tc.fails)
+			}
+		})
+	}
+}
+
+// Compose leaves a service that names the container of another one as it is, and
+// Docker does not start it once that one is gone.
+func TestUpJoinsTheNewContainer(t *testing.T) {
+	const (
+		all     = "up -d --no-build"
+		missing = "up -d --no-build --pull missing"
+		noStart = "up -d --no-build --pull missing --no-start --force-recreate --no-deps -- "
+		again   = "up -d --no-build --pull missing --force-recreate --no-deps -- "
+		config  = "config --format json"
+	)
+	exited := dockerapi.ContainerState{Status: "exited"}
+	for name, tc := range map[string]struct {
+		replaces bool   // the first up makes web anew
+		before   bool   // web was made anew before
+		down     bool   // and does not run
+		waits    string // the label of web
+		ended    bool   // there is a third service, which has ended
+		job      dockerapi.ContainerState
+		chain    string // whose network side uses in the files, job when set
+		names    string // the container that the files name
+		services []string
+		other    string // what fails the first up instead
+		want     []string
+		fails    string
+		starts   int // of job
+	}{
+		"a job ended, and the up makes web anew": {replaces: true, job: exited, want: []string{all, config, noStart + "job", again + "side", missing}, starts: 1},
+		"a job ended, and web was made anew":     {before: true, job: exited, want: []string{all, config, noStart + "job", again + "side", missing}, starts: 1},
+		"both run, and web was made anew":        {before: true, job: running, want: []string{all, config, again + "job side"}, starts: 1},
+		"both run, and the up makes web anew":    {replaces: true, job: running, want: []string{all, config, again + "job side"}, starts: 1},
+		"one uses the network of the other": {before: true, job: exited, chain: "shop-job-1",
+			want: []string{all, config, noStart + "job", noStart + "side", missing}, starts: 1},
+		"both run, and another job ended": {before: true, job: running, ended: true, chain: "shop-job-1",
+			want: []string{all, config, noStart + "late", again + "job", again + "side", missing}, starts: 1},
+		"the new one does not run": {before: true, down: true, job: exited, want: []string{all, config, missing + " --no-deps -- web", noStart + "job", again + "side", missing}, starts: 1},
+		"the new one does not run and waits for another": {before: true, down: true, waits: "c:service_healthy:true", job: exited,
+			want: []string{all, config, noStart + "job side", missing}, starts: 1},
+		"nothing is gone":                   {job: exited, want: []string{all}, starts: 1},
+		"no container has that name":        {before: true, job: running, names: "gone", want: []string{all, config}},
+		"one that is left out":              {before: true, job: exited, services: []string{"web"}, want: []string{"up -d --no-build --no-deps -- web"}},
+		"one that is left out does not run": {before: true, down: true, job: running, services: []string{"job"}, want: []string{"up -d --no-build --no-deps -- job", config}},
+		"the up fails for another":          {before: true, job: running, other: "port is already allocated", want: []string{all, config}, fails: "exit status 1"},
+		"the up fails for both":             {before: true, job: exited, other: "port is already allocated", want: []string{all, config, noStart + "job", again + "side", missing}, fails: "exit status 1"},
+		"the up fails with none gone":       {job: exited, other: "port is already allocated", want: []string{all}, fails: "exit status 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, run, d := shopRig()
+			delete(api.containers, "c-db")
+			web := api.containers["c-web"]
+			file := cmp.Or(tc.names, "shop-web-1")
+			joins := func(id string) dockerapi.HostConfig { return dockerapi.HostConfig{NetworkMode: "container:" + id} }
+			names := []string{"job", "side"}
+			if tc.ended {
+				names = append(names, "late")
+			}
+			for _, s := range names {
+				api.add("shop", s, "c-"+s, "sha256:x", "busybox", running, "no")
+				c := api.containers["c-"+s]
+				c.HostConfig = joins("c-web")
+				if s == "side" && tc.chain != "" {
+					c.HostConfig = joins("c-job")
+				}
+				api.containers["c-"+s] = c
+			}
+			api.setState("c-job", tc.job)
+			if tc.ended {
+				api.setState("c-late", exited)
+			}
+			starts, made := 0, 0
+			anew := func(service string, started bool) {
+				id := ""
+				for i, c := range api.containers {
+					if c.Name == "/shop-"+service+"-1" {
+						id = i
+					}
+				}
+				c := api.containers[id]
+				delete(api.containers, id)
+				made++
+				c.ID, c.State = fmt.Sprintf("c-%s-%d", service, made), dockerapi.ContainerState{Status: "created"}
+				if started {
+					c.State = running
+				}
+				if mode := map[string]string{"job": file, "late": file, "side": cmp.Or(tc.chain, file)}[service]; mode != "" {
+					for _, o := range api.containers {
+						if o.Name == "/"+mode {
+							c.HostConfig = joins(o.ID)
+						}
+					}
+				}
+				api.containers[c.ID] = c
+				if service == "job" && started {
+					starts++
+				}
+			}
+			if tc.before {
+				delete(api.containers, "c-web")
+				web.ID = "c-web2"
+				if web.Config.Labels[dependsLabel] = tc.waits; tc.down {
+					web.State = exited
+				}
+				api.containers["c-web2"] = web
+			}
+			ups := 0
+			run.answer = func(_ context.Context, cmd core.Cmd, verb string) *core.CmdResult {
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				if verb == "config" {
+					return &core.CmdResult{Stdout: fmt.Appendf(nil, `{"services": {"web": {}, "job": {"network_mode": "container:%s"}, "late": {"network_mode": "container:%[1]s"}, "side": {"network_mode": "container:%s"}}}`, file, cmp.Or(tc.chain, file))}
+				}
+				if ups++; ups == 1 && tc.replaces {
+					anew("web", true)
+				}
+				names := slices.Index(cmd.Args, "--")
+				if slices.Contains(cmd.Args, "--force-recreate") {
+					for _, s := range cmd.Args[names+1:] {
+						anew(s, !slices.Contains(cmd.Args, "--no-start"))
+					}
+					return &core.CmdResult{}
+				}
+				if tc.other != "" {
+					return &core.CmdResult{ExitCode: 1, Stderr: []byte(tc.other)}
+				}
+				for _, id := range slices.Sorted(maps.Keys(api.containers)) {
+					c := api.containers[id]
+					if c.State.Running || names > 0 && !slices.Contains(cmd.Args[names:], c.Config.Labels[serviceLabel]) {
+						continue
+					}
+					owner, shares := strings.CutPrefix(c.HostConfig.NetworkMode, "container:")
+					if _, ok := api.containers[owner]; shares && !ok {
+						return &core.CmdResult{ExitCode: 1, Stderr: []byte("Error response from daemon: joining network namespace of container: No such container: " + owner)}
+					}
+					c.State = running
+					api.containers[id] = c
+					if c.Config.Labels[serviceLabel] == "job" {
+						starts++
+					}
+				}
+				return &core.CmdResult{}
+			}
+			err := up(context.Background(), d, shop, tc.services)
+			if got := run.vectors(); !slices.Equal(got, prefixed(tc.want)) {
+				t.Errorf("Compose ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(prefixed(tc.want), "\n"))
+			}
+			if tc.fails == "" && err != nil || tc.fails != "" && (err == nil || !strings.Contains(err.Error(), tc.fails)) {
+				t.Errorf("the up answers %v, want an error with %q", err, tc.fails)
+			}
+			if starts != tc.starts {
+				t.Errorf("the job was started %d times, want %d", starts, tc.starts)
 			}
 		})
 	}

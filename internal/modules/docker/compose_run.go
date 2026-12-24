@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -231,8 +232,27 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 			lines = append(lines, startLines(of)...)
 		}
 	}
+	lost, err := update.CutOff(ctx, k.d.docker, r.Resolved, cs, func(name string) bool { return starts(r, name) })
+	sure = sure && err == nil
+	for _, c := range lost {
+		if s := serviceOf(c.Config.Labels); s != "" && !anew[s] && r.Config.Services[s].Containers() > 0 {
+			recreated(s, "service %s%s", s, becauseGone)
+		}
+	}
 	lines = append(lines, sharedLines(r.Config, cs, users, anew)...)
 	return lines, sure && len(anew) == 0
+}
+
+const becauseGone = " is recreated, because the container whose network, processes or IPC it uses is gone"
+
+// starts reports whether container name is one that an up of r starts or makes.
+func starts(r composeRun, name string) bool {
+	for key, s := range r.Config.Services {
+		if s.Containers() > 0 && name == cmp.Or(s.ContainerName, r.Project.Name+"-"+key+"-1") {
+			return true
+		}
+	}
+	return false
 }
 
 // sharedLines name what an up that makes the services in anew so takes along: the
@@ -240,37 +260,37 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 // anew too, and those of users, which use the network of a container in cs, that
 // it leaves without one. It adds to anew.
 func sharedLines(cfg compose.Config, cs, users []dockerapi.ContainerJSON, anew map[string]bool) []core.DiffLine {
-	along := func(s, of string) core.DiffLine {
-		return core.DiffLine{Op: "+", Text: fmt.Sprintf("service %s is recreated along with service %s, whose network, processes or IPC it uses", s, of)}
+	// whose is the service in anew that s shares with, by its name in the files or
+	// by the name of its container.
+	whose := func(s string) string {
+		if i := slices.IndexFunc(cfg.Services[s].Shares, func(o string) bool { return anew[o] }); i >= 0 {
+			return cfg.Services[s].Shares[i]
+		}
+		for _, u := range containersOf(users, s) {
+			if owner, _ := ownerIn(cs, u); anew[serviceOf(owner.Config.Labels)] && len(notIn(cs, []dockerapi.ContainerJSON{u})) == 0 {
+				return serviceOf(owner.Config.Labels)
+			}
+		}
+		return ""
 	}
 	var lines []core.DiffLine
 	for more := true; more; {
 		more = false
 		for _, s := range slices.Sorted(maps.Keys(cfg.Services)) {
-			shares := cfg.Services[s].Shares
-			i := slices.IndexFunc(shares, func(o string) bool { return anew[o] })
-			if i < 0 || anew[s] || len(containersOf(cs, s)) == 0 {
+			if anew[s] || len(containersOf(cs, s)) == 0 {
 				continue
 			}
-			anew[s], more = true, true
-			lines = append(lines, along(s, shares[i]))
+			if of := whose(s); of != "" {
+				anew[s], more = true, true
+				lines = append(lines, core.DiffLine{Op: "+", Text: fmt.Sprintf("service %s is recreated along with service %s, whose network, processes or IPC it uses", s, of)})
+			}
 		}
 	}
-	var lost []dockerapi.ContainerJSON
-	for _, u := range users {
+	lost := slices.DeleteFunc(slices.Clone(users), func(u dockerapi.ContainerJSON) bool {
 		owner, _ := ownerIn(cs, u)
-		of, s := serviceOf(owner.Config.Labels), serviceOf(u.Config.Labels)
-		_, declared := cfg.Services[s]
-		switch {
-		case !anew[of]:
-		case !declared || len(notIn(cs, []dockerapi.ContainerJSON{u})) > 0:
-			lost = append(lost, u)
-		case !anew[s]:
-			// Its files name the container and not the service.
-			anew[s] = true
-			lines = append(lines, along(s, of))
-		}
-	}
+		_, declared := cfg.Services[serviceOf(u.Config.Labels)]
+		return !anew[serviceOf(owner.Config.Labels)] || declared && len(notIn(cs, []dockerapi.ContainerJSON{u})) == 0
+	})
 	return append(lines, lostLines(cs, lost, onceRecreated)...)
 }
 

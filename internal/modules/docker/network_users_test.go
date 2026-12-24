@@ -293,6 +293,29 @@ func TestComposePlansNameWhatLosesItsNetwork(t *testing.T) {
 	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "container:shop-web-1"}, "web": `+csNginx+`}`, "")
 	w.hashes("side " + uwHash + "\nweb another\n")
 	check("up of a service that names the container", k.composeUp(), along, recreated)
+
+	w.declare(`{"chain": {"image": "nginx:1.27", "network_mode": "container:shop-side-1"}, "side": {"image": "nginx:1.27", "network_mode": "container:shop-web-1"}, "web": `+csNginx+`}`, "")
+	w.add("chain", 1, dkRunning, nuUses("shop-side-1"), func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil })
+	w.hashes("chain " + uwHash + "\nside " + uwHash + "\nweb another\n")
+	const further = "+service chain is recreated along with service side, whose network, processes or IPC it uses"
+	check("up of a chain of names", k.composeUp(), along, further, recreated)
+
+	w.hashes("chain " + uwHash + "\nside " + uwHash + "\nweb " + uwHash + "\n")
+	w.add("side", 1, dkRunning, nuUses("an earlier web"), func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil })
+	const gone = "+service side is recreated, because the container whose network, processes or IPC it uses is gone"
+	check("up after web was made anew", k.composeUp(), gone, further)
+	check("update after web was made anew", k.composeUpdate(), gone, recreated)
+	web, _ := w.h.docker.container("shop-web-1")
+	if err := w.h.docker.RemoveContainer(context.Background(), web.ID, dockerapi.RemoveContainerOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	check("up after web was removed", k.composeUp(), gone, further)
+	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "container:other"}}`, "")
+	check("up without the container that side names", k.composeUp())
+	w.h.docker.put(dkContainer("other"))
+	check("up while the one that side names does not run", k.composeUp())
+	w.h.docker.put(dkContainer("other", dkRunning))
+	check("up while the one that side names runs", k.composeUp(), gone, "-container shop-chain-1 uses the network of container shop-side-1: once that one is recreated, it has none and does not start again until it is made anew too")
 }
 
 // A restart reaches those alone that use the network of the container itself.

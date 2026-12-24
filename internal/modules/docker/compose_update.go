@@ -425,6 +425,10 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
+	lost, err := update.CutOff(ctx, h.k.d.docker, r.Resolved, updated, func(string) bool { return false })
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
 	diff := planKept(r.composeRun, "pull, then up -d --no-build of "+strings.Join(r.Services, ", "), "an update")
 	for _, s := range r.Services {
 		// The containers run the configuration the files declare, or
@@ -449,6 +453,11 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 		if other := r.joined(c); other != "" {
 			diff = append(diff, core.DiffLine{Op: "-", Text: "container " + containerName(c) + " uses the network, processes or IPC of service " + other +
 				": once that one is recreated, it does not work again until it is made anew too, as docker.compose.up does"})
+		}
+	}
+	for _, s := range r.Services {
+		if len(containersOf(lost, s)) > 0 {
+			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + becauseGone})
 		}
 	}
 	diff = append(diff, lostLines(updated, notIn(r.Containers, users), onceRecreated)...)

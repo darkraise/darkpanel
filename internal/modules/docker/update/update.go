@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -192,7 +193,7 @@ func Up(ctx context.Context, d Deps, p Project) error { return up(ctx, d, p, nil
 // need what the first run frees, such as a port that another service had. When
 // the first run fails they keep running, unless it waited for one of them, or for
 // one that depends on them. Last come those that use the network, processes, IPC
-// or volumes of a container that another one took the place of.
+// or volumes of a container that another one took the place of, now or before.
 func up(ctx context.Context, d Deps, p Project, services []string, flags ...string) error {
 	if err := ClearCut(ctx, d.Docker, p.Name, services...); err != nil {
 		return err
@@ -211,7 +212,81 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 		}
 		return p.upAlone(ctx, d, services, verb...)
 	}
-	err = run(flags...)
+	in := func(c dockerapi.ContainerJSON) bool {
+		return len(services) == 0 || slices.Contains(services, c.Config.Labels[serviceLabel])
+	}
+	declared := sync.OnceValues(func() (map[string]service, error) { return p.declared(ctx, d.Exec) })
+	lostIn := func(cs []dockerapi.ContainerJSON) (cut, error) {
+		cs = slices.DeleteFunc(slices.Clone(cs), func(c dockerapi.ContainerJSON) bool { return !in(c) })
+		return cutOff(ctx, d.Docker, cs, declared, func(string) bool { return false })
+	}
+	// The images are those that the first run used.
+	again := func(cs []dockerapi.ContainerJSON, flags ...string) error {
+		verb := append([]string{"up", "-d", "--no-build", "--pull", "missing"}, flags...)
+		return p.upAlone(ctx, d, servicesOf(cs), append(verb, "--force-recreate")...)
+	}
+	const after = "after the one whose network, processes, IPC or volumes it uses"
+	// Compose starts a container that does not run, such as a job that has ended,
+	// and Docker does not when the one whose network it uses is gone. The next run
+	// starts such a one after what it waits for, and a job only once. Compose knows
+	// no order between a container and one that names it, so the others come first:
+	// the new one, whose start the failure may have cut off, unless it waits for
+	// something itself, and those that ran.
+	joining := func(err error) error {
+		if err == nil || errcode.From(err).Code != errcode.DockerComposeUnavailable {
+			return err
+		}
+		var now []dockerapi.ContainerJSON
+		var found cut
+		look := func() (err error) {
+			if now, err = containers(ctx, d.Docker, p.Name); err == nil {
+				found, err = lostIn(now)
+			}
+			return err
+		}
+		var unready waitedFor
+		if look() != nil {
+			return err
+		}
+		stopped := func(c dockerapi.ContainerJSON) bool { return !c.State.Running }
+		awaited := errors.As(err, &unready) && unready.needs(now, servicesOf(found.lost))
+		if !awaited && !slices.ContainsFunc(found.lost, stopped) {
+			return err
+		}
+		first := slices.DeleteFunc(slices.Clone(now), func(c dockerapi.ContainerJSON) bool {
+			return !in(c) || !slices.Contains(found.down, c.ID) || c.Config.Labels[dependsLabel] != ""
+		})
+		if len(first) > 0 {
+			if err := p.upAlone(ctx, d, servicesOf(first), "up", "-d", "--no-build", "--pull", "missing"); err != nil {
+				return err
+			}
+			if err := look(); err != nil {
+				return err
+			}
+		}
+		// Another one may use the network of one that this makes anew.
+		for len(found.lost) > 0 {
+			idle := slices.DeleteFunc(slices.Clone(found.lost), func(c dockerapi.ContainerJSON) bool {
+				return !stopped(c) && len(without([]dockerapi.ContainerJSON{c}, found.waiting)) > 0
+			})
+			for _, some := range []struct {
+				cs    []dockerapi.ContainerJSON
+				flags []string
+			}{{idle, []string{"--no-start"}}, {without(found.lost, idle), nil}} {
+				if len(some.cs) == 0 {
+					continue
+				}
+				if err := again(some.cs, some.flags...); err != nil {
+					return led("service "+strings.Join(servicesOf(some.cs), ", ")+" could not be made anew "+after, err)
+				}
+			}
+			if err := look(); err != nil {
+				return err
+			}
+		}
+		return run("--pull", "missing")
+	}
+	err = joining(run(flags...))
 	var unready waitedFor
 	waited := errors.As(err, &unready)
 	if len(was) == 0 || err != nil && !waited {
@@ -228,19 +303,17 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 	// starts it, so one that did not run has them, and a job must not run twice.
 	old := slices.DeleteFunc(slices.Clone(was), func(o dockerapi.ContainerJSON) bool {
 		s := o.Config.Labels[serviceLabel]
-		return !slices.Contains(p.Anew, s) || len(services) > 0 && !slices.Contains(services, s) || !o.State.Running || !stays(o)
+		return !slices.Contains(p.Anew, s) || !in(o) || !o.State.Running || !stays(o)
 	})
 	if waited && (len(old) == 0 || !unready.needs(now, servicesOf(old))) {
 		return err
 	}
-	// The images are those that the first run used.
 	remake := func(cs []dockerapi.ContainerJSON, why string) error {
-		names := servicesOf(cs)
-		err := p.upAlone(ctx, d, names, "up", "-d", "--no-build", "--pull", "missing", "--force-recreate")
+		err := again(cs)
 		if err == nil {
 			return nil
 		}
-		lead := "service " + strings.Join(names, ", ") + " could not be made anew " + why
+		lead := "service " + strings.Join(servicesOf(cs), ", ") + " could not be made anew " + why
 		if !waited {
 			lead = "the project is up, but " + lead
 		}
@@ -252,7 +325,7 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 		}
 	}
 	if waited {
-		if err := run("--pull", "missing"); err != nil {
+		if err := joining(run("--pull", "missing")); err != nil {
 			return err
 		}
 		waited = false
@@ -264,37 +337,44 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 	gone := slices.DeleteFunc(was, func(o dockerapi.ContainerJSON) bool {
 		return stays(o) || !slices.ContainsFunc(now, func(c dockerapi.ContainerJSON) bool { return c.Name == o.Name })
 	})
-	for gone = append(gone, old...); len(gone) > 0; now = nil {
-		// The first look at the containers is good for this until one was remade.
-		cs := now
-		if now == nil || len(old) > 0 {
-			if cs, err = containers(ctx, d.Docker, p.Name); err != nil {
+	// The first look at the containers is good for this until one was remade.
+	fresh := len(old) == 0
+	for gone = append(gone, old...); ; fresh = false {
+		if !fresh {
+			if now, err = containers(ctx, d.Docker, p.Name); err != nil {
 				return err
 			}
 		}
-		cs = slices.DeleteFunc(cs, func(c dockerapi.ContainerJSON) bool {
-			return len(services) > 0 && !slices.Contains(services, c.Config.Labels[serviceLabel]) ||
-				!slices.ContainsFunc(gone, func(o dockerapi.ContainerJSON) bool { return uses(c, o) })
-		})
-		if len(cs) == 0 {
-			return nil
-		}
-		declared, err := p.declared(ctx, d.Exec)
+		found, err := lostIn(now)
 		if err != nil {
 			return err
 		}
-		gone = slices.DeleteFunc(cs, func(c dockerapi.ContainerJSON) bool {
-			_, ok := declared[c.Config.Labels[serviceLabel]]
-			return !ok
+		users := slices.DeleteFunc(now, func(c dockerapi.ContainerJSON) bool {
+			return !in(c) || !slices.ContainsFunc(gone, func(o dockerapi.ContainerJSON) bool { return uses(c, o) })
 		})
-		if len(gone) == 0 {
+		if len(users) > 0 {
+			all, err := declared()
+			if err != nil {
+				return err
+			}
+			users = slices.DeleteFunc(users, func(c dockerapi.ContainerJSON) bool {
+				_, ok := all[c.Config.Labels[serviceLabel]]
+				return !ok
+			})
+		}
+		if gone = append(users, without(found.lost, found.waiting)...); len(gone) == 0 {
 			return nil
 		}
-		if err := remake(gone, "after the one whose network, processes, IPC or volumes it uses"); err != nil {
+		if err := remake(gone, after); err != nil {
 			return err
 		}
 	}
-	return nil
+}
+
+// without are the containers of cs of services that have none in others.
+func without(cs, others []dockerapi.ContainerJSON) []dockerapi.ContainerJSON {
+	names := servicesOf(others)
+	return slices.DeleteFunc(slices.Clone(cs), func(c dockerapi.ContainerJSON) bool { return slices.Contains(names, c.Config.Labels[serviceLabel]) })
 }
 
 // servicesOf are the services of cs, sorted.
@@ -340,6 +420,86 @@ func uses(c, o dockerapi.ContainerJSON) bool {
 	h := c.HostConfig
 	return slices.Contains([]string{h.NetworkMode, h.PidMode, h.IpcMode}, "container:"+o.ID) ||
 		slices.ContainsFunc(h.VolumesFrom, func(v string) bool { id, _, _ := strings.Cut(v, ":"); return id == o.ID })
+}
+
+// CutOff are those of cs that use the network, processes or IPC of a container
+// that Docker has no more, and whose service in resolved, the output of docker
+// compose config --format json, names one that runs in its place, or that made says
+// an up starts. One that runs has no network, one that does not cannot
+// start, and Compose makes neither anew: the name in the files is the same.
+func CutOff(ctx context.Context, api API, resolved []byte, cs []dockerapi.ContainerJSON, made func(name string) bool) ([]dockerapi.ContainerJSON, error) {
+	found, err := cutOff(ctx, api, cs, func() (map[string]service, error) { return servicesIn(resolved) }, made)
+	return without(found.lost, found.waiting), err
+}
+
+// cut is what CutOff finds. For those of lost that are waiting, the one that took
+// the place of the one they use does not run: down has it by its ID.
+type cut struct {
+	lost, waiting []dockerapi.ContainerJSON
+	down          []string
+}
+
+func cutOff(ctx context.Context, api API, cs []dockerapi.ContainerJSON, declared func() (map[string]service, error), made func(string) bool) (found cut, err error) {
+	// look answers no ID when Docker has no such container.
+	look := func(container string) (dockerapi.ContainerJSON, error) {
+		c, err := api.InspectContainer(ctx, container)
+		if dockerapi.IsNotFound(err) {
+			return dockerapi.ContainerJSON{}, nil
+		}
+		if err != nil {
+			return c, engine.Failed("Docker could not inspect container "+container, err)
+		}
+		return c, nil
+	}
+	var services map[string]service
+	for _, c := range cs {
+		gone, back := false, true
+		var down []string
+		for i, mode := range []string{c.HostConfig.NetworkMode, c.HostConfig.PidMode, c.HostConfig.IpcMode} {
+			id, ok := strings.CutPrefix(mode, "container:")
+			if !ok {
+				continue
+			}
+			o, err := look(id)
+			if err != nil {
+				return cut{}, err
+			}
+			if o.ID != "" {
+				continue
+			}
+			gone = true
+			if services == nil {
+				if services, err = declared(); err != nil {
+					return cut{}, err
+				}
+			}
+			s := services[c.Config.Labels[serviceLabel]]
+			name, ok := strings.CutPrefix([]string{s.NetworkMode, s.Pid, s.Ipc}[i], "container:")
+			if !ok {
+				back = false
+				continue
+			}
+			if o, err = look(name); err != nil {
+				return cut{}, err
+			}
+			switch {
+			case made(name):
+			case o.ID == "":
+				back = false
+			case !o.State.Running:
+				down = append(down, o.ID)
+			}
+		}
+		if !gone || !back {
+			continue
+		}
+		found.lost = append(found.lost, c)
+		found.down = append(found.down, down...)
+		if len(down) > 0 {
+			found.waiting = append(found.waiting, c)
+		}
+	}
+	return found, nil
 }
 
 // SeeWhy comes before the HostCommand that shows why a run failed.
@@ -445,6 +605,22 @@ type service struct {
 	Image    string                          `json:"image"`
 	Volumes  []struct{ Type, Source string } `json:"volumes"`
 	PreStart []struct{ Image string }        `json:"pre_start"`
+
+	NetworkMode string `json:"network_mode"`
+	Pid         string `json:"pid"`
+	Ipc         string `json:"ipc"`
+}
+
+// servicesIn are the services of resolved, the output of docker compose config
+// --format json.
+func servicesIn(resolved []byte) (map[string]service, error) {
+	var cfg struct {
+		Services map[string]service `json:"services"`
+	}
+	if json.Unmarshal(resolved, &cfg) != nil {
+		return nil, errors.New("update: docker compose config answered no JSON")
+	}
+	return cfg.Services, nil
 }
 
 // declared are the services that p's files have with its profiles. The error
@@ -460,13 +636,7 @@ func (p Project) declared(ctx context.Context, x core.Runner) (map[string]servic
 	if res.ExitCode != 0 {
 		return nil, failure(p, args, "config", res)
 	}
-	var cfg struct {
-		Services map[string]service `json:"services"`
-	}
-	if json.Unmarshal(res.Stdout, &cfg) != nil {
-		return nil, fmt.Errorf("update: docker compose config for %s answered no JSON", p.label())
-	}
-	return cfg.Services, nil
+	return servicesIn(res.Stdout)
 }
 
 // images are the references that the services of p name, or services alone when
