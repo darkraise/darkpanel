@@ -6,6 +6,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // engineResource is docker.engine: the daemon's version and counts and what
@@ -36,6 +37,9 @@ func (k dk) engine(ctx context.Context, _ core.Env) (Engine, error) {
 			}, nil
 		}
 		err = fmt.Errorf("docker: read the engine's counts: %w", infoErr)
+		if dockerapi.IsAnswer(infoErr) {
+			err = engine.Unusable("read the engine's counts", infoErr)
+		}
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return Engine{}, ctxErr

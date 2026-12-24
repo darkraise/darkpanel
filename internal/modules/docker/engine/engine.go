@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -77,6 +78,8 @@ func Probe(ctx context.Context, api API) (dockerapi.VersionInfo, error) {
 		return dockerapi.VersionInfo{}, fmt.Errorf("docker: the Docker socket %s is missing; install Docker Engine and start it", dockerapi.DefaultSocket)
 	case errors.Is(err, dockerapi.ErrUnavailable):
 		return dockerapi.VersionInfo{}, fmt.Errorf("docker: the Docker daemon is not reachable on %s: %w", dockerapi.DefaultSocket, err)
+	case dockerapi.IsAnswer(err):
+		return dockerapi.VersionInfo{}, Unusable("ask the daemon for its version", err)
 	case err != nil:
 		return dockerapi.VersionInfo{}, fmt.Errorf("docker: ask the daemon for its version: %w", err)
 	}
@@ -89,6 +92,14 @@ func Probe(ctx context.Context, api API) (dockerapi.VersionInfo, error) {
 		return dockerapi.VersionInfo{}, fmt.Errorf("docker: the Docker API is %s; Docker Engine 25 (API %s) or later is needed", v.APIVersion, dockerapi.MinAPIVersion)
 	}
 	return v, nil
+}
+
+// Unusable is the reason that the daemon answered what, a question about itself,
+// with the error err. Everybody who reads the host sees it, and the agent's log
+// has Docker's words.
+func Unusable(what string, err error) error {
+	slog.Warn("docker: "+what, "error", err)
+	return errors.New("docker: " + what + ": " + ForEveryone(err))
 }
 
 // ParseAPIVersion reads "<major>.<minor>" as two non-negative integers, the
