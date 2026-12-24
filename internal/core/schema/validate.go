@@ -139,11 +139,46 @@ func leaves(e *jsonschema.ValidationError, out []errcode.FieldError) []errcode.F
 	case *kind.Type:
 		out = append(out, errcode.FieldError{Path: at, Message: fmt.Sprintf("got %s, want %s", k.Got, strings.Join(k.Want, " or "))})
 	default:
-		// The library's own messages quote the failing value, so only the
-		// keyword is named.
-		out = append(out, errcode.FieldError{Path: at, Message: fmt.Sprintf("value fails the %q constraint", strings.Join(k.KeywordPath(), "/"))})
+		out = append(out, errcode.FieldError{Path: at, Message: constraint(k)})
 	}
 	return out
+}
+
+// maxPattern is the longest pattern a message shows; a longer one says nothing
+// to a reader.
+const maxPattern = 80
+
+// constraint says what the schema asks of a value that fails k. The library's
+// own messages quote the value, so none of them is used.
+func constraint(k jsonschema.ErrorKind) string {
+	switch k := k.(type) {
+	case *kind.Pattern:
+		if len(k.Want) <= maxPattern {
+			return "must match the pattern " + k.Want
+		}
+	case *kind.MinLength:
+		if k.Want == 1 {
+			return "must not be empty"
+		}
+		return fmt.Sprintf("must have at least %d characters", k.Want)
+	case *kind.MaxLength:
+		return fmt.Sprintf("must have at most %d characters", k.Want)
+	case *kind.Minimum:
+		return "must be at least " + k.Want.RatString()
+	case *kind.Maximum:
+		return "must be at most " + k.Want.RatString()
+	case *kind.MinItems:
+		return fmt.Sprintf("must have at least %d items", k.Want)
+	case *kind.MaxItems:
+		return fmt.Sprintf("must have at most %d items", k.Want)
+	case *kind.Enum:
+		want := make([]string, len(k.Want))
+		for i, v := range k.Want {
+			want[i] = fmt.Sprint(v)
+		}
+		return "must be one of " + strings.Join(want, ", ")
+	}
+	return fmt.Sprintf("value fails the %q constraint", strings.Join(k.KeywordPath(), "/"))
 }
 
 // pointer renders an instance location as a JSON pointer ("" for the root).
