@@ -123,17 +123,31 @@ func (h unitHandler) check(ctx context.Context, env core.Env, in UnitInput) (cor
 		}
 		d.merge(p.need)
 	}
-	if (h.op == opEnable || h.op == opDisable) && u.UnitFileState != "enabled" && u.UnitFileState != "disabled" {
-		state := u.UnitFileState
-		if state == "" {
-			state = "without a unit file"
-		}
-		return core.UnitInfo{}, demands{}, invalid("/unit", fmt.Sprintf("%s is %s; only an enabled or disabled unit can be %sd", u.ID, state, h.op))
+	if why := h.noBoot(u); why != "" {
+		return core.UnitInfo{}, demands{}, invalid("/unit", why)
 	}
 	if why := h.noChange(u); why != "" {
 		return core.UnitInfo{}, demands{}, invalid("/unit", why)
 	}
 	return u, d, nil
+}
+
+// noBoot is why u can be neither enabled nor disabled, or "".
+func (h unitHandler) noBoot(u core.UnitInfo) string {
+	if h.op != opEnable && h.op != opDisable {
+		return ""
+	}
+	switch u.UnitFileState {
+	case "enabled", "disabled":
+		return ""
+	case "masked", "masked-runtime":
+		return fmt.Sprintf("%s is masked; run systemctl unmask %s on the host first", u.ID, u.ID)
+	case "static":
+		return fmt.Sprintf("%s is static: its unit file has no [Install] section, so it cannot be %sd", u.ID, h.op)
+	case "":
+		return fmt.Sprintf("%s is without a unit file; only an enabled or disabled unit can be %sd", u.ID, h.op)
+	}
+	return fmt.Sprintf("%s is %s; only an enabled or disabled unit can be %sd", u.ID, u.UnitFileState, h.op)
 }
 
 // noChange is why op would leave u as it is, or "". Such a change is

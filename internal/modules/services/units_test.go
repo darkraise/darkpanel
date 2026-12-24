@@ -470,6 +470,22 @@ func TestStopNamesWhatStartsTheUnitAgain(t *testing.T) {
 	}
 }
 
+func TestEnableOfAUnitWithoutABootState(t *testing.T) {
+	for state, want := range map[string]string{
+		"masked":    "x.service is masked; run systemctl unmask x.service on the host first",
+		"static":    "x.service is static: its unit file has no [Install] section, so it cannot be enabled",
+		"generated": "x.service is generated; only an enabled or disabled unit can be enabled",
+		"":          "x.service is without a unit file; only an enabled or disabled unit can be enabled",
+	} {
+		r := newRig(t, unit("x.service", func(u *core.UnitInfo) { u.UnitFileState = state }))
+		_, err := unitHandler{m: r.module(), op: opEnable}.Plan(context.Background(), r.env(adminP), UnitInput{Unit: "x.service"})
+		wantCode(t, "enable of a unit that is "+state, err, errcode.InvalidInput)
+		if d := errcode.From(err).Detail; d != want {
+			t.Errorf("detail %q, want %q", d, want)
+		}
+	}
+}
+
 func TestStopWaitsForAUnitThatIsDeactivating(t *testing.T) {
 	r := newRig(t, unit("nginx.service", func(u *core.UnitInfo) { u.ActiveState = "inactive" }))
 	r.units.states = []core.UnitState{{LoadState: "loaded", ActiveState: "deactivating"}}
@@ -570,7 +586,7 @@ func TestSystemdRefusalIsShown(t *testing.T) {
 		want       string
 	}{
 		{"JobTypeNotApplicable", "Job type reload is not applicable for unit nginx.service.", errcode.ServicesNotPossible, "unit nginx.service does not support it"},
-		{"UnitMasked", "Unit dep.socket is masked.", errcode.ServicesNotPossible, "unit dep.socket is masked"},
+		{"UnitMasked", "Unit dep.socket is masked.", errcode.ServicesNotPossible, "unit dep.socket is masked; run systemctl unmask dep.socket on the host first"},
 		{"OnlyByDependency", "Operation refused, unit nginx.service may be requested by dependency only (it is configured to refuse manual start/stop).",
 			errcode.ServicesNotPossible, "only other units start or stop unit nginx.service, by its own settings"},
 		{"Strange", "something with token=x", errcode.ServicesRefused, "something with token=x"},

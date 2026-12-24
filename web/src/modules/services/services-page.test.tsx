@@ -127,6 +127,19 @@ describe("menus by unit and role", () => {
     }
   })
 
+  test.each([
+    ["logrotate.service", { enabled: "static" }, { Enable: "Static: no [Install] section in its unit file", Disable: "Static: no [Install] section in its unit file" }],
+    ["cron.service", { load: "masked", enabled: "masked" }, { Start: "Masked on the host", Restart: "Masked on the host", Reload: "Masked on the host", Enable: "Masked on the host", Disable: "Masked on the host" }],
+    ["apt-daily.timer", {}, { Reload: "Only a service can reload" }],
+    ["run.mount", { enabled: "generated" }, Object.fromEntries(["Start", "Stop", "Restart", "Reload", "Enable", "Disable"].map((op) => [op, "Only services, sockets and timers can be changed"]))],
+  ])("%s has what can never work disabled with its reason", async (name, change, want) => {
+    const unit = { ...unitsDefault[0], name, type: name.slice(name.lastIndexOf(".") + 1), ...change }
+    render({ body: { output: { units: [unit] } } })
+    await userEvent.setup().click(await screen.findByRole("button", { name: `Actions for ${name}` }))
+    const off = (await screen.findAllByRole("menuitem")).filter((i) => (i.getAttribute("aria-disabled") ?? i.getAttribute("data-disabled")) !== null)
+    expect(Object.fromEntries(off.map((i) => [i.firstElementChild?.firstChild?.textContent, i.querySelector("span span")?.textContent]))).toEqual(want)
+  })
+
   test("a viewer sees no menu", async () => {
     render({ body: { output: { units: unitsDefault } } }, "read")
     await screen.findByText("nginx.service")

@@ -274,7 +274,7 @@ func SystemdCause(err error, unit string) string {
 	}
 	switch strings.TrimPrefix(dbusErr.Name, systemdDest+".") {
 	case "UnitMasked":
-		return "unit " + unit + " is masked"
+		return "unit " + unit + " is masked; run systemctl unmask " + unit + " on the host first"
 	case "NoSuchUnit":
 		return "there is no unit " + unit
 	case "OnlyByDependency":
@@ -282,7 +282,7 @@ func SystemdCause(err error, unit string) string {
 	case "JobTypeNotApplicable":
 		return "unit " + unit + " does not support it"
 	case "BadUnitSetting":
-		return "the unit file of " + unit + " has a wrong setting"
+		return "the unit file of " + unit + " has a wrong setting; its logs name the line"
 	case "TransactionIsDestructive":
 		return "another start or stop is under way that it would cancel"
 	}

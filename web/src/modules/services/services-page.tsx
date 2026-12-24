@@ -61,10 +61,22 @@ type Op = "start" | "stop" | "restart" | "reload" | "enable" | "disable"
 const OP_LABEL: Record<Op, string> = { start: "Start", stop: "Stop", restart: "Restart", reload: "Reload", enable: "Enable", disable: "Disable" }
 const DONE: Record<Op, string> = { start: "started", stop: "stopped", restart: "restarted", reload: "reloaded", enable: "enabled at boot", disable: "disabled at boot" }
 
+// never says why op can never work on u, or "". The agent refuses it too.
+function never(u: Unit, op: Op): string {
+  if (u.name.startsWith("darkpanel-")) return OWN_UNITS_REASON
+  if (!["service", "socket", "timer"].includes(u.type)) return "Only services, sockets and timers can be changed"
+  if (op !== "stop" && u.load === "masked") return "Masked on the host"
+  if (op === "reload" && u.type !== "service") return "Only a service can reload"
+  if (op === "enable" || op === "disable") {
+    if (u.enabled === "static") return "Static: no [Install] section in its unit file"
+    if (u.enabled !== "enabled" && u.enabled !== "disabled") return `At boot: ${atBoot(u.enabled)}`
+  }
+  return ""
+}
+
 // UnitMenu is a row's menu: operators drive the unit, admins also enable and
-// disable it at boot; Darkpanel's own units show the items disabled.
+// disable it at boot. An item that can never work is disabled with its reason.
 function UnitMenu({ unit, admin, onOp, onLogs }: { unit: Unit; admin: boolean; onOp: (op: Op) => void; onLogs: () => void }) {
-  const own = unit.name.startsWith("darkpanel-")
   const ops: Op[] = admin ? ["start", "stop", "restart", "reload", "enable", "disable"] : ["start", "stop", "restart", "reload"]
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus(onOp)
   // logs: View logs was picked, so the closing menu leaves focus to the
@@ -86,14 +98,17 @@ function UnitMenu({ unit, admin, onOp, onLogs }: { unit: Unit; admin: boolean; o
           document.getElementById("journal-unit")?.focus()
         }}
       >
-        {ops.map((op) => (
-          <DropdownMenuItem key={op} disabled={own} onSelect={() => pick(op)}>
-            <span className="flex flex-col">
-              {OP_LABEL[op]}
-              {own && <span className="text-xs text-muted-foreground">{OWN_UNITS_REASON}</span>}
-            </span>
-          </DropdownMenuItem>
-        ))}
+        {ops.map((op) => {
+          const reason = never(unit, op)
+          return (
+            <DropdownMenuItem key={op} disabled={reason !== ""} onSelect={() => pick(op)}>
+              <span className="flex flex-col">
+                {OP_LABEL[op]}
+                {reason !== "" && <span className="text-xs text-muted-foreground">{reason}</span>}
+              </span>
+            </DropdownMenuItem>
+          )
+        })}
         <DropdownMenuItem
           onSelect={() => {
             logs.current = true
