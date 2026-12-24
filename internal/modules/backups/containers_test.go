@@ -857,6 +857,45 @@ func TestPlanNamesTheContainersRunsStop(t *testing.T) {
 	}
 }
 
+// A backup plan names the running containers that write to its paths, as a
+// database does in a directory of the host.
+func TestPlanNamesTheContainersThatWriteToPaths(t *testing.T) {
+	const line = "running containers can write to the paths while a run reads them: "
+	r := newPlansOnDocker(t)
+	r.m.d.writers = pathWriters
+	r.engine = r.newEngine()
+	text := func(verb string, in any) string {
+		t.Helper()
+		pv, err := r.planAs(agentAdmin, verb, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return planText(pv)
+	}
+	in := validPlan("a")
+	in.Sources = Sources{Paths: []string{"/srv/app"}}
+	r.docker.has(binding("web", "/srv/app/html", false), binding("other", "/srv/apple", true))
+	if got := text("create", in); strings.Contains(got, line) {
+		t.Errorf("the plan names a container that writes nothing there:%s", got)
+	}
+	r.apply("create", in)
+	r.docker.has(binding("db", "/srv/app/data", true), binding("web", "/srv/app/html", false))
+	in.Excludes = []string{"*.tmp"}
+	for verb, in := range map[string]any{"update": PlanUpdateInput{Slug: "a", Excludes: &in.Excludes}, "run": SlugInput{Slug: "a"}} {
+		if got := text(verb, in); !strings.Contains(got, line+"db;") {
+			t.Errorf("the plan to %s does not name the database:%s", verb, got)
+		}
+	}
+	r.docker.silent = true
+	if got := text("run", SlugInput{Slug: "a"}); !strings.Contains(got, "Docker did not say which running containers can write to the paths") {
+		t.Errorf("the plan does not say that Docker is silent:%s", got)
+	}
+	newDocker = func() *dockerapi.Client { return dockerapi.New("/nonexistent/docker.sock") }
+	if got := text("run", SlugInput{Slug: "a"}); strings.Contains(got, "Docker") {
+		t.Errorf("the plan speaks of a Docker that is not there:%s", got)
+	}
+}
+
 // planText are a plan's lines, each with its sign.
 func planText(pv core.PlanView) string {
 	var b strings.Builder

@@ -51,6 +51,7 @@ type deps struct {
 	stat     func(name string) (fs.FileInfo, error)
 	volume   func(ctx context.Context, name string) (at place, ok bool, err error)
 	users    func(ctx context.Context, volume string) (volumeUse, error)
+	writers  func(ctx context.Context, paths []string) ([]container, error)
 	instance func(ctx context.Context, env core.Env, name string) (bool, error)
 	// restoresDir is the tree side-by-side restores go to, lockWait how
 	// long a restore waits for the host's backup lock, and free the free
@@ -67,7 +68,7 @@ var _ ext.Controller = module{}
 // Module returns the backups module.
 func Module() core.Module {
 	return module{d: deps{unitDir: core.UnitSetDir, binary: paths.Production().Binary(), readFile: os.ReadFile, stat: os.Stat,
-		volume: dockerVolume, users: volumeUsers, instance: managedInstance, restoresDir: RestoresDir, lockWait: HostLockWait, free: freeBytes}}
+		volume: dockerVolume, users: volumeUsers, writers: pathWriters, instance: managedInstance, restoresDir: RestoresDir, lockWait: HostLockWait, free: freeBytes}}
 }
 
 // dockerVolume is where the data of Docker volume name is; ok is false when

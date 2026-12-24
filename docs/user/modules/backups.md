@@ -395,6 +395,11 @@ random delay but does not set it; the API and the CLI do. Its settings:
   `/var` that links to a data disk, the directory on that disk is refused as
   well. A [Git stack](stacks.md) keeps its data in
   `/var/lib/darkpanel-data/stacks/<name>/data` and in its volumes.
+  A path that holds the files of a running database, as a container's bind mount
+  does, is read while the database writes there: the run reads `succeeded`, and
+  the copy may still not start. Have the database write a dump into a file and
+  back that up, or stop its container for the time of the run. The review names
+  the running containers that can write to the paths.
 - **Excludes:** up to 50 restic exclude patterns. One that begins with `/`
   names something in a source, by the path the plan gives the source or by
   the one where it really is; a volume's path is its mount point. On a host

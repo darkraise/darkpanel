@@ -314,6 +314,7 @@ func newPlanRig(t *testing.T) *planRig {
 			return place{named: mount, real: mount}, rigVolumes[name], nil
 		},
 		users:    func(context.Context, string) (volumeUse, error) { return volumeUse{}, nil },
+		writers:  func(context.Context, []string) ([]container, error) { return nil, nil },
 		instance: managedInstance,
 	}}
 	// The agent runs every module's migrations; instance sources read the

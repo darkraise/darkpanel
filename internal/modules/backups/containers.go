@@ -347,6 +347,43 @@ func named(list []container) string {
 	return strings.Join(out, ", ")
 }
 
+// pathWriters are the running containers that can write to one of paths, by the
+// host's Docker; none on a host without it.
+func pathWriters(ctx context.Context, paths []string) ([]container, error) {
+	docker := newDocker()
+	defer docker.Close()
+	reads := make([]string, len(paths))
+	for i, p := range paths {
+		reads[i] = p
+		if at, err := evalSymlinks(p); err == nil {
+			reads[i] = at
+		}
+	}
+	list, err := writers(ctx, docker, reads, nil)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return list, err
+}
+
+// containerLines say what the host's containers mean for a run of src now.
+func (m module) containerLines(ctx context.Context, src Sources) []core.DiffLine {
+	out := m.stopLines(ctx, src.Volumes)
+	if len(src.Paths) == 0 {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(ctx, planLookLimit)
+	defer cancel()
+	switch list, err := m.d.writers(ctx, src.Paths); {
+	case err != nil:
+		out = append(out, core.DiffLine{Op: " ", Text: "Docker did not say which running containers can write to the paths: " + err.Error()})
+	case len(list) > 0:
+		out = append(out, core.DiffLine{Op: " ", Text: "running containers can write to the paths while a run reads them: " + named(list) +
+			"; a copy of the files of a running database may not start, so back up a dump of it instead, or stop its container for the run"})
+	}
+	return out
+}
+
 // stopLines say what a run would do to the containers of each volume with the
 // stop setting as they are now.
 func (m module) stopLines(ctx context.Context, volumes []VolumeSource) []core.DiffLine {
