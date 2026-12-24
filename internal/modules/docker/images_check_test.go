@@ -374,6 +374,22 @@ func TestCheckKnowsWhatAProjectBuilds(t *testing.T) {
 	if r, c := icRef(t, u, ref), icContainerOf(u, "shop-cache-1"); r.Status != imagecheck.Local || r.Reason != "" || c.Status != imagecheck.Local || icRegistryCalls(h) != asked {
 		t.Errorf("an image that the project builds: %+v, container %+v, want local without asking a registry", r, c)
 	}
+	h.files["/srv/shop/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("services: {cache: {build: .}}\n---\n{")}
+	if r := icRef(t, icCheck(t, h, k, `{"force":true}`), ref); r.Status == imagecheck.Local {
+		t.Errorf("an image of files that are not all YAML: %+v, want it checked", r)
+	}
+	delete(h.files, "/srv/shop/compose.yaml")
+	if r := icRef(t, icCheck(t, h, k, `{"force":true}`), ref); r.Status == imagecheck.Local {
+		t.Errorf("an image of files that cannot be read: %+v, want it checked", r)
+	}
+	compose("{build: .}")
+	// The service had an image when this container was made.
+	icImage(h, "redis:7", icDigest('e'), icDigest('f'))
+	icContainer(h, "shop-cache-1", "redis:7", icLabels("shop"))
+	if r := icRef(t, icCheck(t, h, k, `{"force":true}`), "redis:7"); r.Status == imagecheck.Local {
+		t.Errorf("a registry's image of a service that is built now: %+v, want it checked", r)
+	}
+	icContainer(h, "shop-cache-1", "shop-cache", icLabels("shop"))
 	icContainer(h, "alone", "shop-cache", nil)
 	if r := icRef(t, icCheck(t, h, k, `{"force":true}`), ref); r.Status == imagecheck.Local {
 		t.Errorf("an image that a container outside the project uses too: %+v, want it checked", r)

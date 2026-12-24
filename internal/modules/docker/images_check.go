@@ -260,11 +260,15 @@ func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []docke
 			return nil, err
 		case ref != "":
 			files := c.Labels[projectLabelFiles]
-			if built[files] == nil {
-				built[files] = compose.BuiltHere(k.composeFiles(files)...)
+			if _, read := built[files]; !read {
+				built[files] = nil
+				if texts, all := k.composeFiles(files); all {
+					built[files] = compose.BuiltHere(texts...)
+				}
 			}
-			here := built[files][c.Labels[serviceLabel]]
-			here = here && (users[ref] == nil || users[ref].built)
+			// The files are those of now, and the container can be older.
+			service := c.Labels[serviceLabel]
+			here := built[files][service] && builtName(ref, project, service) && (users[ref] == nil || users[ref].built)
 			add(ref, project, c.ImageID)
 			users[ref].built = here
 		}
@@ -380,22 +384,37 @@ func (s *refState) see(status, digest string) {
 // neverPulled is compose.NeverPulled of the files that a container's label
 // names.
 func (k dk) neverPulled(label string) map[string]bool {
-	return compose.NeverPulled(k.composeFiles(label)...)
+	files, _ := k.composeFiles(label)
+	return compose.NeverPulled(files...)
 }
 
 // composeFiles are the files that a container's label names, without those that
-// cannot be read.
-func (k dk) composeFiles(label string) [][]byte {
-	var files [][]byte
+// cannot be read; all is false when there is one.
+func (k dk) composeFiles(label string) (files [][]byte, all bool) {
+	all = true
 	for _, path := range projectSplit(label) {
 		if !filepath.IsAbs(path) {
+			all = false
 			continue
 		}
-		if file, err := k.d.readRegular(path, compose.MaxConfigBytes); err == nil {
-			files = append(files, file)
+		file, err := k.d.readRegular(path, compose.MaxConfigBytes)
+		if err != nil {
+			all = false
+			continue
 		}
+		files = append(files, file)
 	}
-	return files
+	return files, all
+}
+
+// builtName reports whether ref, a normalised reference, is the name that
+// Compose gives the image it builds for service of project; releases before 2
+// joined the two with _.
+func builtName(ref, project, service string) bool {
+	return slices.ContainsFunc([]string{"-", "_"}, func(sep string) bool {
+		name, ok := imagecheck.Normalize(project + sep + service)
+		return ok && name == ref
+	})
 }
 
 // updates joins the last check with the containers, their images and the

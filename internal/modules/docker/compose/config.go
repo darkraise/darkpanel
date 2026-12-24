@@ -138,7 +138,8 @@ func NeverPulled(files ...[]byte) map[string]bool {
 // BuiltHere are the services that files, the Compose files of a project in
 // their order, give a build and no image: Compose names what it builds for them
 // itself, and no registry has it. It resolves nothing, so a service that
-// extends another one, which may have an image, is left out.
+// extends another one, which may have an image, is left out, and there is none
+// when a file is no YAML.
 func BuiltHere(files ...[]byte) map[string]bool {
 	built, named := map[string]bool{}, map[string]bool{}
 	for _, file := range files {
@@ -151,8 +152,10 @@ func BuiltHere(files ...[]byte) map[string]bool {
 					Extends yaml.Node `yaml:"extends"`
 				} `yaml:"services"`
 			}
-			if dec.Decode(&doc) != nil {
+			if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
 				break
+			} else if err != nil {
+				return nil
 			}
 			for name, s := range doc.Services {
 				built[name] = built[name] || !s.Build.IsZero()

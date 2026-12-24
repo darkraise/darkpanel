@@ -536,7 +536,8 @@ because an update does not recreate it.
 
 An image the host built itself is `local`, and no registry is asked for it. So is
 that of a service with a `build` section and no `image`, by the project's Compose
-files. For any other, under Docker's containerd image store, Darkpanel can tell such an image only
+files, when it has the name that Compose gives such an image and Darkpanel can
+read all of these files. For any other, under Docker's containerd image store, Darkpanel can tell such an image only
 when Docker reports where it came from. That needs Docker API 1.53 or later,
 and even then Docker reports nothing for some local builds. Darkpanel then
 asks the registry for the image's name as for any other. That usually shows
