@@ -275,31 +275,33 @@ function AutoUpdatesTile({ host, onChange }: { host: Host; onChange: (p: Pending
       {offline && <LastSeen host={host} />}
       {!offline && auto.isError && <TileError error={auto.error} onRetry={() => void auto.refetch()} />}
       {!offline && auto.isPending && <TileSkeleton />}
-      {!offline && data?.installed === true && (
-        <span className="flex items-center gap-2 text-sm">
-          <Switch
-            id={switchId}
-            checked={data.enabled}
-            disabled={offline}
-            onCheckedChange={(enabled) =>
-              onChange({ action: "system.autoupdates.set", title: enabled ? "Turn on automatic updates" : "Turn off automatic updates", input: { enabled } })
-            }
-          />
-          <label htmlFor={switchId}>Security updates</label>
-        </span>
-      )}
-      {!offline && data?.installed === false && (
-        <div>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={offline}
-            onClick={() => onChange({ action: "system.packages.install", title: "Install unattended-upgrades", input: { names: ["unattended-upgrades"] } })}
-          >
-            Install unattended-upgrades
-          </Button>
-        </div>
-      )}
+      <Can need="operate">
+        {!offline && data?.installed === true && (
+          <span className="flex items-center gap-2 text-sm">
+            <Switch
+              id={switchId}
+              checked={data.enabled}
+              disabled={offline}
+              onCheckedChange={(enabled) =>
+                onChange({ action: "system.autoupdates.set", title: enabled ? "Turn on automatic updates" : "Turn off automatic updates", input: { enabled } })
+              }
+            />
+            <label htmlFor={switchId}>Security updates</label>
+          </span>
+        )}
+        {!offline && data?.installed === false && (
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={offline}
+              onClick={() => onChange({ action: "system.packages.install", title: "Install unattended-upgrades", input: { names: ["unattended-upgrades"] } })}
+            >
+              Install unattended-upgrades
+            </Button>
+          </div>
+        )}
+      </Can>
     </Tile>
   )
 }

@@ -1,10 +1,10 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { makeHost, renderWithProviders, stubFetch } from "@/test/utils"
 import { OverviewTab } from "./overview-tab"
 import { RebootTile } from "./reboot-tile"
-import { updatesFixture, rebootFixture } from "./fixtures"
+import { dockerFixture, updatesFixture, rebootFixture } from "./fixtures"
 
 const R = (name: string) => `GET /api/v1/hosts/h1/resources/system/${name}`
 
@@ -76,6 +76,24 @@ test("UX-7: a failed change gets its own Last change tile with the message, the 
   expect(tile.queryByRole("button", { name: "Retry" })).toBeNull()
   await userEvent.click(tile.getByRole("button", { name: "apt output" }))
   expect((await screen.findAllByText(/dpkg: error processing package/)).length).toBeGreaterThan(0)
+})
+
+test.each([
+  ["with every update waiting", {}],
+  ["with an interrupted dpkg", { [R("updates")]: { body: { ...updatesFixture, dpkgInterrupted: true } } }],
+  ["without unattended-upgrades", { [R("autoupdates")]: { body: { installed: false, enabled: false } } }],
+  ["after a failed change", { "GET /api/v1/changes": { body: { changes: [failedChange("system.index.refresh", "system.apt_failed", "apt failed")] } } }],
+  ["after a change that broke packages", { "GET /api/v1/changes": { body: { changes: [failedChange("system.packages.repair", "system.broken_packages", "apt failed")] } } }],
+  ["with Docker installed", { [R("docker")]: { body: dockerFixture } }],
+])("a viewer sees the state of each tile and nothing to change it with, %s", async (_, over) => {
+  stubFetch({ ...reads, "GET /api/v1/changes": { body: { changes: [] } }, ...over })
+  renderWithProviders(<OverviewTab host={ON} />, { hostScope: "read" })
+  for (const name of ["Updates", "Reboot", "Automatic updates", "Docker Engine"]) {
+    await waitFor(() => expect(screen.getByRole("region", { name }).getAttribute("aria-busy")).not.toBe("true"))
+  }
+  if ("GET /api/v1/changes" in over) await screen.findByRole("region", { name: "Last change" })
+  const controls = [...screen.queryAllByRole("switch"), ...screen.queryAllByRole("checkbox"), ...screen.queryAllByRole("button")]
+  expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent).filter((name) => name !== "Packages and services")).toEqual([])
 })
 
 test("UX-7: while the reads load, Refresh and Reboot wait for them", async () => {
