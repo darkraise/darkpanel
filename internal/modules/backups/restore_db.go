@@ -168,7 +168,8 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 		}
 	case exists:
 		line("~", "database %s of instance %s is overwritten with its state in %s", t.db, n, from)
-		line(" ", "tables and other objects that the dump does not hold stay as they are")
+		line(" ", "tables that the dump holds lose what was added to them since, such as indexes and triggers; "+
+			"tables and other objects that it does not hold stay as they are")
 		return diff, true, "exists", nil
 	default:
 		if err := databases.CheckDatabaseName(t.inst.Engine, "/snapshot", t.db); err != nil {

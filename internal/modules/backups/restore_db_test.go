@@ -142,9 +142,9 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 				t.Errorf("the plan asks for the phrase %q, want the plan slug nightly", pv.Confirmation)
 			}
 			if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
-				return strings.Contains(l.Text, "does not hold") && strings.Contains(l.Text, "stay")
+				return strings.Contains(l.Text, "lose") && strings.Contains(l.Text, "indexes and triggers") && strings.Contains(l.Text, "does not hold stay")
 			}) {
-				t.Errorf("the plan %+v does not say that objects absent from the dump stay", pv.Diff)
+				t.Errorf("the plan %+v does not say what tables of the dump lose and that objects absent from it stay", pv.Diff)
 			}
 			if got := append(r.changing(), r.programs()...); len(got) != 0 || len(r.fake.ran("dump")) != 0 {
 				t.Fatalf("planning ran %q", got)
