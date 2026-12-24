@@ -220,6 +220,9 @@ func (h restoreInplace) target(ctx context.Context, env core.Env, docker *docker
 		}
 		t.recorded = snap.Paths[0]
 		mount, err := (&runner{d: RunDeps{Docker: docker}}).mountpoint(ctx, t.volume)
+		if errors.Is(err, errNoVolume) {
+			return t, errcode.New(errcode.NotFound, errcode.From(err).Detail+": create it under Docker, Volumes, or bring up the Compose project that declares it, then restore again")
+		}
 		if err != nil {
 			return t, err
 		}

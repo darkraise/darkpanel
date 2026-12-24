@@ -1162,6 +1162,16 @@ func TestInplaceVolume(t *testing.T) {
 		}
 	})
 
+	t.Run("a volume that is gone", func(t *testing.T) {
+		r := newInplaceRig(t)
+		r.volumeSnapshot(pgdataPath)
+		delete(r.docker.volumes, "pgdata")
+		_, err := r.planRestore("inplace", in)
+		if e := errcode.From(err); e.Code != errcode.NotFound || !strings.HasPrefix(e.Detail, "there is no Docker volume pgdata: create it ") {
+			t.Errorf("the plan: %v, want one that says to create the volume first", err)
+		}
+	})
+
 	// The volume's data was moved to another disk. A snapshot of the mount
 	// point itself would hold nothing but the link.
 	t.Run("a mount point that is a link", func(t *testing.T) {

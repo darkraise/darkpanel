@@ -804,6 +804,11 @@ link, the restore and its pre-restore snapshot go to where that leads.
   a volume that was made anew; an access control list of that one directory
   is not restored.
 
+  A volume that no longer exists has to be there first, or the restore is
+  refused: create one with its name on the Docker page under **Volumes**, or with
+  `darkpanel docker volume create`, or bring up the Compose project that declares
+  it, and then restore again.
+
   The running containers that use the volume, and those that use the network,
   processes or IPC of one of them, are stopped for the restore and started again
   afterwards, also when the restore fails. When one does not stop, nothing is

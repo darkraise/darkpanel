@@ -546,6 +546,10 @@ func (r *runner) mountpoint(ctx context.Context, name string) (string, error) {
 	return p.real, err
 }
 
+// errNoVolume is of a volume that Docker does not have, unlike one whose directory
+// is missing.
+var errNoVolume = errors.New("no such volume")
+
 // volumePlace is the mount point of Docker volume name and where its data
 // is.
 func (r *runner) volumePlace(ctx context.Context, name string) (place, error) {
@@ -554,7 +558,7 @@ func (r *runner) volumePlace(ctx context.Context, name string) (place, error) {
 	}
 	v, err := r.d.Docker.InspectVolume(ctx, name)
 	if dockerapi.IsNotFound(err) {
-		return place{}, errcode.New(errcode.NotFound, "there is no Docker volume "+name)
+		return place{}, errcode.Wrap(errcode.NotFound, errNoVolume, "there is no Docker volume "+name)
 	}
 	if err != nil {
 		return place{}, err
