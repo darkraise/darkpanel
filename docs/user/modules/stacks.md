@@ -6,9 +6,9 @@ The `stacks` module keeps Compose projects that are deployed from a Git
 repository. A stack is one Compose project with a checkout of its
 repository, a data directory and an `.env` file, all in one directory on the
 host. The module is enabled on every host by default and needs Docker Engine
-and the Compose plugin: on a host whose Docker Engine does not answer, or
-that lacks the plugin, it is unavailable, with the reason "Install Docker to
-use stacks".
+and the Compose plugin: on a host whose Docker Engine does not answer, it is
+unavailable, with the reason "Install Docker to use stacks", and on one that
+lacks the plugin, with "Install the Docker Compose plugin to use stacks".
 
 ## Before you start
 
@@ -52,9 +52,11 @@ with "Deploy new commits automatically" on too.
 A stack whose repository is reached over SSH without a pasted host key line
 says "Host key trusted on first use". A trusted stack shows
 "Trusted with root". On a host whose Docker does not answer, the tab says
-"Install Docker to use stacks" and offers nothing else. When somebody other than
-root could change the host's [Compose plugin](docker.md#the-compose-plugin), the
-tab says so with the command that puts it right. Until then **Add stack**,
+"Install Docker to use stacks" and offers nothing else. On a host without any
+[Compose plugin](docker.md#the-compose-plugin), it says "Install the Docker
+Compose plugin to use stacks", with the command to run on the host. When there
+is one that cannot run, such as one that somebody other than root could change,
+the tab says so with the command that puts it right. Until then **Add stack**,
 **Deploy** and **Update** are disabled; the stacks run on.
 
 A stack with automatic deploy on is deployed by the controller when a fetch

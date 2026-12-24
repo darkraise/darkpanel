@@ -6,8 +6,9 @@ The `databases` module runs PostgreSQL and MySQL instances on a host. Each
 instance is one Compose project Darkpanel generates from the official image,
 with its data in a named Docker volume. The module is enabled on every host
 by default and needs Docker Engine and the Compose plugin: on a host whose
-Docker Engine does not answer, or that lacks the plugin, it is unavailable,
-with the reason "Install Docker to use databases".
+Docker Engine does not answer, it is unavailable, with the reason "Install
+Docker to use databases", and on one that lacks the plugin, with "Install the
+Docker Compose plugin to use databases".
 
 ## Before you start
 
@@ -49,9 +50,11 @@ Adding a user, resetting a password and revealing ask for your authenticator
 code.
 
 On a host whose Docker does not answer, the tab says "Install Docker to use
-databases" and offers nothing else. When somebody other than root could change
-the host's [Compose plugin](docker.md#the-compose-plugin), the tab says so with
-the command that puts it right. Until then **Add database instance**, **Update**
+databases" and offers nothing else. On a host without any [Compose
+plugin](docker.md#the-compose-plugin), it says "Install the Docker Compose
+plugin to use databases", with the command to run on the host. When there is one
+that cannot run, such as one that somebody other than root could change, the tab
+says so with the command that puts it right. Until then **Add database instance**, **Update**
 and **Remove** are disabled, and so is **Start** of an instance without a
 container; the instances run on.
 

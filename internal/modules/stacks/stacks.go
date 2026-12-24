@@ -130,14 +130,13 @@ func (m module) Manifest() core.Manifest {
 // A plugin that must not run leaves the reads, which do without it, and is
 // their composeIssue.
 func (m module) dockerCheck(ctx context.Context, env core.Env) error {
-	err := engine.Check(ctx, m.d.docker, env.Clock)
-	if err == nil {
-		err = engine.CheckCompose(m.d.lstat)
+	if err := engine.Check(ctx, m.d.docker, env.Clock); err != nil {
+		return errors.New("Install Docker to use stacks: " + strings.TrimPrefix(err.Error(), "docker: "))
 	}
-	if err == nil {
-		return nil
+	if err := engine.CheckCompose(m.d.lstat); err != nil {
+		return errors.New("Install the Docker Compose plugin to use stacks: " + strings.TrimPrefix(err.Error(), "docker: "))
 	}
-	return errors.New("Install Docker to use stacks: " + strings.TrimPrefix(err.Error(), "docker: "))
+	return nil
 }
 
 // available refuses an action on a host whose Docker Engine stopped

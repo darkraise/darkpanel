@@ -170,6 +170,21 @@ describe.each([
     expect(calls.some((c) => c.path.includes(`${id}.`))).toBe(false)
   })
 
+  test("a host with Docker and without its Compose plugin names the plugin and the command", async () => {
+    const reason = `Install the Docker Compose plugin to use ${id}: /x/docker-compose does not exist. Run on the host: sudo apt-get install --reinstall docker-compose-plugin`
+    const host = makeHost({ modules: [{ id, version: 1, enabled: true, available: false, reason, checkedAt: null }] })
+    stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [host] } } } })
+    renderWithProviders(
+      <Routes>
+        <Route path="/hosts/:hostId/:moduleId/*" element={<HostPage />} />
+      </Routes>,
+      { path: `/hosts/h1/${id}`, session: adminSession },
+    )
+    expect(await screen.findByRole("heading", { name: `Install the Docker Compose plugin to use ${id}` })).toBeTruthy()
+    expect(screen.getByText("/x/docker-compose does not exist.")).toBeTruthy()
+    expect(within(screen.getByRole("group", { name: "Run on the host" })).getByText("sudo apt-get install --reinstall docker-compose-plugin")).toBeTruthy()
+  })
+
   test("a tab that is unavailable for another reason gives that reason and does not blame Docker", async () => {
     const reason = "Turned off on this host by its policy file"
     const host = makeHost({ modules: [{ id, version: 1, enabled: true, available: false, reason, checkedAt: null }] })

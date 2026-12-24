@@ -55,7 +55,11 @@ When Compose cannot run, the host's overview says so on its Docker tile. The
 **Projects** tab of the Docker page and the **Databases** and **Stacks** tabs
 show the file or directory, what is wrong with it and the command that puts it
 right, and the buttons that need Compose are disabled. `darkpanel docker engine
-get` gives the same under `composeIssue`. The commands are:
+get` gives the same under `composeIssue`.
+
+On a host without any plugin, the Databases and Stacks tabs show "Install the
+Docker Compose plugin to use databases", or "to use stacks", with the command,
+and nothing else. The commands are:
 
 | What is wrong | Command |
 |---|---|

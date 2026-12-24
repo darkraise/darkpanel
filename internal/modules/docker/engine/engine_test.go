@@ -23,9 +23,9 @@ func TestCheckCompose(t *testing.T) {
 		}
 	}
 	err := CheckCompose(answer(fs.ErrNotExist))
-	if err == nil || !strings.HasPrefix(err.Error(), "docker: the Docker Compose plugin "+ComposePlugin+" is missing") ||
-		!strings.Contains(err.Error(), "install the Docker Compose plugin") {
-		t.Errorf("with the plugin missing: %v, want what is missing and what to install", err)
+	if err == nil || !strings.HasPrefix(err.Error(), "docker: "+ComposePlugin+" does not exist") ||
+		!strings.HasSuffix(err.Error(), "Run on the host: sudo apt-get install --reinstall docker-compose-plugin && sudo systemctl restart darkpanel-agent") {
+		t.Errorf("with the plugin missing: %v, want what is missing and the command", err)
 	}
 	denied := errors.New("permission denied")
 	if err := CheckCompose(answer(denied)); !errors.Is(err, denied) || !strings.Contains(err.Error(), ShadowPluginDirs[0]) {

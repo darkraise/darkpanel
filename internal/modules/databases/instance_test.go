@@ -936,12 +936,12 @@ func TestUnavailableWithoutDocker(t *testing.T) {
 	// The Engine answers and the Compose plugin is missing.
 	r.noCompose = true
 	err = checks[0].Run(context.Background(), core.Env{Clock: core.SystemClock{}})
-	if err == nil || !strings.HasPrefix(err.Error(), "Install Docker to use databases: ") || !strings.Contains(err.Error(), "Docker Compose plugin") {
-		t.Errorf("preflight without the plugin = %v, want Install Docker to use databases with the plugin named", err)
+	if err == nil || !strings.HasPrefix(err.Error(), "Install the Docker Compose plugin to use databases: "+engine.ComposePlugin+" does not exist") || !strings.Contains(err.Error(), "Run on the host: sudo apt-get install") {
+		t.Errorf("preflight without the plugin = %v, want the missing plugin and the command", err)
 	}
 	_, err = r.plan(pg1)
 	wantRefusal(t, err, errcode.ModuleUnavailable, "")
-	if !strings.Contains(err.Error(), "Install Docker to use databases") || !strings.Contains(err.Error(), "Docker Compose plugin") {
+	if !strings.Contains(err.Error(), "Install the Docker Compose plugin to use databases") {
 		t.Errorf("refusal without the plugin = %v", err)
 	}
 }
