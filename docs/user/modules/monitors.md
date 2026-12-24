@@ -47,8 +47,11 @@ likewise.
 - When one of them answers at the same moment, the target is `down`.
 - When none of them answers any more, the place is **cut off**. Its monitors are
   `unmeasured`, one alert names the place, and a few monitors are tried every
-  20 seconds until one answers. A place that has lost only IPv4 or IPv6 is told
-  again when it loses the other one too.
+  20 seconds until one answers. A place has one such alert at a time: when it
+  loses its tailnet first and the internet later, the second loss sends no
+  further message, and the monitors behind it read **Not measured** too. Only a
+  place that has lost IPv4 or IPv6 alone is told again when it loses the other
+  one as well.
 - When there is no other that can tell, the monitor goes `down`, and its message
   says that the connection of the place can be the cause too.
 
