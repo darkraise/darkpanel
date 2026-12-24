@@ -110,7 +110,7 @@ func (k dk) endpointApply(ctx context.Context, env core.Env, t endpointTarget, c
 	}
 	resource := endpointResource(t.container.ID, t.network.ID)
 	return k.run(ctx, env, dockerEffect(core.EffectModify, resource, before), func(ctx context.Context) (string, error) {
-		return resource, call(ctx)
+		return resource, engineError("container", t.name, call(ctx))
 	})
 }
 
@@ -173,15 +173,6 @@ func endpointAddr(s string) (netip.Addr, error) {
 		return netip.Addr{}, nil
 	}
 	return netip.ParseAddr(s)
-}
-
-// endpointInverseErr marks a 4xx answer Definite, because the daemon refused
-// before changing anything; any other failure leaves the undo uncertain.
-func endpointInverseErr(err error) error {
-	if dockerapi.IsClientError(err) {
-		return core.Definite(err)
-	}
-	return err
 }
 
 // endpointRestored is the Restored endpoint document an effect journaled as
@@ -317,13 +308,13 @@ func (h connectHandler) Observe(ctx context.Context, env core.Env, e core.Effect
 }
 
 // Inverse disconnects the container the journaled Before names.
-func (h connectHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect) (core.InverseResult, error) {
+func (h connectHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	doc, err := endpointBefore(e)
 	if err != nil {
 		return core.InverseResult{}, err
 	}
 	if err := h.k.d.docker.DisconnectNetwork(ctx, doc.Network, doc.Container, false); err != nil {
-		return core.InverseResult{}, endpointInverseErr(err)
+		return core.InverseResult{}, h.k.notUndone(ctx, env, e, engineError("container", doc.Container[:min(len(doc.Container), 12)], err))
 	}
 	return core.InverseResult{}, nil
 }
@@ -394,7 +385,7 @@ func (h disconnectHandler) Observe(ctx context.Context, env core.Env, e core.Eff
 
 // Inverse reconnects the container the journaled Before names, with the
 // aliases and static addresses it journaled.
-func (h disconnectHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect) (core.InverseResult, error) {
+func (h disconnectHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	doc, err := endpointBefore(e)
 	if err != nil {
 		return core.InverseResult{}, err
@@ -412,7 +403,7 @@ func (h disconnectHandler) Inverse(ctx context.Context, _ core.Env, e core.Effec
 		}
 	}
 	if err := h.k.d.docker.ConnectNetwork(ctx, doc.Network, doc.Container, endpointSettings(doc.Aliases, ipam)); err != nil {
-		return core.InverseResult{}, endpointInverseErr(err)
+		return core.InverseResult{}, h.k.notUndone(ctx, env, e, engineError("container", doc.Container[:min(len(doc.Container), 12)], err))
 	}
 	return core.InverseResult{}, nil
 }

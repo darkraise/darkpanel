@@ -243,9 +243,9 @@ func TestObNetworkCreateApply(t *testing.T) {
 			t.Errorf("effects %+v, want one skipped creation of docker.network:?app", effects)
 		}
 	})
-	t.Run("the daemon fails", func(t *testing.T) {
+	t.Run("no answer", func(t *testing.T) {
 		h := newDKHost(t)
-		h.docker.fail("CreateNetwork", &dockerapi.APIError{StatusCode: 500, Message: "boom"})
+		h.docker.fail("CreateNetwork", errNoAnswer)
 		_, err := h.dk().networkCreate().Handler.Apply(ctx, h.env("c1"), json.RawMessage(`{"name":"app"}`))
 		if err == nil || core.IsDefinite(err) {
 			t.Fatalf("error %v, want an uncertain failure", err)
@@ -497,12 +497,12 @@ func TestObNetworkRemoveApply(t *testing.T) {
 			t.Errorf("effects %+v, want one skipped", effects)
 		}
 	})
-	t.Run("the daemon fails, then settle observes", func(t *testing.T) {
+	t.Run("no answer, then settle observes", func(t *testing.T) {
 		h := newDKHost(t)
 		old := dkNetwork("old")
 		h.docker.putNetwork(old)
 		def := h.dk().networkRemove()
-		h.docker.fail("RemoveNetwork", &dockerapi.APIError{StatusCode: 500, Message: "boom"})
+		h.docker.fail("RemoveNetwork", errNoAnswer)
 		if _, err := def.Handler.Apply(ctx, h.env("c1"), input(old)); err == nil || core.IsDefinite(err) {
 			t.Fatalf("error %v, want an uncertain failure", err)
 		}

@@ -120,9 +120,9 @@ func TestObVolumeCreateApply(t *testing.T) {
 			t.Errorf("effects %+v, want one skipped creation of docker.volume:?data", effects)
 		}
 	})
-	t.Run("the daemon fails", func(t *testing.T) {
+	t.Run("no answer", func(t *testing.T) {
 		h := newDKHost(t)
-		h.docker.fail("CreateVolume", &dockerapi.APIError{StatusCode: 500, Message: "boom"})
+		h.docker.fail("CreateVolume", errNoAnswer)
 		_, err := h.dk().volumeCreate().Handler.Apply(ctx, h.env("c1"), json.RawMessage(`{"name":"data"}`))
 		if err == nil || core.IsDefinite(err) {
 			t.Fatalf("error %v, want an uncertain failure", err)
@@ -307,11 +307,11 @@ func TestObVolumeRemoveApply(t *testing.T) {
 			t.Errorf("effects %+v, want one skipped", effects)
 		}
 	})
-	t.Run("the daemon fails, then settle observes", func(t *testing.T) {
+	t.Run("no answer, then settle observes", func(t *testing.T) {
 		h := newDKHost(t)
 		h.docker.putVolume(dkVolume("old", nil))
 		def := h.dk().volumeRemove()
-		h.docker.fail("RemoveVolume", &dockerapi.APIError{StatusCode: 500, Message: "boom"})
+		h.docker.fail("RemoveVolume", errNoAnswer)
 		if _, err := def.Handler.Apply(ctx, h.env("c1"), in); err == nil || core.IsDefinite(err) {
 			t.Fatalf("error %v, want an uncertain failure", err)
 		}

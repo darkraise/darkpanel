@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -190,11 +192,7 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 	}
 	name := r.Project.Name
 
-	type intended struct {
-		seq int
-		id  string
-	}
-	var effects []intended
+	var effects []restarted
 	if v.word == "restart" {
 		cs, err := v.k.composeContainersOf(ctx, name)
 		if err != nil {
@@ -212,7 +210,7 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 			if err != nil {
 				return ComposeResult{}, fmt.Errorf("docker: journal %s: %w", containerResource(c.ID), err)
 			}
-			effects = append(effects, intended{seq: seq, id: c.ID})
+			effects = append(effects, restarted{seq: seq, was: c})
 		}
 	}
 
@@ -222,24 +220,17 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		}
 	}
 	// A run that failed is not Definite: Compose may have created, stopped or
-	// removed containers before it failed, and restart's intended effects stay
-	// for the engine to settle as uncertain.
+	// removed containers before it failed.
 	if err := update.Compose(ctx, v.k.updateDeps(env), r.project(), v.args...); err != nil {
+		// The code says that Compose ended by itself, or never ran. Of one that was
+		// cut off, restart's effects stay for the engine to settle as uncertain.
+		if errcode.From(err).Code == errcode.DockerComposeUnavailable {
+			err = errors.Join(err, v.k.settleRestart(ctx, env, effects, true))
+		}
 		return ComposeResult{}, err
 	}
-
-	for _, e := range effects {
-		c, err := v.k.d.docker.InspectContainer(ctx, e.id)
-		if err != nil {
-			return ComposeResult{}, engineError("container", e.id, err)
-		}
-		post, err := dstate.ContainerRun(c, dstate.Recorded)
-		if err != nil {
-			return ComposeResult{}, fmt.Errorf("docker: render container %s: %w", c.ID, err)
-		}
-		if err := env.Effects.Made(ctx, e.seq, containerResource(e.id), core.StateDoc{State: post}); err != nil {
-			return ComposeResult{}, fmt.Errorf("docker: journal %s: %w", containerResource(e.id), err)
-		}
+	if err := v.k.settleRestart(ctx, env, effects, false); err != nil {
+		return ComposeResult{}, err
 	}
 
 	// Only an up gives the containers what the files declare.
@@ -263,6 +254,37 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		out.Containers = append(out.Containers, ContainerState{ID: c.ID, Name: containerName(c), Running: c.State.Running})
 	}
 	return out, nil
+}
+
+// restarted is the effect of a restart on one container, as it was before.
+type restarted struct {
+	seq int
+	was dockerapi.ContainerJSON
+}
+
+// settleRestart journals what became of the containers that a restart set out
+// to restart. After one that failed, those that run on as before are skipped.
+func (k dk) settleRestart(ctx context.Context, env core.Env, effects []restarted, failed bool) error {
+	for _, e := range effects {
+		resource := containerResource(e.was.ID)
+		obs, err := k.observeContainer(ctx, e.was.ID, dstate.Recorded)
+		if err != nil {
+			return err
+		}
+		before, err := dstate.ContainerRun(e.was, dstate.Recorded)
+		if err != nil {
+			return fmt.Errorf("docker: render container %s: %w", e.was.ID, err)
+		}
+		if failed && dstate.SameState(obs.Current.State, before) {
+			err = env.Effects.Skipped(ctx, e.seq)
+		} else {
+			err = env.Effects.Made(ctx, e.seq, resource, obs.Current)
+		}
+		if err != nil {
+			return fmt.Errorf("docker: journal %s: %w", resource, err)
+		}
+	}
+	return nil
 }
 
 // Verify checks the project from in alone, because recovery passes the zero
@@ -290,10 +312,8 @@ func (v composeVerbUndo) Observe(ctx context.Context, env core.Env, e core.Effec
 
 // Inverse of a pull changes nothing: a pulled tag is not reverted. Inverse
 // of a restart starts the effect's container again when it is stopped and
-// touches no other container. A 4xx answer, not found included, means the
-// daemon changed nothing, so it is Definite; any other failure leaves the
-// undo uncertain.
-func (v composeVerbUndo) Inverse(ctx context.Context, _ core.Env, e core.Effect) (core.InverseResult, error) {
+// touches no other container.
+func (v composeVerbUndo) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	if v.word == "pull" {
 		return core.InverseResult{}, nil
 	}
@@ -301,21 +321,15 @@ func (v composeVerbUndo) Inverse(ctx context.Context, _ core.Env, e core.Effect)
 	if !ok || id == "" {
 		return core.InverseResult{}, fmt.Errorf("docker: %q is not a container", e.Resource)
 	}
-	failed := func(err error) (core.InverseResult, error) {
-		if dockerapi.IsClientError(err) {
-			return core.InverseResult{}, core.Definite(engineError("container", id, err))
-		}
-		return core.InverseResult{}, engineError("container", id, err)
-	}
 	c, err := v.k.d.docker.InspectContainer(ctx, id)
 	if err != nil {
-		return failed(err)
+		return core.InverseResult{}, core.Definite(engineError("container", id, err))
 	}
 	if c.State.Running {
 		return core.InverseResult{}, nil
 	}
 	if _, err := v.k.d.docker.StartContainer(ctx, id); err != nil {
-		return failed(err)
+		return core.InverseResult{}, v.k.notUndone(ctx, env, e, engineError("container", id, err))
 	}
 	return core.InverseResult{}, nil
 }

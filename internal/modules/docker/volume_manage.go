@@ -126,7 +126,7 @@ func (h volumeCreateHandler) UndoCheck(ctx context.Context, _ core.Env, effects 
 // Inverse removes the created volume, never forced. A volume already gone is
 // the state the undo wants; one a container mounted since is left alone and
 // refused.
-func (h volumeCreateHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect) (core.InverseResult, error) {
+func (h volumeCreateHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	name, ok := strings.CutPrefix(e.Resource, volumeResource(""))
 	if !ok || name == "" || strings.HasPrefix(name, "?") {
 		return core.InverseResult{}, fmt.Errorf("docker: %q is not a created volume", e.Resource)
@@ -153,10 +153,7 @@ func (h volumeCreateHandler) Inverse(ctx context.Context, _ core.Env, e core.Eff
 	if err == nil || dockerapi.IsNotFound(err) {
 		return core.InverseResult{}, nil
 	}
-	if dockerapi.IsClientError(err) {
-		return core.InverseResult{}, core.Definite(engineError("volume", name, err))
-	}
-	return core.InverseResult{}, engineError("volume", name, err)
+	return core.InverseResult{}, h.k.notUndone(ctx, env, e, engineError("volume", name, err))
 }
 
 func (k dk) volumeRemove() core.ActionDef {

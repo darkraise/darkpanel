@@ -560,9 +560,18 @@ func TestNwAttachApply(t *testing.T) {
 		}
 	})
 
-	t.Run("the daemon fails", func(t *testing.T) {
+	t.Run("the daemon refuses with a 500", func(t *testing.T) {
 		h, _ := nwSetup(t)
 		h.docker.Fail("ConnectNetwork", &dockerapi.APIError{StatusCode: 500, Message: "boom"})
+		_, err := nwApplyAttach(t, h, "c1", in)
+		if effects := h.journal.effects(); !core.IsDefinite(err) || len(effects) != 1 || effects[0].State != core.EffectSkipped {
+			t.Errorf("error %v, effects %+v; want a definite refusal and one skipped", err, effects)
+		}
+	})
+
+	t.Run("no answer", func(t *testing.T) {
+		h, _ := nwSetup(t)
+		h.docker.Fail("ConnectNetwork", errors.New("read: connection reset by peer"))
 		_, err := nwApplyAttach(t, h, "c1", in)
 		if err == nil || core.IsDefinite(err) {
 			t.Fatalf("error %v, want an uncertain failure", err)

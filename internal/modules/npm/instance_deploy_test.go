@@ -714,13 +714,13 @@ func TestDpApplyFailsAtEachStep(t *testing.T) {
 		{"the start", "StartContainer", 0, 4},
 	}
 	for _, s := range steps {
-		for _, refused := range []bool{true, false} {
-			name := s.name + " answered 4xx"
-			failure := thAPIError(http.StatusConflict, "refused")
-			if !refused {
-				name, failure = s.name+" lost", thAPIError(http.StatusInternalServerError, "daemon error")
-			}
-			t.Run(name, func(t *testing.T) {
+		for answer, failure := range map[string]error{
+			"answered 4xx": thAPIError(http.StatusConflict, "refused"),
+			"answered 5xx": thAPIError(http.StatusInternalServerError, "Bind for 0.0.0.0:80 failed: port is already allocated"),
+			"lost":         errors.New("read: connection reset by peer"),
+		} {
+			refused := answer != "lost"
+			t.Run(s.name+" "+answer, func(t *testing.T) {
 				h := newTHHost(t)
 				for range s.skip {
 					h.docker.Fail(s.op, nil)
@@ -730,6 +730,9 @@ func TestDpApplyFailsAtEachStep(t *testing.T) {
 				wantDefinite := refused && s.index == 0
 				if err == nil || core.IsDefinite(err) != wantDefinite {
 					t.Fatalf("error %v (definite %t), want definite %t: only a refusal of the first step proves that nothing changed", err, core.IsDefinite(err), wantDefinite)
+				}
+				if code := errcode.From(err).Code; refused != (code == errcode.DockerFailed) {
+					t.Errorf("code %s of %v", code, err)
 				}
 				effs := h.journal.effects()
 				if len(effs) != s.index+1 {

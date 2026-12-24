@@ -94,8 +94,8 @@ func withoutDefiniteMark(err error) error {
 }
 
 // run journals one call: it records e as intended, makes the call, and records it made with the state observe reads
-// of the resource do names (or of e.Resource when do names none). A refusal (refused, or an error do marked Definite
-// because a precondition failed before anything changed) skips the effect; the error is Definite only for the first
+// of the resource do names (or of e.Resource when do names none). A refusal (refused, any answer of the Engine that left
+// the object as it was, or an error do marked Definite because a precondition failed before anything changed) skips the effect; the error is Definite only for the first
 // kept step of the change, because only then does the refusal prove that the change committed nothing, and later it
 // carries no mark, since the earlier effects already changed the host. Any other failure leaves the effect intended
 // for the engine to settle as uncertain.
@@ -114,7 +114,7 @@ func (n nm) run(ctx context.Context, env core.Env, e core.Effect, observe func(c
 	}
 	resource, err := do(ctx)
 	if err != nil {
-		if !refused(err) && !core.IsDefinite(err) {
+		if !refused(err) && !core.IsDefinite(err) && !dstate.Untouched(ctx, env, e, err, observe) {
 			return err
 		}
 		if skipErr := env.Effects.Skipped(ctx, seq); skipErr != nil {

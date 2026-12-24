@@ -101,12 +101,13 @@ func (h networkRemoveHandler) Apply(ctx context.Context, env core.Env, _ Network
 		return NetworkRemoveOutput{}, fmt.Errorf("panel: render network %s: %w", n.ID, err)
 	}
 	resource := networkResource(n.ID)
-	seq, err := env.Effects.Intend(ctx, core.Effect{
+	e := core.Effect{
 		Kind:       core.EffectDelete,
 		Resource:   resource,
 		CommitWait: networkCommitWait,
 		Before:     core.StateDoc{State: before},
-	}, nil)
+	}
+	seq, err := env.Effects.Intend(ctx, e, nil)
 	if err != nil {
 		return NetworkRemoveOutput{}, fmt.Errorf("panel: journal %s: %w", resource, err)
 	}
@@ -115,7 +116,7 @@ func (h networkRemoveHandler) Apply(ctx context.Context, env core.Env, _ Network
 		if attached := networkContainers(n); len(attached) > 0 {
 			what += " (containers still attached: " + strings.Join(attached, ", ") + ")"
 		}
-		return NetworkRemoveOutput{}, networkFailed(ctx, env, seq, resource,
+		return NetworkRemoveOutput{}, networkFailed(ctx, h.d, env, seq, e,
 			fmt.Errorf("panel: %s: %w", what, networkEngineCoded(err)))
 	}
 	if err := env.Effects.Made(ctx, seq, resource, networkNull()); err != nil {

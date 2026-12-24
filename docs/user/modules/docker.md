@@ -257,6 +257,15 @@ happened. If someone changed the object since, for example by starting a
 container you stopped, the undo does not reverse that later change and reports
 a conflict instead.
 
+When Docker refuses a change, for example because another program has the port
+that a container publishes, the change fails with `docker.failed` and the
+reason, and holds nothing back. A restart stops the container first, so one
+that cannot start again is stopped afterwards, and the message says so. Only
+when Docker's answer is lost, as when its service stops in between, does the
+change end in `needs_repair` and hold Docker's other changes on the host. Two
+minutes later, run `darkpanel change resolve <id> reconcile --effect 1`, which
+compares the object with what the change did, and then undo the change.
+
 ## Containers, images, networks and volumes
 
 The tabs of the web page show the resources. The containers tab starts, stops,
@@ -815,6 +824,7 @@ network](wireguard.md#what-is-open-inside-a-network) are private too.
 | Code | Cause | What to do |
 |---|---|---|
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
+| `docker.failed` | Docker refused the change or could not finish it. The message has its reason, such as a port that is already in use on the host. | Remove the reason and try again. For a port, stop the program or container that uses it (`ss -ltnp` on the host names it), or publish another one. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
 | `backups.busy` | A backup run or a restore in place keeps the container stopped, or works on its volume or the volume you are removing. | Wait until it has ended; it starts the containers again itself. The message names the [backup plan or the restore](backups.md#runs). |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |

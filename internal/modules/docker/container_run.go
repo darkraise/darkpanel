@@ -114,8 +114,12 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in ContainerInput) 
 	if err != nil {
 		return ContainerState{}, fmt.Errorf("docker: render container %s: %w", c.ID, err)
 	}
+	from, err := dstate.ContainerRunning(c.ID, c.Created, c.State.Running)
+	if err != nil {
+		return ContainerState{}, fmt.Errorf("docker: render container %s: %w", c.ID, err)
+	}
 	resource := containerResource(c.ID)
-	err = h.k.run(ctx, env, dockerEffect(core.EffectModify, resource, before), func(ctx context.Context) (string, error) {
+	err = h.k.runFrom(ctx, env, dockerEffect(core.EffectModify, resource, before), from, func(ctx context.Context) (string, error) {
 		var err error
 		switch h.op {
 		case opContainerStart:
@@ -123,12 +127,22 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in ContainerInput) 
 		case opContainerStop:
 			_, err = h.k.d.docker.StopContainer(ctx, c.ID, stopTimeout)
 		default:
-			err = h.k.d.docker.RestartContainer(ctx, c.ID, stopTimeout)
+			// The Engine stops the container before it finds that it cannot start it.
+			if err = h.k.d.docker.RestartContainer(ctx, c.ID, stopTimeout); err != nil && c.State.Running {
+				err = partlyDone{err}
+			}
 		}
 		return resource, err
 	})
 	if err != nil {
-		return ContainerState{}, engineError("container", in.Container, err)
+		err = engineError("container", in.Container, err)
+		if h.op == opContainerRestart && c.State.Running && dockerapi.IsAnswer(err) {
+			if after, inspectErr := h.k.d.docker.InspectContainer(ctx, c.ID); inspectErr == nil && !after.State.Running {
+				e := errcode.From(err)
+				err = errcode.Wrap(e.Code, err, "the container is stopped now and did not start again; "+e.Detail)
+			}
+		}
+		return ContainerState{}, err
 	}
 	after, err := h.k.d.docker.InspectContainer(ctx, c.ID)
 	if err != nil {
@@ -144,7 +158,12 @@ func (h runHandler) Verify(ctx context.Context, _ core.Env, in ContainerInput, _
 	if err != nil {
 		return engineError("container", in.Container, err)
 	}
-	if want := h.op != opContainerStop; c.State.Running != want {
+	switch want := h.op != opContainerStop; {
+	case c.State.Running == want:
+	case want:
+		return errcode.New(errcode.DockerFailed, fmt.Sprintf("container %s started and ended at once with exit code %d; its log may say why",
+			in.Container, c.State.ExitCode))
+	default:
 		return fmt.Errorf("docker: container %s is %s, want %s", in.Container, runWord(c.State.Running), runWord(want))
 	}
 	return nil
@@ -166,10 +185,8 @@ func (h runHandler) UndoCheck(ctx context.Context, _ core.Env, effects []core.Ef
 }
 
 // Inverse leaves the container in the running state its effect's Before
-// names and touches nothing else. A 4xx answer, not found included, means the
-// daemon changed nothing, so it is Definite; any other failure leaves the
-// undo uncertain.
-func (h runHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect) (core.InverseResult, error) {
+// names and touches nothing else.
+func (h runHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	id, ok := strings.CutPrefix(e.Resource, containerResource(""))
 	if !ok || id == "" {
 		return core.InverseResult{}, fmt.Errorf("docker: %q is not a container", e.Resource)
@@ -192,11 +209,8 @@ func (h runHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect) (cor
 	} else {
 		_, err = h.k.d.docker.StopContainer(ctx, id, stopTimeout)
 	}
-	if err == nil {
-		return core.InverseResult{}, nil
+	if err != nil {
+		return core.InverseResult{}, h.k.notUndone(ctx, env, e, engineError("container", id, err))
 	}
-	if dockerapi.IsClientError(err) {
-		return core.InverseResult{}, core.Definite(engineError("container", id, err))
-	}
-	return core.InverseResult{}, engineError("container", id, err)
+	return core.InverseResult{}, nil
 }

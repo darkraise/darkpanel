@@ -386,9 +386,9 @@ func TestRmApply(t *testing.T) {
 		}
 	})
 
-	t.Run("the daemon fails on the network", func(t *testing.T) {
+	t.Run("no answer on the network", func(t *testing.T) {
 		h, _ := rmDeployed(t)
-		h.docker.Fail("RemoveNetwork", &dockerapi.APIError{StatusCode: 500, Message: "boom"})
+		h.docker.Fail("RemoveNetwork", errors.New("read: connection reset by peer"))
 		_, err := apply(h, "c1")
 		if err == nil || core.IsDefinite(err) {
 			t.Fatalf("error %v, want an uncertain failure", err)

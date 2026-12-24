@@ -175,8 +175,8 @@ func TestNwRemoveApply(t *testing.T) {
 		d.Fail("RemoveNetwork", &dockerapi.APIError{StatusCode: http.StatusInternalServerError, Message: "boom"})
 		j := &nwJournal{}
 		_, err := nwApplyRemove(t, d, j)
-		if err == nil || core.IsDefinite(err) || !slices.Equal(nwStates(j), []core.EffectState{core.EffectIntended}) {
-			t.Errorf("error %v, effects %v; want a failure that is not definite and an intended effect", err, nwStates(j))
+		if !core.IsDefinite(err) || !slices.Equal(nwStates(j), []core.EffectState{core.EffectSkipped}) {
+			t.Errorf("error %v, effects %v; want a definite failure and a skipped effect, as the network is still there", err, nwStates(j))
 		}
 	})
 	t.Run("not the panel's network", func(t *testing.T) {

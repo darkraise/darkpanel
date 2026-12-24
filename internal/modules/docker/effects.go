@@ -9,6 +9,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -58,24 +59,23 @@ func dockerEffect(kind core.EffectKind, resource string, before json.RawMessage)
 
 // run journals one Engine call: it records e as intended, makes the call, and
 // records it made with the Recorded post-state of the resource do names (or
-// e.Resource when do names none). A 4xx answer means the daemon refused before
-// changing anything, so the effect is skipped and the error is Definite; any
-// other failure leaves the effect intended for the engine to settle as
-// uncertain.
+// e.Resource when do names none). An answer that refuses the call ends it; see
+// refused. Any other failure leaves the effect intended for the engine to
+// settle as uncertain, because the daemon may still carry the call out.
 func (k dk) run(ctx context.Context, env core.Env, e core.Effect, do func(ctx context.Context) (resource string, err error)) error {
+	return k.runFrom(ctx, env, e, e.Before.State, do)
+}
+
+// runFrom is run for an object whose state is from, which e.Before, the state
+// an undo restores, may differ from.
+func (k dk) runFrom(ctx context.Context, env core.Env, e core.Effect, from json.RawMessage, do func(ctx context.Context) (resource string, err error)) error {
 	seq, err := env.Effects.Intend(ctx, e, nil)
 	if err != nil {
 		return fmt.Errorf("docker: journal %s: %w", e.Resource, err)
 	}
 	resource, err := do(ctx)
 	if err != nil {
-		if !dockerapi.IsClientError(err) {
-			return err
-		}
-		if skipErr := env.Effects.Skipped(ctx, seq); skipErr != nil {
-			return errors.Join(err, fmt.Errorf("docker: journal %s: %w", e.Resource, skipErr))
-		}
-		return core.Definite(err)
+		return k.refused(ctx, env, seq, e, from, err)
 	}
 	if resource == "" {
 		resource = e.Resource
@@ -96,19 +96,94 @@ func (k dk) run(ctx context.Context, env core.Env, e core.Effect, do func(ctx co
 	return nil
 }
 
+// partlyDone marks the error of a call of several steps, whose refusal does
+// not prove that nothing changed, not even as a 4xx answer.
+type partlyDone struct{ error }
+
+func (p partlyDone) Unwrap() error { return p.error }
+
+// refused settles the effect seq of a call that failed with err and returns
+// the error of the action. A 4xx answer changed nothing. The daemon answers
+// other refusals, a host port that is taken among them, with a 5xx, which ends
+// the call too but may come after a part of it was done: when the object is
+// still in the state from, nothing changed, and otherwise the effect is what
+// became of the object. Without an answer, or when the object cannot be read,
+// the effect stays intended.
+func (k dk) refused(ctx context.Context, env core.Env, seq int, e core.Effect, from json.RawMessage, err error) error {
+	var partly partlyDone
+	if !dockerapi.IsAnswer(err) {
+		return err
+	}
+	if !dockerapi.IsClientError(err) || errors.As(err, &partly) {
+		seen := e
+		if e.Kind == core.EffectModify {
+			// A modification's Before is in the Restored form.
+			seen.State = core.EffectUndone
+		}
+		obs, obsErr := k.observe(ctx, env, seen)
+		switch {
+		case obsErr != nil:
+			return err
+		case dstate.SameState(obs.Current.State, from):
+		case e.Kind == core.EffectCreate:
+			// Who made an object of that name is not known.
+			return err
+		default:
+			seen.State = core.EffectIntended
+			if obs, obsErr = k.observe(ctx, env, seen); obsErr != nil {
+				return err
+			}
+			if madeErr := env.Effects.Made(ctx, seq, e.Resource, obs.Current); madeErr != nil {
+				return errors.Join(err, fmt.Errorf("docker: journal %s: %w", e.Resource, madeErr))
+			}
+			return err
+		}
+	}
+	if skipErr := env.Effects.Skipped(ctx, seq); skipErr != nil {
+		return errors.Join(err, fmt.Errorf("docker: journal %s: %w", e.Resource, skipErr))
+	}
+	return core.Definite(err)
+}
+
+// notUndone is the error of an inverse whose Engine call on resource failed
+// with err, or nil when the object is in the state the undo wants after all.
+// An answer of the daemon ends the call, so it is Definite unless the object
+// cannot be read; without one the undo stays uncertain.
+func (k dk) notUndone(ctx context.Context, env core.Env, e core.Effect, err error) error {
+	if !dockerapi.IsAnswer(err) {
+		return err
+	}
+	if !dockerapi.IsClientError(err) {
+		e.State = core.EffectUndoing
+		obs, obsErr := k.observe(ctx, env, e)
+		if obsErr != nil {
+			return err
+		}
+		if dstate.SameState(obs.Current.State, e.Before.State) {
+			return nil
+		}
+	}
+	return core.Definite(err)
+}
+
 // engineError maps the dockerapi errors an action must tell its caller about
 // to coded errors and returns any other error unchanged. The input stays the
-// cause, so a Definite input stays Definite.
+// cause, so a Definite input stays Definite, and one that has a code keeps it.
 func engineError(kind, name string, err error) error {
+	var coded *errcode.Error
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &coded):
+		return err
 	case errors.Is(err, dockerapi.ErrUnavailable):
 		return errcode.Wrap(errcode.DockerEngineUnavailable, err, "the Docker Engine is not reachable")
 	case dockerapi.IsNotFound(err):
 		return errcode.Wrap(errcode.NotFound, err, kind+" "+name+" not found")
 	case errors.Is(err, dockerapi.ErrEmptyID):
 		return errcode.Wrap(errcode.InvalidInput, err, kind+" name or id is empty")
+	case dockerapi.IsAnswer(err):
+		return errcode.Wrap(errcode.DockerFailed, err, strings.TrimSpace(kind+" "+name)+": "+dockerapi.Reason(err))
 	default:
 		return err
 	}

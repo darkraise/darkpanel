@@ -46,10 +46,13 @@ func networkClient(d agentDeps) (panelDocker, error) {
 	return docker, nil
 }
 
-// networkEngineCoded gives an unreachable Engine its code, so the caller sees docker.engine_unavailable.
+// networkEngineCoded gives an unreachable Engine and what the Engine refused their codes.
 func networkEngineCoded(err error) error {
 	if errors.Is(err, dockerapi.ErrUnavailable) {
 		return errcode.Wrap(errcode.DockerEngineUnavailable, err, "the Docker Engine is not reachable")
+	}
+	if dockerapi.IsAnswer(err) {
+		return errcode.Wrap(errcode.DockerFailed, err, dockerapi.Reason(err))
 	}
 	return err
 }
@@ -74,14 +77,18 @@ func networkHash(v any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// networkFailed settles the intended effect seq after its call failed with err: a refusal skips it and is Definite;
-// any other failure leaves it intended for the engine to settle through Observe.
-func networkFailed(ctx context.Context, env core.Env, seq int, resource string, err error) error {
-	if !networkRefused(err) {
+// networkFailed settles e, intended as seq, after its call failed with err: a refusal, or any answer of the Engine
+// that left the network as it was, skips it and is Definite; any other failure leaves it intended for the engine to
+// settle through Observe.
+func networkFailed(ctx context.Context, d agentDeps, env core.Env, seq int, e core.Effect, err error) error {
+	observe := func(ctx context.Context, _ core.Env, e core.Effect) (core.Observation, error) {
+		return networkObserve(ctx, d, e)
+	}
+	if !networkRefused(err) && !dstate.Untouched(ctx, env, e, err, observe) {
 		return err
 	}
 	if skipErr := env.Effects.Skipped(ctx, seq); skipErr != nil {
-		return errors.Join(err, fmt.Errorf("panel: journal %s: %w", resource, skipErr))
+		return errors.Join(err, fmt.Errorf("panel: journal %s: %w", e.Resource, skipErr))
 	}
 	return core.Definite(err)
 }
@@ -266,7 +273,7 @@ func (h networkCreateHandler) Apply(ctx context.Context, env core.Env, _ Network
 		Labels:     map[string]string{core.LabelModule: ID},
 	})
 	if err != nil {
-		return NetworkView{}, networkFailed(ctx, env, seq, e.Resource,
+		return NetworkView{}, networkFailed(ctx, h.d, env, seq, e,
 			fmt.Errorf("panel: create network %s: %w", NetworkName, networkEngineCoded(err)))
 	}
 	n, err := docker.InspectNetwork(ctx, id)

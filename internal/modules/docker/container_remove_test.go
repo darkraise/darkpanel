@@ -206,10 +206,10 @@ func TestRMApply(t *testing.T) {
 			t.Error("the container is gone")
 		}
 	})
-	t.Run("the daemon fails", func(t *testing.T) {
+	t.Run("no answer", func(t *testing.T) {
 		h := newDKHost(t)
 		h.docker.put(dkContainer("web"))
-		h.docker.fail("RemoveContainer", &dockerapi.APIError{StatusCode: 500, Message: "boom"})
+		h.docker.fail("RemoveContainer", errNoAnswer)
 		_, err := h.dk().containerRemove().Handler.Apply(ctx, h.env("c1"), json.RawMessage(`{"container":"web"}`))
 		if err == nil || core.IsDefinite(err) {
 			t.Fatalf("error %v, want an uncertain failure", err)
@@ -266,7 +266,7 @@ func TestRMObserve(t *testing.T) {
 	h := newDKHost(t)
 	h.docker.put(dkContainer("web"))
 	def := h.dk().containerRemove()
-	h.docker.fail("RemoveContainer", &dockerapi.APIError{StatusCode: 500, Message: "boom"})
+	h.docker.fail("RemoveContainer", errNoAnswer)
 	if _, err := def.Handler.Apply(ctx, h.env("c1"), json.RawMessage(`{"container":"web"}`)); err == nil {
 		t.Fatal("apply succeeded")
 	}

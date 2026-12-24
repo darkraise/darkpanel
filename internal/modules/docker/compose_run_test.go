@@ -446,22 +446,30 @@ func TestCURestartJournalsEveryRunningContainerBeforeTheRun(t *testing.T) {
 	}
 }
 
-func TestCURestartThatFailsLeavesItsEffectsUnmade(t *testing.T) {
+// A restart that Compose reports as failed is over, so what it did to each
+// container is journaled and nothing holds the lock.
+func TestCURestartThatFails(t *testing.T) {
 	h := newDKHost(t)
 	p := cuProject(t, h)
 	cuContainers(h)
 	h.results[cuKey(composeArgs(p, p.Profiles, "restart"))] = core.CmdResult{ExitCode: 1, Stderr: []byte("daemon went away\n")}
-	_, err := cuApply(t, h, h.dk().composeRestart(), cuInput)
-	if err == nil || core.IsDefinite(err) {
-		t.Fatalf("Apply = %v, want an indefinite error", err)
+	env := h.env("chg1")
+	env.Exec = cuExec{Runner: h, before: func(c core.Cmd) {
+		if cuKey(c.Args) == cuKey(composeArgs(p, p.Profiles, "restart")) {
+			_, _ = h.docker.StopContainer(context.Background(), dkID("shop-web-1"), 0)
+		}
+	}}
+	_, err := h.dk().composeRestart().Handler.Apply(context.Background(), env, json.RawMessage(cuInput))
+	if err == nil || core.IsDefinite(err) || errcode.From(err).Code != errcode.DockerComposeUnavailable {
+		t.Fatalf("Apply = %v, want an indefinite %s", err, errcode.DockerComposeUnavailable)
 	}
 	effs := h.journal.effects()
 	if len(effs) != 2 {
 		t.Fatalf("%d effects, want the two intended before the run", len(effs))
 	}
-	for i, e := range effs {
-		if e.Post != nil {
-			t.Errorf("effect %d has a post-state %+v, but the run failed", i, e.Post)
+	for _, e := range effs {
+		if want := map[bool]core.EffectState{true: core.EffectMade, false: core.EffectSkipped}[e.Resource == containerResource(dkID("shop-web-1"))]; e.State != want {
+			t.Errorf("effect on %s is %s, want %s", e.Resource, e.State, want)
 		}
 	}
 }

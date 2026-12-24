@@ -65,8 +65,9 @@ func refused(err error) bool {
 }
 
 // journal journals one call: it records e as intended, makes the call, and records it made with the state observe
-// reads of the resource do names (or of e.Resource when do names none). A refusal (refused, or an error do marked
-// Definite because a precondition failed before anything changed) skips the effect and returns a Definite error; any
+// reads of the resource do names (or of e.Resource when do names none). A refusal (refused, any answer of the
+// Engine that left the object as it was, or an error do marked Definite because a precondition failed before anything
+// changed) skips the effect and returns a Definite error; any
 // other failure leaves the effect intended for the engine to settle as uncertain.
 func (c cf) journal(ctx context.Context, env core.Env, e core.Effect, observe func(context.Context, core.Env, core.Effect) (core.Observation, error),
 	do func(ctx context.Context) (resource string, err error)) error {
@@ -76,7 +77,7 @@ func (c cf) journal(ctx context.Context, env core.Env, e core.Effect, observe fu
 	}
 	resource, err := do(ctx)
 	if err != nil {
-		if !refused(err) && !core.IsDefinite(err) {
+		if !refused(err) && !core.IsDefinite(err) && !dstate.Untouched(ctx, env, e, err, observe) {
 			return err
 		}
 		if skipErr := env.Effects.Skipped(ctx, seq); skipErr != nil {

@@ -69,6 +69,8 @@ func TestEFEngineError(t *testing.T) {
 		"not found":    {notFound, errcode.NotFound, "container web not found"},
 		"empty id":     {empty, errcode.InvalidInput, ""},
 		"definite 404": {core.Definite(notFound), errcode.NotFound, "container web not found"},
+		"409":          {&dockerapi.APIError{StatusCode: 409, Message: "in use"}, errcode.DockerFailed, "container web: Docker answered: in use"},
+		"port taken":   {efPortTaken, errcode.DockerFailed, "container web: port 18090 is already in use on this host; stop what uses it, or publish another port"},
 	} {
 		got := engineError("container", "web", c.in)
 		var coded *errcode.Error
@@ -86,10 +88,8 @@ func TestEFEngineError(t *testing.T) {
 	if got := engineError("container", "web", nil); got != nil {
 		t.Errorf("engineError(nil) = %v", got)
 	}
-	for _, other := range []error{&dockerapi.APIError{StatusCode: 409, Message: "in use"}, &dockerapi.APIError{StatusCode: 500}, errors.New("boom")} {
-		got := engineError("container", "web", other)
-		var coded *errcode.Error
-		if !errors.Is(got, other) || errors.As(got, &coded) {
+	for _, other := range []error{errcode.New(errcode.DockerOwned, "owned"), errors.New("boom")} {
+		if got := engineError("container", "web", other); !errors.Is(got, other) || got.Error() != other.Error() {
 			t.Errorf("engineError(%v) = %v, want it unchanged", other, got)
 		}
 	}
@@ -165,9 +165,17 @@ func TestEFRunCreation(t *testing.T) {
 	efSame(t, "Post", got[0].Post.State, efMust(dstate.NetworkCreated(&n)))
 }
 
+// errNoAnswer is a call whose answer was lost.
+var errNoAnswer = errors.New("read: connection reset by peer")
+
+// efPortTaken is what Docker 29 answers a start whose host port is taken.
+var efPortTaken = &dockerapi.APIError{StatusCode: 500, Message: "failed to set up container networking: driver failed programming external connectivity on endpoint web (4f1c): " +
+	"failed to bind host port 0.0.0.0:18090/tcp: address already in use"}
+
 // TestEFRunFailures: a 4xx answer from the daemon changed nothing, so the
-// effect is skipped and the error is Definite; any other failure leaves the
-// effect intended and the error plain, because the call may still commit.
+// effect is skipped and the error is Definite, and so does a 5xx one that
+// left the object as it was. A failure without an answer leaves the effect
+// intended and the error plain, because the call may still commit.
 func TestEFRunFailures(t *testing.T) {
 	for name, c := range map[string]struct {
 		err      error
@@ -177,12 +185,14 @@ func TestEFRunFailures(t *testing.T) {
 		"409 conflict": {&dockerapi.APIError{StatusCode: 409, Message: "in use"}, true, core.EffectSkipped},
 		"404":          {&dockerapi.APIError{StatusCode: 404, Message: "gone"}, true, core.EffectSkipped},
 		"wrapped 400":  {fmt.Errorf("dockerapi: %w", &dockerapi.APIError{StatusCode: 400}), true, core.EffectSkipped},
-		"500":          {&dockerapi.APIError{StatusCode: 500, Message: "boom"}, false, core.EffectIntended},
-		"reset":        {errors.New("read: connection reset by peer"), false, core.EffectIntended},
+		"500":          {efPortTaken, true, core.EffectSkipped},
+		"reset":        {errNoAnswer, false, core.EffectIntended},
 		"deadline":     {context.DeadlineExceeded, false, core.EffectIntended},
 	} {
 		h := newDKHost(t)
-		e := dockerEffect(core.EffectModify, containerResource("c1"), json.RawMessage(`{}`))
+		ct := dkContainer("web")
+		h.docker.put(ct)
+		e := dockerEffect(core.EffectModify, containerResource(ct.ID), efMust(dstate.ContainerRunning(ct.ID, ct.Created, false)))
 		err := h.dk().run(context.Background(), h.env("c1"), e, func(context.Context) (string, error) { return "", c.err })
 		if !errors.Is(err, c.err) || core.IsDefinite(err) != c.definite {
 			t.Errorf("%s: run = %v (definite %v), want %v (definite %v)", name, err, core.IsDefinite(err), c.err, c.definite)
@@ -190,6 +200,132 @@ func TestEFRunFailures(t *testing.T) {
 		if got := h.journal.effects(); len(got) != 1 || got[0].State != c.state {
 			t.Errorf("%s: effects = %+v, want one %s", name, got, c.state)
 		}
+	}
+}
+
+// efEngine answers every call that changes something with err, once change, if
+// there is one, did a part of it.
+type efEngine struct {
+	*fakeDocker
+	err    error
+	change func()
+}
+
+func (d efEngine) answer() error {
+	if d.change != nil {
+		d.change()
+	}
+	return d.err
+}
+
+func (d efEngine) StartContainer(context.Context, string) (bool, error) { return false, d.answer() }
+func (d efEngine) StopContainer(context.Context, string, time.Duration) (bool, error) {
+	return false, d.answer()
+}
+func (d efEngine) RestartContainer(context.Context, string, time.Duration) error { return d.answer() }
+func (d efEngine) RemoveContainer(context.Context, string, dockerapi.RemoveContainerOptions) error {
+	return d.answer()
+}
+func (d efEngine) CreateNetwork(context.Context, dockerapi.NetworkCreate) (string, error) {
+	return "", d.answer()
+}
+func (d efEngine) RemoveNetwork(context.Context, string) error { return d.answer() }
+func (d efEngine) ConnectNetwork(context.Context, string, string, *dockerapi.EndpointSettings) error {
+	return d.answer()
+}
+func (d efEngine) DisconnectNetwork(context.Context, string, string, bool) error { return d.answer() }
+func (d efEngine) CreateVolume(context.Context, dockerapi.VolumeCreate) (dockerapi.Volume, error) {
+	return dockerapi.Volume{}, d.answer()
+}
+func (d efEngine) RemoveVolume(context.Context, string, bool) error { return d.answer() }
+
+// TestRefusalWithStatus500 runs every action that journals an Engine call
+// against a daemon that refuses it with a 500: nothing stays uncertain, which
+// would hold the lock of every Docker change, and the message has the reason.
+func TestRefusalWithStatus500(t *testing.T) {
+	ctx := context.Background()
+	setRunning := func(running bool) func(*dkHost) {
+		return func(h *dkHost) {
+			c, _ := h.docker.container("web")
+			c.State.Running, c.State.FinishedAt = running, h.docker.now()
+			h.docker.put(c)
+		}
+	}
+	for name, tc := range map[string]struct {
+		def     func(dk) core.ActionDef
+		in      string
+		running bool
+		change  func(*dkHost)
+		state   core.EffectState
+		detail  string // beside the reason
+	}{
+		"start":                            {def: dk.containerStart, in: `{"container":"web"}`, state: core.EffectSkipped, detail: "container web: "},
+		"start that ran after all":         {def: dk.containerStart, in: `{"container":"web"}`, change: setRunning(true), state: core.EffectMade},
+		"stop":                             {def: dk.containerStop, in: `{"container":"web"}`, running: true, state: core.EffectSkipped},
+		"restart, not stopped":             {def: dk.containerRestart, in: `{"container":"web"}`, running: true, state: core.EffectSkipped},
+		"restart, stopped by it":           {def: dk.containerRestart, in: `{"container":"web"}`, running: true, change: setRunning(false), state: core.EffectMade, detail: "the container is stopped now and did not start again; "},
+		"restart of a stopped one":         {def: dk.containerRestart, in: `{"container":"web"}`, state: core.EffectSkipped},
+		"remove a container":               {def: dk.containerRemove, in: `{"container":"web"}`, state: core.EffectSkipped},
+		"remove a container, killed first": {def: dk.containerRemove, in: `{"container":"web","force":true}`, running: true, change: setRunning(false), state: core.EffectMade},
+		"create a network":                 {def: dk.networkCreate, in: `{"name":"app"}`, state: core.EffectSkipped},
+		"create a network that is there":   {def: dk.networkCreate, in: `{"name":"app"}`, change: func(h *dkHost) { h.docker.putNetwork(dkNetwork("app")) }, state: core.EffectIntended},
+		"remove a network":                 {def: dk.networkRemove, in: `{"network":"free"}`, state: core.EffectSkipped},
+		"connect":                          {def: dk.networkConnect, in: `{"container":"web","network":"free"}`, running: true, state: core.EffectSkipped, detail: "container web: "},
+		"create a volume":                  {def: dk.volumeCreate, in: `{"name":"data"}`, state: core.EffectSkipped},
+		"remove a volume":                  {def: dk.volumeRemove, in: `{"volume":"old"}`, state: core.EffectSkipped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newDKHost(t)
+			var opts []func(*dockerapi.ContainerJSON)
+			if tc.running {
+				opts = append(opts, dkRunning)
+			}
+			h.docker.put(dkContainer("web", opts...))
+			h.docker.putNetwork(dkNetwork("free"))
+			h.docker.putVolume(dkVolume("old", nil))
+			k := h.dk()
+			d := efEngine{fakeDocker: h.docker, err: efPortTaken}
+			if tc.change != nil {
+				d.change = func() { h.clock.Advance(time.Second); tc.change(h) }
+			}
+			k.d.docker = d
+			_, err := tc.def(k).Handler.Apply(ctx, h.env("c1"), json.RawMessage(tc.in))
+			effects := h.journal.effects()
+			if len(effects) != 1 || effects[0].State != tc.state || core.IsDefinite(err) != (tc.state == core.EffectSkipped) {
+				t.Fatalf("err = %v (definite %v), effects %+v; want one %s", err, core.IsDefinite(err), effects, tc.state)
+			}
+			if e := errcode.From(err); e.Code != errcode.DockerFailed || !strings.Contains(e.Detail, tc.detail) || !strings.Contains(e.Detail, "port 18090 is already in use on this host") {
+				t.Errorf("error %s %q, want %s with the reason and %q", e.Code, e.Detail, errcode.DockerFailed, tc.detail)
+			}
+		})
+	}
+}
+
+// TestUndoRefusedWithStatus500: an undo that the daemon refuses with a 500 is
+// over too: it is Definite, or done when the object is as the undo wants it.
+func TestUndoRefusedWithStatus500(t *testing.T) {
+	ctx := context.Background()
+	h := newDKHost(t)
+	h.docker.put(dkContainer("web", dkRunning))
+	k := h.dk()
+	if _, err := k.containerStop().Handler.Apply(ctx, h.env("c1"), json.RawMessage(`{"container":"web"}`)); err != nil {
+		t.Fatal(err)
+	}
+	e := h.journal.effects()[0]
+	d := efEngine{fakeDocker: h.docker, err: efPortTaken}
+	k.d.docker = d
+	if _, err := k.containerStop().Handler.Inverse(ctx, h.env("c1"), e); !core.IsDefinite(err) || errcode.From(err).Code != errcode.DockerFailed {
+		t.Errorf("undo of a stop = %v (definite %v), want a definite %s", err, core.IsDefinite(err), errcode.DockerFailed)
+	}
+	d.change = func() { _, _ = h.docker.StartContainer(ctx, dkID("web")) }
+	k.d.docker = d
+	if _, err := k.containerStop().Handler.Inverse(ctx, h.env("c1"), e); err != nil {
+		t.Errorf("undo that started the container after all = %v, want none", err)
+	}
+	d.change, d.err = nil, errNoAnswer
+	k.d.docker = d
+	if _, err := k.containerRestart().Handler.Inverse(ctx, h.env("c1"), e); err == nil || core.IsDefinite(err) {
+		t.Errorf("undo without an answer = %v (definite %v), want an uncertain error", err, core.IsDefinite(err))
 	}
 }
 

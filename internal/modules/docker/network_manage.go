@@ -225,7 +225,7 @@ func (h networkCreateHandler) Observe(ctx context.Context, env core.Env, e core.
 
 // Inverse removes the created network. A network already gone is the state
 // the undo wants; one a container joined since is left alone and refused.
-func (h networkCreateHandler) Inverse(ctx context.Context, _ core.Env, e core.Effect) (core.InverseResult, error) {
+func (h networkCreateHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	id, ok := strings.CutPrefix(e.Resource, networkResource(""))
 	if !ok || id == "" || strings.HasPrefix(id, "?") {
 		return core.InverseResult{}, fmt.Errorf("docker: %q is not a created network", e.Resource)
@@ -249,10 +249,7 @@ func (h networkCreateHandler) Inverse(ctx context.Context, _ core.Env, e core.Ef
 	if err == nil || dockerapi.IsNotFound(err) {
 		return core.InverseResult{}, nil
 	}
-	if dockerapi.IsClientError(err) {
-		return core.InverseResult{}, core.Definite(engineError("network", n.Name, err))
-	}
-	return core.InverseResult{}, engineError("network", n.Name, err)
+	return core.InverseResult{}, h.k.notUndone(ctx, env, e, engineError("network", n.Name, err))
 }
 
 func (k dk) networkRemove() core.ActionDef {

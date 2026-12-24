@@ -315,6 +315,10 @@ const DockerImageGone Code = "docker.image_gone"
 // whose configuration differs from the one its containers run with.
 const DockerComposeConfigChanged Code = "docker.compose_config_changed"
 
+// DockerFailed says that the Docker Engine refused a call or could not finish
+// it. The detail has its reason.
+const DockerFailed Code = "docker.failed"
+
 // Codes of what a container registry answered the host's Docker Engine. No
 // detail holds the registry's own words, which may repeat a password.
 const (
@@ -544,6 +548,7 @@ var registry = map[Code]info{
 	NPMCertificateFailed:             {http.StatusConflict, "Certificate not issued"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
+	DockerFailed:                     {http.StatusConflict, "Refused by Docker"},
 	DockerRegistryRefused:            {http.StatusUnprocessableEntity, "Refused by the registry"},
 	DockerRegistryUnreachable:        {http.StatusConflict, "Registry not reachable"},
 	DockerRegistryInvalid:            {http.StatusUnprocessableEntity, "Not a container registry"},

@@ -419,8 +419,8 @@ func TestNwCreateApply(t *testing.T) {
 	}
 }
 
-// TestNwCreateApplyFailures: a refusal of the Engine is definite and skips the effect, any other failure leaves it
-// intended for the engine to settle, and a network that appeared since the plan is refused without an effect.
+// TestNwCreateApplyFailures: an answer of the Engine that left no network is definite and skips the effect, any other
+// failure leaves it intended for the engine to settle, and a network that appeared since the plan is refused without an effect.
 func TestNwCreateApplyFailures(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -434,7 +434,7 @@ func TestNwCreateApplyFailures(t *testing.T) {
 		}, definite: true, states: []core.EffectState{core.EffectSkipped}},
 		{name: "server error", setup: func(d *fdDocker) {
 			d.Fail("CreateNetwork", &dockerapi.APIError{StatusCode: http.StatusInternalServerError, Message: "boom"})
-		}, states: []core.EffectState{core.EffectIntended}},
+		}, definite: true, code: errcode.DockerFailed, states: []core.EffectState{core.EffectSkipped}},
 		{name: "engine lost during the call", setup: func(d *fdDocker) { d.Fail("CreateNetwork", dockerapi.ErrUnavailable) },
 			states: []core.EffectState{core.EffectIntended}},
 		{name: "network appeared since the plan", setup: func(d *fdDocker) { d.AddNetwork(nwPanelNet("172.31.255.248/29")) },
