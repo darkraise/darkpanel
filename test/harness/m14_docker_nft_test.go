@@ -585,22 +585,23 @@ func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	r.pause(t, 130*time.Second)
 	before := r.newest(t)
 	samples := make([]int64, 3*24)
+	var sum, own int64
 	for i := range samples {
-		if samples[i], err = fpRSS(r.ctx, r.f.agent, pid); err != nil {
-			t.Fatal(err)
+		var kb, anon int64
+		out := r.root(t, fmt.Sprintf("awk '/^(VmRSS|RssAnon)/{print $2}' /proc/%d/status", pid))
+		if _, err := fmt.Sscan(out, &kb, &anon); err != nil || kb <= 0 {
+			t.Fatalf("the agent's memory reads %q: %v", out, err)
 		}
+		samples[i] = kb * 1024
+		sum, own = sum+samples[i], own+anon*1024
 		r.pause(t, 5*time.Second)
 	}
 	if now := r.newest(t); now.ID != before.ID || now.State != before.State {
 		t.Errorf("the agent was not idle while it was weighed: %s is %s", now.Action, now.State)
 	}
-	var sum int64
-	for _, n := range samples {
-		sum += n
-	}
 	mean := sum / int64(len(samples))
-	t.Logf("with Docker on %s the idle agent uses %d bytes in the mean, from %d to %d: %s", backend, mean, slices.Min(samples), slices.Max(samples),
-		strings.Join(strings.Fields(r.root(t, fmt.Sprintf("grep -E '^(VmRSS|RssAnon|RssFile):' /proc/%d/status", pid))), " "))
+	t.Logf("with Docker on %s the idle agent uses %d bytes in the mean, from %d to %d; %d of the mean are its own data", backend, mean,
+		slices.Min(samples), slices.Max(samples), own/int64(len(samples)))
 	return mean
 }
 
