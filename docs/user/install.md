@@ -118,10 +118,11 @@ install` again at any time: it finishes or repairs an install. Repeat
 `--agent-listen`, `--agent-advertise` and `--web-listen` when you do, because a
 rerun without them removes them. The port of `--web-port` stays.
 
-On Debian 12 and Ubuntu 22.04 systemd logs `Unknown key 'RestartMode' in
-section [Service], ignoring` for both units. It is harmless: the key keeps a
-restart from counting as a failure on systemd 254 and later, and older versions
-do that without it.
+On Debian 12 systemd logs `Unknown key 'RestartMode' in section [Service],
+ignoring` for both units, and on Ubuntu 22.04 `Unknown key name 'RestartMode' in
+section 'Service', ignoring`. It is harmless: the key keeps a restart from
+counting as a failure on systemd 254 and later, and older versions do that
+without it.
 
 The installed host looks like this:
 
