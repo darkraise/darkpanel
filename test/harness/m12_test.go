@@ -27,32 +27,54 @@ import (
 	"github.com/darkraise/darkpanel/test/harness/vm"
 )
 
-// m12Deadline bounds TestM12. The workflow step's -timeout keeps 10 minutes
-// more for the cleanups that stop the VMs.
-const m12Deadline = 120 * time.Minute
+// The deadlines of TestM12 and TestM12Databases. Each workflow step's -timeout
+// keeps 10 minutes more for the cleanups that stop the VMs.
+const (
+	m12Deadline          = 105 * time.Minute
+	m12DatabasesDeadline = 105 * time.Minute
+)
 
-// TestM12 is the M12 harness job: backups with the pinned restic to a real S3
-// server and a real sshd, managed PostgreSQL and MySQL instances, Compose
-// stacks from a Git server, image updates from a registry, sign-ins to one with
-// passwords, and an uninstall with a rebuilt host, through the API on a real
-// agent of -os. The workflow selects it with -run, -os, -m2 and -m12.
+// TestM12 is the M12 harness job but for the databases: backups with the pinned
+// restic to a real S3 server and a real sshd, Compose stacks from a Git server,
+// image updates from a registry, sign-ins to one with passwords, and an
+// uninstall with a rebuilt host, through the API on a real agent of -os. The
+// workflow selects it with -run, -os, -m2 and -m12.
 func TestM12(t *testing.T) {
-	if *osFlag == "" || *m2Flag == "" || !*m12Flag {
-		t.Skip("no -os, -m2 or -m12 given: the VM tests run in .github/workflows/harness.yml")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), m12Deadline)
-	t.Cleanup(cancel)
-	r := &m12Run{m11Run: m11Run{ctx: ctx, f: m12Lab(ctx, t)}}
+	r := m12Start(t, m12Deadline)
 	m12Steps(t, []m12Step{
 		{"setup", true, r.setup},
 		{"backups", false, r.backups},
-		{"databases", false, r.databases},
+		{"instances", false, r.instances},
 		{"stacks", false, r.stacks},
 		{"images", false, r.images},
 		{"registry", false, r.registrySignIn},
 		// Last: it takes the agent's host apart and enrolls it anew.
 		{"uninstall", false, r.uninstall},
 	})
+}
+
+// TestM12Databases is the part of the M12 harness job about managed PostgreSQL
+// and MySQL instances, their dumps and their restores. It needs -databases-test
+// beside what TestM12 needs.
+func TestM12Databases(t *testing.T) {
+	r := m12Start(t, m12DatabasesDeadline)
+	m12Steps(t, []m12Step{
+		{"setup", true, r.setup},
+		{"files", false, r.files},
+		{"databases", false, r.databases},
+	})
+}
+
+// m12Start boots a lab and installs the harness build within deadline, which
+// bounds the whole test. It skips the test unless -os, -m2 and -m12 are given.
+func m12Start(t *testing.T, deadline time.Duration) *m12Run {
+	t.Helper()
+	if *osFlag == "" || *m2Flag == "" || !*m12Flag {
+		t.Skip("no -os, -m2 or -m12 given: the VM tests run in .github/workflows/harness.yml")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), deadline)
+	t.Cleanup(cancel)
+	return &m12Run{m11Run: m11Run{ctx: ctx, f: m12Lab(ctx, t)}}
 }
 
 // m12Lab is m5dLab with an agent that has the memory for an S3 server and
@@ -204,14 +226,7 @@ func (r *m12Run) backups(t *testing.T) {
 	if r.s3 == "" || r.sftp == "" {
 		t.Fatal("the setup made no repository")
 	}
-	r.root(t, "mkdir -p "+m12Files+"/sub && cd "+m12Files+` && head -c 64M /dev/urandom > random.bin && echo first > note.txt && : > empty &&
-echo two > 'sub/two words' && ln -s ../note.txt sub/link && chmod 0640 note.txt && chown 1234:1234 empty
-docker volume create m12-live >/dev/null && docker volume create m12-stop >/dev/null
-head -c 1M /dev/urandom > `+m12VolumeDir("m12-live")+`/live.bin
-head -c 128M /dev/urandom > `+m12VolumeDir("m12-stop")+`/stop.bin && echo keep > `+m12VolumeDir("m12-stop")+`/keep.txt`)
-	for name, volume := range map[string]string{m12Live: "m12-live", m12Stopper: "m12-stop"} {
-		r.root(t, "docker run -d --init --restart unless-stopped --name "+name+" -v "+volume+":/m12 --entrypoint sleep "+m12PGOld+" infinity")
-	}
+	r.sources(t)
 	m12Steps(t, []m12Step{
 		{"timer", true, r.backupTimer},
 		{"restores", false, r.backupRestores},
@@ -229,6 +244,20 @@ head -c 128M /dev/urandom > `+m12VolumeDir("m12-stop")+`/stop.bin && echo keep >
 	})
 }
 
+// sources makes what the plan m12-files backs up: files, and two volumes that
+// a container each uses.
+func (r *m12Run) sources(t *testing.T) {
+	t.Helper()
+	r.root(t, "mkdir -p "+m12Files+"/sub && cd "+m12Files+` && head -c 64M /dev/urandom > random.bin && echo first > note.txt && : > empty &&
+echo two > 'sub/two words' && ln -s ../note.txt sub/link && chmod 0640 note.txt && chown 1234:1234 empty
+docker volume create m12-live >/dev/null && docker volume create m12-stop >/dev/null
+head -c 1M /dev/urandom > `+m12VolumeDir("m12-live")+`/live.bin
+head -c 128M /dev/urandom > `+m12VolumeDir("m12-stop")+`/stop.bin && echo keep > `+m12VolumeDir("m12-stop")+`/keep.txt`)
+	for name, volume := range map[string]string{m12Live: "m12-live", m12Stopper: "m12-stop"} {
+		r.root(t, "docker run -d --init --restart unless-stopped --name "+name+" -v "+volume+":/m12 --entrypoint sleep "+m12PGOld+" infinity")
+	}
+}
+
 // plan creates a backup plan that keeps every snapshot the scenarios take.
 func (r *m12Run) plan(t *testing.T, slug, repo, schedule string, src backups.Sources, excludes ...string) {
 	t.Helper()
@@ -237,11 +266,26 @@ func (r *m12Run) plan(t *testing.T, slug, repo, schedule string, src backups.Sou
 		Schedule: schedule, RandomDelaySeconds: &zero, Retention: &backups.Retention{Last: 100}}, nil)
 }
 
+// files makes what the steps about the recovery kit and the runbook find on a
+// host with backups: the plan m12-files and an upstream restic.
+func (r *m12Run) files(t *testing.T) {
+	r.sources(t)
+	r.filesPlan(t, m12Never)
+	r.upstreamRestic(t)
+}
+
+// filesPlan creates the plan m12-files with a path, a live volume and a
+// stop-marked volume.
+func (r *m12Run) filesPlan(t *testing.T, schedule string) {
+	t.Helper()
+	r.plan(t, "m12-files", r.s3, schedule, backups.Sources{Paths: []string{m12Files},
+		Volumes: []backups.VolumeSource{{Name: "m12-live"}, {Name: "m12-stop", StopContainers: true}}})
+}
+
 // backupTimer: a plan with a path, a live volume and a stop-marked volume
 // runs on its timer; only the last one's container is stopped for it.
 func (r *m12Run) backupTimer(t *testing.T) {
-	r.plan(t, "m12-files", r.s3, "minutely", backups.Sources{Paths: []string{m12Files},
-		Volumes: []backups.VolumeSource{{Name: "m12-live"}, {Name: "m12-stop", StopContainers: true}}})
+	r.filesPlan(t, "minutely")
 	rec := m12Succeeded(t, r.waitRun(t, "m12-files", 0, 6*time.Minute))
 	r.apply(t, "backups.plan.disable", backups.SlugInput{Slug: "m12-files"}, nil)
 	r.waitIdle(t, "m12-files", 3*time.Minute)
@@ -516,13 +560,7 @@ func (r *m12Run) backupKit(t *testing.T) {
 		r.s3:   {m12Files: m12Snapshot(t, rec, "files"), m12VolumeDir("m12-stop"): m12Snapshot(t, rec, "volume")},
 		r.sftp: {m12Files: m12Snapshot(t, r.runNow(t, "m12-sftp", 10*time.Minute), "files")},
 	}
-	pin := platform.ToolPins["restic"]
-	asset := pin.Assets["amd64"]
-	r.retry(t, "curl -fsSL --retry 3 -o /root/restic.bz2 "+pin.BaseURL+asset.Name)
-	r.root(t, `python3 -c 'import bz2; open("/root/restic", "wb").write(bz2.open("/root/restic.bz2").read())' && chmod 0700 /root/restic`)
-	if sum, _, _ := strings.Cut(r.root(t, "sha256sum /root/restic"), " "); sum != asset.BinarySHA256 {
-		t.Fatalf("the upstream restic has SHA-256 %s, want the pinned %s", sum, asset.BinarySHA256)
-	}
+	r.upstreamRestic(t)
 	r.root(t, "ssh-keygen -q -t ed25519 -N '' -f /root/m12-own-key")
 	r.authorize(t, "m12sftp", r.root(t, "cat /root/m12-own-key.pub"))
 	for _, c := range []struct {
@@ -553,6 +591,19 @@ func (r *m12Run) backupKit(t *testing.T) {
 			r.rootInput(t, "upstream restic restore", env+restic+" restore "+id+" --target "+target+" >/dev/null\n")
 			m12Same(t, dir+" as upstream restic restored it from "+c.kit.Location, r.manifest(t, target+dir), r.manifest(t, dir))
 		}
+	}
+}
+
+// upstreamRestic puts the restic of its own project, checked against the pin, at
+// /root/restic.
+func (r *m12Run) upstreamRestic(t *testing.T) {
+	t.Helper()
+	pin := platform.ToolPins["restic"]
+	asset := pin.Assets["amd64"]
+	r.retry(t, "curl -fsSL --retry 3 -o /root/restic.bz2 "+pin.BaseURL+asset.Name)
+	r.root(t, `python3 -c 'import bz2; open("/root/restic", "wb").write(bz2.open("/root/restic.bz2").read())' && chmod 0700 /root/restic`)
+	if sum, _, _ := strings.Cut(r.root(t, "sha256sum /root/restic"), " "); sum != asset.BinarySHA256 {
+		t.Fatalf("the upstream restic has SHA-256 %s, want the pinned %s", sum, asset.BinarySHA256)
 	}
 }
 
@@ -675,17 +726,11 @@ func (r *m12Run) databases(t *testing.T) {
 	if r.s3 == "" {
 		t.Fatal("the setup made no repository")
 	}
-	users := map[string]*m12Users{}
-	for _, d := range []m12DB{m12PG, m12My84, m12My97} {
-		if !t.Run("instance-"+d.name, func(t *testing.T) {
-			users[d.name] = r.instance(t, d)
-			r.access(t, d, users[d.name])
-		}) {
-			return
-		}
+	users := r.allInstances(t)
+	if users == nil {
+		return
 	}
 	pg, my, my97 := users[m12PG.name], users[m12My84.name], users[m12My97.name]
-	r.pg = pg
 	m12Steps(t, []m12Step{
 		{"network", false, func(t *testing.T) { r.dbNetwork(t, pg) }},
 		{"drops", false, r.dbDrops},
@@ -702,6 +747,38 @@ func (r *m12Run) databases(t *testing.T) {
 		{"user-rights", false, r.dbUserRights},
 		{"user-definer", false, func(t *testing.T) { r.dbUserDefiner(t, my97) }},
 	})
+}
+
+// allInstances makes the instances of the scenarios with their users, nil when
+// one failed.
+func (r *m12Run) allInstances(t *testing.T) map[string]*m12Users {
+	users := map[string]*m12Users{}
+	for _, d := range []m12DB{m12PG, m12My84, m12My97} {
+		if !t.Run("instance-"+d.name, func(t *testing.T) {
+			users[d.name] = r.instance(t, d)
+			r.access(t, d, users[d.name])
+		}) {
+			return nil
+		}
+	}
+	r.pg = users[m12PG.name]
+	return users
+}
+
+// instances makes what the uninstall finds of the databases: every instance with
+// its dumps, containers on their network, one that was restored in place, and
+// PostgreSQL on its newest image.
+func (r *m12Run) instances(t *testing.T) {
+	if r.s3 == "" {
+		t.Fatal("the setup made no repository")
+	}
+	if r.allInstances(t) == nil {
+		return
+	}
+	r.dbNetwork(t, r.pg)
+	r.dbDumps(t)
+	r.restoreDB(t, m12PG, "database", m12PG.name+"/"+m12AppDB, "")
+	r.dbUpdate(t, r.pg)
 }
 
 // instance creates d with database app_db, and requires it healthy on the

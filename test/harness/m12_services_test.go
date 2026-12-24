@@ -559,7 +559,7 @@ func (r *m12Run) imageStatus(t *testing.T, project, ref, want string) {
 // its old name, then restores a database of before from its repository.
 func (r *m12Run) uninstall(t *testing.T) {
 	if r.pg == nil {
-		t.Fatal("the databases scenario made no instance")
+		t.Fatal("no database instance was made")
 	}
 	const (
 		units   = "find /etc/systemd/system -name 'darkpanel-backup-*'"

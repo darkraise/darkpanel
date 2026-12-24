@@ -57,8 +57,8 @@ const (
 	m12Never       = "*-01-01 00:00:00"
 )
 
-// m12Run is what the steps of TestM12 share. The m11Run gives its state and
-// waitUsable.
+// m12Run is what the steps of TestM12 and TestM12Databases share. The m11Run
+// gives its state and waitUsable.
 type m12Run struct {
 	m11Run
 	steppedUp            time.Time
@@ -380,7 +380,7 @@ func (r *m12Run) manifest(t *testing.T, dir string) string {
 
 func m12VolumeDir(name string) string { return "/var/lib/docker/volumes/" + name + "/_data" }
 
-// upstream runs script as root with the restic that backupKit downloads and
+// upstream runs script as root with the restic that upstreamRestic downloads and
 // the S3 repository of the agent's host, opened with its recovery kit.
 func (r *m12Run) upstream(ctx context.Context, script string) (string, error) {
 	env := "set -eu\nexport PATH=/root:$PATH RESTIC_REPOSITORY=" + m3Quote(r.s3Kit.Location) + " RESTIC_PASSWORD=" + m3Quote(r.s3Kit.Password) +
