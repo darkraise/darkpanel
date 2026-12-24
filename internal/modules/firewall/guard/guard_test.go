@@ -175,12 +175,15 @@ func TestCheckEachFlowRefusingAlone(t *testing.T) {
 			if got := ckFailing(results); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("failing flows = %q, want %q", got, tc.want)
 			}
-			parts := make([]string, len(tc.want))
-			for i, f := range tc.want {
-				parts[i] = f + ": drop (filter/ufw-user-input#1)"
-			}
-			want := core.Guard{ID: "firewall.lockout", Message: "the change would cut " + strings.Join(parts, "; ")}
-			if len(tc.want) == 0 {
+			var want core.Guard
+			switch len(tc.want) {
+			case 1:
+				want = core.Guard{ID: "firewall.lockout", Message: "the change would cut " + tc.want[0] +
+					": drop (filter/ufw-user-input#1); first add a rule that allows this traffic"}
+			case 3:
+				want = core.Guard{ID: "firewall.lockout", Message: "the change would cut " + tc.want[0] +
+					": drop (filter/ufw-user-input#1), and on 2 more interfaces; first add a rule that allows this traffic"}
+			default:
 				want = core.Guard{ID: "firewall.lockout", OK: true, Message: "every protected flow passes (16 checked)"}
 			}
 			if g != want {
@@ -392,10 +395,9 @@ func TestGxCheckControllerListeners(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := core.Guard{ID: "firewall.lockout", Message: "the change would cut " +
-		"controller listener from 1.0.0.0-223.255.255.255 to 192.0.2.1:7443 on eth0: drop (filter/ufw-user-input#1); " +
-		"controller listener from 1.0.0.0-223.255.255.255 to 192.0.2.1:7443 on eth1: drop (filter/ufw-user-input#1); " +
-		"controller listener from 1.0.0.0-223.255.255.255 to 10.0.0.1:7443 on eth0: drop (filter/ufw-user-input#1); " +
-		"controller listener from 1.0.0.0-223.255.255.255 to 10.0.0.1:7443 on eth1: drop (filter/ufw-user-input#1)"}
+		"controller listener from 1.0.0.0-223.255.255.255 to 192.0.2.1:7443 on eth0: drop (filter/ufw-user-input#1), and on 1 more interface; " +
+		"controller listener from 1.0.0.0-223.255.255.255 to 10.0.0.1:7443 on eth0: drop (filter/ufw-user-input#1), and on 1 more interface; " +
+		"first add a rule that allows this traffic"}
 	if g != want || len(results) != 4 {
 		t.Errorf("guard = %+v with %d results\nwant %+v", g, len(results), want)
 	}
@@ -432,9 +434,25 @@ func TestVerdict(t *testing.T) {
 		{Flow: "d", Result: fwstate.Result{}},
 	}, 0)
 	want := core.Guard{ID: "firewall.lockout",
-		Message: "the change would cut b: reject (filter/ufw-user-input#2); c: unknown (limit on a deciding rule); d: no verdict"}
+		Message: "the change would cut b: reject (filter/ufw-user-input#2); c: unknown (limit on a deciding rule); d: no verdict; first add a rule that allows this traffic"}
 	if g != want {
 		t.Errorf("verdict = %+v\nwant %+v", g, want)
+	}
+	drop := fwstate.Result{Verdict: fwstate.Drop, Reason: "filter/INPUT policy DROP"}
+	g = verdict([]FlowResult{
+		{Flow: "ssh from 203.0.113.7 to 192.0.2.1:22 on eth0", Result: drop}, {Flow: "ssh from 203.0.113.7 to 192.0.2.1:22 on br-1", Result: drop},
+		{Flow: "ssh from 203.0.113.8 to 192.0.2.1:22 on eth0", Result: drop}, {Flow: "ssh from 203.0.113.7 to 192.0.2.1:22 on br-2", Result: drop},
+		{Flow: "ssh from 203.0.113.8 to 192.0.2.1:22 on br-1", Result: drop},
+		{Flow: "ssh from 203.0.113.8 to 192.0.2.1:22 on br-2", Result: fwstate.Result{Verdict: fwstate.Unknown, Reason: "limit"}},
+		{Flow: "tunnel from 192.0.2.1 to 203.0.113.9:22 on br-1 out eth0", Result: drop}, {Flow: "tunnel from 192.0.2.1 to 203.0.113.9:22 on br-2 out eth0", Result: drop},
+	}, 0)
+	if want := "the change would cut ssh from 203.0.113.7 to 192.0.2.1:22 on eth0: drop (filter/INPUT policy DROP), and on 2 more interfaces" +
+		"; ssh from 203.0.113.8 to 192.0.2.1:22 on eth0: drop (filter/INPUT policy DROP), and on 1 more interface" +
+		"; ssh from 203.0.113.8 to 192.0.2.1:22 on br-2: unknown (limit)" +
+		"; tunnel from 192.0.2.1 to 203.0.113.9:22 on br-1 out eth0: drop (filter/INPUT policy DROP)" +
+		"; tunnel from 192.0.2.1 to 203.0.113.9:22 on br-2 out eth0: drop (filter/INPUT policy DROP)" +
+		"; first add a rule that allows this traffic"; g.Message != want {
+		t.Errorf("several interfaces:\n%s\nwant\n%s", g.Message, want)
 	}
 	accepted := []FlowResult{{Flow: "a", Result: fwstate.Result{Verdict: fwstate.Accept}}}
 	for _, tt := range []struct {

@@ -106,9 +106,16 @@ func evaluate(r *router, p probe, eval func(*netfilter.Ruleset, fwstate.Packet, 
 // accepted, so a drop, a reject, an unknown and any verdict the guard does
 // not know all fail it. skipped counts the probes left out because the
 // before-state already blocked them; the message reports them, since a pass
-// that left probes out says less than one that checked every probe.
+// that left probes out says less than one that checked every probe. A flow that
+// fails alike on several interfaces, such as every bridge of Docker's, is named
+// once with the first of them.
 func verdict(results []FlowResult, skipped int) core.Guard {
-	var failed []string
+	type cut struct {
+		flow, iface, why string
+		more             int
+	}
+	var cuts []cut
+	advice := ""
 	for _, fr := range results {
 		if fr.Result.Verdict == fwstate.Accept {
 			continue
@@ -117,15 +124,36 @@ func verdict(results []FlowResult, skipped int) core.Guard {
 		if v == "" {
 			v = "no verdict"
 		}
-		s := fr.Flow + ": " + v
 		if fr.Result.Reason != "" {
-			s += " (" + fr.Result.Reason + ")"
+			v += " (" + fr.Result.Reason + ")"
 		}
-		failed = append(failed, s)
+		if fr.Result.Verdict == fwstate.Drop || fr.Result.Verdict == fwstate.Reject {
+			advice = "; first add a rule that allows this traffic"
+		}
+		c := cut{flow: fr.Flow, why: v}
+		if i := strings.LastIndex(c.flow, " on "); i >= 0 && !strings.Contains(c.flow[i+4:], " ") {
+			c.flow, c.iface = c.flow[:i], c.flow[i:]
+		}
+		at := slices.IndexFunc(cuts, func(o cut) bool { return c.iface != "" && o.iface != "" && o.flow == c.flow && o.why == c.why })
+		if at >= 0 {
+			cuts[at].more++
+			continue
+		}
+		cuts = append(cuts, c)
+	}
+	failed := make([]string, len(cuts))
+	for i, c := range cuts {
+		failed[i] = c.flow + c.iface + ": " + c.why
+		switch {
+		case c.more == 1:
+			failed[i] += ", and on 1 more interface"
+		case c.more > 1:
+			failed[i] += fmt.Sprintf(", and on %d more interfaces", c.more)
+		}
 	}
 	switch {
 	case len(failed) > 0:
-		return core.Guard{ID: GuardID, Message: "the change would cut " + strings.Join(failed, "; ")}
+		return core.Guard{ID: GuardID, Message: "the change would cut " + strings.Join(failed, "; ") + advice}
 	case len(results) == 0 && skipped == 0:
 		return core.Guard{ID: GuardID, OK: true, Message: "no protected flow to check"}
 	case skipped > 0:

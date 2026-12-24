@@ -148,7 +148,7 @@ func TestW12aBlockedNPMClientOutsideTheInternetCellsIsRefused(t *testing.T) {
 	}{
 		{"an RFC 1918 client", "0.0.0.0:443", "10.0.0.50",
 			[]string{"-A FORWARD -s 10.0.0.50/32 -d 172.30.0.2/32 -p tcp -m tcp --dport 443 -j DROP"}, nil,
-			"exposure exp1 client from 10.0.0.50 to 10.0.0.1:443 on eth1: drop"},
+			"exposure exp1 client from 10.0.0.50 to 10.0.0.1:443 on eth0: drop"},
 		{"a CGNAT client on the IPv4 leg of a dual-stack binding", "[::]:443", "100.101.102.103",
 			[]string{"-A FORWARD -s 100.101.102.103/32 -d 172.30.0.2/32 -p tcp -m tcp --dport 443 -j DROP"}, nil,
 			"exposure exp1 client from 100.101.102.103 to 192.0.2.1:443 on eth0: drop"},
