@@ -147,6 +147,8 @@ func (h unitHandler) noChange(u core.UnitInfo) string {
 		return u.ID + " is already " + u.ActiveState
 	case h.op == opEnable && u.UnitFileState == "enabled", h.op == opDisable && u.UnitFileState == "disabled":
 		return u.ID + " is already " + u.UnitFileState
+	case h.op == opReload && (u.ActiveState == "inactive" || u.ActiveState == "failed"):
+		return u.ID + " is not running, so there is nothing to reload; start it instead"
 	}
 	return ""
 }
@@ -334,6 +336,9 @@ func (h unitHandler) settled(u core.UnitInfo, st core.UnitState, before uint64) 
 	// program that failed from one that works by rounds.
 	if h.op.starts() && st.ActiveState == "activating" && strings.HasPrefix(st.SubState, "auto-restart") && u.Result != "success" {
 		return true, fmt.Sprintf("%s ended right after the %s and systemd starts it again; its logs say why", u.ID, h.op)
+	}
+	if h.op == opReload && st.ActiveState == "inactive" {
+		return true, u.ID + " is no longer running, so it did not reload"
 	}
 	if h.op == opReload && u.ReloadResult != "" && u.ReloadResult != "success" {
 		return true, fmt.Sprintf("%s did not take its new configuration and goes on with the old one; its logs say why", u.ID)

@@ -200,7 +200,7 @@ func (r *rig) plan(o op, p core.Principal, name string) (core.PlanOutcome, error
 		switch o {
 		case opStart:
 			u.ActiveState = "inactive"
-		case opStop:
+		case opStop, opReload:
 			u.ActiveState = "active"
 		case opEnable:
 			u.UnitFileState = "disabled"
@@ -428,6 +428,19 @@ func TestReloadThatFails(t *testing.T) {
 		if code == "" && err != nil || code != "" && errcode.From(err).Code != code {
 			t.Errorf("a reload with the result %q: %v, want the code %q", result, err, code)
 		}
+	}
+}
+
+func TestReloadOfAUnitThatDoesNotRun(t *testing.T) {
+	for _, state := range []string{"inactive", "failed"} {
+		r := newRig(t, unit("nginx.service", func(u *core.UnitInfo) { u.ActiveState, u.ReloadResult = state, "success" }))
+		_, err := unitHandler{m: r.module(), op: opReload}.Plan(context.Background(), r.env(adminP), UnitInput{Unit: "nginx.service"})
+		wantCode(t, "a reload of a unit that is "+state, err, errcode.InvalidInput)
+		if d := errcode.From(err).Detail; d != "nginx.service is not running, so there is nothing to reload; start it instead" {
+			t.Errorf("detail %q", d)
+		}
+		err = unitHandler{m: r.module(), op: opReload}.Verify(context.Background(), r.env(adminP), UnitInput{Unit: "nginx.service"}, UnitChanged{})
+		wantCode(t, "a reload during which the unit became "+state, err, errcode.ServicesUnitFailed)
 	}
 }
 

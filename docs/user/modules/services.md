@@ -61,7 +61,7 @@ create. Each command below is the generated command of one action, and the
 | `services.unit.start` | `darkpanel services unit start` | Starts a service, socket or timer. | Nothing. Undo with `change undo`, which stops it. |
 | `services.unit.stop` | `darkpanel services unit stop` | Stops a service, socket or timer. | Nothing. Undo with `change undo`, which starts it. |
 | `services.unit.restart` | `darkpanel services unit restart` | Restarts a service, socket or timer. | Nothing; a restart cannot be undone. |
-| `services.unit.reload` | `darkpanel services unit reload` | Reloads a unit's configuration. | Nothing; a reload cannot be undone. |
+| `services.unit.reload` | `darkpanel services unit reload` | Reloads the configuration of a unit that runs. | Nothing; a reload cannot be undone. |
 | `services.unit.enable` | `darkpanel services unit enable` | Enables a unit at boot. | Nothing. Undo with `change undo`. |
 | `services.unit.disable` | `darkpanel services unit disable` | Disables a unit at boot. | Nothing. Undo with `change undo`. |
 
