@@ -214,6 +214,8 @@ type ContainerDetail struct {
 	Unpublished   []Port            `json:"unpublishedPorts,omitempty" jsonschema_description:"Ports that the running container is set up to publish and that Docker does not publish. With no network in networks, the container has lost its own."`
 	Mounts        []Mount           `json:"mounts"`
 	Networks      []EndpointView    `json:"networks"`
+	NetworkOf     string            `json:"networkOf,omitempty" jsonschema_description:"The container whose network this one uses in place of its own: its name, or its short ID when it no longer exists."`
+	NetworkLost   bool              `json:"networkLost,omitempty" jsonschema_description:"The running container has no network now, because the one in networkOf stopped, started again or was removed since. A restart gives it the network again, unless that one was removed."`
 	Project       string            `json:"project,omitempty"`
 	Service       string            `json:"service,omitempty"`
 	Owner         string            `json:"owner,omitempty"`

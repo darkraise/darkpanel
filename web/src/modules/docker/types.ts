@@ -173,6 +173,10 @@ export interface ContainerDetail {
   unpublishedPorts?: DockerPort[]
   mounts: DockerMount[]
   networks: EndpointView[]
+  // The container whose network this one uses in place of its own.
+  networkOf?: string
+  // It runs without that network now.
+  networkLost?: boolean
   project?: string
   service?: string
   owner?: string

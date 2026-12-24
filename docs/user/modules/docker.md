@@ -297,7 +297,7 @@ again is shown as `restarting`: **Stop** ends the loop. Opening a container show
 - why its health check fails: how often in a row, the exit code of the last check
   and what it printed, with the values of its environment of eight characters or
   more masked;
-- the ports it is set up to publish and that Docker does not publish. A container
+- the ports it is set up to publish and that Docker does not publish. Such a container
   that shows no network has lost its own, which a restart does not bring back:
   connect it to the network again, or run `up` on its project. Otherwise another
   program may have had one of the ports as the container started: free the port,
@@ -306,7 +306,8 @@ again is shown as `restarting`: **Stop** ends the loop. Opening a container show
   internal one;
 - its details, from `docker.container.inspect`: state, image, command, working
   directory, user, restart policy, environment names, labels, published ports,
-  mounts and networks;
+  mounts and networks, or the container whose network it uses, and whether it
+  has lost that one;
 - its logs, with a follow option. `docker.container.logs` reads the last
   lines: `tail` from 1 to 5000, 200 by default, `since` as an RFC 3339 time, and
   `timestamps`. Following uses the stream command

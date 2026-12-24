@@ -294,3 +294,33 @@ func TestComposePlansNameWhatLosesItsNetwork(t *testing.T) {
 	w.hashes("side " + uwHash + "\nweb another\n")
 	check("up of a service that names the container", k.composeUp(), along, recreated)
 }
+
+func TestInspectNamesWhoseNetworkIsUsed(t *testing.T) {
+	h, k, _ := crSetup(t, true)
+	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))
+	check := func(when, of string, lost bool) {
+		t.Helper()
+		d, err := containerInspectHandler{k: k}.Read(context.Background(), h.env(""), ContainerInput{Container: "side"})
+		if err != nil || d.NetworkOf != of || d.NetworkLost != lost {
+			t.Errorf("%s: the network of %q, lost: %v (%v); want that of %q, lost: %v", when, d.NetworkOf, d.NetworkLost, err, of, lost)
+		}
+	}
+	check("both run", "web", false)
+	ctx := context.Background()
+	if err := h.docker.RestartContainer(ctx, "web", 0); err != nil {
+		t.Fatal(err)
+	}
+	check("web started again", "web", true)
+	h.clock.Advance(time.Second)
+	if err := h.docker.RestartContainer(ctx, "side", 0); err != nil {
+		t.Fatal(err)
+	}
+	check("side did too", "web", false)
+	if err := h.docker.RemoveContainer(ctx, "web", dockerapi.RemoveContainerOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	check("web is gone", dkID("web")[:12], true)
+	if d, err := (containerInspectHandler{k: k}).Read(ctx, h.env(""), ContainerInput{Container: "side"}); err != nil || len(d.Networks) != 0 {
+		t.Errorf("networks %v (%v)", d.Networks, err)
+	}
+}

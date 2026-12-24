@@ -115,12 +115,18 @@ function Inspect({ detail }: { detail: ContainerDetail }) {
           <ListSection
             title="Networks"
             items={detail.networks.map((n) => (n.ipv4 === undefined || n.ipv4 === "" ? n.network : `${n.network} ${n.ipv4}`))}
-            empty="Not attached to any network."
+            empty={noNetwork(detail)}
           />
         </section>
       </CardContent>
     </Card>
   )
+}
+
+function noNetwork({ networkOf, networkLost }: ContainerDetail): string {
+  if (networkOf === undefined) return "Not attached to any network."
+  if (!networkLost) return `Uses the network of container ${networkOf}.`
+  return `Lost the network of container ${networkOf}. Restart this container, or recreate it if that one was.`
 }
 
 function Unhealthy({ health }: { health: ContainerHealth }) {
