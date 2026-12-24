@@ -38,6 +38,9 @@ func (h containerInspectHandler) Read(ctx context.Context, env core.Env, in Cont
 	d, err := containerDetailOf(c)
 	if err == nil {
 		d.Health = h.k.healthDetail(ctx, env, c)
+		if len(d.Unpublished) > 0 && h.k.publishesNothing(ctx, d.Networks) {
+			d.Unpublished = nil
+		}
 	}
 	return d, err
 }
@@ -45,8 +48,14 @@ func (h containerInspectHandler) Read(ctx context.Context, env core.Env, in Cont
 // maxHealthOutput is how many characters inspect shows of a check's output.
 const maxHealthOutput = 1000
 
+// minHiddenValue is the length from which an environment value is masked in what
+// a check printed. Shorter ones, such as a port or "true", are common words there.
+const minHiddenValue = 8
+
 // healthDetail is the healthcheck of c. What the check printed is masked like
-// the container's logs, and left out when its secrets cannot be read.
+// the container's logs, and left out when its secrets cannot be read. The
+// environment, which only reveal-env shows, is masked there too: a check often
+// repeats a value of it.
 func (k dk) healthDetail(ctx context.Context, env core.Env, c dockerapi.ContainerJSON) *Health {
 	state := c.State.Health
 	if !c.State.Running || state == nil || state.Status == "" || state.Status == "none" {
@@ -60,18 +69,36 @@ func (k dk) healthDetail(ctx context.Context, env core.Env, c dockerapi.Containe
 	h.ExitCode = last.ExitCode
 	if f, err := k.logFilter(ctx, env, c); err == nil {
 		text := append(f.Push("stdout", []byte(last.Output)), f.Flush("stdout")...)
+		var values [][]byte
+		for _, v := range envVars(c.Config.Env, false) {
+			if len(v.Value) >= minHiddenValue {
+				values = append(values, []byte(v.Value))
+			}
+		}
+		f = logfilter.New(values)
+		text = append(f.Push("stdout", text), f.Flush("stdout")...)
 		out := []rune(strings.TrimSpace(strings.ToValidUTF8(string(text), "")))
 		h.Output = string(out[:min(len(out), maxHealthOutput)])
 	}
 	return h
 }
 
+// publishesNothing reports whether networks, those of a container, are all of a
+// kind on which Docker publishes no port. A container that lost its network has
+// none, and one that cannot be read may be of another kind.
+func (k dk) publishesNothing(ctx context.Context, networks []EndpointView) bool {
+	return len(networks) > 0 && !slices.ContainsFunc(networks, func(v EndpointView) bool {
+		n, err := k.d.docker.InspectNetwork(ctx, cmp.Or(v.NetworkID, v.Network))
+		return err != nil || !n.Internal && n.Driver != "macvlan" && n.Driver != "ipvlan"
+	})
+}
+
 // unpublished are the ports that a running container is set up to publish and
 // that Docker does not publish, as when it lost its network. In the host's
-// network there is nothing to publish.
+// network and without any there is nothing to publish.
 func unpublished(c dockerapi.ContainerJSON) []Port {
 	mode := c.HostConfig.NetworkMode
-	if !c.State.Running || c.State.Restarting || mode == "host" || strings.HasPrefix(mode, "container:") {
+	if !c.State.Running || c.State.Restarting || mode == "host" || mode == "none" || strings.HasPrefix(mode, "container:") {
 		return nil
 	}
 	var out []Port

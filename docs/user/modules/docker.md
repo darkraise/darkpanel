@@ -278,10 +278,15 @@ marked `unhealthy`, and its project counts it. One that Docker starts again and
 again is shown as `restarting`: **Stop** ends the loop. Opening a container shows:
 
 - why its health check fails: how often in a row, the exit code of the last check
-  and what it printed;
-- the ports it is set up to publish and that Docker does not publish. That happens
-  when another program had one of them as the container started. Free the port,
-  then stop and start the container;
+  and what it printed, with the values of its environment of eight characters or
+  more masked;
+- the ports it is set up to publish and that Docker does not publish. A container
+  that shows no network has lost its own, which a restart does not bring back:
+  connect it to the network again, or run `up` on its project. Otherwise another
+  program may have had one of the ports as the container started: free the port,
+  then stop and start the container. Nothing is said of a container without a
+  network of its own, or on networks where Docker publishes nothing, such as an
+  internal one;
 - its details, from `docker.container.inspect`: state, image, command, working
   directory, user, restart policy, environment names, labels, published ports,
   mounts and networks;

@@ -386,6 +386,12 @@ func TestInspectHealth(t *testing.T) {
 	if got := read(health("sh: curl: not found\n")); got == nil || *got != (Health{Status: "unhealthy", FailingStreak: 7, ExitCode: 127, Output: "sh: curl: not found"}) {
 		t.Errorf("health = %+v", got)
 	}
+	secret := func(c *dockerapi.ContainerJSON) {
+		c.Config.Env = append(c.Config.Env, "REDIS_PASSWORD=placeholder-password", "PORT=6379")
+	}
+	if got := read(health("AUTH placeholder-password failed on port 6379"), secret); got == nil || got.Output != "AUTH [redacted] failed on port 6379" {
+		t.Errorf("health = %+v, want the value of the environment masked", got)
+	}
 	if got := read(health(strings.Repeat("ä", 2*maxHealthOutput))); got == nil || len([]rune(got.Output)) != maxHealthOutput {
 		t.Errorf("a long output is not cut: %+v", got)
 	}
@@ -416,12 +422,41 @@ func TestInspectUnpublishedPorts(t *testing.T) {
 		"stopped":            {func(c *dockerapi.ContainerJSON) { c.State.Running = false }, nil},
 		"restarting":         {func(c *dockerapi.ContainerJSON) { c.State.Restarting = true }, nil},
 		"the host's network": {func(c *dockerapi.ContainerJSON) { c.HostConfig.NetworkMode = "host" }, nil},
+		"no network":         {func(c *dockerapi.ContainerJSON) { c.HostConfig.NetworkMode = "none" }, nil},
 	} {
 		c := dkContainer("rustfs", dkRunning)
 		c.HostConfig.PortBindings, c.NetworkSettings.Ports = bindings, nil
 		tc.opt(&c)
 		if d, err := containerDetailOf(c); err != nil || !slices.Equal(d.Unpublished, tc.want) {
 			t.Errorf("%s: unpublished %+v (%v), want %+v", name, d.Unpublished, err, tc.want)
+		}
+	}
+}
+
+// Docker publishes no port on some networks, which is no trouble to report.
+func TestInspectOnNetworksThatPublishNothing(t *testing.T) {
+	h := newDKHost(t)
+	for name, n := range map[string]dockerapi.Network{"front": {Driver: "bridge"}, "back": {Driver: "bridge", Internal: true}, "lan": {Driver: "macvlan"}, "vlan": {Driver: "ipvlan"}} {
+		n.Name, n.ID = name, dkID(name)
+		h.docker.networks[n.ID] = n
+	}
+	for _, tc := range []struct {
+		networks []string
+		reported bool
+	}{{nil, true}, {[]string{"front"}, true}, {[]string{"back"}, false}, {[]string{"lan", "vlan"}, false}, {[]string{"back", "front"}, true}, {[]string{"gone"}, true}} {
+		c := dkContainer("web", dkRunning)
+		c.HostConfig.PortBindings = map[string][]dockerapi.PortBinding{"80/tcp": {{HostPort: "8400"}}}
+		c.NetworkSettings.Ports, c.NetworkSettings.Networks = nil, map[string]*dockerapi.EndpointSettings{}
+		for _, n := range tc.networks {
+			c.NetworkSettings.Networks[n] = &dockerapi.EndpointSettings{NetworkID: dkID(n)}
+		}
+		h.docker.put(c)
+		raw, err := h.dk().containerInspect().Handler.Read(context.Background(), h.env(""), json.RawMessage(`{"container":"web"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(raw), "unpublishedPorts"); got != tc.reported {
+			t.Errorf("on %q unpublished ports are reported: %v, want %v", tc.networks, got, tc.reported)
 		}
 	}
 }

@@ -211,7 +211,7 @@ type ContainerDetail struct {
 	Env           []EnvVar          `json:"env"` // values redacted for every container
 	Labels        map[string]string `json:"labels,omitempty"`
 	Ports         []Port            `json:"ports"` // published bindings: ip, publicPort, privatePort, proto
-	Unpublished   []Port            `json:"unpublishedPorts,omitempty" jsonschema_description:"Ports that the running container is set up to publish and that Docker does not publish, as when another program had them at its start."`
+	Unpublished   []Port            `json:"unpublishedPorts,omitempty" jsonschema_description:"Ports that the running container is set up to publish and that Docker does not publish. With no network in networks, the container has lost its own."`
 	Mounts        []Mount           `json:"mounts"`
 	Networks      []EndpointView    `json:"networks"`
 	Project       string            `json:"project,omitempty"`

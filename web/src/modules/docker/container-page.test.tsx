@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { expect, test, vi } from "vitest"
@@ -127,9 +127,13 @@ test("a failing health check is named with what it printed", async () => {
   expect(within(screen.getByRole("region", { name: "Inspect" })).getByText("running, unhealthy")).toBeTruthy()
 })
 
-test("ports that are configured and not published are named", async () => {
-  cpRender({ detail: { body: { output: cpDetail({ ports: [], networks: [], unpublishedPorts: [{ privatePort: 9000, publicPort: 9000, proto: "tcp" }, { privatePort: 9001, publicPort: 9001, proto: "tcp" }] }) } } })
-  expect(await screen.findByText(/^Ports 9000\/tcp, 9001\/tcp are configured but not published/)).toBeTruthy()
+test("ports that are configured and not published are named, with what to do", async () => {
+  const unpublishedPorts = [{ privatePort: 9000, publicPort: 9000, proto: "tcp" }, { privatePort: 9001, publicPort: 9001, proto: "tcp" }]
+  cpRender({ detail: { body: { output: cpDetail({ ports: [], unpublishedPorts }) } } })
+  expect((await screen.findByText(/^Ports 9000\/tcp, 9001\/tcp are configured but not published/)).textContent).toContain("If so, free the ports")
+  cleanup()
+  cpRender({ detail: { body: { output: cpDetail({ ports: [], networks: [], unpublishedPorts }) } } })
+  expect((await screen.findByText(/^Ports 9000\/tcp/)).textContent).toMatch(/has lost its network, and a restart does not bring it back\. Connect it to its network again/)
 })
 
 test("logs and statistics are given the host and the container's id, not the address segment", async () => {

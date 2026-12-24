@@ -135,14 +135,16 @@ function Unhealthy({ health }: { health: ContainerHealth }) {
   )
 }
 
-function Unpublished({ ports }: { ports: DockerPort[] }) {
+function Unpublished({ ports, attached }: { ports: DockerPort[]; attached: boolean }) {
   const names = [...new Set(ports.map((p) => `${p.publicPort ?? p.privatePort}/${p.proto}`))]
   const one = names.length === 1
   return (
     <Alert variant="warning" role="status">
       <AlertDescription>
         {`${one ? "Port" : "Ports"} ${names.join(", ")} ${one ? "is" : "are"} configured but not published, so nothing outside the container reaches ${one ? "it" : "them"}. ` +
-          `Something else may have had ${one ? "it" : "one of them"} when the container started. Free ${one ? "the port" : "the ports"}, then stop and start the container.`}
+          (attached
+            ? `Something else may have had ${one ? "it" : "one of them"} when the container started. If so, free ${one ? "the port" : "the ports"}, then stop and start the container.`
+            : "The container has lost its network, and a restart does not bring it back. Connect it to its network again, or bring up its Compose project.")}
       </AlertDescription>
     </Alert>
   )
@@ -270,7 +272,9 @@ export function ContainerPage({ hostId }: { hostId: string }) {
         <StatusPill {...containerPill(detail.running ? "running" : detail.state, detail.health?.status)} />
       </div>
       {detail.health?.status === "unhealthy" && <Unhealthy health={detail.health} />}
-      {detail.unpublishedPorts !== undefined && detail.unpublishedPorts.length > 0 && <Unpublished ports={detail.unpublishedPorts} />}
+      {detail.unpublishedPorts !== undefined && detail.unpublishedPorts.length > 0 && (
+        <Unpublished ports={detail.unpublishedPorts} attached={detail.networks.length > 0} />
+      )}
       <Inspect detail={detail} />
       <Card>
         <CardHeader>
