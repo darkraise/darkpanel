@@ -1099,3 +1099,21 @@ func TestComposeRunCheck(t *testing.T) {
 		}
 	})
 }
+
+// Of what Compose printed a message repeats a port or a container's name, and
+// nothing else.
+func TestFailureNamesACommonCause(t *testing.T) {
+	const printed = "level=warning msg=hunter2\n"
+	for stderr, want := range map[string]string{
+		"Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint shop-web-1 (4f1c): Bind for 0.0.0.0:8081 failed: port is already allocated\n": ": port 8081 is already in use on this host; stop what uses it, or publish another port",
+		" Container shop-db-1  Error\ndependency failed to start: container shop-db-1 is unhealthy\n":                                                                                                                 ": container shop-db-1, which another one waits for, is unhealthy; its log may say why",
+		"dependency failed to start: container shop-db-1 exited (1)\n":                                                                                                                                                ": container shop-db-1, which another one waits for, exited (1); its log may say why",
+		"failed to create network shop_default: Error response from daemon: all predefined address pools have been fully subnetted\n":                                                                                 ": Docker has no free subnet left for a network; remove networks that nothing uses",
+		"no such service: hunter2\n": " with exit status 1; what it printed is not shown, because it can hold env values",
+	} {
+		err := failure(Project{Name: "shop", Commit: "0123abc"}, nil, "up", core.CmdResult{ExitCode: 1, Stderr: []byte(printed + stderr)})
+		if got := errcode.From(err).Detail; got != "the docker compose up command of project shop failed"+want {
+			t.Errorf("%q\nwant %q", got, want)
+		}
+	}
+}

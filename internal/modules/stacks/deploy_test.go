@@ -1270,14 +1270,14 @@ func TestConfigFailureSaysWhereToLook(t *testing.T) {
 
 // The same goes for a pull or an up that failed, when the deploy has put another
 // commit back by then: a pull shows the failure in a clone too, and nothing
-// shows that of the up.
+// on the host shows that of the up.
 func TestPullFailureSaysWhereToLook(t *testing.T) {
 	const failed, onHost = " command of project shop failed with exit status 1; ", "to see why, run this on the host: HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config docker compose --project-directory "
 	for name, c := range map[string]struct {
 		verb, runs, deploys, want string
 	}{
 		"a pull":                         {"pull", c1, c2, "to see why, run docker compose pull in a clone of the repository at commit " + c2[:7] + "; commit " + c1[:7]},
-		"an up":                          {"up", c1, c2, "commit " + c1[:7]},
+		"an up":                          {"up", c1, c2, "what it printed is not shown, because it can hold env values; commit " + c1[:7]},
 		"a pull of the commit that runs": {"pull", c1, c1, onHost},
 		"a pull of a first deploy":       {"pull", "", c1, onHost},
 	} {

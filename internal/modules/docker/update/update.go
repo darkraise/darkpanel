@@ -19,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -258,8 +259,8 @@ func shellWord(s string) string {
 // Compose runs one Compose verb on p, once engine.CheckComposeRun passed. An up
 // and a pull get the host's registry sign-ins, and one that a registry refused is
 // run once more when that changed them. A failure names the registry and the
-// services, or else a command that shows it, if there is one, and leaves out what
-// Compose printed, which may hold values of the project's environment.
+// services, or a reason that cause knows, or else how to see it, and leaves out
+// what Compose printed, which may hold values of the project's environment.
 func Compose(ctx context.Context, d Deps, p Project, verb ...string) error {
 	pulls := verb[0] == "up" || verb[0] == "pull"
 	if err := d.ready(ctx, pulls); err != nil {
@@ -275,11 +276,11 @@ func Compose(ctx context.Context, d Deps, p Project, verb ...string) error {
 			return nil
 		}
 		if !pulls || !refused(res.Stderr) {
-			return failure(p, args, verb[0], res.ExitCode)
+			return failure(p, args, verb[0], res)
 		}
 		images := p.images(ctx, d.Exec, named(verb))
 		if len(images) == 0 {
-			return failure(p, args, verb[0], res.ExitCode)
+			return failure(p, args, verb[0], res)
 		}
 		again, why := d.Registries.Explain(ctx, p.label(), images, res.Stderr)
 		if !again || repeated || d.ready(ctx, pulls) != nil {
@@ -362,18 +363,45 @@ func (p Project) images(ctx context.Context, x core.Runner, services []string) m
 	return images
 }
 
-// failure is the error of a run of verb on p that ended with exit.
-func failure(p Project, args []string, verb string, exit int) error {
+var (
+	// notStarted is the line of Compose, or a part of it, about a container that
+	// another one waits for.
+	notStarted = lazyregexp.New(`dependency failed to start: container ([a-zA-Z0-9][a-zA-Z0-9_.-]*) (is unhealthy|exited \(\d+\))`)
+	// noSubnet is what the Engine says when it has no addresses for a network.
+	noSubnet = lazyregexp.New(`all predefined address pools have been fully subnetted`)
+)
+
+// cause names, of the common reasons of a failed run, the one that Compose
+// wrote to stderr, "" when it is none of them. It repeats a port and the name of
+// a container and nothing else.
+func cause(stderr string) string {
+	if port := dockerapi.TakenPort(stderr); port != "" {
+		return "port " + port + " is already in use on this host; stop what uses it, or publish another port"
+	}
+	if m := notStarted.FindStringSubmatch(stderr); m != nil {
+		return "container " + m[1] + ", which another one waits for, " + m[2] + "; its log may say why"
+	}
+	if noSubnet.MatchString(stderr) {
+		return "Docker has no free subnet left for a network; remove networks that nothing uses"
+	}
+	return ""
+}
+
+// failure is the error of a run of verb on p that ended with res.
+func failure(p Project, args []string, verb string, res core.CmdResult) error {
+	text := fmt.Sprintf("the docker compose %s command of %s failed", verb, p.label())
+	if why := cause(string(res.Stderr)); why != "" {
+		return errcode.New(errcode.DockerComposeUnavailable, text+": "+why)
+	}
 	look := SeeWhy + HostCommand(args)
 	switch {
 	case p.Commit == "":
 	case verb == "pull":
 		look = "; to see why, run docker compose pull in a clone of the repository at commit " + p.Commit
 	default:
-		look = ""
+		look = "; what it printed is not shown, because it can hold env values"
 	}
-	return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf("the docker compose %s command of %s failed with exit status %d%s",
-		verb, p.label(), exit, look))
+	return errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf("%s with exit status %d%s", text, res.ExitCode, look))
 }
 
 // containers returns the containers of project's services, or of services

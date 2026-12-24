@@ -505,7 +505,6 @@ func TestRegistryComposeText(t *testing.T) {
 	onHost := general("; to see why, run this on the host: " + command + "pull")
 	for name, stderr := range map[string]string{
 		"a permission of the host": "Error response from daemon: error while creating mount source path '/srv/hunter2': mkdir /srv/hunter2: permission denied\n",
-		"a port in use":            "Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint shop-web-1: failed to bind host port 0.0.0.0:80/tcp: address already in use\n",
 		"a proxy":                  ` web Error Get "https://registry-1.docker.io/v2/": Forbidden` + "\n" + `Error response from daemon: Get "https://registry-1.docker.io/v2/": Forbidden` + "\n",
 		"an invalid file":          "yaml: line 3: mapping values are not allowed in this context: hunter2\n",
 		"no such image":            ` Image nginx:1.27 Error failed to resolve reference "nginx:1.27": nginx:1.27: not found` + "\n",
