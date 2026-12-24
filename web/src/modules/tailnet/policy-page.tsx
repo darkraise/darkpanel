@@ -3,8 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Spinner } from "darkraise-ui/components/spinner"
-import { errorMessage, readAction } from "@/api/client"
+import { ApiError, errorMessage, readAction } from "@/api/client"
 import type { Change } from "@/api/types"
+import { NotConnected } from "@/components/not-connected"
 import { PolicyEditor } from "@/components/policy-editor"
 import { useDraft } from "@/lib/policy-draft"
 import { TailnetChange } from "./tailnet-change"
@@ -36,13 +37,15 @@ export function PolicyPage() {
   }
 
   if (query.isPending) return <Spinner aria-label="Loading the policy" />
-  if (stored === undefined) {
-    return (
+  const failure =
+    query.error instanceof ApiError && query.error.code === "cloud.not_connected" ? (
+      <NotConnected account="tailnet" to="/tailnet" />
+    ) : query.isError ? (
       <Alert variant="destructive" role="alert">
         <AlertDescription>{errorMessage(query.error)}</AlertDescription>
       </Alert>
-    )
-  }
+    ) : null
+  if (stored === undefined) return failure
   const changed = draft !== null && draft.base !== stored.etag
 
   return (
@@ -52,11 +55,7 @@ export function PolicyPage() {
           <CardTitle>Policy file</CardTitle>
         </CardHeader>
         <CardContent>
-          {query.isError && (
-            <Alert variant="destructive" role="alert" className="mb-4">
-              <AlertDescription>{errorMessage(query.error)}</AlertDescription>
-            </Alert>
-          )}
+          {failure !== null && <div className="mb-4">{failure}</div>}
           <PolicyEditor
             label="Policy file (HuJSON)"
             hint="HuJSON, comments kept. Review checks it with Tailscale and shows the changes first."

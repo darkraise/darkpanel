@@ -13,10 +13,12 @@ import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Trash2 } from "lucide-react"
 import { errorMessage, readAction } from "@/api/client"
+import { NotConnected } from "@/components/not-connected"
 import { formatTime } from "@/lib/format"
 import { CloudflareChange } from "./cloudflare-change"
 import { StateCell } from "./state-cell"
 import { CLOUDFLARE_ACTION_VERSION, cloudflareKey, hostnameHealth, hostnamePhase, type HostnameView, type TunnelView } from "./types"
+import { useAccountMissing } from "./use-account-missing"
 
 interface Pending {
   action: string
@@ -151,6 +153,7 @@ export function HostnamesPage() {
     queryKey: cloudflareKey("hostnames"),
     queryFn: () => readAction<{ hostnames: HostnameView[] }>("cloudflare.hostname.list", CLOUDFLARE_ACTION_VERSION, {}),
   })
+  const missing = useAccountMissing()
   const [pending, setPending] = useState<Pending | null>(null)
 
   const failure = hostnames.isError ? hostnames.error : tunnels.isError ? tunnels.error : null
@@ -179,7 +182,13 @@ export function HostnamesPage() {
           <CardTitle>Add a hostname</CardTitle>
         </CardHeader>
         <CardContent>
-          {tunnelList.length === 0 ? <Link to="/cloudflare/tunnels">Create a tunnel first</Link> : <AddForm tunnels={tunnelList} onPlan={setPending} />}
+          {missing ? (
+            <NotConnected account="Cloudflare" to="/cloudflare" />
+          ) : tunnelList.length === 0 ? (
+            <Link to="/cloudflare/tunnels">Create a tunnel first</Link>
+          ) : (
+            <AddForm tunnels={tunnelList} onPlan={setPending} />
+          )}
         </CardContent>
       </Card>
       {pending !== null && <CloudflareChange action={pending.action} title={pending.title} input={pending.input} onClose={() => setPending(null)} />}

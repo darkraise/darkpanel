@@ -1,11 +1,11 @@
 import { useId, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "react-router"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { ClipboardControl, ClipboardInput, ClipboardLabel, ClipboardTrigger } from "darkraise-ui/components/clipboard"
+import { NotConnected } from "@/components/not-connected"
 import { SecretClipboard } from "@/components/secret-clipboard"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { EmptyState } from "darkraise-ui/components/empty-state"
@@ -118,16 +118,6 @@ function KeysTable({ keys }: { keys: AuthKeyRow[] }) {
   )
 }
 
-function NotConnected() {
-  return (
-    <Alert role="status">
-      <AlertDescription>
-        No tailnet account is connected. <Link to="/tailnet">Connect an account</Link> first.
-      </AlertDescription>
-    </Alert>
-  )
-}
-
 // KeysPage lists the auth keys Darkpanel created and creates a new one
 // through the change dialog. The key is in the apply answer only, so it is
 // held in this component's state, shown once, and never cached.
@@ -197,7 +187,7 @@ export function KeysPage() {
   }
 
   function renderForm(status: TailnetAccountStatus) {
-    if (!status.connected || status.account === undefined) return <NotConnected />
+    if (!status.connected || status.account === undefined) return <NotConnected account="tailnet" to="/tailnet" />
     return (
       <form aria-label="Create an auth key" className="flex flex-col gap-4" onSubmit={submit}>
         <fieldset className="flex flex-col gap-2">

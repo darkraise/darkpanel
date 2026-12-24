@@ -11,10 +11,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { Square } from "lucide-react"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
+import { NotConnected } from "@/components/not-connected"
 import { CloudflareChange } from "./cloudflare-change"
 import { connectorListKey, tunnelLabel, type Connector, type ConnectorList } from "./connector-types"
 import { StateCell } from "./state-cell"
 import { CLOUDFLARE_ACTION_VERSION, cloudflareKey, connectorState, tunnelStatus, type TunnelView } from "./types"
+import { useAccountMissing } from "./use-account-missing"
 
 interface Pending {
   action: string
@@ -178,6 +180,7 @@ function DeployCard({
   connectors: UseQueryResult<ConnectorList>
   onPlan: (pending: Pending) => void
 }) {
+  const missing = useAccountMissing()
   return (
     <Card>
       <CardHeader>
@@ -185,7 +188,9 @@ function DeployCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {tunnels.isError && <ErrorAlert error={tunnels.error} />}
-        {tunnels.isPending ? (
+        {missing ? (
+          <NotConnected account="Cloudflare" to="/cloudflare" />
+        ) : tunnels.isPending ? (
           <Spinner aria-label="Loading the tunnels" />
         ) : connectors.data !== undefined ? (
           <DeployForm

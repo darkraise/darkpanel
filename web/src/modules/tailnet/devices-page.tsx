@@ -1,6 +1,5 @@
 import { useId, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "react-router"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
@@ -11,6 +10,7 @@ import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Clock, Route, ShieldCheck, Trash2 } from "lucide-react"
 import { ApiError, errorMessage, readAction } from "@/api/client"
+import { NotConnected } from "@/components/not-connected"
 import { StatusDot } from "@/components/visual/status-dot"
 import { formatTime } from "@/lib/format"
 import { TailnetChange } from "./tailnet-change"
@@ -98,16 +98,6 @@ function RoutesDialog({ device, onCancel, onReview }: { device: TailnetDevice; o
   )
 }
 
-function NotConnected() {
-  return (
-    <Alert role="status">
-      <AlertDescription>
-        No tailnet account is connected. <Link to="/tailnet">Connect an account</Link> first.
-      </AlertDescription>
-    </Alert>
-  )
-}
-
 // DevicesPage lists the tailnet's devices and plans authorizing, approving
 // routes for, expiring and deleting each through the change dialog.
 export function DevicesPage() {
@@ -119,7 +109,7 @@ export function DevicesPage() {
   })
   if (query.isPending) return <Spinner aria-label="Loading the devices" />
   if (query.isError) {
-    if (query.error instanceof ApiError && query.error.code === "cloud.not_connected") return <NotConnected />
+    if (query.error instanceof ApiError && query.error.code === "cloud.not_connected") return <NotConnected account="tailnet" to="/tailnet" />
     return (
       <Alert variant="destructive" role="alert">
         <AlertDescription>{errorMessage(query.error)}</AlertDescription>

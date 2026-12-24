@@ -8,10 +8,12 @@ import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Check, Plus, Trash2 } from "lucide-react"
 import { errorMessage, readAction } from "@/api/client"
+import { NotConnected } from "@/components/not-connected"
 import { formatTime } from "@/lib/format"
 import { CloudflareChange } from "./cloudflare-change"
 import { StateCell } from "./state-cell"
 import { CLOUDFLARE_ACTION_VERSION, cloudflareKey, tunnelStatus, type TunnelView } from "./types"
+import { useAccountMissing } from "./use-account-missing"
 
 interface Pending {
   action: string
@@ -91,6 +93,7 @@ export function TunnelsPage() {
     queryKey: cloudflareKey("tunnels"),
     queryFn: () => readAction<{ tunnels: TunnelView[] }>("cloudflare.tunnel.list", CLOUDFLARE_ACTION_VERSION, {}),
   })
+  const missing = useAccountMissing()
   const [pending, setPending] = useState<Pending | null>(null)
 
   if (tunnels.isPending) return <Spinner aria-label="Loading the tunnels" />
@@ -106,13 +109,16 @@ export function TunnelsPage() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>Tunnels</CardTitle>
-          <Button onClick={() => setPending({ action: "cloudflare.tunnel.create", title: "Create a tunnel", input: {} })}>
-            <Plus aria-hidden />
-            Create tunnel
-          </Button>
+          {!missing && (
+            <Button onClick={() => setPending({ action: "cloudflare.tunnel.create", title: "Create a tunnel", input: {} })}>
+              <Plus aria-hidden />
+              Create tunnel
+            </Button>
+          )}
         </CardHeader>
-        <CardContent>
-          <TunnelsTable tunnels={tunnels.data.tunnels} onPlan={setPending} />
+        <CardContent className="flex flex-col gap-4">
+          {missing && <NotConnected account="Cloudflare" to="/cloudflare" />}
+          {(!missing || tunnels.data.tunnels.length > 0) && <TunnelsTable tunnels={tunnels.data.tunnels} onPlan={setPending} />}
         </CardContent>
       </Card>
       {pending !== null && <CloudflareChange action={pending.action} title={pending.title} input={pending.input} onClose={() => setPending(null)} />}

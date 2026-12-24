@@ -134,6 +134,15 @@ test("an account that is not connected shows the reason", async () => {
   expect(screen.queryByRole("button", { name: "Create tunnel" })).toBeNull()
 })
 
+test("without an account the page leads to where one is connected", async () => {
+  tpRender({ [LIST]: { body: { output: { tunnels: [] } } }, "POST /api/v1/actions/cloudflare.account.get/v1/read": { body: { output: { connected: false } } } })
+  const link = await screen.findByRole("link", { name: "Connect an account" })
+  expect(link.getAttribute("href")).toBe("/cloudflare")
+  expect(link.closest("[role=status]")?.textContent).toBe("No Cloudflare account is connected. Connect an account first.")
+  expect(screen.queryByRole("button", { name: "Create tunnel" })).toBeNull()
+  expect(screen.queryByText("No tunnels yet")).toBeNull()
+})
+
 test("has no accessibility violations", async () => {
   const { container } = tpRender()
   await tpTable()

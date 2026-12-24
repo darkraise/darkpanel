@@ -140,6 +140,13 @@ test("an account that is not connected shows the reason", async () => {
   expect(screen.queryByRole("form", { name: "Add hostname" })).toBeNull()
 })
 
+test("without an account the page leads to where one is connected", async () => {
+  hpRender({ "POST /api/v1/actions/cloudflare.account.get/v1/read": { body: { output: { connected: false } } } })
+  expect((await screen.findByRole("link", { name: "Connect an account" })).getAttribute("href")).toBe("/cloudflare")
+  expect(screen.queryByRole("form", { name: "Add hostname" })).toBeNull()
+  expect(screen.getByRole("table", { name: "Hostnames" })).toBeTruthy()
+})
+
 test("has no accessibility violations", async () => {
   const { container } = hpRender()
   await hpTable()

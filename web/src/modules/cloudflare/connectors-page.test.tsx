@@ -217,6 +217,12 @@ describe("ConnectorsPage", () => {
     expect(within(form).getByRole("radio", { name: "Create a new tunnel" })).toBeTruthy()
   })
 
+  test("without an account the page leads to where one is connected", async () => {
+    cnRender([cnHost("h1", "web-1")], { "POST /api/v1/actions/cloudflare.account.get/v1/read": { body: { output: { connected: false } } } })
+    expect((await screen.findByRole("link", { name: "Connect an account" })).getAttribute("href")).toBe("/cloudflare")
+    expect(screen.queryByRole("form", { name: "Deploy a connector" })).toBeNull()
+  })
+
   test("a tunnel list that is still pending does not hold back the connectors", async () => {
     cnRender([cnHost("h1", "web-1")], { [TUNNELS]: () => new Promise(() => {}) })
     const rows = within(await cnTable()).getAllByRole("row").slice(1)

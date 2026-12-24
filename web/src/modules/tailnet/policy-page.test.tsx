@@ -175,9 +175,10 @@ test("what is typed is there again after a look at another page, also when the p
   expect((await ppEditor()).value).toBe(ppEdited)
 })
 
-test("a tailnet with no account shows the reason instead of an editor", async () => {
+test("without an account the page leads to where one is connected", async () => {
   ppRender({ [GET]: { status: 409, body: { type: "about:blank", title: "Not connected", status: 409, detail: "no tailnet account is connected", code: "cloud.not_connected" } } })
-  expect((await screen.findByRole("alert")).textContent).toBe("no tailnet account is connected")
+  expect((await screen.findByRole("link", { name: "Connect an account" })).getAttribute("href")).toBe("/tailnet")
+  expect(screen.queryByRole("alert")).toBeNull()
   expect(screen.queryByLabelText("Policy file (HuJSON)")).toBeNull()
 })
 
