@@ -131,6 +131,54 @@ test("names the hosts and the id that only the input holds", async () => {
   expect(screen.getAllByLabelText("Host: web-2")).toHaveLength(3)
 })
 
+test("names a group, a token and a file, and keeps the id of one that is gone", async () => {
+  stubFetch({
+    "POST /api/v1/actions/core.group.list/v1/read": {
+      body: { output: { groups: [{ id: "g1", name: "Databases", createdAt: "2026-10-19T08:00:00Z", hostIds: [], hostCount: 0, grantCount: 0 }] } },
+    },
+    "POST /api/v1/actions/core.token.list/v1/read": { body: { output: { tokens: [{ id: "t1", name: "laptop" }] } } },
+    [AUDIT]: {
+      body: {
+        output: {
+          entries: [
+            entry("a5", "core.group.set-members", { input: { id: "g1", hostIds: [] } }),
+            entry("a4", "core.group.delete", { input: { id: "g2" } }),
+            entry("a3", "core.token.revoke", { input: { id: "t1" } }),
+            entry("a2", "console.file.delete", { hostId: "h1", input: { path: "/srv/www/old.html" } }),
+            entry("a1", "npm.proxyhost.update", { hostId: "h1", input: { id: 7, domains: ["shop.example.com"] } }),
+          ],
+          nextBefore: null,
+        },
+      },
+    },
+  })
+  renderWithProviders(<AuditPage />)
+  await screen.findByLabelText("Object: Databases")
+  screen.getByLabelText("Object: g2")
+  await screen.findByLabelText("Object: laptop")
+  screen.getByLabelText("Object: /srv/www/old.html")
+  screen.getByLabelText("Object: shop.example.com")
+})
+
+test("does not link a change made on the controller socket, which the API does not show", async () => {
+  stubFetch({
+    [AUDIT]: {
+      body: {
+        output: {
+          entries: [
+            entry("a3", "core.user.activate", { actor: "local:root@h1", changeId: "c3", result: "error", errorCode: "request.invalid_input" }),
+            entry("a2", "firewall.rule.add", { actor: "local:root@h1", hostId: "h1", changeId: "c2" }),
+          ],
+          nextBefore: null,
+        },
+      },
+    },
+  })
+  renderWithProviders(<AuditPage />)
+  await screen.findByText("core.user.activate/v1")
+  expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/changes/c2"])
+})
+
 test("never renders the rest of an entry's input, so a token in it stays hidden", async () => {
   const secret = "dpt_0123456789abcdef0123456789abcdef"
   stubFetch({

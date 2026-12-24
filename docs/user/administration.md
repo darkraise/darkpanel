@@ -269,9 +269,11 @@ see.
 
 In the web, the Audit log page names the user or token, the host and the object
 of each entry, and shows what is behind a name when you point at it. Where an
-action knows its object only by an id, as when a group is deleted, the page shows
-the id. Of a list, such as the hosts of a rollout, it shows the first three. The rest of
-an input is only in the command's list.
+action knows its object only by an id, the page shows the name as long as the
+object exists, and the id once it is deleted. Of a list, such as the hosts of a
+rollout, it shows the first three. The rest of an input is only in the command's
+list. An entry leads to its change, except for what root did with `sudo darkpanel
+user` on the controller's host: the web and the API do not show those changes.
 
 The log keeps the order in which the controller received its entries. The time
 of an entry comes from the clock of its host, so the entries of a host that was

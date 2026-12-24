@@ -26,7 +26,7 @@ const RESULT: Record<string, { status: Status; label: string }> = {
 
 // The members of an input that name what an action is about, the first of them
 // that an input has. No other member is shown: only the CLI prints whole inputs.
-const OBJECT = ["username", "name", "container", "containerId", "project", "stack", "unit", "service", "hostname", "domain", "network", "database", "image", "repo", "jail", "package", "moduleId", "slug", "volume", "registry", "tunnel", "device", "node", "destination", "user", "object", "names", "id"]
+const OBJECT = ["username", "name", "container", "containerId", "project", "stack", "unit", "service", "hostname", "domain", "network", "database", "image", "repo", "jail", "package", "moduleId", "slug", "volume", "registry", "tunnel", "device", "node", "destination", "user", "object", "names", "domains", "path", "id"]
 const MAX_LISTED = 3
 
 // textOf is a value of an input as text: a list by its first members.
@@ -46,10 +46,18 @@ function aboutOf(e: AuditEntry, names: Names): { object?: string; hosts?: string
   if (typeof e.input !== "object" || e.input === null) return {}
   const values = e.input as Record<string, unknown>
   const hosts = [values.hostId, values.hosts, values.hostIds].flat().filter((id) => typeof id === "string" && id !== "")
+  const key = OBJECT.find((k) => textOf(values[k]) !== undefined)
+  const text = key === undefined ? undefined : textOf(values[key])
   return {
-    object: OBJECT.map((k) => textOf(values[k])).find((text) => text !== undefined),
+    object: key === "id" && text !== undefined ? names.named(e.action, text) : text,
     hosts: textOf(hosts.map((id) => names.host(id as string))),
   }
+}
+
+// The controller socket serves root on its host alone. The API answers for a
+// change made there as for one that does not exist, so a link would lead nowhere.
+function madeOnSocket(e: AuditEntry): boolean {
+  return e.hostId === null && e.actor.startsWith("local:")
 }
 
 function Entry({ entry: e, names }: { entry: AuditEntry; names: Names }) {
@@ -65,7 +73,7 @@ function Entry({ entry: e, names }: { entry: AuditEntry; names: Names }) {
       <TimelineConnector />
       <TimelineContent>
         <TimelineTitle className="flex-wrap gap-x-2">
-          {e.changeId === null ? (
+          {e.changeId === null || madeOnSocket(e) ? (
             <span className="font-mono break-all">{action}</span>
           ) : (
             <Link to={`/changes/${encodeURIComponent(e.changeId)}`} className="font-mono break-all underline-offset-4 hover:underline">
