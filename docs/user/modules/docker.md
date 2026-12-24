@@ -47,7 +47,9 @@ Compose runs as root, so Darkpanel refuses a copy that somebody other than root
 can change. The file that the CLI runs must be a regular, executable file, and
 neither it nor a directory on its path may be a symlink, belong to anyone but
 root, or be writable by its group or others. One of the directories above that
-exists without a copy must belong to root and be closed in the same way.
+exists without a copy must belong to root and be closed in the same way. When a
+file stands in its place, as after a `cp` to a directory that did not exist yet,
+the Docker CLI finds no plugin at all, not even the package's.
 
 When Compose cannot run, the host's overview says so on its Docker tile. The
 **Projects** tab of the Docker page and the **Databases** and **Stacks** tabs
@@ -57,8 +59,11 @@ get` gives the same under `composeIssue`. The commands are:
 
 | What is wrong | Command |
 |---|---|
-| A copy put there by hand is a symlink, belongs to somebody else or can be changed by others | `sudo rm <file>`; the package's copy is then used. Without the package, also `sudo apt-get install docker-compose-plugin` |
+| There is no plugin | `sudo apt-get install --reinstall docker-compose-plugin && sudo systemctl restart darkpanel-agent`. It also puts back a file that was deleted while the package stayed installed. Darkpanel looks whether the two tabs can be used when the agent connects |
+| A copy put there by hand is a symlink, belongs to somebody else or can be changed by others | `sudo rm <file>`; the package's copy is then used. Without the package's copy, also `sudo apt-get install --reinstall docker-compose-plugin` |
 | The package's copy is | `sudo apt-get install --reinstall docker-compose-plugin` |
+| A directory stands where the file belongs | `sudo rm -r <directory>` |
+| A file stands where a directory belongs | `sudo rm <file>` |
 | A directory belongs to somebody else, or can be changed by others | `sudo chown root <directory>`, or `sudo chmod go-w <directory>` |
 | The file is not executable | `sudo chmod 755 <file>` |
 
@@ -379,8 +384,8 @@ checks before it plans and again before it applies. It refuses with
   not a directory or is not owned by root; or its `config.json` sets
   `credsStore`, `credHelpers` or `cliPluginsExtraDirs`; or it holds a
   `cli-plugins` entry;
-- the Compose plugin is missing, or somebody other than root can change the copy
-  that the Docker CLI runs; see [The Compose plugin](#the-compose-plugin);
+- the Compose plugin is missing or cannot run, or somebody other than root can
+  change the copy that the Docker CLI runs; see [The Compose plugin](#the-compose-plugin);
 - `docker compose config` fails, which includes a remote `include` or `extends`
   from Git or OCI, because Darkpanel turns both remote loaders off, and an
   `env_file` that does not exist or cannot be read. The message names that file

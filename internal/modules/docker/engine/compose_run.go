@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -25,10 +26,18 @@ const DockerConfigDir = "/var/lib/darkpanel/agent/docker-config"
 var ShadowPluginDirs = []string{"/usr/local/lib/docker/cli-plugins", "/usr/local/libexec/docker/cli-plugins", "/usr/lib/docker/cli-plugins"}
 
 const (
-	installPlugin   = "sudo apt-get install docker-compose-plugin"
-	reinstallPlugin = "sudo apt-get install --reinstall docker-compose-plugin"
+	// installPlugin also puts the file back when somebody deleted it and left
+	// the package installed; apt-get then does nothing without --reinstall.
+	installPlugin = "sudo apt-get install --reinstall docker-compose-plugin"
+	// installFirstPlugin is for a host without any plugin, where the databases
+	// and stacks modules are unavailable: the controller asks for that again
+	// only when the agent connects.
+	installFirstPlugin = installPlugin + " && sudo systemctl restart darkpanel-agent"
 	// commandMark stands in a refusal before the command that puts it right.
 	commandMark = ". Run on the host: "
+
+	onlyRoot  = ". Compose runs as root, so only root may be able to change the program that the Docker CLI runs for it"
+	noCompose = ", so the Docker CLI has no compose command"
 )
 
 // composeConfigMembers are the config.json members that make the Docker CLI
@@ -144,6 +153,12 @@ func checkDockerConfig(lstat func(string) (fs.FileInfo, error), readFile func(st
 	return nil
 }
 
+// missing reports that nothing is at a path; ENOTDIR says that a file stands
+// where one of the path's directories would be.
+func missing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
 // composeDir is the plugin directory whose docker-compose the Docker CLI runs,
 // the first that has one, or "" when none has.
 func composeDir(lstat func(string) (fs.FileInfo, error)) (string, error) {
@@ -152,7 +167,7 @@ func composeDir(lstat func(string) (fs.FileInfo, error)) (string, error) {
 		if err == nil {
 			return dir, nil
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
+		if !missing(err) {
 			return "", fmt.Errorf("docker: check %s/docker-compose: %w", dir, err)
 		}
 	}
@@ -165,6 +180,8 @@ func composeDir(lstat func(string) (fs.FileInfo, error)) (string, error) {
 // to group and others, and no symlink. A plugin directory the CLI searches
 // before that one must, when it exists, be root-owned and closed too, so that
 // no other user can place a docker-compose there that the CLI would run first.
+// A file in place of such a directory, or of one above it, is refused too: the
+// CLI stops at it and has no compose command.
 func checkPlugins(lstat func(string) (fs.FileInfo, error)) error {
 	found, err := composeDir(lstat)
 	if err != nil {
@@ -174,24 +191,38 @@ func checkPlugins(lstat func(string) (fs.FileInfo, error)) error {
 		if dir == found {
 			return checkPlugin(lstat, dir)
 		}
-		if _, err := lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		path := dir
+		_, err := lstat(path)
+		for errors.Is(err, syscall.ENOTDIR) {
+			path = filepath.Dir(path)
+			_, err = lstat(path)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err := systemPath(lstat, dir, true, "sudo rm "+dir); err != nil {
+		if err := systemPath(lstat, path, true, removal(lstat, path)); err != nil {
 			return err
 		}
 	}
-	return unavailable("%s does not exist; install the Docker Compose plugin%s%s", ComposePlugin, commandMark, installPlugin)
+	return unavailable("%s does not exist; install the Docker Compose plugin%s%s", ComposePlugin, commandMark, installFirstPlugin)
+}
+
+// removal is the command that takes path away, and installs Docker's package
+// when its plugin is missing.
+func removal(lstat func(string) (fs.FileInfo, error), path string) string {
+	command := "sudo rm "
+	if info, err := lstat(path); err == nil && info.IsDir() {
+		command = "sudo rm -r "
+	}
+	command += path
+	if _, err := lstat(ComposePlugin); missing(err) {
+		command += " && " + installPlugin
+	}
+	return command
 }
 
 func checkPlugin(lstat func(string) (fs.FileInfo, error), dir string) error {
 	plugin := dir + "/docker-compose"
-	remove := func(path string) string {
-		if _, err := lstat(ComposePlugin); errors.Is(err, fs.ErrNotExist) {
-			return "sudo rm " + path + " && " + installPlugin
-		}
-		return "sudo rm " + path
-	}
 	for i, c := range plugin {
 		if c != '/' {
 			continue
@@ -202,18 +233,18 @@ func checkPlugin(lstat func(string) (fs.FileInfo, error), dir string) error {
 		case dir == PluginDir:
 			// No one command puts a directory of Docker's package back.
 		case path == dir:
-			replace = remove(dir)
+			replace = removal(lstat, dir)
 		default:
 			// A link further up can lead to more than the plugin, so it stays.
-			replace = remove(plugin)
+			replace = removal(lstat, plugin)
 		}
 		if err := systemPath(lstat, path, true, replace); err != nil {
 			return err
 		}
 	}
-	replace := reinstallPlugin
+	replace := installPlugin
 	if dir != PluginDir {
-		replace = remove(plugin)
+		replace = removal(lstat, plugin)
 	}
 	return systemPath(lstat, plugin, false, replace)
 }
@@ -226,21 +257,21 @@ func systemPath(lstat func(string) (fs.FileInfo, error), path string, dir bool, 
 	if err != nil {
 		return fmt.Errorf("docker: check %s: %w", path, err)
 	}
-	refused := func(command, format string, args ...any) error {
-		text := path + " " + fmt.Sprintf(format, args...) + ". Compose runs as root, so only root may be able to change the program that the Docker CLI runs for it"
+	refused := func(command, why, format string, args ...any) error {
+		text := path + " " + fmt.Sprintf(format, args...) + why
 		if command != "" {
 			text += commandMark + command
 		}
 		return unavailable("%s", text)
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
-		return refused(replace, "is a symlink")
+		return refused(replace, onlyRoot, "is a symlink")
 	}
 	if dir && !info.IsDir() {
-		return refused(replace, "is not a directory")
+		return refused(replace, noCompose, "is not a directory")
 	}
 	if !dir && !info.Mode().IsRegular() {
-		return refused(replace, "is not a regular file")
+		return refused(replace, noCompose, "is not a regular file")
 	}
 	uid, err := FileOwner(path, info)
 	if err != nil {
@@ -253,13 +284,13 @@ func systemPath(lstat func(string) (fs.FileInfo, error), path string, dir bool, 
 		owner, mode = "sudo chown root "+path, "sudo chmod go-w "+path
 	}
 	if uid != 0 {
-		return refused(owner, "is owned by uid %d, not root", uid)
+		return refused(owner, onlyRoot, "is owned by uid %d, not root", uid)
 	}
 	if info.Mode().Perm()&0o022 != 0 {
-		return refused(mode, "is writable by its group or others")
+		return refused(mode, onlyRoot, "is writable by its group or others")
 	}
 	if !dir && info.Mode().Perm()&0o111 == 0 {
-		return unavailable("%s is not executable, so the Docker CLI has no compose command%ssudo chmod 755 %s", path, commandMark, path)
+		return refused("sudo chmod 755 "+path, noCompose, "is not executable")
 	}
 	return nil
 }

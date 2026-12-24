@@ -57,6 +57,11 @@ func (h *runHost) install(dir string) {
 }
 
 func (h *runHost) lstat(path string) (fs.FileInfo, error) {
+	for dir := filepath.Dir(path); dir != "/"; dir = filepath.Dir(dir) {
+		if f, ok := h.files[dir]; ok && f.mode.IsRegular() {
+			return nil, &fs.PathError{Op: "lstat", Path: path, Err: syscall.ENOTDIR}
+		}
+	}
 	if f, ok := h.files[path]; ok {
 		return f, nil
 	}
@@ -167,13 +172,13 @@ func TestCheckComposeRunOfASecondPlugin(t *testing.T) {
 			{"another user's without the package's", func(h *runHost) {
 				h.files[plugin] = runFile{mode: 0o755, uid: user}
 				delete(h.files, ComposePlugin)
-			}, plugin + " is owned by uid 1000, not root", "sudo rm " + plugin + " && sudo apt-get install docker-compose-plugin"},
+			}, plugin + " is owned by uid 1000, not root", "sudo rm " + plugin + " && sudo apt-get install --reinstall docker-compose-plugin"},
 			{"writable by others", func(h *runHost) { h.files[plugin] = runFile{mode: 0o757} },
 				plugin + " is writable by its group or others", "sudo rm " + plugin},
 			{"a link", func(h *runHost) { h.files[plugin] = runFile{mode: fs.ModeSymlink | 0o777} },
 				plugin + " is a symlink", "sudo rm " + plugin},
 			{"a directory", func(h *runHost) { h.files[plugin] = runFile{mode: fs.ModeDir | 0o755} },
-				plugin + " is not a regular file", "sudo rm " + plugin},
+				plugin + " is not a regular file", "sudo rm -r " + plugin},
 			{"not executable", func(h *runHost) { h.files[plugin] = runFile{mode: 0o644} },
 				plugin + " is not executable", "sudo chmod 755 " + plugin},
 			{"in another user's directory", func(h *runHost) { h.files[dir] = runFile{mode: fs.ModeDir | 0o755, uid: user} },
@@ -212,10 +217,34 @@ func TestCheckComposeRunOfASecondPlugin(t *testing.T) {
 	}
 }
 
+// The Docker CLI has no compose command while a file stands where one of its
+// plugin directories would be, or above it, whatever the package installed.
+// The preflight passes all the same: the reads and most actions do without.
+func TestFindComposeIssueOfAFileInPlaceOfAPluginDirectory(t *testing.T) {
+	for _, dir := range ShadowPluginDirs {
+		for _, file := range []string{dir, filepath.Dir(dir)} {
+			h := cleanHost()
+			h.files[file] = runFile{mode: 0o755}
+			if err := CheckCompose(h.lstat); err != nil {
+				t.Errorf("%s: the preflight failed: %v", file, err)
+			}
+			want := ComposeIssue{Reason: file + " is not a directory, so the Docker CLI has no compose command", Command: "sudo rm " + file}
+			if got := FindComposeIssue(h.lstat, h.readFile); got == nil || *got != want {
+				t.Errorf("%s: %+v, want %+v", file, got, want)
+			}
+			delete(h.files, ComposePlugin)
+			want.Command += " && sudo apt-get install --reinstall docker-compose-plugin"
+			if got := FindComposeIssue(h.lstat, h.readFile); got == nil || *got != want {
+				t.Errorf("%s without the package's plugin: %+v, want %+v", file, got, want)
+			}
+		}
+	}
+}
+
 func TestFindComposeIssue(t *testing.T) {
 	h := cleanHost()
 	delete(h.files, ComposePlugin)
-	want := ComposeIssue{Reason: ComposePlugin + " does not exist; install the Docker Compose plugin", Command: "sudo apt-get install docker-compose-plugin"}
+	want := ComposeIssue{Reason: ComposePlugin + " does not exist; install the Docker Compose plugin", Command: "sudo apt-get install --reinstall docker-compose-plugin && sudo systemctl restart darkpanel-agent"}
 	if got := FindComposeIssue(h.lstat, h.readFile); got == nil || *got != want {
 		t.Errorf("without a plugin: %+v, want %+v", got, want)
 	}
