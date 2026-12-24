@@ -225,7 +225,7 @@ func newRig(t *testing.T) *rig {
 	if err := os.Mkdir(unitDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	r.m = module{d: deps{readFile: r.readFile, glob: r.glob}, unitDir: unitDir, scriptDir: filepath.Join(root, "jobs"), wait: time.Second}
+	r.m = module{d: deps{readFile: r.readFile, glob: r.glob, zone: func() string { return "Asia/Ho_Chi_Minh" }}, unitDir: unitDir, scriptDir: filepath.Join(root, "jobs"), wait: time.Second}
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "agent.db"))
 	if err != nil {
@@ -537,6 +537,19 @@ func TestUpdateUndo(t *testing.T) {
 	if want := []string{"Start darkpanel-job-backup.service"}; !slices.Equal(r.units.calls, want) {
 		t.Errorf("run calls %q, want %q", r.units.calls, want)
 	}
+	// The fake counts the started service as active, as one that still runs.
+	for _, state := range []string{"active", "activating"} {
+		r.units.states = map[string]core.UnitState{"darkpanel-job-backup.service": {LoadState: "loaded", ActiveState: state}}
+		h := runHandler{m: r.m}
+		if _, err := h.Plan(context.Background(), r.env(adminP), SlugInput{Slug: "backup"}); errcode.From(err).Code != errcode.InvalidInput {
+			t.Errorf("a plan to run a job that is %s: %v", state, err)
+		}
+		if _, err := h.Apply(context.Background(), r.env(adminP), SlugInput{Slug: "backup"}); errcode.From(err).Code != errcode.InvalidInput {
+			t.Errorf("a run of a job that is %s: %v", state, err)
+		}
+	}
+	r.units.states = nil
+	r.units.set("darkpanel-job-backup.service", false)
 	if def := findAction(t, r.m, "jobs.job.run"); !def.Spec.ForwardOnly || def.Spec.TypedConfirmation {
 		t.Errorf("run: forward-only %t, typed confirmation %t", def.Spec.ForwardOnly, def.Spec.TypedConfirmation)
 	}

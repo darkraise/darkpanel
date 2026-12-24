@@ -19,7 +19,7 @@ import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import { DESTINATIONS_QUERY_KEY, isAt, KIND_LABELS, listDestinations, type DestinationKind } from "@/lib/backup-destinations"
 import { useChangeEnd } from "@/lib/change-output"
-import { formatAgo, formatBytes, formatTime } from "@/lib/format"
+import { formatAgo, formatBytes, formatTime, zoneNote } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { applied } from "@/lib/users"
@@ -488,7 +488,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   const repos = useQuery({ queryKey: backupsKey(hostId, "repo.list"), queryFn: () => readAction<{ repos: Repo[] }>("backups.repo.list", 1, {}, hostId) })
   const plans = useQuery({
     queryKey: backupsKey(hostId, "plan.list"),
-    queryFn: () => readAction<{ plans: BackupPlan[] }>("backups.plan.list", 1, {}, hostId),
+    queryFn: () => readAction<{ plans: BackupPlan[]; timeZone?: string }>("backups.plan.list", 1, {}, hostId),
     refetchInterval: (q) => (q.state.data?.plans.some((p) => p.running) ? RUNNING_REFRESH_MS : IDLE_REFRESH_MS),
   })
   const names = useQuery({
@@ -500,6 +500,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
   useRunEnd(hostId, plans.data?.plans)
+  const zone = zoneNote(plans.data?.timeZone)
 
   const [pending, setPending] = useState<Pending | null>(null)
   const [kit, setKit] = useState<NewKit | null>(null)
@@ -603,7 +604,10 @@ export function BackupsPage({ hostId }: { hostId: string }) {
           {plans.data === undefined ? null : plans.data.plans.length === 0 ? (
             <EmptyState title="No backup plans yet" description="A plan backs up paths, volumes and databases on a schedule." action={admin ? addPlan : undefined} />
           ) : (
-            <PlansTable plans={plans.data.plans} operator={operator} admin={admin} onPick={setPending} onEdit={(plan) => setForm({ plan })} onRuns={openRuns} />
+            <>
+              <PlansTable plans={plans.data.plans} operator={operator} admin={admin} onPick={setPending} onEdit={(plan) => setForm({ plan })} onRuns={openRuns} />
+              {zone !== null && <p className="text-xs text-muted-foreground">{zone}</p>}
+            </>
           )}
         </section>
         {runsOf !== null && <RunsPanel key={runsOf} hostId={hostId} plan={runsOf} ref={runsRef} onClose={closeRuns} />}

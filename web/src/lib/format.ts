@@ -43,6 +43,14 @@ export function formatTime(iso: string | null): string {
   return (date.getFullYear() === new Date().getFullYear() ? timeFormat : yearTimeFormat).format(date)
 }
 
+// zoneNote says whose time a schedule and the dates beside it are in, or
+// nothing when they are the same or the host does not name its zone.
+export function zoneNote(hostZone: string | undefined): string | null {
+  const own = new Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (hostZone === undefined || hostZone === own) return null
+  return `Schedules are in the host's time zone, ${hostZone}. Dates here are in yours, ${own}.`
+}
+
 // formatClock is the time of day alone, for a moment less than a day away.
 export function formatClock(iso: string): string {
   const date = new Date(iso)

@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "d
 import { Textarea } from "darkraise-ui/components/textarea"
 import { errorMessage, readAction } from "@/api/client"
 import { useSettled, whole } from "@/lib/form"
-import { formatTime } from "@/lib/format"
+import { formatTime, zoneNote } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
 import type { Account } from "@/modules/users/keys"
 import { SLUG_PATTERN, type Job } from "./jobs"
@@ -62,10 +62,11 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
   const settled = useSettled(schedule.trim(), 400)
   const check = useQuery({
     queryKey: ["resource", hostId, "jobs.schedule.check", settled],
-    queryFn: () => readAction<{ next: string[] }>("jobs.schedule.check", 1, { schedule: settled }, hostId),
+    queryFn: () => readAction<{ next: string[]; timeZone?: string }>("jobs.schedule.check", 1, { schedule: settled }, hostId),
     enabled: settled !== "",
     retry: false,
   })
+  const zone = zoneNote(check.data?.timeZone)
   const accounts = useQuery({
     queryKey: ["resource", hostId, "users.user.list"],
     queryFn: () => readAction<{ accounts: Account[] }>("users.user.list", 1, {}, hostId),
@@ -155,6 +156,7 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
                       <li key={t}>{formatTime(t)}</li>
                     ))}
                   </ul>
+                  {zone !== null && <span>{zone}</span>}
                 </>
               ) : scheduleError === null ? (
                 <span>A valid schedule shows its next three runs here.</span>

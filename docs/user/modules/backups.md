@@ -415,8 +415,9 @@ random delay but does not set it; the API and the CLI do. Its settings:
   `/srv/*` followed by `!/srv/keep` leaves out all of `/srv` but that
   directory.
 - **Schedule:** a systemd calendar expression, `daily` by default, checked
-  as scheduled jobs are, and a random delay of up to 6 hours, 1 hour by
-  default.
+  and read in the host's time zone as that of a
+  [scheduled job](jobs.md#fields), and a random delay of up to 6 hours, 1 hour
+  by default.
 - **Retention:** snapshots to keep per period (last, hourly, daily, weekly,
   monthly, yearly); daily 7, weekly 4 and monthly 6 by default. They count what
   this plan stored of the sources it has now: see
@@ -437,8 +438,8 @@ longer backs up the same sources together or uses another repository.
 Each plan is two systemd units: `darkpanel-backup-<plan>.service`, which runs
 `darkpanel agent backup run <plan>` at low CPU and I/O priority, and
 `darkpanel-backup-<plan>.timer`, which starts it on the schedule and catches
-up a run missed while the host was off. Deleting a plan removes its units and
-leaves its snapshots in the repository, where no run removes them any more, not
+up a run missed while the host was off. Deleting a plan removes its units, with
+what systemd remembers of its last run, and leaves its snapshots in the repository, where no run removes them any more, not
 even that of a new plan with its name. While the module is off on a host,
 every plan timer is stopped; turning it on starts again the ones that ran.
 When a change of a plan fails or is cut off, its record may already be the

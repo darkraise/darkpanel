@@ -58,6 +58,7 @@ var migrationsFS embed.FS
 type deps struct {
 	readFile func(name string) ([]byte, error)
 	glob     func(pattern string) ([]string, error)
+	zone     func() string // the host's time zone, "" when it is not known
 }
 
 type module struct {
@@ -68,7 +69,7 @@ type module struct {
 
 // Module returns the jobs module.
 func Module() core.Module {
-	return module{d: deps{readFile: os.ReadFile, glob: filepath.Glob}, unitDir: core.UnitSetDir, scriptDir: scriptDir, wait: 30 * time.Second}
+	return module{d: deps{readFile: os.ReadFile, glob: filepath.Glob, zone: platform.TimeZone}, unitDir: core.UnitSetDir, scriptDir: scriptDir, wait: 30 * time.Second}
 }
 
 // Manifest declares the module.
@@ -137,7 +138,7 @@ func (m module) actions() []core.ActionDef {
 		core.DefineRead[ScheduleInput, ScheduleCheck](core.ActionSpec{
 			Name: ID + ".schedule.check", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeAdmin,
 			Summary: "Check a calendar expression and show its next three runs.",
-		}, scheduleChecker{}),
+		}, scheduleChecker{m: m}),
 		core.DefineMutating[JobInput, Changed](create, writeHandler{m: m, verb: "create"}),
 		core.DefineMutating[JobInput, Changed](update, writeHandler{m: m, verb: "update"}),
 		core.DefineMutating[SlugInput, Changed](del, stateHandler{m: m, verb: "delete"}),
@@ -459,6 +460,9 @@ func (h runHandler) Plan(ctx context.Context, env core.Env, in SlugInput) (core.
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	if err := idle(ctx, env, in.Slug); err != nil {
+		return core.PlanOutcome{}, err
+	}
 	return core.PlanOutcome{Diff: []core.DiffLine{{Op: " ", Text: "Run job " + in.Slug + " now (" + serviceName(in.Slug) + ")"}},
 		StateHash: digest(string(jobDoc(now).State))}, nil
 }
@@ -467,12 +471,28 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in SlugInput) (Chan
 	if _, err := (stateHandler{m: h.m}).exists(ctx, env, in.Slug); err != nil {
 		return Changed{}, err
 	}
+	if err := idle(ctx, env, in.Slug); err != nil {
+		return Changed{}, err
+	}
 	err := env.Units.Start(ctx, serviceName(in.Slug))
 	if jobsOff(err) {
 		// The guard refused before systemd was asked: nothing ran.
 		err = core.Definite(err)
 	}
 	return Changed{Slug: in.Slug}, err
+}
+
+// idle refuses a job that runs: systemd would answer a start of it as done and
+// start nothing.
+func idle(ctx context.Context, env core.Env, slug string) error {
+	st, err := env.Units.State(ctx, serviceName(slug))
+	if err != nil {
+		return err
+	}
+	if st.PendingJob != "" || slices.Contains([]string{"activating", "active", "deactivating"}, st.ActiveState) {
+		return invalid("/slug", "Job "+slug+" is still running; wait until it ends")
+	}
+	return nil
 }
 
 func (h runHandler) Verify(context.Context, core.Env, SlugInput, Changed) error { return nil }

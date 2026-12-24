@@ -12,7 +12,7 @@ import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/clie
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
-import { formatTime } from "@/lib/format"
+import { formatTime, zoneNote } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { applied } from "@/lib/users"
 import { JournalPanel } from "@/modules/services/journal-panel"
@@ -172,6 +172,7 @@ export function JobsPage({ hostId }: { hostId: string }) {
   const key = ["resource", hostId, "jobs.job.list"]
   const list = useQuery({ queryKey: key, queryFn: () => readAction<JobList>("jobs.job.list", 1, {}, hostId) })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const zone = zoneNote(list.data?.timeZone)
   const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
   const [form, setForm] = useState<{ job?: Job } | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -232,6 +233,7 @@ export function JobsPage({ hostId }: { hostId: string }) {
             </>
           )}
           <OtherTasks list={list.data} />
+          {zone !== null && <p className="text-xs text-muted-foreground">{zone}</p>}
         </>
       )}
       {output !== null && (

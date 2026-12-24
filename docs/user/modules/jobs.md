@@ -44,14 +44,18 @@ The **Jobs** tab lists the **Darkpanel jobs** with their **Name**,
 result**, such as "Failed (exit 2)", and **Next run**, or **Disabled**. With
 no job yet it shows **No Darkpanel jobs yet** and **Add job**.
 
+A run that fails or times out shows only here, in **Last result**; Darkpanel
+sends no message about it. Let the command report by itself where that matters.
+
 **Add job** opens the form: **Name**, **Description**, **Schedule**, **User**,
 **Command**, **Timeout (seconds)**, **Catch up a run missed while the host was
 off** and **Random delay (seconds)**. As you type a schedule, the form shows
-its **Next runs**, or the error systemd gives for it. **Review change** shows
+its **Next runs**, or the error systemd gives for it. Dates on the page are in
+your browser's time zone; where the host has another one, the page names both. **Review change** shows
 the plan.
 
 Each job's actions menu has **Run now**, which starts it and shows
-**Started**, **View output**, which opens the journal of its service, **Edit**,
+**Started**, or says that it is still running, **View output**, which opens the journal of its service, **Edit**,
 **Enable** or **Disable**, and **Delete**.
 
 **Other scheduled tasks** lists the host's other timers and cron entries, each
@@ -92,7 +96,9 @@ darkpanel services journal query --host web-1 --unit darkpanel-job-db-backup.ser
 - **Name** (`slug`): lower-case letters, digits and hyphens, at most 40,
   starting with a letter or digit.
 - **Schedule**: a systemd calendar expression, such as `daily` or
-  `*-*-* 03:00:00`, checked with `systemd-analyze calendar`.
+  `*-*-* 03:00:00`, checked with `systemd-analyze calendar`. It is read in the
+  host's time zone; for another one, add its name at the end, such as
+  `*-*-* 03:00:00 UTC` or `*-*-* 03:00:00 Europe/Berlin`.
 - **User**: root or a login user, as above.
 - **Command**: 1 byte to 16 KiB of shell, run by `/bin/sh`.
 - **Timeout**: 1 minute to 24 hours, 1 hour by default; a run that takes
@@ -145,4 +151,4 @@ Darkpanel reads, but never changes, `/etc/crontab`, `/etc/cron.d`,
 | `auth.step_up_required` | Create and update need a session elevated within 15 minutes. | Enter your code when the web UI asks. |
 | `auth.step_up_unavailable` | Your user has no confirmed authenticator, or the call came from an API token. | Use a signed-in browser session of a user with an authenticator. |
 | `module.unavailable` | The module is off on the host, or the host's policy file denies it. | Enable the module, or allow it on the host. |
-| `request.invalid_input` | An input is invalid: a name that is taken or malformed, a schedule systemd cannot read (its message says why), a user that is not root or a login user, or a value out of range. | Read the message and correct the input. |
+| `request.invalid_input` | An input is invalid: a name that is taken or malformed, a schedule systemd cannot read (its message says why), a user that is not root or a login user, a value out of range, or a run of a job that is still running. | Read the message and correct the input. |

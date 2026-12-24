@@ -736,21 +736,21 @@ func (m module) planActions() []core.ActionDef {
 		core.DefineRead[controller.NoInput, PlanList](core.ActionSpec{
 			Name: ID + ".plan.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeRead,
 			Summary: "List this host's backup plans: schedule, next run, last run and whether one runs now.",
-		}, planList{}),
+		}, planList{m: m}),
 		core.DefineRead[jobs.ScheduleInput, jobs.ScheduleCheck](core.ActionSpec{
 			Name: ID + ".schedule.check", Version: 1, Class: core.ClassRead, Side: core.SideAgent, MinScope: core.ScopeAdmin,
 			Summary: "Check a backup schedule and show its next three runs, before any random delay.",
-		}, scheduleCheck{}),
+		}, scheduleCheck{m: m}),
 	}
 }
 
 // scheduleCheck is jobs.schedule.check for a plan's schedule, which works
 // while the jobs module is off.
-type scheduleCheck struct{}
+type scheduleCheck struct{ m module }
 
-func (scheduleCheck) Read(ctx context.Context, env core.Env, in jobs.ScheduleInput) (jobs.ScheduleCheck, error) {
+func (c scheduleCheck) Read(ctx context.Context, env core.Env, in jobs.ScheduleInput) (jobs.ScheduleCheck, error) {
 	next, err := jobs.CheckSchedule(ctx, env, in.Schedule)
-	return jobs.ScheduleCheck{Next: next}, err
+	return jobs.ScheduleCheck{Next: next, TimeZone: c.m.d.zone()}, err
 }
 
 // planWrite is backups.plan.create and backups.plan.update.
@@ -967,6 +967,8 @@ func (h planRun) Verify(context.Context, core.Env, SlugInput, PlanChanged) error
 // PlanList is the answer of backups.plan.list.
 type PlanList struct {
 	Plans []PlanView `json:"plans"`
+	// TimeZone is optional: an older agent leaves it out.
+	TimeZone string `json:"timeZone,omitempty" jsonschema_description:"The host's time zone, such as Europe/Berlin, in which systemd reads a schedule that names none; left out when it is not known."`
 }
 
 // PlanView is one plan. Times are RFC 3339 in UTC, "" when there is none.
@@ -988,7 +990,7 @@ type PlanView struct {
 	Running            bool      `json:"running"`
 }
 
-type planList struct{}
+type planList struct{ m module }
 
 func stamp(t time.Time) string {
 	if t.IsZero() {
@@ -997,7 +999,7 @@ func stamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func (planList) Read(ctx context.Context, env core.Env, _ controller.NoInput) (PlanList, error) {
+func (l planList) Read(ctx context.Context, env core.Env, _ controller.NoInput) (PlanList, error) {
 	tr, ok := env.Units.(core.TimerReader)
 	if !ok {
 		return PlanList{}, errors.New("backups: the unit client cannot list timers")
@@ -1014,7 +1016,7 @@ func (planList) Read(ctx context.Context, env core.Env, _ controller.NoInput) (P
 	if err != nil {
 		return PlanList{}, err
 	}
-	out := PlanList{Plans: []PlanView{}}
+	out := PlanList{Plans: []PlanView{}, TimeZone: l.m.d.zone()}
 	for _, slug := range slugs {
 		p, err := loadPlan(ctx, env.DB.Read(), slug)
 		if err != nil {

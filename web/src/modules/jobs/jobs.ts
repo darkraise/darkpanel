@@ -38,6 +38,7 @@ export interface JobList {
   jobs: Job[]
   timers: OtherTimer[]
   cron: CronEntry[]
+  timeZone?: string
 }
 
 // jobUnit is the service a job's runs log under.

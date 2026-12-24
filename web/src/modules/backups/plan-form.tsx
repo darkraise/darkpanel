@@ -13,7 +13,7 @@ import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { lines, useSettled, whole } from "@/lib/form"
-import { formatTime } from "@/lib/format"
+import { formatTime, zoneNote } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
 import { durationText, PERIODS, type BackupPlan, type Period, type Repo } from "./backups"
 
@@ -135,7 +135,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   const settled = useSettled(wanted, 400)
   const check = useQuery({
     queryKey: ["resource", hostId, "backups.schedule.check", settled],
-    queryFn: () => readAction<{ next: string[] }>("backups.schedule.check", 1, { schedule: settled }, hostId),
+    queryFn: () => readAction<{ next: string[]; timeZone?: string }>("backups.schedule.check", 1, { schedule: settled }, hostId),
     enabled: settled !== "",
     retry: false,
   })
@@ -307,6 +307,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
                 (checked && check.data !== undefined ? (
                   <>
                     <span className="block">{`Next runs: ${check.data.next.map((t) => formatTime(t)).join("; ")}`}</span>
+                    {zoneNote(check.data.timeZone) !== null && <span className="block">{zoneNote(check.data.timeZone)}</span>}
                     {delay > 0 && <span className="block">{`Each starts up to ${durationText(delay)} later.`}</span>}
                   </>
                 ) : checked && check.isError ? (

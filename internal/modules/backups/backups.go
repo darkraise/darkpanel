@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/paths"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -49,6 +50,7 @@ type deps struct {
 	binary   string // the darkpanel binary the plan units run
 	readFile func(name string) ([]byte, error)
 	stat     func(name string) (fs.FileInfo, error)
+	zone     func() string // the host's time zone, "" when it is not known
 	volume   func(ctx context.Context, name string) (at place, ok bool, err error)
 	users    func(ctx context.Context, volume string) (volumeUse, error)
 	writers  func(ctx context.Context, paths []string) ([]container, error)
@@ -67,7 +69,7 @@ var _ ext.Controller = module{}
 
 // Module returns the backups module.
 func Module() core.Module {
-	return module{d: deps{unitDir: core.UnitSetDir, binary: paths.Production().Binary(), readFile: os.ReadFile, stat: os.Stat,
+	return module{d: deps{unitDir: core.UnitSetDir, binary: paths.Production().Binary(), readFile: os.ReadFile, stat: os.Stat, zone: platform.TimeZone,
 		volume: dockerVolume, users: volumeUsers, writers: pathWriters, instance: managedInstance, restoresDir: RestoresDir, lockWait: HostLockWait, free: freeBytes}}
 }
 

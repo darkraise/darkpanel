@@ -302,7 +302,7 @@ func newPlanRig(t *testing.T) *planRig {
 		t.Fatal(err)
 	}
 	r.m = module{d: deps{
-		unitDir: unitDir, binary: testBinary, readFile: os.ReadFile,
+		unitDir: unitDir, binary: testBinary, readFile: os.ReadFile, zone: func() string { return "Europe/Berlin" },
 		stat: func(p string) (fs.FileInfo, error) {
 			if rigMissing[p] {
 				return nil, fs.ErrNotExist
@@ -1048,7 +1048,7 @@ func TestScheduleCheck(t *testing.T) {
 	r := newPlanRig(t)
 	ref := core.ActionRef{Name: ID + ".schedule.check", Version: 1}
 	out, err := r.engine.Read(context.Background(), agentAdmin, ref, []byte(`{"schedule":"daily"}`))
-	if want := `{"next":["2026-12-07T03:00:00Z","2026-12-08T03:00:00Z","2026-12-09T03:00:00Z"]}`; err != nil || string(out) != want {
+	if want := `{"next":["2026-12-07T03:00:00Z","2026-12-08T03:00:00Z","2026-12-09T03:00:00Z"],"timeZone":"Europe/Berlin"}`; err != nil || string(out) != want {
 		t.Errorf("schedule.check of daily: %s, %v, want %s", out, err, want)
 	}
 	_, err = r.engine.Read(context.Background(), agentAdmin, ref, []byte(`{"schedule":"`+badSchedule+`"}`))

@@ -25,6 +25,8 @@ type JobList struct {
 	Jobs   []Job        `json:"jobs"`
 	Timers []OtherTimer `json:"timers"`
 	Cron   []CronEntry  `json:"cron"`
+	// TimeZone is optional: an older agent leaves it out.
+	TimeZone string `json:"timeZone,omitempty" jsonschema_description:"The host's time zone, such as Europe/Berlin, in which systemd and cron read a schedule that names none; left out when it is not known."`
 }
 
 // Job is one Darkpanel job. Times are RFC 3339 in UTC, "" when there is none.
@@ -80,7 +82,7 @@ type lister struct{ m module }
 
 func (l lister) Read(ctx context.Context, env core.Env, _ ListInput) (JobList, error) {
 	admin := core.RequireScope(env, core.ScopeAdmin) == nil
-	out := JobList{Jobs: []Job{}, Timers: []OtherTimer{}, Cron: []CronEntry{}}
+	out := JobList{Jobs: []Job{}, Timers: []OtherTimer{}, Cron: []CronEntry{}, TimeZone: l.m.d.zone()}
 	tr, ok := env.Units.(core.TimerReader)
 	if !ok {
 		return JobList{}, fmt.Errorf("jobs: the unit client cannot list timers")
@@ -261,16 +263,18 @@ type ScheduleInput struct {
 // in UTC.
 type ScheduleCheck struct {
 	Next []string `json:"next"`
+	// TimeZone is optional: an older agent leaves it out.
+	TimeZone string `json:"timeZone,omitempty" jsonschema_description:"The host's time zone, in which systemd reads an expression that names none; left out when it is not known."`
 }
 
-type scheduleChecker struct{}
+type scheduleChecker struct{ m module }
 
-func (scheduleChecker) Read(ctx context.Context, env core.Env, in ScheduleInput) (ScheduleCheck, error) {
+func (c scheduleChecker) Read(ctx context.Context, env core.Env, in ScheduleInput) (ScheduleCheck, error) {
 	next, err := checkSchedule(ctx, env, in.Schedule)
 	if err != nil {
 		return ScheduleCheck{}, err
 	}
-	return ScheduleCheck{Next: next}, nil
+	return ScheduleCheck{Next: next, TimeZone: c.m.d.zone()}, nil
 }
 
 // CheckSchedule is checkSchedule for another module's schedule field: the

@@ -42,6 +42,17 @@ afterEach(() => {
 })
 
 describe("jobs flows", () => {
+  test("the page names the host's time zone where it is not the browser's", async () => {
+    render("admin", {}, { ...jobsDefault, timeZone: "Asia/Ho_Chi_Minh" })
+    expect(await screen.findByText(/^Schedules are in the host's time zone, Asia\/Ho_Chi_Minh\. Dates here are in yours, /)).toBeTruthy()
+  })
+
+  test("no zone is named where the host has the browser's", async () => {
+    render("admin", {}, { ...jobsDefault, timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone })
+    await screen.findByRole("table", { name: "Darkpanel jobs" })
+    expect(screen.queryByText(/time zone/)).toBeNull()
+  })
+
   test("the schedule field shows the next three runs, or the agent's error inline", async () => {
     const checked: unknown[] = []
     render("admin", {
