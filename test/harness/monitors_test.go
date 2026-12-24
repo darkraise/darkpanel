@@ -49,6 +49,7 @@ const (
 	monitorsManyMax = 15_000_000 // likewise, for 200 each 30 s
 	monitorsOwnMax  = 70_000_000 // in all, for 20 each minute
 	monitorsLateMax = 20         // seconds after its turn
+	monitorsLook    = 20         // seconds from a check to the next one while the monitor is undecided
 
 	monitorsToken = "t0ken" // in an address, which only an admin may see whole
 )
@@ -460,21 +461,22 @@ func (r *monitorsRun) websites(name string, n, silent int) []monitorsctl.Added {
 // answers how many there are.
 const monitorsHurry = `UPDATE monitors_monitors SET interval_s = 30 WHERE name LIKE 'many-%'; SELECT changes();`
 
-// monitorsBegun answers when the checks of each of these monitors began between two times, as "<id>|<time>,<time>". It
-// leaves out a monitor whose checks did not all end alike: it is checked between its turns too.
+// monitorsBegun answers when the checks of each of these monitors began between two times, as
+// "<id>|<number of outcomes>|<time>,<time>".
 func monitorsBegun(from, to int64) string {
-	return fmt.Sprintf(`SELECT m.id, group_concat(r.at) FROM monitors_results r JOIN monitors_monitors m ON m.n = r.monitor
-		WHERE m.name LIKE 'many-%%' AND r.at BETWEEN %d AND %d GROUP BY m.id HAVING count(DISTINCT r.code) = 1`, from, to)
+	return fmt.Sprintf(`SELECT m.id, count(DISTINCT r.code), group_concat(r.at) FROM monitors_results r JOIN monitors_monitors m ON m.n = r.monitor
+		WHERE m.name LIKE 'many-%%' AND r.at BETWEEN %d AND %d GROUP BY m.id`, from, to)
 }
 
 // monitorsPace reads what monitorsBegun answers about n monitors with that interval, and answers how many seconds after
-// its turn each check began, sorted. Some of the monitors may be missing, 5 in 100. No other check may begin more than
-// monitorsLateMax after its turn, or not at all.
+// its turn each check began, sorted. None may begin more than monitorsLateMax after its turn, or not at all. While a
+// monitor is undecided, which only one with more than one outcome can be, a check is due monitorsLook after the last one.
 func monitorsPace(out string, n, interval int, from, to int64) (late []int64, err error) {
 	var wrong []string
 	lines := strings.Fields(out)
 	for _, line := range lines {
-		id, list, _ := strings.Cut(line, "|")
+		id, rest, _ := strings.Cut(line, "|")
+		outcomes, list, _ := strings.Cut(rest, "|")
 		var began []int64
 		for s := range strings.SplitSeq(list, ",") {
 			at, err := strconv.ParseInt(s, 10, 64)
@@ -489,18 +491,25 @@ func monitorsPace(out string, n, interval int, from, to int64) (late []int64, er
 			if gap := at - last; gap > int64(interval)+monitorsLateMax {
 				wrong = append(wrong, fmt.Sprintf("%s: none for %d s before %s", id, gap, time.Unix(at, 0).UTC().Format(time.TimeOnly)))
 			}
+			before := last
 			if last = at; i == len(began) {
 				break
 			}
 			after := (at - int64(monitorsctl.Turn(id, interval))) % int64(interval)
+			if i > 0 && at-before <= after {
+				continue // the check before was that of this turn
+			}
+			if i > 0 && outcomes != "1" {
+				after = min(after, max(at-before-monitorsLook, 0))
+			}
 			if late = append(late, after); after > monitorsLateMax {
 				wrong = append(wrong, fmt.Sprintf("%s: at %s, %d s late", id, time.Unix(at, 0).UTC().Format(time.TimeOnly), after))
 			}
 		}
 	}
 	slices.Sort(late)
-	if missing := n - len(lines); missing > n/20 {
-		wrong = append(wrong, fmt.Sprintf("%d of %d monitors were not checked, or not with the same result each time", missing, n))
+	if missing := n - len(lines); missing > 0 {
+		wrong = append(wrong, fmt.Sprintf("%d of %d monitors were not checked", missing, n))
 	}
 	if len(wrong) > 0 {
 		return late, fmt.Errorf("harness: %d checks did not begin within %d s of their turn: %s", len(wrong), monitorsLateMax,

@@ -173,18 +173,26 @@ func TestMonitorsUnitPace(t *testing.T) {
 			}
 		}
 		slices.Reverse(at) // SQLite promises no order
-		return id + "|" + strings.Join(at, ",") + "\n"
+		return id + "|1|" + strings.Join(at, ",") + "\n"
 	}
 	late, err := monitorsPace(line("a", 3, 20, 3, 3)+line("b", 3, 3, 3, 3), 2, 30, from, to)
 	if err != nil || !slices.Equal(late, []int64{3, 3, 3, 3, 3, 3, 3, 20}) {
 		t.Errorf("the checks are late by %d s, %v", late, err)
 	}
+	// One failed check, and the next one 20 s after it, which is long after the turn between them.
+	turn := from + int64(monitorsctl.Turn("a", 30))
+	failed := fmt.Sprintf("a|2|%d,%d,%d,%d\n", turn+3, turn+29, turn+51, turn+93)
+	if late, err := monitorsPace(failed, 1, 30, from, to); err != nil || !slices.Equal(late, []int64{2, 3, 3}) {
+		t.Errorf("the checks of an undecided monitor are late by %d s, %v", late, err)
+	}
 	for _, c := range []struct{ name, out, want string }{
+		{"one of several outcomes too late", strings.Replace(line("a", 3, 21, 3, 3), "|1|", "|2|", 1) + line("b", 3, 3, 3, 3), "21 s late"},
+		{"the same times with one outcome", strings.Replace(failed, "|2|", "|1|", 1) + line("b", 3, 3, 3, 3), "21 s late"},
 		{"one too late", line("a", 3, 21, 3, 3) + line("b", 3, 3, 3, 3), "21 s late"},
 		{"one missing", line("a", 0, -1, -1, 0) + line("b", 3, 3, 3, 3), "a: none for 90 s"},
 		{"a monitor missing", line("a", 3, 3, 3, 3), "1 of 2 monitors"},
 		{"none at all", "", "2 of 2 monitors"},
-		{"not a time", "a|x\n", "read when"},
+		{"not a time", "a|1|x\n", "read when"},
 	} {
 		if _, err := monitorsPace(c.out, 2, 30, from, to); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
@@ -227,12 +235,21 @@ func TestMonitorsUnitSQL(t *testing.T) {
 	if changed != 2 || slow != 1 {
 		t.Errorf("%d monitors got the interval of the load and %d kept theirs, want 2 and 1", changed, slow)
 	}
-	var id, began string
-	if err := db.QueryRowContext(ctx, `SELECT * FROM (`+monitorsBegun(100, 160)+`)`).Scan(&id, &began); err != nil {
+	rows, err := db.QueryContext(ctx, monitorsBegun(100, 160)+" ORDER BY m.n")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if id != "id-0" || began != "100,130" {
-		t.Errorf("the checks between 100 and 160 are those of %s at %s, want id-0 at 100,130", id, began)
+	defer func() { _ = rows.Close() }()
+	var got []string
+	for rows.Next() {
+		var id, outcomes, began string
+		if err := rows.Scan(&id, &outcomes, &began); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, id+"|"+outcomes+"|"+began)
+	}
+	if want := []string{"id-0|1|100,130", "id-1|2|100,130"}; rows.Err() != nil || !slices.Equal(got, want) {
+		t.Errorf("the checks between 100 and 160 are %q, %v; want %q", got, rows.Err(), want)
 	}
 }
 
