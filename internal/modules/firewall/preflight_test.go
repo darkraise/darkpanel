@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 )
 
 // pfRunner answers "<tool> --version" from versions, keyed by the tool's
@@ -112,7 +113,7 @@ func TestPreflightRefuses(t *testing.T) {
 		id, want string
 	}{
 		{"no ufw", func(t *testing.T, root string) { pfRemove(t, root, "/usr/sbin/ufw") }, pfNFT,
-			"ufw", "/usr/sbin/ufw is missing"},
+			"ufw", coretest.MissingProgram(t, ID)},
 		{"ufw a directory", func(t *testing.T, root string) {
 			pfRemove(t, root, "/usr/sbin/ufw")
 			if err := os.Mkdir(filepath.Join(root, "/usr/sbin/ufw"), 0o750); err != nil {

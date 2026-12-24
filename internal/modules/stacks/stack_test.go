@@ -794,8 +794,8 @@ func TestUnavailableWithoutDocker(t *testing.T) {
 		t.Fatalf("preflight = %+v, want the one Docker check", checks)
 	}
 	err := checks[0].Run(context.Background(), core.Env{Clock: core.SystemClock{}})
-	if err == nil || !strings.HasPrefix(err.Error(), "Install Docker to use stacks: ") || !strings.Contains(err.Error(), "docker.sock is missing") {
-		t.Errorf("preflight = %v, want Install Docker to use stacks with the reason", err)
+	if want := coretest.MissingProgram(t, ID); err == nil || err.Error() != want {
+		t.Errorf("preflight = %v, want %q", err, want)
 	}
 	_, err = r.plan(refCreate, shopHTTPS)
 	wantRefusal(t, err, errcode.ModuleUnavailable, "")

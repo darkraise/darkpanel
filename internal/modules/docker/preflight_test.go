@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -71,7 +72,7 @@ func TestMFPreflightFails(t *testing.T) {
 		api  mfAPI
 		want []string
 	}{
-		"socket missing":           {mfAPI{verErr: mfDial(syscall.ENOENT)}, []string{"socket", "/var/run/docker.sock", "missing"}},
+		"socket missing":           {mfAPI{verErr: mfDial(syscall.ENOENT)}, []string{coretest.MissingProgram(t, ID)}},
 		"daemon refuses":           {mfAPI{verErr: mfDial(syscall.ECONNREFUSED)}, []string{"not reachable", "/var/run/docker.sock", "refused"}},
 		"permission":               {mfAPI{verErr: mfDial(syscall.EACCES)}, []string{"not reachable", "permission denied"}},
 		"API too old":              {mfAPI{version: mfVersion("1.43")}, []string{"1.43", "1.44"}},

@@ -1,0 +1,8 @@
+{
+  "databases": "Install Docker to use databases: the Docker socket /var/run/docker.sock is missing; install Docker Engine and start it",
+  "docker": "docker: the Docker socket /var/run/docker.sock is missing; install Docker Engine and start it",
+  "firewall": "UFW is not installed (/usr/sbin/ufw is missing). Run sudo apt install ufw on this host. Installing it does not turn the firewall on",
+  "headscale": "Install Docker to run a Headscale server: the Docker socket /var/run/docker.sock is missing; install Docker Engine and start it",
+  "stacks": "Install Docker to use stacks: the Docker socket /var/run/docker.sock is missing; install Docker Engine and start it",
+  "tailscale": "Tailscale is not installed on this host"
+}

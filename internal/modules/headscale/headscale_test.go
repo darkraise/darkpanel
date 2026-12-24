@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"strings"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -46,8 +46,7 @@ func TestManifest(t *testing.T) {
 		t.Errorf("on a host with Docker: %v", err)
 	}
 	without := module{d: deps{docker: daemon{err: fmt.Errorf("%w: dial unix /var/run/docker.sock: %w", dockerapi.ErrUnavailable, fs.ErrNotExist)}}}.Manifest()
-	if err := without.Preflight[0].Run(t.Context(), core.Env{}); err == nil ||
-		!strings.HasPrefix(err.Error(), "Install Docker to run a Headscale server: the Docker socket /var/run/docker.sock is missing") {
+	if err := without.Preflight[0].Run(t.Context(), core.Env{}); err == nil || err.Error() != coretest.MissingProgram(t, ID) {
 		t.Errorf("on a host without Docker: %v, want what to do and why", err)
 	}
 }

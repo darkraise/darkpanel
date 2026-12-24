@@ -9,6 +9,7 @@ import { describe, expect, test } from "vitest"
 import type { Host, ModuleState, Scope, Session } from "@/api/types"
 import { HostPage } from "@/pages/host"
 import { adminSession, makeHost, memberSession, renderWithProviders, stubFetch } from "@/test/utils"
+import { MISSING } from "@/test/missing-programs"
 import { hostTabs, moduleFace, moduleRegistry, moduleView } from "./registry"
 import type { ContainerRef } from "./types"
 
@@ -165,7 +166,7 @@ describe.each([
     ["an operator", "operate", memberSession()],
     ["an admin", "admin", adminSession],
   ])("%s reads what is missing and is offered no action", async (_, scope, session) => {
-    const reason = `Install Docker to use ${id}: the Docker Engine does not answer`
+    const reason = MISSING[id as "databases" | "stacks"]
     const host = makeHost({ scope, modules: [{ id, version: 1, enabled: true, available: false, reason, checkedAt: null }] })
     const calls = stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [host] } } } })
     renderWithProviders(

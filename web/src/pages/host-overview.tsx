@@ -18,7 +18,7 @@ import { StatusDonut } from "@/components/visual/status-donut"
 import { StatusDot } from "@/components/visual/status-dot"
 import { stateVariant } from "@/lib/badges"
 import { formatTime, formatUptime } from "@/lib/format"
-import { isNotInstalled, tailscaleState } from "@/lib/not-installed"
+import { absence, tailscaleState } from "@/lib/not-installed"
 import { focusableScroller } from "@/lib/table"
 import { DOCKER_MODULE, containerSegments, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
@@ -163,6 +163,7 @@ function GatedTile({
   children?: ReactNode
 }) {
   const g = gate(host, module)
+  const lacks = g.kind === "unavailable" ? absence(g.reason) : null
   let body: ReactNode
   let pill: { status: Status; label: string } | undefined
   if (!host.online) {
@@ -170,7 +171,7 @@ function GatedTile({
     pill = read.known ? (offlineStatus ?? status) : undefined
   } else if (g.kind === "absent") body = absent ?? <Muted>Not enabled</Muted>
   else if (g.kind === "off") body = <Muted>Not enabled</Muted>
-  else if (g.kind === "unavailable" && isNotInstalled(g.reason)) body = <Absent what={title} label="Not installed" tip={g.reason} />
+  else if (g.kind === "unavailable" && lacks !== null) body = <Absent what={title} label={lacks} tip={g.reason} />
   else if (g.kind === "unavailable") body = <Unavailable what={title} reason={g.reason} />
   else if (read.pending) body = <TileSkeleton />
   else if (read.error instanceof ApiError && read.error.code === "tailscale.unavailable") body = <NoTailscale what={title} detail={read.error.message} />

@@ -5,6 +5,7 @@ import type { Host, ModuleState, Scope } from "@/api/types"
 import { formatTime } from "@/lib/format"
 import { statusQueryKey } from "@/modules/firewall/types"
 import { makeHost, renderWithProviders, stubFetch } from "@/test/utils"
+import { MISSING } from "@/test/missing-programs"
 import { HostOverview } from "./host-overview"
 
 const STATUS = "POST /api/v1/hosts/h1/actions/core.update.status/v1/read"
@@ -223,15 +224,17 @@ test("the Docker tile leaves a stopped Docker alone, and reads one that runs", a
 
 test("a tool that the host does not have is not shown as a failure", async () => {
   stubFetch({ "GET /api/v1/hosts/h1/resources/tailscale/status": { status: 503, body: { type: "about:blank", title: "Tailscale unavailable", status: 503, detail: "Tailscale unavailable", code: "tailscale.unavailable" } } })
-  renderWithProviders(<HostOverview host={makeHost({ id: "h1", modules: [on("firewall", { available: false, reason: "install UFW: /usr/sbin/ufw is missing" }), on("tailscale")] })} />)
+  renderWithProviders(<HostOverview host={makeHost({ id: "h1", modules: [on("firewall", { available: false, reason: MISSING.firewall }), on("docker", { available: false, reason: MISSING.docker }), on("tailscale")] })} />)
   const firewall = within(screen.getByRole("region", { name: "Firewall" }))
   expect(firewall.getByRole("img", { name: "Firewall: Not installed" }).getAttribute("data-status")).toBe("off")
+  const docker = within(screen.getByRole("region", { name: "Docker" }))
+  expect(docker.getByRole("img", { name: "Docker: Not installed or not running" }).getAttribute("data-status")).toBe("off")
   const tailscale = within(screen.getByRole("region", { name: "Tailscale" }))
   expect((await tailscale.findByRole("img", { name: "Tailscale: Not installed or not running" })).getAttribute("data-status")).toBe("off")
 })
 
 test.each([
-  ["Tailscale is not installed on this host", "Not installed", "off"],
+  [MISSING.tailscale, "Not installed", "off"],
   ["tailscaled does not answer on its socket", "Not running", "warn"],
 ])("the Tailscale tile of a host that says %j shows %s", async (detail, label, status) => {
   stubFetch({ "GET /api/v1/hosts/h1/resources/tailscale/status": { status: 503, body: { type: "about:blank", title: "Tailscale unavailable", status: 503, detail, code: "tailscale.unavailable" } } })

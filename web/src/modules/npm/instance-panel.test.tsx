@@ -4,6 +4,7 @@ import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { dockerStates, fwDocker, fwStatus } from "@/modules/firewall/fixtures"
 import { makeHost, renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { MISSING } from "@/test/missing-programs"
 import { npInstance } from "./fixtures"
 import { InstancePanel } from "./instance-panel"
 import { npmKey, type InstanceStatus } from "./types"
@@ -184,7 +185,7 @@ test("keeps Plan off and shows the reason while firewall.docker cannot be read",
 })
 
 test.each([
-  ["without UFW", { reason: "install UFW: /usr/sbin/ufw is missing" }, "Nginx Proxy Manager is deployed with UFW, which is not installed on web-1.", true],
+  ["without UFW", { reason: MISSING.firewall }, "Nginx Proxy Manager is deployed with UFW, which is not installed on web-1.", true],
   ["with an old UFW", { reason: "UFW 0.30 is older than 0.35" }, "The deploy reads the firewall first, which is unavailable on web-1: UFW 0.30 is older than 0.35.", false],
   ["with the module off", { enabled: false }, "The deploy reads the firewall first, and the Firewall module is off on web-1.", false],
 ])("a host %s says so once, in place of the form", async (_, over, text, link) => {
