@@ -279,6 +279,7 @@ describe("messages", () => {
   test("errorMessage shows an ApiError's detail and a generic line otherwise", () => {
     expect(errorMessage(new ApiError(409, "module.unavailable", "the module is unavailable"))).toBe("the module is unavailable")
     expect(errorMessage(new ApiError(503, "host.offline", "host 01MAM1RPS8MMT9Z59ADYC4MVN8 is offline"))).toBe("The host is offline.")
+    expect(errorMessage(new ApiError(503, "host.offline", "web-2 is offline"))).toBe("web-2 is offline")
     expect(errorMessage(new Error("boom"))).toBe("Something went wrong. Try again.")
   })
 
