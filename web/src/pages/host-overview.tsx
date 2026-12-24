@@ -23,7 +23,7 @@ import { DOCKER_MODULE, containerSegments, dockerKey, type DockerContainer, type
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
 import type { Summary } from "@/modules/hostinfo/summary-page"
 import { Tile, TileSkeleton } from "@/modules/system/tile"
-import type { RebootState, Updates } from "@/modules/system/types"
+import { SYSTEM_MODULE, type DockerState, type RebootState, type Updates } from "@/modules/system/types"
 import { TAILSCALE_MODULE, type TailscaleStatus } from "@/modules/tailscale/types"
 import { useCanOnHost } from "@/session/can"
 import { MetricsSection } from "./host-metrics"
@@ -226,17 +226,34 @@ function UpdatesTile({ host }: { host: Host }) {
 }
 
 function DockerTile({ host }: { host: Host }) {
+  // The module's own reads start a Docker that somebody has stopped; this one says
+  // that it is. Without its answer they are made all the same.
+  const asks = readable(host, DOCKER_MODULE) && readable(host, SYSTEM_MODULE)
+  const daemon = useQuery({
+    queryKey: ["resource", host.id, "system.docker"],
+    queryFn: () => readResource<DockerState>(host.id, SYSTEM_MODULE, "docker"),
+    enabled: asks,
+  })
+  const stopped = asks && daemon.data?.running === false
+  const reads = readable(host, DOCKER_MODULE) && !stopped && !(asks && daemon.isPending)
   const containers = useQuery({
     queryKey: dockerKey(host.id, "containers"),
     queryFn: () => readResource<{ containers: DockerContainer[] }>(host.id, DOCKER_MODULE, "containers"),
-    enabled: readable(host, DOCKER_MODULE),
+    enabled: reads,
   })
   const engine = useQuery({
     queryKey: dockerKey(host.id, "engine"),
     queryFn: () => readResource<DockerEngine>(host.id, DOCKER_MODULE, "engine"),
-    enabled: readable(host, DOCKER_MODULE),
+    enabled: reads,
   })
   const issue = engine.data?.composeIssue
+  if (stopped) {
+    return (
+      <GatedTile host={host} module={DOCKER_MODULE} title="Docker" read={{ pending: false, error: null, known: true }}>
+        <Absent what="Docker" label="Not running" />
+      </GatedTile>
+    )
+  }
   return (
     <GatedTile host={host} module={DOCKER_MODULE} title="Docker" read={{ pending: containers.isPending, error: containers.error, known: containers.data !== undefined }}>
       {containers.data !== undefined && <StatusDonut label="Containers" segments={containerSegments(containers.data.containers)} />}

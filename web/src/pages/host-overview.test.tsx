@@ -204,6 +204,23 @@ test("UI-4: the Docker, Firewall and Tailscale tiles show containers by state, r
   tailscale.getByText("100.64.0.2")
 })
 
+test("the Docker tile leaves a stopped Docker alone, and reads one that runs", async () => {
+  const containers = { "GET /api/v1/hosts/h1/resources/docker/containers": { body: { containers: [{ id: "c", name: "c", image: "x", imageId: "x", state: "running", status: "running", created: "2026-11-19T10:00:00Z", ports: [] }] } } }
+  const engine = { "GET /api/v1/hosts/h1/resources/docker/engine": { body: { available: true, containers: 1, running: 1, images: 1 } } }
+  const host = makeHost({ id: "h1", modules: [on("docker"), on("system")] })
+  const calls = stubFetch({ "GET /api/v1/hosts/h1/resources/system/docker": { body: { state: "docker-ce", running: false } }, ...containers, ...engine })
+  const { unmount } = renderWithProviders(<HostOverview host={host} />)
+  await within(screen.getByRole("region", { name: "Docker" })).findByRole("img", { name: "Docker: Not running" })
+  expect(calls.filter((c) => c.path.includes("/resources/docker/"))).toHaveLength(0)
+  unmount()
+  for (const answer of [{ body: { state: "docker-ce", running: true } }, { body: { state: "distro", conflicts: ["docker.io"] } }, { status: 500, body: { title: "x", status: 500, detail: "x", code: "core.internal" } }]) {
+    stubFetch({ "GET /api/v1/hosts/h1/resources/system/docker": answer, ...containers, ...engine })
+    const { unmount } = renderWithProviders(<HostOverview host={host} />)
+    await within(screen.getByRole("region", { name: "Docker" })).findByRole("img", { name: /^Containers: Running 1/ })
+    unmount()
+  }
+})
+
 test("a tool that the host does not have is not shown as a failure", async () => {
   stubFetch({ "GET /api/v1/hosts/h1/resources/tailscale/status": { status: 503, body: { type: "about:blank", title: "Tailscale unavailable", status: 503, detail: "Tailscale unavailable", code: "tailscale.unavailable" } } })
   renderWithProviders(<HostOverview host={makeHost({ id: "h1", modules: [on("firewall", { available: false, reason: "install UFW: /usr/sbin/ufw is missing" }), on("tailscale")] })} />)

@@ -23,7 +23,9 @@ missing, that the daemon does not answer, or that the API is older than `1.44`.
 A Docker that you have stopped stays stopped, although systemd waits at its
 socket and would start it at the first question: what Darkpanel looks at by
 itself leaves it alone. Opening the host's Docker page or its databases, or a
-change that needs Docker, starts it again.
+change that needs Docker, starts it again. So does opening the host's overview
+where the module System is off or Docker is not the package `docker-ce`; elsewhere
+its Docker tile says "Not running".
 
 Compose actions also need the Docker Compose plugin, as do
 [databases](databases.md) and [stacks](stacks.md); see "The Compose plugin"
