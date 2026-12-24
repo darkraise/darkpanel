@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react"
+import { act, fireEvent, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
@@ -107,4 +107,22 @@ test("the panel has no accessibility violations", async () => {
     lpSource(0).emit("end", { reason: "expired" })
   })
   expect(await axe(screen.getByRole("log", { name: "Container logs" }).parentElement ?? document.body)).toHaveNoViolations()
+})
+
+test("following stays at the newest line until the reader scrolls up", () => {
+  lpRender()
+  const log = screen.getByRole("log", { name: "Container logs" })
+  Object.defineProperty(log, "scrollHeight", { configurable: true, value: 1000 })
+  Object.defineProperty(log, "clientHeight", { configurable: true, value: 200 })
+  const line = (text: string) => act(() => lpSource(0).emit("data", { stream: "stdout", text }))
+  line("one\n")
+  expect(log.scrollTop).toBe(1000)
+  log.scrollTop = 100
+  fireEvent.scroll(log)
+  line("two\n")
+  expect(log.scrollTop).toBe(100)
+  log.scrollTop = 800
+  fireEvent.scroll(log)
+  line("three\n")
+  expect(log.scrollTop).toBe(1000)
 })

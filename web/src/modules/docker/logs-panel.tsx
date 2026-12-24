@@ -1,6 +1,6 @@
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Label } from "darkraise-ui/components/label"
-import { useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { StreamEndNotice } from "./stream-end"
 import { streamUrl, useStream } from "./stream"
 import { DOCKER_MODULE } from "./types"
@@ -29,10 +29,22 @@ function LogFeed({
   const params: Record<string, string> = { container: containerId, tail }
   if (follow) params.live = "true"
   const { events, end } = useStream<LogEvent>(streamUrl(hostId, DOCKER_MODULE, "logs", params))
+  const box = useRef<HTMLDivElement>(null)
+  // Whoever scrolls up reads on undisturbed until they are back at the end.
+  const pinned = useRef(true)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (el !== null && follow && pinned.current) el.scrollTop = el.scrollHeight
+  }, [events, follow])
 
   return (
     <>
       <div
+        ref={box}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 4
+        }}
         role="log"
         aria-label="Container logs"
         aria-live="off"
