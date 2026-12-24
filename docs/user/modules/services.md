@@ -154,5 +154,5 @@ stops, reloads, enables or disables the unit you named, through systemd, and
 | `request.invalid_input` | The unit name or a filter is invalid, or the name is that of a template, such as `app@.service`. | Correct the input; of a template, name an instance, such as `app@web.service`. |
 | `auth.forbidden` | The journal query or follow names one of Darkpanel's own services, whose logs need admin scope. | Ask an admin, or read another unit. |
 | `not_found` | No unit of that name is loaded on the host. | Check the name with `services unit list`. |
-| `core.deadline_exceeded` | A journal query found nothing in its 10 seconds. | Narrow it by unit or time. |
+| `core.deadline_exceeded` | A journal query found nothing in its 10 seconds. | Name a unit or a shorter time, and search again. |
 | `core.stream_limit` | Eight journal followers already run on the host. | Close a journal panel or a `journal-follow` command. |

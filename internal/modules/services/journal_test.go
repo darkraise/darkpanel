@@ -26,6 +26,7 @@ import (
 type fakeJournal struct {
 	grep    bool // the probe's answer
 	entries []map[string]any
+	hangs   bool // a query searches on after its entries
 
 	mu      sync.Mutex
 	probes  int
@@ -78,6 +79,10 @@ func (f *fakeJournal) Stream(ctx context.Context, path string, args []string, on
 		f.started <- struct{}{}
 		<-ctx.Done()
 		f.ended <- struct{}{}
+		return fmt.Errorf("platform: %s: %w", path, ctx.Err())
+	}
+	if f.hangs {
+		<-ctx.Done()
 		return fmt.Errorf("platform: %s: %w", path, ctx.Err())
 	}
 	if re != nil && shown == 0 {
@@ -212,6 +217,22 @@ func TestJournalQueryPage(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestJournalQueryRunsOutOfTime(t *testing.T) {
+	was := journalQueryTime
+	journalQueryTime = 20 * time.Millisecond
+	t.Cleanup(func() { journalQueryTime = was })
+	m, env := journalRig(&fakeJournal{hangs: true})
+	_, err := queryHandler{m: m}.Read(context.Background(), env, JournalQuery{})
+	wantCode(t, "a query that finds nothing in its time", err, errcode.DeadlineExceeded)
+	if d := errcode.From(err).Detail; d != "no entry was found within 20ms; name a unit or a shorter time, and search again" {
+		t.Errorf("detail %q", d)
+	}
+	m, env = journalRig(&fakeJournal{hangs: true, entries: []map[string]any{entry(1, "found")}})
+	if page := query(t, m, env, JournalQuery{}); len(page.Entries) != 1 || !page.More {
+		t.Errorf("page %+v, want what was found and more to come", page)
+	}
 }
 
 func TestJournalTruncates(t *testing.T) {
