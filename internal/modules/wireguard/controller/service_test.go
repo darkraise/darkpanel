@@ -3,6 +3,7 @@ package controller_test
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -695,7 +696,15 @@ func TestRulesPush(t *testing.T) {
 	in.Hosts[1].Endpoint = "none"
 	e.run("network.create", in)
 	id := e.column(`SELECT id FROM wireguard_networks`)
-	e.hosts["web-3"].manual = []string{mesh.RuleID(id, mesh.KindPort)}
+	// A person has opened the port of web-3 by hand, and let the devices in on the Firewall page.
+	const byHand, onPage = "manual-0123456789abcdef", "01J00000000000000000000077"
+	others := map[string]model.Rule{byHand: mesh.Rule(mesh.KindPort, id, "office", netip.MustParsePrefix(in.Range), 51820),
+		onPage: mesh.Rule(mesh.KindDevices, id, "office", netip.MustParsePrefix(in.Range), 0)}
+	for rid, r := range others {
+		r.ID, r.Comment = rid, "WireGuard office"
+		others[rid] = r
+	}
+	e.hosts["web-3"].rules, e.hosts["web-3"].networks = maps.Clone(others), map[string]*held{}
 	want := func(what, web1, web2, web3 string) {
 		t.Helper()
 		e.pass()
@@ -706,7 +715,7 @@ func TestRulesPush(t *testing.T) {
 			}
 		}
 	}
-	want("new", "port hosts", "hosts", "hosts")                                // a person has opened the port of web-3
+	want("new", "port hosts", "hosts", "hosts")
 	e.sql(`UPDATE wireguard_members SET port = 51821 WHERE host_id = 'web-1'`) // as when it is removed and added again at once
 	e.pass()
 	want("on another port", "port hosts", "hosts", "hosts")
@@ -716,10 +725,13 @@ func TestRulesPush(t *testing.T) {
 	if m := e.member("web-3"); m.PortRule != "other" || m.PortState != "other" || m.State != "current" {
 		t.Errorf("web-3 is %+v", m)
 	}
-	e.run("device.add", phone("web-1"))
+	e.run("device.add", phone("web-1", "web-3"))
 	want("with a device that may reach open ports only", "port hosts", "hosts", "hosts")
 	e.run("network.update", mesh.NetworkUpdateInput{Network: "office", DevicesOpen: yes(), HostsOpen: no()})
 	want("with the other switch", "port devices", "", "")
+	if m := e.member("web-3"); m.DevicesRule != "other" || m.State != "current" {
+		t.Errorf("with a rule of the Firewall page web-3 is %+v", m)
+	}
 	e.run("device.remove", mesh.DeviceRemoveInput{Network: "office", Name: "phone"})
 	want("without the device", "port", "", "")
 	e.run("host.update", mesh.HostUpdateInput{Network: "office", HostID: "web-2", Endpoint: "203.0.113.2"})
@@ -728,8 +740,12 @@ func TestRulesPush(t *testing.T) {
 	e.run("network.delete", mesh.NetworkDeleteInput{Network: "office"})
 	e.pass()
 	for name, m := range e.hosts {
-		if len(m.rules) > 0 || len(m.networks) > 0 {
-			t.Errorf("%s keeps %+v", name, m.kept)
+		left := map[string]model.Rule{}
+		if name == "web-3" {
+			left = others
+		}
+		if !maps.Equal(m.rules, left) || len(m.networks) > 0 {
+			t.Errorf("%s keeps %+v, want the rules %+v", name, m.kept, left)
 		}
 	}
 	// Without UFW no rule is sent, nor to a firewall that Darkpanel cannot change.

@@ -27,8 +27,7 @@ const service = "system:wireguard.sync"
 // kept is what the service made a host keep, and how the host takes it.
 type kept struct {
 	networks map[string]*held      // by id
-	rules    map[string]model.Rule // of Darkpanel, by id, each with its label
-	manual   []string              // the ids of rules that a person has made too
+	rules    map[string]model.Rule // by id, each with its label
 	made     int                   // its keys
 
 	refuses func(what string) error // the plan of a change, which what names as e.changes does
@@ -73,7 +72,8 @@ func (e *env) holds(host string) mesh.HostStatus {
 	known := map[string]bool{}
 	for id, h := range m.networks {
 		rule := func(kind string) string {
-			rid := mesh.RuleID(id, kind)
+			wanted := mesh.Rule(kind, id, h.Name, h.Address.Masked(), h.Port)
+			rid := wanted.ID
 			known[rid] = true
 			switch r, is := m.rules[rid]; {
 			case is && kind == mesh.KindPort && r.ToPort != fmt.Sprint(h.Port):
@@ -82,7 +82,7 @@ func (e *env) holds(host string) mesh.HostStatus {
 				return mesh.RulePart
 			case is:
 				return mesh.RuleHeld
-			case slices.Contains(m.manual, rid):
+			case m.heldBeside(wanted):
 				return mesh.RuleOther
 			}
 			return mesh.RuleMissing
@@ -254,6 +254,17 @@ func (m *kept) apply(host string, in mesh.InterfaceApplyInput) mesh.InterfaceApp
 	return mesh.InterfaceApplied{Network: in.Network, PublicKey: h.key, Revision: h.Revision}
 }
 
+// heldBeside reports whether a rule under another id says the same as r. The
+// firewall keeps one of them alone.
+func (m *kept) heldBeside(r model.Rule) bool {
+	for id, o := range m.rules {
+		if o.ID, o.Comment, o.Origin = r.ID, r.Comment, r.Origin; id != r.ID && o == r {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *kept) changeRules(e *env, input json.RawMessage) firewall.ChangeOutput {
 	var in firewall.RulesApplyInput
 	if err := json.Unmarshal(input, &in); err != nil {
@@ -263,7 +274,7 @@ func (m *kept) changeRules(e *env, input json.RawMessage) firewall.ChangeOutput 
 		switch old, is := m.rules[r.ID]; {
 		case slices.Contains(in.Delete, r.ID), is && (old.ToPort != r.ToPort || old.Family != r.Family), !in.KeepManual:
 			e.Errorf("a firewall refuses %+v", in)
-		case !slices.Contains(m.manual, r.ID):
+		case !m.heldBeside(r):
 			r.Comment = in.Label
 			if err := r.Validate(); err != nil {
 				e.Errorf("a firewall refuses %+v: %v", r, err)
