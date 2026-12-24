@@ -151,6 +151,36 @@ func envOf(m map[string]string) func(string) string { return func(k string) stri
 
 func homeAt(dir string) func() (string, error) { return func() (string, error) { return dir, nil } }
 
+func defaultLocal() (string, error) { return DefaultURL, nil }
+
+func TestConnectNetworkGoesToTheControllerOfThisHost(t *testing.T) {
+	const local = "http://127.0.0.1:18080"
+	moved := func() (string, error) { return local, nil }
+	withToken := envOf(map[string]string{EnvToken: "dpt_env"})
+	cl, err := connectNetwork("", withToken, homeAt(t.TempDir()), moved, io.Discard)
+	if err != nil || cl.base != local || cl.token != "dpt_env" {
+		t.Errorf("no URL: base %q token %q err %v, want the token for %s", cl.base, cl.token, err, local)
+	}
+	home := t.TempDir()
+	writeConfig(t, home, `{"token":"dpt_config"}`, 0o600)
+	cl, err = connectNetwork("", envOf(nil), homeAt(home), moved, io.Discard)
+	if err != nil || cl.base != local || cl.token != "dpt_config" {
+		t.Errorf("a config file without a URL: base %q token %q err %v, want the token for %s", cl.base, cl.token, err, local)
+	}
+	cl, err = connectNetwork(DefaultURL, envOf(nil), homeAt(home), moved, io.Discard)
+	if err != nil || cl.token != "" {
+		t.Errorf("--url %s: token %q err %v, want none for another program's port", DefaultURL, cl.token, err)
+	}
+	unknown := func() (string, error) { return "", errors.New("override.conf: permission denied") }
+	if _, err := connectNetwork("", withToken, homeAt(t.TempDir()), unknown, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "set "+EnvURL) || !strings.Contains(err.Error(), "override.conf") {
+		t.Errorf("an unknown address: %v, want no guess and %s named", err, EnvURL)
+	}
+	if _, err := connectNetwork(DefaultURL, withToken, homeAt(t.TempDir()), unknown, io.Discard); err != nil {
+		t.Errorf("--url with an unknown local address: %v", err)
+	}
+}
+
 func TestConnectNetworkPrecedence(t *testing.T) {
 	home := t.TempDir()
 	writeConfig(t, home, `{"url":"http://127.0.0.3:8080","token":"dpt_config"}`, 0o600)
@@ -167,7 +197,7 @@ func TestConnectNetworkPrecedence(t *testing.T) {
 		{"config file last", "", map[string]string{}, "http://127.0.0.3:8080", "dpt_config"},
 	}
 	for _, c := range cases {
-		cl, err := connectNetwork(c.flag, envOf(c.env), homeAt(home), io.Discard)
+		cl, err := connectNetwork(c.flag, envOf(c.env), homeAt(home), defaultLocal, io.Discard)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -175,7 +205,7 @@ func TestConnectNetworkPrecedence(t *testing.T) {
 			t.Errorf("%s: base %q token %q, want %q %q", c.name, cl.base, cl.token, c.wantBase, c.wantToken)
 		}
 	}
-	cl, err := connectNetwork("", envOf(nil), homeAt(t.TempDir()), io.Discard)
+	cl, err := connectNetwork("", envOf(nil), homeAt(t.TempDir()), defaultLocal, io.Discard)
 	if err != nil || cl.base != DefaultURL || cl.token != "" {
 		t.Errorf("no config: base %q token %q err %v, want %q and no token", cl.base, cl.token, err, DefaultURL)
 	}
@@ -201,7 +231,7 @@ func TestConnectNetworkRefusesATokenOverPlainHTTP(t *testing.T) {
 		{"http://127.0.0.1", false},
 	}
 	for _, c := range cases {
-		_, err := connectNetwork(c.url, withToken, homeAt(t.TempDir()), io.Discard)
+		_, err := connectNetwork(c.url, withToken, homeAt(t.TempDir()), defaultLocal, io.Discard)
 		if c.refused {
 			if ExitCode(err) != ExitUsage || !strings.Contains(err.Error(), "plain http") || strings.Contains(err.Error(), "dpt_secret") {
 				t.Errorf("%s with a token: %v, want a usage error about plain http that hides the token", c.url, err)
@@ -210,25 +240,25 @@ func TestConnectNetworkRefusesATokenOverPlainHTTP(t *testing.T) {
 			t.Errorf("%s with a token: %v", c.url, err)
 		}
 	}
-	if _, err := connectNetwork("http://LOCALHOST:8080", withToken, homeAt(t.TempDir()), io.Discard); err == nil ||
+	if _, err := connectNetwork("http://LOCALHOST:8080", withToken, homeAt(t.TempDir()), defaultLocal, io.Discard); err == nil ||
 		!strings.Contains(err.Error(), "localhost in lowercase") {
 		t.Errorf("http://LOCALHOST:8080 with a token: %v, want a refusal saying only lowercase localhost counts", err)
 	}
-	if _, err := connectNetwork("http://192.0.2.10:8080", envOf(nil), homeAt(t.TempDir()), io.Discard); err != nil {
+	if _, err := connectNetwork("http://192.0.2.10:8080", envOf(nil), homeAt(t.TempDir()), defaultLocal, io.Discard); err != nil {
 		t.Errorf("plain http to another host without a token: %v", err)
 	}
 	home := t.TempDir()
 	writeConfig(t, home, `{"url":"http://192.0.2.10:8080","token":"dpt_config"}`, 0o600)
-	if _, err := connectNetwork("", envOf(nil), homeAt(home), io.Discard); ExitCode(err) != ExitUsage {
+	if _, err := connectNetwork("", envOf(nil), homeAt(home), defaultLocal, io.Discard); ExitCode(err) != ExitUsage {
 		t.Errorf("a config file pairing a token with plain http to another host: %v, want a usage error", err)
 	}
 	home = t.TempDir()
 	writeConfig(t, home, `{"token":"dpt_config"}`, 0o600)
-	cl, err := connectNetwork("", envOf(nil), homeAt(home), io.Discard)
+	cl, err := connectNetwork("", envOf(nil), homeAt(home), defaultLocal, io.Discard)
 	if err != nil || cl.base != DefaultURL || cl.token != "dpt_config" {
 		t.Errorf("config file token without a URL: base %q token %q err %v, want the token for %s", cl.base, cl.token, err, DefaultURL)
 	}
-	cl, err = connectNetwork("https://192.0.2.10:8443", envOf(nil), homeAt(home), io.Discard)
+	cl, err = connectNetwork("https://192.0.2.10:8443", envOf(nil), homeAt(home), defaultLocal, io.Discard)
 	if err != nil || cl.token != "" {
 		t.Errorf("config file token without a URL, --url elsewhere: token %q err %v, want no token", cl.token, err)
 	}
@@ -254,7 +284,7 @@ func TestConfigPath(t *testing.T) {
 func TestConfigFileRefusals(t *testing.T) {
 	refused := func(name, home, path, want string) {
 		t.Helper()
-		_, err := connectNetwork("", envOf(nil), homeAt(home), io.Discard)
+		_, err := connectNetwork("", envOf(nil), homeAt(home), defaultLocal, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chmod 600 "+path) ||
 			strings.Contains(err.Error(), "dpt_secret") {
 			t.Errorf("%s: error %v, want a refusal saying %q and naming chmod 600 %s", name, err, want, path)
@@ -285,10 +315,10 @@ func TestConfigFileRefusals(t *testing.T) {
 	}
 	home = t.TempDir()
 	writeConfig(t, home, `{"token":"dpt_secret","fingerprint":"x"}`, 0o600)
-	if _, err := connectNetwork("", envOf(nil), homeAt(home), io.Discard); err == nil || !strings.Contains(err.Error(), `"fingerprint"`) {
+	if _, err := connectNetwork("", envOf(nil), homeAt(home), defaultLocal, io.Discard); err == nil || !strings.Contains(err.Error(), `"fingerprint"`) {
 		t.Errorf("unknown field: error %v", err)
 	}
-	if _, err := connectNetwork("ftp://127.0.0.1", envOf(nil), homeAt(t.TempDir()), io.Discard); ExitCode(err) != ExitUsage {
+	if _, err := connectNetwork("ftp://127.0.0.1", envOf(nil), homeAt(t.TempDir()), defaultLocal, io.Discard); ExitCode(err) != ExitUsage {
 		t.Errorf("ftp URL: error %v, want a usage error", err)
 	}
 }
@@ -307,7 +337,7 @@ func TestClientDo(t *testing.T) {
 				`"detail":"authentication required","code":"auth.required"}`},
 		exchange{method: "GET", path: "/api/v1/changes/c1", status: 502},
 	)
-	c, err := connectNetwork(base, envOf(map[string]string{EnvToken: "dpt_t1"}), homeAt(t.TempDir()), io.Discard)
+	c, err := connectNetwork(base, envOf(map[string]string{EnvToken: "dpt_t1"}), homeAt(t.TempDir()), defaultLocal, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +416,7 @@ func TestConnectNetworkSaysWhenItWithholdsTheFileToken(t *testing.T) {
 	home := t.TempDir()
 	writeConfig(t, home, `{"url":"http://127.0.0.3:8080","token":"dpt_config"}`, 0o600)
 	var stderr strings.Builder
-	cl, err := connectNetwork("http://127.0.0.1:9000", envOf(nil), homeAt(home), &stderr)
+	cl, err := connectNetwork("http://127.0.0.1:9000", envOf(nil), homeAt(home), defaultLocal, &stderr)
 	if err != nil || cl.token != "" {
 		t.Fatalf("--url elsewhere: token %q err %v, want no token", cl.token, err)
 	}
@@ -397,7 +427,7 @@ func TestConnectNetworkSaysWhenItWithholdsTheFileToken(t *testing.T) {
 	secrets := t.TempDir()
 	writeConfig(t, secrets, `{"url":"https://dpt_user:dpt_pass@panel.example:8443/dpt_path?token=dpt_query","token":"dpt_config"}`, 0o600)
 	stderr.Reset()
-	if _, err := connectNetwork("https://other.example", envOf(nil), homeAt(secrets), &stderr); err != nil {
+	if _, err := connectNetwork("https://other.example", envOf(nil), homeAt(secrets), defaultLocal, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	if got := stderr.String(); !strings.Contains(got, "https://panel.example:8443") || strings.Contains(got, "dpt_") {
@@ -406,7 +436,7 @@ func TestConnectNetworkSaysWhenItWithholdsTheFileToken(t *testing.T) {
 	unparsable := t.TempDir()
 	writeConfig(t, unparsable, `{"url":"http://%zz","token":"dpt_config"}`, 0o600)
 	stderr.Reset()
-	if _, err := connectNetwork("http://127.0.0.1:9000", envOf(nil), homeAt(unparsable), &stderr); err != nil {
+	if _, err := connectNetwork("http://127.0.0.1:9000", envOf(nil), homeAt(unparsable), defaultLocal, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	if got := stderr.String(); !strings.Contains(got, "the configured URL") || strings.Contains(got, "%zz") {
@@ -421,7 +451,7 @@ func TestConnectNetworkSaysWhenItWithholdsTheFileToken(t *testing.T) {
 		if env == nil {
 			u = "http://127.0.0.3:8080"
 		}
-		if _, err := connectNetwork(u, envOf(env), homeAt(home), &stderr); err != nil || stderr.Len() != 0 {
+		if _, err := connectNetwork(u, envOf(env), homeAt(home), defaultLocal, &stderr); err != nil || stderr.Len() != 0 {
 			t.Errorf("%s: stderr %q, err %v; want no hint", name, stderr.String(), err)
 		}
 	}

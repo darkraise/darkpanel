@@ -39,7 +39,7 @@ func (c cliEnv) run(t *testing.T, args ...string) (stdout, stderr string, code i
 	root, err := NewRoot(Options{
 		Registry: reg, Commands: c.commands, AgentSocket: c.agentSocket, LocalFallbacks: c.fallbacks,
 		Stdin: strings.NewReader(c.stdin), Stdout: &out, Stderr: &errb,
-		Getenv: envOf(c.env), UserHomeDir: homeAt(t.TempDir()),
+		Getenv: envOf(c.env), UserHomeDir: homeAt(t.TempDir()), LocalURL: defaultLocal,
 		IsTerminal: func() bool { return c.terminal },
 		ReadSecret: func() (string, error) {
 			if len(secrets) == 0 {

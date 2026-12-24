@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/install"
 	"github.com/darkraise/darkpanel/internal/paths"
 )
 
@@ -54,6 +55,9 @@ type Options struct {
 	Stderr      io.Writer
 	Getenv      func(string) string
 	UserHomeDir func() (string, error)
+	// LocalURL is the web API of the controller on this host, where a command
+	// goes that is told no other; nil means install.LocalURL.
+	LocalURL func() (string, error)
 	// SelectPaths resolves the paths of the controller socket a command
 	// dials without --socket; nil means paths.Resolve. cmd is the running
 	// command.
@@ -150,6 +154,9 @@ func withDefaults(o Options) Options {
 	}
 	if o.UserHomeDir == nil {
 		o.UserHomeDir = os.UserHomeDir
+	}
+	if o.LocalURL == nil {
+		o.LocalURL = func() (string, error) { return install.LocalURL(install.Production()) }
 	}
 	if o.SelectPaths == nil {
 		o.SelectPaths = func(_ *cobra.Command, dev bool) (paths.Paths, error) { return paths.Resolve(dev) }

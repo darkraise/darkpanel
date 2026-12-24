@@ -79,10 +79,15 @@ darkpanel hostinfo summary get
 darkpanel audit list
 ```
 
+On the controller's host you can leave `DARKPANEL_URL` out: the CLI reads the
+controller's port from its systemd unit, so a token does not go to another
+program that holds port 8080. Through an SSH tunnel, use the tunnel's port.
+
 You can also put `"token"` and `"url"` in `~/.config/darkpanel/cli.json`, which
 must have mode 0600. The CLI sends a token only to the `"url"` of the same
-file, or to `http://127.0.0.1:8080` when the file names none. It refuses to
-send a token over plain `http` to any address that is not loopback.
+file. When the file names none, that is the controller of the same host, or
+`http://127.0.0.1:8080` on a host without one. It refuses to send a token over
+plain `http` to any address that is not loopback.
 
 Revoke a token you no longer need with `darkpanel token revoke --id <id>`. The
 [API reference](../api/README.md) describes the same actions for scripts, and

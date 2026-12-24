@@ -102,7 +102,7 @@ func TestFollowPrintsAsItArrives(t *testing.T) {
 	t.Cleanup(srv.Close)
 	pr, pw := io.Pipe()
 	root, err := NewRoot(Options{Registry: testRegistry(t), Stdin: strings.NewReader(""), Stdout: pw, Stderr: io.Discard,
-		Getenv: envOf(tokenEnv), UserHomeDir: homeAt(t.TempDir()), IsTerminal: func() bool { return false }})
+		Getenv: envOf(tokenEnv), UserHomeDir: homeAt(t.TempDir()), LocalURL: defaultLocal, IsTerminal: func() bool { return false }})
 	if err != nil {
 		t.Fatal(err)
 	}

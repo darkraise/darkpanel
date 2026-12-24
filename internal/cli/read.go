@@ -21,7 +21,7 @@ func addConnFlags(cmd *cobra.Command, breakGlass, agent bool) {
 		cmd.Flags().String("socket", "", "controller socket path (default: the production path, or the development path with --dev)")
 		cmd.Flags().Bool("dev", false, "use the development controller socket under $XDG_RUNTIME_DIR or $XDG_STATE_HOME")
 	} else {
-		cmd.Flags().String("url", "", "API URL (default: $"+EnvURL+", then the config file, then "+DefaultURL+")")
+		cmd.Flags().String("url", "", "API URL (default: $"+EnvURL+", then the config file, then this host's controller, "+DefaultURL+" unless it was installed with another port)")
 	}
 	if agent {
 		cmd.Flags().String("host", "", "host id or name; may be omitted when there is exactly one host")
@@ -43,7 +43,7 @@ func (a *app) connect(cmd *cobra.Command) (*client, error) {
 		return newSocketClient(path), nil
 	}
 	u, _ := cmd.Flags().GetString("url")
-	return connectNetwork(u, a.opts.Getenv, a.opts.UserHomeDir, cmd.ErrOrStderr())
+	return connectNetwork(u, a.opts.Getenv, a.opts.UserHomeDir, a.opts.LocalURL, cmd.ErrOrStderr())
 }
 
 // actionPath is the API path of op on def: under the host for an

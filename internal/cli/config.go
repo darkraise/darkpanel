@@ -91,28 +91,36 @@ func loadConfig(path string) (fileConfig, error) {
 }
 
 // connectNetwork returns the client of the network API. The URL comes from
-// flagURL, then DARKPANEL_URL, then the config file, then DefaultURL; the
-// token from DARKPANEL_TOKEN, then the config file, whose token goes only to
-// the config file's server (its URL, or DefaultURL when it names none), and
-// stderr gets one line when it is withheld; the CA fingerprint from the
-// config file. A token is never sent over plain http to a host that is not
-// loopback (spec section 15, register row 91). The config file is read
-// whenever it exists.
-func connectNetwork(flagURL string, getenv func(string) string, home func() (string, error), stderr io.Writer) (*client, error) {
+// flagURL, then DARKPANEL_URL, then the config file, then localURL, the
+// controller of this host: another program may hold DefaultURL's port here,
+// and it must not get the token. The token comes from DARKPANEL_TOKEN, then
+// the config file, whose token goes only to the config file's server (its
+// URL, or localURL when it names none), and stderr gets one line when it is
+// withheld; the CA fingerprint comes from the config file. A token is never
+// sent over plain http to a host that is not loopback (spec section 15,
+// register row 91). The config file is read whenever it exists.
+func connectNetwork(flagURL string, getenv func(string) string, home, localURL func() (string, error), stderr io.Writer) (*client, error) {
 	var cfg fileConfig
 	if path, err := configPath(getenv, home); err == nil {
 		if cfg, err = loadConfig(path); err != nil {
 			return nil, err
 		}
 	}
-	raw := firstOf(flagURL, getenv(EnvURL), cfg.URL, DefaultURL)
+	named, fileServer := firstOf(flagURL, getenv(EnvURL)), cfg.URL
+	if fileServer == "" {
+		var err error
+		if fileServer, err = localURL(); err != nil && named == "" {
+			return nil, fmt.Errorf("cannot tell where this host's controller listens, so set %s: %w", EnvURL, err)
+		}
+	}
+	raw := firstOf(named, fileServer)
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, usagef("server URL %q: want http://<host>:<port> or https://<host>:<port>", raw)
 	}
 	token := getenv(EnvToken)
 	if token == "" && cfg.Token != "" {
-		if fileServer := firstOf(cfg.URL, DefaultURL); sameServer(u, fileServer) {
+		if sameServer(u, fileServer) {
 			token = cfg.Token
 		} else {
 			_, _ = fmt.Fprintf(stderr, "darkpanel: the config file's token is sent only to %s, not to %s; set %s to send a token there\n",
