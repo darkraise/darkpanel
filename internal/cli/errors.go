@@ -182,10 +182,14 @@ func sanitize(s string) string {
 
 // sanitizeLines is sanitize for a message that can have several lines, such as
 // one that quotes apt. Every line after the first is indented, so none of an
-// answer can pass for a line of the CLI's own.
+// answer can pass for a line of the CLI's own. That takes the place of the tabs
+// a line starts with, as cobra's suggestions do.
 func sanitizeLines(s string) string {
 	lines := strings.Split(strings.ReplaceAll(strings.TrimRight(s, "\r\n"), "\r\n", "\n"), "\n")
 	for i, line := range lines {
+		if i > 0 {
+			line = strings.TrimLeft(line, "\t")
+		}
 		lines[i] = sanitize(line)
 	}
 	return strings.Join(lines, "\n    ")

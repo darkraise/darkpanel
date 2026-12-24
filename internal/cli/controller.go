@@ -20,12 +20,7 @@ func (a *app) controllerCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "controller",
 		Short: "Commands for the controller on this host",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) > 0 {
-				return usagef("unknown command %q for %q", args[0], cmd.CommandPath())
-			}
-			return cmd.Help()
-		},
+		RunE:  runGroup,
 	}
 	webCA := &cobra.Command{
 		Use:   "web-ca",

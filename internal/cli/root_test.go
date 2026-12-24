@@ -213,6 +213,34 @@ func TestHostListFitsATerminal(t *testing.T) {
 	}
 }
 
+// TestUnknownCommandIsNamed: the word that is no command is the mistake, not the flag after it.
+func TestUnknownCommandIsNamed(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"demo", "item", "ls", "--host", "web"}, ExitUsage, `unknown command "ls" for "darkpanel demo item"`},
+		{[]string{"demo", "item", "ls"}, ExitUsage, `unknown command "ls" for "darkpanel demo item"`},
+		{[]string{"demo", "item", "gett"}, ExitUsage, "did you mean get?\n    run 'darkpanel demo item --help' for its commands\n"},
+		{[]string{"change", "undoo", "--bogus"}, ExitUsage, `unknown command "undoo" for "darkpanel change"; did you mean undo?`},
+		{[]string{"demo", "item", "ls", "--help"}, ExitOK, `unknown command "ls" for "darkpanel demo item"`},
+		{[]string{"demo", "item", "--host", "web"}, ExitUsage, "unknown flag: --host"},
+		{[]string{"hosst"}, ExitUsage, "Did you mean this?\n    host\n"},
+	} {
+		out, errOut, code := cliEnv{}.run(t, c.args...)
+		if code != c.code || !strings.Contains(errOut, c.want) {
+			t.Errorf("%v: exit %d, err %q; want %d with %q", c.args, code, errOut, c.code, c.want)
+		}
+		if c.code == ExitOK && !strings.Contains(out, "Available Commands") {
+			t.Errorf("%v: no help in %q", c.args, out)
+		}
+	}
+	if _, errOut, _ := (cliEnv{}).run(t, "change", "show", "c1", "--help"); strings.Contains(errOut, "unknown command") {
+		t.Errorf("an argument of a command was taken for a command: %q", errOut)
+	}
+}
+
 func TestBreakGlassReadUsesTheSocket(t *testing.T) {
 	sock := newFakeSocket(t, exchange{method: "POST", path: "/api/v1/actions/core.user.list/v1/read", body: `{"input":{}}`,
 		reply: `{"output":{"users":[{"id":"u1","username":"ann","role":"admin","state":"active","createdAt":"2026-10-18T00:00:00Z"}]}}`})

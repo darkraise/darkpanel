@@ -25,12 +25,7 @@ func (a *app) changeCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "change",
 		Short: "List, show, confirm, revert, undo, repair and release changes",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) > 0 {
-				return usagef("unknown command %q for %q", args[0], cmd.CommandPath())
-			}
-			return cmd.Help()
-		},
+		RunE:  runGroup,
 	}
 	cmd.AddCommand(a.changeListCommand(), a.changeShowCommand(),
 		a.changeOpCommand("confirm", core.StateConfirmed, "Confirm a pending revertible change before its revert deadline"),

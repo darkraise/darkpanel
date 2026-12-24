@@ -33,12 +33,7 @@ func NewAgentPolicyCommand(cfg AgentPolicyConfig) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "policy",
 		Short: "Turn the console or jobs module off on this host, whatever the controller asks",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) > 0 {
-				return usagef("unknown command %q for %q", args[0], cmd.CommandPath())
-			}
-			return cmd.Help()
-		},
+		RunE:  runGroup,
 	}
 	modules := strings.Join(runtime.PolicyModules, " or ")
 	for _, deny := range []bool{true, false} {

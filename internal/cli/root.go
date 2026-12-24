@@ -134,6 +134,7 @@ func NewRoot(opts Options) (*cobra.Command, error) {
 		return nil, fmt.Errorf("cli: %w", err)
 	}
 	a.wrapEnrollment(root)
+	nameUnknownCommands(root)
 	markRuns(root)
 	guardLocal(root)
 	return root, nil
@@ -196,18 +197,55 @@ func group(root *cobra.Command, path []string) *cobra.Command {
 			next = &cobra.Command{
 				Use:   word,
 				Short: fmt.Sprintf("%s commands", strings.Join(path[:i+1], " ")),
-				RunE: func(cmd *cobra.Command, args []string) error {
-					if len(args) > 0 {
-						return usagef("unknown command %q for %q", args[0], cmd.CommandPath())
-					}
-					return cmd.Help()
-				},
+				RunE:  runGroup,
 			}
 			cur.AddCommand(next)
 		}
 		cur = next
 	}
 	return cur
+}
+
+// runGroup is the RunE of a command that only holds others.
+func runGroup(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return unknownCommand(cmd, args[0])
+	}
+	return cmd.Help()
+}
+
+func unknownCommand(group *cobra.Command, word string) error {
+	msg := fmt.Sprintf("unknown command %q for %q", word, group.CommandPath())
+	group.SuggestionsMinimumDistance = 2
+	if near := group.SuggestionsFor(word); len(near) > 0 {
+		msg += "; did you mean " + strings.Join(near, " or ") + "?"
+	}
+	return usagef("%s\nrun '%s --help' for its commands", msg, group.CommandPath())
+}
+
+// nameUnknownCommands makes a group of root name the word that is none of its
+// commands before it complains about a flag, which is the flag of the command
+// the caller had in mind, and before it prints its help.
+func nameUnknownCommands(root *cobra.Command) {
+	unknown := func(cmd *cobra.Command) error {
+		if words := cmd.Flags().Args(); cmd.HasSubCommands() && cmd.Args == nil && len(words) > 0 {
+			return unknownCommand(cmd, words[0])
+		}
+		return nil
+	}
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		if e := unknown(cmd); e != nil {
+			return e
+		}
+		return err
+	})
+	help := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		if e := unknown(cmd); e != nil {
+			PrintError(cmd.ErrOrStderr(), e)
+		}
+		help(cmd, args)
+	})
 }
 
 // FindCommand returns the command of root generated for an action or
