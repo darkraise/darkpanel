@@ -1,5 +1,6 @@
 bin/
 web/node_modules/
+web/*.tsbuildinfo
 web/dist/*
 !web/dist/.gitkeep
 coverage/
