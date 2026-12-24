@@ -27,6 +27,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/docker"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
@@ -651,7 +652,20 @@ func TestCreateNameTaken(t *testing.T) {
 func TestCreateTakesTheNameOfAGoneProject(t *testing.T) {
 	r := newRig(t)
 	r.discovered("shop", filepath.Join(r.t.TempDir(), "gone"))
+	ctx := context.Background()
+	if err := autoupdate.SetWindow(ctx, r.db, "shop", autoupdate.Window{Start: "02:00", End: "04:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := autoupdate.RecordAttempt(ctx, r.db, autoupdate.Attempt{Project: "shop", Digest: "sha256:a", Result: autoupdate.Failed}); err != nil {
+		t.Fatal(err)
+	}
 	r.done(refCreate, shopHTTPS)
+	if w, err := autoupdate.GetWindow(ctx, r.db, "shop"); err != nil || !w.Off() {
+		t.Errorf("the stack has the window %v of the gone project (%v)", w, err)
+	}
+	if a, ok, err := autoupdate.LastAttempt(ctx, r.db, "shop"); err != nil || ok {
+		t.Errorf("the stack has the attempt %+v of the gone project (%v)", a, err)
+	}
 	var n int
 	if err := r.db.Read().QueryRow("SELECT count(*) FROM docker_projects WHERE name = 'shop'").Scan(&n); err != nil || n != 0 {
 		t.Errorf("%d records of the gone project (%v), want none", n, err)

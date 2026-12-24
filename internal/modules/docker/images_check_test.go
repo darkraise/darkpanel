@@ -516,7 +516,7 @@ func TestUpdatesAutoFields(t *testing.T) {
 	if p := got["shop"]; p.WindowStart != "11:30" || p.WindowEnd != "12:30" || pg.WindowStart != "11:00" || pg.WindowEnd != "13:00" {
 		t.Errorf("windows of shop %s-%s and pg1 %s-%s, want 11:30-12:30 and the instance's 11:00-13:00", p.WindowStart, p.WindowEnd, pg.WindowStart, pg.WindowEnd)
 	}
-	if err := autoupdate.Forget(ctx, h.db, "shop"); err != nil {
+	if err := h.db.Write(ctx, func(tx *sql.Tx) error { return autoupdate.Forget(ctx, tx, "shop") }); err != nil {
 		t.Fatal(err)
 	}
 	if p := projects()["shop"]; p.WindowStart != "" || p.WindowEnd != "" || p.WindowOpen {

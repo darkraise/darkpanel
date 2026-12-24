@@ -235,18 +235,13 @@ func Attempted(ctx context.Context, db *store.DB, project, digest string) (bool,
 	return ok && a.Digest == digest, err
 }
 
-// Forget deletes project's window and attempt in one write, so a later
-// project of the same name inherits neither; nil when it has none.
-func Forget(ctx context.Context, db *store.DB, project string) error {
-	err := db.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM docker_autoupdate WHERE project = ?`, project); err != nil {
-			return err
+// Forget deletes project's window and attempt in the caller's transaction, so
+// a later project of the same name inherits neither; nil when it has none.
+func Forget(ctx context.Context, tx *sql.Tx, project string) error {
+	for _, stmt := range []string{"DELETE FROM docker_autoupdate WHERE project = ?", "DELETE FROM docker_auto_attempts WHERE project = ?"} {
+		if _, err := tx.ExecContext(ctx, stmt, project); err != nil {
+			return fmt.Errorf("autoupdate: forget %s: %w", project, err)
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM docker_auto_attempts WHERE project = ?`, project)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("autoupdate: forget %s: %w", project, err)
 	}
 	return nil
 }

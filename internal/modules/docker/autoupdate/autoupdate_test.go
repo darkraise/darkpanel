@@ -2,6 +2,7 @@ package autoupdate
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -167,7 +168,10 @@ func TestForgetProject(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := Forget(ctx, db, "shop"); err != nil {
+	forget := func() error {
+		return db.Write(ctx, func(tx *sql.Tx) error { return Forget(ctx, tx, "shop") })
+	}
+	if err := forget(); err != nil {
 		t.Fatal(err)
 	}
 	if w, err := GetWindow(ctx, db, "shop"); err != nil || !w.Off() {
@@ -182,7 +186,7 @@ func TestForgetProject(t *testing.T) {
 	if ok, _ := Attempted(ctx, db, "blog", "sha256:blog"); !ok {
 		t.Error("blog's attempt is gone")
 	}
-	if err := Forget(ctx, db, "shop"); err != nil {
+	if err := forget(); err != nil {
 		t.Errorf("a second Forget = %v", err)
 	}
 	if err := SetWindow(ctx, db, "blog", Window{}); err != nil {

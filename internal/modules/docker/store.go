@@ -19,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -177,14 +178,14 @@ func setProjectRun(ctx context.Context, tx *sql.Tx, name string, profiles []stri
 	return nil
 }
 
-// ForgetProject deletes the record of project name in the caller's
-// transaction, for the module that removed the project; nil when there is
-// none. Discovery records the project again while containers of it are left.
+// ForgetProject deletes the record of project name, its window for automatic
+// updates and its last attempt in the caller's transaction, for the module that
+// removed the project or takes its name; nil when there is none. Discovery records the project again while containers of it are left.
 func ForgetProject(ctx context.Context, tx *sql.Tx, name string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM docker_projects WHERE name = ?", name); err != nil {
 		return fmt.Errorf("docker: forget project %s: %w", name, err)
 	}
-	return nil
+	return autoupdate.Forget(ctx, tx, name)
 }
 
 // envFiles are the env files that Compose reads for p: those its label names,

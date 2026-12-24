@@ -802,10 +802,10 @@ func (m module) forget(ctx context.Context, env core.Env, name string) error {
 	if err := tree.RemoveAll(name); err != nil {
 		return fmt.Errorf("databases: remove the files of %s: %w", name, err)
 	}
-	if err := autoupdate.Forget(ctx, env.DB, projectName(name)); err != nil {
-		return fmt.Errorf("databases: delete the record of %s: %w", name, err)
-	}
 	if err := env.DB.Write(ctx, func(tx *sql.Tx) error {
+		if err := autoupdate.Forget(ctx, tx, projectName(name)); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM databases_dumps WHERE instance = ?", name); err != nil {
 			return err
 		}
