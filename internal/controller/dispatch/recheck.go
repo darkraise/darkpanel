@@ -5,9 +5,20 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/coreactions"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
+
+// UnavailableMaxAge is how long the reason of an unavailable module is used
+// before a request for the module asks the host again: what was missing may
+// have been installed by hand, which no change of Darkpanel tells.
+const UnavailableMaxAge = 5 * time.Second
+
+// unavailableTimeout bounds the check a request for an unavailable module
+// waits for.
+const unavailableTimeout = 10 * time.Second
 
 // recheckTimeFormat is the checked_at format core.module.enable writes.
 const recheckTimeFormat = "2006-01-02T15:04:05.000000000Z"
@@ -52,4 +63,33 @@ func (d *Dispatcher) RecheckModules(ctx context.Context, hostID string, modules 
 		d.avail.retire(availabilityKey{hostID, module})
 	}
 	return errors.Join(failed...)
+}
+
+// recheckUnavailable asks hostID's agent for moduleID's preflight again when
+// the module is enabled there and was found unavailable more than
+// UnavailableMaxAge ago. A check that fails is logged and leaves the recorded
+// reason to answer the request.
+func (d *Dispatcher) recheckUnavailable(ctx context.Context, hostID, moduleID string) error {
+	var enabled, available bool
+	var reason, checked sql.NullString
+	err := d.cfg.DB.Read().QueryRowContext(ctx,
+		"SELECT enabled, available, reason, checked_at FROM core_module_state WHERE host_id = ? AND module_id = ?",
+		hostID, moduleID).Scan(&enabled, &available, &reason, &checked)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("dispatch: read module state: %w", err)
+	}
+	if err != nil || !enabled || available || reason.String == coreactions.ReasonNotReported {
+		return nil
+	}
+	if at, err := time.Parse(time.RFC3339, checked.String); err == nil {
+		if age := d.cfg.Clock.Now().Sub(at); age >= 0 && age <= UnavailableMaxAge {
+			return nil
+		}
+	}
+	cut, cancel := context.WithTimeout(ctx, unavailableTimeout)
+	defer cancel()
+	if err := d.RecheckModules(cut, hostID, []string{moduleID}); err != nil {
+		d.cfg.Log.Warn("dispatch: check an unavailable module again", "host", hostID, "module", moduleID, "error", err)
+	}
+	return nil
 }

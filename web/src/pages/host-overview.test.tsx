@@ -206,5 +206,5 @@ test("UI-4: each service tile says when its module is off, unavailable or predat
   tailscale.getByText("Unavailable")
   await userEvent.click(tailscale.getByRole("button", { name: "Why tailscale is unavailable" }))
   expect((await screen.findAllByText("tailscaled is not installed")).length).toBeGreaterThan(0)
-  expect(calls.filter((c) => /\/(docker|firewall|tailscale|system)\//.test(c.path))).toHaveLength(0)
+  expect(calls.filter((c) => /\/(docker|firewall|tailscale|system)\//.test(c.path)).map((c) => c.path)).toEqual(["/api/v1/hosts/h1/modules/tailscale/availability"])
 })

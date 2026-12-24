@@ -115,8 +115,9 @@ func (d *Dispatcher) action(ref core.ActionRef, hostID string) (core.ActionDef, 
 
 // agent returns hostID's client once name may run there: the agent is
 // inside the support window, unless name is a core.update action, and the
-// module of name is usable there. The core module is exempt from
-// enablement: it is always loaded.
+// module of name is usable there, which a module found unavailable a while ago
+// is asked for again. The core module is exempt from enablement: it is always
+// loaded.
 func (d *Dispatcher) agent(ctx context.Context, hostID, name string) (core.AgentClient, error) {
 	c, err := d.cfg.Hosts.Agent(ctx, hostID)
 	if err != nil {
@@ -126,6 +127,9 @@ func (d *Dispatcher) agent(ctx context.Context, hostID, name string) (core.Agent
 		return nil, err
 	}
 	if module := moduleOf(name); module != core.ModuleIDCore {
+		if err := d.recheckUnavailable(ctx, hostID, module); err != nil {
+			return nil, err
+		}
 		if err := d.cfg.Hosts.usable(ctx, hostID, module); err != nil {
 			return nil, err
 		}

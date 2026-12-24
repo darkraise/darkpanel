@@ -13,6 +13,7 @@ import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
 import { usePageTitle } from "@/lib/page-title"
 import { useTabStrip } from "@/lib/tab-strip"
+import { useRecheck } from "@/lib/use-recheck"
 import { HostScope, canOnHost, isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { hostTabs, moduleRegistry, moduleView, type ModuleView } from "@/modules/registry"
@@ -32,6 +33,7 @@ function hostTitle(loaded: boolean, name: string | undefined, moduleId: string |
 // darkraise-ui's EmptyState title is an h3, so a hidden h2 under the page's h1
 // keeps the heading levels from skipping one.
 function ModuleBody({ view, host }: { view: ModuleView; host: Host }) {
+  useRecheck(host, view.kind === "unavailable" ? view.entry.id : undefined)
   switch (view.kind) {
     case "not-enabled":
       return (

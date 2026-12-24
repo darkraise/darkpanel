@@ -34,6 +34,17 @@ func (a *recheckAgent) answer(_ context.Context, moduleID string) (core.ModuleSt
 	return st, nil
 }
 
+func (a *recheckAgent) availability(ctx context.Context, moduleID string) (core.ModuleAvailability, error) {
+	st, err := a.answer(ctx, moduleID)
+	return core.ModuleAvailability{Module: moduleID, Available: st.Available, Reason: st.Reason}, err
+}
+
+func (a *recheckAgent) set(moduleID string, st core.ModuleStatus) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.preflight[moduleID] = st
+}
+
 func newRecheckFixture(t *testing.T) (*Dispatcher, *harness, *recheckAgent) {
 	t.Helper()
 	h := newHarness(t)
@@ -41,7 +52,7 @@ func newRecheckFixture(t *testing.T) (*Dispatcher, *harness, *recheckAgent) {
 	rt := h.rt
 	h.clients.Add(testHost, &coretest.FakeAgent{
 		HelloFunc: rt.Hello, ReadFunc: rt.Read, PlanFunc: rt.Plan, ApplyFunc: rt.Apply, ChangeFunc: rt.Change,
-		SetModuleEnabledFunc: rt.SetModuleEnabled, PreflightFunc: agent.answer,
+		SetModuleEnabledFunc: rt.SetModuleEnabled, PreflightFunc: agent.answer, AvailabilityFunc: agent.availability,
 	})
 	d, err := New(h.config(&coretest.MemAudit{}))
 	if err != nil {
@@ -136,5 +147,67 @@ func TestRecheckModulesRecordsTheReasonAndLeavesARowOnAnUnreachableAgent(t *test
 	}
 	if _, available, reason, checked := moduleRow(t, h, "docker"); available != 0 || reason != "docker is not installed" || checked != before {
 		t.Fatalf("row changed on an unreachable agent: available=%d reason=%q checked=%s", available, reason, checked)
+	}
+}
+
+// TestUnavailableModuleIsAskedForAgain: a package installed by hand is no change of Darkpanel, so the request for the
+// module that waits for it finds it, at most once in UnavailableMaxAge.
+func TestUnavailableModuleIsAskedForAgain(t *testing.T) {
+	ctx := context.Background()
+	requests := map[string]func(*Dispatcher) error{
+		"a use":            func(d *Dispatcher) error { _, err := d.agent(ctx, testHost, "flaky.items"); return err },
+		"its availability": func(d *Dispatcher) error { _, err := d.Availability(ctx, testHost, "flaky"); return err },
+	}
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			d, h, agent := newRecheckFixture(t)
+			agent.set("flaky", core.ModuleStatus{ID: "flaky", Reason: "it is too old"})
+			steps := []struct {
+				after     time.Duration
+				installed bool
+				available int
+				reason    string
+			}{
+				{0, false, 0, "flaky: the host is not ready"},
+				{UnavailableMaxAge + time.Second, false, 0, "it is too old"},
+				{0, true, 0, "it is too old"},
+				{UnavailableMaxAge + time.Second, true, 1, ""},
+			}
+			for i, s := range steps {
+				if s.installed {
+					agent.set("flaky", core.ModuleStatus{ID: "flaky", Available: true})
+				}
+				h.clock.Advance(s.after)
+				err := request(d)
+				if _, available, reason, _ := moduleRow(t, h, "flaky"); available != s.available || reason != s.reason {
+					t.Errorf("step %d: available=%d reason=%q, want %d and %q", i, available, reason, s.available, s.reason)
+				}
+				if s.available == 1 && err != nil {
+					t.Errorf("step %d: the request after the installation: %v", i, err)
+				}
+			}
+		})
+	}
+}
+
+// TestUnavailableModuleThatIsOffIsNotAskedFor: what an admin turned off, or the agent does not have, needs no check.
+func TestUnavailableModuleThatIsOffIsNotAskedFor(t *testing.T) {
+	ctx := context.Background()
+	for _, set := range []string{"enabled = 0", "reason = 'not reported by the host yet'"} {
+		d, h, agent := newRecheckFixture(t)
+		if err := h.hosts.Hello(ctx, testHost); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.db.Writer().ExecContext(ctx, "UPDATE core_module_state SET "+set+" WHERE module_id = 'flaky'"); err != nil {
+			t.Fatal(err)
+		}
+		agent.set("flaky", core.ModuleStatus{ID: "flaky", Available: true})
+		h.clock.Advance(time.Minute)
+		if _, err := d.agent(ctx, testHost, "flaky.items"); errcode.From(err).Code != errcode.ModuleUnavailable {
+			t.Errorf("%s: err = %v, want module.unavailable", set, err)
+		}
+		if _, available, _, _ := moduleRow(t, h, "flaky"); available != 0 {
+			t.Errorf("%s: the host was asked", set)
+		}
 	}
 }

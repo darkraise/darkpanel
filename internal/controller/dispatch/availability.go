@@ -74,7 +74,8 @@ func applySucceeded(v core.ChangeView) bool {
 // asked again. An answer is also dropped when an apply of a change of the
 // module succeeds on the host. An agent that answers not_found, one without
 // the route, has every action available. A module the registry lacks is
-// not_found.
+// not_found. An unavailable module is asked for again after
+// UnavailableMaxAge, and what its host answers is recorded.
 func (d *Dispatcher) Availability(ctx context.Context, hostID, moduleID string) (core.ModuleAvailability, error) {
 	m, _, err := d.availability(ctx, hostID, moduleID)
 	return m, err
@@ -87,6 +88,9 @@ func (d *Dispatcher) availability(ctx context.Context, hostID, moduleID string) 
 	}
 	c, err := d.cfg.Hosts.Agent(ctx, hostID)
 	if err != nil {
+		return core.ModuleAvailability{}, false, err
+	}
+	if err := d.recheckUnavailable(ctx, hostID, moduleID); err != nil {
 		return core.ModuleAvailability{}, false, err
 	}
 	var checked sql.NullString

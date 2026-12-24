@@ -160,6 +160,34 @@ describe("host page", () => {
     expect(calls.some((c) => c.path.includes("/resources/"))).toBe(false)
   })
 
+  test("an unavailable module is asked for again, and its page opens once the host has what it lacked", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let installed = false
+      let recorded = false
+      stubFetch({
+        [HOSTS]: () => ({ body: { output: { hosts: [host([recorded ? state("hostinfo", true, true) : state("hostinfo", true, false, "install it")])] } } }),
+        "GET /api/v1/hosts/h1/modules/hostinfo/availability": () => {
+          recorded = installed
+          return { body: { module: "hostinfo", available: installed, reason: installed ? null : "install it", actions: [] } }
+        },
+        [SUMMARY]: { body: summary },
+      })
+      renderWithProviders(
+        <Routes>
+          <Route path="/hosts/:hostId/:moduleId/*" element={<HostPage />} />
+        </Routes>,
+        { path: "/hosts/h1/hostinfo" },
+      )
+      await screen.findByText("install it")
+      installed = true
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      await screen.findByText("Debian GNU/Linux 13 (trixie)")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test("a disabled module has no tab", async () => {
     renderHost("/hosts/h1/hostinfo", [state("hostinfo", false, true)])
     expect((await screen.findByText("This module is not enabled on this host.")).textContent).toBe("This module is not enabled on this host.")
