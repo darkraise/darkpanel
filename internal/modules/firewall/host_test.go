@@ -170,6 +170,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 	} {
 		h.writeFile(p, []byte(data))
 	}
+	h.writeFile(ufwPath, nil)
 	h.setState(fhState{Enabled: true, LogLevel: "low", IPv6: true, Input: "DROP", Output: "ACCEPT", Forward: "DROP",
 		Rules4: []string{fhRule22v4, fhRule3000v4}, Rules6: []string{fhRule22v6}})
 	h.loaded = fwstate.Loaded{Variant: "nft", V4: fhParse(t, fhSave), V6: fhParse(t, fhSave)}

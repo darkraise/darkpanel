@@ -211,8 +211,8 @@ func TestUninstallGate(t *testing.T) {
 				deeConfirm(t, h.engine(t), pkOn, `{}`)
 			}
 			h.write("/usr/sbin/iptables", nil)
-			if !tt.noUFW {
-				h.write(ufwPath, nil)
+			if tt.noUFW {
+				pfRemove(t, h.root, ufwPath)
 			}
 			var log bytes.Buffer
 			env := h.env()

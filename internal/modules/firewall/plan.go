@@ -45,18 +45,21 @@ type prepared struct {
 // change (firewall.docker_user_in_use) while the Docker integration is on
 // before or after it and DOCKER-USER holds a foreign rule, unless the change
 // discards those rules on purpose; where Docker uses nftables the plan only says
-// what becomes of them. A change that leaves UFW alone is refused for none of
-// this. Plan and Apply both start here.
+// what becomes of them. On a host without UFW the module is unavailable. A change that
+// leaves UFW alone is refused for none of this. Plan and Apply both start here.
 func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepared, error) {
 	cfg0, err := f.d.readConfig(f.d.root)
 	if err != nil {
-		return prepared{}, fmt.Errorf("firewall: read the configured state: %w", err)
+		return prepared{}, fmt.Errorf("firewall: read the configured state: %w", f.orGone(ctx, env, err))
 	}
 	cur, err := f.d.readLoaded(ctx, env)
 	if err != nil {
 		return prepared{}, fmt.Errorf("firewall: read the loaded state: %w", err)
 	}
 	c, err := build(cfg0, cur)
+	if gone := f.orGone(ctx, env, nil); gone != nil && !c.apart() {
+		return prepared{}, gone
+	}
 	if reasons := hostUnsupported(cfg0, cur); len(reasons) > 0 && !c.apart() {
 		return prepared{}, errcode.New(errcode.FirewallUnsupportedConfiguration,
 			"the host is an unsupported configuration: "+strings.Join(reasons, "; "))

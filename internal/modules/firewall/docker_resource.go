@@ -82,10 +82,13 @@ func (f fw) dockerResource() core.ResourceDef {
 // reached is a status, not an error.
 func (f fw) dockerStatus(ctx context.Context, env core.Env) (DockerStatus, error) {
 	cfg, err := f.d.readConfig(f.d.root)
-	if err != nil {
-		return DockerStatus{}, fmt.Errorf("firewall: docker status: %w", err)
+	var cur fwstate.Loaded
+	if err == nil {
+		cur, err = f.d.readLoaded(ctx, env)
 	}
-	cur, err := f.d.readLoaded(ctx, env)
+	if err != nil || !ufwRunning(cur) {
+		err = f.orGone(ctx, env, err)
+	}
 	if err != nil {
 		return DockerStatus{}, fmt.Errorf("firewall: docker status: %w", err)
 	}

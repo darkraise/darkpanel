@@ -48,8 +48,10 @@ func brDeps(h *fakeHost, d dockerAPI) deps {
 func brNoUFW(t *testing.T) *fakeHost {
 	t.Helper()
 	h := newFakeHost(t)
-	if err := os.RemoveAll(filepath.Join(h.root, "etc")); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{"etc", "usr"} {
+		if err := os.RemoveAll(filepath.Join(h.root, dir)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	h.loaded = fwstate.Loaded{V4: &netfilter.Ruleset{}, V6: &netfilter.Ruleset{}}
 	h.diffs = []fwstate.ChainDiff{{Family: fwstate.V4, Table: "filter", Chain: "INPUT"}}

@@ -66,6 +66,7 @@ func newE2EHost(t *testing.T, files, tables string) *e2eHost {
 	h := &e2eHost{t: t, root: t.TempDir(), db: fwTestDB(t), golden: filepath.Join(e2eGolden, tables), sysctl: map[string]string{},
 		clock: coretest.NewFakeClock(time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC))}
 	h.write(ufwLock, nil)
+	h.write(ufwPath, nil)
 	src := filepath.Join(e2eGolden, files, "files")
 	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

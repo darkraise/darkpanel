@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
-	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerread"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/exposure"
@@ -108,10 +107,7 @@ func (f fw) exposureView(ctx context.Context, env core.Env) (ExposureView, error
 		cur, err = f.d.readLoaded(ctx, env)
 	}
 	if err != nil || !ufwRunning(cur) {
-		// The agent learns that UFW was removed only when it connects again.
-		if gone := f.checkUFW(ctx, env); gone != nil {
-			return ExposureView{}, errcode.New(errcode.ModuleUnavailable, gone.Error())
-		}
+		err = f.orGone(ctx, env, err)
 	}
 	if err != nil {
 		return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)

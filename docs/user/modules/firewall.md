@@ -17,7 +17,7 @@ reason:
 
 - UFW installed at `/usr/sbin/ufw`, version 0.35 or later. Darkpanel keeps its
   rules apart from yours with a tag in the rule comment, and comments need
-  0.35.
+  0.35. `sudo apt install ufw` installs it and does not turn the firewall on.
 - The `iptables-save` and `iptables-restore` tools of the variant UFW uses,
   legacy or nft. The `ip6tables` tools are optional.
 - When the kernel's `nf_tables` module is loaded, the `nft` command from the

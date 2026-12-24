@@ -84,10 +84,13 @@ func ufwNeverStarted(st fwstate.Loaded) bool {
 // status reads resource firewall.status.
 func (f fw) status(ctx context.Context, env core.Env) (Status, error) {
 	cfg, err := f.d.readConfig(f.d.root)
-	if err != nil {
-		return Status{}, fmt.Errorf("firewall: status: %w", err)
+	var cur fwstate.Loaded
+	if err == nil {
+		cur, err = f.d.readLoaded(ctx, env)
 	}
-	cur, err := f.d.readLoaded(ctx, env)
+	if err != nil || !ufwRunning(cur) {
+		err = f.orGone(ctx, env, err)
+	}
 	if err != nil {
 		return Status{}, fmt.Errorf("firewall: status: %w", err)
 	}

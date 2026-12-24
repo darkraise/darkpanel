@@ -860,10 +860,10 @@ func TestExposureUFW(t *testing.T) {
 	}
 }
 
-// TestExposureAfterUFWIsGone: the agent learns that UFW was removed only when
+// TestReadsAfterUFWIsGone: the agent learns that UFW was removed only when
 // it connects again. Until then the read says so itself, with the code of a
 // module that is not available.
-func TestExposureAfterUFWIsGone(t *testing.T) {
+func TestReadsAfterUFWIsGone(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		edit func(h *fakeHost)
@@ -882,10 +882,20 @@ func TestExposureAfterUFWIsGone(t *testing.T) {
 		if err := os.Remove(filepath.Join(h.root, ufwPath)); err != nil {
 			t.Fatal(err)
 		}
-		_, err := fw{d: xvDeps(h, newFakeDocker(), nil)}.exposureView(context.Background(), h.env())
-		var e *errcode.Error
-		if !errors.As(err, &e) || e.Code != errcode.ModuleUnavailable || !strings.Contains(e.Detail, "/usr/sbin/ufw is missing") {
-			t.Errorf("%s: err = %v, want %s", tt.name, err, errcode.ModuleUnavailable)
+		f := fw{d: xvDeps(h, newFakeDocker(), nil)}
+		for name, read := range map[string]func() error{
+			"exposure": func() error { _, err := f.exposureView(context.Background(), h.env()); return err },
+			"status":   func() error { _, err := f.status(context.Background(), h.env()); return err },
+			"docker":   func() error { _, err := f.dockerStatus(context.Background(), h.env()); return err },
+			"a plan": func() error {
+				_, err := f.stateEnable().Handler.Plan(context.Background(), h.env(), json.RawMessage(`{}`))
+				return err
+			},
+		} {
+			e := errcode.From(read())
+			if e.Code != errcode.ModuleUnavailable || !strings.Contains(e.Detail, "/usr/sbin/ufw is missing") || !strings.Contains(e.Detail, "sudo apt install ufw") {
+				t.Errorf("%s, %s: %v, want %s", tt.name, name, e, errcode.ModuleUnavailable)
+			}
 		}
 	}
 	h := xvHost(t)

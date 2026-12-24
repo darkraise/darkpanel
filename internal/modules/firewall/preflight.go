@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
 // dpkgStatus is dpkg's database of installed packages. "ufw version" is not
@@ -52,10 +53,21 @@ func (f fw) regular(p string) error {
 }
 
 func (f fw) checkUFW(context.Context, core.Env) error {
-	if err := f.regular(ufwPath); err != nil {
-		return fmt.Errorf("install UFW: %w", err)
+	err := f.regular(ufwPath)
+	if missing := missingFile(""); errors.As(err, &missing) {
+		return errors.New("UFW is not installed (" + err.Error() + "). Run sudo apt install ufw on this host. Installing it does not turn the firewall on")
 	}
-	return nil
+	return err
+}
+
+// orGone is err, why the host's firewall could not be read, or on a host without UFW
+// that the module is unavailable: the agent checks for UFW again only when it
+// connects or a package changes through Darkpanel.
+func (f fw) orGone(ctx context.Context, env core.Env, err error) error {
+	if gone := f.checkUFW(ctx, env); gone != nil {
+		return errcode.New(errcode.ModuleUnavailable, gone.Error())
+	}
+	return err
 }
 
 func (f fw) checkUFWVersion(context.Context, core.Env) error {
