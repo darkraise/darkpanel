@@ -170,6 +170,9 @@ func (h updateHandler) plan(ctx context.Context, env core.Env, in UpdateInput) (
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	if err := h.m.composeRuns(); err != nil {
+		return core.PlanOutcome{}, err
+	}
 	m, ok := majorOf(r.Engine, r.Major)
 	if !ok {
 		return core.PlanOutcome{}, refuse(errcode.InvalidInput, "%s %s of instance %s is not offered any more", r.Engine, r.Major, in.Name)

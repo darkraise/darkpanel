@@ -660,3 +660,37 @@ func TestVolumeDelete(t *testing.T) {
 		t.Errorf("create after the kept volume was deleted: %v", err)
 	}
 }
+
+// A plan whose apply would run Compose is refused where Compose must not run,
+// and one that goes through Docker alone is not.
+func TestPlansWhereComposeCannotRun(t *testing.T) {
+	r := newRig(t)
+	if v := r.create(pg1); v.State != core.StateCompleted {
+		t.Fatalf("create = %+v", v)
+	}
+	r.foreignCompose = true
+	refused := func(ref core.ActionRef, in any) {
+		t.Helper()
+		_, err := r.planOf(ref, in)
+		wantRefusal(t, err, errcode.DockerComposeUnavailable, "")
+		if err == nil || !strings.Contains(err.Error(), "Run on the host: ") {
+			t.Errorf("%s = %v, want the command that puts it right", ref.Name, err)
+		}
+	}
+	other := pg1
+	other.Name = "pg2"
+	refused(refCreate, other)
+	refused(refUpdate, UpdateInput{Name: "pg1"})
+	refused(refRemove, RemoveInput{Name: "pg1"})
+	if _, err := r.planOf(refRestart, NameInput{Name: "pg1"}); err != nil {
+		t.Errorf("a restart of the container: %v", err)
+	}
+	r.docker.down("darkpanel-db-pg1")
+	refused(refStart, NameInput{Name: "pg1"})
+	if err := os.Remove(filepath.Join(r.treeDir, "pg1", composeFileName)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.planOf(refRemove, RemoveInput{Name: "pg1"}); err != nil {
+		t.Errorf("a removal without a Compose file: %v", err)
+	}
+}

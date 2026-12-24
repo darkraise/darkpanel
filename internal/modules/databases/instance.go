@@ -385,6 +385,9 @@ func (h create) check(ctx context.Context, env core.Env, in CreateInput) (record
 	if err := h.m.available(ctx, env); err != nil {
 		return record{}, err
 	}
+	if err := h.m.composeRuns(); err != nil {
+		return record{}, err
+	}
 	if !namePattern.MatchString(in.Name) {
 		return record{}, invalid("/name", "an instance name is 1 to 31 lower case letters, digits and hyphens, and starts with a letter or digit")
 	}
@@ -692,26 +695,37 @@ func (m module) remove(ctx context.Context, env core.Env, name string) error {
 	return m.forget(ctx, env, name)
 }
 
+// composed reports whether instance name has its Compose file.
+func (m module) composed(env core.Env, name string) (bool, error) {
+	tree, err := env.Files.Tree(m.d.treeDir)
+	if err != nil {
+		return false, fmt.Errorf("databases: open %s: %w", m.d.treeDir, err)
+	}
+	switch _, err := tree.Stat(name + "/" + composeFileName); {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, fmt.Errorf("databases: look for %s of %s: %w", composeFileName, name, err)
+	}
+}
+
 // down stops and removes instance name's container and keeps everything
 // else. Compose does it while the instance's Compose file is there. Without
 // the file Compose has nothing to read, so the container is stopped and
 // removed through the Docker API, and only when its project label says it is
 // the instance's.
 func (m module) down(ctx context.Context, env core.Env, name string) error {
-	tree, err := env.Files.Tree(m.d.treeDir)
-	if err != nil {
-		return fmt.Errorf("databases: open %s: %w", m.d.treeDir, err)
-	}
 	container := projectName(name)
-	composed := false
-	switch _, err := tree.Stat(name + "/" + composeFileName); {
-	case err == nil:
-		composed = true
+	composed, err := m.composed(env, name)
+	if err != nil {
+		return err
+	}
+	if composed {
 		if err := m.compose(ctx, env, name, "down"); err != nil {
 			return err
 		}
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("databases: look for %s of %s: %w", composeFileName, name, err)
 	}
 	c, err := m.d.docker.InspectContainer(ctx, container)
 	switch {

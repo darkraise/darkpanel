@@ -216,6 +216,9 @@ func (h runHandler) Plan(ctx context.Context, env core.Env, in NameInput) (core.
 	diff := []core.DiffLine{{Op: " ", Text: "container " + container}}
 	switch {
 	case !t.exists:
+		if err := h.m.composeRuns(); err != nil {
+			return core.PlanOutcome{}, err
+		}
 		diff = []core.DiffLine{{Op: "+", Text: "container " + container + ", made again from the instance's " + composeFileName},
 			{Op: "+", Text: "state: running"}}
 	case h.op == opStop:
@@ -358,6 +361,15 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in RemoveInput) (
 	r, err := h.m.recorded(ctx, env, in.Name)
 	if err != nil {
 		return core.PlanOutcome{}, err
+	}
+	composed, err := h.m.composed(env, in.Name)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	if composed {
+		if err := h.m.composeRuns(); err != nil {
+			return core.PlanOutcome{}, err
+		}
 	}
 	volume := volumeName(in.Name)
 	diff := []core.DiffLine{

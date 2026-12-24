@@ -138,6 +138,9 @@ func (m module) dockerCheck(ctx context.Context, env core.Env) error {
 	return errors.New("Install Docker to use databases: " + strings.TrimPrefix(err.Error(), "docker: "))
 }
 
+// composeRuns refuses a plan whose apply would run Compose and could not.
+func (m module) composeRuns() error { return engine.CheckComposeRun(m.d.lstat, m.d.readFile) }
+
 // available refuses an action on a host whose Docker Engine stopped
 // answering since the last preflight.
 func (m module) available(ctx context.Context, env core.Env) error {
