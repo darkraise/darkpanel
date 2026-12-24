@@ -487,7 +487,8 @@ func (h deleteHandler) Plan(ctx context.Context, env core.Env, in DeleteInput) (
 const maxNamedProcesses = 5
 
 // inUse says which processes of e keep it from being deleted, and what ends
-// them; "" when it has none.
+// them; "" when it has none. userdel looks at the processes with its own root
+// directory only, so one of the same number in a container is none of them.
 func (m module) inUse(e *entry) (string, error) {
 	paths, err := m.d.glob("/proc/[0-9]*/status")
 	if err != nil {
@@ -512,7 +513,7 @@ func (m module) inUse(e *entry) (string, error) {
 				holds = slices.Contains(ids[:min(len(ids), 3)], uid)
 			}
 		}
-		if holds {
+		if holds && m.d.sameRoot(filepath.Dir(p)) {
 			named = append(named, fmt.Sprintf("%s (%s)", name, filepath.Base(filepath.Dir(p))))
 		}
 	}

@@ -96,11 +96,13 @@ type rig struct {
 	live    map[string]func() core.CmdResult // answers computed when the command runs, where answers has none
 	effects map[string]func()
 	files   map[string]string
-	keys    map[string]string // authorized_keys per user
-	homeErr map[string]error  // a HomeFiles refusal per user
-	clock   *coretest.FakeClock
-	sshd    string          // the ActiveState of ssh.service
-	owns    map[string]bool // "<module> <path>" the ownership store records
+	// contained is the directory in /proc of a process in a container.
+	contained string
+	keys      map[string]string // authorized_keys per user
+	homeErr   map[string]error  // a HomeFiles refusal per user
+	clock     *coretest.FakeClock
+	sshd      string          // the ActiveState of ssh.service
+	owns      map[string]bool // "<module> <path>" the ownership store records
 	// reloadJob counts the State reads that still show the reload job
 	// queued after a reload, as systemd does until sshd has reloaded.
 	reloadJob int
@@ -170,6 +172,7 @@ func (r *rig) module() module {
 			slices.Sort(out)
 			return out, nil
 		},
+		sameRoot: func(proc string) bool { return proc != r.contained },
 	}}
 }
 
@@ -1070,6 +1073,8 @@ func TestDeleteNamesRunningProcesses(t *testing.T) {
 	r := newRig(t)
 	r.files["/proc/812/status"] = "Name:\tsystemd\nUid:\t1000\t1000\t1000\t1000\n"
 	r.files["/proc/901/status"] = "Name:\tsshd\nUid:\t0\t0\t0\t0\n"
+	r.files["/proc/772/status"] = "Name:\tsleep\nUid:\t1000\t1000\t1000\t1000\n"
+	r.contained = "/proc/772"
 	const want = "alice cannot be deleted while its processes run: systemd (812). End them, on the host with loginctl terminate-user alice"
 	h := deleteHandler{m: r.module()}
 	plan, err := h.Plan(ctx, r.env(adminP), DeleteInput{Name: "alice"})
@@ -1079,6 +1084,15 @@ func TestDeleteNamesRunningProcesses(t *testing.T) {
 	r.answers[key(platform.UserdelPath, platform.LoginUserdel("alice", false))] = core.CmdResult{ExitCode: 8}
 	if _, err := h.Apply(ctx, r.env(adminP), DeleteInput{Name: "alice"}); errcode.From(err).Detail != want {
 		t.Errorf("delete of an account in use: %v", err)
+	}
+}
+
+func TestSameRoot(t *testing.T) {
+	if !sameRoot("/proc/self") {
+		t.Error("this process counts as one of a container")
+	}
+	if sameRoot("/proc/0") {
+		t.Error("a process that is gone counts as one of the host")
 	}
 }
 

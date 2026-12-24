@@ -16,6 +16,9 @@ const ID = "users"
 type deps struct {
 	readFile func(name string) ([]byte, error)
 	glob     func(pattern string) ([]string, error)
+	// sameRoot reports whether the process of the directory proc in /proc sees
+	// the agent's root directory as its own, unlike one in a container.
+	sameRoot func(proc string) bool
 }
 
 type module struct{ d deps }
@@ -23,7 +26,18 @@ type module struct{ d deps }
 // Module returns the users module.
 func Module() core.Module { return hostModule() }
 
-func hostModule() module { return module{d: deps{readFile: os.ReadFile, glob: filepath.Glob}} }
+func hostModule() module {
+	return module{d: deps{readFile: os.ReadFile, glob: filepath.Glob, sameRoot: sameRoot}}
+}
+
+func sameRoot(proc string) bool {
+	own, err := os.Stat("/")
+	if err != nil {
+		return false
+	}
+	its, err := os.Stat(filepath.Join(proc, "root"))
+	return err == nil && os.SameFile(own, its)
+}
 
 // Manifest declares the module.
 func (m module) Manifest() core.Manifest {
