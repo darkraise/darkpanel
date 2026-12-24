@@ -49,8 +49,11 @@ neither it nor a directory on its path may be a symlink, belong to anyone but
 root, or be writable by its group or others. One of the directories above that
 exists without a copy must belong to root and be closed in the same way.
 
-The refusal names the file or directory, what is wrong with it and the command that
-puts it right:
+When Compose cannot run, the host's overview says so on its Docker tile. The
+**Projects** tab of the Docker page and the **Databases** and **Stacks** tabs
+show the file or directory, what is wrong with it and the command that puts it
+right, and the buttons that need Compose are disabled. `darkpanel docker engine
+get` gives the same under `composeIssue`. The commands are:
 
 | What is wrong | Command |
 |---|---|
@@ -204,7 +207,7 @@ of the Docker actions has a revert timer.
 
 | Name | Command | Kind | Minimum scope | What it does |
 |---|---|---|---|---|
-| `docker.engine` | `darkpanel docker engine get` | Read | `read` | Shows whether the Engine answers, its version and API version, and the counts of containers and images. |
+| `docker.engine` | `darkpanel docker engine get` | Read | `read` | Shows whether the Engine answers, its version and API version, the counts of containers and images, and what keeps Compose from running. |
 | `docker.containers` | `darkpanel docker containers get` | Read | `read` | Lists containers with their state, published ports and usage. |
 | `docker.images` | `darkpanel docker images get` | Read | `read` | Lists images with their tags, size and the containers that use them. |
 | `docker.networks` | `darkpanel docker networks get` | Read | `read` | Lists networks with their subnets and containers. |

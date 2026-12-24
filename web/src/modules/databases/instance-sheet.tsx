@@ -5,8 +5,9 @@ import { Button } from "darkraise-ui/components/button"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "darkraise-ui/components/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, readAction } from "@/api/client"
-import type { Host } from "@/api/types"
+import type { ComposeIssue, Host } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
+import { ComposeIssueNote } from "@/components/compose-issue"
 import { ReadState, Section, Truncated } from "@/components/section"
 import { UpdatesWait } from "@/components/updates-wait"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -14,7 +15,7 @@ import { formatBytes } from "@/lib/format"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
 import { windowText } from "@/lib/update-window"
-import { databasesKey, engineText, inContainers, isUp, manageable, onHost, revealSuperuser, ROLE_STATUS, stateText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
+import { databasesKey, engineText, inContainers, isUp, manageable, onHost, revealSuperuser, ROLE_STATUS, startNeedsCompose, stateText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
 import { startOf } from "./reviews"
 
 function ActionsHead() {
@@ -133,6 +134,7 @@ export interface InstanceSheetProps {
   hostId: string
   host: Host | undefined
   instance: Instance
+  composeIssue: ComposeIssue | undefined
   operator: boolean
   admin: boolean
   // Whether a dialog stands above the sheet.
@@ -147,7 +149,7 @@ export interface InstanceSheetProps {
 
 // InstanceSheet shows how to reach an instance, its databases and its users,
 // and, to admins, what changes them (UI-5).
-export function InstanceSheet({ hostId, host, instance, operator, admin, covered, onClose, onReview, onForm, onRemove, onReset, onReveal }: InstanceSheetProps) {
+export function InstanceSheet({ hostId, host, instance, composeIssue, operator, admin, covered, onClose, onReview, onForm, onRemove, onReset, onReveal }: InstanceSheetProps) {
   const up = isUp(instance)
   const detail = useQuery({
     queryKey: databasesKey(hostId, "instance.get", instance.name),
@@ -223,14 +225,19 @@ export function InstanceSheet({ hostId, host, instance, operator, admin, covered
         </SheetHeader>
         <SheetBody className="flex flex-col gap-6">
           {!up && operator && (
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => onReview(startOf(instance.name))}>Start</Button>
-              {admin && (
-                <Button variant="outline" onClick={onRemove}>
-                  Remove
+            <>
+              <ComposeIssueNote issue={composeIssue} />
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={composeIssue !== undefined && startNeedsCompose(instance)} onClick={() => onReview(startOf(instance.name))}>
+                  Start
                 </Button>
-              )}
-            </div>
+                {admin && (
+                  <Button variant="outline" disabled={composeIssue !== undefined} onClick={onRemove}>
+                    Remove
+                  </Button>
+                )}
+              </div>
+            </>
           )}
           <Section title="Connection">
             <dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">

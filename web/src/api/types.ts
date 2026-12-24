@@ -103,3 +103,10 @@ export interface MetricsPoint {
 }
 export interface PollStatus { lastOk: string | null; lastErrorCode: string | null; lastErrorAt: string | null; clockSkewS: number | null }
 export interface MetricsHistory { hostId: string; range: MetricsRange; resolution: "1m" | "1h"; points: MetricsPoint[]; status: PollStatus | null }
+
+// ComposeIssue is why no Compose action can run on a host, and the command that
+// puts it right where one does. Older agents do not answer it.
+export interface ComposeIssue {
+  reason: string
+  command?: string
+}

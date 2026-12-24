@@ -5,10 +5,11 @@ import (
 	"fmt"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 )
 
-// engineResource is docker.engine: the daemon's version and counts, or the
-// reason the engine cannot be used.
+// engineResource is docker.engine: the daemon's version and counts and what
+// keeps Compose from running, or the reason the engine cannot be used.
 func (k dk) engineResource() core.ResourceDef {
 	return core.DefineResource(ID+".engine", k.engine)
 }
@@ -30,6 +31,8 @@ func (k dk) engine(ctx context.Context, _ core.Env) (Engine, error) {
 				Containers: info.Containers,
 				Running:    info.ContainersRunning,
 				Images:     info.Images,
+
+				ComposeIssue: engine.FindComposeIssue(k.d.lstat, k.d.readFile),
 			}, nil
 		}
 		err = fmt.Errorf("docker: read the engine's counts: %w", infoErr)

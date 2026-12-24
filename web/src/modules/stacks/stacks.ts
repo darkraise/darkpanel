@@ -250,6 +250,11 @@ export const DEPLOY = "stacks.stack.deploy"
 
 const waits = (s: Pick<Stack, "healthWaitMinutes">) => `waits up to ${s.healthWaitMinutes} min for health`
 
+const UPDATE = "stacks.stack.update"
+
+// needsCompose tells whether what a button asks for cannot be done while Compose cannot run.
+export const needsCompose = (pick: StackPick) => typeof pick !== "string" && (pick.action === DEPLOY || pick.action === UPDATE)
+
 export const deployOf = (s: Pick<Stack, "name" | "head" | "healthWaitMinutes">): Review => ({
   action: DEPLOY,
   title: `Deploy ${s.name} at ${short(s.head)}`,
@@ -259,7 +264,7 @@ export const deployOf = (s: Pick<Stack, "name" | "head" | "healthWaitMinutes">):
 })
 
 const updateOf = (s: Stack): Review => ({
-  action: "stacks.stack.update",
+  action: UPDATE,
   title: `Update ${s.name}`,
   input: { name: s.name },
   done: `${s.name} updated`,

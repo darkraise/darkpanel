@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"reflect"
 	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -46,6 +49,25 @@ func TestMFEngineAvailable(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "reason") {
 		t.Errorf("an available engine carries a reason: %s", raw)
+	}
+}
+
+// TestMFEngineComposeIssue: an engine that answers says what keeps Compose from
+// running beside it.
+func TestMFEngineComposeIssue(t *testing.T) {
+	k := mfDK(mfAPI{version: mfVersion("1.52")})
+	k.d.lstat = func(path string) (fs.FileInfo, error) {
+		if path == engine.ComposePlugin {
+			return enginetest.File{Perm: 0o755, UID: 1000}, nil
+		}
+		return enginetest.Lstat(path)
+	}
+	got, err := k.engine(context.Background(), core.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Available || got.ComposeIssue == nil || !strings.HasPrefix(got.ComposeIssue.Reason, engine.ComposePlugin+" is owned by uid 1000") {
+		t.Errorf("engine = %+v with the issue %+v", got, got.ComposeIssue)
 	}
 }
 

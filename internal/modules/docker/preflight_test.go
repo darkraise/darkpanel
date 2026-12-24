@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -27,7 +28,9 @@ type mfAPI struct {
 func (a mfAPI) Version(context.Context) (dockerapi.VersionInfo, error) { return a.version, a.verErr }
 func (a mfAPI) Info(context.Context) (dockerapi.SystemInfo, error)     { return a.info, a.infoErr }
 
-func mfDK(a mfAPI) dk { return dk{d: deps{docker: a}} }
+func mfDK(a mfAPI) dk {
+	return dk{d: deps{docker: a, lstat: enginetest.Lstat, readFile: enginetest.ReadFile}}
+}
 
 // mfDial is the error dockerapi's client returns when its dial fails: it
 // wraps ErrUnavailable and the operating system's error.

@@ -7,6 +7,8 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
+import type { ComposeIssue } from "@/api/types"
+import { ComposeIssueNote } from "@/components/compose-issue"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, Truncated } from "@/components/section"
 import { UpdatesWait } from "@/components/updates-wait"
@@ -21,7 +23,7 @@ import { DeleteForm, EditForm, RotateForm, TrustForm } from "./forms"
 import { PolicyRefusal } from "./policy-refusal"
 import { SecretsForm } from "./secrets-form"
 import { StackSheet } from "./stack-sheet"
-import { actionsOf, autoDeploying, behindText, DEPLOY, deployOf, fetchFailed, fetchStack, fetchWords, isWaiting, short, stacksKey, stoppedAt, type Stack, type StackPick } from "./stacks"
+import { actionsOf, autoDeploying, behindText, DEPLOY, deployOf, fetchFailed, fetchStack, fetchWords, isWaiting, needsCompose, short, stacksKey, stoppedAt, type Stack, type StackPick } from "./stacks"
 
 const DEPLOYING_REFRESH_MS = 5000
 const IDLE_REFRESH_MS = 60_000
@@ -32,7 +34,7 @@ type OnPick = (stack: Stack, pick: StackPick) => void
 
 type Form = { kind: "add" } | { kind: Exclude<StackPick, Review | "check"> | "key"; stack: Stack }
 
-function StackMenu({ stack, admin, onPick }: { stack: Stack; admin: boolean; onPick: OnPick }) {
+function StackMenu({ stack, admin, noCompose, onPick }: { stack: Stack; admin: boolean; noCompose: boolean; onPick: OnPick }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((p: StackPick) => onPick(stack, p))
   return (
     <DropdownMenu>
@@ -44,7 +46,7 @@ function StackMenu({ stack, admin, onPick }: { stack: Stack; admin: boolean; onP
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
         {actionsOf(stack, admin).map(([label, item]) => (
           // A check opens no dialog, so the menu gives the focus back itself.
-          <DropdownMenuItem key={label} onSelect={() => (item === "check" ? onPick(stack, item) : pick(item))}>
+          <DropdownMenuItem key={label} disabled={noCompose && needsCompose(item)} onSelect={() => (item === "check" ? onPick(stack, item) : pick(item))}>
             {label}
           </DropdownMenuItem>
         ))}
@@ -57,13 +59,14 @@ interface StacksTableProps {
   stacks: Stack[]
   operator: boolean
   admin: boolean
+  noCompose: boolean
   isDeploying: (s: Stack) => boolean
   isChecking: (s: Stack) => boolean
   onOpen: (name: string) => void
   onPick: OnPick
 }
 
-function StacksTable({ stacks, operator, admin, isDeploying, isChecking, onOpen, onPick }: StacksTableProps) {
+function StacksTable({ stacks, operator, admin, noCompose, isDeploying, isChecking, onOpen, onPick }: StacksTableProps) {
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label="Stacks" ref={focusableScroller("Stacks table")} className={STACKED_TABLE}>
@@ -129,7 +132,7 @@ function StacksTable({ stacks, operator, admin, isDeploying, isChecking, onOpen,
               {operator && (
                 <TableCell className={STACKED_CELL}>
                   <div className="flex w-full justify-end">
-                    <StackMenu stack={s} admin={admin} onPick={onPick} />
+                    <StackMenu stack={s} admin={admin} noCompose={noCompose} onPick={onPick} />
                   </div>
                 </TableCell>
               )}
@@ -148,7 +151,7 @@ export function StacksPage({ hostId }: { hostId: string }) {
   const client = useQueryClient()
   const list = useQuery({
     queryKey: stacksKey(hostId, "stack.list"),
-    queryFn: () => readAction<{ stacks: Stack[] }>("stacks.stack.list", 1, {}, hostId),
+    queryFn: () => readAction<{ stacks: Stack[]; composeIssue?: ComposeIssue }>("stacks.stack.list", 1, {}, hostId),
     refetchInterval: (q) => refreshMs(q.state.data?.stacks.some(autoDeploying) === true),
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
@@ -201,7 +204,12 @@ export function StacksPage({ hostId }: { hostId: string }) {
   const deployingHere = (s: Stack) => reviews.running.some((r) => r.review.action === DEPLOY && r.review.input.name === s.name)
 
   const stacks = list.data?.stacks
-  const add = <Button onClick={() => setForm({ kind: "add" })}>Add stack</Button>
+  const composeIssue = list.data?.composeIssue
+  const add = (
+    <Button disabled={composeIssue !== undefined} onClick={() => setForm({ kind: "add" })}>
+      Add stack
+    </Button>
+  )
   let body
   if (stacks?.length === 0) body = <EmptyState icon={<Layers aria-hidden />} title="No stacks yet" description="A stack deploys a Compose project from a Git repository." action={admin ? add : undefined} />
   else if (stacks !== undefined) {
@@ -209,7 +217,7 @@ export function StacksPage({ hostId }: { hostId: string }) {
       <>
         {admin && <div className="flex justify-end">{add}</div>}
         <UpdatesWait host={host} />
-        <StacksTable stacks={stacks} operator={operator} admin={admin} isDeploying={(s) => deployingHere(s) || autoDeploying(s)} isChecking={(s) => checking.includes(s.name)} onOpen={setSheet} onPick={pick} />
+        <StacksTable stacks={stacks} operator={operator} admin={admin} noCompose={composeIssue !== undefined} isDeploying={(s) => deployingHere(s) || autoDeploying(s)} isChecking={(s) => checking.includes(s.name)} onOpen={setSheet} onPick={pick} />
       </>
     )
   }
@@ -222,12 +230,14 @@ export function StacksPage({ hostId }: { hostId: string }) {
         Stacks
       </h2>
       <ReadState what="the stacks" read={list} />
+      <ComposeIssueNote issue={composeIssue} />
       {body}
       {opened !== undefined && (
         <StackSheet
           key={opened.name}
           hostId={hostId}
           stack={opened}
+          composeIssue={composeIssue}
           operator={operator}
           admin={admin}
           covered={covered}

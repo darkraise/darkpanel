@@ -13497,8 +13497,28 @@
       "databases.instance.list.v1.output": {
         "$ref": "#/components/schemas/databases.instance.list.v1.output.InstanceList"
       },
+      "databases.instance.list.v1.output.ComposeIssue": {
+        "properties": {
+          "command": {
+            "description": "The command that puts it right, for a shell on the host.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What keeps Compose from running as root on this host.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "databases.instance.list.v1.output.InstanceList": {
         "properties": {
+          "composeIssue": {
+            "$ref": "#/components/schemas/databases.instance.list.v1.output.ComposeIssue",
+            "description": "Why no instance can be created, updated or removed on this host; absent when they can."
+          },
           "instances": {
             "items": {
               "$ref": "#/components/schemas/databases.instance.list.v1.output.InstanceView"
@@ -16166,6 +16186,22 @@
       "docker.engine.output": {
         "$ref": "#/components/schemas/docker.engine.output.Engine"
       },
+      "docker.engine.output.ComposeIssue": {
+        "properties": {
+          "command": {
+            "description": "The command that puts it right, for a shell on the host.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What keeps Compose from running as root on this host.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "docker.engine.output.Engine": {
         "properties": {
           "apiVersion": {
@@ -16176,6 +16212,10 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "composeIssue": {
+            "$ref": "#/components/schemas/docker.engine.output.ComposeIssue",
+            "description": "Why no Compose action can run on this host; absent when they can."
           },
           "containers": {
             "type": "integer"
@@ -35259,8 +35299,28 @@
         ],
         "type": "object"
       },
+      "stacks.stack.list.v1.output.ComposeIssue": {
+        "properties": {
+          "command": {
+            "description": "The command that puts it right, for a shell on the host.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What keeps Compose from running as root on this host.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "stacks.stack.list.v1.output.StackList": {
         "properties": {
+          "composeIssue": {
+            "$ref": "#/components/schemas/stacks.stack.list.v1.output.ComposeIssue",
+            "description": "Why no stack can be deployed or updated on this host; absent when they can."
+          },
           "stacks": {
             "items": {
               "$ref": "#/components/schemas/stacks.stack.list.v1.output.StackRow"

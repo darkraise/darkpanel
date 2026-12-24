@@ -15,6 +15,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -84,6 +85,8 @@ type InstanceList struct {
 	Instances   []InstanceView `json:"instances"`
 	KeptVolumes []KeptVolume   `json:"keptVolumes" jsonschema_description:"Data volumes whose instance is gone. Each blocks a new instance of its name until databases.volume.delete deletes it."`
 	Offered     []OfferedMajor `json:"offered" jsonschema_description:"The engines and majors databases.instance.create accepts, oldest first for each engine."`
+
+	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema_description:"Why no instance can be created, updated or removed on this host; absent when they can."`
 }
 
 // OfferedMajor is an engine release series a new instance can run.
@@ -229,7 +232,8 @@ func (h instanceList) Read(ctx context.Context, env core.Env, _ NoInput) (Instan
 	if err != nil {
 		return InstanceList{}, err
 	}
-	out := InstanceList{Instances: make([]InstanceView, 0, len(rows)), KeptVolumes: []KeptVolume{}, Offered: make([]OfferedMajor, 0, len(Majors))}
+	out := InstanceList{Instances: make([]InstanceView, 0, len(rows)), KeptVolumes: []KeptVolume{}, Offered: make([]OfferedMajor, 0, len(Majors)),
+		ComposeIssue: engine.FindComposeIssue(h.m.d.lstat, h.m.d.readFile)}
 	for _, m := range Majors {
 		out.Offered = append(out.Offered, OfferedMajor{Engine: m.Engine, Major: m.Version})
 	}

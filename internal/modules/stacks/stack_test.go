@@ -27,6 +27,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/backups"
 	"github.com/darkraise/darkpanel/internal/modules/docker"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -262,13 +263,15 @@ type rig struct {
 	git    bool
 	// noCompose takes the Compose plugin off the rig's host.
 	noCompose bool
-	signIns   registryauthtest.Dir
-	m         module
-	treeDir   string
-	journal   *coretest.MemJournal
-	reg       *core.Registry
-	env       core.Env
-	engine    *lifecycle.Engine
+	// foreignCompose makes the plugin another user's.
+	foreignCompose bool
+	signIns        registryauthtest.Dir
+	m              module
+	treeDir        string
+	journal        *coretest.MemJournal
+	reg            *core.Registry
+	env            core.Env
+	engine         *lifecycle.Engine
 }
 
 func newRig(t *testing.T) *rig {
@@ -287,6 +290,8 @@ func newRig(t *testing.T) *rig {
 			switch {
 			case r.noCompose:
 				return nil, fs.ErrNotExist
+			case r.foreignCompose && path == engine.ComposePlugin:
+				return enginetest.File{Perm: 0o755, UID: 1000}, nil
 			case path == sshPath:
 				return enginetest.File{Perm: 0o755}, nil
 			}
@@ -758,6 +763,17 @@ func TestUnavailableWithoutDocker(t *testing.T) {
 	r.docker.versionErr = nil
 	if err := checks[0].Run(context.Background(), core.Env{Clock: core.SystemClock{}}); err != nil {
 		t.Errorf("preflight with Docker answering: %v", err)
+	}
+
+	// A plugin that Compose must not be run with leaves the module available:
+	// its reads do not need it, and tell of it.
+	r.foreignCompose = true
+	if err := checks[0].Run(context.Background(), core.Env{Clock: core.SystemClock{}}); err != nil {
+		t.Errorf("preflight with another user's plugin: %v", err)
+	}
+	raw, err := r.engine.Read(context.Background(), rigAdmin, refList, json.RawMessage(`{}`))
+	if err != nil || !strings.Contains(string(raw), `"reason":"`+engine.ComposePlugin+` is owned by uid 1000`) {
+		t.Errorf("the list with another user's plugin = %s, %v", raw, err)
 	}
 
 	// The Engine answers and the Compose plugin is missing.

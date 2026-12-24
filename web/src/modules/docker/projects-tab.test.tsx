@@ -147,3 +147,15 @@ test("the projects have no accessibility violations", async () => {
   await ptProject("blog")
   expect(await axe(screen.getByRole("list", { name: "Compose projects" }))).toHaveNoViolations()
 })
+
+test("a host on which Compose cannot run says why and disables what needs it", async () => {
+  const issue = { reason: "/usr/local/lib/docker/cli-plugins/docker-compose is a symlink", command: "sudo rm /usr/local/lib/docker/cli-plugins/docker-compose" }
+  ptRender(ptProjects(), { "GET /api/v1/hosts/h1/resources/docker/engine": { body: { available: true, containers: 2, running: 1, images: 3, composeIssue: issue } } })
+  const blog = await ptProject("blog")
+  expect(await screen.findByText("Compose cannot run on this host")).toBeTruthy()
+  expect(screen.getByText(`${issue.reason}.`)).toBeTruthy()
+  const command = screen.getByRole("group", { name: "Run on the host" })
+  expect(within(command).getByText(issue.command)).toBeTruthy()
+  for (const verb of ["Up", "Down", "Pull", "Restart"]) expect((within(blog).getByRole("button", { name: `${verb} blog` }) as HTMLButtonElement).disabled).toBe(true)
+  expect(await axe(command.parentElement!)).toHaveNoViolations()
+})

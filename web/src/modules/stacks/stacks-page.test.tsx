@@ -158,6 +158,23 @@ describe("the stacks", () => {
     expect((await row("stuck")).getByText("Stopped")).toBeTruthy()
   })
 
+  test("where Compose cannot run, says why and disables what needs it", async () => {
+    const issue = { reason: "/usr/local/lib/docker/cli-plugins/docker-compose is a symlink", command: "sudo rm /usr/local/lib/docker/cli-plugins/docker-compose" }
+    const { user } = setup({ routes: { [LIST]: ok({ stacks: stacksBehind, composeIssue: issue }) } })
+    expect(await screen.findByText(`${issue.reason}.`)).toBeTruthy()
+    expect(screen.getByText(issue.command)).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Add stack" }) as HTMLButtonElement).disabled).toBe(true)
+    await press(user, "Actions for shop")
+    const items = await screen.findAllByRole("menuitem")
+    expect(items.filter((i) => i.getAttribute("aria-disabled") === "true").map((i) => i.textContent)).toEqual(["Deploy", "Update"])
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+    const sheet = await openSheet(user)
+    expect(within(sheet).getByText("Compose cannot run on this host")).toBeTruthy()
+    const off = within(sheet).getAllByRole("button").filter((b) => (b as HTMLButtonElement).disabled)
+    expect(off.map((b) => b.textContent)).toEqual(["Deploy", "Update"])
+  })
+
   test("a failed read has Retry", async () => {
     let fail = true
     const { user } = setup({ routes: { [LIST]: () => (fail ? problem(503, "unavailable", "the host is offline") : ok({ stacks: stacksDefault })) } })

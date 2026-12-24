@@ -125,6 +125,8 @@ func (m module) Manifest() core.Manifest {
 
 // dockerCheck is the module's preflight: the docker module's Engine check
 // and the Compose plugin's presence, reported as what the operator has to do.
+// A plugin that must not run leaves the reads, which do without it, and is
+// their composeIssue.
 func (m module) dockerCheck(ctx context.Context, env core.Env) error {
 	err := engine.Check(ctx, m.d.docker, env.Clock)
 	if err == nil {

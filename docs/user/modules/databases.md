@@ -49,7 +49,11 @@ Adding a user, resetting a password and revealing ask for your authenticator
 code.
 
 On a host whose Docker does not answer, the tab says "Install Docker to use
-databases" and offers nothing else.
+databases" and offers nothing else. When somebody other than root could change
+the host's [Compose plugin](docker.md#the-compose-plugin), the tab says so with
+the command that puts it right. Until then **Add database instance**, **Update**
+and **Remove** are disabled, and so is **Start** of an instance without a
+container; the instances run on.
 
 Darkpanel does not upgrade an instance from one major version to another. You
 move its databases by hand to a new instance: see [Moving to a new major
@@ -417,7 +421,8 @@ same change ran.
 
 | Code | When |
 |---|---|
-| `module.unavailable` | The Docker Engine does not answer. |
+| `module.unavailable` | The Docker Engine does not answer, or the host has no Compose plugin. |
+| `docker.compose_unavailable` | Compose must not run on the host, or a run failed. For the first, the message names the file or directory and ends with the command that puts it right; see [The Compose plugin](docker.md#the-compose-plugin). |
 | `databases.volume_exists` | The volume `darkpanel-db-<name>-data` exists. A new instance would start on its data without knowing its superuser password, so delete the kept volume (see [Kept volumes](#kept-volumes)) or choose another name. |
 | `databases.system_database` | The database is one the engine needs to run, such as `postgres` or `mysql`. It cannot be dropped. |
 | `databases.name_unsupported` | A backup could not dump a database, or a MySQL account, whose name has characters it does not take. Rename it; see [Backups](backups.md#runs). |

@@ -456,6 +456,9 @@ Returned in the `output` field of the response.
 | `apiVersion` | string | no |  |
 | `arch` | string | no |  |
 | `available` | boolean | yes |  |
+| `composeIssue` | object | no | Why no Compose action can run on this host; absent when they can. |
+| `composeIssue.command` | string | no | The command that puts it right, for a shell on the host. |
+| `composeIssue.reason` | string | yes | What keeps Compose from running as root on this host. |
 | `containers` | integer | yes |  |
 | `images` | integer | yes |  |
 | `os` | string | no |  |

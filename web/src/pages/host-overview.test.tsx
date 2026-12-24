@@ -177,6 +177,7 @@ const on = (id: string, over: Partial<ModuleState> = {}): ModuleState => ({ id, 
 
 test("UI-4: the Docker, Firewall and Tailscale tiles show containers by state, rule count and connection", async () => {
   stubFetch({
+    "GET /api/v1/hosts/h1/resources/docker/engine": { body: { available: true, containers: 4, running: 2, images: 1, composeIssue: { reason: "/x/docker-compose is a symlink", command: "sudo rm /x/docker-compose" } } },
     "GET /api/v1/hosts/h1/resources/docker/containers": { body: { containers: ["running", "running", "exited", "created"].map((state, i) => ({ id: `c${i}`, name: `c${i}`, image: "x", imageId: "x", state, status: state, created: "2026-11-19T10:00:00Z", ports: [] })) } },
     "GET /api/v1/hosts/h1/resources/firewall/status": { body: { supported: true, unsupported: [], active: true, inSync: true, outOfSync: [], configured: {}, loaded: {}, rules: [{}, {}] } },
     "GET /api/v1/hosts/h1/resources/tailscale/status": { body: { version: "1.80.0", backendState: "Running", self: { id: "n1", hostName: "web-1", dnsName: "web-1.ts.net.", os: "linux", addresses: ["100.64.0.2", "fd7a::2"], tags: [] }, tailnet: "t", magicDNSSuffix: "ts.net", preferredDerp: "fra", runSSH: false, peers: [], health: [] } },
@@ -184,6 +185,9 @@ test("UI-4: the Docker, Firewall and Tailscale tiles show containers by state, r
   renderWithProviders(<HostOverview host={makeHost({ id: "h1", modules: [on("docker"), on("firewall"), on("tailscale")] })} />)
   const docker = within(screen.getByRole("region", { name: "Docker" }))
   await docker.findByRole("img", { name: "Containers: Running 2, Exited 1, Stopped 1" })
+  expect(await docker.findByText("Compose cannot run")).toBeTruthy()
+  await userEvent.click(docker.getByRole("button", { name: "Why Compose cannot run" }))
+  expect((await screen.findAllByText("/x/docker-compose is a symlink. Run on the host: sudo rm /x/docker-compose")).length).toBeGreaterThan(0)
   const firewall = within(screen.getByRole("region", { name: "Firewall" }))
   await firewall.findByText("Active")
   expect(screen.getByRole("region", { name: "Firewall" }).textContent).toContain("2 rules")

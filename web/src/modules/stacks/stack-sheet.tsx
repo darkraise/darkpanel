@@ -7,7 +7,9 @@ import { Badge } from "darkraise-ui/components/badge"
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "darkraise-ui/components/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, listUsers, USERS_QUERY_KEY } from "@/api/client"
+import type { ComposeIssue } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
+import { ComposeIssueNote } from "@/components/compose-issue"
 import { CopyField } from "@/components/secret-clipboard"
 import { ReadState, Section, ShowMore, Truncated } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -16,7 +18,7 @@ import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
-import { actionsOf, actorText, autoDeploying, behindText, deployRange, deployResult, fetchWords, short, SIGN_IN, stackQuery, stacksKey, stoppedAt, type Commit, type Deploy, type Stack, type StackDetail, type StackPick } from "./stacks"
+import { actionsOf, actorText, autoDeploying, behindText, deployRange, deployResult, fetchWords, needsCompose, short, SIGN_IN, stackQuery, stacksKey, stoppedAt, type Commit, type Deploy, type Stack, type StackDetail, type StackPick } from "./stacks"
 
 const FIRST_COMMITS = 10
 
@@ -123,6 +125,7 @@ export interface StackSheetProps {
   hostId: string
   // The stack's row, shown until the sheet has read more.
   stack: Stack
+  composeIssue: ComposeIssue | undefined
   operator: boolean
   admin: boolean
   // Whether a dialog stands above the sheet.
@@ -137,7 +140,7 @@ export interface StackSheetProps {
 
 // StackSheet shows where a stack stands, its deploys and how its repository is
 // read, and, by role, what changes it (UI-6).
-export function StackSheet({ hostId, stack: row, operator, admin, covered, deploying, checking, refreshMs, onClose, onPick }: StackSheetProps) {
+export function StackSheet({ hostId, stack: row, composeIssue, operator, admin, covered, deploying, checking, refreshMs, onClose, onPick }: StackSheetProps) {
   const detail = useQuery({
     ...stackQuery(hostId, row.name),
     refetchInterval: (q) => refreshMs(deploying || (q.state.data !== undefined && autoDeploying(q.state.data))),
@@ -207,13 +210,22 @@ export function StackSheet({ hostId, stack: row, operator, admin, covered, deplo
         </SheetHeader>
         <SheetBody className="flex flex-col gap-6">
           {operator && (
-            <div className="flex flex-wrap gap-2">
-              {actionsOf(stack, admin).map(([label, pick], i) => (
-                <BusyButton key={label} variant={i === 0 ? "default" : "outline"} busy={pick === "check" && checking} onClick={() => onPick(stack, pick)}>
-                  {label}
-                </BusyButton>
-              ))}
-            </div>
+            <>
+              <ComposeIssueNote issue={composeIssue} />
+              <div className="flex flex-wrap gap-2">
+                {actionsOf(stack, admin).map(([label, pick], i) => (
+                  <BusyButton
+                    key={label}
+                    variant={i === 0 ? "default" : "outline"}
+                    disabled={composeIssue !== undefined && needsCompose(pick)}
+                    busy={pick === "check" && checking}
+                    onClick={() => onPick(stack, pick)}
+                  >
+                    {label}
+                  </BusyButton>
+                ))}
+              </div>
+            </>
           )}
           {trusted && (
             <div>

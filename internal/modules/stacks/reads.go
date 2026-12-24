@@ -9,6 +9,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -64,7 +65,8 @@ type StackRow struct {
 
 // StackList is the output of stacks.stack.list.
 type StackList struct {
-	Stacks []StackRow `json:"stacks"`
+	Stacks       []StackRow           `json:"stacks"`
+	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema_description:"Why no stack can be deployed or updated on this host; absent when they can."`
 }
 
 // DeployEntry is one deploy of a stack's history.
@@ -276,7 +278,7 @@ func (h list) Read(ctx context.Context, env core.Env, _ NoInput) (StackList, err
 	if err != nil {
 		return StackList{}, fmt.Errorf("stacks: list the stacks: %w", err)
 	}
-	out := StackList{Stacks: []StackRow{}}
+	out := StackList{Stacks: []StackRow{}, ComposeIssue: engine.FindComposeIssue(h.m.d.lstat, h.m.d.readFile)}
 	if len(stacks) == 0 {
 		return out, nil
 	}

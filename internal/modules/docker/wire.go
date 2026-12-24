@@ -1,6 +1,10 @@
 package docker
 
-import "time"
+import (
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+)
 
 // Engine is the Docker daemon's availability and counts.
 type Engine struct {
@@ -13,6 +17,8 @@ type Engine struct {
 	Containers int    `json:"containers"`
 	Running    int    `json:"running"`
 	Images     int    `json:"images"`
+	// ComposeIssue is absent while the engine itself cannot be used.
+	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema_description:"Why no Compose action can run on this host; absent when they can."`
 }
 
 // Port is one published or exposed port of a container.

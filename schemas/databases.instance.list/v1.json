@@ -19,6 +19,22 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$ref": "#/$defs/InstanceList",
     "$defs": {
+      "ComposeIssue": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "What keeps Compose from running as root on this host."
+          },
+          "command": {
+            "type": "string",
+            "description": "The command that puts it right, for a shell on the host."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ]
+      },
       "InstanceList": {
         "properties": {
           "instances": {
@@ -40,6 +56,10 @@
             },
             "type": "array",
             "description": "The engines and majors databases.instance.create accepts, oldest first for each engine."
+          },
+          "composeIssue": {
+            "$ref": "#/$defs/ComposeIssue",
+            "description": "Why no instance can be created, updated or removed on this host; absent when they can."
           }
         },
         "type": "object",

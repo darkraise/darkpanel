@@ -1,4 +1,5 @@
 import { request } from "@/api/client"
+import type { ComposeIssue } from "@/api/types"
 import type { Status } from "@/components/visual/status"
 import type { Review as AnyReview } from "@/lib/reviews"
 
@@ -28,6 +29,7 @@ export interface InstanceList {
   instances: Instance[]
   keptVolumes: KeptVolume[]
   offered: { engine: string; major: string }[]
+  composeIssue?: ComposeIssue
 }
 
 export type Access = "owner" | "read-only"
@@ -57,6 +59,10 @@ export interface Review extends AnyReview {
   // The user whose password the change makes; it is shown once.
   passwordOf?: { instance: string; user: string }
 }
+
+// startNeedsCompose tells whether Compose makes the container again: a start of
+// one that is there goes through Docker alone.
+export const startNeedsCompose = (i: Instance) => i.state === "missing"
 
 export const databasesKey = (hostId: string, ...rest: string[]) => ["resource", hostId, "databases", ...rest] as const
 

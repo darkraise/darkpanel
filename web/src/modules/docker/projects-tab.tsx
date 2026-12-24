@@ -9,6 +9,7 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { CirclePlay, CircleStop, Download, RotateCw } from "lucide-react"
 import { readResource } from "@/api/client"
+import { ComposeIssueNote } from "@/components/compose-issue"
 import { ReadState } from "@/components/section"
 import { Fact } from "@/components/visual/fact"
 import type { Status } from "@/components/visual/status"
@@ -19,7 +20,7 @@ import { Can } from "@/session/can"
 import { DockerChange } from "./docker-change"
 import { matches, OWNERS, projectOwner, projectStates, projectUpdate, updatable, type Filter, type ImageUpdates, type Offer, type ProjectUpdate } from "./image-updates"
 import { NoneYet } from "./none-yet"
-import { DOCKER_MODULE, dockerKey, type DockerProject } from "./types"
+import { DOCKER_MODULE, dockerKey, type DockerEngine, type DockerProject } from "./types"
 import { AutomaticUpdates, ProjectUpdates, UpdatesFrame } from "./updates"
 import type { ImageUpdatesView } from "./use-image-updates"
 
@@ -58,13 +59,14 @@ interface ProjectCardProps {
   project: DockerProject
   updates: ImageUpdates | undefined
   updating: boolean
+  noCompose: boolean
   onChange: (pending: Pending) => void
   onUpdate: (update: ProjectUpdate) => void
   onWindow: (update: ProjectUpdate) => void
   onSignIn: (offer: Offer) => void
 }
 
-function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, onWindow, onSignIn }: ProjectCardProps) {
+function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, onUpdate, onWindow, onSignIn }: ProjectCardProps) {
   const name = useRef<HTMLSpanElement>(null)
   // A check can take the project out of the list that the filter leaves.
   const card = useRef<HTMLElement>(null)
@@ -99,7 +101,7 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
             </CardTitle>
             {offered && (
               <Can need="operate">
-                <Button size="sm" aria-label={`Update ${project.name}`} onClick={() => onUpdate(update)}>
+                <Button size="sm" disabled={noCompose} aria-label={`Update ${project.name}`} onClick={() => onUpdate(update)}>
                   Update
                 </Button>
               </Can>
@@ -142,6 +144,7 @@ function ProjectCard({ hostId, project, updates, updating, onChange, onUpdate, o
               <Button
                 key={v.verb}
                 variant="outline"
+                disabled={noCompose}
                 aria-label={`${v.verb} ${project.name}`}
                 onClick={() =>
                   onChange({
@@ -184,6 +187,12 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, o
     queryFn: () => readResource<{ projects: DockerProject[] }>(hostId, DOCKER_MODULE, "projects"),
   })
 
+  const engine = useQuery({
+    queryKey: dockerKey(hostId, "engine"),
+    queryFn: () => readResource<DockerEngine>(hostId, DOCKER_MODULE, "engine"),
+  })
+  const composeIssue = engine.data?.composeIssue
+
   let content
   if (query.data?.projects.length === 0) {
     content = <NoneYet hostId={hostId} title={NO_MATCH.all} />
@@ -202,7 +211,7 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, o
           <ul aria-label="Compose projects" className="flex flex-col gap-4">
             {shown.map((p) => (
               <li key={p.name}>
-                <ProjectCard hostId={hostId} project={p} updates={data} updating={updating(p.name)} onChange={setPending} onUpdate={onUpdate} onWindow={onWindow} onSignIn={onSignIn} />
+                <ProjectCard hostId={hostId} project={p} updates={data} updating={updating(p.name)} noCompose={composeIssue !== undefined} onChange={setPending} onUpdate={onUpdate} onWindow={onWindow} onSignIn={onSignIn} />
               </li>
             ))}
           </ul>
@@ -214,6 +223,7 @@ export function ProjectsTab({ hostId, updates, isUpdating, onUpdate, onWindow, o
   return (
     <div className="flex flex-col gap-4">
       <ReadState what="the projects" read={query} />
+      <ComposeIssueNote issue={composeIssue} />
       {content}
       <DockerChange
         hostId={hostId}

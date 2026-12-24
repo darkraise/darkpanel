@@ -18,7 +18,7 @@ import { StatusDot } from "@/components/visual/status-dot"
 import { stateVariant } from "@/lib/badges"
 import { formatTime, formatUptime } from "@/lib/format"
 import { focusableScroller } from "@/lib/table"
-import { DOCKER_MODULE, dockerKey, type DockerContainer } from "@/modules/docker/types"
+import { DOCKER_MODULE, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
 import type { Summary } from "@/modules/hostinfo/summary-page"
 import { Tile, TileSkeleton } from "@/modules/system/tile"
@@ -214,9 +214,22 @@ function DockerTile({ host }: { host: Host }) {
     queryFn: () => readResource<{ containers: DockerContainer[] }>(host.id, DOCKER_MODULE, "containers"),
     enabled: readable(host, DOCKER_MODULE),
   })
+  const engine = useQuery({
+    queryKey: dockerKey(host.id, "engine"),
+    queryFn: () => readResource<DockerEngine>(host.id, DOCKER_MODULE, "engine"),
+    enabled: readable(host, DOCKER_MODULE),
+  })
+  const issue = engine.data?.composeIssue
   return (
     <GatedTile host={host} module={DOCKER_MODULE} title="Docker" read={{ pending: containers.isPending, error: containers.error, known: containers.data !== undefined }}>
       {containers.data !== undefined && <StatusDonut label="Containers" segments={containerSegments(containers.data.containers)} />}
+      {issue !== undefined && (
+        <p className="flex items-center gap-1 text-sm">
+          <StatusDot status="warn" label="Warning" />
+          Compose cannot run
+          <InfoTip label="Why Compose cannot run">{issue.command === undefined ? issue.reason : `${issue.reason}. Run on the host: ${issue.command}`}</InfoTip>
+        </p>
+      )}
     </GatedTile>
   )
 }

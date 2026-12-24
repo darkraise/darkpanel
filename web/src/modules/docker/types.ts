@@ -1,3 +1,4 @@
+import type { ComposeIssue } from "@/api/types"
 import type { Status } from "@/components/visual/status"
 
 export const DOCKER_MODULE = "docker"
@@ -17,6 +18,7 @@ export interface DockerEngine {
   containers: number
   running: number
   images: number
+  composeIssue?: ComposeIssue
 }
 
 export interface DockerPort {

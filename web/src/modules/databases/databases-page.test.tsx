@@ -180,6 +180,31 @@ describe("the instances", () => {
     expect(screen.queryByText("Kept data volumes")).toBeNull()
   })
 
+  test("where Compose cannot run, says why and disables what needs it", async () => {
+    const issue = { reason: "/usr/local/lib/docker/cli-plugins/docker-compose is owned by uid 1000, not root", command: "sudo rm /usr/local/lib/docker/cli-plugins/docker-compose" }
+    const [first, exited] = [instancesDefault.instances[0]!, instancesUnhealthy[1]!]
+    const instances = [first, exited, { ...exited, name: "gone", state: "missing" }]
+    const { user } = setup({ routes: { [LIST]: ok({ ...instancesDefault, instances, composeIssue: issue }) } })
+    expect(await screen.findByText(`${issue.reason}.`)).toBeTruthy()
+    expect(screen.getByText(issue.command)).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Add database instance" }) as HTMLButtonElement).disabled).toBe(true)
+    const off = async (of: string) => {
+      await press(user, `Actions for ${of}`)
+      const items = await screen.findAllByRole("menuitem")
+      const names = items.filter((i) => i.getAttribute("aria-disabled") === "true").map((i) => i.textContent)
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+      return names
+    }
+    expect(await off(first.name)).toEqual(["Update", "Remove"])
+    expect(await off(exited.name)).toEqual(["Remove"])
+    expect(await off("gone")).toEqual(["Start", "Remove"])
+    const sheet = await openSheet(user, exited.name)
+    expect(within(sheet).getByText("Compose cannot run on this host")).toBeTruthy()
+    expect((within(sheet).getByRole("button", { name: "Start" }) as HTMLButtonElement).disabled).toBe(false)
+    expect((within(sheet).getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   test("a failed read has Retry", async () => {
     let fail = true
     const { user } = setup({ routes: { [LIST]: () => (fail ? problem(503, "unavailable", "the host is offline") : ok(instancesDefault)) } })

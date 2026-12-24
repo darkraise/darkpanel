@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
+import { ComposeIssueNote } from "@/components/compose-issue"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, SectionTitle } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
@@ -16,7 +17,7 @@ import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/retu
 import { useReviews } from "@/lib/reviews"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
-import { databasesKey, engineText, healthStatus, isUp, onHost, stateStatus, type Instance, type InstanceDetail, type InstanceList, type KeptVolume, type NewSecret, type Review, type SuperuserSecret } from "./databases"
+import { databasesKey, engineText, healthStatus, isUp, onHost, startNeedsCompose, stateStatus, type Instance, type InstanceDetail, type InstanceList, type KeptVolume, type NewSecret, type Review, type SuperuserSecret } from "./databases"
 import { AddDatabaseForm, AddUserForm, AutoUpdateForm, CreateForm, RemoveForm } from "./forms"
 import { InstanceSheet } from "./instance-sheet"
 import { PasswordDialog, SuperuserDialog, type NewPassword } from "./password-dialog"
@@ -31,17 +32,17 @@ type Form = { kind: "create" } | { kind: "updates" | "remove"; instance: Instanc
 
 type MenuPick = Review | "updates" | "remove"
 
-function InstanceMenu({ instance, admin, onPick }: { instance: Instance; admin: boolean; onPick: (i: Instance, p: MenuPick) => void }) {
+function InstanceMenu({ instance, admin, noCompose, onPick }: { instance: Instance; admin: boolean; noCompose: boolean; onPick: (i: Instance, p: MenuPick) => void }) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((p: MenuPick) => onPick(instance, p))
   const { name } = instance
-  const items: [string, MenuPick][] = isUp(instance)
+  const items: [label: string, pick: MenuPick, needsCompose?: boolean][] = isUp(instance)
     ? [
         ["Stop", stopOf(name)],
         ["Restart", restartOf(name)],
-        ["Update", updateOf(name)],
+        ["Update", updateOf(name), true],
       ]
-    : [["Start", startOf(name)]]
-  if (admin) items.push(["Automatic updates", "updates"], ["Remove", "remove"])
+    : [["Start", startOf(name), startNeedsCompose(instance)]]
+  if (admin) items.push(["Automatic updates", "updates"], ["Remove", "remove", true])
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -50,8 +51,8 @@ function InstanceMenu({ instance, admin, onPick }: { instance: Instance; admin: 
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
-        {items.map(([label, item]) => (
-          <DropdownMenuItem key={label} onSelect={() => pick(item)}>
+        {items.map(([label, item, needsCompose]) => (
+          <DropdownMenuItem key={label} disabled={noCompose && needsCompose === true} onSelect={() => pick(item)}>
             {label}
           </DropdownMenuItem>
         ))}
@@ -60,7 +61,7 @@ function InstanceMenu({ instance, admin, onPick }: { instance: Instance; admin: 
   )
 }
 
-function InstancesTable({ instances, operator, admin, onOpen, onPick }: { instances: Instance[]; operator: boolean; admin: boolean; onOpen: (name: string) => void; onPick: (i: Instance, p: MenuPick) => void }) {
+function InstancesTable({ instances, operator, admin, noCompose, onOpen, onPick }: { instances: Instance[]; operator: boolean; admin: boolean; noCompose: boolean; onOpen: (name: string) => void; onPick: (i: Instance, p: MenuPick) => void }) {
   return (
     <div className={STACKED_FRAME}>
       <Table aria-label="Database instances" ref={focusableScroller("Database instances table")} className={STACKED_TABLE}>
@@ -118,7 +119,7 @@ function InstancesTable({ instances, operator, admin, onOpen, onPick }: { instan
                 {operator && (
                   <TableCell className={STACKED_CELL}>
                     <div className="flex w-full justify-end">
-                      <InstanceMenu instance={i} admin={admin} onPick={onPick} />
+                      <InstanceMenu instance={i} admin={admin} noCompose={noCompose} onPick={onPick} />
                     </div>
                   </TableCell>
                 )}
@@ -225,8 +226,9 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
     else setReview(p)
   }
 
+  const composeIssue = list.data?.composeIssue
   const add = (
-    <Button disabled={list.data === undefined} onClick={() => setForm({ kind: "create" })}>
+    <Button disabled={list.data === undefined || composeIssue !== undefined} onClick={() => setForm({ kind: "create" })}>
       Add database instance
     </Button>
   )
@@ -240,7 +242,7 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
         ) : (
           <>
             {admin && <div className="flex justify-end">{add}</div>}
-            <InstancesTable instances={instances} operator={operator} admin={admin} onOpen={setSheet} onPick={pick} />
+            <InstancesTable instances={instances} operator={operator} admin={admin} noCompose={composeIssue !== undefined} onOpen={setSheet} onPick={pick} />
           </>
         )}
         {keptVolumes.length > 0 && <KeptVolumes volumes={keptVolumes} onDelete={admin ? (v) => setReview(deleteVolumeOf(v.name)) : undefined} />}
@@ -255,6 +257,7 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
         Databases
       </h2>
       <ReadState what="the database instances" read={list} />
+      <ComposeIssueNote issue={composeIssue} />
       {body}
       {opened !== undefined && (
         <InstanceSheet
@@ -262,6 +265,7 @@ export function DatabasesPage({ hostId }: { hostId: string }) {
           hostId={hostId}
           host={host}
           instance={opened}
+          composeIssue={composeIssue}
           operator={operator}
           admin={admin}
           covered={covered}

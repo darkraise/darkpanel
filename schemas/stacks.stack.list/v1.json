@@ -55,6 +55,22 @@
           "at"
         ]
       },
+      "ComposeIssue": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "What keeps Compose from running as root on this host."
+          },
+          "command": {
+            "type": "string",
+            "description": "The command that puts it right, for a shell on the host."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ]
+      },
       "StackList": {
         "properties": {
           "stacks": {
@@ -62,6 +78,10 @@
               "$ref": "#/$defs/StackRow"
             },
             "type": "array"
+          },
+          "composeIssue": {
+            "$ref": "#/$defs/ComposeIssue",
+            "description": "Why no stack can be deployed or updated on this host; absent when they can."
           }
         },
         "type": "object",
