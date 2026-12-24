@@ -95,7 +95,7 @@ export function RuleForm({ rule, onCancel, onPlan }: { rule: AlertRule | null; o
             </SegmentGroup>
             {metric === "offline" && <p className="text-xs text-muted-foreground">Fires when a host has no connection for the whole duration.</p>}
             {metric === "load" && <p className="text-xs text-muted-foreground">The 1-minute load divided by the host's logical CPUs.</p>}
-            {metric === "disk" && <p className="text-xs text-muted-foreground">Checked on each mounted filesystem.</p>}
+            {metric === "disk" && <p className="text-xs text-muted-foreground">Checked on each local filesystem; network drives are not measured.</p>}
           </div>
           {metric !== "offline" && (
             <div className="flex flex-col gap-2">
