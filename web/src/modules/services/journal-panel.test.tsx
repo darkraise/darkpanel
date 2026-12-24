@@ -40,6 +40,10 @@ describe("resume", () => {
     expect(resume(lines(e(7, "b"), e(8, "c")), e(6, "a"))).toEqual({ held: [], gap: false })
   })
 
+  test("one that starts earlier within the first second held does too", () => {
+    expect(resume(lines(e(7, "b"), e(7, "c"), e(8, "end")), e(7, "a"))).toEqual({ held: [], gap: false })
+  })
+
   test("among lines of one time it says that some may be missing", () => {
     expect(resume(lines(e(7, "b"), e(7, "c")), e(7, "a"))).toEqual({ held: [], gap: true })
   })

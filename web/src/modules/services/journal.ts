@@ -34,10 +34,13 @@ export function resume(held: JournalLine[], first: JournalEntry): { held: Journa
   const at = held.findIndex((e) => same(e, first))
   if (at >= 0) return { held: held.slice(0, at), gap: false }
   const start = held[0]
-  if (start === undefined || first.time < start.time) return { held: [], gap: false }
+  if (start === undefined) return { held: [], gap: false }
   // All of one time: first may stand before or after them, and in either case
   // the page says that lines may be missing.
   if (held.every((e) => e.time === first.time)) return { held: [], gap: true }
+  // With later lines held too, one of start's time that is not held is one of
+  // those before start.
+  if (first.time <= start.time) return { held: [], gap: false }
   return { held, gap: true }
 }
 
