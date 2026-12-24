@@ -55,6 +55,11 @@ func TestInstallRefusesATakenAddressBeforeItChangesAnything(t *testing.T) {
 		{"the web port, also when the program listens everywhere and on the port after it",
 			fakeAddrs{listeners: map[string]netstat.Process{"0.0.0.0:8080": docker, "[::1]:8080": docker, "[::1]:8081": {}}}, nil,
 			[]string{"127.0.0.1:8080 is in use by docker-proxy (process 812): choose another port for the web UI with --web-port 8082"}},
+		{"the web port, with the ports after it asked for", fakeAddrs{listeners: map[string]netstat.Process{"127.0.0.1:8080": docker}},
+			func(c *Config) {
+				c.WebListen, c.AgentListen = []string{"https://127.0.0.1:8081", "http://203.0.113.7:8083"}, []string{"127.0.0.1:8082"}
+			},
+			[]string{"127.0.0.1:8080 is in use by docker-proxy (process 812): choose another port for the web UI with --web-port 8083"}},
 		{"IPv6 loopback alone", fakeAddrs{listeners: map[string]netstat.Process{"[::1]:8080": docker}}, nil,
 			[]string{"[::1]:8080 is in use by docker-proxy (process 812): choose another port for the web UI with --web-port 8081"}},
 		{"the chosen web port", fakeAddrs{listeners: map[string]netstat.Process{"127.0.0.1:7442": {}}}, func(c *Config) { c.WebPort = 7442 },

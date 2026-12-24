@@ -285,12 +285,20 @@ func (in *installer) checkAddresses(ctx context.Context, webPort uint16) error {
 	return nil
 }
 
-// nextFree is the first port after port that is free on loopback, 0 for none.
+// nextFree is the first port after port that is free on loopback and that the
+// command does not use there itself, 0 for none.
 func (in *installer) nextFree(ctx context.Context, port uint16) uint16 {
+	used := map[uint16]bool{listen.AgentPort: true}
+	for _, s := range in.command.web {
+		used[s.Addr.Port()] = used[s.Addr.Port()] || s.Addr.Addr().IsLoopback()
+	}
+	for _, a := range in.command.agent {
+		used[a.Port()] = used[a.Port()] || a.Addr().IsLoopback()
+	}
 	for p := int(port) + 1; p <= 65535; p++ {
 		v4 := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(p)) //nolint:gosec // G115: at most 65535
 		v6 := netip.AddrPortFrom(netip.IPv6Loopback(), v4.Port())
-		if p == listen.AgentPort || !in.free(ctx, v4) || errors.Is(in.tryBind(ctx, listen.Endpoint{Addr: v6}), syscall.EADDRINUSE) {
+		if used[v4.Port()] || !in.free(ctx, v4) || errors.Is(in.tryBind(ctx, listen.Endpoint{Addr: v6}), syscall.EADDRINUSE) {
 			continue
 		}
 		return v4.Port()
