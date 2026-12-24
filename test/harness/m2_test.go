@@ -10,7 +10,6 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
-	mrand "math/rand/v2"
 	"net"
 	"path"
 	"path/filepath"
@@ -145,8 +144,8 @@ func bootFleet(ctx context.Context, t *testing.T) *fleet {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := 20000 + mrand.IntN(20000) //nolint:gosec // G404: a link port, not a secret
-	privPort := port + 1
+	lab := NewLab(t)
+	port, privPort := lab.McastPort, lab.PrivMcastPort
 	t.Logf("%s: run directory %s, internet link %s:%d, private link %s:%d", o.ID, dir, vm.McastGroup, port, vm.McastGroup, privPort)
 	vms := bootVMs(ctx, t, dir, []vm.Config{
 		{

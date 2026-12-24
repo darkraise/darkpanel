@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
@@ -111,9 +110,7 @@ func bootPair(ctx context.Context, t *testing.T) pair {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each matrix job has a runner of its own; the random port keeps two runs
-	// on one machine off each other's link.
-	port := 20000 + rand.IntN(20000) //nolint:gosec // G404: a link port, not a secret
+	port := NewLab(t).McastPort
 	t.Logf("%s: run directory %s, multicast link %s:%d", o.ID, dir, vm.McastGroup, port)
 	vms := bootVMs(ctx, t, dir, []vm.Config{
 		{

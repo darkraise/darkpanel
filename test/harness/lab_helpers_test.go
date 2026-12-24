@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"net/netip"
 	"path/filepath"
 	"regexp"
@@ -33,12 +34,12 @@ const labRoleMax = 31
 // from it stays a short hostname.
 const labSlugMax = 24
 
-// The multicast ports of the labs: a process picks a random even base in
-// [labPortMin, labPortMin+labPortSpan), above the ports TestM1 and TestM2
-// draw (20000 to 40001), and lab i uses base+2i and base+2i+1.
+// The multicast ports of the labs: a process takes one of labPortBlocks blocks of
+// ports from labPortMin on, and lab i uses base+2i and base+2i+1 of its block.
 const (
-	labPortMin  = 40100
-	labPortSpan = 9500
+	labPortMin    = 40100
+	labPortBlock  = 2 * (labIndexes + 1)
+	labPortBlocks = 18
 )
 
 // NIC names one of a VM's network interfaces in a lab MAC address.
@@ -78,7 +79,34 @@ func newLabAllocator(base int) *labAllocator {
 	return &labAllocator{base: base, byName: map[string]int{}}
 }
 
-var labs = newLabAllocator(labPortMin + 2*rand.IntN(labPortSpan/2)) //nolint:gosec // G404: a link port, not a secret
+// labs is the process's allocator. The block's first port, which no lab uses, stays
+// bound for as long as the process runs: QEMU shares a multicast port with whoever
+// has it, so two processes in one block would join their labs' links.
+var labs = sync.OnceValues(func() (*labAllocator, error) {
+	base, claim, err := claimLabPorts()
+	if err != nil {
+		return nil, err
+	}
+	labPortClaim = claim
+	return newLabAllocator(base), nil
+})
+
+// labPortClaim keeps the claim from the garbage collector, which would close it.
+var labPortClaim net.PacketConn
+
+// claimLabPorts returns the base of a block of ports that no other process holds,
+// and the socket that holds it.
+func claimLabPorts() (int, net.PacketConn, error) {
+	var err error
+	for _, block := range rand.Perm(labPortBlocks) { //nolint:gosec // G404: a link port, not a secret
+		base := labPortMin + block*labPortBlock
+		var claim net.PacketConn
+		if claim, err = net.ListenPacket("udp4", fmt.Sprintf("127.0.0.1:%d", base)); err == nil {
+			return base, claim, nil
+		}
+	}
+	return 0, nil, fmt.Errorf("harness: every block of lab ports is taken: %w", err)
+}
 
 // index returns name's lab index.
 func (a *labAllocator) index(name string) (int, error) {
@@ -150,7 +178,11 @@ func NewLab(tb testing.TB) *Lab {
 	if base == "" {
 		base = tb.TempDir()
 	}
-	l, err := labs.lab(tb.Name(), base)
+	a, err := labs()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	l, err := a.lab(tb.Name(), base)
 	if err != nil {
 		tb.Fatal(err)
 	}

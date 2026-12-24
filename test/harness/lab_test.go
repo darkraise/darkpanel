@@ -82,8 +82,32 @@ func TestLabAllocator(t *testing.T) {
 	if b := newLabAllocator(labPortMin); mustIndex(t, b, "TestM3") != first.Index {
 		t.Error("a name's first index depends on more than the name")
 	}
-	if labPortMin <= 40001 || labPortMin+labPortSpan+2*labIndexes+1 > 65535 {
-		t.Errorf("lab ports [%d, %d] overlap TestM1's and TestM2's or leave the port range", labPortMin, labPortMin+labPortSpan+2*labIndexes+1)
+	if last := labPortMin + labPortBlocks*labPortBlock - 1; last > 65535 {
+		t.Errorf("lab ports [%d, %d] leave the port range", labPortMin, last)
+	}
+}
+
+// TestLabPorts: each process gets a block of its own, whose last lab ends before
+// the next block. It holds only a few, since a harness run beside it needs one.
+func TestLabPorts(t *testing.T) {
+	if last := 2*labIndexes + 1; last >= labPortBlock {
+		t.Errorf("the last lab of a block uses its port %d, and a block has %d", last, labPortBlock)
+	}
+	held := map[int]bool{}
+	for range 4 {
+		base, claim, err := claimLabPorts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = claim.Close() })
+		if held[base] || (base-labPortMin)%labPortBlock != 0 {
+			t.Errorf("the base %d is held already or starts no block", base)
+		}
+		held[base] = true
+		if c, err := net.ListenPacket("udp4", claim.LocalAddr().String()); err == nil {
+			_ = c.Close()
+			t.Errorf("another socket gets the port %s of a claim", claim.LocalAddr())
+		}
 	}
 }
 
