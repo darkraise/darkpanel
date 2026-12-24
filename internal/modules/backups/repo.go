@@ -293,6 +293,30 @@ func (repoAttach) Plan(ctx context.Context, env core.Env, in AttachInput) (core.
 	}, nil
 }
 
+// openTimeout bounds a try to open the repository of a setup. restic repeats
+// for 15 minutes what no repetition cures, such as a certificate that the host
+// does not trust or a bucket that is not there. Tests shorten it.
+var openTimeout = time.Minute
+
+// retried is what restic prints before the reason of a call that it repeats.
+var retried = lazyregexp.New(`(?m)^.* returned error, retrying after [^:\n]*: `)
+
+// openRepo reads the repository's config, and with it whether the destination
+// takes the credentials and the password opens the repository.
+func openRepo(ctx context.Context, rc resticCtx) error {
+	octx, cancel := context.WithTimeout(ctx, openTimeout)
+	defer cancel()
+	_, err := resticRun(octx, rc, "cat", "config", "--no-lock")
+	if err == nil || ctx.Err() != nil || octx.Err() == nil {
+		return err
+	}
+	var cut *resticCut
+	if errors.As(err, &cut) {
+		return rc.exit(-1, retried.ReplaceAllString(cut.Stderr, ""))
+	}
+	return errcode.New(errcode.BackupsResticFailed, "it gave no answer within "+openTimeout.String())
+}
+
 func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo, error) {
 	if err := attachOutsideInit(env); err != nil {
 		return Repo{}, core.Definite(err)
@@ -309,7 +333,7 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 		return Repo{}, err
 	}
 	secrets := []string{in.Password, in.Secret, rc.env["AWS_ACCESS_KEY_ID"]}
-	_, err = resticRun(ctx, rc, "cat", "config", "--no-lock")
+	err = openRepo(ctx, rc)
 	switch {
 	case in.Existing && err == nil:
 	case in.Existing && wrongPassword(err):
@@ -458,7 +482,7 @@ func repoCheck(ctx context.Context, env core.Env, in CheckInput) (core.Revealed[
 	if err != nil {
 		return core.Revealed[CheckResult]{}, err
 	}
-	_, err = resticRun(ctx, rc, "cat", "config", "--no-lock")
+	err = openRepo(ctx, rc)
 	switch {
 	case err == nil:
 	case wrongPassword(err):

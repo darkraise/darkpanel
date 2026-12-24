@@ -772,3 +772,24 @@ func TestCredentialsKeepLocation(t *testing.T) {
 		t.Errorf("a new sftp base path: %v, want %s", err, errcode.PlanStateChanged)
 	}
 }
+
+// A setup ends soon with what restic said when the destination cannot be opened.
+func TestRepoAttachEndsWhatRetryingCannotCure(t *testing.T) {
+	old := openTimeout
+	openTimeout = 10 * time.Millisecond
+	t.Cleanup(func() { openTimeout = old })
+	const again = "Stat(<config/>) returned error, retrying after 1.111165796s: "
+	for _, c := range []struct{ name, stderr, code, reason string }{
+		{"an unknown certificate", again + `Head "https://minio:9000/b/p/web-1/config": tls: failed to verify certificate: x509: certificate signed by unknown authority` + "\n",
+			string(errcode.BackupsResticFailed), "tls: failed to verify certificate: x509: certificate signed by unknown authority"},
+		{"a missing bucket", again + "The specified bucket does not exist\n", string(errcode.BackupsResticFailed), "The specified bucket does not exist"},
+		{"no answer", "", string(errcode.BackupsResticFailed), "no answer within"},
+	} {
+		env := core.Env{Exec: &stuckRunner{stderr: c.stderr}, Tools: fakeTools{}, Call: core.CallContext{ParentAction: ID + ".repo.init"}}
+		_, err := repoAttach{}.Apply(context.Background(), env, attachInput(false))
+		if e := errcode.From(err); string(e.Code) != c.code || !strings.HasPrefix(e.Detail, "restic could not open the destination: ") ||
+			!strings.Contains(e.Detail, c.reason) || strings.Contains(e.Detail, "retrying") || strings.Contains(e.Detail, "minio") {
+			t.Errorf("%s: %v, want %s with %q", c.name, err, c.code, c.reason)
+		}
+	}
+}

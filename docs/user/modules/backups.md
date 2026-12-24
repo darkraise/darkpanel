@@ -295,12 +295,17 @@ setup fails after the host made the repository, set it up again with the
 existing one: the kit then shows the password, and says that only the host
 vouches for it.
 
+The host tries for a minute to open the destination. A setup fails after that
+with the reason restic gave, such as a certificate that the host does not trust
+or a bucket that does not exist.
+
 The controller runs one setup at a time, and each waits for its host. Nothing
 bounds how long that takes, so a host that has gone silent holds up the setups
 of the others and the delete of its destination. Give such a setup up with
 **Release** on the page of its change, or with
 `darkpanel change release <id> --reason <why>`: the others go on at once. What the
-host still does is not stopped. The tab where the setup was started says that it
+host still does is not stopped: until it ends, which can take 15 minutes from
+its start, other changes of that host's backups are refused with `lock.held`. The tab where the setup was started says that it
 was given up, and shows no kit. A setup also waits for a host that was revoked,
 and goes on once the host is enrolled again. The setup of a host that was deleted
 ends by itself.
