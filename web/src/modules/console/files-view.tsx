@@ -14,6 +14,7 @@ import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage } from "@/api/client"
 import { BusyButton, LeavingButton } from "@/components/busy-button"
+import { formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { FileEditor } from "./file-editor"
 import {
@@ -57,10 +58,6 @@ function shownName(e: FileInfo): string {
   if (e.type === "dir") return `${e.name}/`
   if (e.type === "symlink") return `${e.name} → ${e.target ?? ""}`
   return e.name
-}
-
-function modified(iso: string): string {
-  return iso.slice(0, 16).replace("T", " ")
 }
 
 // MenuItem is one row-menu item, disabled with its reason on a line inside
@@ -492,7 +489,7 @@ export function FilesView({ hostId }: { hostId: string }) {
                   <TableCell className="whitespace-nowrap">{e.type === "dir" ? "" : formatSize(e.size)}</TableCell>
                   <TableCell className="font-mono text-xs">{e.mode}</TableCell>
                   <TableCell className="min-w-40 whitespace-normal wrap-anywhere">{`${e.owner}:${e.group}`}</TableCell>
-                  <TableCell className="whitespace-nowrap">{modified(e.modified)}</TableCell>
+                  <TableCell className="whitespace-nowrap">{formatTime(e.modified)}</TableCell>
                   <TableCell>
                     <EntryMenu entry={e} onPick={onPick} />
                   </TableCell>

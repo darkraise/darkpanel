@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { Trash2 } from "lucide-react"
 import { readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
-import { formatBytes } from "@/lib/format"
+import { formatBytes, formatDay } from "@/lib/format"
 import { DockerChange } from "./docker-change"
 import { DOCKER_MODULE, dockerKey, type DockerImage } from "./types"
 import { Can } from "@/session/can"
@@ -54,7 +54,7 @@ function ImageTable({ images, onRemove }: { images: DockerImage[]; onRemove: (i:
             </TableCell>
             <TableCell className="font-mono">{i.id.replace(/^sha256:/, "").slice(0, 12)}</TableCell>
             <TableCell>{formatBytes(i.size)}</TableCell>
-            <TableCell>{i.created.slice(0, 10)}</TableCell>
+            <TableCell>{formatDay(i.created, true)}</TableCell>
             <TableCell>{i.containers.length === 0 ? "—" : i.containers.join(", ")}</TableCell>
             <TableCell>
               <Can need="operate"><Button size="sm" variant="outline" aria-label={`Remove image ${imageName(i)}`} disabled={i.containers.length > 0} onClick={() => onRemove(i)}>

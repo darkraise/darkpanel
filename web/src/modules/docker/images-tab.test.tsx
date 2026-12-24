@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
+import { formatDay } from "@/lib/format"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler, type StubResponse } from "@/test/utils"
 import { dkImage } from "./fixtures"
 import { ImagesTab } from "./images-tab"
@@ -41,8 +42,8 @@ test("the table shows each image's tags, short id, size, date and users", async 
   const rows = within(await screen.findByRole("table", { name: "Docker images" })).getAllByRole("row")
   expect(rows).toHaveLength(3)
   const cells = (row: HTMLElement | undefined) => within(row as HTMLElement).getAllByRole("cell").slice(0, 5).map((c) => c.textContent)
-  expect(cells(rows[1])).toEqual(["nginx:1.27, nginx:latest", "0123456789ab", "100 MiB", "2026-10-01", "web, proxy"])
-  expect(cells(rows[2])).toEqual(["<none>dangling", "aaaabbbbcccc", "1.5 GiB", "2026-08-01", "—"])
+  expect(cells(rows[1])).toEqual(["nginx:1.27, nginx:latest", "0123456789ab", "100 MiB", formatDay(imNginx.created, true), "web, proxy"])
+  expect(cells(rows[2])).toEqual(["<none>dangling", "aaaabbbbcccc", "1.5 GiB", formatDay(imOld.created, true), "—"])
 })
 
 test("Remove plans the first tag, or the id of an untagged image, and is off while a container uses the image", async () => {

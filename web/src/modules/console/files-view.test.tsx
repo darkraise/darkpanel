@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useNavigate } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
+import { formatTime } from "@/lib/format"
 import { filesDefault, filesWorst } from "@/modules/m11-fixtures"
 import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
 import { CONFLICT, ESCAPED_REASON, NOT_TEXT } from "./files"
@@ -83,6 +84,11 @@ describe("navigation and states", () => {
     expect(screen.getByTestId("location").textContent).toBe("/?path=%2Fvar%2Flog")
     await user.click(await screen.findByRole("button", { name: "/" }))
     expect(screen.getByTestId("location").textContent).toBe("/?path=%2F")
+  })
+
+  test("a file's time is in the browser's time zone, as on the other pages", async () => {
+    render({})
+    expect((await screen.findAllByText(formatTime("2026-11-25T18:02:11Z"))).length).toBeGreaterThan(0)
   })
 
   test("2000 entries render with Show more, which asks the next page by its cursor", async () => {
