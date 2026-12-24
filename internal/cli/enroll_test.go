@@ -106,6 +106,19 @@ func TestEnrollmentAsksForTheCodeAgain(t *testing.T) {
 	}
 }
 
+// TestAWrongUserNameComesBeforeThePassword: nothing is asked for, and nothing
+// sent, for a name that is refused.
+func TestAWrongUserNameComesBeforeThePassword(t *testing.T) {
+	sock := newFakeSocket(t)
+	const want = "/username: must have 1 to 64 characters, each a-z, 0-9, hyphen, dot or underscore, and start with a-z or 0-9\n"
+	for _, command := range []string{"create", "reset-password", "reset-totp", "activate"} {
+		_, errOut, exit := cliEnv{terminal: true}.run(t, "user", command, "--username", "Büro", "--socket", sock)
+		if exit != ExitError || !strings.HasSuffix(errOut, want) || strings.Contains(errOut, "assword") || strings.Contains(errOut, "Code") {
+			t.Errorf("user %s: exit %d, err %q", command, exit, errOut)
+		}
+	}
+}
+
 func TestUserCreateWithoutTerminal(t *testing.T) {
 	code, err := auth.TOTPCode(testTOTPSecret, time.Now())
 	if err != nil {

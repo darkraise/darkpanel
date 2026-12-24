@@ -55,7 +55,7 @@ func (a *app) runFollow(cmd *cobra.Command, ms core.ModuleStream, fields []input
 	if follow, _ := cmd.Flags().GetBool("follow"); !follow {
 		return usagef("%s is a stream; run it with --follow", cmd.CommandPath())
 	}
-	input, err := collectInput(cmd, fields, a.term)
+	input, err := collectInput(cmd, fields, a.term, nil)
 	if err != nil {
 		return err
 	}

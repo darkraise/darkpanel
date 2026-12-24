@@ -54,7 +54,7 @@ func v1r14Collect(t *testing.T, typ reflect.Type, args []string, stdin string, o
 			t.Error("a secret was read without echo")
 			return "", errors.New("unexpected secret read")
 		}}
-	raw, err := collectInput(cmd, fields, term)
+	raw, err := collectInput(cmd, fields, term, nil)
 	return string(raw), prompts.String(), in.reads, err
 }
 

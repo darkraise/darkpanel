@@ -78,6 +78,13 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 		return usagef("required flag --username not set")
 	}
 	input := map[string]any{"username": username}
+	known, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	if err := checkKnown(def)(known); err != nil {
+		return err
+	}
 	if def.Spec.Name == actionUserCreate {
 		password, err := a.newPassword()
 		if err != nil {

@@ -19,7 +19,7 @@ const annotationReveal = "darkpanel.reveal"
 // 1.14). It has no --local form: a reveal is authorized and audited by the
 // controller, never by the agent socket.
 func (a *app) runReveal(cmd *cobra.Command, def core.ActionDef, fields []inputField) error {
-	input, err := collectInput(cmd, fields, a.term)
+	input, err := collectInput(cmd, fields, a.term, checkKnown(def))
 	if err != nil {
 		return err
 	}

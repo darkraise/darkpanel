@@ -202,7 +202,7 @@ func (a *app) runMutating(cmd *cobra.Command, def core.ActionDef, fields []input
 	if err != nil {
 		return err
 	}
-	input, err := collectInput(cmd, fields, a.term)
+	input, err := collectInput(cmd, fields, a.term, checkKnown(def))
 	if err != nil {
 		return err
 	}

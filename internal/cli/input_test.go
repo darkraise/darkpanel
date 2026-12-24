@@ -119,7 +119,7 @@ func collect(t *testing.T, args []string, stdin string, onTerminal bool, secrets
 			secrets = secrets[1:]
 			return s, nil
 		}}
-	raw, err := collectInput(cmd, fields, term)
+	raw, err := collectInput(cmd, fields, term, nil)
 	return string(raw), prompts.String(), err
 }
 

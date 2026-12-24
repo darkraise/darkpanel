@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 )
 
@@ -260,8 +261,10 @@ func flagValue(cmd *cobra.Command, f inputField) (any, error) {
 // collectInput builds the input object: the --input document, overridden
 // by the flags that were set, then every secret string still missing, read in
 // schema order from the terminal or standard input. A required boolean that
-// is missing is false; any other missing required field is a usage error.
-func collectInput(cmd *cobra.Command, fields []inputField, term *terminal) (json.RawMessage, error) {
+// is missing is false; any other missing required field is a usage error. check,
+// when it is set, sees the input before the first secret is asked for, so
+// nobody types a password for a name that is refused.
+func collectInput(cmd *cobra.Command, fields []inputField, term *terminal, check func(json.RawMessage) error) (json.RawMessage, error) {
 	obj := map[string]json.RawMessage{}
 	if fl := cmd.Flags().Lookup("input"); fl != nil && fl.Value.String() != "" {
 		var err error
@@ -298,6 +301,16 @@ func collectInput(cmd *cobra.Command, fields []inputField, term *terminal) (json
 		if _, ok := obj[f.Name]; ok || !f.Secret || f.Type == "" {
 			continue
 		}
+		if check != nil {
+			known, err := json.Marshal(obj)
+			if err != nil {
+				return nil, err
+			}
+			if err := check(known); err != nil {
+				return nil, err
+			}
+			check = nil
+		}
 		s, err := term.secret(f.Name + ": ")
 		if errors.Is(err, io.EOF) {
 			return nil, usagef("no value for %s: run on a terminal, or give one line per secret on standard input", f.Name)
@@ -310,6 +323,30 @@ func collectInput(cmd *cobra.Command, fields []inputField, term *terminal) (json
 		}
 	}
 	return json.Marshal(obj)
+}
+
+// checkKnown returns the check of collectInput for def: it refuses what def's
+// schema refuses about the values that are there.
+func checkKnown(def core.ActionDef) func(json.RawMessage) error {
+	return func(known json.RawMessage) error {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(known, &obj); err != nil {
+			return err
+		}
+		var refused *errcode.Error
+		err := schema.NewValidator().ValidateInput(def, known)
+		if !errors.As(err, &refused) || refused.Code != errcode.InvalidInput {
+			return err
+		}
+		refused.Fields = slices.DeleteFunc(refused.Fields, func(f errcode.FieldError) bool {
+			name, _, _ := strings.Cut(strings.TrimPrefix(f.Path, "/"), "/")
+			return obj[name] == nil
+		})
+		if len(refused.Fields) == 0 {
+			return nil
+		}
+		return localError(refused)
+	}
 }
 
 // readInputDoc reads --input: a JSON object from path, or from standard
