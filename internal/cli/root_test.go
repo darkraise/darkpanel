@@ -226,7 +226,7 @@ func TestUnknownCommandIsNamed(t *testing.T) {
 		{[]string{"change", "undoo", "--bogus"}, ExitUsage, `unknown command "undoo" for "darkpanel change"; did you mean undo?`},
 		{[]string{"demo", "item", "ls", "--help"}, ExitOK, `unknown command "ls" for "darkpanel demo item"`},
 		{[]string{"demo", "item", "--host", "web"}, ExitUsage, "unknown flag: --host"},
-		{[]string{"hosst"}, ExitUsage, "Did you mean this?\n    host\n"},
+		{[]string{"hosst"}, ExitUsage, "Did you mean this?\n      host\n"},
 	} {
 		out, errOut, code := cliEnv{}.run(t, c.args...)
 		if code != c.code || !strings.Contains(errOut, c.want) {
