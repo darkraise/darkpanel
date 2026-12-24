@@ -324,7 +324,9 @@ again itself, although Docker shows it as running all the time. So:
 
 - a start or restart of a container restarts the running ones that use its network
   after it, and `docker.compose.restart` does so for those outside the project.
-  An up does so when it starts a stopped container again;
+  An up does so when it starts a stopped container again. One that uses the network
+  of a container restarted so loses it in turn: the plan names it, and you restart
+  it yourself;
 - a stop names them. They have no network until both have started again, as a
   start of the stopped container in Darkpanel or the undo of the stop does;
 - Docker knows the other container by its ID. Once it is recreated or removed, a

@@ -76,10 +76,33 @@ func userLines(owners, users []dockerapi.ContainerJSON) []core.DiffLine {
 		case reconnectable(u):
 			lines = append(lines, core.DiffLine{Op: "+", Text: uses + ", and is restarted after it"})
 		case u.State.Running && !u.State.Restarting:
-			lines = append(lines, core.DiffLine{Op: "-", Text: uses + ", and has none from then on until you restart it"})
+			lines = append(lines, core.DiffLine{Op: "-", Text: uses + untilRestarted})
 		}
 	}
 	return lines
+}
+
+const untilRestarted = ", and has none from then on until you restart it"
+
+// furtherLines name the running containers that use the network of one of users, or
+// of one that does, and are neither among users nor among others: with users they
+// lose it, and nothing restarts them after these.
+func (k dk) furtherLines(ctx context.Context, users, others []dockerapi.ContainerJSON) ([]core.DiffLine, error) {
+	var lines []core.DiffLine
+	known := slices.Concat(users, others)
+	for next := users; len(next) > 0; known = append(known, next...) {
+		all, err := k.networkUsers(ctx, next...)
+		if err != nil {
+			return nil, err
+		}
+		further := slices.DeleteFunc(notIn(known, all), func(u dockerapi.ContainerJSON) bool { return !u.State.Running || u.State.Restarting })
+		for _, u := range further {
+			owner, _ := ownerIn(next, u)
+			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(owner) + untilRestarted})
+		}
+		next = further
+	}
+	return lines, nil
 }
 
 // lostLines say of users that the ones of owners whose network they use are made

@@ -295,6 +295,47 @@ func TestComposePlansNameWhatLosesItsNetwork(t *testing.T) {
 	check("up of a service that names the container", k.composeUp(), along, recreated)
 }
 
+// A restart reaches those alone that use the network of the container itself.
+func TestPlansNameWhoUsesARestartedUser(t *testing.T) {
+	const by = ", and has none from then on until you restart it"
+	h, k, _ := crSetup(t, true)
+	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))
+	hash := func(def core.ActionDef, want ...string) string {
+		t.Helper()
+		out, err := def.Handler.Plan(context.Background(), h.env(""), crIn("web"))
+		if err != nil || !slices.Equal(nuLines(out), want) {
+			t.Errorf("the plan says %q (%v), want %q", nuLines(out), err, want)
+		}
+		return out.StateHash
+	}
+	const side, stopped = "+container side uses the network of container web, and is restarted after it", "-container side uses the network of container web, and has none until both have started again"
+	alone := hash(k.containerRestart(), side)
+	h.docker.put(dkContainer("chain", dkRunning, nuUses("side")))
+	h.docker.put(dkContainer("down", nuUses("side")))
+	h.docker.put(dkContainer("last", dkRunning, nuUses("chain")))
+	const chain, last = "-container chain uses the network of container side" + by, "-container last uses the network of container chain" + by
+	if hash(k.containerRestart(), side, chain, last) == alone {
+		t.Error("a plan made before another container used the network of side has the same state hash")
+	}
+	hash(k.containerStop(), stopped, chain, last)
+
+	w := newUpWorld(t)
+	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "service:web"}, "web": `+csNginx+`}`, "")
+	w.add("web", 1)
+	w.add("side", 1, dkRunning, nuUses("shop-web-1"), func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil })
+	w.h.docker.put(dkContainer("outside", dkRunning, nuUses("shop-side-1")))
+	const uses, project = " uses the network of container ", "+container shop-side-1 uses the network of container shop-web-1, and is restarted after it"
+	check := func(verb string, def core.ActionDef, want ...string) {
+		t.Helper()
+		out, err := w.plan(def)
+		if err != nil || !slices.Equal(nuLines(out), want) {
+			t.Errorf("the plan of %s says %q (%v), want %q", verb, nuLines(out), err, want)
+		}
+	}
+	check("up", w.h.dk().composeUp(), project, "-container outside"+uses+"shop-side-1"+by)
+	check("restart", w.h.dk().composeRestart(), "+container outside"+uses+"shop-side-1, and is restarted after it")
+}
+
 func TestInspectNamesWhoseNetworkIsUsed(t *testing.T) {
 	h, k, _ := crSetup(t, true)
 	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))

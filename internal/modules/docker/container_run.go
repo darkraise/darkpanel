@@ -119,6 +119,11 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(c) + ", and has none until both have started again"})
 		}
 	}
+	further, err := h.k.furtherLines(ctx, users, nil)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	lines = append(lines, further...)
 	for _, l := range lines {
 		doc = append(doc, "\n"+l.Text...)
 	}

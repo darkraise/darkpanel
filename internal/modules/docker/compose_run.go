@@ -103,6 +103,19 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
+	reconnected := userLines(cs, restarts)
+	if len(restarts) > 0 {
+		// Compose restarts every container of the project itself.
+		var others []dockerapi.ContainerJSON
+		if v.word == "restart" {
+			others = cs
+		}
+		further, err := v.k.furtherLines(ctx, restarts, others)
+		if err != nil {
+			return core.PlanOutcome{}, err
+		}
+		reconnected = append(reconnected, further...)
+	}
 	diff := planCompose(r, strings.Join(v.args, " "))
 	if v.word != "up" {
 		diff = planKept(r, strings.Join(v.args, " "), "a "+v.word)
@@ -119,7 +132,7 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		case kept:
 			effect = "no container is recreated"
 		}
-		services = append(services, userLines(cs, restarts)...)
+		services = append(services, reconnected...)
 		diff = append(append(diff, services...), core.DiffLine{Op: " ", Text: effect})
 	case "down":
 		for _, c := range cs {
@@ -141,7 +154,7 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		if len(cs) == 0 {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "the project has no container"})
 		}
-		services = userLines(cs, restarts)
+		services = reconnected
 		diff = append(diff, services...)
 	}
 	out := core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r, cs, services...)}
