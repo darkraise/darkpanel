@@ -22,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -1416,6 +1417,32 @@ func TestWindowFollowsTheHostsTimeZone(t *testing.T) {
 		}
 		if p := icProject(icUpdates(t, h, k), "shop"); p.WindowOpen != step.open || p.UpdateDue != step.open {
 			t.Errorf("zone %s: %+v, want the window open: %t", step.zone, p, step.open)
+		}
+	}
+}
+
+// stoppedDocker is systemd on a host whose Docker somebody has stopped: it
+// waits at the socket.
+type stoppedDocker struct{ core.Units }
+
+func (stoppedDocker) State(context.Context, string) (core.UnitState, error) {
+	return core.UnitState{LoadState: "loaded", ActiveState: "active", SubState: "listening"}, nil
+}
+
+// The controller reads the update states every 20 seconds, and a connection
+// would start a Docker that somebody has stopped. The fake would answer.
+func TestImageReadsLeaveAStoppedDockerAlone(t *testing.T) {
+	h, k := icHost(t)
+	env := h.env("")
+	if _, err := (imagesUpdatesHandler{k}).Read(t.Context(), env, NoInput{}); err != nil {
+		t.Fatal(err)
+	}
+	env.Units = platform.ScopeUnits(stoppedDocker{}, Module().Manifest())
+	_, updates := imagesUpdatesHandler{k}.Read(t.Context(), env, NoInput{})
+	_, check := imagesCheckHandler{k}.Read(t.Context(), env, ImagesCheckInput{})
+	for what, err := range map[string]error{"updates": updates, "check": check} {
+		if errcode.From(err).Code != errcode.DockerEngineUnavailable {
+			t.Errorf("%s with a stopped Docker: %v, want %s", what, err, errcode.DockerEngineUnavailable)
 		}
 	}
 }

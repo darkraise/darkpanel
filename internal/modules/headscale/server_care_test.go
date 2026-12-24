@@ -14,6 +14,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -302,6 +303,17 @@ func TestKeyOnlyToServer(t *testing.T) {
 
 // TestStatusBusy: a server that a backup run or a restore in place has stopped is not shown as one that somebody
 // stopped, and it is not started meanwhile.
+// TestStatusLeavesAStoppedDockerAlone: the controller repeats the read, and a
+// connection would start a Docker that somebody has stopped.
+func TestStatusLeavesAStoppedDockerAlone(t *testing.T) {
+	r := newRig(t)
+	r.units.set(firewall.DockerSocket, true)
+	_, err := r.engine.Read(t.Context(), rigAdmin, action("server.status"), json.RawMessage(`{}`))
+	if errcode.From(err).Code != errcode.DockerEngineUnavailable {
+		t.Errorf("status with a stopped Docker: %v, want %s", err, errcode.DockerEngineUnavailable)
+	}
+}
+
 func TestStatusBusy(t *testing.T) {
 	r := peopled(t)
 	changes := append(changesOf(r), inside{"server.update", wire.UpdateInput{}})

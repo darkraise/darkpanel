@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
@@ -23,6 +24,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -112,6 +114,15 @@ func (k dk) imagesUpdates() core.ActionDef {
 // NoInput is the input of a read that takes none.
 type NoInput struct{}
 
+// mayAsk refuses the two reads that the controller repeats by itself on a host
+// whose Docker somebody has stopped, because a connection would start it again.
+func mayAsk(ctx context.Context, env core.Env) error {
+	if firewall.DockerStopped(ctx, env) {
+		return errcode.New(errcode.DockerEngineUnavailable, "Docker is stopped on this host")
+	}
+	return nil
+}
+
 type imagesCheckHandler struct{ k dk }
 
 // Read checks each reference in use, writes the answers to
@@ -124,6 +135,9 @@ type imagesCheckHandler struct{ k dk }
 // stores its answers too, so the next one asks no registry again.
 func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesCheckInput) (ImageUpdates, error) {
 	k := h.k
+	if err := mayAsk(ctx, env); err != nil {
+		return ImageUpdates{}, err
+	}
 	info, err := k.d.docker.Info(ctx)
 	if err != nil {
 		return ImageUpdates{}, engineError("engine", "", err)
@@ -421,6 +435,9 @@ func builtName(ref, project, service string) bool {
 // recorded projects as they are now. It writes nothing and asks no
 // registry.
 func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
+	if err := mayAsk(ctx, env); err != nil {
+		return ImageUpdates{}, err
+	}
 	info, err := k.d.docker.Info(ctx)
 	if err != nil {
 		return ImageUpdates{}, engineError("engine", "", err)

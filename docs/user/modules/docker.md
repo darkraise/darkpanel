@@ -20,6 +20,11 @@ that, the module reports itself unavailable, and its actions fail with
 `docker.engine_unavailable` and the reason, for example that the socket is
 missing, that the daemon does not answer, or that the API is older than `1.44`.
 
+A Docker that you have stopped stays stopped, although systemd waits at its
+socket and would start it at the first question: what Darkpanel looks at by
+itself leaves it alone. Opening the host's Docker page or its databases, or a
+change that needs Docker, starts it again.
+
 Compose actions also need the Docker Compose plugin, as do
 [databases](databases.md) and [stacks](stacks.md); see "The Compose plugin"
 below. "Compose" further down lists everything else they check.

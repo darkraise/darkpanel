@@ -21,6 +21,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/paths"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -130,6 +131,7 @@ func (m module) Manifest() core.Manifest {
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
 		Migrations:     map[core.Side]fs.FS{core.SideAgent: migrations("agent")},
 		OwnedPaths:     []core.OwnedPath{{Path: TreeDir, Kind: core.OwnedTree, Keep: true}},
+		ExternalUnits:  firewall.DockerUnits(),
 	}
 }
 
@@ -138,7 +140,13 @@ func (m module) Manifest() core.Manifest {
 // A plugin that must not run leaves the reads, which do without it, and is
 // their composeIssue.
 func (m module) dockerCheck(ctx context.Context, env core.Env) error {
-	if err := engine.Check(ctx, m.d.docker, env.Clock); err != nil {
+	var err error
+	// The controller repeats this check, and a connection would start a Docker that
+	// somebody has stopped. Whoever uses the module then starts it.
+	if !firewall.DockerStopped(ctx, env) {
+		err = engine.Check(ctx, m.d.docker, env.Clock)
+	}
+	if err != nil {
 		return errors.New("Install Docker to use databases: " + strings.TrimPrefix(err.Error(), "docker: "))
 	}
 	if err := engine.CheckCompose(m.d.lstat); err != nil {

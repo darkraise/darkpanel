@@ -260,8 +260,8 @@ func nested(p, dir string) bool {
 // goingOn are the lines of a restore's plan that name the containers which can
 // write to paths and are not among stop, and their ids.
 func goingOn(ctx context.Context, env core.Env, docker *dockerapi.Client, paths []string, stop []container) ([]core.DiffLine, []string) {
-	if dockerStopped(ctx, env) {
-		return nil, nil
+	if firewall.DockerStopped(ctx, env) {
+		return nil, nil // no container runs
 	}
 	switch list, err := writers(ctx, docker, paths, stop); {
 	case errors.Is(err, fs.ErrNotExist):
@@ -371,16 +371,9 @@ func pathWriters(ctx context.Context, paths []string) ([]container, error) {
 	return list, err
 }
 
-// dockerStopped reports whether somebody has stopped the host's Docker. No
-// container runs then, and any question to it would start it, with those that
-// have a restart policy.
-func dockerStopped(ctx context.Context, env core.Env) bool {
-	return errors.Is(firewall.MayAskDocker(ctx, env.Units), firewall.ErrDockerStopped)
-}
-
 // containerLines say what the host's containers mean for a run of src now.
 func (m module) containerLines(ctx context.Context, env core.Env, src Sources) []core.DiffLine {
-	if dockerStopped(ctx, env) {
+	if firewall.DockerStopped(ctx, env) {
 		if len(src.Volumes)+len(src.Instances) == 0 {
 			return nil
 		}

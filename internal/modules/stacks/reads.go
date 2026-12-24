@@ -11,6 +11,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -108,8 +109,13 @@ func (m module) readActions() []core.ActionDef {
 type counts struct{ all, running int }
 
 // containerCounts are the containers of every Compose project, by project,
-// nil when Docker did not answer: a read still reports the rest.
+// nil when Docker did not answer: a read still reports the rest. The controller
+// repeats the list by itself, and a connection would start a Docker that
+// somebody has stopped.
 func (m module) containerCounts(ctx context.Context, env core.Env) map[string]counts {
+	if firewall.DockerStopped(ctx, env) {
+		return nil
+	}
 	list, err := m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: dockerapi.Filters{"label": {projectLabel}}})
 	if err != nil {
 		env.Log.Debug("stacks: the container counts are unknown", "error", err)

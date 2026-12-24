@@ -8,6 +8,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/modules/docker/controller"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 )
 
 // ID is the module id.
@@ -41,6 +42,7 @@ func (m module) Manifest() core.Manifest {
 		Resources:      m.resources(),
 		Preflight:      m.k.preflight(),
 		OwnedPaths:     ownedPaths(),
+		ExternalUnits:  firewall.DockerUnits(),
 		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations(), core.SideController: controller.Migrations()},
 	}
 }

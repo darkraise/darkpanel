@@ -10,6 +10,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -173,4 +174,25 @@ func TestStackReads(t *testing.T) {
 			t.Errorf("shop = %+v, want unknown counts and the rest", shop)
 		}
 	})
+}
+
+// stoppedDocker is systemd on a host whose Docker somebody has stopped: it
+// waits at the socket.
+type stoppedDocker struct{ core.Units }
+
+func (stoppedDocker) State(context.Context, string) (core.UnitState, error) {
+	return core.UnitState{LoadState: "loaded", ActiveState: "active", SubState: "listening"}, nil
+}
+
+// A connection would start a Docker that somebody has stopped. The fake would
+// answer.
+func TestContainerCountsLeaveAStoppedDockerAlone(t *testing.T) {
+	r := newRig(t)
+	if n := r.m.containerCounts(t.Context(), r.env); n == nil {
+		t.Fatal("a Docker that runs was not asked")
+	}
+	r.env.Units = platform.ScopeUnits(stoppedDocker{}, r.m.Manifest())
+	if n := r.m.containerCounts(t.Context(), r.env); n != nil {
+		t.Errorf("a stopped Docker answered %v", n)
+	}
 }

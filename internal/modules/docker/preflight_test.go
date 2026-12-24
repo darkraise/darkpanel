@@ -12,6 +12,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -155,5 +156,15 @@ func TestMFManifestDeclaresPreflight(t *testing.T) {
 	}
 	if len(m.Preflight) != 1 || m.Preflight[0].ID != "docker.engine" || m.Preflight[0].Run == nil {
 		t.Errorf("Preflight = %+v, want the one check docker.engine", m.Preflight)
+	}
+}
+
+// The controller repeats the check, which would start a Docker that somebody has
+// stopped. Its module stays available, so whoever opens the page starts it.
+func TestPreflightLeavesAStoppedDockerAlone(t *testing.T) {
+	k := mfDK(mfAPI{verErr: mfDial(syscall.ECONNREFUSED)})
+	env := core.Env{Units: platform.ScopeUnits(stoppedDocker{}, Module().Manifest())}
+	if err := k.preflight()[0].Run(t.Context(), env); err != nil {
+		t.Errorf("the check of a stopped Docker asked it: %v", err)
 	}
 }

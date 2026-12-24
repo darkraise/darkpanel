@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -179,7 +178,7 @@ func (m module) restartLine(ctx context.Context, env core.Env, sim Sim) (core.Di
 		return core.DiffLine{}, false
 	}
 	// Asking a Docker that somebody has stopped would start it.
-	if errors.Is(firewall.MayAskDocker(ctx, env.Units), firewall.ErrDockerStopped) {
+	if firewall.DockerStopped(ctx, env) {
 		return core.DiffLine{}, false
 	}
 	info, err := m.d.docker.Info(ctx)

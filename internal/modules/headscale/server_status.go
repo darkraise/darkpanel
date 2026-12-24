@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
@@ -25,7 +27,12 @@ func (m module) serverStatus() core.ActionDef {
 
 type statusReader struct{ m module }
 
+// Read asks nothing of a Docker that somebody has stopped: the controller reads
+// every host each minute, and a connection would start it.
 func (h statusReader) Read(ctx context.Context, env core.Env, _ wire.StatusInput) (wire.Status, error) {
+	if firewall.DockerStopped(ctx, env) {
+		return wire.Status{}, errcode.New(errcode.DockerEngineUnavailable, "Docker is stopped on this host")
+	}
 	r, err := loadRow(ctx, env.DB)
 	switch {
 	case err != nil:

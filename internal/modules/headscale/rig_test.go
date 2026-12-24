@@ -35,6 +35,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/docker"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine/enginetest"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth/registryauthtest"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/hsapi/fake"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/wire"
@@ -579,6 +580,9 @@ func (u *taskUnits) StartTransientService(_ context.Context, name string, svc co
 func (u *taskUnits) State(_ context.Context, name string) (core.UnitState, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if name == firewall.DockerSocket && u.active[name] {
+		return core.UnitState{LoadState: "loaded", ActiveState: "active", SubState: "listening"}, nil
+	}
 	if u.active[name] {
 		return core.UnitState{LoadState: "loaded", ActiveState: "active"}, nil
 	}
@@ -699,6 +703,7 @@ func (r *rig) open() {
 		}
 	}
 	r.units.mu.Unlock()
+	cfg.ModuleUnits = func(string) core.Units { return r.units }
 	cfg.Units, cfg.TaskBinary = r.units, "/usr/local/bin/darkpanel"
 	if r.engine, err = lifecycle.New(cfg); err != nil {
 		r.t.Fatal(err)

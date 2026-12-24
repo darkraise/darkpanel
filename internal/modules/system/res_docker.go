@@ -2,7 +2,6 @@ package system
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -104,7 +103,7 @@ func (m module) dockerState(ctx context.Context, env core.Env) (DockerState, err
 	running := false
 	out.Running = &running
 	// Asking a Docker that somebody has stopped would start it.
-	if errors.Is(firewall.MayAskDocker(ctx, env.Units), firewall.ErrDockerStopped) {
+	if firewall.DockerStopped(ctx, env) {
 		return out, nil
 	}
 	info, err := m.d.docker.Info(ctx)

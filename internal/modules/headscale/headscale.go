@@ -13,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
+	"github.com/darkraise/darkpanel/internal/modules/firewall"
 	"github.com/darkraise/darkpanel/internal/modules/headscale/controller"
 )
 
@@ -33,6 +34,7 @@ func (m module) Manifest() core.Manifest {
 		Actions:        slices.Concat(m.serverActions(), m.manageActions(), m.careActions(), controller.Actions()),
 		OwnedPaths:     []core.OwnedPath{{Path: copiesDir, Kind: core.OwnedManagedDir, Pattern: copyPattern}},
 		Preflight:      []core.PreflightCheck{{ID: ID + ".docker", Run: m.dockerCheck}},
+		ExternalUnits:  firewall.DockerUnits(),
 		Migrations:     map[core.Side]fs.FS{core.SideAgent: agentMigrations(), core.SideController: controllerMigrations()},
 	}
 }
@@ -51,6 +53,11 @@ func (module) NamesInUse(ctx context.Context, db *store.DB) ([]core.UsedName, er
 
 // dockerCheck says what an admin has to do on a host whose Docker Engine cannot be used.
 func (m module) dockerCheck(ctx context.Context, env core.Env) error {
+	// The controller repeats this check, and a connection would start a Docker that
+	// somebody has stopped. Whoever uses the module then starts it.
+	if firewall.DockerStopped(ctx, env) {
+		return nil
+	}
 	if err := engine.Check(ctx, m.d.docker, env.Clock); err != nil {
 		return errors.New("Install Docker to run a Headscale server: " + strings.TrimPrefix(err.Error(), "docker: "))
 	}

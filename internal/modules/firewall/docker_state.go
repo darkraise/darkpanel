@@ -64,6 +64,12 @@ func MayAskDocker(ctx context.Context, units core.Units) error {
 	return err
 }
 
+// DockerStopped reports whether somebody has stopped Docker, so that any question
+// to it would start it again.
+func DockerStopped(ctx context.Context, env core.Env) bool {
+	return errors.Is(MayAskDocker(ctx, env.Units), ErrDockerStopped)
+}
+
 // awaitDockerEvery is how often AwaitDocker looks whether Docker runs again.
 const awaitDockerEvery = 10 * time.Second
 
