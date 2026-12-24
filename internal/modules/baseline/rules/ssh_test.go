@@ -207,6 +207,35 @@ var sshCases = []testCase{
 	{check: "ssh.risky-options", name: "too old an agent", change: func(f *fixture) { f.fail(facts.PartSSH, tooOld) }, outcome: unsure, reason: oldAgent},
 }
 
+// Whatever a check of SSH passes for, it is unknown once the running sshd may
+// have other settings than those that were read.
+func TestNoSSHCheckPassesWhileSSHDDiffers(t *testing.T) {
+	left := map[string]bool{}
+	for _, c := range Checks() {
+		if c.Group == "SSH" {
+			left[c.ID] = true
+		}
+	}
+	for _, c := range sshCases {
+		if c.outcome != pass {
+			continue
+		}
+		delete(left, c.check)
+		change := startedDifferently
+		if c.change != nil {
+			change = both(c.change, startedDifferently)
+		}
+		t.Run(c.check+"/"+c.name, func(t *testing.T) {
+			if got := (testCase{check: c.check, change: change}).run(t); got.Outcome != unsure || got.Reason != ownOptions {
+				t.Errorf("%s, %q; want %s, %q", got.Outcome, got.Reason, unsure, ownOptions)
+			}
+		})
+	}
+	for id := range left {
+		t.Errorf("no case in which %s passes", id)
+	}
+}
+
 // What sshd offers and allows on a system whose settings nobody changed is no
 // finding on any of the five.
 func TestShippedSSHSettingsPass(t *testing.T) {

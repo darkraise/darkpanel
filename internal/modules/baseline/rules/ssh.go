@@ -273,9 +273,9 @@ func (h *host) guessing() verdict {
 	penalties := h.setting("persourcepenalties")
 	switch {
 	case brakes != nil && slices.Contains(brakes.Jails, Jail{Name: "sshd"}):
-		return passed("jail sshd running")
+		return h.sshPassed("jail sshd running")
 	case brakes != nil && brakes.CrowdSec:
-		return passed("CrowdSec installed")
+		return h.sshPassed("CrowdSec installed")
 	case penalties != "" && penalties != "no":
 		return h.sshPassed("persourcepenalties " + penalties)
 	case brakes == nil:
