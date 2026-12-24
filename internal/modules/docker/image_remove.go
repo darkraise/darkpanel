@@ -82,7 +82,7 @@ func (h imageRemoveHandler) target(ctx context.Context, in ImageRemoveInput) (do
 	}
 	img, err := h.k.d.docker.InspectImage(ctx, in.Image)
 	if err != nil {
-		return dockerapi.ImageInspect{}, imageUsers{}, core.Definite(engineError("image", in.Image, err))
+		return dockerapi.ImageInspect{}, imageUsers{}, core.Definite(refError(in.Image, err))
 	}
 	users, err := h.k.imageUsersOf(ctx, img.ID)
 	if err != nil {

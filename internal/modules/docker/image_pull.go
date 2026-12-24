@@ -49,8 +49,21 @@ func pullRefError(ref string) error {
 	default:
 		return nil
 	}
+	return refInvalid(msg)
+}
+
+func refInvalid(msg string) error {
 	return core.Definite(&errcode.Error{Code: errcode.InvalidInput, Detail: msg,
 		Fields: []errcode.FieldError{{Path: "/image", Message: msg}}})
+}
+
+// refError is engineError of a look at the image ref: what the daemon cannot
+// read as a reference is an input to correct.
+func refError(ref string, err error) error {
+	if dockerapi.IsInvalid(err) {
+		return refInvalid("image " + ref + " is not a valid reference; write a name in lower case, with a tag if you like, such as nginx:1.27 or ghcr.io/acme/app:2")
+	}
+	return engineError("image", ref, err)
 }
 
 // pullShortID is an image id's first 12 hex digits.
@@ -70,7 +83,7 @@ func (h imagePullHandler) Plan(ctx context.Context, _ core.Env, in ImagePullInpu
 		local = img.ID
 	case dockerapi.IsNotFound(err):
 	default:
-		return core.PlanOutcome{}, engineError("image", in.Image, err)
+		return core.PlanOutcome{}, refError(in.Image, err)
 	}
 	state := "image " + in.Image + " is not present locally"
 	if local != "" {

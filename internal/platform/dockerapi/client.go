@@ -86,6 +86,10 @@ func IsNotFound(err error) bool { return statusIs(err, http.StatusNotFound) }
 // use, a name taken).
 func IsConflict(err error) bool { return statusIs(err, http.StatusConflict) }
 
+// IsInvalid reports whether err is the daemon's 400 answer (a name or a
+// reference it cannot read).
+func IsInvalid(err error) bool { return statusIs(err, http.StatusBadRequest) }
+
 // IsClientError reports whether err is a 4xx answer of the daemon, which
 // proves the call changed nothing.
 func IsClientError(err error) bool {

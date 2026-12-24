@@ -465,3 +465,25 @@ func TestPLStreamRefusesAMissingChangeId(t *testing.T) {
 		}
 	}
 }
+
+// What the daemon cannot read as a reference is the reader's to correct.
+func TestImageNameTheDaemonCannotRead(t *testing.T) {
+	bad := &dockerapi.APIError{StatusCode: 400, Message: "invalid reference format: repository name (library/Größe) must be lowercase"}
+	for name, plan := range map[string]func(*dkHost) error{
+		"pull": func(h *dkHost) error {
+			_, err := h.dk().imagePull(newPullHub(h.clock)).Handler.Plan(context.Background(), h.env(""), json.RawMessage(`{"image":"Größe:1"}`))
+			return err
+		},
+		"remove": func(h *dkHost) error {
+			_, err := h.dk().imageRemove().Handler.Plan(context.Background(), h.env(""), json.RawMessage(`{"image":"Größe:1"}`))
+			return err
+		},
+	} {
+		h := newDKHost(t)
+		h.docker.fail("InspectImage", bad)
+		err := plan(h)
+		if e := errcode.From(err); e.Code != errcode.InvalidInput || len(e.Fields) != 1 || e.Fields[0].Path != "/image" || !strings.Contains(e.Detail, "lower case") {
+			t.Errorf("%s: %v, want an invalid /image that says how to write it", name, err)
+		}
+	}
+}
