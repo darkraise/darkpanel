@@ -535,20 +535,21 @@ func TestGateRefused(t *testing.T) {
 	}
 	h.hasGate(t, "refused", false)
 
-	st, err := h.fw().dockerState(t.Context(), h.env(), h.loaded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.rows = nil
-	on := true
 	web := dockerfw.Binding{Selector: "web", HostPort: 8080, Proto: "tcp"}
+	var rows []dockerfw.ContainerRule
 	for i := range 40000 {
 		from := netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, byte(i >> 8), byte(i)}), 32)
-		st.rows = append(st.rows, dockerfw.ContainerRule{ID: fmt.Sprintf("%026d", i), Binding: web, Kind: dockerfw.Allow, From: from})
+		rows = append(rows, dockerfw.ContainerRule{ID: fmt.Sprintf("%026d", i), Binding: web, Kind: dockerfw.Allow, From: from})
 	}
-	if _, err := h.fw().withGate(change{flag: &on}, h.config(), h.loaded, st); errcode.From(err).Detail != "Darkpanel's table for Docker would be larger than 2 MiB" {
+	h.store(t, dockerConfig{Settings: nbSettings()}, rows...)
+	h.refuses, h.log = "", nil
+	if _, _, err := deePlanApply(t, h.engine(t), pkOn, `{}`); errcode.From(err).Detail != "Darkpanel's table for Docker would be larger than 2 MiB" {
 		t.Errorf("a table with 40,000 sources: %v, want it refused for its size", err)
 	}
+	if len(h.log) > 0 || !reflect.DeepEqual(h.config().Files, files) || !reflect.DeepEqual(h.loaded, kernel) {
+		t.Errorf("a table that is too large changed something: %q", h.log)
+	}
+	h.hasGate(t, "too large", false)
 }
 
 // gnAdmin writes rules of the admin's into UFW's chains with the line for the mark,
