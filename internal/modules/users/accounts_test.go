@@ -1075,7 +1075,7 @@ func TestDeleteNamesRunningProcesses(t *testing.T) {
 	r.files["/proc/901/status"] = "Name:\tsshd\nUid:\t0\t0\t0\t0\n"
 	r.files["/proc/772/status"] = "Name:\tsleep\nUid:\t1000\t1000\t1000\t1000\n"
 	r.contained = "/proc/772"
-	const want = "alice cannot be deleted while its processes run: systemd (812). End them, on the host with loginctl terminate-user alice"
+	const want = "alice cannot be deleted while its processes run: systemd (812). On the host, loginctl terminate-user alice ends those of its sessions; stop the service that runs any other"
 	h := deleteHandler{m: r.module()}
 	plan, err := h.Plan(ctx, r.env(adminP), DeleteInput{Name: "alice"})
 	if err != nil || !slices.Contains(diffText(plan.Diff), "  "+want) {

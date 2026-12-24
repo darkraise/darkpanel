@@ -524,7 +524,7 @@ func (m module) inUse(e *entry) (string, error) {
 	if n := len(named) - maxNamedProcesses; n > 0 {
 		text += fmt.Sprintf(" and %d more", n)
 	}
-	return fmt.Sprintf("%s cannot be deleted while its processes run: %s. End them, on the host with loginctl terminate-user %s", e.name, text, e.name), nil
+	return fmt.Sprintf("%s cannot be deleted while its processes run: %s. On the host, loginctl terminate-user %s ends those of its sessions; stop the service that runs any other", e.name, text, e.name), nil
 }
 
 // jobServices are the services of the jobs module's unit set (M11 spec

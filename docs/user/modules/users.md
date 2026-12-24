@@ -112,7 +112,8 @@ earlier; a `!` password alone is the normal key-only account.
 Deleting refuses root and an account with a running process. Its plan names
 those that run, and the Darkpanel [jobs](jobs.md) that run as that account.
 `loginctl terminate-user <name>`, run on the host, ends the account's sessions
-and what they left behind. A container that runs with the account's number does
+and what they left behind. A process that a system service or cron runs goes
+on: stop that service. A container that runs with the account's number does
 not keep the account.
 
 An account can sign in although fields are missing from its line in
