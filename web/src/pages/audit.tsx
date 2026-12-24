@@ -14,6 +14,7 @@ import { StatusDot } from "@/components/visual/status-dot"
 import type { Status } from "@/components/visual/status"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
+import { useNames, type Names } from "@/lib/use-names"
 
 const PAGE_SIZE = 50
 
@@ -23,7 +24,19 @@ const RESULT: Record<string, { status: Status; label: string }> = {
   override: { status: "warn", label: "Overridden" },
 }
 
-function Entry({ entry: e }: { entry: AuditEntry }) {
+// The members of an input that name what an action is about, the first of them
+// that an input has. No other member is shown: only the CLI prints whole inputs.
+const OBJECT = ["username", "name", "container", "containerId", "project", "stack", "unit", "service", "hostname", "domain", "network", "database", "image", "repo", "jail", "package", "moduleId"]
+
+function objectOf(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null) return undefined
+  const values = input as Record<string, unknown>
+  const key = OBJECT.find((k) => typeof values[k] === "string" && values[k] !== "")
+  return key === undefined ? undefined : String(values[key])
+}
+
+function Entry({ entry: e, names }: { entry: AuditEntry; names: Names }) {
+  const object = objectOf(e.input)
   const result = RESULT[e.result] ?? { status: "off", label: e.result }
   const action = `${e.action}/v${e.version}`
   return (
@@ -45,8 +58,9 @@ function Entry({ entry: e }: { entry: AuditEntry }) {
           <span className="text-muted-foreground font-normal">{e.phase}</span>
         </TimelineTitle>
         <div className="flex flex-wrap gap-1">
-          <Fact label="Actor" value={e.actor} mono />
-          {e.hostId !== null && <Fact label="Host" value={e.hostId} mono />}
+          {object !== undefined && <Fact label="Object" value={object} mono />}
+          <Fact label="Actor" value={names.actor(e.actor)} title={e.actor} mono />
+          {e.hostId !== null && <Fact label="Host" value={names.host(e.hostId)} title={e.hostId} mono />}
           {e.errorCode !== null && <Fact label="Error" value={e.errorCode} mono />}
         </div>
         <TimelineTime dateTime={e.at}>{formatTime(e.at)}</TimelineTime>
@@ -56,6 +70,7 @@ function Entry({ entry: e }: { entry: AuditEntry }) {
 }
 
 function AuditBody() {
+  const names = useNames()
   const audit = useInfiniteQuery({
     queryKey: ["audit"],
     queryFn: ({ pageParam }) =>
@@ -96,7 +111,7 @@ function AuditBody() {
     <div className="flex flex-col gap-4">
       <Timeline aria-label="Timeline">
         {entries.map((e) => (
-          <Entry key={e.id} entry={e} />
+          <Entry key={e.id} entry={e} names={names} />
         ))}
       </Timeline>
       {audit.isError && (

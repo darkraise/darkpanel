@@ -32,6 +32,7 @@ import { statusText, type Status } from "@/components/visual/status"
 import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
+import { useNames } from "@/lib/use-names"
 import { hasWords, inWordsFor, ownWordsFor } from "@/lib/refusal"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { visible } from "@/lib/visible"
@@ -151,6 +152,7 @@ function ChangeErrorAlert({ action, error }: { action: string; error: ChangeErro
 }
 
 function Summary({ change }: { change: Change }) {
+  const names = useNames()
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -159,8 +161,8 @@ function Summary({ change }: { change: Change }) {
       </div>
       <div className="flex flex-wrap gap-1">
         <Fact label="Class" value={change.class} />
-        <Fact label="Host" value={change.hostId ?? "The controller"} mono={change.hostId !== null} />
-        <Fact label="Actor" value={change.actor} mono />
+        {change.hostId === null ? <Fact label="Host" value="The controller" /> : <Fact label="Host" value={names.host(change.hostId)} title={change.hostId} mono />}
+        <Fact label="Actor" value={names.actor(change.actor)} title={change.actor} mono />
         <Fact label="Created" value={formatTime(change.createdAt)} />
         <Fact label="Updated" value={formatTime(change.updatedAt)} />
         {change.revertDeadline !== null && <Fact label="Revert deadline" value={formatTime(change.revertDeadline)} />}

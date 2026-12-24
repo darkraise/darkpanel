@@ -267,6 +267,10 @@ see.
   only admins may read, such as where backups go or what a monitor checks. The
   command leaves out some columns, which `--json` prints.
 
+In the web, the Audit log page names the user or token, the host and the object
+of each entry, and shows what is behind a name when you point at it. The rest of
+an input is only in the command's list.
+
 The log keeps the order in which the controller received its entries. The time
 of an entry comes from the clock of its host, so the entries of a host that was
 offline, or whose clock is wrong, can show times that do not fit that order.
