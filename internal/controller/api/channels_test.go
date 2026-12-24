@@ -494,8 +494,11 @@ func TestKeepaliveAndActivity(t *testing.T) {
 				t.Fatalf("after %d minutes the data frame never reached the agent", 5*i)
 			}
 			steps.await(t, "data", time.Time{}, nil)
-			r.h.clock.Advance(5 * time.Minute)
-			steps.await(t, "idle", r.h.clock.Now(), nil)
+			// Five minutes at once would run past PongTimeout while a ping is out.
+			for range 5 * time.Minute / SSEHeartbeat {
+				r.h.clock.Advance(SSEHeartbeat)
+				steps.await(t, "idle", r.h.clock.Now(), nil)
+			}
 		}
 		if err := ws.Write(ctx, websocket.MessageBinary, []byte("z")); err != nil {
 			t.Fatalf("data every 5 minutes did not keep the session past 61 minutes: %v", err)
