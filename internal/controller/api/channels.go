@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -264,6 +265,7 @@ type bridge struct {
 	expires time.Time
 
 	amu     sync.Mutex // one frame to the agent at a time
+	over    atomic.Bool
 	end     chan string
 	touched time.Time
 }
@@ -288,13 +290,10 @@ func (b *bridge) toBrowser(ctx context.Context, typ websocket.MessageType, p []b
 }
 
 // run bridges until either side ends or a check fails, then sends the
-// agent the close reason, and returns it.
+// agent the close reason, and returns it. It does not wait for the agent's
+// end, which comes once the shell is gone and can take seconds.
 func (b *bridge) run(ctx context.Context) string {
-	fromAgent := make(chan struct{})
-	go func() {
-		defer close(fromAgent)
-		b.pumpAgent(ctx)
-	}()
+	go b.pumpAgent(ctx)
 	go b.pumpBrowser(ctx)
 
 	clock := b.s.clock()
@@ -359,6 +358,7 @@ func (b *bridge) run(ctx context.Context) string {
 			reason = closeAgentGone
 		}
 	}
+	b.over.Store(true)
 	// An agent that stopped reading cannot hold the close: the deadline
 	// also fails a data write blocked in pumpBrowser, and a connection
 	// without deadlines is closed when the close frame is not out in time.
@@ -372,7 +372,6 @@ func (b *bridge) run(ctx context.Context) string {
 	_ = b.toAgent(wire.FrameClose, payload)
 	stuck.Stop()
 	_ = b.agent.Close()
-	<-fromAgent
 	return reason
 }
 
@@ -417,6 +416,9 @@ func (b *bridge) pumpAgent(ctx context.Context) {
 		case err != nil:
 			b.finish(closeAgentGone)
 			return
+		}
+		if b.over.Load() {
+			continue // The shell's last output is for nobody, but must not block it.
 		}
 		switch t {
 		case wire.FrameData:

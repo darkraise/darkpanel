@@ -660,6 +660,45 @@ func TestUserLimitAndOldAgent(t *testing.T) {
 	wantProblem(t, "a member's ticket", r.postTicket(member, `{"code":"`+r.code(member)+`"}`), http.StatusForbidden, errcode.Forbidden)
 }
 
+// slowAgent is an agent channel whose end goes on after Close, as a stream's
+// does until the agent has ended the shell.
+type slowAgent struct{ net.Conn }
+
+func (slowAgent) Close() error { return nil }
+
+func TestSignedOutTerminalClosesBeforeTheShellEnds(t *testing.T) {
+	r := newTermRig(t, false, 0)
+	r.h.disp.OpenChannelFunc = func(context.Context, core.Principal, string, string, string, url.Values) (io.ReadWriteCloser, error) {
+		a, b := net.Pipe()
+		t.Cleanup(func() { _ = a.Close() })
+		r.agents <- b
+		return slowAgent{a}, nil
+	}
+	u := r.addUser("bob", auth.RoleAdmin)
+	ws, agent, code := r.dial(u, termHost, r.ticket(u), nil)
+	if code != "" {
+		t.Fatal(code)
+	}
+	wrote := make(chan error, 1)
+	go func() {
+		_ = agentClose(t, agent)
+		_ = agent.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		wrote <- wire.WriteFrame(agent, wire.FrameData, []byte("last words"))
+	}()
+	r.h.serve(withSession(request(http.MethodPost, "/api/v1/auth/logout", ""), u.session, u.csrf))
+	r.h.clock.Advance(SSERecheck)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, p, err := ws.Read(ctx)
+	var ce websocket.CloseError
+	if !errors.As(err, &ce) || ce.Reason != "revoked" {
+		t.Errorf("the browser read %q, %v; want the close with revoked and nothing before it", p, err)
+	}
+	if err := <-wrote; err != nil {
+		t.Errorf("the shell's last output blocks its end: %v", err)
+	}
+}
+
 // stuckAgent is an agent channel without deadlines that nobody reads.
 type stuckAgent struct{ io.ReadWriteCloser }
 
