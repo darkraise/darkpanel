@@ -37,7 +37,7 @@ browser session.
 ## Use it in the web UI
 
 The **Users and SSH** tab lists the login accounts with their name, sudo
-membership, number of keys and whether they are locked. **Add a user** opens
+membership, number of keys and whether they are locked. **Add user** opens
 a form for the name, whether it **Can use sudo**, an optional password, typed
 twice, and an optional public key; **Review change** shows the plan. Each
 row's actions menu has **Keys**, **Set password**, **Remove password**, **Add
