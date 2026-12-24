@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,6 +141,26 @@ func TestRsResourceNames(t *testing.T) {
 	} {
 		if def.Name != name || def.Read == nil || def.OutputType == nil {
 			t.Errorf("resource %q: Name %q, Read nil %t, OutputType nil %t", name, def.Name, def.Read == nil, def.OutputType == nil)
+		}
+	}
+}
+
+// Every column of the command line's tables is a member of the rows.
+func TestResourceColumns(t *testing.T) {
+	k := newDKHost(t).dk()
+	for _, def := range []core.ResourceDef{k.containersResource(), k.imagesResource(), k.networksResource(), k.volumesResource(), k.projectsResource()} {
+		row, members := def.OutputType.Field(0).Type.Elem(), map[string]bool{}
+		for f := range row.Fields() {
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			members[name] = true
+		}
+		if len(def.Columns) == 0 {
+			t.Errorf("%s names no columns", def.Name)
+		}
+		for _, c := range def.Columns {
+			if !members[c] {
+				t.Errorf("%s has no member %s", def.Name, c)
+			}
 		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 func (k dk) projectsResource() core.ResourceDef {
-	return core.DefineResource(ID+".projects", k.projects)
+	return withColumns(core.DefineResource(ID+".projects", k.projects), "name", "running", "unhealthy", "containers", "directory", "lastRun", "filesIssue")
 }
 
 // projects lists every recorded Compose project. A project stays listed after

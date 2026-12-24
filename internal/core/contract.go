@@ -824,7 +824,10 @@ func (a ActionDef) UndoNeedsStepUp() bool { return a.Spec.StepUp || a.Spec.UndoS
 type ResourceDef struct {
 	Name       string
 	OutputType reflect.Type
-	Read       func(ctx context.Context, env Env) (json.RawMessage, error)
+	// Columns are the members of a row that the command line's table shows, in
+	// this order; none stands for every member. Its --json has them all.
+	Columns []string
+	Read    func(ctx context.Context, env Env) (json.RawMessage, error)
 }
 
 // PreflightCheck is a host check; the error text is the reason shown when it

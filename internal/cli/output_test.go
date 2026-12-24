@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -42,6 +43,18 @@ func TestRender(t *testing.T) {
 	}
 	if err := render(new(bytes.Buffer), []byte(`{"a":`)); err == nil {
 		t.Error("malformed JSON rendered without an error")
+	}
+}
+
+func TestRenderColumns(t *testing.T) {
+	id := strings.Repeat("0123456789abcdef", 4)
+	raw := `{"containers":[{"created":"2026-10-01","id":"` + id + `","labels":{"a":"b"},"name":"web","state":"running"},{"created":"2026-10-01","id":"h1","name":"db","state":"exited"}]}`
+	var b bytes.Buffer
+	if err := render(&b, []byte(raw), "name", "state", "health", "id"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "name  state    id\nweb   running  0123456789ab\ndb    exited   h1\n"; b.String() != want {
+		t.Errorf("rendered\n%s\nwant\n%s", b.String(), want)
 	}
 }
 

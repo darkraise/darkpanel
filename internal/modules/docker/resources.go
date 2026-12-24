@@ -22,20 +22,25 @@ const (
 	resComposeService    = "com.docker.compose.service"
 )
 
+func withColumns(def core.ResourceDef, columns ...string) core.ResourceDef {
+	def.Columns = columns
+	return def
+}
+
 func (k dk) containersResource() core.ResourceDef {
-	return core.DefineResource(ID+".containers", k.containers)
+	return withColumns(core.DefineResource(ID+".containers", k.containers), "name", "state", "health", "image", "project", "id", "ports")
 }
 
 func (k dk) imagesResource() core.ResourceDef {
-	return core.DefineResource(ID+".images", k.images)
+	return withColumns(core.DefineResource(ID+".images", k.images), "tags", "id", "size", "created", "containers")
 }
 
 func (k dk) networksResource() core.ResourceDef {
-	return core.DefineResource(ID+".networks", k.networks)
+	return withColumns(core.DefineResource(ID+".networks", k.networks), "name", "driver", "subnets", "id", "containers")
 }
 
 func (k dk) volumesResource() core.ResourceDef {
-	return core.DefineResource(ID+".volumes", k.volumes)
+	return withColumns(core.DefineResource(ID+".volumes", k.volumes), "name", "driver", "containers", "mountpoint")
 }
 
 func (k dk) containers(ctx context.Context, _ core.Env) (ContainerList, error) {

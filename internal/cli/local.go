@@ -186,15 +186,15 @@ func (a *app) localRead(cmd *cobra.Command, def core.ActionDef, input json.RawMe
 	})
 }
 
-func (a *app) localResource(cmd *cobra.Command, name string, secrets []string) error {
+func (a *app) localResource(cmd *cobra.Command, res core.ResourceDef, secrets []string) error {
 	return a.withAgent(cmd, nil, nil, secrets, func(c *api.Client) error {
 		ctx, cancel := context.WithTimeout(cmd.Context(), localTimeout)
 		defer cancel()
-		out, err := c.Resource(ctx, core.Principal{}, name)
+		out, err := c.Resource(ctx, core.Principal{}, res.Name)
 		if err != nil {
 			return localError(err)
 		}
-		return a.show(cmd, nullOutput(out), secrets)
+		return a.show(cmd, nullOutput(out), secrets, res.Columns...)
 	})
 }
 

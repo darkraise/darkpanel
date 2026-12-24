@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -17,7 +18,10 @@ import (
 // is a table, any other value is "key: value" lines with nested keys joined
 // by dots. An object holding only a list is the list's table. Null prints
 // nothing. Every string it writes is sanitized.
-func render(w io.Writer, raw json.RawMessage) error {
+//
+// columns, when given, are the members that the table of a single list shows,
+// in this order; one that no row has is left out.
+func render(w io.Writer, raw json.RawMessage, columns ...string) error {
 	if !json.Valid(raw) {
 		return fmt.Errorf("render: the output is not valid JSON")
 	}
@@ -31,7 +35,7 @@ func render(w io.Writer, raw json.RawMessage) error {
 			return err
 		}
 		if len(ms) == 1 && isList(ms[0].Value) {
-			return renderList(w, ms[0].Value)
+			return renderList(w, ms[0].Value, columns...)
 		}
 		var lines []string
 		for _, m := range ms {
@@ -149,7 +153,7 @@ func object(ms []member) json.RawMessage {
 
 // renderList writes a list of objects as a table, an empty list as
 // "(none)", and anything else one element per line.
-func renderList(w io.Writer, raw json.RawMessage) error {
+func renderList(w io.Writer, raw json.RawMessage, columns ...string) error {
 	var items []json.RawMessage
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return err
@@ -183,6 +187,12 @@ func renderList(w io.Writer, raw json.RawMessage) error {
 		}
 		cells = append(cells, row)
 	}
+	if len(columns) > 0 {
+		header = slices.DeleteFunc(slices.Clone(columns), func(c string) bool { return !slices.Contains(header, c) })
+		for _, row := range cells {
+			row["id"] = shortID(row["id"])
+		}
+	}
 	table := make([][]string, 0, len(cells))
 	for _, row := range cells {
 		line := make([]string, len(header))
@@ -192,6 +202,17 @@ func renderList(w io.Writer, raw json.RawMessage) error {
 		table = append(table, line)
 	}
 	return writeTable(w, header, table)
+}
+
+var dockerID = regexp.MustCompile(`^(?:sha256:)?([0-9a-f]{12})[0-9a-f]{52}$`)
+
+// shortID is a Docker ID as Docker's own command line shows it, which every
+// action takes too, and any other id as it is.
+func shortID(id string) string {
+	if m := dockerID.FindStringSubmatch(id); m != nil {
+		return m[1]
+	}
+	return id
 }
 
 // writeTable writes header and rows, sanitized, as columns separated by

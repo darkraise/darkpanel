@@ -252,6 +252,10 @@ of the Docker actions has a revert timer.
 | `docker.compose.restart` | `darkpanel docker compose restart` | Undone by an inverse | `admin` | Restarts the containers of a project. Undo starts the ones that were running before and are stopped now. |
 | `docker.compose.update` | `darkpanel docker compose update` | Undone by an inverse | `operate` | Pulls the images of the services of a project that run and recreates the containers whose image changed; when they do not run healthy, puts the images back. Undo tags the images the services ran again and recreates the containers from them. |
 
+On the command line the lists of containers, images, networks, volumes and
+projects are tables with the columns that tell most, and with IDs cut to the 12
+digits that every action takes. `--json` prints everything.
+
 An undo reads the record of what the change did and acts only on effects that
 happened. If someone changed the object since, for example by starting a
 container you stopped, the undo does not reverse that later change and reports

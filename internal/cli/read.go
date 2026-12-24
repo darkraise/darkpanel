@@ -174,7 +174,7 @@ func (a *app) resourceCommand(e entry) (*cobra.Command, error) {
 			return err
 		}
 		if local {
-			return a.localResource(cmd, res.Name, secrets)
+			return a.localResource(cmd, res, secrets)
 		}
 		c, err := a.connect(cmd)
 		if err != nil {
@@ -190,20 +190,21 @@ func (a *app) resourceCommand(e entry) (*cobra.Command, error) {
 		if err := c.do(cmd.Context(), http.MethodGet, path, nil, &raw); err != nil {
 			return err
 		}
-		return a.show(cmd, raw, secrets)
+		return a.show(cmd, raw, secrets, res.Columns...)
 	}
 	return cmd, nil
 }
 
 // show writes an output: the raw JSON with --json, else rendered for
-// people with the note on secret outputs.
-func (a *app) show(cmd *cobra.Command, raw json.RawMessage, secrets []string) error {
+// people, a table with columns alone if there are any, with the note on secret
+// outputs.
+func (a *app) show(cmd *cobra.Command, raw json.RawMessage, secrets []string, columns ...string) error {
 	w := cmd.OutOrStdout()
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 		_, err := fmt.Fprintf(w, "%s\n", raw)
 		return err
 	}
-	if err := render(w, raw); err != nil {
+	if err := render(w, raw, columns...); err != nil {
 		return err
 	}
 	noteSecrets(w, secrets, raw)
