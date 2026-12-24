@@ -301,8 +301,6 @@ func TestKeyOnlyToServer(t *testing.T) {
 	}
 }
 
-// TestStatusBusy: a server that a backup run or a restore in place has stopped is not shown as one that somebody
-// stopped, and it is not started meanwhile.
 // TestStatusLeavesAStoppedDockerAlone: the controller repeats the read, and a
 // connection would start a Docker that somebody has stopped.
 func TestStatusLeavesAStoppedDockerAlone(t *testing.T) {
@@ -314,6 +312,8 @@ func TestStatusLeavesAStoppedDockerAlone(t *testing.T) {
 	}
 }
 
+// TestStatusBusy: a server that a backup run or a restore in place has stopped is not shown as one that somebody
+// stopped, and it is not started meanwhile.
 func TestStatusBusy(t *testing.T) {
 	r := peopled(t)
 	changes := append(changesOf(r), inside{"server.update", wire.UpdateInput{}})
