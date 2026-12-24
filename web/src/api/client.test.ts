@@ -270,6 +270,8 @@ describe("messages", () => {
     ["the batch is invalid", [{ path: "/env/MY_VAR~1a", message: "is too long" }], "the batch is invalid. Env MY_VAR/a: is too long"],
     ["input does not match the action's schema", [{ path: "", message: "input is empty" }], "input is empty"],
     ["port 80 is in use", [{ path: "/port", message: "port 80 is in use" }], "port 80 is in use"],
+    ['controllerAddress "x:99999" is not host:port with a port from 1 to 65535', [{ path: "/controllerAddress", message: "want host:port with a port from 1 to 65535" }],
+      'controllerAddress "x:99999" is not host:port with a port from 1 to 65535'],
   ])("errorMessage names the refused fields that %j leaves out", (detail, fields, text) => {
     expect(errorMessage(new ApiError(400, "request.invalid_input", detail, fields))).toBe(text)
   })

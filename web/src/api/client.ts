@@ -403,11 +403,18 @@ export function fieldReasons(fields: readonly FieldError[]): string {
   return fields.map((f) => (fieldName(f.path) === "" ? f.message : `${fieldName(f.path)}: ${f.message}`)).join("; ")
 }
 
+// names reports whether detail begins with the refused field, as a refusal does
+// that explains it: "controllerAddress x:1 is not host:port ...".
+function names(detail: string, field: FieldError): boolean {
+  const last = field.path.slice(field.path.lastIndexOf("/") + 1)
+  return last !== "" && (detail.startsWith(`${last} `) || detail.startsWith(`${last}:`))
+}
+
 // errorMessage is what a page says of err, with the refused fields that the
 // error's own detail leaves out.
 export function errorMessage(err: unknown): string {
   if (!(err instanceof ApiError)) return "Something went wrong. Try again."
-  const untold = err.fields.filter((f) => f.message !== "" && !err.message.includes(f.message))
+  const untold = err.fields.filter((f) => f.message !== "" && !err.message.includes(f.message) && !names(err.message, f))
   if (untold.length === 0) return err.message
   return VAGUE.has(err.message) ? fieldReasons(untold) : `${err.message}. ${fieldReasons(untold)}`
 }
