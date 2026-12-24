@@ -45,7 +45,7 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
       const next = await undoChange(change.id)
       client.setQueryData(changeQueryKey(change.id), next)
       void client.invalidateQueries({ queryKey: effectsQueryKey(change.id) })
-      onDone(`Undo started. The change is now ${next.state}.`)
+      onDone("Undo started.")
       onClose()
     } catch (err) {
       setError(errorMessage(await inWordsFor(change.action, err)))
@@ -273,7 +273,7 @@ export function ChangeActions({ change }: { change: Change }) {
             keepLabel="Confirm"
             onDecided={(kept) => {
               void client.invalidateQueries({ queryKey: effectsQueryKey(change.id) })
-              setNotice(kept ? "Confirmed. The change stays." : "The change is being taken back.")
+              setNotice(kept ? "Confirmed. The change stays." : "Revert started.")
             }}
           />
         </HostScope>

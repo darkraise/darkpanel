@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
@@ -77,7 +77,7 @@ test("a composite that waits shows its last step's deadline and can be taken bac
   })
   expect((await screen.findByRole("timer")).textContent).toMatch(/^Reverts in 1:(30|29)$/)
   await userEvent.setup().click(screen.getByRole("button", { name: "Revert" }))
-  await waitFor(() => expect(document.activeElement?.textContent).toBe("The change is being taken back."))
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Revert started."))
   expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/api/v1/changes/c1/revert"])
 })
 
@@ -322,4 +322,31 @@ test("the release report stays on the change page once the change is released", 
   await waitFor(() => expect(client.getQueryData(changeQueryKey("c1"))).toEqual(released))
   expect((await screen.findByText("Released. 2 effects abandoned.")).getAttribute("role")).toBe("status")
   expect(screen.queryByRole("button", { name: "Release" })).toBeNull()
+})
+
+test.each<[button: string, before: Partial<Change>, report: string]>([
+  ["Undo", {}, "Undo started."],
+  ["Revert", { class: "revertible", state: "pending", revertDeadline: soon() }, "Revert started."],
+])("what %s reports still holds once the change is reverted", async (button, before, report) => {
+  const undoing = cacChange({ ...before, state: "undoing", owner: "undo", revertDeadline: null })
+  stubFetch({
+    "GET /api/v1/changes/c1": { body: cacChange(before) },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
+    "POST /api/v1/changes/c1/undo": { status: 202, body: undoing },
+    "POST /api/v1/changes/c1/revert": { body: undoing },
+  })
+  const { client } = renderWithProviders(
+    <Routes>
+      <Route path="/changes/:changeId" element={<ChangePage />} />
+    </Routes>,
+    { path: "/changes/c1" },
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: button }))
+  const dialog = screen.queryByRole("dialog")
+  if (dialog) await user.click(within(dialog).getByRole("button", { name: button }))
+  await screen.findByText("Undoing")
+  act(() => void client.setQueryData(changeQueryKey("c1"), { ...undoing, state: "reverted", owner: null }))
+  await screen.findByText("Reverted")
+  expect(within(screen.getByRole("region", { name: "Actions" })).getByRole("status").textContent).toBe(report)
 })

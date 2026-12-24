@@ -119,7 +119,7 @@ test("delete and undo", async ({ page }) => {
   await review.getByRole("link", { name: "View change" }).click()
   await undo.click()
   await page.getByRole("dialog", { name: "Undo this change?" }).getByRole("button", { name: "Undo" }).click()
-  await expect(page.getByText("Undo started. The change is now reverted.")).toBeVisible()
+  await expect(page.getByText("Undo started.")).toBeVisible()
   await page.goBack()
   await expect(menuOf(page, mail), "the row is there again without Refresh").toBeVisible()
 

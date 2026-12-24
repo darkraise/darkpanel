@@ -25,7 +25,7 @@ inEveryView("m14-dns undo", async (page, suffix) => {
   await expect(dialog).toBeVisible()
   await save("asked")
   await dialog.getByRole("button", { name: "Undo" }).click()
-  await expect(page.getByText("Undo started. The change is now reverted.")).toBeVisible()
+  await expect(page.getByText("Undo started.")).toBeVisible()
   await save("done")
 
   await openChange(page, idOf("relay.example.com"))

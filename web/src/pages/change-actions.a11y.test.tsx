@@ -94,7 +94,7 @@ test("an undo that moves the change on leaves focus on its notice, not on a butt
   await user.click(await screen.findByRole("button", { name: "Undo" }))
   const dialog = await screen.findByRole("dialog", { name: "Undo this change?" })
   await user.click(within(dialog).getByRole("button", { name: "Undo" }))
-  const notice = await screen.findByText("Undo started. The change is now undoing.")
+  const notice = await screen.findByText("Undo started.")
   expect(notice.getAttribute("role")).toBe("status")
   await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull())
   expect(document.activeElement).toBe(notice)
