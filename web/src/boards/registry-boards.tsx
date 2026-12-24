@@ -138,9 +138,9 @@ function Answers({ refusals }: { refusals: fx.M12SignInRefusal[] }) {
 }
 
 function Review({ title, plan, busy = false }: { title: string; plan: Plan; busy?: boolean }) {
-  const { action: name, version, hostId } = plan
+  const { action: name, version } = plan
   return (
-    <DialogFrame title={title} description={`${name}/v${version} on host ${hostId}`}>
+    <DialogFrame title={title} description={`${name}/v${version} on host web-1`}>
       <ChangeDialogBody target={{ name, version }} plan={plan} busy={busy} setBusy={nothing} close={nothing} />
     </DialogFrame>
   )
@@ -308,7 +308,7 @@ function FailedDeploy({ change, help = false }: { change: Change; help?: boolean
   return (
     <>
       <Tag>the change dialog</Tag>
-      <DialogFrame title={deployOf(fx.stacksBehind[0]!).title} description={`${action}/v1 on host ${hostId}`}>
+      <DialogFrame title={deployOf(fx.stacksBehind[0]!).title} description={`${action}/v1 on host web-1`}>
         <Stepper steps={STEPS} current="apply" failed />
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2">

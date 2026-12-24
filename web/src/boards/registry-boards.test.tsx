@@ -195,20 +195,22 @@ describe("the boards of the registry sign-ins", () => {
     const boards = await open("form")
     const drawn = Object.fromEntries(Object.entries(boards).filter(([state]) => state.startsWith("Review: ")).slice(0, -1).map(([state, el]) => [state, within(el).getAllByRole("group").map(textOf)]))
     cleanup()
-    const shown = (title: string, plan: keyof typeof fx.registryPlans) => {
+    const shown = async (title: string, plan: keyof typeof fx.registryPlans) => {
       const { action: name, version, hostId } = fx.registryPlans[plan]
-      const { unmount } = renderWithProviders(<ChangeDialog open onOpenChange={vi.fn()} title={title} target={{ name, version, hostId: hostId! }} plan={fx.registryPlans[plan]} />)
+      const { client, unmount } = renderWithProviders(<ChangeDialog open onOpenChange={vi.fn()} title={title} target={{ name, version, hostId: hostId! }} plan={fx.registryPlans[plan]} />)
+      act(() => client.setQueryData(["hosts"], { hosts: [makeHost({ id: hostId! })] }))
+      await screen.findByText(`${name}/v${version} on host web-1`)
       const text = textOf(screen.getByRole("dialog"))
       unmount()
       return text
     }
     expect(drawn).toEqual({
-      "Review: the first sign-in of a host": [shown("Sign in to ghcr.io", "first")],
-      "Review: a sign-in that replaces another": [shown("Sign in to Docker Hub", "replace")],
-      "Review: a sign-in that is not checked": [shown("Sign in to harbor.example.com", "unchecked"), shown("Sign in to registry.internal.example:5000", "silent")],
-      "Review: the registry is asked once more": [shown("Sign in to ghcr.io", "first")],
-      "Review: a removal": [shown("Remove the sign-in to ghcr.io", "signOut")],
-      "Review: the worst case": [shown(`Sign in to ${LONG_REGISTRY}`, "worst")],
+      "Review: the first sign-in of a host": [await shown("Sign in to ghcr.io", "first")],
+      "Review: a sign-in that replaces another": [await shown("Sign in to Docker Hub", "replace")],
+      "Review: a sign-in that is not checked": [await shown("Sign in to harbor.example.com", "unchecked"), await shown("Sign in to registry.internal.example:5000", "silent")],
+      "Review: the registry is asked once more": [await shown("Sign in to ghcr.io", "first")],
+      "Review: a removal": [await shown("Remove the sign-in to ghcr.io", "signOut")],
+      "Review: the worst case": [await shown(`Sign in to ${LONG_REGISTRY}`, "worst")],
     })
   }, 20_000)
 
