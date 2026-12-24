@@ -113,7 +113,7 @@ A rule has these fields:
 - `inIface` and `outIface`: an interface name, `inIface` for incoming and
   routed rules and `outIface` for outgoing and routed rules.
 - `family`: `v4`, `v6` or `both`. `both` is valid only when `from` and `to`
-  are `any`.
+  are `any`. The form on the page takes the family from the address you type.
 - `log`: `off`, `log` or `log-all`.
 - `comment`: up to 64 characters from letters, digits, space and `:._/-`.
 

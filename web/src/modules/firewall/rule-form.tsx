@@ -76,11 +76,21 @@ const EMPTY: Draft = {
 
 const PORTLESS = new Set<RuleProto>(["ah", "esp", "gre", "ipv6", "igmp"])
 
+// familyOf is the family that an address or the protocol of d leaves open: "both" fits
+// a rule without an address alone.
+function familyOf(d: Draft): RuleFamily | null {
+  for (const typed of [d.from, d.to]) {
+    if (typed.includes(":")) return "v6"
+    if (/^\s*\d+\./.test(typed)) return "v4"
+  }
+  return d.proto === "ipv6" || d.proto === "igmp" ? "v4" : null
+}
+
 // ruleOf is the rule a draft describes. A field that does not apply to the
 // direction or protocol, and an empty optional field, is left out; the
 // action checks everything else against UFW's grammar (spec 2.2).
 function ruleOf(d: Draft): Rule {
-  const rule: Rule = { action: d.action, direction: d.direction, proto: d.proto, from: d.from.trim(), to: d.to.trim(), family: d.family }
+  const rule: Rule = { action: d.action, direction: d.direction, proto: d.proto, from: d.from.trim(), to: d.to.trim(), family: familyOf(d) ?? d.family }
   if (!PORTLESS.has(d.proto)) {
     if (d.fromPort.trim() !== "") rule.fromPort = d.fromPort.trim()
     if (d.toPort.trim() !== "") rule.toPort = d.toPort.trim()
@@ -114,6 +124,7 @@ export function AddRule({ hostId }: { hostId: string }) {
   }
 
   const portless = PORTLESS.has(draft.proto)
+  const family = familyOf(draft)
   return (
     <>
       <Can need="operate"><Dialog open={open} onOpenChange={setOpen}>
@@ -138,7 +149,7 @@ export function AddRule({ hostId }: { hostId: string }) {
               <Text id="rule-in-iface" label="In on interface" value={draft.inIface} disabled={draft.direction === "out"} onChange={(v) => set("inIface", v)} />
               <Text id="rule-out-iface" label="Out on interface" value={draft.outIface} disabled={draft.direction === "in"} onChange={(v) => set("outIface", v)} />
             </div>
-            <Choice name="family" label="Family" options={FAMILIES} value={draft.family} onChange={(v) => set("family", v)} />
+            <Choice name="family" label="Family" options={FAMILIES} value={family ?? draft.family} disabled={(o) => family !== null && o !== family} onChange={(v) => set("family", v)} />
             <Choice name="log" label="Logging" options={LOGS} value={draft.log} onChange={(v) => set("log", v)} />
             <Text id="rule-comment" label="Comment" value={draft.comment} onChange={(v) => set("comment", v)} />
             <DialogFooter>

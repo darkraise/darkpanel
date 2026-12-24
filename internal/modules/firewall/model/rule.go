@@ -222,7 +222,7 @@ func (r Rule) problems(input bool) []errcode.FieldError {
 	case !famOK:
 		add("/family", "must be v4, v6 or both")
 	case r.Family == FamilyBoth && fromOK && toOK && (fromFam != "" || toFam != ""):
-		add("/family", "both applies only when from and to are any")
+		add("/family", "both applies only when from and to are any; an IPv4 address needs v4, an IPv6 address v6")
 	}
 	if r.Log != "" && !slices.Contains([]Log{LogOff, LogOn, LogAll}, r.Log) {
 		add("/log", "must be off, log or log-all")

@@ -40,6 +40,38 @@ test("plans firewall.rule.add with the rule the form describes", async () => {
   })
 })
 
+test.each([
+  ["192.168.0.0/24", "v4"],
+  ["fd00::/8", "v6"],
+])("the family of a rule from %s follows from the address", async (from, family) => {
+  const calls = rfRender()
+  const { user, form } = await rfOpen()
+  await user.clear(within(form).getByLabelText("From"))
+  await user.type(within(form).getByLabelText("From"), from)
+  await user.type(within(form).getByLabelText("To port"), "22")
+  expect(within(form).getByLabelText(family).getAttribute("aria-checked")).toBe("true")
+  expect(within(form).getByLabelText("both").hasAttribute("disabled")).toBe(true)
+  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await within(await screen.findByRole("dialog", { name: "Add a rule" })).findByLabelText("Planned changes")
+  expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({
+    input: { rule: { action: "allow", direction: "in", proto: "tcp", from, to: "any", toPort: "22", family } },
+  })
+})
+
+test("a rule without an address keeps the family that was picked", async () => {
+  rfRender()
+  const { user, form } = await rfOpen()
+  await user.click(within(form).getByLabelText("v6"))
+  await user.clear(within(form).getByLabelText("From"))
+  await user.type(within(form).getByLabelText("From"), "10.0.0.1")
+  expect(within(form).getByLabelText("v4").getAttribute("aria-checked")).toBe("true")
+  await user.clear(within(form).getByLabelText("From"))
+  await user.type(within(form).getByLabelText("From"), "any")
+  expect(within(form).getByLabelText("v6").getAttribute("aria-checked")).toBe("true")
+  await user.click(within(form).getByLabelText("igmp"))
+  expect(within(form).getByLabelText("v4").getAttribute("aria-checked")).toBe("true")
+})
+
 test("a routed rule carries both interfaces, its ports, family and logging", async () => {
   const calls = rfRender()
   const { user, form } = await rfOpen()
