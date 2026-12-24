@@ -256,7 +256,8 @@ func TestState(t *testing.T) {
 	// A (uo) arrives from the bus as a []any, which is what the fake answers.
 	noJob := []any{uint32(0), dbus.ObjectPath("/")}
 	startJob := []any{uint32(7), jobPath}
-	unitReads := []string{"LoadState", "ActiveState", "SubState", "Job", "MainPID"}
+	unitReads := []string{"Job", "LoadState", "ActiveState", "SubState", "MainPID"}
+	jobReads := slices.Insert(slices.Clone(unitReads), 1, "JobType")
 	tests := []struct {
 		name    string
 		unit    map[string]any
@@ -270,17 +271,17 @@ func TestState(t *testing.T) {
 		{"a queued start job", map[string]any{"LoadState": "loaded", "ActiveState": "inactive", "SubState": "dead", "Job": startJob},
 			func() ([]any, error) { return []any{dbus.MakeVariant("start")}, nil },
 			UnitState{LoadState: "loaded", ActiveState: "inactive", SubState: "dead", PendingJob: "start"},
-			append(slices.Clone(unitReads), "JobType"), ""},
+			jobReads, ""},
 		{"a unit that does not exist", map[string]any{"LoadState": "not-found", "ActiveState": "inactive", "SubState": "dead", "Job": noJob}, nil,
 			UnitState{LoadState: "not-found", ActiveState: "inactive", SubState: "dead"}, unitReads[:4], ""},
 		{"a job that finished between the reads", map[string]any{"LoadState": "loaded", "ActiveState": "active", "SubState": "running", "Job": startJob},
 			func() ([]any, error) {
 				return nil, dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownObject", Body: []any{"Unknown object."}}
 			},
-			UnitState{LoadState: "loaded", ActiveState: "active", SubState: "running"}, append(slices.Clone(unitReads), "JobType"), ""},
+			UnitState{LoadState: "loaded", ActiveState: "active", SubState: "running"}, jobReads, ""},
 		{"a job whose type cannot be read", map[string]any{"LoadState": "loaded", "ActiveState": "inactive", "SubState": "dead", "Job": startJob},
 			func() ([]any, error) { return nil, errors.New("bus closed") },
-			UnitState{}, append(slices.Clone(unitReads), "JobType"), "read the type of job 7: bus closed"},
+			UnitState{}, jobReads[:2], "read the type of job 7: bus closed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -319,6 +320,33 @@ func TestState(t *testing.T) {
 				t.Errorf("properties read %v, want %v", reads, tt.reads)
 			}
 		})
+	}
+}
+
+// A stop that ends while State reads must not look like a unit that stays
+// deactivating with no job.
+func TestStateOfAJobThatEndsWhileItIsRead(t *testing.T) {
+	const jobPath = dbus.ObjectPath("/org/freedesktop/systemd1/job/7")
+	unit := map[string]any{"LoadState": "loaded", "ActiveState": "deactivating", "SubState": "stop-sigterm", "Job": []any{uint32(7), jobPath}}
+	reads := 0
+	bus := &fakeBus{reply: func(c busCall) ([]any, error) {
+		if c.method != "org.freedesktop.DBus.Properties.Get" {
+			return []any{dbus.ObjectPath("/org/freedesktop/systemd1/unit/x")}, nil
+		}
+		if reads++; reads == 2 {
+			unit["ActiveState"], unit["SubState"], unit["Job"] = "inactive", "dead", []any{uint32(0), dbus.ObjectPath("/")}
+		}
+		switch {
+		case c.path == jobPath:
+			return nil, dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownObject"}
+		case c.args[1] == "MainPID":
+			return []any{dbus.MakeVariant(uint32(0))}, nil
+		}
+		return []any{dbus.MakeVariant(unit[c.args[1].(string)])}, nil
+	}}
+	st, err := newSystemd(bus).State(context.Background(), "x.service")
+	if err != nil || st.ActiveState != "inactive" || st.PendingJob != "" {
+		t.Errorf("State = %+v, %v; want the state the job left", st, err)
 	}
 }
 

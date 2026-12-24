@@ -267,29 +267,30 @@ func (s *DBusSystemd) State(ctx context.Context, unit string) (UnitState, error)
 		return UnitState{}, fmt.Errorf("platform: %s: %w", what, err)
 	}
 	var st UnitState
+	// The job comes first: a state read before a job that then ended would look
+	// like the state the job left.
 	var job unitJob
+	if err := s.property(ctx, path, unitInterface, "Job", &job); err != nil {
+		return UnitState{}, fmt.Errorf("platform: %s: read Job: %w", what, err)
+	}
+	if job.ID != 0 {
+		err := s.property(ctx, job.Path, jobInterface, "JobType", &st.PendingJob)
+		var dbusErr dbus.Error
+		// An unknown job finished between the two reads, so none is queued now.
+		if err != nil && (!errors.As(err, &dbusErr) || dbusErr.Name != unknownObject) {
+			return UnitState{}, fmt.Errorf("platform: %s: read the type of job %d: %w", what, job.ID, err)
+		}
+	}
 	for _, p := range []struct {
 		name string
 		dst  any
-	}{{"LoadState", &st.LoadState}, {"ActiveState", &st.ActiveState}, {"SubState", &st.SubState}, {"Job", &job}} {
+	}{{"LoadState", &st.LoadState}, {"ActiveState", &st.ActiveState}, {"SubState", &st.SubState}} {
 		if err := s.property(ctx, path, unitInterface, p.name, p.dst); err != nil {
 			return UnitState{}, fmt.Errorf("platform: %s: read %s: %w", what, p.name, err)
 		}
 	}
 	if st.MainPID, err = s.mainPID(ctx, path, unit, st.LoadState); err != nil {
 		return UnitState{}, fmt.Errorf("platform: %s: read MainPID: %w", what, err)
-	}
-	if job.ID == 0 {
-		return st, nil
-	}
-	err = s.property(ctx, job.Path, jobInterface, "JobType", &st.PendingJob)
-	var dbusErr dbus.Error
-	if errors.As(err, &dbusErr) && dbusErr.Name == unknownObject {
-		// The job finished between the two reads, so none is queued now.
-		return st, nil
-	}
-	if err != nil {
-		return UnitState{}, fmt.Errorf("platform: %s: read the type of job %d: %w", what, job.ID, err)
 	}
 	return st, nil
 }
