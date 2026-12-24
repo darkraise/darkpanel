@@ -16,6 +16,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -173,15 +174,16 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 			snap = r.snapshot(ctx, "volume", ",volume:"+name, source, []place{from}, lockWaitDown)
 		}
 	}
-	// also records what else went wrong; the snapshot's own failure stays first.
+	// also records what else went wrong, in words that begin with what; the
+	// snapshot's own failure stays first.
 	also := func(what string, err error) {
 		code, cause := failure(err, r.secrets())
 		slog.Warn("backups: a volume's snapshot", "plan", r.plan.Slug, "volume", name, "code", code, "cause", cause)
 		if snap.State == RunSucceeded {
 			snap.State, snap.ErrorCode = RunPartial, code
-			snap.Cause = clip(beside(code, what, code, cause))
+			snap.Cause = clip(what + cause)
 		} else {
-			snap.Cause = clip(snap.Cause + "; " + beside(snap.ErrorCode, what, code, cause))
+			snap.Cause = clip(snap.Cause + "; " + what + engine.Beside(errcode.Code(snap.ErrorCode), errcode.Code(code), cause))
 		}
 	}
 	if snap.ID != "" {
@@ -193,11 +195,11 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	gone, err := putBackNow(ctx, r.d, tree, file, st)
 	if err != nil {
 		// The file and the rows stay for finish, which tries again.
-		also("the containers of volume "+name+" did not start again", err)
+		also("the containers of volume "+name+" did not start again: ", err)
 		return snap
 	}
 	if len(gone) > 0 {
-		also("the containers of volume "+name+" did not start again", errcode.New(errcode.NotFound, use.missing(gone)))
+		also("the containers of volume "+name+" did not start again: ", errcode.New(errcode.NotFound, use.missing(gone)))
 	}
 	r.release(ctx, owner)
 	return snap
@@ -212,18 +214,6 @@ func (r *runner) release(ctx context.Context, owner string) {
 	if err := returnKeys(ctx, r.d, owner); err != nil {
 		slog.Warn("backups: release the run's lock rows", "owner", owner, "error", err)
 	}
-}
-
-// beside is what as told next to a text that has code: with its cause, unless
-// causeCode keeps that for admins and code does not.
-func beside(code, what, causeCode, cause string) string {
-	switch {
-	case what == "":
-		return cause
-	case errcode.Code(causeCode).AdminDetail() && !errcode.Code(code).AdminDetail():
-		return what
-	}
-	return what + ": " + cause
 }
 
 // holdProjects takes the lock keys of what uses volume name (projectKeys) as

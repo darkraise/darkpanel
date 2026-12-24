@@ -14,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 )
 
 // inplaceRecord is what the module recorded of a restore in place.
@@ -68,7 +69,7 @@ func (h restoreInplace) recovered(ctx context.Context, env core.Env) string {
 	if err := putBackStopped(ctx, env); err != nil {
 		// Everybody who reads the host reads this text.
 		slog.Error("backups: start the containers that a restore stopped", "restore", env.ChangeID, "error", err)
-		text += "; " + beside("", "the containers that it stopped did not start again", string(quoting("", err)), err.Error())
+		text += "; " + "the containers that it stopped did not start again: " + engine.ForEveryone(err)
 	}
 	return text
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -257,6 +258,13 @@ func nested(p, dir string) bool {
 	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
 }
 
+// silent is what, a question that Docker did not answer, with the reason err as
+// everybody who sees a plan may read it. The agent's log has all of it.
+func silent(what string, err error) string {
+	slog.Warn("backups: "+what, "error", err)
+	return what + ": " + engine.ForEveryone(err)
+}
+
 // goingOn are the lines of a restore's plan that name the containers which can
 // write to paths and are not among stop, and their ids.
 func goingOn(ctx context.Context, env core.Env, docker *dockerapi.Client, paths []string, stop []container) ([]core.DiffLine, []string) {
@@ -268,7 +276,7 @@ func goingOn(ctx context.Context, env core.Env, docker *dockerapi.Client, paths 
 		// A host without Docker has no socket.
 		return nil, nil
 	case err != nil:
-		return []core.DiffLine{{Op: " ", Text: "Docker did not say which running containers can write there: " + err.Error()}}, nil
+		return []core.DiffLine{{Op: " ", Text: silent("Docker did not say which running containers can write there", err)}}, nil
 	case len(list) == 0:
 		return nil, nil
 	default:
@@ -387,7 +395,7 @@ func (m module) containerLines(ctx context.Context, env core.Env, src Sources) [
 	defer cancel()
 	switch list, err := m.d.writers(ctx, src.Paths); {
 	case err != nil:
-		out = append(out, core.DiffLine{Op: " ", Text: "Docker did not say which running containers can write to the paths: " + err.Error()})
+		out = append(out, core.DiffLine{Op: " ", Text: silent("Docker did not say which running containers can write to the paths", err)})
 	case len(list) > 0:
 		out = append(out, core.DiffLine{Op: " ", Text: "running containers can write to the paths while a run reads them: " + named(list) +
 			"; a copy of the files of a running database may not start, so back up a dump of it instead, or stop its container for the run"})
@@ -407,8 +415,7 @@ func (m module) stopLines(ctx context.Context, volumes []VolumeSource) []core.Di
 		}
 		switch use, err := m.d.users(ctx, v.Name); {
 		case err != nil:
-			out = append(out, core.DiffLine{Op: " ", Text: fmt.Sprintf(
-				"Docker did not say which containers a run would stop while it reads volume %s: %v", v.Name, err)})
+			out = append(out, core.DiffLine{Op: " ", Text: silent("Docker did not say which containers a run would stop while it reads volume "+v.Name, err)})
 		case use.cannot != "":
 			out = append(out, core.DiffLine{Op: " ", Text: "a run now would not read volume " + v.Name + ": " + use.cannot})
 		case len(use.stop) > 0:

@@ -307,7 +307,7 @@ func (m module) checkSources(ctx context.Context, env core.Env, s Sources) error
 		_, ok, err := m.d.volume(ctx, v.Name)
 		switch {
 		case err != nil:
-			return invalid(at, beside("", "Docker did not say whether there is a volume "+v.Name, string(quoting("", err)), err.Error()))
+			return invalid(at, silent("Docker did not say whether there is a volume "+v.Name, err))
 		case !ok:
 			return invalid(at, "No Docker volume "+v.Name+" on this host")
 		}

@@ -1624,6 +1624,35 @@ func TestInplacePlanTellsOfLinks(t *testing.T) {
 	}
 }
 
+// TestInplaceKeepsDockersWordsForAdmins: a restore gives what Docker refused under
+// a code that keeps it for admins, also beside an error of another kind.
+func TestInplaceKeepsDockersWordsForAdmins(t *testing.T) {
+	for name, setup := range map[string]func(r *inplaceRig){
+		"a container that does not stop":        func(r *inplaceRig) { r.docker.failStop["c2"] = true },
+		"a container that does not start again": func(r *inplaceRig) { r.docker.failStart["c1"] = true },
+		"one that does not start and one that outlasts the wait": func(r *inplaceRig) {
+			r.docker.failStart["c1"] = true
+			r.docker.answer = func(w http.ResponseWriter, req *http.Request, id string) bool {
+				if id == "c2" {
+					gaveUp(w, req)
+				}
+				return id == "c2"
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newInplaceRig(t)
+			r.volumeSnapshot(pgdataPath)
+			setup(r)
+			_, err := r.act("inplace", RestoreInplaceInput{Repo: "D1", Snapshot: snapID(0), Kind: "volume"})
+			r.docker.goDown("c2")
+			if e := errcode.From(err); e.Code != errcode.DockerFailed || !strings.Contains(e.Detail, "cannot st") {
+				t.Errorf("the restore answers %v, want what Docker said under %s", err, errcode.DockerFailed)
+			}
+		})
+	}
+}
+
 // Docker may still be taking a container down when it answers that it did not
 // stop, and a start does nothing until it is, so the restore waits for that,
 // and leaves one that does not go down on record for the agent.

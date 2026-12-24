@@ -19,6 +19,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -579,7 +580,7 @@ func (h instanceUpgradeHandler) dropOrStop(ctx context.Context, env core.Env, co
 		if env.Log != nil {
 			env.Log.Warn("npm: "+what+" failed", "error", err)
 		}
-		return errors.New("npm: " + what + ": " + forEveryone(err))
+		return errors.New("npm: " + what + ": " + engine.ForEveryone(err))
 	}
 	errs := []error{errors.New(text), failed("disconnect it from network "+network, err)}
 	if _, stopErr := h.n.d.docker.StopContainer(ctx, containerID, instanceUpgradeStop); stopErr != nil {
@@ -801,7 +802,7 @@ func startedResult(held heldCheck) string {
 }
 
 func unverifiedText(err error) string {
-	return "the started container's addresses were unverified: " + forEveryone(err)
+	return "the started container's addresses were unverified: " + engine.ForEveryone(err)
 }
 
 // unverifiedStart is verifyStart's failure for a started original whose targets could not be read. It is its own type
@@ -831,7 +832,7 @@ func (h instanceUpgradeHandler) verifyStart(ctx context.Context, env core.Env, u
 			if env.Log != nil {
 				env.Log.Warn("npm: the started original's addresses are unverified", "error", err)
 			}
-			return heldCheck{}, unverifiedStart("the original Nginx Proxy Manager container was started but its addresses are unverified: " + forEveryone(err))
+			return heldCheck{}, unverifiedStart("the original Nginx Proxy Manager container was started but its addresses are unverified: " + engine.ForEveryone(err))
 		}
 	}
 	held, err := h.verifyHeld(ctx, env, id, targets)
@@ -844,7 +845,7 @@ func (h instanceUpgradeHandler) verifyStart(ctx context.Context, env core.Env, u
 // upgradeResult is the result a failed transaction records: the first line of what err says to everybody, at most
 // instanceUpgradeResultMax characters.
 func upgradeResult(err error) string {
-	line, _, _ := strings.Cut(forEveryone(err), "\n")
+	line, _, _ := strings.Cut(engine.ForEveryone(err), "\n")
 	if r := []rune(line); len(r) > instanceUpgradeResultMax {
 		line = string(r[:instanceUpgradeResultMax])
 	}

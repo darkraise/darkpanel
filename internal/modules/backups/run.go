@@ -832,10 +832,11 @@ func failure(err error, secrets []string) (code, cause string) {
 		}
 		switch {
 		case e.Code != errcode.Internal:
+		case dockerapi.IsAnswer(err):
+			// Also beside a deadline that another call ran into: the text has both.
+			code = string(errcode.DockerFailed)
 		case errors.Is(err, context.DeadlineExceeded):
 			code = string(errcode.DeadlineExceeded)
-		case dockerapi.IsAnswer(err):
-			code = string(errcode.DockerFailed)
 		}
 	}
 	return code, clip(redact(text, secrets))

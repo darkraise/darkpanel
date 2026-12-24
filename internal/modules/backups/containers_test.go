@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -933,4 +934,31 @@ func planText(pv core.PlanView) string {
 		b.WriteString("\n" + l.Op + " " + l.Text)
 	}
 	return b.String()
+}
+
+// Whoever may start a plan reads its lines, so they have none of Docker's words.
+func TestPlansKeepDockersWordsOut(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, `{"message":"run --password hunter2"}`)
+	})
+	docker := dockerapi.New(serveDocker(t, mux))
+	m := module{d: deps{
+		writers: func(ctx context.Context, paths []string) ([]container, error) {
+			return writers(ctx, docker, paths, nil)
+		},
+		users: func(ctx context.Context, name string) (volumeUse, error) { return usersOf(ctx, docker, name) },
+	}}
+	env := core.Env{Units: &stateUnits{}}
+	lines := m.containerLines(t.Context(), env, Sources{Paths: []string{"/srv"}, Volumes: []VolumeSource{{Name: "pgdata", StopContainers: true}}})
+	more, _ := goingOn(t.Context(), env, docker, []string{"/srv"}, nil)
+	if lines = append(lines, more...); len(lines) != 3 {
+		t.Errorf("the lines are %+v, want three", lines)
+	}
+	for _, l := range lines {
+		if strings.Contains(l.Text, "hunter2") || !strings.Contains(l.Text, "did not say which") || !strings.Contains(l.Text, "the agent's log on the host says why") {
+			t.Errorf("a plan says %q", l.Text)
+		}
+	}
 }

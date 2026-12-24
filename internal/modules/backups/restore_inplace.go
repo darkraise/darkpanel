@@ -64,17 +64,6 @@ func shown(code errcode.Code) errcode.Code {
 	return code
 }
 
-// quoting is the code of a text that gives err: code, or that of err when it
-// keeps what err says for admins.
-func quoting(code errcode.Code, err error) errcode.Code {
-	if err != nil {
-		if c, _ := failure(err, nil); errcode.Code(c).AdminDetail() {
-			return errcode.Code(c)
-		}
-	}
-	return code
-}
-
 // RestoreInplaceInput is the input of backups.restore.inplace/v1.
 type RestoreInplaceInput struct {
 	Repo     string   `json:"repo" jsonschema:"minLength=1" jsonschema_description:"The destination id of the host's repository."`
@@ -907,7 +896,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 			}
 			msg = detail + "; " + msg
 		}
-		return RestoredInplace{}, errcode.New(quoting(quoting(errcode.Unavailable, err), backErr), msg)
+		return RestoredInplace{}, errcode.New(engine.Quoting(engine.Quoting(errcode.Unavailable, err), backErr), msg)
 	}
 	return out, err
 }
@@ -982,7 +971,7 @@ func (r inplaceRun) restore(ctx context.Context, out RestoredInplace, target str
 		case out.PreRestoreSnapshot != "":
 			detail += "; " + wayBack(out.PreRestoreSnapshot)
 		}
-		return errcode.New(quoting(shown(e.Code), restoreErr), detail)
+		return errcode.New(engine.Quoting(shown(e.Code), restoreErr), detail)
 	}
 	if recErr != nil {
 		return fmt.Errorf("backups: record the outcome of restore %s: %w", env.ChangeID, recErr)

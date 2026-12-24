@@ -547,8 +547,8 @@ func TestStopMarkedVolumeFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := rec.Snapshots[0].Cause; !strings.HasPrefix(c, "Fatal: unable to save snapshot") || !strings.Contains(c, "did not start again") {
-		t.Errorf("cause %q, want restic's failure then the start failure", c)
+	if c := rec.Snapshots[0].Cause; !strings.HasPrefix(c, "Fatal: unable to save snapshot") || !strings.Contains(c, "did not start again: Refused by Docker") || strings.Contains(c, "cannot start") {
+		t.Errorf("cause %q, want restic's failure then the start failure without Docker's words", c)
 	}
 }
 
@@ -1390,20 +1390,26 @@ func TestCutOffRunIsRecorded(t *testing.T) {
 	}
 }
 
-// TestDockersWordsAreForAdmins: they can quote a container's whole command.
+// TestDockersWordsAreForAdmins: they can quote a container's whole command. One
+// container that Docker refuses and one that runs into a limit give both errors.
 func TestDockersWordsAreForAdmins(t *testing.T) {
-	refused := fmt.Errorf("start container c1: %w", &dockerapi.APIError{StatusCode: 500, Message: `exec: "/app --password hunter2": executable file not found`})
-	code, cause := failure(refused, nil)
-	if code != string(errcode.DockerFailed) || !strings.Contains(cause, "hunter2") {
-		t.Fatalf("failure is %s, %q; want what Docker said, under %s", code, cause, errcode.DockerFailed)
+	refused := fmt.Errorf("start container c1: %w", &dockerapi.APIError{StatusCode: 500, Message: `exec: "/app --password hunter2": not found`})
+	for name, err := range map[string]error{
+		"alone":           refused,
+		"with a deadline": errors.Join(refused, fmt.Errorf("start container c2: %w", context.DeadlineExceeded)),
+		"after one":       errors.Join(context.DeadlineExceeded, refused),
+	} {
+		code, cause := failure(err, nil)
+		if code != string(errcode.DockerFailed) || !strings.Contains(cause, "hunter2") {
+			t.Fatalf("%s: failure is %s, %q; want what Docker said, under %s", name, code, cause, errcode.DockerFailed)
+		}
+		if got := causeBelowAdmin(code, cause); got != errcode.DockerFailed.Title() {
+			t.Errorf("%s: below admin the cause is %q", name, got)
+		}
 	}
-	if got := causeBelowAdmin(code, cause); got != errcode.DockerFailed.Title() {
-		t.Errorf("below admin the cause is %q", got)
-	}
-	if got := beside(string(errcode.Unavailable), "the containers did not start again", code, cause); got != "the containers did not start again" {
-		t.Errorf("next to a text for everybody it says %q", got)
-	}
-	if got := beside(code, "the containers did not start again", code, cause); !strings.HasSuffix(got, cause) {
-		t.Errorf("next to a text for admins it says %q", got)
+	for name, coded := range map[string]error{"before": errors.Join(errcode.New(errcode.Unavailable, "no answer"), refused), "after": errors.Join(refused, errcode.New(errcode.Unavailable, "no answer"))} {
+		if code, cause := failure(coded, nil); causeBelowAdmin(code, cause) == cause && strings.Contains(cause, "hunter2") {
+			t.Errorf("a coded error %s it: everybody reads %q", name, cause)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -130,7 +131,7 @@ func (h instanceUpgradeHandler) Recover(ctx context.Context, env core.Env) (core
 		// may still be the replacement.
 		if _, err := h.rollback(ctx, env, u); err != nil {
 			return core.RecoveryOutcome{State: core.RecoveryNeedsRepair,
-				Reason: "the rollback of the upgrade to " + u.ToImage + " failed: " + forEveryone(err)}, nil
+				Reason: "the rollback of the upgrade to " + u.ToImage + " failed: " + engine.ForEveryone(err)}, nil
 		}
 		return core.RecoveryOutcome{State: core.RecoveryRolledBack}, nil
 	case "recorded", "stopped", "archiving", "archived":
