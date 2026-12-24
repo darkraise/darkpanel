@@ -62,8 +62,14 @@ var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
 
 // restricted is the refusal of an untrusted stack whose Compose files the
 // policy refuses: it names each file or service and key, never a value, in
-// its sentence and as one field error each.
+// its sentence and as one field error each. A file that is no YAML is named
+// alone, since trust does not mend it.
 func restricted(vs []Violation) error {
+	for _, v := range vs {
+		if strings.HasPrefix(v.Key, errNotYAML.Error()) {
+			return refuse(errcode.DockerComposeUnavailable, "%s is %s; correct it in the repository", v.File, v.Key)
+		}
+	}
 	more := len(vs) - maxNamed
 	vs = vs[:min(len(vs), maxNamed)]
 	names, fields := make([]string, len(vs)), make([]errcode.FieldError, len(vs))

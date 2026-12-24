@@ -464,6 +464,15 @@ func TestRefusalNamesNoValue(t *testing.T) {
 	}
 }
 
+// Trust does not mend a file that is no YAML, so its refusal does not speak of it.
+func TestRefusalOfBrokenYAML(t *testing.T) {
+	err := restricted([]Violation{{File: "compose.yaml", Service: "web", Key: "privileged"}, {File: "b.yaml", Key: "not valid YAML near line 4"}})
+	if e := errcode.From(err); e.Code != errcode.DockerComposeUnavailable || !core.IsDefinite(err) ||
+		e.Detail != "b.yaml is not valid YAML near line 4; correct it in the repository" {
+		t.Errorf("refusal %v", err)
+	}
+}
+
 func TestRefusalFields(t *testing.T) {
 	err := restricted([]Violation{
 		{File: "compose.yaml", Service: "web", Key: "network_mode"},

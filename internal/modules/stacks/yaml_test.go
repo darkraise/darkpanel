@@ -98,8 +98,9 @@ func TestPolicyRefusesFiles(t *testing.T) {
 	repo, data := policyRepo(t, "accept")
 	long := strings.Repeat("a", 1<<16)
 	for name, c := range map[string]struct{ body, want string }{
-		"no YAML":                     {"services: [", "not valid YAML"},
-		"a key twice":                 {"services: {}\nservices: {}\n", "not valid YAML"},
+		"no YAML":                     {"services: [", "not valid YAML near line 1"},
+		"a key twice":                 {"services: {}\nservices: {}\n", "not valid YAML near line 2"},
+		"a tab for spaces":            {"services:\n  web:\n    image: nginx:1\n\tcommand: placeholder-secret\n", "not valid YAML near line 3"},
 		"a key that is a number":      {"services: {}\nx-a: {1: one}\n", "a key that is no string"},
 		"a key that is a list":        {"services: {}\nx-a: {? [a] : one}\n", "a key that is no string"},
 		"no finite number":            {"services: {}\nx-a: .inf\n", "not valid YAML"},

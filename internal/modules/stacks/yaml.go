@@ -23,6 +23,25 @@ var (
 	errKeyType    = errors.New("a key that is no string")
 )
 
+// notYAML is errNotYAML with the line that err, of the YAML reader, names,
+// which can be the one before the mistake. The
+// rest of err may quote a value of the file.
+func notYAML(err error) error {
+	line := 0
+	var parse *yaml.ParserError
+	var load *yaml.TypeError
+	switch {
+	case errors.As(err, &parse):
+		line = parse.Line
+	case errors.As(err, &load) && len(load.Errors) > 0:
+		line = load.Errors[0].Line
+	}
+	if line < 1 {
+		return errNotYAML
+	}
+	return fmt.Errorf("%w near line %d", errNotYAML, line)
+}
+
 // checkedHeader is the first line of every file encodeYAML writes.
 const checkedHeader = "# Written by Darkpanel from the commit's file, as the policy for untrusted stacks checked it.\n"
 
@@ -42,7 +61,7 @@ func readYAML(data []byte, room int) (docs []any, values int, err error) {
 			return docs, values, nil
 		}
 		if err != nil {
-			return nil, values, errNotYAML
+			return nil, values, notYAML(err)
 		}
 		size := extentOf(&node, map[*yaml.Node]*extent{})
 		if values += size.values; values > room {
@@ -56,7 +75,7 @@ func readYAML(data []byte, room int) (docs []any, values int, err error) {
 		}
 		var doc any
 		if err := node.Decode(&doc); err != nil {
-			return nil, values, errNotYAML
+			return nil, values, notYAML(err)
 		}
 		if doc != nil {
 			docs = append(docs, doc)
