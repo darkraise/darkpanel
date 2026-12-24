@@ -24,8 +24,12 @@ var (
 	// takenPort is what the daemon says of a host port that another program or
 	// container has: "Bind for 0.0.0.0:80 failed: port is already allocated" and
 	// "failed to bind host port 0.0.0.0:80/tcp: address already in use", which
-	// some releases follow with the container's own address and port.
-	takenPort = lazyregexp.New(`(?:[Bb]ind for|bind (?:host )?port(?: for)?|listen (?:tcp|udp|sctp)[46]?) \S*?:(\d{1,5})(?:[/: ][^\n]*)?(?:address already in use|port is already allocated)`)
+	// some releases follow with the container's own address and port. The groups of
+	// an IPv6 address without brackets look like ports, so its port is only known
+	// where the word after it is.
+	takenPort = lazyregexp.New(`(?:[Bb]ind for|bind (?:host )?port(?: for)?|listen (?:tcp|udp|sctp)[46]?) ` +
+		`(?:(?:\[[^\]\s]*\]|\d{1,3}(?:\.\d{1,3}){3}|):(\d{1,5})(?:[/: ][^\n]*)?|[0-9a-fA-F:.]*:(\d{1,5}) failed[^\n]*)` +
+		`(?:address already in use|port is already allocated)`)
 
 	secretOption = lazyregexp.New(`(?i)((?:pass(?:word|wd)?|secret|token|credentials?)=)[^\s,;"']+`)
 	longID       = lazyregexp.New(`\b([0-9a-f]{12})[0-9a-f]{52}\b`)
@@ -36,7 +40,7 @@ var (
 // Compose printed of one, says is in use, or "" when it names none.
 func TakenPort(text string) string {
 	if m := takenPort.FindStringSubmatch(text); m != nil {
-		return m[1]
+		return m[1] + m[2]
 	}
 	return ""
 }
