@@ -106,6 +106,10 @@ func TestSettingsFile(t *testing.T) {
 	if err == nil || !core.IsDefinite(err) || !strings.Contains(err.Error(), "bad value") {
 		t.Errorf("apply with -t failing: %v, want a definite error with fail2ban's message", err)
 	}
+	if e := errcode.From(err); e.Code != errcode.Fail2banRefused || !strings.HasPrefix(e.Detail, "fail2ban refused the settings, so the previous file is back: ") ||
+		!strings.HasSuffix(e.Detail, "bad value") {
+		t.Errorf("the refusal shows %s, %q", e.Code, e.Detail)
+	}
 	if string(r.files[SettingsFile]) != string(prev) || slices.Contains(r.events, reload) || !slices.Equal(r.effects.skipped, []int{1}) {
 		t.Errorf("after -t failed: file %q, events %v, effects %+v", r.files[SettingsFile], r.events, r.effects)
 	}

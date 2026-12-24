@@ -299,6 +299,10 @@ const (
 // make the swap file or turn it on or off.
 const TuningSwapFailed Code = "tuning.swap_failed"
 
+// Fail2banRefused carries what fail2ban's own program said when it refused a
+// setting, a ban or an unban, or did not answer.
+const Fail2banRefused Code = "fail2ban.refused"
+
 // NPMCertificateFailed ends a certificate request that the certificate
 // authority refused, after which nothing is in doubt.
 const NPMCertificateFailed Code = "npm.certificate_failed"
@@ -536,6 +540,7 @@ var registry = map[Code]info{
 	TailscaleLoginFailed:             {http.StatusConflict, "Sign-in failed"},
 	TailscaleClientTooOld:            {http.StatusConflict, "Tailscale too old"},
 	TuningSwapFailed:                 {http.StatusConflict, "Swap file not changed"},
+	Fail2banRefused:                  {http.StatusConflict, "fail2ban refused"},
 	NPMCertificateFailed:             {http.StatusConflict, "Certificate not issued"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},

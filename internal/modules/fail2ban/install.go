@@ -84,7 +84,17 @@ func (h installHandler) Plan(ctx context.Context, env core.Env, _ struct{}) (cor
 	} else {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "Keep the settings in " + SettingsFile})
 	}
-	diff = append(diff, core.DiffLine{Op: "+", Text: "Install " + strings.Join(platform.Fail2banPackages, " and ")})
+	text := "Install " + strings.Join(platform.Fail2banPackages, " and ")
+	sim, err := apt(ctx, env, platform.SystemAptPlan("install", platform.Fail2banPackages))
+	switch {
+	case err == nil:
+		if more := others(sim, "Inst"); len(more) > 0 {
+			text += ", which bring " + strings.Join(more, ", ")
+		}
+	case errcode.From(err).Code != errcode.SystemAptFailed:
+		return core.PlanOutcome{}, err
+	}
+	diff = append(diff, core.DiffLine{Op: "+", Text: text})
 	return core.PlanOutcome{Diff: diff, StateHash: "absent"}, nil
 }
 
@@ -116,6 +126,9 @@ func (h installHandler) Task(ctx context.Context, env core.Env, _ struct{}) (Pac
 	}
 	if st.ActiveState != "active" {
 		if err := env.Units.Start(ctx, fail2banUnit); err != nil {
+			if reason := platform.SystemdReason(err); reason != "" {
+				return Packages{}, errcode.Wrap(errcode.ServicesRefused, err, "fail2ban is installed, and systemd refused to start it: "+reason)
+			}
 			return Packages{}, fmt.Errorf("fail2ban: start %s: %w", fail2banUnit, err)
 		}
 	}
@@ -164,6 +177,19 @@ func (installHandler) Verify(ctx context.Context, env core.Env, _ struct{}, _ Pa
 
 type removeHandler struct{}
 
+// others are the packages that apt's simulation sim installs ("Inst") or
+// removes ("Remv") beside those of platform.Fail2banPackages.
+func others(sim []byte, verb string) []string {
+	var out []string
+	for line := range strings.Lines(string(sim)) {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[0] == verb && !slices.Contains(platform.Fail2banPackages, f[1]) {
+			out = append(out, f[1])
+		}
+	}
+	return out
+}
+
 // removals are the packages apt's simulation of the removal removes; it
 // refuses one that would remove anything else.
 func removals(ctx context.Context, env core.Env, sim []string) error {
@@ -171,14 +197,7 @@ func removals(ctx context.Context, env core.Env, sim []string) error {
 	if err != nil {
 		return err
 	}
-	var other []string
-	for line := range strings.Lines(string(out)) {
-		f := strings.Fields(line)
-		if len(f) >= 2 && f[0] == "Remv" && !slices.Contains(platform.Fail2banPackages, f[1]) {
-			other = append(other, f[1])
-		}
-	}
-	if len(other) > 0 {
+	if other := others(out, "Remv"); len(other) > 0 {
 		return core.Definite(errcode.New(errcode.SystemRemovalRefused,
 			"removing fail2ban would also remove "+strings.Join(other, ", ")+"; remove it by hand"))
 	}
@@ -198,6 +217,7 @@ func (removeHandler) Plan(ctx context.Context, env core.Env, _ struct{}) (core.P
 	return core.PlanOutcome{StateHash: "installed", Diff: []core.DiffLine{
 		{Op: "-", Text: "Remove " + strings.Join(platform.Fail2banPackages, " and ") + "; every ban ends"},
 		{Op: " ", Text: "Keep " + SettingsFile},
+		{Op: " ", Text: "Keep the packages that came with them; apt autoremove removes those that nothing needs"},
 	}}, nil
 }
 
@@ -231,7 +251,8 @@ func apt(ctx context.Context, env core.Env, args []string) ([]byte, error) {
 		return out, fmt.Errorf("fail2ban: run apt-get: %w", err)
 	}
 	if res.ExitCode != 0 {
-		return out, fmt.Errorf("fail2ban: apt-get exited %d:\n%s", res.ExitCode, lastLines(strings.TrimSpace(string(out)), 20))
+		return out, errcode.New(platform.ClassifyApt(out), fmt.Sprintf("apt-get ended with exit code %d:\n%s", res.ExitCode,
+			cut(lastLines(strings.TrimSpace(string(out)), 20))))
 	}
 	return out, nil
 }

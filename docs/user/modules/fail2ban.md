@@ -15,7 +15,8 @@ The module is on for every host. Reads need the `read` scope, unbanning needs
 ## Before you start
 
 - The host installs packages from its configured APT sources. Install adds
-  `fail2ban` and `python3-systemd`.
+  `fail2ban` and `python3-systemd`, and the packages these bring, which its plan
+  names.
 - When CrowdSec runs on the host (`crowdsec.service` is loaded), the page says
   **CrowdSec runs on this host**. Darkpanel then installs nothing, but still
   manages a fail2ban that is already installed, and a settings change warns
@@ -56,7 +57,7 @@ create. Each command below is the generated command of one action, and the
 | `fail2ban.status.get` | `darkpanel fail2ban status get` | Reads fail2ban's version, service state, jails, settings, and whether CrowdSec is installed. | Nothing; it only reads. |
 | `fail2ban.ban.list` | `darkpanel fail2ban ban list` | Lists the banned addresses per jail, with each ban's start and end. | Nothing; it only reads. |
 | `fail2ban.package.install` | `darkpanel fail2ban package install` | Writes Darkpanel's settings, then installs `fail2ban` and `python3-systemd` and starts fail2ban. | Nothing. Undo with `change undo`, which removes the packages. |
-| `fail2ban.package.remove` | `darkpanel fail2ban package remove` | Removes `fail2ban` and `python3-systemd`; Darkpanel's settings file stays. | Nothing. Undo with `change undo`. |
+| `fail2ban.package.remove` | `darkpanel fail2ban package remove` | Removes `fail2ban` and `python3-systemd`; Darkpanel's settings file stays, and so do the packages that came with them, until `apt autoremove`. | Nothing. Undo with `change undo`. |
 | `fail2ban.settings.apply` | `darkpanel fail2ban settings apply` | Writes the jail settings and reloads fail2ban. | Nothing. Undo with `change undo`, which puts the previous settings back. |
 | `fail2ban.ban.add` | `darkpanel fail2ban ban add` | Bans an address in a jail. | Nothing. Undo with `change undo`. |
 | `fail2ban.ban.remove` | `darkpanel fail2ban ban remove` | Unbans an address in a jail. | Nothing. Undo with `change undo`. |
@@ -122,6 +123,9 @@ installed.
 | Code | What it means here | What you do |
 |---|---|---|
 | `plan.guard_failed` | `fail2ban.self_ban` refused: recidive could ban your own address on every port. | Add your address to the ignore list, or override the guard. |
+| `fail2ban.refused` | fail2ban refused a setting, a ban or an unban, or did not answer; the message holds its own words. After refused settings the previous file is back. | Correct what the message names, or start `fail2ban.service`. |
+| `services.refused` | The packages are installed and systemd refused to start `fail2ban.service`; the message says why. | Do what the message says, then start the service on the **Services** tab. |
+| `system.apt_failed`, `system.apt_busy` and the other `system` codes of packages | apt could not install or remove the packages; the message holds the end of its output. | See [System](system.md#errors). |
 | `system.removal_refused` | Removing fail2ban would also remove other packages; the message names them. | Remove it by hand on the host. |
 | `module.unavailable` | "fail2ban is not installed on this host" for a change that needs it, "CrowdSec is installed on this host" for an install, or "sshd cannot read its settings" with sshd's own words, because the `sshd` jail needs SSH's ports. On Debian 12 and Ubuntu 22.04 sshd names no port while SSH is stopped, and misses `/run/sshd`. | Install fail2ban first, keep CrowdSec, start SSH, or repair `sshd_config`. |
 | `request.invalid_input` | An input is invalid: a removed fixed ignore entry, an unknown jail, a malformed address, an address already banned or not banned, or a setting out of range. | Read the message and correct the input. |

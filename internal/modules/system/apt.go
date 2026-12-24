@@ -25,7 +25,7 @@ type Applied struct {
 }
 
 // aptRun runs the mutating vector of verb and returns what it changed and
-// its output. A failed run is an errcode error with the code classifyApt
+// its output. A failed run is an errcode error with the code platform.ClassifyApt
 // gives and, as detail, the failing package and the last 40 lines.
 func aptRun(ctx context.Context, env core.Env, verb string, names []string) (Applied, []byte, error) {
 	before, err := installedVersions(ctx, env)
@@ -105,7 +105,7 @@ func aptFailure(out []byte) error {
 	if pkg != "" {
 		head += " on " + pkg
 	}
-	return errcode.New(classifyApt(out), head+":\n"+strings.Join(tail, "\n"))
+	return errcode.New(platform.ClassifyApt(out), head+":\n"+strings.Join(tail, "\n"))
 }
 
 // installedPackage is one line of platform.DpkgQueryFormat.

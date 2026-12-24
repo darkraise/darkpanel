@@ -384,7 +384,10 @@ func (h settingsHandler) Apply(ctx context.Context, env core.Env, in SettingsInp
 		if serr := env.Effects.Skipped(ctx, seq); serr != nil {
 			return Settings{}, serr
 		}
-		return Settings{}, core.Definite(fmt.Errorf("fail2ban refused the settings, so the previous file is back: %w", err))
+		if e := errcode.From(err); e.Code == errcode.Fail2banRefused {
+			err = errcode.Wrap(e.Code, err, "fail2ban refused the settings, so the previous file is back: "+e.Detail)
+		}
+		return Settings{}, core.Definite(err)
 	}
 	if _, err := client(ctx, env, platform.Fail2banReload()); err != nil {
 		return Settings{}, err

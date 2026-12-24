@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // fixtureSeeds adds every captured apt and dpkg output under testdata.
@@ -80,8 +81,8 @@ func FuzzAptOutput(f *testing.F) {
 		if len(tail) > 40 || strings.Contains(pkg, "\n") {
 			t.Errorf("failureDetail(%q) = %q, %d lines", in, pkg, len(tail))
 		}
-		if c := classifyApt(in); !slices.Contains(known, c) {
-			t.Errorf("classifyApt(%q) = %q", in, c)
+		if c := platform.ClassifyApt(in); !slices.Contains(known, c) {
+			t.Errorf("platform.ClassifyApt(%q) = %q", in, c)
 		}
 		bad := false
 		for line := range strings.Lines(string(in)) {

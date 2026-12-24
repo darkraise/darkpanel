@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 func TestParseSimFixtures(t *testing.T) {
@@ -82,7 +83,7 @@ func TestClassifyApt(t *testing.T) {
 		"E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.": "system.dpkg_interrupted",
 	}
 	for out, want := range cases {
-		if got := classifyApt([]byte(out)); got != want {
+		if got := platform.ClassifyApt([]byte(out)); got != want {
 			t.Errorf("%q → %s, want %s", out, got, want)
 		}
 	}
@@ -100,7 +101,7 @@ func TestClassifyAptFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := classifyApt(b); got != want {
+			if got := platform.ClassifyApt(b); got != want {
 				t.Errorf("%s/%s → %s, want %s", rel, name, got, want)
 			}
 		}
@@ -114,7 +115,7 @@ func TestClassifyAptFixtures(t *testing.T) {
 		"E: Sub-process /usr/bin/dpkg returned an error code (1)":                                                 "system.apt_failed",
 		"": "system.apt_failed",
 	} {
-		if got := classifyApt([]byte(out)); got != want {
+		if got := platform.ClassifyApt([]byte(out)); got != want {
 			t.Errorf("%q → %s, want %s", out, got, want)
 		}
 	}

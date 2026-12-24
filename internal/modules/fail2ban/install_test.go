@@ -244,6 +244,9 @@ func uninstalled(t *testing.T) *rig {
 	delete(r.dirs, jailDir)
 	r.answer("/usr/bin/apt-get", platform.SystemAptCheck(), "")
 	r.answer("/usr/bin/apt-get", platform.SystemAptCheckWait(), "")
+	r.answer("/usr/bin/apt-get", platform.SystemAptPlan("install", platform.Fail2banPackages),
+		"Inst python3-systemd (235-1+b2 Debian:12.8/stable [amd64])\nInst fail2ban (1.0.2-2 Debian:12.8/stable [all])\n"+
+			"Inst whois (5.5.17 Debian:12.8/stable [amd64])\nConf whois (5.5.17 Debian:12.8/stable [amd64])\n")
 	r.answer("/usr/bin/apt-get", platform.SystemAptRun("install", platform.Fail2banPackages), "Setting up fail2ban (1.0.2-2) ...\n")
 	return r
 }
@@ -258,6 +261,9 @@ func TestInstallWritesSettingsFirst(t *testing.T) {
 	}
 	if len(plan.Diff) != 2 || !strings.Contains(plan.Diff[0].Text, SettingsFile) {
 		t.Errorf("plan diff %+v", plan.Diff)
+	}
+	if got := plan.Diff[1].Text; got != "Install fail2ban and python3-systemd, which bring whois" {
+		t.Errorf("the plan says %q", got)
 	}
 	r.events = nil
 	out, err := h.Task(ctx, r.env(adminP), struct{}{})

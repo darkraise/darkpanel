@@ -89,12 +89,22 @@ func client(ctx context.Context, env core.Env, args []string) ([]byte, error) {
 	}
 	if res.ExitCode != 0 {
 		msg := strings.TrimSpace(string(bytes.TrimSpace(slices.Concat(res.Stderr, res.Stdout))))
-		return nil, fmt.Errorf("fail2ban: fail2ban-client %s exited %d: %s", strings.Join(args, " "), res.ExitCode, lastLines(msg, 10))
+		return nil, errcode.New(errcode.Fail2banRefused, fmt.Sprintf("fail2ban-client %s ended with exit code %d: %s", strings.Join(args, " "), res.ExitCode, cut(lastLines(msg, 10))))
 	}
 	return res.Stdout, nil
 }
 
 // lastLines is the last n lines of s.
+// cut keeps the end of s, where a program says what went wrong, to 1000
+// characters.
+func cut(s string) string {
+	const most = 1000
+	if r := []rune(strings.ToValidUTF8(s, "?")); len(r) > most {
+		return "..." + string(r[len(r)-most:])
+	}
+	return s
+}
+
 func lastLines(s string, n int) string {
 	lines := strings.Split(s, "\n")
 	if len(lines) > n {

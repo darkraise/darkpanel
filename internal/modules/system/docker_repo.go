@@ -223,7 +223,7 @@ func strictRefresh(out []byte, runErr error) error {
 }
 
 func fetchOrSignature(line string) bool {
-	if classifyApt([]byte(line)) == errcode.SystemRepoSignature {
+	if platform.ClassifyApt([]byte(line)) == errcode.SystemRepoSignature {
 		return true
 	}
 	for _, p := range []string{"Failed to fetch", "Release file", "does not have a Release file", "not valid yet", "expired"} {
