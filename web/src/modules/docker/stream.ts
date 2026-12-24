@@ -12,6 +12,12 @@ export function streamUrl(hostId: string, module: string, name: string, params: 
   return query === "" ? path : `${path}?${query}`
 }
 
+// streamEnd is the data of a stream's end event.
+export function streamEnd(event: Event): StreamEnd {
+  const value = parseData(event)
+  return typeof value === "object" && value !== null ? (value as StreamEnd) : { reason: "error" }
+}
+
 interface StreamState<E> {
   key: string
   events: E[]
@@ -52,8 +58,7 @@ export function useStream<E>(url: string | null, max = 1000): { events: E[]; end
       if (!live) return
       ended = true
       source.close()
-      const value = parseData(event)
-      const end: StreamEnd = typeof value === "object" && value !== null ? (value as StreamEnd) : { reason: "error" }
+      const end = streamEnd(event)
       update((s) => ({ ...s, end }))
     })
     // A reconnect replays a module stream from its start, which would

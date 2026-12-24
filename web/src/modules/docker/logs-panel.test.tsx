@@ -67,7 +67,7 @@ test("choosing another tail reopens the stream with it", async () => {
 
 test.each([
   ["done", undefined, "The log ended."],
-  ["overflow", undefined, "The stream fell behind and was closed."],
+  ["overflow", undefined, "More came at once than this page could take, so the stream was closed."],
   ["expired", undefined, "The stream reached its time limit."],
   ["revoked", undefined, "Access to the stream was revoked."],
   ["error", { type: "about:blank", title: "Not found", status: 404, detail: "container web was not found", code: "not_found" }, "container web was not found"],

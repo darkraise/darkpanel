@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ArrowDown } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
@@ -10,8 +10,9 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
 import { errorMessage, readAction } from "@/api/client"
 import { StatusPill } from "@/components/visual/status-pill"
-import { streamUrl } from "@/modules/docker/stream"
-import { MAX_LINES, reconnectDelay, type JournalEntry } from "./journal"
+import { StreamEndNotice } from "@/modules/docker/stream-end"
+import { streamEnd, streamUrl, type StreamEnd } from "@/modules/docker/stream"
+import { FIRST_LINES, MAX_LINES, reconnectDelay, resume, RESUME_LINES, type JournalEntry, type JournalLine } from "./journal"
 
 const PRIORITIES = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"]
 const SINCE: [string, string, number][] = [
@@ -21,6 +22,9 @@ const SINCE: [string, string, number][] = [
   ["all", "Any time", 0],
 ]
 
+const DRAW_MS = 100
+// A stream that lasted this long was no failure to connect.
+const STEADY_MS = 10_000
 
 type FollowStatus = "connecting" | "following" | "reconnecting" | "ended"
 
@@ -39,17 +43,29 @@ function params(f: Filters, now: number): Record<string, string> {
   return p
 }
 
+interface Followed {
+  lines: JournalLine[]
+  status: FollowStatus
+  end: StreamEnd | null
+  goOn: () => void
+}
+
 // useFollow follows the journal with f, reconnecting a dropped stream with a
-// growing delay from just after the last entry it holds.
-function useFollow(hostId: string, f: Filters, on: boolean): { entries: JournalEntry[]; status: FollowStatus } {
-  const [entries, setEntries] = useState<JournalEntry[]>([])
+// growing delay from the last entry it holds. A stream that the host or the
+// controller ended goes on with goOn, or by itself after its time ran out and
+// after an error once it had begun, such as a restart of the agent.
+function useFollow(hostId: string, f: Filters, on: boolean): Followed {
+  const [lines, setLines] = useState<JournalLine[]>([])
   const [status, setStatus] = useState<FollowStatus>("connecting")
+  const [end, setEnd] = useState<StreamEnd | null>(null)
+  const goOn = useRef(() => {})
   const key = `${hostId} ${f.unit} ${f.priority} ${f.since} ${String(on)}`
   const [seen, setSeen] = useState(key)
   if (seen !== key) {
     setSeen(key)
-    setEntries([])
+    setLines([])
     setStatus("connecting")
+    setEnd(null)
   }
 
   useEffect(() => {
@@ -57,11 +73,25 @@ function useFollow(hostId: string, f: Filters, on: boolean): { entries: JournalE
     let live = true
     let source: EventSource | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
+    let draw: ReturnType<typeof setTimeout> | undefined
     let failures = 0
-    let last = 0
+    let held: JournalLine[] = []
+    let nextId = 0
     const open = () => {
       const p = params(f, Date.now())
-      if (last > 0) p.since = String(Math.floor(last / 1_000_000))
+      const last = held[held.length - 1]
+      let resuming = last !== undefined
+      let began = false
+      const opened = Date.now()
+      const again = () => {
+        if (Date.now() - opened > STEADY_MS) failures = 0
+        setStatus("reconnecting")
+        timer = setTimeout(open, reconnectDelay(failures++))
+      }
+      if (last !== undefined) {
+        p.since = String(Math.floor(last.time / 1_000_000))
+        p.lines = String(RESUME_LINES)
+      }
       source = new EventSource(streamUrl(hostId, "services", "journal-follow", p))
       source.addEventListener("data", (event) => {
         if (!live) return
@@ -71,45 +101,87 @@ function useFollow(hostId: string, f: Filters, on: boolean): { entries: JournalE
         } catch {
           return
         }
-        if (entry.time <= last) return
-        last = entry.time
-        failures = 0
+        const line: JournalLine = { ...entry, id: nextId++ }
+        if (resuming) {
+          resuming = false
+          const kept = resume(held, entry)
+          held = kept.held
+          line.gap = kept.gap
+        }
+        held = [...held.slice(1 - MAX_LINES), line]
+        began = true
         setStatus("following")
-        setEntries((prev) => [...prev, entry].slice(-MAX_LINES))
+        // A burst brings thousands of lines a second; drawing each one would
+        // leave the page behind the stream.
+        if (draw !== undefined) return
+        setLines(held)
+        draw = setTimeout(() => {
+          draw = undefined
+          setLines(held)
+        }, DRAW_MS)
       })
       source.addEventListener("open", () => {
         if (live) setStatus("following")
       })
-      source.addEventListener("end", () => {
+      source.addEventListener("end", (event) => {
         if (!live) return
         source?.close()
+        const ended = streamEnd(event)
+        if (ended.reason === "expired" || (ended.reason === "error" && began)) return again()
+        setEnd(ended)
         setStatus("ended")
       })
       source.addEventListener("error", () => {
         if (!live) return
         source?.close()
-        setStatus("reconnecting")
-        timer = setTimeout(open, reconnectDelay(failures++))
+        again()
       })
+    }
+    goOn.current = () => {
+      setEnd(null)
+      setStatus("connecting")
+      open()
     }
     open()
     return () => {
       live = false
       clearTimeout(timer)
+      clearTimeout(draw)
       source?.close()
     }
     // f's fields are in key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
-  return seen === key ? { entries, status } : { entries: [], status: "connecting" }
+  const resumeNow = () => goOn.current()
+  return seen === key ? { lines, status, end, goOn: resumeNow } : { lines: [], status: "connecting", end: null, goOn: resumeNow }
 }
 
 function time(us: number): string {
   return new Date(us / 1000).toLocaleTimeString([], { hour12: false })
 }
 
-function Lines({ entries, follow, onPaused }: { entries: JournalEntry[]; follow: boolean; onPaused: (paused: boolean) => void }) {
+// Line is one entry; memo spares the thousands in view when some are added.
+const Line = memo(function Line({ line: e }: { line: JournalLine }) {
+  return (
+    <>
+      {e.gap === true && <li className="my-1 border-y border-border py-1 text-muted-foreground">Lines may be missing here: too many came at once.</li>}
+      <li className="grid grid-cols-[9ch_8ch_minmax(0,1fr)] gap-x-2 @xl:grid-cols-[9ch_8ch_minmax(0,16ch)_1fr]">
+        <span>{time(e.time)}</span>
+        <span>{e.priority === null ? "" : (PRIORITIES[e.priority] ?? String(e.priority))}</span>
+        <span className="truncate" title={e.unit}>
+          {e.unit ?? ""}
+        </span>
+        {/* In a frame under 36rem the message takes its own line, full
+            width: the frame, not the viewport, decides, because the
+            sidebar takes a third of a 768 px screen. */}
+        <span className="col-span-3 break-all whitespace-pre-wrap @xl:col-span-1">{e.truncated ? `${e.message}… (truncated)` : e.message}</span>
+      </li>
+    </>
+  )
+})
+
+function Lines({ entries, follow, onPaused }: { entries: JournalLine[]; follow: boolean; onPaused: (paused: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   useLayoutEffect(() => {
@@ -132,18 +204,8 @@ function Lines({ entries, follow, onPaused }: { entries: JournalEntry[]; follow:
       className="max-h-[28rem] overflow-auto rounded-md bg-muted p-3 font-mono text-xs"
     >
       <ol className="@container">
-        {entries.map((e, i) => (
-          <li key={`${e.time}-${i}`} className="grid grid-cols-[9ch_8ch_minmax(0,1fr)] gap-x-2 @xl:grid-cols-[9ch_8ch_minmax(0,16ch)_1fr]">
-            <span>{time(e.time)}</span>
-            <span>{e.priority === null ? "" : (PRIORITIES[e.priority] ?? String(e.priority))}</span>
-            <span className="truncate" title={e.unit}>
-              {e.unit ?? ""}
-            </span>
-            {/* In a frame under 36rem the message takes its own line, full
-                width: the frame, not the viewport, decides, because the
-                sidebar takes a third of a 768 px screen. */}
-            <span className="col-span-3 break-all whitespace-pre-wrap @xl:col-span-1">{e.truncated ? `${e.message}… (truncated)` : e.message}</span>
-          </li>
+        {entries.map((e) => (
+          <Line key={e.id} line={e} />
         ))}
       </ol>
     </div>
@@ -162,10 +224,12 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
   const followed = useFollow(hostId, filters, follow)
   const page = useQuery({
     queryKey: ["journal", hostId, unit, priority, since],
-    queryFn: () => readAction<{ entries: JournalEntry[] }>("services.journal.query", 1, { ...numeric(params(filters, Date.now())) }, hostId),
+    queryFn: () => readAction<{ entries: JournalEntry[]; more: boolean }>("services.journal.query", 1, { ...numeric(params(filters, Date.now())) }, hostId),
     enabled: !follow,
   })
-  const entries = follow ? followed.entries : [...(page.data?.entries ?? [])].reverse()
+  const read = page.data?.entries
+  const readLines = useMemo(() => [...(read ?? [])].reverse().map((e, id) => ({ ...e, id })), [read])
+  const entries = follow ? followed.lines : readLines
 
   return (
     <section aria-labelledby="journal-heading" className="flex flex-col gap-3">
@@ -210,7 +274,7 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
       </div>
       {follow && followed.status === "following" && !paused && <StatusPill status="ok" label="Following" />}
       {follow && followed.status === "reconnecting" && <StatusPill status="warn" label="Reconnecting…" live />}
-      {follow && followed.status === "ended" && <StatusPill status="off" label="The journal stream ended" />}
+      {follow && followed.end !== null && <StreamEndNotice end={followed.end} done="The journal stream ended." onReconnect={followed.goOn} />}
       {follow && paused && (
         <Alert role="status">
           <AlertDescription className="flex flex-wrap items-center gap-2">
@@ -253,7 +317,10 @@ export function JournalPanel({ hostId, unit, onUnitChange }: { hostId: string; u
       ) : (
         <>
           <Lines key={jump} entries={entries} follow={follow} onPaused={setPaused} />
-          {follow && <p className="text-xs text-muted-foreground">{`The last ${MAX_LINES} lines stay in view.`}</p>}
+          {follow && <p className="text-xs text-muted-foreground">{`Starts with the last ${FIRST_LINES} lines; the last ${MAX_LINES} stay in view.`}</p>}
+          {!follow && page.data?.more === true && (
+            <p className="text-xs text-muted-foreground">{`Only the last ${entries.length} lines are shown. Choose a unit or a shorter time for others.`}</p>
+          )}
         </>
       )}
     </section>

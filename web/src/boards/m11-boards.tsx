@@ -305,7 +305,7 @@ function JournalBoard() {
         <JournalFilters following />
         <StatusPill status="ok" label="Following" />
         <JournalLines entries={recent} />
-        <p className="text-xs text-muted-foreground">The last 2000 lines stay in view.</p>
+        <p className="text-xs text-muted-foreground">Starts with the last 100 lines; the last 2000 stay in view.</p>
       </State>
       <State id="m11-journal-paused" heading="UI-2 Journal: paused">
         <JournalFilters following />

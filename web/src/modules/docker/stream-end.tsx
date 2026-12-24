@@ -7,7 +7,7 @@ function endMessage(end: StreamEnd, done: string): string {
     case "done":
       return done
     case "overflow":
-      return "The stream fell behind and was closed."
+      return "More came at once than this page could take, so the stream was closed."
     case "expired":
       return "The stream reached its time limit."
     case "revoked":
