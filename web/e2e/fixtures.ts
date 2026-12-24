@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import type { Page, Route } from "@playwright/test"
 import type { AuditEntry, Change, Host, Plan, Rollout, RolloutHost, Session, Step, UpdateTransaction } from "../src/api/types"
 import type { ContainerDetail, DockerContainer, DockerNetwork, DockerProject } from "../src/modules/docker/types"
+import { dkEngine } from "../src/modules/docker/fixtures"
 import { fwBackend } from "../src/modules/firewall/fixtures"
 import type { DockerStatus, ExposureView, FirewallStatus } from "../src/modules/firewall/types"
 import type { InstanceStatus } from "../src/modules/npm/types"
@@ -794,6 +795,8 @@ const READS: Record<string, (worstCase: boolean, applied: Applied, sys: SystemCo
   "baseline.report.list": (worstCase) => ({ hosts: worstCase ? baseline.fleetWorst : baseline.fleetDefault }),
   "core.audit.list": (worstCase) => ({ entries: worstCase ? worstAudit : worstAudit.slice(0, 3), nextBefore: null }),
   "core.token.list": () => ({ tokens }),
+  "core.user.directory": () => ({ users: [] }),
+  "core.group.list": () => ({ groups: [] }),
   "core.update.status": (worstCase) => ({ transactions: worstCase ? worstTransactions : [] }),
   "core.update.rollouts": (worstCase, applied) => ({ rollouts: [...applied.rollouts, ...(worstCase ? worstRollouts : [])] }),
   "npm.instance.list": () => ({ instances: [], unreadable: [] }),
@@ -830,6 +833,7 @@ const RESOURCES: Record<string, unknown> = {
   "firewall.status": firewallStatus,
   "firewall.docker": firewallDocker,
   "firewall.exposure": exposure,
+  "docker.engine": dkEngine({ containers: containers.length, running: containers.filter((c) => c.state === "running").length, images: containers.length }),
   "docker.containers": { containers },
   "docker.networks": { networks },
   "docker.volumes": {
