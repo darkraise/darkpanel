@@ -302,13 +302,16 @@ func TestSwapInAContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := (SwapEntry{Path: platform.SwapFile, Type: "file", Size: 256 * platform.MiB, Darkpanel: true, Off: true}); !slices.Equal(st.Swaps, []SwapEntry{want}) ||
-		!strings.Contains(st.Unavailable, "is a container") {
+		st.Unavailable != "This host is a container, which cannot turn swap on; set it on the machine around it." {
 		t.Errorf("swap.get %+v, want the file, off", st)
 	}
 	eng := engine(t, r)
 	pv := plan(t, eng, "tuning.swap.remove", `{}`)
 	if cv, err := eng.Apply(ctx, adminP, pv.PlanID, core.ApplyOptions{}); err != nil || cv.State != core.StateCompleted || r.swap.exists {
 		t.Errorf("remove of a file that is off: %+v, %v", cv, err)
+	}
+	if err := planErr(t, eng, "tuning.swap.remove", `{}`); errcode.From(err).Detail != platform.SwapFile+" does not exist, so there is nothing to remove" {
+		t.Errorf("a second remove: %v", err)
 	}
 }
 

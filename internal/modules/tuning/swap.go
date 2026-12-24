@@ -195,7 +195,8 @@ func (g swapGetter) Read(ctx context.Context, env core.Env, _ struct{}) (SwapSta
 		return SwapState{}, fmt.Errorf("tuning: free space on /: %w", err)
 	}
 	if err := g.m.swapAvailable(ctx, env); err != nil {
-		out.Unavailable = err.Error()
+		why := err.Error()
+		out.Unavailable = strings.ToUpper(why[:1]) + why[1:] + "."
 	}
 	return out, nil
 }
@@ -259,7 +260,9 @@ func (h swapHandler[In]) plan(ctx context.Context, env core.Env, in In) (swapNow
 	switch {
 	case h.verb == "create" && (now.size > 0 || now.active):
 		return swapNow{}, 0, invalid("", platform.SwapFile+" exists already; resize or remove it")
-	case h.verb != "create" && now.size == 0:
+	case h.verb == "remove" && now.size == 0:
+		return swapNow{}, 0, invalid("", platform.SwapFile+" does not exist, so there is nothing to remove")
+	case h.verb == "resize" && now.size == 0:
 		return swapNow{}, 0, invalid("", platform.SwapFile+" does not exist; create it")
 	case h.verb != "create" && !ours:
 		return swapNow{}, 0, invalid("", "Darkpanel did not create "+platform.SwapFile+", so it leaves it alone")
