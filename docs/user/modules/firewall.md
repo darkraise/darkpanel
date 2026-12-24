@@ -412,7 +412,8 @@ those whom your container rules allow.
 
 `firewall.docker.disable` removes the rules again, also while Docker does not
 answer. With iptables it removes the block and then cleans up the chains it
-loaded, because deleting the block from the files does not unload them. The
+loaded, because deleting the block from the files does not unload them. In
+`DOCKER-USER` a `-j RETURN` stays, which decides nothing. The
 cleanup also runs when you turn UFW off while the integration is on, restore a
 snapshot taken without the integration, and uninstall. It refuses with
 `firewall.docker_user_in_use` if a foreign rule sits in `DOCKER-USER`. A revert
@@ -465,7 +466,8 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
 ### Container policy
 
 - `firewall.container.allow` allows a binding, optionally only for the source
-  range `from`.
+  range `from`. The container need not exist yet. The plan says when no running
+  container publishes the port, and which ports it publishes instead.
 - `firewall.container.deny` denies a source range on a binding that is
   allowed. A deny inside a `privateSources` range is refused, because it could
   never match.

@@ -232,6 +232,34 @@ func TestCtrChangeSingle(t *testing.T) {
 	}
 }
 
+// TestCtrIdleNotes: the plan of an allowance says when no running container
+// publishes its port, and which ports the container publishes instead.
+func TestCtrIdleNotes(t *testing.T) {
+	st := ctrState(func(st *dockerState) {
+		st.facts = ctrFacts()
+		st.facts.Containers = append(st.facts.Containers, dockerfw.Container{Name: "db", Project: "shop", Service: "db"})
+	})
+	row := func(kind dockerfw.Kind, selector, addr string, port uint16) dockerfw.ContainerRule {
+		b := dockerfw.Binding{Selector: selector, HostPort: port, Proto: "tcp"}
+		if addr != "" {
+			b.HostAddr = netip.MustParseAddr(addr)
+		}
+		return dockerfw.ContainerRule{Binding: b, Kind: kind}
+	}
+	add := []dockerfw.ContainerRule{row(dockerfw.Allow, "web", "", 8080), row(dockerfw.Allow, "web", "192.0.2.1", 8080), row(dockerfw.Deny, "nope", "", 1),
+		row(dockerfw.Allow, "web", "", 8081), row(dockerfw.Allow, "shop/db", "::1", 5432), row(dockerfw.Allow, "nope", "", 8080)}
+	want := []string{"web does not publish 8081/tcp now, but 8080/tcp: the rule waits for one that fits",
+		"shop/db publishes no port now: the rule waits for one that fits",
+		"no running container has the name nope: the rule waits for one that fits"}
+	if got := pdLines(idleNotes(st, add)); !slices.Equal(got, want) {
+		t.Errorf("notes\n%q\nwant\n%q", got, want)
+	}
+	st.available = false
+	if got := idleNotes(st, add); got != nil {
+		t.Errorf("without Docker: %q", got)
+	}
+}
+
 // TestCtrChangeBatch: a batch applies its operations in order to the stored
 // rows, so a deny may follow the allowance it needs, and a refusal names the
 // operation by its index.

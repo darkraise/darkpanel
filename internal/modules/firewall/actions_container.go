@@ -101,15 +101,20 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 					return change{}, err
 				}
 				c, err := containerChange(env, cfg, st, ops(in), batch)
-				if err != nil || !st.cfg.Enabled {
-					return c, err
+				if err != nil {
+					return change{}, err
+				}
+				idle := idleNotes(st, c.rowsAdd)
+				if !st.cfg.Enabled {
+					c.notes = idle
+					return c, nil
 				}
 				if len(c.rowsAdd) > 0 {
 					next, err := f.edit(cfg, vectors(c.ops)...)
 					if err != nil {
 						return change{}, err
 					}
-					c.notes = deniedNotes(next, st, c.rowsAdd)
+					c.notes = append(idle, deniedNotes(next, st, c.rowsAdd)...)
 				}
 				return f.withGate(c, cfg, cur, st)
 			}
@@ -219,6 +224,49 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 	}
 	c.ops = ruleOps
 	return c, nil
+}
+
+// idleNotes says which of the new allowances fit no port that a running container
+// publishes: a rule in advance, or a typing error.
+func idleNotes(st dockerState, add []dockerfw.ContainerRule) []core.DiffLine {
+	if !st.available {
+		return nil
+	}
+	var out []core.DiffLine
+	for _, r := range add {
+		if r.Kind != dockerfw.Allow {
+			continue
+		}
+		var ports []string
+		fits, runs := false, false
+		for _, c := range st.facts.Containers {
+			if !r.Binding.Selects(c.Name, c.Project, c.Service) {
+				continue
+			}
+			runs = true
+			for _, p := range c.Ports {
+				fits = fits || r.Binding.Publishes(p)
+				if text := strconv.Itoa(int(p.HostPort)) + "/" + p.Proto; !slices.Contains(ports, text) {
+					ports = append(ports, text)
+				}
+			}
+		}
+		port := strconv.Itoa(int(r.Binding.HostPort)) + "/" + r.Binding.Proto
+		if r.Binding.HostAddr.IsValid() {
+			port = ddfAddrPort(r.Binding.HostAddr, r.Binding.HostPort) + "/" + r.Binding.Proto
+		}
+		text := "no running container has the name " + r.Binding.Selector
+		switch {
+		case fits:
+			continue
+		case len(ports) > 0:
+			text = r.Binding.Selector + " does not publish " + port + " now, but " + strings.Join(ports, ", ")
+		case runs:
+			text = r.Binding.Selector + " publishes no port now"
+		}
+		out = append(out, core.DiffLine{Op: " ", Text: text + ": the rule waits for one that fits"})
+	}
+	return out
 }
 
 // deniedNotes says which manual route rules close a port of a container that the
