@@ -128,6 +128,14 @@
             },
             "type": "array"
           },
+          "networkOf": {
+            "type": "string",
+            "description": "The container whose network this one uses in place of its own: its name, or its short ID when it no longer exists."
+          },
+          "networkLost": {
+            "type": "boolean",
+            "description": "The running container has no network now, because the one in networkOf stopped, started again or was removed since. A restart gives it the network again, unless that one was removed."
+          },
           "project": {
             "type": "string"
           },

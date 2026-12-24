@@ -20,7 +20,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "Hosts from the destination's cannotForget or credentialsWithheld to give up: their repository passwords are deleted too, though they may still need them."
+            "description": "Hosts from the destination's cannotForget or credentialsWithheld to give up, by name or id: their repository passwords are deleted too, though they may still need them."
           }
         },
         "additionalProperties": false,

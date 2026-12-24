@@ -1133,7 +1133,7 @@
         "additionalProperties": false,
         "properties": {
           "giveUp": {
-            "description": "Hosts from the destination's cannotForget or credentialsWithheld to give up: their repository passwords are deleted too, though they may still need them.",
+            "description": "Hosts from the destination's cannotForget or credentialsWithheld to give up, by name or id: their repository passwords are deleted too, though they may still need them.",
             "items": {
               "type": "string"
             },
@@ -15676,6 +15676,14 @@
             "type": "array"
           },
           "name": {
+            "type": "string"
+          },
+          "networkLost": {
+            "description": "The running container has no network now, because the one in networkOf stopped, started again or was removed since. A restart gives it the network again, unless that one was removed.",
+            "type": "boolean"
+          },
+          "networkOf": {
+            "description": "The container whose network this one uses in place of its own: its name, or its short ID when it no longer exists.",
             "type": "string"
           },
           "networks": {
