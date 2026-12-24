@@ -384,6 +384,13 @@ func TestCheckKnowsWhatAProjectBuilds(t *testing.T) {
 		t.Errorf("an image of files that cannot be read: %+v, want it checked", r)
 	}
 	compose("{build: .}")
+	// The file that cannot be read may give the service an image.
+	labels := icLabels("shop")
+	labels[projectLabelFiles] += ",/srv/shop/gone.yaml"
+	icContainer(h, "shop-cache-1", "shop-cache", labels)
+	if r := icRef(t, icCheck(t, h, k, `{"force":true}`), ref); r.Status == imagecheck.Local {
+		t.Errorf("an image of files of which one cannot be read: %+v, want it checked", r)
+	}
 	// The service had an image when this container was made.
 	icImage(h, "redis:7", icDigest('e'), icDigest('f'))
 	icContainer(h, "shop-cache-1", "redis:7", icLabels("shop"))
