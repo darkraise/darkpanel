@@ -240,10 +240,13 @@ func (a *app) applyAndShow(cmd *cobra.Command, calls actionCalls, input any, sec
 		}
 	}
 	out := cmd.OutOrStdout()
+	overSocket := cmd.Flags().Lookup("socket") != nil
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 		if _, err := fmt.Fprintf(out, "%s\n", raw); err != nil {
 			return err
 		}
+	} else if overSocket && ch.State == core.StateFailed {
+		return actionOutcome(ch)
 	} else if err := printChange(out, ch, secrets); err != nil {
 		return err
 	}
@@ -251,6 +254,9 @@ func (a *app) applyAndShow(cmd *cobra.Command, calls actionCalls, input any, sec
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Take the secret outputs within 24 hours with POST %s using the same token.\n",
 			changePath(ch.ID, "output"))
 		return takeErr
+	}
+	if overSocket {
+		return actionOutcome(ch)
 	}
 	return changeOutcome(ch, appliedStates...)
 }
@@ -571,11 +577,15 @@ var appliedStates = []string{core.StateCompleted, core.StateConfirmed, core.Stat
 // decides the exit code from the state, and a state it does not know is an
 // error.
 func changeOutcome(ch changeWire, good ...string) error {
+	return outcomeOf("change "+ch.ID, ch, good...)
+}
+
+func outcomeOf(what string, ch changeWire, good ...string) error {
 	if slices.Contains(good, ch.State) {
 		return nil
 	}
 	if ch.Error != nil {
-		return fmt.Errorf("change %s %s: %s (%s)", ch.ID, ch.State, ch.Error.Message, ch.Error.Code)
+		return fmt.Errorf("%s %s: %s (%s)", what, ch.State, ch.Error.Message, ch.Error.Code)
 	}
-	return fmt.Errorf("change %s %s", ch.ID, ch.State)
+	return fmt.Errorf("%s %s", what, ch.State)
 }

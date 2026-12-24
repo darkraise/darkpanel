@@ -101,8 +101,27 @@ func TestEnrollmentAsksForTheCodeAgain(t *testing.T) {
 	sock = newFakeSocket(t, slices.Concat(created, wrong, wrong, wrong)...)
 	args[len(args)-1] = sock
 	_, errOut, exit = cliEnv{terminal: true, secrets: []string{testUserPassword, testUserPassword, "000000", "000000", "000000"}}.run(t, args...)
-	if exit != ExitError || !strings.Contains(errOut, "does not match the authenticator (request.invalid_input); activate the user with: darkpanel user activate --username ann") {
+	if exit != ExitError || !strings.Contains(errOut, "darkpanel: core.user.activate failed: code: does not match the authenticator (request.invalid_input); activate the user with: darkpanel user activate --username ann") {
 		t.Errorf("after the last attempt: exit %d, err %q", exit, errOut)
+	}
+}
+
+// TestUserActivateAsksLikeTheEnrollment: the command that finishes a failed
+// enrollment asks for the code in the same way, and for nothing else.
+func TestUserActivateAsksLikeTheEnrollment(t *testing.T) {
+	sock := newFakeSocket(t, slices.Concat(activation("000000", "failed"), activation("123456", "completed"))...)
+	args := []string{"user", "activate", "--username", "ann", "--socket", sock}
+	out, errOut, exit := cliEnv{terminal: true, secrets: []string{"000000", "123456"}}.run(t, args...)
+	const ask = "Code from the authenticator app: \n"
+	if want := ask + "code: does not match the authenticator\n" + ask; exit != ExitOK || errOut != want || !strings.Contains(out, "User ann is active and can log in.") {
+		t.Errorf("exit %d, out %q, err %q; want err %q", exit, out, errOut, want)
+	}
+
+	sock = newFakeSocket(t, activation("123456", "completed")...)
+	args[len(args)-1] = sock
+	out, errOut, exit = cliEnv{stdin: "123456\n"}.run(t, append(args, "--yes")...)
+	if exit != ExitOK || !strings.Contains(out, "state: active") {
+		t.Errorf("a script: exit %d, out %q, err %q", exit, out, errOut)
 	}
 }
 

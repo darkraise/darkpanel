@@ -39,8 +39,9 @@ activation with a code from the authenticator app:
 sudo darkpanel user activate --username admin
 ```
 
-When the first command used `--socket` or `--dev`, the hint that the command
-prints carries the same option. Give it to `user activate` as well.
+It asks for the code as `user create` does, up to three times. When the first
+command used `--socket` or `--dev`, the hint that the command prints carries the
+same option. Give it to `user activate` as well.
 
 ## Sign in
 

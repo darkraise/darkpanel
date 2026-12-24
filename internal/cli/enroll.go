@@ -42,7 +42,7 @@ func latestAction(reg *core.Registry, name string) (core.ActionDef, bool) {
 const codeAttempts = 3
 
 // wrapEnrollment makes the generated `user create` and `user reset-totp`
-// commands run the enrollment flow. They keep their flags and annotations,
+// commands run the enrollment flow, and `user activate` on a terminal its end. They keep their flags and annotations,
 // so FindCommand still reports them; --input is hidden, because the flow
 // asks for the password and the code itself.
 func (a *app) wrapEnrollment(root *cobra.Command) {
@@ -58,6 +58,15 @@ func (a *app) wrapEnrollment(root *cobra.Command) {
 		}
 		cmd.RunE = func(cmd *cobra.Command, _ []string) error { return a.runEnrollment(cmd, def, activate) }
 		_ = cmd.Flags().MarkHidden("input")
+	}
+	if cmd, found := FindCommand(root, actionUserActivate); found {
+		generated := cmd.RunE
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			if fl := cmd.Flags(); !a.term.isTerm || fl.Changed("json") || fl.Changed("input") || !fl.Changed("username") {
+				return generated(cmd, args)
+			}
+			return a.runActivate(cmd, activate)
+		}
 	}
 }
 
@@ -104,10 +113,10 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(out, "Change %s: %s\n", sanitize(ch.ID), sanitize(ch.State))
-	if err := changeOutcome(ch, appliedStates...); err != nil {
+	if err := actionOutcome(ch); err != nil {
 		return err
 	}
+	_, _ = fmt.Fprintf(out, "Change %s: %s\n", sanitize(ch.ID), sanitize(ch.State))
 	var en struct {
 		TOTPSecret string `json:"totpSecret"`
 	}
@@ -124,11 +133,34 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 	_, _ = fmt.Fprintln(out, "Scan this QR code with an authenticator app, or enter the secret by hand:")
 	qrterminal.GenerateHalfBlock(uri, qrterminal.L, out)
 	_, _ = fmt.Fprintf(out, "URI: %s\nSecret: %s\nThe secret will not be shown again.\n", sanitize(uri), sanitize(en.TOTPSecret))
-	retry := "activate the user with: " + activateHint(cmd, username)
+	return a.askCode(cmd, c, activate, username, "; activate the user with: "+activateHint(cmd, username))
+}
+
+// runActivate is `user activate` for a person: it asks for the code as the
+// enrollment does. A script keeps the generated command.
+func (a *app) runActivate(cmd *cobra.Command, activate core.ActionDef) error {
+	username, _ := cmd.Flags().GetString("username")
+	known, err := json.Marshal(map[string]string{"username": username})
+	if err != nil {
+		return err
+	}
+	if err := checkKnown(activate)(known); err != nil {
+		return err
+	}
+	c, err := a.connect(cmd)
+	if err != nil {
+		return err
+	}
+	return a.askCode(cmd, c, activate, username, "")
+}
+
+// askCode asks for a code and applies core.user.activate with it. A terminal
+// asks for another one when a code is refused. next ends the error of the last.
+func (a *app) askCode(cmd *cobra.Command, c *client, activate core.ActionDef, username, next string) error {
 	for attempt := 1; ; attempt++ {
 		code, err := a.term.secret("Code from the authenticator app: ")
 		if errors.Is(err, io.EOF) {
-			return usagef("no code given; %s", retry)
+			return usagef("no code given%s", next)
 		}
 		if err != nil {
 			return err
@@ -138,11 +170,11 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 			break
 		}
 		if refusal == "" || !a.term.isTerm || attempt == codeAttempts {
-			return fmt.Errorf("%w; %s", err, retry)
+			return fmt.Errorf("%w%s", err, next)
 		}
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), sanitizeLines(refusal))
 	}
-	_, err = fmt.Fprintf(out, "User %s is active and can log in.\n", sanitize(username))
+	_, err := fmt.Fprintf(cmd.OutOrStdout(), "User %s is active and can log in.\n", sanitize(username))
 	return err
 }
 
@@ -163,24 +195,32 @@ func (a *app) activate(cmd *cobra.Command, calls actionCalls, username, code str
 	if err != nil {
 		return "", err
 	}
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Change %s: %s\n", sanitize(ch.ID), sanitize(ch.State))
-	err = changeOutcome(ch, appliedStates...)
-	if err != nil && ch.Error != nil && ch.Error.Code == string(errcode.InvalidInput) {
-		refusal = ch.Error.Message
+	if err = actionOutcome(ch); err != nil {
+		if ch.Error != nil && ch.Error.Code == string(errcode.InvalidInput) {
+			refusal = ch.Error.Message
+		}
+		return refusal, err
 	}
-	return refusal, err
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Change %s: %s\n", sanitize(ch.ID), sanitize(ch.State))
+	return "", nil
+}
+
+// actionOutcome is changeOutcome for a command of the controller socket. It
+// names the action instead of the change, which no command and no page shows.
+func actionOutcome(ch changeWire) error {
+	return outcomeOf(ch.Action, ch, appliedStates...)
 }
 
 // activateHint is the `user activate` command line that finishes the
 // enrollment of username over the same socket as cmd.
 func activateHint(cmd *cobra.Command, username string) string {
-	hint := "darkpanel user activate --username " + username
+	hint := "darkpanel user activate --username " + shellWord(username)
 	if dev, _ := cmd.Flags().GetBool("dev"); dev && cmd.Flags().Changed("dev") {
 		hint += " --dev"
 	}
 	if cmd.Flags().Changed("socket") {
 		path, _ := cmd.Flags().GetString("socket")
-		hint += " --socket " + path
+		hint += " --socket " + shellWord(path)
 	}
 	return hint
 }
