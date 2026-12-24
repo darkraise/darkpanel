@@ -872,12 +872,48 @@ func peopled(t *testing.T) *rig {
 	t.Helper()
 	r := newRig(t)
 	r.deploy(wire.RunInput{Domain: rigDomain})
+	r.people()
+	return r
+}
+
+func (r *rig) people() {
 	s := r.docker.server()
 	s.Join("web-1", true, "tag:server")
 	s.Offer("web-1", "10.0.0.0/24", "10.1.0.0/24", "0.0.0.0/0", "::/0")
 	s.Join("web-2", true, "tag:server")
 	s.Join("laptop", true)
-	return r
+}
+
+// inside is a change of what a server holds.
+type inside struct {
+	action string
+	in     any
+}
+
+// changesOf are changes of every kind in what a peopled server holds. They go through one after the other.
+func changesOf(r *rig) []inside {
+	r.t.Helper()
+	policy := read[wire.Policy](r, "policy.get")
+	user := decoded[wire.User](r, r.done("user.create", wire.UserCreateInput{Name: "bob"}).Output)
+	r.done("key.create", wire.KeyCreateInput{Tags: []string{"tag:server"}, ExpiresInSeconds: 3600})
+	key := read[wire.JoinKeys](r, "key.list").Keys[0]
+	web, laptop := r.device("web-1").ID, r.device("laptop").ID
+	return []inside{
+		{"user.create", wire.UserCreateInput{Name: "alice"}},
+		{"user.delete", wire.UserInput{User: user.ID}},
+		{"key.create", wire.KeyCreateInput{User: "alice", ExpiresInSeconds: 3600}},
+		{"key.revoke", wire.KeyRevokeInput{Key: key.ID}},
+		{"node.register", wire.NodeRegisterInput{Code: r.docker.server().Wait("phone"), User: "alice"}},
+		{"node.rename", wire.NodeRenameInput{Node: web, Name: "web-3"}},
+		{"node.set-tags", wire.NodeTagsInput{Node: laptop, Tags: []string{"tag:server"}}},
+		{"node.set-routes", wire.NodeRoutesInput{Node: web, Routes: []string{"10.0.0.0/24"}}},
+		{"node.set-expiry", wire.NodeExpiryInput{Node: web}},
+		{"node.expire", wire.NodeInput{Node: web}},
+		{"node.delete", wire.NodeInput{Node: web}},
+		{"policy.set", wire.PolicySetInput{Base: policy.Hash, Text: policy.Text + "\n// more\n"}},
+		{"relays.apply", wire.RelaysInput{Relays: []wire.Relay{home}}},
+		{"apikey.renew", wire.APIKeyInput{Force: true}},
+	}
 }
 
 // somebody asks the server beside Darkpanel, as a person with a shell in its container does.

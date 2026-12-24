@@ -216,6 +216,12 @@ func newFleet(t *testing.T) *fleet {
 			out: func(in npm.ProxyHostInput) npm.ProxyHostView {
 				return npm.ProxyHostView{ID: 3, Domains: in.Domains, ForwardHost: in.ForwardHost, CertificateID: in.CertificateID}
 			}}),
+		makes(proxy, "npm.proxyhost.remove", maker[npm.ProxyHostRemoveInput, npm.ProxyHostView]{w: f.things, thing: "removed proxy host",
+			out: func(in npm.ProxyHostRemoveInput) npm.ProxyHostView {
+				return npm.ProxyHostView{ID: 3, Domains: []string{in.Domain}}
+			}}),
+		makes(proxy, "npm.network.detach", maker[npm.DetachInput, npm.Attachment]{w: f.things, thing: "released claim",
+			out: func(in npm.DetachInput) npm.Attachment { return npm.Attachment{Claimant: in.Claimant} }}),
 	}}, acting{tailscale.ID, []core.ActionDef{
 		makes(client, "tailscale.package.install", maker[tailscale.PackageInstallInput, tailscale.PackageInstalled]{w: f.things, thing: "package",
 			out: func(tailscale.PackageInstallInput) tailscale.PackageInstalled { return tailscale.PackageInstalled{} }}),
@@ -470,12 +476,16 @@ func TestRelaysSet(t *testing.T) {
 // logs while its composites make a server and change it, nor in what the agents journal, which its audit log holds too.
 func TestAPIKeyStaysOnItsHost(t *testing.T) {
 	f := newFleet(t)
-	said := []any{f.compose("server.deploy", wire.DeployInput{HostID: "h1", Domain: rigDomain, Proxy: wire.ProxyNPM})}
+	said := []any{f.compose("server.deploy", wire.DeployInput{HostID: "h1", Domain: rigDomain, Proxy: wire.ProxyOwn})}
 	f.says["h2 derp.server.status"] = derp.ServerStatus{Installed: true, Mode: "ip", HostName: home.HostName, CertName: home.CertName}
 	f.says["h2 tailscale.status"] = tailscale.Status{Version: "1.106.7", BackendState: "NeedsLogin", ControlServer: "https://controlplane.tailscale.com"}
 	f.says["h2 tailscale.control.check"] = tailscale.ControlCheck{State: "ok", ServerKey: f.status().ServerKey}
 	said = append(said, f.compose("relays.set", wire.RelaysSetInput{HostID: "h1", Tailscale: true, Relays: []wire.RelayChoice{{HostID: "h2", RegionID: 900, Code: "home", Name: "Home"}}}),
 		f.compose("host.join", wire.JoinInput{ServerHostID: "h1", HostID: "h2", Tags: []string{"tag:server"}}), f.done("apikey.renew", wire.APIKeyInput{Force: true}))
+	said = append(said, f.compose("server.publish", wire.HostInput{HostID: "h1"}))
+	// The proxy host of the test is made, and nothing is reserved for it.
+	f.exec(`INSERT INTO npm_reserved (kind, object_id, owner, exposure, change_id) VALUES ('proxy_host', 3, 'headscale.server.publish', 'hs.example.com', 'c1')`)
+	said = append(said, f.compose("server.unpublish", wire.HostInput{HostID: "h1"}))
 	for _, c := range said {
 		if c := c.(core.ChangeView); c.State != core.StateCompleted {
 			t.Fatalf("%s ended %s: %+v", c.Action, c.State, c.Error)

@@ -222,15 +222,26 @@ func TestAPIKeyNeverLeaves(t *testing.T) {
 	if s.Key != wire.KeyOK {
 		t.Fatalf("the last deployment left the server as %+v", s)
 	}
-	said = append(said, s, r.apply("user.create", wire.UserCreateInput{Name: "alice"}), r.apply("key.create", wire.KeyCreateInput{User: "alice", ExpiresInSeconds: 3600}),
-		read[wire.JoinKeys](r, "key.list"), read[wire.Policy](r, "policy.get"), r.apply("server.restart", wire.RestartInput{}))
-	p, err := r.plan("server.remove", wire.RemoveInput{})
-	if err != nil {
-		t.Fatal(err)
+	goes := func(changes ...inside) {
+		for _, c := range changes {
+			p, err := r.plan(c.action, c.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			said = append(said, p, r.done(c.action, c.in))
+		}
 	}
+	r.people()
+	goes(changesOf(r)...)
+	said = append(said, s, read[wire.Nodes](r, "node.list"), read[wire.Users](r, "user.list"), read[wire.JoinKeys](r, "key.list"), read[wire.Policy](r, "policy.get"))
 	r.runs(older)
-	said = append(said, p, r.apply("server.update", wire.UpdateInput{}), r.apply("relays.apply", wire.RelaysInput{Relays: []wire.Relay{home}}),
-		r.apply("apikey.renew", wire.APIKeyInput{Force: true}), r.apply("server.remove", wire.RemoveInput{}), r.journal.Entries())
+	goes(inside{"server.restart", wire.RestartInput{}}, inside{"server.update", wire.UpdateInput{}}, inside{"server.remove", wire.RemoveInput{}}, inside{"data.delete", wire.DataDeleteInput{}})
+	for _, a := range r.m.Manifest().Actions {
+		if a.Spec.Side == core.SideAgent && a.Spec.Class != core.ClassRead && r.count("SELECT count(*) FROM core_changes WHERE action = '"+a.Spec.Name+"'") == 0 {
+			t.Errorf("nothing was looked for in what %s says", a.Spec.Name)
+		}
+	}
+	said = append(said, r.journal.Entries())
 	text, err := json.Marshal(said)
 	if err != nil {
 		t.Fatal(err)
@@ -292,8 +303,9 @@ func TestKeyOnlyToServer(t *testing.T) {
 // TestStatusBusy: a server that a backup run or a restore in place has stopped is not shown as one that somebody
 // stopped, and it is not started meanwhile.
 func TestStatusBusy(t *testing.T) {
-	r := newRig(t)
-	r.deploy(wire.RunInput{Domain: rigDomain})
+	r := peopled(t)
+	changes := append(changesOf(r), inside{"server.update", wire.UpdateInput{}})
+	r.runs(older)
 	if _, err := r.docker.StopContainer(t.Context(), containerName, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +315,7 @@ func TestStatusBusy(t *testing.T) {
 	for busy, hold := range map[string]func(){
 		wire.BusyBackup: func() { r.exec("INSERT INTO core_locks (key, owner) VALUES (?, 'backup-run:nightly')", lockKey) },
 		wire.BusyRestore: func() {
-			r.exec(`INSERT INTO core_locks (key, owner) SELECT ?, id FROM core_changes`, lockKey)
+			r.exec(`INSERT INTO core_locks (key, owner) SELECT ?, max(id) FROM core_changes`, lockKey)
 			r.exec(`UPDATE core_changes SET action = 'backups.restore.inplace'`)
 		},
 	} {
@@ -318,12 +330,9 @@ func TestStatusBusy(t *testing.T) {
 		if errcode.From(err).Code != errcode.LockHeld {
 			t.Errorf("a restart during a %s: %v, want %s", busy, err, errcode.LockHeld)
 		}
-		row, err := loadRow(t.Context(), r.db)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := r.m.trouble(t.Context(), core.Env{DB: r.db}, row); got != "the container is stopped for a "+busy {
-			t.Errorf("another change during a %s would be told %q", busy, got)
+		for _, c := range changes {
+			_, err := r.plan(c.action, c.in)
+			refuses(t, c.action+" during a "+busy, err, errcode.HeadscaleNotReady, "the container is stopped for a "+busy)
 		}
 		r.exec("DELETE FROM core_locks")
 	}
