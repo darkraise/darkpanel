@@ -1,6 +1,6 @@
 # Metrics and alerts
 
-Every host records its CPU, memory, swap, load, disk use per mounted
+Every host records its CPU, memory, swap, load, disk use per local
 filesystem and network traffic per interface. The host's page shows them as
 charts, and alert rules turn them into notifications. The alerts of
 [monitors](modules/monitors.md), which watch websites, ports, certificates and
@@ -17,6 +17,9 @@ Open a host and scroll to Metrics. Choose a range of 1 hour, 24 hours, 7, 30
 or 90 days. Each chart lists the latest, lowest and highest value of every
 series below it. A disk chart draws the 8 fullest of up to 16 filesystems, and
 a network chart the 4 busiest interfaces; the text below says when more exist.
+Disks are measured on ext, XFS, Btrfs, ZFS and VFAT; network drives, such as NFS
+and SMB, are not. The percentage is that of `df`: 100 % means that an ordinary
+user can write no more, although ext4 still keeps 5 % for root.
 A stretch with no samples is drawn as a gap, never as zero.
 
 The section says why a chart is empty or stale: the first samples are still
@@ -37,7 +40,7 @@ condition holds for its whole duration:
 | Metric | Compares |
 |---|---|
 | cpu, memory, swap | the percent in use |
-| disk | the percent in use of each filesystem |
+| disk | the percent in use of each local filesystem; network drives are not measured |
 | load | the 1-minute load per CPU |
 | offline | fires when the host has no connection |
 

@@ -42,7 +42,7 @@ The summary card shows these values, except for the public addresses. With
 | `memory` | Physical memory, with the members `totalBytes` and `availableBytes`. | bytes | `/proc/meminfo`, from `MemTotal` and `MemAvailable`. |
 | `swap` | Swap space, with the members `totalBytes` and `freeBytes`. | bytes | `/proc/meminfo`, from `SwapTotal` and `SwapFree`. |
 | `load` | The load averages, with the members `one`, `five` and `fifteen`. | runnable tasks, averaged | `/proc/loadavg`, the 1, 5 and 15 minute values. |
-| `rootFs` | The filesystem mounted at `/`, with the members `totalBytes` and `availableBytes`. | bytes | `statfs` on `/`. The available size is what an ordinary user can still use. |
+| `rootFs` | The filesystem mounted at `/`, with the members `totalBytes` and `availableBytes`. | bytes | `statfs` on `/`. The available size is what an ordinary user can still use, and the total leaves out what the filesystem keeps for root, such as 5 % on ext4, so that the percentage in use is that of `df`. |
 | `darkpanelVersion` | The version of Darkpanel running on the host. | text | The agent's own build. |
 | `publicAddresses` | The host's own public addresses, at most 8, with those its default routes send from first. The list is empty when it has none, for example behind its provider's address translation, and `null` when they could not be read. An older agent leaves it out. | addresses | The kernel's list of the addresses of interfaces that are up. Addresses the internet cannot reach, such as private and Tailscale ones, those of Docker's bridges, and IPv6 addresses that are temporary or deprecated are left out. |
 

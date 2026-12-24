@@ -10,10 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/darkraise/darkpanel/internal/buildinfo"
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/platform"
 	"github.com/darkraise/darkpanel/internal/platform/netstat"
 )
 
@@ -70,7 +69,8 @@ type Load struct {
 	Fifteen float64 `json:"fifteen"`
 }
 
-// RootFS is the size of the filesystem mounted at / in bytes.
+// RootFS is what the filesystem mounted at / can hold for ordinary users, in
+// bytes: without what it keeps for root.
 type RootFS struct {
 	TotalBytes     uint64 `json:"totalBytes"`
 	AvailableBytes uint64 `json:"availableBytes"`
@@ -107,12 +107,8 @@ func Module() core.Module {
 }
 
 func statfs(path string) (uint64, uint64, error) {
-	var st unix.Statfs_t
-	if err := unix.Statfs(path, &st); err != nil {
-		return 0, 0, fmt.Errorf("statfs %s: %w", path, err)
-	}
-	bsize := uint64(st.Bsize) //nolint:gosec // G115: the kernel reports a positive block size
-	return st.Blocks * bsize, st.Bavail * bsize, nil
+	used, available, err := platform.DiskUse(path)
+	return used + available, available, err
 }
 
 type module struct {

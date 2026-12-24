@@ -13,11 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/ext"
 	metricsctl "github.com/darkraise/darkpanel/internal/modules/metrics/controller"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 // ID is the module id.
@@ -55,12 +54,8 @@ func New(src Source) core.Module {
 func Module() core.Module { return New(Source{FS: os.DirFS("/"), Statfs: statfs}) }
 
 func statfs(path string) (uint64, uint64, error) {
-	var st unix.Statfs_t
-	if err := unix.Statfs(path, &st); err != nil {
-		return 0, 0, fmt.Errorf("statfs %s: %w", path, err)
-	}
-	bsize := uint64(st.Bsize) //nolint:gosec // G115: the kernel reports a positive block size
-	return (st.Blocks - st.Bfree) * bsize, st.Blocks * bsize, nil
+	used, available, err := platform.DiskUse(path)
+	return used, used + available, err
 }
 
 type module struct {
