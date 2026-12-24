@@ -94,7 +94,6 @@ func client(ctx context.Context, env core.Env, args []string) ([]byte, error) {
 	return res.Stdout, nil
 }
 
-// lastLines is the last n lines of s.
 // cut keeps the end of s, where a program says what went wrong, to 1000
 // characters.
 func cut(s string) string {
@@ -105,6 +104,7 @@ func cut(s string) string {
 	return s
 }
 
+// lastLines is the last n lines of s.
 func lastLines(s string, n int) string {
 	lines := strings.Split(s, "\n")
 	if len(lines) > n {
