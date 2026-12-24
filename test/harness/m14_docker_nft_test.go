@@ -494,8 +494,9 @@ func (r *dnftRun) memory(t *testing.T) {
 	}
 }
 
-// weigh starts the agent anew and answers the memory it has once it is idle, in
-// bytes: the median of a minute.
+// weigh starts the agent anew and answers the most memory it has once it is idle,
+// in bytes. It gives memory back every two minutes, so the samples begin after the
+// first time and go on past the next.
 func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	t.Helper()
 	r.root(t, "systemctl restart "+update.AgentUnit)
@@ -504,18 +505,18 @@ func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.pause(t, 90*time.Second)
-	samples := make([]int64, 12)
+	r.pause(t, 130*time.Second)
+	samples := make([]int64, 26)
 	for i := range samples {
 		if samples[i], err = fpRSS(r.ctx, r.f.agent, pid); err != nil {
 			t.Fatal(err)
 		}
 		r.pause(t, 5*time.Second)
 	}
-	slices.Sort(samples)
-	t.Logf("with Docker on %s the idle agent uses %d bytes, from %d to %d within a minute: %s", backend, samples[len(samples)/2], samples[0], samples[len(samples)-1],
+	most := slices.Max(samples)
+	t.Logf("with Docker on %s the idle agent uses %d bytes at most and %d at least: %s", backend, most, slices.Min(samples),
 		strings.Join(strings.Fields(r.root(t, fmt.Sprintf("grep -E '^(VmRSS|RssAnon|RssFile):' /proc/%d/status", pid))), " "))
-	return samples[len(samples)/2]
+	return most
 }
 
 // uninstall takes Darkpanel off a host whose UFW let routed traffic pass before.
