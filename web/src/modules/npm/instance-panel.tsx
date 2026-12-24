@@ -8,12 +8,15 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { CircleArrowUp, Globe, ShieldAlert } from "lucide-react"
-import { readResource, request } from "@/api/client"
+import { HOSTS_QUERY_KEY, listHosts, readResource, request } from "@/api/client"
+import type { Host, ModuleState } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { CommandBlock } from "@/components/command-block"
 import { Fact } from "@/components/visual/fact"
 import { ResourceCard } from "@/components/visual/resource-card"
 import { StatusPill } from "@/components/visual/status-pill"
+import { isNotInstalled } from "@/lib/not-installed"
+import { PackagesLink } from "@/modules/firewall/ufw-missing"
 import { dockerQueryKey, FIREWALL_MODULE, statusQueryKey, type DockerStatus, type FirewallStatus } from "@/modules/firewall/types"
 import { NpmChange, NpmControllerChange } from "./npm-change"
 import { messageOf, readInstanceStatus } from "./status"
@@ -86,6 +89,23 @@ export function PortsNote({ hostId, integration, firewall, docker, status }: Por
   )
 }
 
+// FirewallNeeded stands in place of the deploy form on a host whose firewall
+// cannot be read.
+function FirewallNeeded({ host, state }: { host: Host; state: ModuleState }) {
+  const missing = state.enabled && isNotInstalled(state.reason)
+  let why = `The deploy reads the firewall first, which is unavailable on ${host.name}: ${state.reason ?? "no reason was given"}.`
+  if (missing) why = `Nginx Proxy Manager is deployed with UFW, which is not installed on ${host.name}.`
+  else if (!state.enabled) why = `The deploy reads the firewall first, and the Firewall module is off on ${host.name}.`
+  return (
+    <Alert role="status">
+      <AlertDescription className="flex flex-col items-start gap-2 wrap-anywhere">
+        <p>{why}</p>
+        {missing && <PackagesLink host={host} />}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 // DeployForm deploys NPM through npm.instance.deploy-public v2. The composite
 // opens ports 80 and 443 for the NPM container when the host's Docker firewall
 // integration is on, and otherwise as UFW rules when Darkpanel can manage the
@@ -96,6 +116,9 @@ export function PortsNote({ hostId, integration, firewall, docker, status }: Por
 function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) {
   const base = useId()
   const [email, setEmail] = useState("")
+  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const host = hosts.data?.hosts.find((h) => h.id === hostId)
+  const unusable = host?.modules.find((m) => m.id === FIREWALL_MODULE && !(m.enabled && m.available))
   const docker = useQuery({
     queryKey: dockerQueryKey(hostId),
     queryFn: () => readResource<DockerStatus>(hostId, FIREWALL_MODULE, "docker"),
@@ -121,6 +144,15 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
     })
   }
 
+  if (host !== undefined && unusable !== undefined) {
+    return (
+      <div className="flex flex-col gap-4">
+        <p>Nginx Proxy Manager is not deployed on this host.</p>
+        <FirewallNeeded host={host} state={unusable} />
+      </div>
+    )
+  }
+  const failures = new Set([docker, status].flatMap((read) => (read.isError ? [messageOf(read.error)] : [])))
   return (
     <div className="flex flex-col gap-4">
       <p>Nginx Proxy Manager is not deployed on this host.</p>
@@ -131,14 +163,11 @@ function DeployForm({ hostId, onPlan }: { hostId: string; onPlan: PlanChange }) 
         </div>
         <div className="flex flex-col gap-2">
           {(docker.isPending || status.isPending) && <Spinner aria-label="Loading the firewall state" />}
-          {[docker, status].map(
-            (read, i) =>
-              read.isError && (
-                <Alert key={i} variant="destructive" role="alert">
-                  <AlertDescription>{messageOf(read.error)}</AlertDescription>
-                </Alert>
-              ),
-          )}
+          {[...failures].map((failure) => (
+            <Alert key={failure} variant="destructive" role="alert">
+              <AlertDescription className="wrap-anywhere">{failure}</AlertDescription>
+            </Alert>
+          ))}
           {docker.isSuccess && status.isSuccess && <PortsNote hostId={hostId} integration={integration} firewall={firewall} docker={docker.data} status={status.data} />}
         </div>
         <div>

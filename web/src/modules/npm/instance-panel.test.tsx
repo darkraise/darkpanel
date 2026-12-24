@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import { axe } from "vitest-axe"
 import { dockerStates, fwDocker, fwStatus } from "@/modules/firewall/fixtures"
-import { renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
+import { makeHost, renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
 import { npInstance } from "./fixtures"
 import { InstancePanel } from "./instance-panel"
 import { npmKey, type InstanceStatus } from "./types"
@@ -181,6 +181,30 @@ test("keeps Plan off and shows the reason while firewall.docker cannot be read",
   await user.type(within(form).getByLabelText("Let's Encrypt email"), "ops@example.com")
   expect((await within(form).findByRole("alert")).textContent).toBe("the firewall module is unavailable")
   expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+})
+
+test.each([
+  ["without UFW", { reason: "install UFW: /usr/sbin/ufw is missing" }, "Nginx Proxy Manager is deployed with UFW, which is not installed on web-1.", true],
+  ["with an old UFW", { reason: "UFW 0.30 is older than 0.35" }, "The deploy reads the firewall first, which is unavailable on web-1: UFW 0.30 is older than 0.35.", false],
+  ["with the module off", { enabled: false }, "The deploy reads the firewall first, and the Firewall module is off on web-1.", false],
+])("a host %s says so once, in place of the form", async (_, over, text, link) => {
+  const state = (id: string) => ({ id, version: 1, enabled: true, available: true, reason: null, checkedAt: null })
+  const gone = { status: 409, body: { type: "about:blank", title: "Unavailable", status: 409, detail: "module firewall is unavailable on host h1", code: "module.unavailable" } }
+  ipRender(ipNotDeployed(), {
+    [IP_DOCKER]: gone,
+    [IP_FWSTATUS]: gone,
+    "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ modules: [state("system"), { ...state("firewall"), available: false, ...over }] })] } } },
+  })
+  expect(await screen.findByText(text)).toBeTruthy()
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(screen.queryByRole("form", { name: "Deploy" })).toBeNull()
+  expect(screen.queryByRole("link", { name: "Open packages" })?.getAttribute("href")).toBe(link ? "/hosts/h1/system/packages" : undefined)
+})
+
+test("one reason that both reads of the firewall give is shown once", async () => {
+  const gone = { status: 409, body: { type: "about:blank", title: "Unavailable", status: 409, detail: "the firewall cannot be read", code: "module.unavailable" } }
+  ipRender(ipNotDeployed(), { [IP_DOCKER]: gone, [IP_FWSTATUS]: gone })
+  expect((await screen.findAllByRole("alert")).map((a) => a.textContent)).toEqual(["the firewall cannot be read"])
 })
 
 test("Confirm public plans npm.instance.confirm-public on the host", async () => {

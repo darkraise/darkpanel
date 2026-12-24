@@ -56,6 +56,7 @@ export const moduleRegistry: ModuleEntry[] = [
     label: "Firewall",
     icon: BrickWall,
     routes: lazy(() => import("./firewall/routes")),
+    unavailable: lazy(() => import("./firewall/ufw-missing").then((m) => ({ default: m.FirewallUnavailable }))),
     containerActions: [
       { id: "firewall.allow", label: "Allow", render: lazy(() => import("./firewall/container-actions").then((m) => ({ default: m.AllowAction }))) },
       { id: "firewall.deny", label: "Deny", render: lazy(() => import("./firewall/container-actions").then((m) => ({ default: m.DenyAction }))) },

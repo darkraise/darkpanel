@@ -79,8 +79,9 @@ to this page.
 The page has four tabs.
 
 - **Instance** shows the deploy form while no instance exists. The form asks for
-  the **Let's Encrypt email**. It reads the Docker integration and the firewall
-  status of the host and says how the ports will be opened: by the integration,
+  the **Let's Encrypt email**. It needs the firewall module: without UFW the tab
+  says so and leads to the packages of the host. The form reads the Docker
+  integration and the firewall status of the host and says how the ports will be opened: by the integration,
   by UFW rules the deploy adds, or by you. Where Docker uses nftables and the
   integration is off, it says that UFW closes the ports, with a link to the
   firewall page, or that they will be open to everyone, over IPv6 with a command
