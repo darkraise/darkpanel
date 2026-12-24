@@ -293,6 +293,11 @@ func (h unitHandler) settled(u core.UnitInfo, st core.UnitState, before uint64) 
 	if st.ActiveState == "failed" {
 		return true, fmt.Sprintf("%s failed after the %s; its logs say why", u.ID, h.op)
 	}
+	// With Restart= a unit that ended is not failed: systemd waits to start it
+	// again. Newer releases also say auto-restart-queued.
+	if h.op.starts() && st.ActiveState == "activating" && strings.HasPrefix(st.SubState, "auto-restart") {
+		return true, fmt.Sprintf("%s ended right after the %s and systemd starts it again; its logs say why", u.ID, h.op)
+	}
 	if h.op.starts() && st.ActiveState == "inactive" && (u.LeftInactive == 0 || u.LeftInactive <= before) {
 		return true, fmt.Sprintf("the %s job ended without starting %s; its logs say why", h.op, u.ID)
 	}

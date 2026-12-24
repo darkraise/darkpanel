@@ -386,6 +386,28 @@ func TestStopWaitsForAUnitThatIsDeactivating(t *testing.T) {
 	}
 }
 
+// TestVerifyOfAUnitThatRestarts: with Restart= systemd never calls a service
+// failed that ends right after its start.
+func TestVerifyOfAUnitThatRestarts(t *testing.T) {
+	for _, sub := range []string{"auto-restart", "auto-restart-queued"} {
+		r := newRig(t, unit("nginx.service"))
+		r.units.states = []core.UnitState{
+			{LoadState: "loaded", ActiveState: "activating", SubState: "auto-restart", PendingJob: "restart"},
+			{LoadState: "loaded", ActiveState: "activating", SubState: sub},
+		}
+		err := unitHandler{m: r.module(), op: opRestart}.Verify(context.Background(), r.env(adminP), UnitInput{Unit: "nginx.service"}, UnitChanged{})
+		wantCode(t, "verify of a restart that systemd repeats", err, errcode.ServicesUnitFailed)
+		if d := errcode.From(err).Detail; d != "nginx.service ended right after the restart and systemd starts it again; its logs say why" {
+			t.Errorf("detail %q", d)
+		}
+	}
+	r := newRig(t, unit("nginx.service"))
+	r.units.states = []core.UnitState{{LoadState: "loaded", ActiveState: "activating", SubState: "start-pre"}}
+	if err := (unitHandler{m: r.module(), op: opStart}).Verify(context.Background(), r.env(adminP), UnitInput{Unit: "nginx.service"}, UnitChanged{}); err != nil {
+		t.Errorf("verify of a start under way: %v", err)
+	}
+}
+
 func TestVerifySaysThatSystemdGoesOn(t *testing.T) {
 	r := newRig(t, unit("nginx.service"))
 	r.units.states = []core.UnitState{{LoadState: "loaded", ActiveState: "deactivating", PendingJob: "stop"}}
