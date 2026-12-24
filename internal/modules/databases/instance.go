@@ -498,6 +498,8 @@ func (h create) Plan(ctx context.Context, env core.Env, in CreateInput) (core.Pl
 }
 
 func (h create) Apply(ctx context.Context, env core.Env, in CreateInput) (CreateOutput, error) {
+	work, cancel := context.WithTimeout(ctx, h.m.d.createWait)
+	defer cancel()
 	r, err := h.check(ctx, env, in)
 	if err != nil {
 		return CreateOutput{}, err
@@ -533,8 +535,8 @@ func (h create) Apply(ctx context.Context, env core.Env, in CreateInput) (Create
 	}
 	inst := instanceOf(r.Name, r.Engine, r.Major, "", "")
 	inst.SuperPassword = super
-	if err := h.m.start(ctx, env, r, inst, in, ownerPassword); err != nil {
-		return CreateOutput{}, h.m.abandon(ctx, env, r, err)
+	if err := h.m.start(work, env, r, inst, in, ownerPassword); err != nil {
+		return CreateOutput{}, h.m.abandon(work, env, r, err)
 	}
 	if err := env.Effects.Made(ctx, seq, resource(r.Name), after); err != nil {
 		return CreateOutput{}, err
@@ -675,7 +677,7 @@ func (m module) abandon(ctx context.Context, env core.Env, r record, cause error
 	kept := "instance " + r.Name + " is kept: undo this change or remove the instance"
 	if ctx.Err() != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return errcode.Wrap(errcode.DeadlineExceeded, cause, fmt.Sprintf("the create did not finish within %s; %s", createTimeout, kept))
+			return errcode.Wrap(errcode.DeadlineExceeded, cause, fmt.Sprintf("the create did not finish within %s; %s", m.d.createWait, kept))
 		}
 		return cause
 	}

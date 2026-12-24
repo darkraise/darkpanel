@@ -79,6 +79,10 @@ type deps struct {
 	// healthWait bounds the wait for a started instance, polled every
 	// healthPoll.
 	healthWait, healthPoll time.Duration
+	// createWait bounds a create's own work. It ends before the action's time
+	// does, after which the engine puts its own error in place of the create's
+	// and nobody would read what became of the instance.
+	createWait time.Duration
 	// startWait bounds the wait of a start or restart for its instance to
 	// report healthy.
 	startWait time.Duration
@@ -100,7 +104,7 @@ type module struct{ d deps }
 func Module(plansOf PlansOf) core.Module {
 	return module{d: deps{
 		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, portFree: portFree,
-		healthWait: healthWait, healthPoll: 2 * time.Second, startWait: startWait, password: newPassword, lstat: os.Lstat,
+		healthWait: healthWait, healthPoll: 2 * time.Second, createWait: createTimeout - 30*time.Second, startWait: startWait, password: newPassword, lstat: os.Lstat,
 		readFile: os.ReadFile, plansOf: plansOf,
 	}}
 }

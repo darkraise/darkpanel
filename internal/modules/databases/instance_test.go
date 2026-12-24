@@ -306,7 +306,7 @@ func newRig(t *testing.T) *rig {
 	var mu sync.Mutex
 	issued := 0
 	r.m = module{d: deps{
-		docker: r.docker, treeDir: r.treeDir, portFree: portFree, healthWait: 5 * time.Second, healthPoll: time.Millisecond,
+		docker: r.docker, treeDir: r.treeDir, portFree: portFree, healthWait: 5 * time.Second, healthPoll: time.Millisecond, createWait: time.Minute,
 		lstat: r.signIns.Lstat(func(path string) (fs.FileInfo, error) {
 			if r.noCompose {
 				return nil, fs.ErrNotExist
@@ -634,6 +634,8 @@ func TestCreateFlow(t *testing.T) {
 	}
 	if d := Module(nil).(module).d; d.healthWait != 3*time.Minute {
 		t.Errorf("the production health wait is %v, want 3 minutes", d.healthWait)
+	} else if left := createTimeout - d.createWait; left < 15*time.Second {
+		t.Errorf("a create has %v to say that its time is over", left)
 	}
 
 	port := freePort(t)
@@ -861,6 +863,21 @@ func TestCreateFailures(t *testing.T) {
 		}
 		if len(r.instances()) != 0 || r.docker.has("container", "darkpanel-db-pg1") || !r.docker.has("volume", "darkpanel-db-pg1-data") {
 			t.Errorf("after the undo: instances %v; want none, no container and the volume kept", r.instances())
+		}
+	})
+
+	t.Run("its time is over", func(t *testing.T) {
+		r := newRig(t)
+		r.m.d.createWait = 50 * time.Millisecond
+		r.open()
+		r.docker.starting = -1
+		v := r.create(pg1)
+		if v.State != core.StateFailed || v.Error == nil || v.Error.Code != string(errcode.DeadlineExceeded) ||
+			v.Error.Message != "the create did not finish within 50ms; instance pg1 is kept: undo this change or remove the instance" {
+			t.Fatalf("change = %s, %+v; want failed, and what became of the instance", v.State, v.Error)
+		}
+		if got := r.instances(); len(got) != 1 {
+			t.Errorf("instances %v; want pg1 kept", got)
 		}
 	})
 
