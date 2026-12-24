@@ -39,6 +39,7 @@ type deps struct {
 	tryOpen     func(name string) error                                                       // tryOpen
 	readRegular func(name string, limit int64) ([]byte, error)                                // readRegular
 	secrets     func(ctx context.Context, env core.Env, containerID string) ([][]byte, error) // production: the source registered for the container's module
+	statsGap    time.Duration                                                                 // between the two samples that a CPU use is worked out from
 	held        func(ctx context.Context, containerID string, volumes ...string) error        // backups.Held
 }
 
@@ -77,6 +78,7 @@ type dockerAPI interface {
 	RemoveVolume(ctx context.Context, name string, force bool) error
 	Logs(ctx context.Context, id string, o dockerapi.LogsOptions) (logStream, error)
 	Stats(ctx context.Context, id string, stream bool) (statsStream, error)
+	StatsOnce(ctx context.Context, id string) (dockerapi.Stats, error)
 }
 
 // pullStream yields the progress messages of an image pull.
@@ -230,6 +232,7 @@ func productionDK() dk {
 		tryOpen:     tryOpen,
 		readRegular: readRegular,
 		secrets:     logSecretRegistry.secretsVia(client),
+		statsGap:    time.Second,
 		held:        backups.Held,
 	}}
 }

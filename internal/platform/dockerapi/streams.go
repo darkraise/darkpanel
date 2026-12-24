@@ -180,6 +180,18 @@ func (c *Client) Stats(ctx context.Context, id string, stream bool) (*Stream[Sta
 	return newStream[Stats](res), nil
 }
 
+// StatsOnce reads one sample at once. Its PreCPUStats are empty: the daemon does
+// not wait for a second reading, as Stats has it do.
+func (c *Client) StatsOnce(ctx context.Context, id string) (Stats, error) {
+	if err := requireID("container", id); err != nil {
+		return Stats{}, err
+	}
+	var out Stats
+	_, err := c.call(ctx, request{method: http.MethodGet, path: "/containers/" + url.PathEscape(id) + "/stats",
+		query: url.Values{"stream": {"false"}, "one-shot": {"true"}}}, &out)
+	return out, err
+}
+
 // Event is one daemon event.
 type Event struct {
 	Type     string

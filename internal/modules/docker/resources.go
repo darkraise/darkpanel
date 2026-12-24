@@ -62,38 +62,67 @@ func (k dk) containers(ctx context.Context, _ core.Env) (ContainerList, error) {
 	}
 	slices.SortFunc(out, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })
 
-	sem := make(chan struct{}, resSampleConcurrency)
-	var wg sync.WaitGroup
-	for i := range out {
-		if out[i].State != "running" {
-			continue
-		}
-		sem <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-sem }()
-			out[i].Usage = k.resSample(ctx, out[i].ID)
-		})
-	}
-	wg.Wait()
+	k.resUsage(ctx, out)
 	return ContainerList{Containers: out}, nil
 }
 
-// resSample reads one stats sample; a container that stops or cannot be read
+// resUsage fills in the usage of the containers that run. It samples all of
+// them twice, k.d.statsGap apart: a sample that has the CPU use in it takes the
+// daemon two seconds for each container. One that stops or cannot be read
 // meanwhile just has no usage.
-func (k dk) resSample(ctx context.Context, id string) *Usage {
+func (k dk) resUsage(ctx context.Context, out []Container) {
+	var running []int
+	for i, c := range out {
+		if c.State == "running" {
+			running = append(running, i)
+		}
+	}
+	if len(running) == 0 {
+		return
+	}
+	first, begun := k.resSamples(ctx, out, running), time.Now()
+	gap := time.NewTimer(time.Until(begun.Add(k.d.statsGap)))
+	defer gap.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-gap.C:
+	}
+	for i, sample := range k.resSamples(ctx, out, running) {
+		before, ok := first[i]
+		if !ok {
+			continue
+		}
+		sample.PreCPUStats = before.CPUStats
+		u := usageOf(sample)
+		out[i].Usage = &u
+	}
+}
+
+// resSamples is a sample of each container of out that running names, by its
+// index, without those that could not be read.
+func (k dk) resSamples(ctx context.Context, out []Container, running []int) map[int]dockerapi.Stats {
 	ctx, cancel := context.WithTimeout(ctx, resSampleTimeout)
 	defer cancel()
-	stream, err := k.d.docker.Stats(ctx, id, false)
-	if err != nil {
-		return nil
+	samples := make(map[int]dockerapi.Stats, len(running))
+	sem := make(chan struct{}, resSampleConcurrency)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, i := range running {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			sample, err := k.d.docker.StatsOnce(ctx, out[i].ID)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			samples[i] = sample
+		})
 	}
-	defer func() { _ = stream.Close() }()
-	sample, err := stream.Next()
-	if err != nil {
-		return nil
-	}
-	u := usageOf(sample)
-	return &u
+	wg.Wait()
+	return samples
 }
 
 // usageOf renders a sample the way docker stats does: the page cache the

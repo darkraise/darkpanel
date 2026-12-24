@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"net/netip"
@@ -86,29 +85,22 @@ func (d *rsDocker) ListVolumes(context.Context, dockerapi.Filters) ([]dockerapi.
 	return slices.Clone(d.volumes), nil
 }
 
-func (d *rsDocker) Stats(_ context.Context, id string, stream bool) (statsStream, error) {
+// StatsOnce answers the earlier counters of the container's sample at first and
+// the later ones after that, as the daemon does: never both in one answer.
+func (d *rsDocker) StatsOnce(_ context.Context, id string) (dockerapi.Stats, error) {
 	d.mu.Lock()
-	d.statsFor = append(d.statsFor, fmt.Sprintf("%s stream=%t", id, stream))
-	d.mu.Unlock()
+	defer d.mu.Unlock()
+	d.statsFor = append(d.statsFor, id)
 	if err := d.statsErr[id]; err != nil {
-		return nil, err
+		return dockerapi.Stats{}, err
 	}
-	return &rsStream{s: d.stats[id]}, nil
-}
-
-type rsStream struct {
-	s      dockerapi.Stats
-	closed bool
-}
-
-func (r *rsStream) Next() (dockerapi.Stats, error) {
-	if r.closed {
-		return dockerapi.Stats{}, io.EOF
+	s := d.stats[id]
+	if len(slices.DeleteFunc(slices.Clone(d.statsFor), func(other string) bool { return other != id })) == 1 {
+		s.CPUStats = s.PreCPUStats
 	}
-	return r.s, nil
+	s.PreCPUStats = dockerapi.CPUStats{}
+	return s, nil
 }
-
-func (r *rsStream) Close() error { r.closed = true; return nil }
 
 func rsRead(t *testing.T, d *rsDocker, def func(dk) core.ResourceDef, out any) (json.RawMessage, error) {
 	t.Helper()
@@ -183,8 +175,8 @@ func TestRsContainers(t *testing.T) {
 		t.Errorf("ListContainers All options = %v, want one call with All", d.listed)
 	}
 	slices.Sort(d.statsFor)
-	if want := []string{"id-cache stream=false", "id-web stream=false"}; !slices.Equal(d.statsFor, want) {
-		t.Errorf("stats reads = %v, want %v (running containers only, one sample each)", d.statsFor, want)
+	if want := []string{"id-cache", "id-cache", "id-web", "id-web"}; !slices.Equal(d.statsFor, want) {
+		t.Errorf("stats reads = %v, want %v (running containers only, two samples each)", d.statsFor, want)
 	}
 	created := time.Unix(1_760_000_000, 0).UTC()
 	want := []Container{

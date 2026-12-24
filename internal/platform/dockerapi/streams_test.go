@@ -131,6 +131,23 @@ func TestLogsMalformedFrames(t *testing.T) {
 	}
 }
 
+func TestStatsOnce(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1.49/containers/web/stats", func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Get("stream") != "false" || q.Get("one-shot") != "true" {
+			t.Errorf("query %v", q)
+		}
+		_, _ = io.WriteString(w, `{"read":"x","cpu_stats":{"cpu_usage":{"total_usage":2000},"system_cpu_usage":100000,"online_cpus":4},"precpu_stats":{},"memory_stats":{"usage":5}}`)
+	})
+	c := newFakeDaemon(t, "1.49", mux)
+	if s, err := c.StatsOnce(t.Context(), "web"); err != nil || s.CPUStats.CPUUsage.TotalUsage != 2000 || s.MemoryStats.Usage != 5 {
+		t.Errorf("sample = %+v, %v", s, err)
+	}
+	if _, err := c.StatsOnce(t.Context(), ""); !errors.Is(err, ErrEmptyID) {
+		t.Errorf("empty id: %v", err)
+	}
+}
+
 func TestStatsOneSample(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1.49/containers/{id}/stats", func(w http.ResponseWriter, r *http.Request) {

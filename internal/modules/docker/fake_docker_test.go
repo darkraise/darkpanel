@@ -1095,6 +1095,23 @@ func (f *fakeDocker) Logs(ctx context.Context, id string, o dockerapi.LogsOption
 	return newDKStream(ctx, frames, o.Follow), nil
 }
 
+// StatsOnce answers the first of the container's samples.
+func (f *fakeDocker) StatsOnce(_ context.Context, id string) (dockerapi.Stats, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.enter("StatsOnce"); err != nil {
+		return dockerapi.Stats{}, err
+	}
+	key, ok := f.findContainer(id)
+	if !ok {
+		return dockerapi.Stats{}, dkAPIError(404, "No such container: %s", id)
+	}
+	if len(f.stats[key]) == 0 {
+		return dockerapi.Stats{}, nil
+	}
+	return f.stats[key][0], nil
+}
+
 func (f *fakeDocker) Stats(ctx context.Context, id string, stream bool) (statsStream, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

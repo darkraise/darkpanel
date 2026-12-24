@@ -29,7 +29,7 @@ type Port struct {
 	Proto       string `json:"proto"`
 }
 
-// Usage is a running container's resource use from a one-shot stats read.
+// Usage is a running container's resource use from two one-shot stats reads.
 type Usage struct {
 	CPUPercent float64 `json:"cpuPercent"`
 	MemUsage   uint64  `json:"memUsage"`
@@ -50,7 +50,7 @@ type Container struct {
 	Project string            `json:"project,omitempty"`                     // com.docker.compose.project
 	Service string            `json:"service,omitempty"`                     // com.docker.compose.service
 	Owner   string            `json:"owner,omitempty"`                       // darkpanel.module
-	Usage   *Usage            `json:"usage,omitempty" jsonschema:"nullable"` // running containers; nil when the one-shot stats read failed
+	Usage   *Usage            `json:"usage,omitempty" jsonschema:"nullable"` // running containers; nil when a one-shot stats read failed
 }
 
 // ContainerList is the output of the containers resource.
