@@ -71,6 +71,15 @@ func TestHostUpdatePolicy(t *testing.T) {
 		t.Errorf("Verify: %v", err)
 	}
 
+	pv, err = e.plan(operator, "core.host.update-policy", beta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDiff = []core.DiffLine{{Op: " ", Text: "nothing changes: host web1 (h2): channel beta, a two-hour window opening at 03:00 UTC on mon,thu"}}
+	if !reflect.DeepEqual(pv.Diff, wantDiff) {
+		t.Errorf("diff of the same policy = %+v\nwant %+v", pv.Diff, wantDiff)
+	}
+
 	// Setting the policy again keeps the scheduler's last window.
 	e.exec(`UPDATE core_host_update SET last_window = '2026-10-15T03:00' WHERE host_id = 'h2'`)
 	stable := core.UpdatePolicy{HostID: "h2", Channel: core.ChannelStable}
