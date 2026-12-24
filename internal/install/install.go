@@ -22,6 +22,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/secret"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 	"github.com/darkraise/darkpanel/internal/transport"
 	"github.com/darkraise/darkpanel/internal/update"
 )
@@ -109,6 +110,9 @@ type Config struct {
 	AgentListen    []string // controller role: the --agent-listen values
 	AgentAdvertise string   // controller role: the --agent-advertise value
 	WebListen      []string // controller role: the --web-listen values
+	// WebPort is the controller role's port for the web UI on loopback; 0
+	// keeps the one the host has, or takes serve's default.
+	WebPort uint16
 	// Token is the agent role's enrollment token or bootstrap bundle from
 	// standard input, trimmed; empty when none was given.
 	Token string
@@ -131,6 +135,12 @@ type Config struct {
 	// HealthTimeout.
 	PollInterval  time.Duration
 	HealthTimeout time.Duration
+	// Bind, Interfaces and Sockets find out whether the controller can bind
+	// its addresses; nil means listen.Bind, listen.SystemInterfaceAddrs and
+	// netstat.Sockets.
+	Bind       listen.BindFunc
+	Interfaces listen.InterfaceAddrs
+	Sockets    func() ([]netstat.Socket, error)
 }
 
 func (c Config) check() error {
@@ -160,9 +170,12 @@ func (c Config) check() error {
 	if bundle != nil && c.Tailnet == nil {
 		return errors.New("install: Config.Tailnet is required when the token is a bootstrap bundle")
 	}
+	if c.Role != RoleController && c.WebPort != 0 {
+		return errors.New("install: --web-port is for the controller role")
+	}
 	// Rendering the units checks the flags; doing it here refuses them before
 	// anything on the host changes.
-	_, err = Units(c.Layout, c.Role, c.AgentListen, c.AgentAdvertise, c.WebListen)
+	_, err = Units(c.Layout, c.Role, c.AgentListen, c.AgentAdvertise, nil, c.WebListen)
 	return err
 }
 
@@ -186,15 +199,36 @@ type installer struct {
 	cfg         Config
 	uid, gid    int  // the service user's, controller role only
 	createdUser bool // this run's useradd created the service user
+	// loopback is what the installer's drop-in lists for the loopback web
+	// listener, and command what the controller's unit will say once the
+	// drop-in is written; both are planListeners' and for the controller role.
+	loopback []string
+	command  command
+}
+
+// Check does what Install does before it changes anything: it refuses options
+// the controller could not start with, and addresses other programs hold.
+func Check(ctx context.Context, cfg Config) error {
+	_, err := prepare(ctx, cfg)
+	return err
+}
+
+func prepare(ctx context.Context, cfg Config) (*installer, error) {
+	if err := cfg.check(); err != nil {
+		return nil, err
+	}
+	cfg.defaultListen()
+	in := &installer{cfg: cfg}
+	if err := in.planListeners(ctx); err != nil {
+		return nil, fmt.Errorf("install: %w", err)
+	}
+	return in, nil
 }
 
 // Install installs role on this host. Every step works out from the host
 // what is already done, so rerunning Install after any failure, or after a
 // completed install, finishes or repairs it and changes nothing else.
 func Install(ctx context.Context, cfg Config) error {
-	if err := cfg.check(); err != nil {
-		return err
-	}
 	if cfg.Chown == nil {
 		cfg.Chown = os.Chown
 	}
@@ -204,7 +238,10 @@ func Install(ctx context.Context, cfg Config) error {
 	if cfg.HealthTimeout == 0 {
 		cfg.HealthTimeout = HealthTimeout
 	}
-	in := &installer{cfg: cfg}
+	in, err := prepare(ctx, cfg)
+	if err != nil {
+		return err
+	}
 	steps := []struct {
 		name string
 		run  func(context.Context) (string, error)
@@ -438,46 +475,10 @@ func (in *installer) database(ctx context.Context) (string, error) {
 	return fmt.Sprintf("agent.db migrated, %d owned paths recorded", recorded), nil
 }
 
-// WebListenValues checks the --web-listen values the way serve will read them
-// after its defaults, loopback and tailscale, and returns them as serve writes
-// them; nil for none.
-func WebListenValues(values []string) ([]string, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	for _, v := range values {
-		if v == "loopback" || v == "tailscale" {
-			return nil, fmt.Errorf("--web-listen %q: want http://<ip>:<port> or https://<ip>:<port>", v)
-		}
-	}
-	specs, err := listen.ParseSpecs(append([]string{"loopback", "tailscale"}, values...))
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(specs)-2)
-	for _, s := range specs[2:] {
-		out = append(out, s.String())
-	}
-	return out, nil
-}
-
-// webListeners reports the controller's web listeners; the agent role has
-// none.
-func (in *installer) webListeners(context.Context) (string, error) {
-	if in.cfg.Role != RoleController {
-		return "", nil
-	}
-	web, err := WebListenValues(in.cfg.WebListen)
-	if err != nil {
-		return "", err
-	}
-	return strings.Join(append([]string{"loopback", "tailscale"}, web...), ", "), nil
-}
-
 // units writes the unit files that differ, reloads systemd and enables the
 // role's units.
 func (in *installer) units(ctx context.Context) (string, error) {
-	files, err := Units(in.cfg.Layout, in.cfg.Role, in.cfg.AgentListen, in.cfg.AgentAdvertise, in.cfg.WebListen)
+	files, err := Units(in.cfg.Layout, in.cfg.Role, in.cfg.AgentListen, in.cfg.AgentAdvertise, in.loopback, in.cfg.WebListen)
 	if err != nil {
 		return "", err
 	}

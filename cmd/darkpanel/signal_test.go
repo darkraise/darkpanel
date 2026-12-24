@@ -125,7 +125,7 @@ func TestSecondInterruptKillsServe(t *testing.T) {
 // TimeoutStopSec after it was asked to. That is a failure, which starts the
 // rollback of an update that runs.
 func TestUnitsGiveTheServicesTheirTime(t *testing.T) {
-	units, err := install.Units(install.Production(), install.RoleController, nil, "", nil)
+	units, err := install.Units(install.Production(), install.RoleController, nil, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

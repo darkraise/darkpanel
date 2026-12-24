@@ -32,7 +32,7 @@ type unitData struct {
 	ControllerDir  string // the only directory the controller may write
 	AgentListen    []string
 	AgentAdvertise string
-	WebListen      []string // the --web-listen values as serve writes them
+	Listen         []string // the --listen values; none for serve's defaults
 }
 
 // agentAddress is the character set install.sh allows in the flags it
@@ -52,11 +52,12 @@ func CheckAgentAddress(s string) error {
 
 // Units renders the unit files of role: the agent, rollback and boot
 // recovery units, and for the controller role also the controller unit and
-// its drop-in holding the agent listener flags and the web listeners. With
-// web listeners the drop-in passes serve --listen loopback --listen tailscale
-// and then each value, so the defaults stay. All three flags are for the
-// controller role only.
-func Units(l Layout, role Role, agentListen []string, agentAdvertise string, webListen []string) ([]UnitFile, error) {
+// its drop-in holding the agent listener flags and the web listeners.
+// loopback are the --listen values of the loopback web listener, none for the
+// default port. With it or web listeners the drop-in passes serve the
+// loopback listener, --listen tailscale and then each value, so the defaults
+// stay. All of these are for the controller role only.
+func Units(l Layout, role Role, agentListen []string, agentAdvertise string, loopback, webListen []string) ([]UnitFile, error) {
 	if role != RoleController && (len(agentListen) > 0 || agentAdvertise != "") {
 		return nil, errors.New("install: --agent-listen and --agent-advertise are for the controller role")
 	}
@@ -73,13 +74,13 @@ func Units(l Layout, role Role, agentListen []string, agentAdvertise string, web
 			return nil, err
 		}
 	}
-	web, err := WebListenValues(webListen)
+	values, err := listenValues(loopback, webListen)
 	if err != nil {
 		return nil, fmt.Errorf("install: %w", err)
 	}
 	data := unitData{
 		Binary: l.Paths.Binary(), Recovery: l.Paths.RecoveryBinary(), ControllerDir: l.Paths.ControllerDir,
-		AgentListen: agentListen, AgentAdvertise: agentAdvertise, WebListen: web,
+		AgentListen: agentListen, AgentAdvertise: agentAdvertise, Listen: values,
 	}
 	files := []struct{ template, path string }{
 		{update.AgentUnit, l.UnitPath(update.AgentUnit)},

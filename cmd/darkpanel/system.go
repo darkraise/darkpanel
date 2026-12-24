@@ -27,8 +27,12 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
-// runInstall is system install's installer; tests replace it.
-var runInstall = install.Install
+// runInstall and runInstallCheck are system install's installer, without and
+// with --check; tests replace them.
+var (
+	runInstall      = install.Install
+	runInstallCheck = install.Check
+)
 
 // joinTailnet is the agent role's tailnet join; tests replace it.
 var joinTailnet = tailscale.Join
@@ -72,34 +76,33 @@ var interfaceAddrs = func() ([]netip.Addr, error) {
 // any for a role other than the controller, any serve would refuse, and an
 // address this host lacks, such as the public address of a NAT in front of
 // it.
-func checkWebListen(role install.Role, values []string) error {
+func checkWebListen(role install.Role, webPort uint16, values []string) error {
 	if len(values) == 0 {
 		return nil
 	}
 	if role != install.RoleController {
 		return errors.New("--web-listen is for the controller role")
 	}
-	canonical, err := install.WebListenValues(values)
-	if err != nil {
+	if err := install.CheckWebListen(webPort, values); err != nil {
 		return err
 	}
 	have, err := interfaceAddrs()
 	if err != nil {
 		return fmt.Errorf("read this host's addresses: %w", err)
 	}
-	for _, v := range canonical {
-		specs, err := listen.ParseSpecs([]string{v})
-		if err != nil {
-			return err
-		}
+	specs, err := listen.ParseSpecs(values)
+	if err != nil {
+		return err
+	}
+	for _, s := range specs {
 		// Linux binds all of 127.0.0.0/8, but the interface list names only
 		// 127.0.0.1.
-		if a := specs[0].Addr.Addr(); !a.IsLoopback() && !slices.Contains(have, a) {
+		if a := s.Addr.Addr(); !a.IsLoopback() && !slices.Contains(have, a) {
 			return fmt.Errorf("--web-listen: %s is not an address of this host; behind NAT, give the server's own address", a)
 		}
 		// The controller runs as the darkpanel user, without the capability to
 		// bind a privileged port, so such a listener would never bind.
-		if port := specs[0].Addr.Port(); port < 1024 {
+		if port := s.Addr.Port(); port < 1024 {
 			return fmt.Errorf("--web-listen: port %d needs root to bind and the controller runs as darkpanel; use port 1024 or higher, such as 8080", port)
 		}
 	}
@@ -113,6 +116,8 @@ func newSystemInstallCmd() *cobra.Command {
 		agentListen    []string
 		agentAdvertise string
 		webListen      []string
+		webPort        uint16
+		check          bool
 	)
 	cmd := &cobra.Command{
 		Use:   "install",
@@ -124,7 +129,7 @@ func newSystemInstallCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		// cli marks only RunE errors as run errors, so these refusals of the
 		// command line exit 2 like cobra's own flag errors.
-		PreRunE: func(*cobra.Command, []string) error {
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			var err error
 			if role, err = install.ParseRole(roleFlag); err != nil {
 				return err
@@ -141,7 +146,13 @@ func newSystemInstallCmd() *cobra.Command {
 					return err
 				}
 			}
-			if err := checkWebListen(role, webListen); err != nil {
+			if role != install.RoleController && (webPort != 0 || check) {
+				return errors.New("--web-port and --check are for the controller role")
+			}
+			if cmd.Flags().Changed("web-port") && webPort < 1024 {
+				return errors.New("--web-port: want a port from 1024 to 65535")
+			}
+			if err := checkWebListen(role, webPort, webListen); err != nil {
 				return err
 			}
 			if geteuid() != 0 {
@@ -167,7 +178,8 @@ func newSystemInstallCmd() *cobra.Command {
 			}
 			l := installLayout()
 			cfg := install.Config{
-				Layout: l, Role: role, AgentListen: agentListen, AgentAdvertise: agentAdvertise, WebListen: webListen, Token: token,
+				Layout: l, Role: role, AgentListen: agentListen, AgentAdvertise: agentAdvertise,
+				WebListen: webListen, WebPort: webPort, Token: token,
 				Modules: manifests(modules.All()), BinaryVersion: buildinfo.Version,
 				Systemd: sd, Exec: platform.NewRunner(platform.ProductionRules()), Users: install.SystemUsers{},
 				Agent: installAgent{socket: l.Paths.AgentSocket, tlsDir: l.Paths.AgentTLSDir},
@@ -179,7 +191,14 @@ func newSystemInstallCmd() *cobra.Command {
 			case install.RoleAgent:
 				cfg.Tailnet = installTailnet{dbPath: l.Paths.AgentDB(), modules: cfg.Modules, out: cmd.OutOrStdout()}
 			}
-			return errors.Join(runInstall(cmd.Context(), cfg), sd.Close())
+			if check {
+				if err = runInstallCheck(cmd.Context(), cfg); err == nil {
+					_, err = fmt.Fprintln(cmd.OutOrStdout(), "The controller can listen on its addresses; nothing was changed.")
+				}
+			} else {
+				err = runInstall(cmd.Context(), cfg)
+			}
+			return errors.Join(err, sd.Close())
 		},
 	}
 	cmd.Flags().StringVar(&roleFlag, "role", "", "controller or agent")
@@ -187,6 +206,10 @@ func newSystemInstallCmd() *cobra.Command {
 		"controller role: extra address of this host for the agent listener, <ip>:<port> (repeatable)")
 	cmd.Flags().StringArrayVar(&webListen, "web-listen", nil,
 		"controller role: plain-HTTP or HTTPS web listener on an address of this host, http://<ip>:<port> or https://<ip>:<port> (repeatable)")
+	cmd.Flags().Uint16Var(&webPort, "web-port", 0,
+		"controller role: `port` of the web UI on 127.0.0.1 and [::1] (default the one this host uses already, else 8080)")
+	cmd.Flags().BoolVar(&check, "check", false,
+		"controller role: only check that the controller can listen on its addresses, and change nothing")
 	cmd.Flags().StringVar(&agentAdvertise, "agent-advertise", "",
 		"controller role: <host>:<port> that enrollment tokens tell agents to connect to")
 	return cmd

@@ -71,6 +71,12 @@ func TestSystemInstallRefusals(t *testing.T) {
 		{[]string{"system", "install", "--role", "controller", "--web-listen", "https://127.0.0.1:8080"}, 0, "is listed as both HTTP and HTTPS"},
 		{[]string{"system", "install", "--role", "controller", "--web-listen", "http://198.51.100.9:8080"}, 0, "--web-listen: 198.51.100.9 is not an address of this host; behind NAT, give the server's own address"},
 		{[]string{"system", "install", "--role", "controller", "--web-listen", "http://198.51.100.9:8080"}, 1000, "--web-listen: 198.51.100.9 is not an address of this host"},
+		{[]string{"system", "install", "--role", "agent", "--web-port", "18080"}, 0, "--web-port and --check are for the controller role"},
+		{[]string{"system", "install", "--role", "agent", "--check"}, 0, "--web-port and --check are for the controller role"},
+		{[]string{"system", "install", "--role", "controller", "--web-port", "0"}, 0, "--web-port: want a port from 1024 to 65535"},
+		{[]string{"system", "install", "--role", "controller", "--web-port", "80"}, 0, "--web-port: want a port from 1024 to 65535"},
+		{[]string{"system", "install", "--role", "controller", "--web-port", "65536"}, 0, "invalid argument"},
+		{[]string{"system", "install", "--role", "controller", "--web-port", "18080", "--web-listen", "https://127.0.0.1:18080"}, 0, "is listed as both HTTP and HTTPS"},
 		{[]string{"system", "install", "--role", "controller", "--web-listen", "http://203.0.113.7:80"}, 0, "--web-listen: port 80 needs root to bind and the controller runs as darkpanel; use port 1024 or higher, such as 8080"},
 	}
 	for _, tt := range tests {
@@ -82,6 +88,24 @@ func TestSystemInstallRefusals(t *testing.T) {
 		if len(*got) != 0 {
 			t.Errorf("darkpanel %s ran the installer", strings.Join(tt.args, " "))
 		}
+	}
+}
+
+func TestSystemInstallWebPortAndCheck(t *testing.T) {
+	installed, _ := fakeInstall(t, 0, false)
+	var checked []install.Config
+	old := runInstallCheck
+	t.Cleanup(func() { runInstallCheck = old })
+	runInstallCheck = func(_ context.Context, cfg install.Config) error {
+		checked = append(checked, cfg)
+		return nil
+	}
+	args := []string{"system", "install", "--role", "controller", "--web-port", "18080", "--web-listen", "https://127.0.0.1:8080"}
+	if out, code := runArgs(append(args, "--check")...); code != cli.ExitOK || len(checked) != 1 || len(*installed) != 0 || checked[0].WebPort != 18080 {
+		t.Fatalf("--check: exit %d, %s; checked %d times, installed %d times", code, out, len(checked), len(*installed))
+	}
+	if out, code := runArgs(args...); code != cli.ExitOK || len(checked) != 1 || len(*installed) != 1 || (*installed)[0].WebPort != 18080 {
+		t.Fatalf("exit %d, %s; checked %d times, installed %d times", code, out, len(checked), len(*installed))
 	}
 }
 

@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,9 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/controller/listen"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/netstat"
 	"github.com/darkraise/darkpanel/internal/transport"
 )
 
@@ -176,19 +181,25 @@ func (u *fakeUsers) Lookup(name string) (int, int, bool, error) {
 	return ids[0], ids[1], ok, nil
 }
 
-// fakeRunner records every command and runs useradd and userdel against
-// users. exit makes every command exit with that status.
+// fakeRunner records every command, runs useradd and userdel against users
+// and answers journalctl with journal. exit makes every command exit with
+// that status.
 type fakeRunner struct {
 	mu    sync.Mutex
 	users *fakeUsers
 	cmds  []string
 	exit  int
-	onRun func(cmd string) // called with each command before it is recorded
+	// journal is what journalctl prints; it is not recorded in cmds.
+	journal string
+	onRun   func(cmd string) // called with each command before it is recorded
 }
 
 func (r *fakeRunner) Run(_ context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if cmd.Path == platform.JournalctlPath {
+		return core.CmdResult{Stdout: []byte(r.journal)}, nil
+	}
 	line := strings.Join(append([]string{cmd.Path}, cmd.Args...), " ")
 	if r.onRun != nil {
 		r.onRun(line)
@@ -308,6 +319,48 @@ type testHost struct {
 	chowns     *chowns
 	clock      *coretest.FakeClock
 	out        *bytes.Buffer
+	addrs      *fakeAddrs
+}
+
+// fakeAddrs are the addresses of a host: who listens where, the ones it
+// lacks, and those of its Tailscale interface.
+type fakeAddrs struct {
+	listeners map[string]netstat.Process // by address, such as 127.0.0.1:8080
+	missing   []string
+	tailscale []netip.Addr
+}
+
+type closedListener struct{ net.Listener }
+
+func (closedListener) Close() error { return nil }
+
+func (a *fakeAddrs) bind(_ context.Context, e listen.Endpoint) (net.Listener, error) {
+	any4 := netip.AddrPortFrom(netip.IPv4Unspecified(), e.Addr.Port())
+	for _, addr := range []netip.AddrPort{e.Addr, any4} {
+		if _, taken := a.listeners[addr.String()]; taken {
+			return nil, fmt.Errorf("listen: bind %s: %w", e.URL(), syscall.EADDRINUSE)
+		}
+	}
+	if slices.Contains(a.missing, e.Addr.Addr().String()) {
+		return nil, fmt.Errorf("listen: bind %s: %w", e.URL(), syscall.EADDRNOTAVAIL)
+	}
+	return closedListener{}, nil
+}
+
+func (a *fakeAddrs) sockets() ([]netstat.Socket, error) {
+	var out []netstat.Socket
+	for addr, p := range a.listeners {
+		s := netstat.Socket{Proto: netstat.ProtoTCP, State: netstat.StateListen, Local: netip.MustParseAddrPort(addr)}
+		if p.PID != 0 {
+			s.Processes = []netstat.Process{p}
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (a *fakeAddrs) interfaces(string) ([]netip.Addr, bool, error) {
+	return a.tailscale, len(a.tailscale) > 0, nil
 }
 
 var installTime = time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC)
@@ -328,6 +381,7 @@ func newTestHost(t *testing.T) *testHost {
 		chowns:     &chowns{owners: map[string][2]int{}},
 		clock:      coretest.NewFakeClock(installTime),
 		out:        &bytes.Buffer{},
+		addrs:      &fakeAddrs{listeners: map[string]netstat.Process{}},
 	}
 }
 
@@ -337,6 +391,7 @@ func (h *testHost) config(role Role) Config {
 		Layout: h.layout, Role: role, BinaryVersion: "0.2.0", Systemd: h.systemd, Exec: h.runner, Users: h.users,
 		Controller: h.controller, Agent: h.agent, Tailnet: h.tailnet, Clock: h.clock, Out: h.out, Chown: h.chowns.chown,
 		PollInterval: time.Millisecond, HealthTimeout: time.Second,
+		Bind: h.addrs.bind, Interfaces: h.addrs.interfaces, Sockets: h.addrs.sockets,
 	}
 }
 
