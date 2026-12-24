@@ -1,8 +1,11 @@
 import { lazy } from "react"
 import {
+  Activity,
+  Bell,
   BrickWall,
   Cable,
   CalendarClock,
+  ChartLine,
   Cloud,
   Cog,
   Container,
@@ -13,6 +16,7 @@ import {
   Info,
   Layers,
   Network,
+  Puzzle,
   RadioTower,
   Router,
   Server,
@@ -22,6 +26,7 @@ import {
   SquareTerminal,
   UserRound,
   Waypoints,
+  type LucideIcon,
 } from "lucide-react"
 import type { Host, ModuleState, Session } from "@/api/types"
 import { canOnHost } from "@/session/can"
@@ -144,6 +149,25 @@ export const moduleRegistry: ModuleEntry[] = [
   { id: "backups", label: "Backups", icon: DatabaseBackup, routes: lazy(() => import("./backups/routes")) },
   { id: "tuning", label: "Tuning", icon: SlidersHorizontal, routes: lazy(() => import("./tuning/routes")) },
 ]
+
+interface ModuleFace {
+  label: string
+  icon: LucideIcon
+}
+
+// The modules that a host reports and that have no entry, as their pages belong
+// to the whole installation.
+const pageless: Partial<Record<string, ModuleFace>> = {
+  metrics: { label: "Metrics", icon: ChartLine },
+  monitors: { label: "Monitors", icon: Activity },
+  notify: { label: "Notifications", icon: Bell },
+}
+
+// moduleFace is the name and the icon of a module, the id and a puzzle piece for
+// one that this page does not know, such as that of a newer agent.
+export function moduleFace(id: string): ModuleFace {
+  return moduleRegistry.find((m) => m.id === id) ?? pageless[id] ?? { label: id, icon: Puzzle }
+}
 
 // HostModuleEntry is an entry that has host pages.
 export type HostModuleEntry = ModuleEntry & { routes: NonNullable<ModuleEntry["routes"]> }

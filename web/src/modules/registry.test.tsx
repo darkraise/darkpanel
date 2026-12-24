@@ -9,7 +9,7 @@ import { describe, expect, test } from "vitest"
 import type { Host, ModuleState, Scope, Session } from "@/api/types"
 import { HostPage } from "@/pages/host"
 import { adminSession, makeHost, memberSession, renderWithProviders, stubFetch } from "@/test/utils"
-import { hostTabs, moduleRegistry, moduleView } from "./registry"
+import { hostTabs, moduleFace, moduleRegistry, moduleView } from "./registry"
 import type { ContainerRef } from "./types"
 
 const regContainer: ContainerRef = { hostId: "h1", containerId: "c1", name: "web", ports: [] }
@@ -46,6 +46,16 @@ describe("module registry", () => {
     // Every module chunk loads lazily, which takes seconds on a slow CI runner.
     await waitFor(() => expect(screen.queryByText("Loading the components")).toBeNull(), { timeout: 10_000 })
   }, 15_000)
+
+  test("every module of the binary has a name and an icon of its own", () => {
+    const compiled = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../internal/modules/modules.go"), "utf8")
+    const ids = [...compiled.matchAll(/"github\.com\/darkraise\/darkpanel\/internal\/modules\/([a-z0-9]+)"/g)].map((m) => m[1]!)
+    expect(ids).toContain("hostinfo")
+    const unknown = moduleFace("no-such-module")
+    expect(unknown.label).toBe("no-such-module")
+    expect(ids.filter((id) => moduleFace(id).icon === unknown.icon || moduleFace(id).label === id)).toEqual([])
+    expect(new Set(ids.map((id) => moduleFace(id).icon)).size).toBe(ids.length)
+  })
 
   test("registers the extension points the modules' pages need", () => {
     const globals = moduleRegistry.flatMap((e) => (e.global === undefined ? [] : [e.global.path]))

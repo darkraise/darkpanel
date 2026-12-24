@@ -14,7 +14,7 @@ import { StatusPill } from "@/components/visual/status-pill"
 import { UsageBar } from "@/components/visual/usage-bar"
 import { formatTime } from "@/lib/format"
 import type { Summary } from "@/modules/hostinfo/summary-page"
-import { moduleRegistry } from "@/modules/registry"
+import { moduleFace } from "@/modules/registry"
 import { hostStatus } from "./host-status"
 
 type Usage = Pick<Summary, "memory" | "rootFs">
@@ -140,17 +140,14 @@ export function MemoryCell({ host }: { host: Host }) {
   return <LiveMemory hostId={host.id} />
 }
 
-function moduleLabel(id: string): string {
-  return moduleRegistry.find((m) => m.id === id)?.label ?? id
-}
-
 export function ModuleIcons({ host }: { host: Host }) {
   const enabled = host.modules.filter((m) => m.enabled)
   if (enabled.length === 0) return null
   return (
     <ul aria-label="Modules" className="flex flex-wrap gap-2">
       {enabled.map((m) => {
-        const name = m.available ? moduleLabel(m.id) : `${moduleLabel(m.id)} (unavailable)`
+        const { label } = moduleFace(m.id)
+        const name = m.available ? label : `${label} (unavailable)`
         const full = m.available || m.reason === null ? name : `${name}: ${m.reason}`
         return (
           <li key={m.id} title={full}>
