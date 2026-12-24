@@ -556,7 +556,10 @@ When an SFTP server does not let the host in, the cause is what `ssh` says, such
 as `ssh: Permission denied (publickey).` while the server lacks the
 destination's public key. A cause that ends in `packet too long` means that the
 server let the host in, but the account there has no shell, or one that prints a
-text at the sign-in. The last 200 runs of each plan are kept. A run refuses to
+text at the sign-in. A run that was killed, ran out of memory or lost its host's
+power is `failed` with `backups.interrupted`. After a power cut or a crash of
+the host it is recorded when the host is up again, and that is its end in the
+list. The last 200 runs of each plan are kept. A run refuses to
 start while the module is off on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
@@ -1151,6 +1154,7 @@ the undo of an earlier one.
 | `backups.wrong_password` | restic refused the password, or the controller keeps none for the repository that is there. Paste the recovery kit's password of this repository. |
 | `backups.running` | The plan is running. Wait for the run to end. |
 | `backups.busy` | Another backup or restore held the host's backup lock for an hour: the run is skipped and saves nothing. Or a change held a project or instance for 10 minutes: the run is partial and lacks it. The next run tries again. |
+| `backups.interrupted` | The run ended before it finished: it was killed, the host ran out of memory or lost its power. Snapshots that it had finished are in the repository. Run the plan again; when it was short of memory, free some first. |
 | `docker.in_use` | A container would have to be stopped to read or restore a volume, and a stop and a start would not leave it as it was; the message says why. Stop it yourself, or start it another way than with `--rm`. Or a container of the volume ran while it was read or restored: keep it down until the run or the restore has ended, then run or restore again. |
 | `backups.no_space` | The disk lacks room for a restored copy, for what a restore in place adds, or for the load of a database, which is also ended when less than 512 MiB are left. The message says what is left of the database. Free space or restore fewer paths. |
 | `backups.superuser_needed` | The dump holds something that the database's own users may not load. Nothing was changed in place; a new database holds the rest. See [Superuser rights](#superuser-rights). |

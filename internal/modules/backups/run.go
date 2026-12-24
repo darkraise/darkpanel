@@ -241,6 +241,9 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 		return RunRecord{}, errcode.New(errcode.NotFound, "there is no plan "+slug)
 	}
 	start := d.Clock.Now()
+	if err := d.begin(ctx, slug, start); err != nil {
+		slog.Warn("backups: note that a run began", "plan", slug, "error", err)
+	}
 	rec := RunRecord{Plan: slug, Snapshots: []SnapshotRun{}}
 	release, err := d.Lock(ctx, HostLockWait)
 	if err != nil {
@@ -257,13 +260,14 @@ func Run(ctx context.Context, d RunDeps, slug string) (RunRecord, error) {
 		return RunRecord{}, err
 	}
 	if !on {
-		return RunRecord{}, errcode.New(errcode.ModuleUnavailable, "module backups was turned off on this host; plan "+slug+" did not run")
+		return RunRecord{}, errors.Join(errcode.New(errcode.ModuleUnavailable, "module backups was turned off on this host; plan "+slug+" did not run"),
+			d.unbegin(ctx, slug))
 	}
 	if p, err = loadPlan(ctx, d.DB.Read(), slug); err != nil {
 		return RunRecord{}, err
 	}
 	if p == nil {
-		return RunRecord{}, errcode.New(errcode.NotFound, "plan "+slug+" was deleted; it did not run")
+		return RunRecord{}, errors.Join(errcode.New(errcode.NotFound, "plan "+slug+" was deleted; it did not run"), d.unbegin(ctx, slug))
 	}
 	r := runner{d: d, plan: p, snaps: []SnapshotRun{}, dumped: map[string]time.Time{}}
 	r.run(ctx)
@@ -661,6 +665,12 @@ func (r *runner) secrets() []string {
 // last 200, in one transaction: an instance counts as dumped only once all
 // its snapshots are confirmed. A cancelled run is still recorded.
 func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start time.Time, dumped map[string]time.Time) (RunRecord, error) {
+	return d.recordRun(ctx, p, rec, start, dumped, "")
+}
+
+// recordRun is record; with cutOff it is for a run that began then and was cut
+// off, and answers errNotRunning when that one has a record.
+func (d RunDeps) recordRun(ctx context.Context, p *planRecord, rec RunRecord, start time.Time, dumped map[string]time.Time, cutOff string) (RunRecord, error) {
 	end := d.Clock.Now()
 	if start.After(end) {
 		// The clock was set back during the run: only its end is right.
@@ -706,6 +716,15 @@ func (d RunDeps) record(ctx context.Context, p *planRecord, rec RunRecord, start
 	rec.NextDue = due
 	dumped = d.stillRecorded(ctx, dumped)
 	err = d.DB.Write(ctx, func(tx *sql.Tx) error {
+		begun, err := tx.ExecContext(ctx, `DELETE FROM backups_running WHERE plan = ? AND (? = '' OR started_at = ?)`, rec.Plan, cutOff, cutOff)
+		if err != nil {
+			return err
+		}
+		if n, err := begun.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 && cutOff != "" {
+			return errNotRunning
+		}
 		var last string
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), '') FROM backups_runs`).Scan(&last); err != nil {
 			return err

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -485,15 +486,19 @@ func Held(ctx context.Context, container string, volumes ...string) error {
 	return nil
 }
 
-// Finish is the run unit's ExecStopPost: it starts the containers a run of
-// plan slug listed in its stop-state file, removes the file, and releases
-// every lock row the run holds, such as one held during a database dump,
-// which leaves no file. A container that will not go down or start keeps the
+// Finish is the run unit's ExecStopPost: it records a run of plan slug that
+// ended without a record, starts the containers the run listed in its
+// stop-state file, removes the file, and releases every lock row the run
+// holds, such as one held during a database dump, which leaves no file. A container that will not go down or start keeps the
 // file and the rows, for the agent's reconcile.
 func Finish(ctx context.Context, d RunDeps, slug string) error {
 	if !slugPattern.MatchString(slug) {
 		return errcode.New(errcode.InvalidInput, fmt.Sprintf("plan %q: use lower case letters, digits and hyphens, at most 40", slug))
 	}
+	return errors.Join(finishRecord(ctx, d, slug), finishStopped(ctx, d, slug))
+}
+
+func finishStopped(ctx context.Context, d RunDeps, slug string) error {
 	tree, err := openStateTree()
 	if err != nil {
 		return err
@@ -515,7 +520,8 @@ func Finish(ctx context.Context, d RunDeps, slug string) error {
 // stop-state file whose unit is inactive, it starts the listed containers
 // and removes the file; then it releases the lock rows of every
 // backup-run:<slug> owner whose unit darkpanel-backup-<slug>.service is
-// inactive and whose plan has no stop-state file left. A unit that is
+// inactive and whose plan has no stop-state file left. A run that ended
+// without a record is recorded as failed. A unit that is
 // still running is left alone, so a live snapshot never sees its
 // containers started, and a container Docker is still stopping is left to a
 // later call. The agent runs it at start and on each backups.run.list read.
@@ -524,6 +530,9 @@ func Reconcile(ctx context.Context, d RunDeps, units core.Units) error {
 	if units == nil {
 		return errors.New("backups: reconcile needs the module's units")
 	}
+	// Read before the state of any unit: a run in here had begun by then, so one
+	// whose unit is inactive afterwards has ended.
+	began, beganErr := d.running(ctx)
 	tree, err := openStateTree()
 	if err != nil {
 		return err
@@ -545,7 +554,14 @@ func Reconcile(ctx context.Context, d RunDeps, units core.Units) error {
 		ended[unit] = v
 		return v, nil
 	}
-	var errs []error
+	errs := []error{beganErr}
+	for _, slug := range slices.Sorted(maps.Keys(began)) {
+		off, err := inactive(serviceName(slug))
+		if err == nil && off {
+			err = d.recordCutOff(ctx, slug, began[slug], "the run was cut off, as by a restart of the host or a power cut")
+		}
+		errs = append(errs, err)
+	}
 	left := map[string]bool{} // plans whose stop-state file remains
 	for _, e := range entries {
 		name := e.Name()
@@ -662,7 +678,7 @@ func runOwners(ctx context.Context, d RunDeps) ([]string, error) {
 func reconcileNow(ctx context.Context, env core.Env) {
 	docker := newDocker()
 	defer docker.Close()
-	d := RunDeps{DB: env.DB, Sealer: env.Sealer, Docker: docker, Clock: env.Clock}
+	d := RunDeps{DB: env.DB, Sealer: env.Sealer, Exec: env.Exec, Docker: docker, Clock: env.Clock}
 	log := env.Log
 	if log == nil {
 		log = slog.Default()

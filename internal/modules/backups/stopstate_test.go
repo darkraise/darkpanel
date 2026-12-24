@@ -1296,3 +1296,81 @@ func TestRunBacksUpBindDevice(t *testing.T) {
 		t.Errorf("record %+v, want partial with volume disk refused", rec)
 	}
 }
+
+// A run that ended without a record gets one, once: from the unit's own finish
+// after a kill, and from the agent after a power cut.
+func TestCutOffRunIsRecorded(t *testing.T) {
+	ctx := context.Background()
+	r := newRunRig(t)
+	r.useStopDocker()
+	r.apply("create", validPlan("a"))
+	t.Setenv("RUNTIME_DIRECTORY", t.TempDir())
+	// Listing the runs is to read here, and not to reconcile.
+	old := reconcileStopped
+	reconcileStopped = func(context.Context, RunDeps, core.Units) error { return nil }
+	t.Cleanup(func() { reconcileStopped = old })
+	units := &stateUnits{active: map[string]bool{}}
+	begun := func() {
+		t.Helper()
+		if err := r.deps.begin(ctx, "a", r.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantLast := func(n int, code, cause string) {
+		t.Helper()
+		l := r.runList(RunListInput{})
+		if len(l.Runs) != n {
+			t.Fatalf("%d runs, want %d: %+v", len(l.Runs), n, l.Runs)
+		}
+		last := l.Runs[n-1]
+		if code != "" && (last.State != RunFailed || last.ErrorCode != code || !strings.Contains(last.Cause, cause) || last.NextDue == "" || last.Start == "") {
+			t.Errorf("last run %+v, want failed with %s: %s", last, code, cause)
+		}
+	}
+
+	lock := r.deps.Lock
+	r.deps.Lock = func(ctx context.Context, wait time.Duration) (func(), error) {
+		if began, err := r.deps.running(ctx); err != nil || len(began) != 1 {
+			t.Errorf("a run that waits for the lock is noted as %v, %v", began, err)
+		}
+		return lock(ctx, wait)
+	}
+	r.mustRun("a")
+	if err := errors.Join(Finish(ctx, r.deps, "a"), Reconcile(ctx, r.deps, units)); err != nil {
+		t.Fatal(err)
+	}
+	wantLast(1, "", "")
+
+	begun()
+	units.active[serviceName("a")] = true
+	if err := Reconcile(ctx, r.deps, units); err != nil {
+		t.Fatal(err)
+	}
+	wantLast(1, "", "")
+	t.Setenv("SERVICE_RESULT", "oom-kill")
+	if err := Finish(ctx, r.deps, "a"); err != nil {
+		t.Fatal(err)
+	}
+	wantLast(2, "backups.interrupted", "ran out of memory")
+
+	begun()
+	units.active[serviceName("a")] = false
+	for range 2 {
+		if err := Reconcile(ctx, r.deps, units); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantLast(3, "backups.interrupted", "power cut")
+
+	// One that recorded itself meanwhile is not recorded again.
+	begun()
+	began, err := r.deps.running(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mustRun("a")
+	if err := r.deps.recordCutOff(ctx, "a", began["a"], "x"); err != nil {
+		t.Fatal(err)
+	}
+	wantLast(4, "", "")
+}
