@@ -70,6 +70,10 @@ alert for a condition that already ended. Offline rules wait until the
 controller has run longer than their duration, so a controller restart raises
 none.
 
+A rule that you change, turn off or delete starts from nothing: its alerts leave
+the list at once and no message says that they ended. One whose condition still
+holds fires again after the rule's duration.
+
 ## The Alerts page
 
 Alerts lists the firing alerts first, with severity, host, alert, value and

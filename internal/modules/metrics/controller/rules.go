@@ -243,7 +243,7 @@ func describe(in RuleInput, targetName string) string {
 	if in.Target != allHosts {
 		target = "group " + targetName
 	}
-	return fmt.Sprintf("alert rule %s: %s for %d minutes, %s, %s", in.Name, cond, in.DurationMin, in.Severity, target)
+	return fmt.Sprintf("alert rule %s: %s for %s, %s, %s", in.Name, cond, minutesText(in.DurationMin), in.Severity, target)
 }
 
 func groupName(ctx context.Context, q querier, target string) (string, error) {

@@ -207,8 +207,8 @@ func TestFireAndResolve(t *testing.T) {
 		if len(got) != 1 || got[0].HostID != "h-two" {
 			t.Fatalf("events %v, want one for h-two (load 3 on 2 CPUs; 3 CPUs is 1, not above it; no count is no figure)", kinds(got))
 		}
-		if !strings.Contains(got[0].Body, "it is 1.5 per CPU") {
-			t.Errorf("body %q, want the load per CPU 1.5", got[0].Body)
+		if want := "has been above 1 per CPU for 1 minute; it is 1.50 per CPU."; !strings.Contains(got[0].Body, want) {
+			t.Errorf("body %q, want %q", got[0].Body, want)
 		}
 	})
 

@@ -171,24 +171,31 @@ func alertEvent(ctx context.Context, tx *sql.Tx, t transition, now time.Time) (c
 	}
 	if r.Metric == metricOffline {
 		if t.firing {
-			e.Body = fmt.Sprintf("%s has had no connection to the controller for %d minutes.", host, int(t.value))
+			e.Body = fmt.Sprintf("%s has had no connection to the controller for %s.", host, minutesText(int(t.value)))
 		} else {
 			e.Body = fmt.Sprintf("%s is connected to the controller again.", host)
 		}
 		return e, nil
 	}
-	label, unit := metricLabel(r.Metric, t.key.subject), "%"
+	label, unit, value := metricLabel(r.Metric, t.key.subject), "%", fmt.Sprintf("%.1f", t.value)
 	if r.Metric == metricLoad {
-		unit = " per CPU"
+		unit, value = " per CPU", fmt.Sprintf("%.2f", t.value)
 	}
 	side := map[string]string{">": "above", "<": "below"}[r.Comparator]
 	if t.firing {
-		e.Body = fmt.Sprintf("%s on %s has been %s %g%s for %d minutes; it is %.1f%s.", label, host, side, r.Threshold, unit,
-			r.DurationMin, t.value, unit)
+		e.Body = fmt.Sprintf("%s on %s has been %s %g%s for %s; it is %s%s.", label, host, side, r.Threshold, unit,
+			minutesText(r.DurationMin), value, unit)
 	} else {
-		e.Body = fmt.Sprintf("%s on %s is no longer %s %g%s; it is %.1f%s.", label, host, side, r.Threshold, unit, t.value, unit)
+		e.Body = fmt.Sprintf("%s on %s is no longer %s %g%s; it is %s%s.", label, host, side, r.Threshold, unit, value, unit)
 	}
 	return e, nil
+}
+
+func minutesText(n int) string {
+	if n == 1 {
+		return "1 minute"
+	}
+	return fmt.Sprintf("%d minutes", n)
 }
 
 // maxTextHost bounds a host or rule name in a notification.

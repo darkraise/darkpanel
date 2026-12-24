@@ -30,10 +30,6 @@ export function thresholdUnit(metric: AlertMetric): string {
   return metric === "load" ? "per CPU" : "%"
 }
 
-function figure(n: number): string {
-  return Number.isInteger(n) ? String(n) : n.toFixed(1)
-}
-
 export function minutesText(n: number): string {
   return n === 1 ? "1 minute" : `${n} minutes`
 }
@@ -41,7 +37,7 @@ export function minutesText(n: number): string {
 export function conditionText(rule: Pick<AlertRule, "metric" | "comparator" | "threshold">): string {
   if (rule.metric === "offline") return "Offline"
   const side = rule.comparator === "<" ? "below" : "above"
-  return `${METRIC_LABELS[rule.metric]} ${side} ${figure(rule.threshold)} ${thresholdUnit(rule.metric)}`
+  return `${METRIC_LABELS[rule.metric]} ${side} ${rule.threshold} ${thresholdUnit(rule.metric)}`
 }
 
 export function targetText(rule: Pick<AlertRule, "target" | "targetName">): string {
@@ -52,7 +48,7 @@ export function targetText(rule: Pick<AlertRule, "target" | "targetName">): stri
 // CPU, or, for offline, the minutes without a connection.
 export function valueText(alert: Pick<FiredAlert, "metric" | "value">): string {
   if (alert.metric === "offline") return `No connection for ${minutesText(Math.round(alert.value))}`
-  return `${alert.value.toFixed(1)} ${thresholdUnit(alert.metric)}`
+  return `${alert.value.toFixed(alert.metric === "load" ? 2 : 1)} ${thresholdUnit(alert.metric)}`
 }
 
 export function alertTitle(alert: Pick<FiredAlert, "ruleName" | "subject">): string {
