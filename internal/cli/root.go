@@ -134,6 +134,7 @@ func NewRoot(opts Options) (*cobra.Command, error) {
 		return nil, fmt.Errorf("cli: %w", err)
 	}
 	a.wrapEnrollment(root)
+	describeGroups(root)
 	nameUnknownCommands(root)
 	markRuns(root)
 	guardLocal(root)
@@ -186,7 +187,7 @@ func withDefaults(o Options) Options {
 // run alone it prints its help.
 func group(root *cobra.Command, path []string) *cobra.Command {
 	cur := root
-	for i, word := range path {
+	for _, word := range path {
 		var next *cobra.Command
 		for _, c := range cur.Commands() {
 			if c.Name() == word {
@@ -194,11 +195,7 @@ func group(root *cobra.Command, path []string) *cobra.Command {
 			}
 		}
 		if next == nil {
-			next = &cobra.Command{
-				Use:   word,
-				Short: fmt.Sprintf("%s commands", strings.Join(path[:i+1], " ")),
-				RunE:  runGroup,
-			}
+			next = &cobra.Command{Use: word, RunE: runGroup}
 			cur.AddCommand(next)
 		}
 		cur = next
