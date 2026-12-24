@@ -322,7 +322,8 @@ for (const theme of THEMES) {
       const first = rows.first().locator("span[title]").first()
       const name = await first.getAttribute("title")
       expect(name?.length, "the tooltip holds the whole 120-character name").toBe(120)
-      expect(await first.evaluate((el) => getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth), "the long name is truncated").toBe(true)
+      // A card has room for the whole name, where a phone shows no tooltip.
+      expect(await first.evaluate((el) => el.scrollWidth > el.clientWidth), "the long name is truncated in the table alone").toBe(vp.width === 1440)
       await expect(rows.getByText("Failed", { exact: true }).first()).toBeVisible()
       await journal.open(page)
       await journal.emit(page, m11.journalEntries(2100))

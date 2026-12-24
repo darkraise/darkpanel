@@ -19,7 +19,7 @@ import { applied } from "@/lib/users"
 import { useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { useCanOnHost } from "@/session/can"
 import { JournalPanel } from "./journal-panel"
-import { focusableScroller } from "@/lib/table"
+import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 
 // Unit is one row of services.unit.list.
 export interface Unit {
@@ -167,49 +167,53 @@ export function ServicesPage({ hostId }: { hostId: string }) {
           }
         />
       ) : (
-        <Table ref={focusableScroller("Units table")}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Unit</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead>At boot</TableHead>
-              {operate && (
-                <TableHead>
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              )}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {shown.map((u) => {
-              const [, status, label] = stateOf(u)
-              return (
-                <TableRow key={u.name}>
-                  <TableCell className="max-w-[16rem] font-mono text-xs sm:max-w-[24rem]">
-                    <span className="block truncate" title={u.name}>
-                      {u.name}
-                    </span>
-                  </TableCell>
-                  <TableCell className="max-w-[20rem]">
-                    <span className="block truncate" title={u.description}>
-                      {u.description}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <StatusPill status={status} label={label} />
-                  </TableCell>
-                  <TableCell>{atBoot(u.enabled)}</TableCell>
-                  {operate && (
-                    <TableCell>
-                      <UnitMenu unit={u} admin={admin} onOp={(op) => setChange({ unit: u, op })} onLogs={() => setLogsUnit(u.name)} />
+        <div className={STACKED_FRAME}>
+          <Table ref={focusableScroller("Units table")} className={STACKED_TABLE}>
+            <TableHeader className={STACKED_HEAD}>
+              <TableRow>
+                <TableHead>Unit</TableHead>
+                <TableHead>Description</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead>At boot</TableHead>
+                {operate && (
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody className={STACKED_BODY}>
+              {shown.map((u) => {
+                const [, status, label] = stateOf(u)
+                return (
+                  <TableRow key={u.name} className={STACKED_ROW}>
+                    <TableCell data-label="Unit" className={`max-w-[16rem] font-mono text-xs sm:max-w-[24rem] ${STACKED_CELL}`}>
+                      <span className="block truncate @max-3xl:whitespace-normal" title={u.name}>
+                        {u.name}
+                      </span>
                     </TableCell>
-                  )}
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
+                    <TableCell data-label="Description" className={`max-w-[20rem] ${STACKED_CELL}`}>
+                      <span className="block truncate @max-3xl:whitespace-normal" title={u.description}>
+                        {u.description}
+                      </span>
+                    </TableCell>
+                    <TableCell data-label="State" className={STACKED_CELL}>
+                      <StatusPill status={status} label={label} />
+                    </TableCell>
+                    <TableCell data-label="At boot" className={STACKED_CELL}>
+                      {atBoot(u.enabled)}
+                    </TableCell>
+                    {operate && (
+                      <TableCell data-label="Actions" className={STACKED_CELL}>
+                        <UnitMenu unit={u} admin={admin} onOp={(op) => setChange({ unit: u, op })} onLogs={() => setLogsUnit(u.name)} />
+                      </TableCell>
+                    )}
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
       )
   }
 

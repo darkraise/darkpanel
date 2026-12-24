@@ -17,7 +17,7 @@ import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { applied } from "@/lib/users"
 import { useCanOnHost } from "@/session/can"
 import { MIB, normalValue, swapLimit, valueError, type SwapState, type SysctlKey, type SysctlState } from "./tuning"
-import { focusableScroller } from "@/lib/table"
+import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 
 interface Pending {
   action: string
@@ -159,13 +159,13 @@ function KeyRow({ k, admin, draft, onDraft }: { k: SysctlKey; admin: boolean; dr
   const unavailable = k.unavailable ?? ""
   const later = k.laterFiles ?? []
   return (
-    <TableRow>
-      <TableCell className="max-w-[24rem] min-w-[12rem] whitespace-normal wrap-anywhere">
+    <TableRow className={STACKED_ROW}>
+      <TableCell data-label="Key" className={`max-w-[24rem] min-w-[12rem] whitespace-normal wrap-anywhere ${STACKED_WIDE_CELL}`}>
         <span className="font-mono text-xs">{k.key}</span>
         {(k.help ?? "") !== "" && <span className="block text-xs text-muted-foreground">{k.help}</span>}
       </TableCell>
-      <TableCell className="min-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{(k.live ?? "") === "" && unavailable !== "" ? unavailable : k.live}</TableCell>
-      <TableCell className="min-w-48 whitespace-normal">
+      <TableCell data-label="Live" className={`min-w-40 whitespace-normal wrap-anywhere font-mono text-xs ${STACKED_CELL}`}>{(k.live ?? "") === "" && unavailable !== "" ? unavailable : k.live}</TableCell>
+      <TableCell data-label={unavailable !== "" ? undefined : "Value at boot"} className={`min-w-48 whitespace-normal ${STACKED_WIDE_CELL}`}>
         {unavailable !== "" ? (
           (k.live ?? "") !== "" && <span className="text-xs text-muted-foreground wrap-anywhere">{unavailable}</span>
         ) : (
@@ -257,20 +257,22 @@ export function TuningPage({ hostId }: { hostId: string }) {
           <Failed what="kernel parameters" error={sysctl.error} onRetry={() => void sysctl.refetch()} />
         ) : (
           <>
-            <Table aria-label="Kernel parameters" ref={focusableScroller("Kernel parameters table")}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Key</TableHead>
-                  <TableHead>Live</TableHead>
-                  <TableHead>Value at boot</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {keys.map((k) => (
-                  <KeyRow key={k.key} k={k} admin={admin} draft={drafts[k.key]} onDraft={(v) => setDrafts((d) => ({ ...d, [k.key]: v }))} />
-                ))}
-              </TableBody>
-            </Table>
+            <div className={STACKED_FRAME}>
+              <Table aria-label="Kernel parameters" ref={focusableScroller("Kernel parameters table")} className={STACKED_TABLE}>
+                <TableHeader className={STACKED_HEAD}>
+                  <TableRow>
+                    <TableHead>Key</TableHead>
+                    <TableHead>Live</TableHead>
+                    <TableHead>Value at boot</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className={STACKED_BODY}>
+                  {keys.map((k) => (
+                    <KeyRow key={k.key} k={k} admin={admin} draft={drafts[k.key]} onDraft={(v) => setDrafts((d) => ({ ...d, [k.key]: v }))} />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
             {admin && (
               <div className="flex flex-wrap items-center gap-3">
                 <Button {...{ [FALLBACK_FOCUS]: "" }} disabled={changed.length === 0 || invalid} onClick={review}>

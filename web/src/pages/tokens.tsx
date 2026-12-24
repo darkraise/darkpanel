@@ -14,6 +14,7 @@ import { StatusDot } from "@/components/visual/status-dot"
 import type { Status } from "@/components/visual/status"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
+import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { CreateTokenDialog } from "./create-token-dialog"
 import { RevokeTokenDialog } from "./revoke-token-dialog"
 
@@ -60,51 +61,53 @@ function TokensBody() {
   }
   return (
     <>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Scope</TableHead>
-            <TableHead>Created</TableHead>
-            <TableHead>Expires</TableHead>
-            <TableHead>Last used</TableHead>
-            <TableHead>State</TableHead>
-            <TableHead>
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {tokens.data.tokens.map((t) => {
-            const state = tokenState(t, tokens.dataUpdatedAt)
-            return (
-              <TableRow key={t.id}>
-                <TableCell className="min-w-32 font-medium whitespace-normal wrap-anywhere">{t.name}</TableCell>
-                <TableCell>
-                  <ScopeChip scope={t.scope} />
-                </TableCell>
-                <TableCell>{formatTime(t.createdAt)}</TableCell>
-                <TableCell>{formatTime(t.expiresAt)}</TableCell>
-                <TableCell>{formatTime(t.lastUsedAt)}</TableCell>
-                <TableCell>
-                  <span className="inline-flex items-center gap-1.5">
-                    <StatusDot status={state.status} label={state.text} />
-                    <span aria-hidden>{state.text}</span>
-                  </span>
-                </TableCell>
-                <TableCell>
-                  {t.revokedAt === null && (
-                    <Button variant="outline" size="sm" aria-label={`Revoke token ${t.name}`} onClick={() => setRevoking(t)}>
-                      <Ban aria-hidden />
-                      Revoke
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            )
-          })}
-        </TableBody>
-      </Table>
+      <div className={STACKED_FRAME}>
+        <Table className={STACKED_TABLE}>
+          <TableHeader className={STACKED_HEAD}>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Scope</TableHead>
+              <TableHead>Created</TableHead>
+              <TableHead>Expires</TableHead>
+              <TableHead>Last used</TableHead>
+              <TableHead>State</TableHead>
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className={STACKED_BODY}>
+            {tokens.data.tokens.map((t) => {
+              const state = tokenState(t, tokens.dataUpdatedAt)
+              return (
+                <TableRow key={t.id} className={STACKED_ROW}>
+                  <TableCell data-label="Name" className={`min-w-32 font-medium whitespace-normal wrap-anywhere ${STACKED_CELL}`}>{t.name}</TableCell>
+                  <TableCell data-label="Scope" className={STACKED_CELL}>
+                    <ScopeChip scope={t.scope} />
+                  </TableCell>
+                  <TableCell data-label="Created" className={STACKED_CELL}>{formatTime(t.createdAt)}</TableCell>
+                  <TableCell data-label="Expires" className={STACKED_CELL}>{formatTime(t.expiresAt)}</TableCell>
+                  <TableCell data-label="Last used" className={STACKED_CELL}>{formatTime(t.lastUsedAt)}</TableCell>
+                  <TableCell data-label="State" className={STACKED_CELL}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <StatusDot status={state.status} label={state.text} />
+                      <span aria-hidden>{state.text}</span>
+                    </span>
+                  </TableCell>
+                  <TableCell className={STACKED_CELL}>
+                    {t.revokedAt === null && (
+                      <Button variant="outline" size="sm" aria-label={`Revoke token ${t.name}`} onClick={() => setRevoking(t)}>
+                        <Ban aria-hidden />
+                        Revoke
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
       <RevokeTokenDialog token={revoking} onClose={() => setRevoking(null)} />
     </>
   )
