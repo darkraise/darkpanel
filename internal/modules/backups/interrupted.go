@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -16,6 +17,9 @@ import (
 // record by now.
 var errNotRunning = errors.New("backups: the run is recorded already")
 
+// lostRun is the cause of a run whose unit is gone without a word.
+const lostRun = "the run was cut off, as by a restart of the host or a power cut"
+
 const cutOff = "; any snapshot it had finished is in the repository"
 
 // begin notes that a run of plan slug began at start. Only what runs in the
@@ -23,6 +27,15 @@ const cutOff = "; any snapshot it had finished is in the repository"
 func (d RunDeps) begin(ctx context.Context, slug string, start time.Time) error {
 	if _, err := core.TaskRuntimeDir(); err != nil {
 		return nil //nolint:nilerr // the error says that this is not a unit
+	}
+	// The unit runs one run at a time, so one that is still noted has ended, and
+	// the agent has not looked since. It would be lost with its note.
+	began, err := d.running(ctx)
+	if at, ok := began[slug]; ok {
+		err = d.recordCutOff(ctx, slug, at, lostRun)
+	}
+	if err != nil {
+		slog.Warn("backups: record a run that was cut off", "plan", slug, "error", err)
 	}
 	return d.DB.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO backups_running (plan, started_at) VALUES (?, ?)

@@ -1369,11 +1369,25 @@ func TestCutOffRunIsRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.mustRun("a")
+	if err := Finish(ctx, r.deps, "a"); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.deps.recordCutOff(ctx, "a", began["a"], "x"); err != nil {
 		t.Fatal(err)
 	}
-	wantLast(4, "", "")
+	wantLast(4, "backups.interrupted", "ran out of memory")
+
+	// The plan starts again before the agent has looked, as at the boot after a
+	// power cut.
+	begun()
+	r.clock.Advance(time.Hour)
+	if rec := r.mustRun("a"); rec.State != RunSucceeded {
+		t.Errorf("the run after it: %+v", rec)
+	}
+	wantLast(6, "", "")
+	if lost := r.runList(RunListInput{}).Runs[4]; lost.State != RunFailed || lost.ErrorCode != string(errcode.BackupsInterrupted) || !strings.Contains(lost.Cause, "power cut") {
+		t.Errorf("the run before it is listed as %+v, want it cut off", lost)
+	}
 }
 
 // TestDockersWordsAreForAdmins: they can quote a container's whole command.

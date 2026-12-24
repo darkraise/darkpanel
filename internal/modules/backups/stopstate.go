@@ -572,7 +572,7 @@ func Reconcile(ctx context.Context, d RunDeps, units core.Units) error {
 	for _, slug := range slices.Sorted(maps.Keys(began)) {
 		off, err := inactive(serviceName(slug))
 		if err == nil && off {
-			err = d.recordCutOff(ctx, slug, began[slug], "the run was cut off, as by a restart of the host or a power cut")
+			err = d.recordCutOff(ctx, slug, began[slug], lostRun)
 		}
 		errs = append(errs, err)
 	}
