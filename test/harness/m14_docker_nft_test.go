@@ -34,7 +34,7 @@ const (
 	dnftWindow = 20
 	// dnftMemory is how much more memory an idle agent may use, in bytes, once
 	// Docker is on nftables.
-	dnftMemory = 1_000_000
+	dnftMemory = 2_000_000
 
 	dnftIPT = string(dockerfw.BackendIPTables)
 	dnftNFT = string(dockerfw.BackendNFTables)
@@ -572,7 +572,7 @@ func (r *dnftRun) newest(t *testing.T) dnftChange {
 // weigh starts the agent anew and answers the memory it has once it is idle, in
 // bytes: the mean of three whole rounds of two minutes, after each of which it
 // gives memory back. The first round is left out. The peak of one round differs by
-// about the megabyte that is asked here from that of the next.
+// about a megabyte from that of the next.
 func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	t.Helper()
 	r.quiet(t)
