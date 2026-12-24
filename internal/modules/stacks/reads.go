@@ -66,7 +66,7 @@ type StackRow struct {
 // StackList is the output of stacks.stack.list.
 type StackList struct {
 	Stacks       []StackRow           `json:"stacks"`
-	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema_description:"Why no stack can be deployed or updated on this host; absent when they can."`
+	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema:"nullable" jsonschema_description:"Why no stack can be deployed or updated on this host; absent when they can."`
 }
 
 // DeployEntry is one deploy of a stack's history.

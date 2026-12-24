@@ -86,7 +86,7 @@ type InstanceList struct {
 	KeptVolumes []KeptVolume   `json:"keptVolumes" jsonschema_description:"Data volumes whose instance is gone. Each blocks a new instance of its name until databases.volume.delete deletes it."`
 	Offered     []OfferedMajor `json:"offered" jsonschema_description:"The engines and majors databases.instance.create accepts, oldest first for each engine."`
 
-	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema_description:"Why no instance can be created, updated or removed on this host; absent when they can."`
+	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema:"nullable" jsonschema_description:"Why no instance can be created, updated or removed on this host; absent when they can."`
 }
 
 // OfferedMajor is an engine release series a new instance can run.

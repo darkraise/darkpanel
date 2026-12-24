@@ -18,7 +18,7 @@ type Engine struct {
 	Running    int    `json:"running"`
 	Images     int    `json:"images"`
 	// ComposeIssue is absent while the engine itself cannot be used.
-	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema_description:"Why no Compose action can run on this host; absent when they can."`
+	ComposeIssue *engine.ComposeIssue `json:"composeIssue,omitempty" jsonschema:"nullable" jsonschema_description:"Why no Compose action can run on this host; absent when they can."`
 }
 
 // Port is one published or exposed port of a container.
