@@ -322,6 +322,22 @@ func TestComposeUpdateNamesWhatItCutsOff(t *testing.T) {
 	}
 }
 
+func TestComposeUpdatePlanFollowsNetworkUsers(t *testing.T) {
+	w := newUpWorld(t)
+	before, err := w.plan(w.h.dk().composeUpdate())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.h.docker.put(dkContainer("outside", dkRunning, nuUses("shop-web-1")))
+	after, err := w.plan(w.h.dk().composeUpdate())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.StateHash == after.StateHash {
+		t.Error("the approved plan stays valid although another container would lose its network")
+	}
+}
+
 // Compose names the .env in the project's directory in no label, and no hash of
 // it holds a value that a secret takes from there. A container that is made anew
 // gets the value the file has then, so neither an update, an automatic one nor

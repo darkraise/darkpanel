@@ -460,14 +460,15 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + becauseGone})
 		}
 	}
-	diff = append(diff, lostLines(updated, notIn(r.Containers, users), onceRecreated)...)
+	cut := lostLines(updated, notIn(r.Containers, users), onceRecreated)
+	diff = append(diff, cut...)
 	diff = append(diff,
 		core.DiffLine{Op: " ", Text: "a recreated container loses its writable layer and the networks it was connected to by hand"},
 		core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, the images they ran are tagged again "+
 			"and up runs again", composeHealthWait)},
 		core.DiffLine{Op: " ", Text: "the undo restores the images, not data the new version wrote"},
 	)
-	return core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r.composeRun, r.Containers)}, nil
+	return core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r.composeRun, r.Containers, cut...)}, nil
 }
 
 // updateFree refuses an automatic update of project name as busy while a lock
