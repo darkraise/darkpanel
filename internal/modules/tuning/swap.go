@@ -39,6 +39,7 @@ type SwapEntry struct {
 	Size      int64  `json:"size" jsonschema_description:"Bytes."`
 	Used      int64  `json:"used" jsonschema_description:"Bytes."`
 	Darkpanel bool   `json:"darkpanel" jsonschema_description:"Darkpanel created it; other swap is read-only."`
+	Off       bool   `json:"off,omitempty" jsonschema_description:"Darkpanel's file is there and not turned on."`
 }
 
 // SwapState is the answer of tuning.swap.get.
@@ -119,8 +120,17 @@ func (m module) rootFilesystem() (string, error) {
 	return fsType, nil
 }
 
-// swapAvailable makes the swap changes unavailable on a root filesystem
-// fallocate cannot make a swap file on.
+// ownsKernel reports whether the agent's root is the machine's. In most
+// containers it is not: the kernel lets it change what a network namespace has
+// of its own, and nothing that all of the machine shares.
+func (m module) ownsKernel() bool {
+	data, err := m.d.readFile("/proc/self/uid_map")
+	return err != nil || slices.Equal(strings.Fields(string(data)), []string{"0", "0", "4294967295"})
+}
+
+// swapAvailable makes creating and resizing the swap file unavailable where
+// the kernel cannot turn it on: on a root filesystem on which fallocate cannot
+// make one, and in a container.
 func (m module) swapAvailable(context.Context, core.Env) error {
 	fsType, err := m.rootFilesystem()
 	if err != nil {
@@ -128,6 +138,9 @@ func (m module) swapAvailable(context.Context, core.Env) error {
 	}
 	if !slices.Contains(swapFilesystems, fsType) {
 		return fmt.Errorf("swap files need an ext4 or xfs root filesystem; / is %s", fsType)
+	}
+	if !m.ownsKernel() {
+		return errors.New("this host is a container, which cannot turn swap on; set it on the machine around it")
 	}
 	return nil
 }
@@ -140,6 +153,9 @@ func (m module) swapActions() []core.ActionDef {
 			Available: m.swapAvailable, ApplyTimeout: 45 * time.Second,
 		}
 	}
+	// A file that is there can be removed, also where none can be made.
+	remove := spec("remove", "Turn /darkpanel.swap off, remove it from /etc/fstab, and delete it.")
+	remove.Available = nil
 	return []core.ActionDef{
 		core.DefineRead[struct{}, SwapState](core.ActionSpec{
 			Name: ID + ".swap.get", Version: 1, Class: core.ClassRead, Side: core.SideAgent,
@@ -149,7 +165,7 @@ func (m module) swapActions() []core.ActionDef {
 			swapHandler[SwapSizeInput]{m: m, verb: "create"}),
 		core.DefineMutating[SwapSizeInput, SwapChanged](spec("resize", "Turn /darkpanel.swap off, rewrite it at a new size, and turn it on."),
 			swapHandler[SwapSizeInput]{m: m, verb: "resize"}),
-		core.DefineMutating[struct{}, SwapChanged](spec("remove", "Turn /darkpanel.swap off, remove it from /etc/fstab, and delete it."),
+		core.DefineMutating[struct{}, SwapChanged](remove,
 			swapHandler[struct{}]{m: m, verb: "remove"}),
 	}
 }
@@ -168,6 +184,9 @@ func (g swapGetter) Read(ctx context.Context, env core.Env, _ struct{}) (SwapSta
 	out := SwapState{Swaps: []SwapEntry{}, MemoryTotal: now.mem.Total, MemoryAvailable: now.mem.Available}
 	for _, a := range now.areas {
 		out.Swaps = append(out.Swaps, SwapEntry{Path: a.Path, Type: a.Type, Size: a.Size, Used: a.Used, Darkpanel: ours && a.Path == platform.SwapFile})
+	}
+	if ours && now.size > 0 && !now.active {
+		out.Swaps = append(out.Swaps, SwapEntry{Path: platform.SwapFile, Type: "file", Size: now.size, Darkpanel: true, Off: true})
 	}
 	if out.Filesystem, err = g.m.rootFilesystem(); err != nil {
 		return SwapState{}, err
@@ -352,13 +371,23 @@ func (h swapHandler[In]) Inverse(ctx context.Context, env core.Env, e core.Effec
 	return core.InverseResult{}, h.m.setSwap(ctx, env, now, want)
 }
 
+// maxReason is the most characters of a program's error that a change shows.
+const maxReason = 300
+
 func run(ctx context.Context, env core.Env, path string, args []string) error {
 	res, err := env.Exec.Run(ctx, core.Cmd{Path: path, Args: args})
 	if err != nil {
 		return fmt.Errorf("tuning: run %s: %w", path, err)
 	}
 	if res.ExitCode != 0 {
-		return fmt.Errorf("tuning: %s exited %d: %s", path, res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		why := strings.ToValidUTF8(strings.TrimSpace(string(res.Stderr)), "?")
+		if why == "" {
+			why = fmt.Sprintf("%s ended with exit code %d", path, res.ExitCode)
+		}
+		if r := []rune(why); len(r) > maxReason {
+			why = string(r[:maxReason]) + "..."
+		}
+		return errcode.New(errcode.TuningSwapFailed, "The host refused the change of "+platform.SwapFile+": "+why)
 	}
 	return nil
 }
@@ -367,7 +396,7 @@ func run(ctx context.Context, env core.Env, path string, args []string) error {
 // removes it with its fstab block; otherwise it is turned off if on,
 // recreated empty with mode 0600, allocated, formatted and turned on. The
 // memory guard is checked again before swapoff and refuses with nothing
-// changed.
+// changed. A new file that does not come on is removed again.
 func (m module) setSwap(ctx context.Context, env core.Env, now swapNow, want int64) error {
 	if now.active {
 		if refusal := platform.SwapoffRefusal(now.used, now.mem); refusal != "" {
@@ -395,7 +424,10 @@ func (m module) setSwap(ctx context.Context, env core.Env, now swapNow, want int
 		{platform.SwaponPath, platform.SwapFileArgs()},
 	} {
 		if err := run(ctx, env, c.path, c.args); err != nil {
-			return err
+			if now.size > 0 {
+				return err
+			}
+			return errors.Join(err, env.Files.Remove(context.WithoutCancel(ctx), ID, platform.SwapFile))
 		}
 	}
 	return env.Files.ReplaceBlock(ctx, ID, fstab, fstabBlock, []byte(fstabLine))

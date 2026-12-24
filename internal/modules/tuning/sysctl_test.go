@@ -52,6 +52,8 @@ type rig struct {
 	clamp  map[string]int    // keys the kernel caps at a limit, setting the limit for a value above it
 	others []core.Module
 	swap   swapRig
+	uidMap string          // /proc/self/uid_map; "" is a machine of its own
+	locked map[string]bool // keys the kernel does not open for writing
 }
 
 func newRig(t *testing.T) *rig {
@@ -96,6 +98,7 @@ func (r *rig) module() module {
 				}
 				return r.swap.size, nil
 			},
+			writable: func(name string) bool { return !r.locked[strings.TrimPrefix(name, "/proc/sys/")] },
 			freeSpace: func(path string) (int64, error) {
 				if path != "/" {
 					return 0, fmt.Errorf("free space of %s", path)
@@ -670,5 +673,30 @@ func TestModuleWiring(t *testing.T) {
 	}
 	if m, _ := Module().(module); len(m.owners()) != 0 {
 		t.Errorf("owners without other modules %+v", m.owners())
+	}
+}
+
+func TestKeysOfTheMachineAroundAContainer(t *testing.T) {
+	r := newRig(t)
+	r.uidMap, r.locked = containerUIDs, map[string]bool{"vm/swappiness": true}
+	delete(r.live, "net/core/netdev_max_backlog")
+	st, err := sysctlGetter{m: r.module()}.Read(context.Background(), r.env(), struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	why := map[string]string{}
+	for _, k := range st.Keys {
+		why[k.Key] = k.Unavailable
+	}
+	if !strings.Contains(why["vm.swappiness"], "machine around this container") || !strings.HasPrefix(why["net.core.netdev_max_backlog"], "A container does not have") ||
+		why["net.ipv4.tcp_fastopen"] != "" {
+		t.Errorf("unavailable: %q", why)
+	}
+	eng := engine(t, r)
+	if err := planErr(t, eng, "tuning.sysctl.apply", `{"values":{"vm.swappiness":"11"}}`); errcode.From(err).Code != errcode.InvalidInput {
+		t.Errorf("plan of a key of the machine: %v", err)
+	}
+	if err := planErr(t, eng, "tuning.sysctl.apply", `{"values":{"net.ipv4.tcp_fastopen":"3"}}`); err != nil {
+		t.Errorf("plan of a key of the container: %v", err)
 	}
 }

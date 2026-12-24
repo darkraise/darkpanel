@@ -72,6 +72,8 @@ function SwapCard({ state, admin, onChange }: { state: SwapState; admin: boolean
     )
   }
 
+  const remove = () => onChange({ action: "tuning.swap.remove", title: "Remove the swap file", input: {}, done: "Swap file removed" })
+
   return (
     <Card>
       <CardHeader>
@@ -81,22 +83,31 @@ function SwapCard({ state, admin, onChange }: { state: SwapState; admin: boolean
         <CardDescription>{`Memory ${gib(state.memoryTotal)} GiB, ${gib(state.memoryAvailable)} GiB available`}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {state.swaps.length === 0 && <p className="text-sm text-muted-foreground">No swap is on.</p>}
+        {state.swaps.every((s) => s.off === true) && <p className="text-sm text-muted-foreground">No swap is on.</p>}
         {state.swaps.map((s) => (
           <div key={s.path} className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="break-all font-mono text-sm">{s.path}</span>
               <span className="text-xs text-muted-foreground">{s.type}</span>
               {s.darkpanel && <Badge variant="outline">Darkpanel</Badge>}
-              <span className="text-sm text-muted-foreground">{`${mib(s.used)} of ${mib(s.size)} MiB used`}</span>
+              <span className="text-sm text-muted-foreground">{s.off === true ? `Off, ${mib(s.size)} MiB on the disk` : `${mib(s.used)} of ${mib(s.size)} MiB used`}</span>
             </div>
-            <Progress value={s.used} max={Math.max(s.size, 1)} aria-label={`${s.path} used`} getValueLabel={(v, m) => `${Math.round((v / m) * 100)}%`} />
+            {s.off !== true && (
+              <Progress value={s.used} max={Math.max(s.size, 1)} aria-label={`${s.path} used`} getValueLabel={(v, m) => `${Math.round((v / m) * 100)}%`} />
+            )}
           </div>
         ))}
         {unavailable !== "" ? (
-          <Alert role="status">
-            <AlertDescription>{unavailable}</AlertDescription>
-          </Alert>
+          <>
+            <Alert role="status">
+              <AlertDescription>{unavailable}</AlertDescription>
+            </Alert>
+            {admin && own !== undefined && (
+              <Button type="button" variant="outline" className="self-start" onClick={remove}>
+                Remove
+              </Button>
+            )}
+          </>
         ) : (
           admin && (
             <form
@@ -123,11 +134,7 @@ function SwapCard({ state, admin, onChange }: { state: SwapState; admin: boolean
                 {own === undefined ? "Create swap file" : "Resize"}
               </Button>
               {own !== undefined && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => onChange({ action: "tuning.swap.remove", title: "Remove the swap file", input: {}, done: "Swap file removed" })}
-                >
+                <Button type="button" variant="outline" onClick={remove}>
                   Remove
                 </Button>
               )}
@@ -157,9 +164,11 @@ function KeyRow({ k, admin, draft, onDraft }: { k: SysctlKey; admin: boolean; dr
         <span className="font-mono text-xs">{k.key}</span>
         {(k.help ?? "") !== "" && <span className="block text-xs text-muted-foreground">{k.help}</span>}
       </TableCell>
-      <TableCell className="min-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{unavailable !== "" ? unavailable : k.live}</TableCell>
+      <TableCell className="min-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{(k.live ?? "") === "" && unavailable !== "" ? unavailable : k.live}</TableCell>
       <TableCell className="min-w-48 whitespace-normal">
-        {unavailable !== "" ? null : (
+        {unavailable !== "" ? (
+          (k.live ?? "") !== "" && <span className="text-xs text-muted-foreground wrap-anywhere">{unavailable}</span>
+        ) : (
           <div className="flex flex-col items-start gap-1">
             {owner !== "" && <Badge variant="outline">{`Managed by ${owner}`}</Badge>}
             {admin && owner === "" && (

@@ -47,6 +47,11 @@ func (r *rig) proc(name string) (string, bool) {
 		return out, true
 	case "/proc/meminfo":
 		return fmt.Sprintf("MemTotal:        8000000 kB\nMemFree:          100000 kB\nMemAvailable:   %8d kB\n", s.available>>10), true
+	case "/proc/self/uid_map":
+		if r.uidMap != "" {
+			return r.uidMap, true
+		}
+		return "         0          0 4294967295\n", true
 	case "/proc/self/mounts":
 		return "rootfs / rootfs rw 0 0\nsysfs /sys sysfs rw 0 0\n/dev/sda1 / " + s.rootFS + " rw,relatime 0 0\nproc /proc proc rw 0 0\n", true
 	}
@@ -253,6 +258,12 @@ func TestFilesystem(t *testing.T) {
 		if !strings.HasPrefix(a.Spec.Name, "tuning.swap.") || a.Spec.Class == core.ClassRead {
 			continue
 		}
+		if a.Spec.Name == "tuning.swap.remove" {
+			if a.Spec.Available != nil {
+				t.Error("a swap file that is there cannot be removed where none can be made")
+			}
+			continue
+		}
 		if err := a.Spec.Available(ctx, r.env()); err == nil || !strings.Contains(err.Error(), "btrfs") {
 			t.Errorf("%s on btrfs: %v", a.Spec.Name, err)
 		}
@@ -270,6 +281,49 @@ func TestFilesystem(t *testing.T) {
 		if err := (r.module()).swapAvailable(ctx, r.env()); err != nil {
 			t.Errorf("%s: %v", fsType, err)
 		}
+	}
+}
+
+const containerUIDs = "         0     100000      65536\n"
+
+func TestSwapInAContainer(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	r.uidMap = containerUIDs
+	// A file that an older version made and could not turn on.
+	r.haveSwap(256, 0)
+	r.swap.on = false
+	r.files[fstab] = fstabBase
+	if err := r.module().swapAvailable(ctx, r.env()); err == nil || !strings.Contains(err.Error(), "is a container") {
+		t.Errorf("a swap file in a container: %v", err)
+	}
+	st, err := swapGetter{m: r.module()}.Read(ctx, r.env(), struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (SwapEntry{Path: platform.SwapFile, Type: "file", Size: 256 * platform.MiB, Darkpanel: true, Off: true}); !slices.Equal(st.Swaps, []SwapEntry{want}) ||
+		!strings.Contains(st.Unavailable, "is a container") {
+		t.Errorf("swap.get %+v, want the file, off", st)
+	}
+	eng := engine(t, r)
+	pv := plan(t, eng, "tuning.swap.remove", `{}`)
+	if cv, err := eng.Apply(ctx, adminP, pv.PlanID, core.ApplyOptions{}); err != nil || cv.State != core.StateCompleted || r.swap.exists {
+		t.Errorf("remove of a file that is off: %+v, %v", cv, err)
+	}
+}
+
+func TestCreateThatDoesNotComeOnLeavesNothing(t *testing.T) {
+	r := newRig(t)
+	r.swap.failCommand = swaponCmd
+	eng := engine(t, r)
+	pv := plan(t, eng, "tuning.swap.create", `{"sizeMiB":256}`)
+	cv, err := eng.Apply(context.Background(), adminP, pv.PlanID, core.ApplyOptions{})
+	if err != nil || cv.State != core.StateFailed || cv.Error == nil || cv.Error.Code != string(errcode.TuningSwapFailed) ||
+		cv.Error.Message != "The host refused the change of /darkpanel.swap: failed" {
+		t.Errorf("create whose swapon failed: %+v (%+v), %v", cv, cv.Error, err)
+	}
+	if r.swap.exists || r.files[fstab] != fstabBase {
+		t.Errorf("the file stays: %+v, fstab %q", r.swap, r.files[fstab])
 	}
 }
 

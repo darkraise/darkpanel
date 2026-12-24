@@ -24,6 +24,7 @@ type deps struct {
 	glob      func(pattern string) ([]string, error)
 	fileSize  func(name string) (int64, error) // a regular file's size; fs.ErrNotExist when absent
 	freeSpace func(path string) (int64, error) // bytes an unprivileged writer may still use on path's filesystem
+	writable  func(name string) bool           // whether the kernel lets the agent write name
 }
 
 type module struct {
@@ -34,7 +35,7 @@ type module struct {
 // Module returns the tuning module. others are the other compiled-in
 // modules: tuning.sysctl.get lists the sysctl keys they declare as locked.
 func Module(others ...core.Module) core.Module {
-	return module{d: deps{readFile: os.ReadFile, glob: filepath.Glob, fileSize: fileSize, freeSpace: freeSpace}, owners: sync.OnceValue(func() []ownedKey {
+	return module{d: deps{readFile: os.ReadFile, glob: filepath.Glob, fileSize: fileSize, freeSpace: freeSpace, writable: writable}, owners: sync.OnceValue(func() []ownedKey {
 		return declaredKeys(others)
 	})}
 }
@@ -64,6 +65,8 @@ func fileSize(name string) (int64, error) {
 	}
 	return fi.Size(), nil
 }
+
+func writable(name string) bool { return unix.Access(name, unix.W_OK) == nil }
 
 func freeSpace(path string) (int64, error) {
 	var st unix.Statfs_t

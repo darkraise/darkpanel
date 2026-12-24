@@ -124,6 +124,22 @@ describe("tuning flows", () => {
     expect(screen.getByRole("progressbar", { name: "/dev/sda3 used" })).toBeTruthy()
   })
 
+  test("a swap file that is off in a container can only be removed", async () => {
+    const off = { path: "/darkpanel.swap", type: "file", size: 256 * 1024 * 1024, used: 0, darkpanel: true, off: true }
+    render({}, { swap: { ...swapDefault, swaps: [off], unavailable: "this host is a container, which cannot turn swap on" } })
+    expect(await screen.findByText("Off, 256 MiB on the disk")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Resize" })).toBeNull()
+  })
+
+  test("a parameter of the machine around a container shows its value and why it has no field", async () => {
+    const why = "vm.swappiness is set on the machine around this container."
+    render({}, { sysctl: { ...sysctlDefault, keys: [{ key: "vm.swappiness", kind: "integer", min: "0", max: "200", live: "60", unavailable: why }] } })
+    expect(await screen.findByText(why)).toBeTruthy()
+    expect(screen.getByRole("cell", { name: "60" })).toBeTruthy()
+    expect(screen.queryByLabelText("vm.swappiness at boot")).toBeNull()
+  })
+
   test("a viewer sees the values without inputs or actions", async () => {
     render({}, { scope: "read" })
     await screen.findByRole("table", { name: "Kernel parameters" })

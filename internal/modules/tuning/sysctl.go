@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform/sysctlconf"
@@ -179,6 +181,24 @@ func readLive(ctx context.Context, env core.Env, k sysctlKey) (string, bool, err
 	return fromKernel(v), true, nil
 }
 
+// settable reports whether the kernel lets the agent set k.
+func (m module) settable(k sysctlKey) bool { return m.d.writable("/proc/sys/" + k.path()) }
+
+// absent says that k cannot be read, and locked that it cannot be set.
+func (m module) absent(k sysctlKey) string {
+	if !m.ownsKernel() {
+		return "A container does not have " + k.name + "; if the kernel has it, it is set on the machine around this container."
+	}
+	return "This kernel has no " + k.name + "."
+}
+
+func (m module) locked(k sysctlKey) string {
+	if !m.ownsKernel() {
+		return k.name + " is set on the machine around this container."
+	}
+	return "The kernel does not let Darkpanel set " + k.name + " on this host."
+}
+
 func (m module) sysctlActions() []core.ActionDef {
 	spec := func(name, summary string, class core.Class) core.ActionSpec {
 		return core.ActionSpec{
@@ -234,8 +254,11 @@ func (g sysctlGetter) Read(ctx context.Context, env core.Env, _ struct{}) (Sysct
 			return SysctlState{}, err
 		}
 		s.Live = live
-		if !ok {
-			s.Unavailable = "This kernel has no " + k.name + "."
+		switch {
+		case !ok:
+			s.Unavailable = g.m.absent(k)
+		case !g.m.settable(k):
+			s.Unavailable = g.m.locked(k)
 		}
 		out.Keys = append(out.Keys, s)
 	}
@@ -302,7 +325,10 @@ func (m module) target(ctx context.Context, env core.Env, values map[string]stri
 			return sysctlTarget{}, err
 		}
 		if !ok {
-			return sysctlTarget{}, invalid("/values/"+k.name, "This kernel has no "+k.name+".")
+			return sysctlTarget{}, invalid("/values/"+k.name, m.absent(k))
+		}
+		if live != v && !m.settable(k) {
+			return sysctlTarget{}, invalid("/values/"+k.name, m.locked(k))
 		}
 		t.live[k.name] = live
 		if live != v {
@@ -386,6 +412,15 @@ func writeFile(ctx context.Context, env core.Env, data []byte) error {
 		return env.Files.Remove(ctx, ID, sysctlFile)
 	}
 	return env.Files.WriteFile(ctx, ID, sysctlFile, data, 0o644)
+}
+
+// kernelReason is why a write failed, without the names of Darkpanel's parts.
+func kernelReason(err error) string {
+	var errno unix.Errno
+	if errors.As(err, &errno) {
+		return errno.Error()
+	}
+	return strings.TrimPrefix(err.Error(), "platform: ")
 }
 
 func writeLive(ctx context.Context, env core.Env, name, value string) error {
@@ -478,7 +513,7 @@ func (h sysctlHandler) Apply(ctx context.Context, env core.Env, in SysctlInput) 
 			if serr := env.Effects.Skipped(ctx, seq); serr != nil {
 				return SysctlApplied{}, serr
 			}
-			refused := errcode.New(errcode.InvalidInput, fmt.Sprintf("The kernel refused %s = %s: %v", name, t.values[name], err))
+			refused := errcode.New(errcode.InvalidInput, fmt.Sprintf("The kernel refused %s = %s: %s", name, t.values[name], kernelReason(err)))
 			if i == 0 {
 				return SysctlApplied{}, core.Definite(refused)
 			}

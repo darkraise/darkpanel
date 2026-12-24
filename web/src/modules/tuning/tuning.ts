@@ -25,6 +25,7 @@ export interface SwapEntry {
   size: number
   used: number
   darkpanel: boolean
+  off?: boolean
 }
 
 export interface SwapState {

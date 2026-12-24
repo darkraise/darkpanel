@@ -295,6 +295,10 @@ const (
 	TailscaleClientTooOld       Code = "tailscale.client_too_old"
 )
 
+// TuningSwapFailed carries what the host's program said when it could not
+// make the swap file or turn it on or off.
+const TuningSwapFailed Code = "tuning.swap_failed"
+
 // NPMCertificateFailed ends a certificate request that the certificate
 // authority refused, after which nothing is in doubt.
 const NPMCertificateFailed Code = "npm.certificate_failed"
@@ -531,6 +535,7 @@ var registry = map[Code]info{
 	TailscaleControlUnreachable:      {http.StatusConflict, "Control server out of reach"},
 	TailscaleLoginFailed:             {http.StatusConflict, "Sign-in failed"},
 	TailscaleClientTooOld:            {http.StatusConflict, "Tailscale too old"},
+	TuningSwapFailed:                 {http.StatusConflict, "Swap file not changed"},
 	NPMCertificateFailed:             {http.StatusConflict, "Certificate not issued"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},

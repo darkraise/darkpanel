@@ -15,6 +15,11 @@ needs `admin`.
 - A swap file needs an ext4 or xfs root file system. On any other, such as
   btrfs, the swap part is unavailable and names the file system; the swap
   areas are still listed.
+- In a container, such as an LXC guest, swap and most kernel parameters belong
+  to the machine around it, and its kernel refuses a change from inside. The
+  swap part then says so, and so does each such parameter; `net.ipv4`
+  parameters and `net.core.somaxconn` are usually the container's own and can be
+  set.
 - Swap that Darkpanel did not create, such as a swap partition, is shown
   read-only.
 
@@ -35,7 +40,8 @@ deadline, and **Confirm** keeps it.
 **Swap** shows each swap area with its use as a bar and the host's memory, or
 **No swap is on.** **Create swap file** makes `/darkpanel.swap` at the size you
 give. For an existing one, **Resize** takes a new size in MiB and **Remove**
-turns it off and deletes it. A size outside the free space is refused inline
+turns it off and deletes it. A file that is there but not turned on says
+**Off**. A size outside the free space is refused inline
 with the range.
 
 ## Use it from the CLI
@@ -126,7 +132,8 @@ as `/etc/ufw/sysctl.conf`, which UFW applies after `systemd-sysctl`.
 `swapon`, and adds a marked block to `/etc/fstab`, so it is on again after a
 reboot. Resize and remove refuse while the swapped memory exceeds the
 available memory less 256 MiB, because turning the file off would have to move
-that memory back into RAM; free memory first.
+that memory back into RAM; free memory first. A new file that the host does not
+turn on is deleted again, and the change says what the host answered.
 
 ## What it changes on the host
 
@@ -146,4 +153,5 @@ Darkpanel](../uninstall.md).
 | Code | What it means here | What you do |
 |---|---|---|
 | `request.invalid_input` | A value is out of range, a parameter is not in the list or another module manages it, a size is outside the free space, or the swapped memory is too large to turn the swap file off. The message says which. | Correct the value, or free memory first. |
-| `module.unavailable` | The root file system is not ext4 or xfs, so Darkpanel cannot make a swap file. The message names the file system. | Use the swap the host has, or add a swap partition by hand. |
+| `module.unavailable` | Darkpanel cannot make a swap file here: the root file system is not ext4 or xfs, or the host is a container. The message says which. | Use the swap the host has, or add a swap partition by hand; for a container, set swap on the machine around it. |
+| `tuning.swap_failed` | The host refused to make the swap file or to turn it on or off; the message holds its own words. | Do what the message says, then try again. |
