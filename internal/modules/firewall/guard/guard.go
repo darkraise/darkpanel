@@ -19,6 +19,8 @@ const GuardID = "firewall.lockout"
 type FlowResult struct {
 	Flow   string // human-readable: "ssh from 203.0.113.7 to 192.0.2.1:22 on eth0"
 	Result fwstate.Result
+	// home says that the in-interface has the address the flow goes to.
+	home bool
 }
 
 // Checker runs the lockout guard against a host.
@@ -108,7 +110,7 @@ func evaluate(r *router, p probe, eval func(*netfilter.Ruleset, fwstate.Packet, 
 // before-state already blocked them; the message reports them, since a pass
 // that left probes out says less than one that checked every probe. A flow that
 // fails alike on several interfaces, such as every bridge of Docker's, is named
-// once with the first of them.
+// once, with the one that has the address it goes to, or else the first of them.
 func verdict(results []FlowResult, skipped int) core.Guard {
 	type cut struct {
 		flow, iface, why string
@@ -137,6 +139,9 @@ func verdict(results []FlowResult, skipped int) core.Guard {
 		at := slices.IndexFunc(cuts, func(o cut) bool { return c.iface != "" && o.iface != "" && o.flow == c.flow && o.why == c.why })
 		if at >= 0 {
 			cuts[at].more++
+			if fr.home {
+				cuts[at].iface = c.iface
+			}
 			continue
 		}
 		cuts = append(cuts, c)

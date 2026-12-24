@@ -436,7 +436,7 @@ func TestW11b04WildcardBindCoversEveryUplink(t *testing.T) {
 		return g
 	}
 	both := v1r21State(t, v1r21Bindings("10.0.0.10", "10.1.0.10"), v1r21Table())
-	const want = "exposure exp1 public from 1.0.0.0-9.255.255.255 to 10.1.0.10:443 on eth0: drop"
+	const want = "exposure exp1 public from 1.0.0.0-9.255.255.255 to 10.1.0.10:443 on eth1: drop"
 	if g := check(both, v1r21State(t, v1r21Bindings("10.0.0.10"), v1r21Table())); g.OK || !strings.Contains(g.Message, want) {
 		t.Errorf("guard = %+v, want a refusal containing %q: the second uplink's allowance is gone", g, want)
 	}
@@ -840,7 +840,7 @@ func TestV1r21ThrowCellWithoutARouteBackHasNothingToProtect(t *testing.T) {
 	}{
 		{false, "-A INPUT -s 8.8.8.0/24 -p tcp -j DROP", "controller listener from 8.8.8.0-8.8.8.255 to 192.0.2.1:443 on eth0: drop"},
 		// The later table answers the thrown range from eth1's address.
-		{true, "-A INPUT -s 45.33.0.0/16 -d 10.0.0.1/32 -p tcp -j DROP", "controller listener from 45.33.0.0-45.33.255.255 to 10.0.0.1:443 on eth0: drop"},
+		{true, "-A INPUT -s 45.33.0.0/16 -d 10.0.0.1/32 -p tcp -j DROP", "controller listener from 45.33.0.0-45.33.255.255 to 10.0.0.1:443 on eth1: drop"},
 	} {
 		if g := check(tt.later, v1r21State(t, v1r21Table(tt.rule), v1r21Table()), v1r21Tunnel()); g.OK || !strings.Contains(g.Message, tt.want) {
 			t.Errorf("guard with %q = %+v, want a refusal containing %q", tt.rule, g, tt.want)

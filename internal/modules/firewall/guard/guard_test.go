@@ -396,7 +396,7 @@ func TestGxCheckControllerListeners(t *testing.T) {
 	}
 	want := core.Guard{ID: "firewall.lockout", Message: "the change would cut " +
 		"controller listener from 1.0.0.0-223.255.255.255 to 192.0.2.1:7443 on eth0: drop (filter/ufw-user-input#1), and on 1 more interface; " +
-		"controller listener from 1.0.0.0-223.255.255.255 to 10.0.0.1:7443 on eth0: drop (filter/ufw-user-input#1), and on 1 more interface; " +
+		"controller listener from 1.0.0.0-223.255.255.255 to 10.0.0.1:7443 on eth1: drop (filter/ufw-user-input#1), and on 1 more interface; " +
 		"first add a rule that allows this traffic"}
 	if g != want || len(results) != 4 {
 		t.Errorf("guard = %+v with %d results\nwant %+v", g, len(results), want)
@@ -453,6 +453,13 @@ func TestVerdict(t *testing.T) {
 		"; tunnel from 192.0.2.1 to 203.0.113.9:22 on br-2 out eth0: drop (filter/INPUT policy DROP)" +
 		"; first add a rule that allows this traffic"; g.Message != want {
 		t.Errorf("several interfaces:\n%s\nwant\n%s", g.Message, want)
+	}
+	g = verdict([]FlowResult{
+		{Flow: "ssh from 203.0.113.7 to 192.0.2.1:22 on br-1", Result: drop}, {Flow: "ssh from 203.0.113.7 to 192.0.2.1:22 on eth0", Result: drop, home: true},
+		{Flow: "ssh from 203.0.113.7 to 192.0.2.1:22 on eth1", Result: drop},
+	}, 0)
+	if want := "the change would cut ssh from 203.0.113.7 to 192.0.2.1:22 on eth0: drop (filter/INPUT policy DROP), and on 2 more interfaces; first add a rule that allows this traffic"; g.Message != want {
+		t.Errorf("the interface of the address:\n%s\nwant\n%s", g.Message, want)
 	}
 	accepted := []FlowResult{{Flow: "a", Result: fwstate.Result{Verdict: fwstate.Accept}}}
 	for _, tt := range []struct {

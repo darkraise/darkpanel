@@ -317,7 +317,7 @@ func (r *router) checkFlow(fl flow, in Input) (results []FlowResult, skipped int
 				}
 				blocked = true
 			}
-			cell = append(cell, FlowResult{Flow: p.desc, Result: res})
+			cell = append(cell, FlowResult{Flow: p.desc, Result: res, home: slices.Contains(r.holders(p.pkt.Dst), p.pkt.InIface)})
 		}
 		if blocked {
 			return cell, skipped
