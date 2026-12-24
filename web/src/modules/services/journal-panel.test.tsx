@@ -167,6 +167,16 @@ describe("follow behaviour", () => {
     expect(streams()).toHaveLength(1)
   })
 
+  test("a quiet stream that lasted goes on by itself after an error", () => {
+    vi.useFakeTimers()
+    render()
+    act(() => vi.advanceTimersByTime(11_000))
+    act(() => latest().emit("end", { reason: "error", error: { code: "internal", detail: "Internal error" } }))
+    expect(screen.queryByText("Internal error")).toBeNull()
+    act(() => vi.advanceTimersByTime(reconnectDelay(0)))
+    expect(streams()).toHaveLength(2)
+  })
+
   test("a truncated message ends with … (truncated)", () => {
     render()
     act(() => latest().emit("data", { time: 1, priority: 3, unit: "nginx.service", message: "upstream timed out", truncated: true }))

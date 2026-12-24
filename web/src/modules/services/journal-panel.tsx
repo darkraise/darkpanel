@@ -53,7 +53,8 @@ interface Followed {
 // useFollow follows the journal with f, reconnecting a dropped stream with a
 // growing delay from the last entry it holds. A stream that the host or the
 // controller ended goes on with goOn, or by itself after its time ran out and
-// after an error once it had begun, such as a restart of the agent.
+// after an error once it had begun, such as a restart of the agent. A stream
+// without a line has begun when it lasted: a refusal comes at once.
 function useFollow(hostId: string, f: Filters, on: boolean): Followed {
   const [lines, setLines] = useState<JournalLine[]>([])
   const [status, setStatus] = useState<FollowStatus>("connecting")
@@ -83,8 +84,9 @@ function useFollow(hostId: string, f: Filters, on: boolean): Followed {
       let resuming = last !== undefined
       let began = false
       const opened = Date.now()
+      const steady = () => Date.now() - opened > STEADY_MS
       const again = () => {
-        if (Date.now() - opened > STEADY_MS) failures = 0
+        if (steady()) failures = 0
         setStatus("reconnecting")
         timer = setTimeout(open, reconnectDelay(failures++))
       }
@@ -127,7 +129,7 @@ function useFollow(hostId: string, f: Filters, on: boolean): Followed {
         if (!live) return
         source?.close()
         const ended = streamEnd(event)
-        if (ended.reason === "expired" || (ended.reason === "error" && began)) return again()
+        if (ended.reason === "expired" || (ended.reason === "error" && (began || steady()))) return again()
         setEnd(ended)
         setStatus("ended")
       })
