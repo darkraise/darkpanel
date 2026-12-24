@@ -35,10 +35,14 @@ import (
 )
 
 const (
-	// m11Deadline bounds TestM11. The workflow step's -timeout keeps 10
-	// minutes more for the cleanups that stop the VMs.
-	m11Deadline = 50 * time.Minute
-	m11User     = "m11user"
+	// The deadlines of TestM11, TestM11Compat and TestM11Footprint. Each
+	// workflow step's -timeout keeps 10 minutes more for the cleanups that stop
+	// the VMs.
+	m11Deadline          = 35 * time.Minute
+	m11CompatDeadline    = 20 * time.Minute
+	m11FootprintDeadline = 35 * time.Minute
+
+	m11User = "m11user"
 	// m11SSHAddr is sshd on a VM's loopback, dialled from inside the VM.
 	m11SSHAddr = "127.0.0.1:22"
 	// m11CloudInit is the drop-in cloud images write; it sorts after
@@ -61,7 +65,7 @@ const (
 // of them enabled.
 var m11Modules = []string{"services", "users", "fail2ban", "console", "jobs", "tuning"}
 
-// m11Run is what the steps of TestM11 share.
+// m11Run is what the steps of TestM11 and TestM11Footprint share.
 type m11Run struct {
 	ctx context.Context
 	f   *fleet
@@ -71,38 +75,65 @@ type m11Run struct {
 }
 
 // TestM11 is the M11 harness job: each host-administration module through the
-// API on a real agent of -os, the terminal and file manager through the
-// controller, directly and through a real NPM, the agent's footprint with
-// every M11 module on, and the previous release's controller and agent
-// against this build. The compat labs boot first, as the VM limit keeps one
-// lab at a time. The workflow selects it with -run, -os, -m2 and -m11.
+// API on a real agent of -os, and the terminal and file manager through the
+// controller, directly and through a real NPM. The workflow selects it with
+// -run, -os, -m2 and -m11.
 func TestM11(t *testing.T) {
+	r := m11Lab(t, m11Deadline)
+	m12Steps(t, []m12Step{
+		{"services", false, r.services},
+		{"users", false, r.users},
+		{"sshd", false, r.sshd},
+		{"fail2ban", false, r.fail2ban},
+		{"console", false, r.console},
+		{"jobs", false, r.jobs},
+		{"console-restart", false, r.consoleRestart},
+		{"tuning", false, r.tuning},
+		{"uninstall", false, r.uninstall},
+	})
+}
+
+// TestM11Footprint weighs the agent with every M11 module on, on a host that
+// has been used: the steps before the last are those of TestM11, for what they
+// leave there. Of its console step only the terminal and the policy are here.
+// The rest leaves nothing that the agent still holds, since the reboot in
+// tuning starts it anew.
+func TestM11Footprint(t *testing.T) {
+	r := m11Lab(t, m11FootprintDeadline)
+	m12Steps(t, []m12Step{
+		{"services", false, r.services},
+		{"users", false, r.users},
+		{"sshd", false, r.sshd},
+		{"fail2ban", false, r.fail2ban},
+		{"console", false, func(t *testing.T) {
+			r.enable(t, "console")
+			t.Run("terminal", r.consoleTerminal)
+			t.Run("policy", r.policy)
+		}},
+		{"jobs", false, r.jobs},
+		{"console-restart", false, r.consoleRestart},
+		{"tuning", false, r.tuning},
+		{"footprint", false, r.footprint},
+	})
+}
+
+// m11Lab boots a lab and installs the harness build within deadline, which
+// bounds the whole test. It skips the test unless -os, -m2 and -m11 are given.
+func m11Lab(t *testing.T, deadline time.Duration) *m11Run {
+	t.Helper()
+	ctx := m11Context(t, deadline)
+	return &m11Run{ctx: ctx, f: m5dLab(ctx, t)}
+}
+
+// m11Context is the context of a test of M11, which ends at deadline.
+func m11Context(t *testing.T, deadline time.Duration) context.Context {
+	t.Helper()
 	if *osFlag == "" || *m2Flag == "" || !*m11Flag {
 		t.Skip("no -os, -m2 or -m11 given: the VM tests run in .github/workflows/harness.yml")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), m11Deadline)
+	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	t.Cleanup(cancel)
-	t.Run("compat", func(t *testing.T) { m11Compat(ctx, t) })
-	f := m5dLab(ctx, t)
-	r := &m11Run{ctx: ctx, f: f}
-	steps := []struct {
-		name string
-		run  func(t *testing.T)
-	}{
-		{"services", r.services},
-		{"users", r.users},
-		{"sshd", r.sshd},
-		{"fail2ban", r.fail2ban},
-		{"console", r.console},
-		{"jobs", r.jobs},
-		{"console-restart", r.consoleRestart},
-		{"tuning", r.tuning},
-		{"footprint", r.footprint},
-		{"uninstall", r.uninstall},
-	}
-	for _, s := range steps {
-		t.Run(s.name, s.run)
-	}
+	return ctx
 }
 
 // state runs cmd on v and returns its trimmed output whatever its exit
@@ -479,16 +510,7 @@ func m11xHasBan(l fail2ban.BanList, jail, address string) error {
 func (r *m11Run) console(t *testing.T) {
 	f := r.f
 	r.enable(t, "console")
-	if !t.Run("terminal", func(t *testing.T) {
-		tm, err := m11OpenTerm(r.ctx, t, f, f.api, f.agentID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tm.close()
-		if _, err := tm.expect(r.ctx, "echo m11", m11EchoLine); err != nil {
-			t.Fatal(err)
-		}
-	}) {
+	if !t.Run("terminal", r.consoleTerminal) {
 		return
 	}
 	t.Run("scope", r.consoleScope)
@@ -541,6 +563,17 @@ func (r *m11Run) console(t *testing.T) {
 	}
 	t.Run("policy", r.policy)
 	t.Run("audit", r.consoleAudit)
+}
+
+func (r *m11Run) consoleTerminal(t *testing.T) {
+	tm, err := m11OpenTerm(r.ctx, t, r.f, r.f.api, r.f.agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tm.close()
+	if _, err := tm.expect(r.ctx, "echo m11", m11EchoLine); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // consoleScope checks that a process a login profile starts runs in the
@@ -1084,12 +1117,13 @@ func (r *m11Run) footprint(t *testing.T) {
 	t.Logf("agent RSS: %d samples, largest %d bytes", len(samples), slices.Max(samples))
 }
 
-// m11Compat boots a lab per direction with the previous release, the newest
+// TestM11Compat boots a lab per direction with the previous release, the newest
 // entry of upgrade_sources.txt: an agent of it under this controller stays
 // online and runs a firewall read, and its terminal is unserved; this agent
 // under its controller stays online outside the support window, which
-// refuses the read (amendment A37).
-func m11Compat(ctx context.Context, t *testing.T) {
+// refuses the read (amendment A37). The workflow selects it as it does TestM11.
+func TestM11Compat(t *testing.T) {
+	ctx := m11Context(t, m11CompatDeadline)
 	sources, err := upgLoadSources(upgSourcesFile)
 	if err != nil {
 		t.Fatal(err)
