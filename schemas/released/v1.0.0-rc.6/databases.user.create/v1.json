@@ -1,0 +1,75 @@
+{
+  "name": "databases.user.create",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UserCreateInput",
+    "$defs": {
+      "UserCreateInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "description": "The instance's name."
+          },
+          "user": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "description": "The new user's name; its password is generated. A MySQL user name is at most 32 characters."
+          },
+          "database": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "description": "The database the user is granted."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "read-only"
+            ],
+            "description": "owner may read, write and create in the database; read-only may only read it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "user",
+          "database",
+          "access"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UserSecret",
+    "$defs": {
+      "UserSecret": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "description": "The user's generated password.",
+            "x-secret": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "user",
+          "password"
+        ]
+      }
+    }
+  }
+}

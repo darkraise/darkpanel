@@ -1,0 +1,50 @@
+{
+  "name": "databases.superuser.reveal",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NameInput",
+    "$defs": {
+      "NameInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "description": "The instance's name."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SuperuserSecret",
+    "$defs": {
+      "SuperuserSecret": {
+        "properties": {
+          "user": {
+            "type": "string",
+            "description": "The engine's superuser: postgres or root."
+          },
+          "password": {
+            "type": "string",
+            "x-secret": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "password"
+        ]
+      }
+    }
+  }
+}

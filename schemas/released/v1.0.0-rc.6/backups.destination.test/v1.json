@@ -1,0 +1,61 @@
+{
+  "name": "backups.destination.test",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DestinationTestInput",
+    "$defs": {
+      "DestinationTestInput": {
+        "properties": {
+          "destination": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination's id."
+          },
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The host restic reaches the destination from."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination",
+          "hostId"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ProbeResult",
+    "$defs": {
+      "ProbeResult": {
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "reachable",
+              "unauthorised",
+              "host_key_mismatch",
+              "unreachable"
+            ],
+            "description": "reachable | unauthorised | host_key_mismatch | unreachable."
+          },
+          "detail": {
+            "type": "string",
+            "description": "restic's message when the destination is not reachable, at most 300 bytes."
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ]
+      }
+    }
+  }
+}

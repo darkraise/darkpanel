@@ -1,0 +1,109 @@
+{
+  "name": "monitors.suggestion.list",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SuggestionList",
+    "$defs": {
+      "Suggestion": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "A free name for the monitor."
+          },
+          "target": {
+            "type": "string",
+            "description": "The URL to check."
+          },
+          "hostId": {
+            "type": "string",
+            "description": "The host it belongs to; empty when that is none or not certain."
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "expectStatus": {
+            "type": "string",
+            "description": "The accepted codes and ranges; empty for the default. Behind an access list they include 401 and 403, which the proxy answers without asking the site: such a monitor tells whether the proxy works, and nothing about the site."
+          },
+          "acceptUntrusted": {
+            "type": "boolean",
+            "description": "Whether its certificate is self-signed on purpose."
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Where Darkpanel knows it from, in words, such as: Nginx Proxy Manager on web-1."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "target",
+          "hostId",
+          "hostName",
+          "expectStatus",
+          "acceptUntrusted",
+          "sources"
+        ]
+      },
+      "SuggestionList": {
+        "properties": {
+          "suggestions": {
+            "items": {
+              "$ref": "#/$defs/Suggestion"
+            },
+            "type": "array",
+            "description": "By name."
+          },
+          "monitored": {
+            "type": "integer",
+            "description": "How many names are left out because an http monitor watches them already."
+          },
+          "turnedOff": {
+            "type": "integer",
+            "description": "How many proxy hosts are left out because they are turned off."
+          },
+          "unreadable": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The names of the hosts that did not answer in time, so their names are missing."
+          },
+          "unlisted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Where Darkpanel knows more names than the 300 of one answer, in words as sources has them. They follow once some of these are monitored."
+          }
+        },
+        "type": "object",
+        "required": [
+          "suggestions",
+          "monitored",
+          "turnedOff",
+          "unreadable",
+          "unlisted"
+        ]
+      }
+    }
+  }
+}

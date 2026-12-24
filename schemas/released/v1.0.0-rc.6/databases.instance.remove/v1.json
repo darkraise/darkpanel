@@ -1,0 +1,56 @@
+{
+  "name": "databases.instance.remove",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RemoveInput",
+    "$defs": {
+      "RemoveInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "description": "The instance's name."
+          },
+          "deleteVolume": {
+            "type": "boolean",
+            "description": "Also delete the data volume and every database in it. The volume is kept when omitted."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Removed",
+    "$defs": {
+      "Removed": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "volumeDeleted": {
+            "type": "boolean"
+          },
+          "keptVolume": {
+            "type": "string",
+            "description": "The data volume the removal left in place."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "volumeDeleted"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "name": "stacks.stack.create",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/CreateInput",
+    "$defs": {
+      "CreateInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "The stack's name, which is its Compose project name: lower case letters, digits and hyphens."
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "description": "The repository: https://host/path, ssh://user@host[:port]/path or user@host:path, without credentials."
+          },
+          "branch": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The branch to deploy; main when omitted."
+          },
+          "subdirectory": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The directory of the repository the Compose files are in; its root when omitted."
+          },
+          "composeFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "description": "One to four Compose files, relative to the subdirectory; compose.yaml when omitted."
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "description": "The Compose profiles to turn on."
+          },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "none",
+              "token",
+              "key"
+            ],
+            "description": "How the repository is read: none, token (an HTTPS user and token) or key (a deploy key the host generates); none when omitted."
+          },
+          "knownHosts": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The SSH server's known_hosts line; without it the first fetch trusts the key the server shows."
+          },
+          "pollMinutes": {
+            "type": "integer",
+            "description": "How often the repository is fetched, 5 to 1440 minutes; 15 when omitted."
+          },
+          "healthWaitMinutes": {
+            "type": "integer",
+            "description": "How long a deploy waits for its containers to be healthy, 1 to 30 minutes; 3 when omitted."
+          },
+          "autoDeploy": {
+            "type": "boolean",
+            "description": "Deploy new commits of the branch as they are fetched, once a person has tried a first deploy."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "repository"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/CreateOutput",
+    "$defs": {
+      "CreateOutput": {
+        "properties": {
+          "publicKey": {
+            "type": "string",
+            "description": "The deploy key's public half, to add to the repository's deploy keys; empty unless auth is key."
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

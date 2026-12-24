@@ -1,0 +1,181 @@
+{
+  "name": "cloudflare.zone.get",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ZoneInput",
+    "$defs": {
+      "ZoneInput": {
+        "properties": {
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The domain: its name or its id at Cloudflare."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "zone"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ZoneDetails",
+    "$defs": {
+      "RecordChange": {
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "description": "The change's id."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "description": "What it does to the record."
+          },
+          "type": {
+            "type": "string",
+            "description": "The kind of the record, such as A."
+          },
+          "name": {
+            "type": "string",
+            "description": "The record's name after the change, or before its deletion."
+          },
+          "state": {
+            "type": "string",
+            "description": "The state of the change."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was made."
+          }
+        },
+        "type": "object",
+        "required": [
+          "changeId",
+          "kind",
+          "type",
+          "name",
+          "state",
+          "at"
+        ]
+      },
+      "ZoneDetails": {
+        "properties": {
+          "zone": {
+            "$ref": "#/$defs/ZoneView",
+            "description": "The domain."
+          },
+          "nameServers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The name servers Cloudflare gave the domain."
+          },
+          "records": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "How many records the domain holds; null when that could not be read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "How many it may hold; null when that is not known."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dnssec": {
+            "type": "string",
+            "description": "The state of DNSSEC: active, pending, pending-disabled, disabled, error or unknown."
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/$defs/RecordChange"
+            },
+            "type": "array",
+            "description": "The 10 newest changes of the domain's records made here, newest first, those of tunnel host names included."
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When Cloudflare answered."
+          }
+        },
+        "type": "object",
+        "required": [
+          "zone",
+          "nameServers",
+          "records",
+          "quota",
+          "dnssec",
+          "changes",
+          "readAt"
+        ]
+      },
+      "ZoneView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The domain's id at Cloudflare."
+          },
+          "name": {
+            "type": "string",
+            "description": "The domain's name; an international one in Punycode, as in the names of its records."
+          },
+          "status": {
+            "type": "string",
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved."
+          },
+          "type": {
+            "type": "string",
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Cloudflare answers for the domain, but proxies none of its records."
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether records of the domain can be changed here."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ]
+      }
+    }
+  }
+}

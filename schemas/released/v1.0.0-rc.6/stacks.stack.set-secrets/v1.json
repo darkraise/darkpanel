@@ -1,0 +1,86 @@
+{
+  "name": "stacks.stack.set-secrets",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SecretsInput",
+    "$defs": {
+      "SecretsInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "The stack."
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "Env values to set, by name: letters, digits and underscores, not starting with DARKPANEL_. The stack's other values are kept. A value holds no single quote, newline or NUL byte and ends in no backslash.",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "removeEnv": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "description": "Names of env values to remove."
+          },
+          "httpsUser": {
+            "type": "string",
+            "description": "The user an HTTPS repository is read as; given with httpsToken.",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "httpsToken": {
+            "type": "string",
+            "description": "The token an HTTPS repository is read with; given with httpsUser.",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "clearHttps": {
+            "type": "boolean",
+            "description": "Remove the stored HTTPS user and token."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SecretsOutput",
+    "$defs": {
+      "SecretsOutput": {
+        "properties": {
+          "envNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The names of the stack's env values."
+          },
+          "credentials": {
+            "type": "boolean",
+            "description": "Whether the stack holds an HTTPS user and token."
+          }
+        },
+        "type": "object",
+        "required": [
+          "envNames",
+          "credentials"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,511 @@
+{
+  "name": "firewall.docker",
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DockerStatus",
+    "$defs": {
+      "Binding": {
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "hostAddr": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "hostPort": {
+            "type": "integer"
+          },
+          "proto": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selector",
+          "hostPort",
+          "proto"
+        ]
+      },
+      "ContainerRule": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "binding": {
+            "$ref": "#/$defs/Binding"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "ip-prefix"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "binding",
+          "kind"
+        ]
+      },
+      "DockerBackend": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "iptables",
+              "nftables"
+            ],
+            "description": "The backend in use."
+          },
+          "next": {
+            "type": "string",
+            "enum": [
+              "iptables",
+              "nftables"
+            ],
+            "description": "The backend after Docker's next start."
+          },
+          "setIn": {
+            "type": "string",
+            "description": "The file that names the backend."
+          },
+          "alsoIn": {
+            "type": "string",
+            "description": "A second file that names one. Docker does not start with both."
+          },
+          "configFile": {
+            "type": "string",
+            "description": "The file that Docker reads its settings from; left out when it is told to read none."
+          },
+          "pin": {
+            "type": "string",
+            "enum": [
+              "darkpanel",
+              "other",
+              "unset",
+              "blocked",
+              "none"
+            ],
+            "description": "Who keeps Docker on iptables: darkpanel or other where that backend is named, unset where none is, blocked where Darkpanel cannot name it, none where Docker uses nftables now or next or is older than 29.0."
+          },
+          "pinBlocked": {
+            "type": "string",
+            "description": "Why Darkpanel cannot keep Docker on iptables."
+          },
+          "against": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "What speaks against moving this host to nftables."
+          },
+          "table": {
+            "type": "string",
+            "enum": [
+              "loaded",
+              "missing",
+              "different"
+            ],
+            "description": "Darkpanel's nftables table, where there is or should be one."
+          },
+          "tableAtBoot": {
+            "type": "boolean",
+            "description": "The next start of the host loads the table that it should have, before Docker starts."
+          },
+          "published": {
+            "type": "string",
+            "enum": [
+              "darkpanel",
+              "past",
+              "closed",
+              "some",
+              "open",
+              "unknown"
+            ],
+            "description": "Who gets in to published ports while Docker uses nftables: whom Darkpanel's rules allow (darkpanel), others as well at some ports (past), nobody because UFW closes them (closed), nobody but at some ports that rules of UFW open (some), everybody (open), or it cannot be told (unknown)."
+          },
+          "openPorts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "With past, some and unknown, the published ports that are open: while Darkpanel's table is loaded, to somebody whom no container rule allows."
+          },
+          "unsurePorts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "With unknown, the published ports of which that cannot be told."
+          },
+          "whenOff": {
+            "type": "string",
+            "enum": [
+              "open",
+              "some",
+              "closed",
+              "unknown"
+            ],
+            "description": "What published ports are once the integration is off, in the words of published."
+          },
+          "forwarding": {
+            "$ref": "#/$defs/Forwarding"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "next",
+          "pin",
+          "whenOff",
+          "forwarding"
+        ]
+      },
+      "DockerBinding": {
+        "properties": {
+          "binding": {
+            "$ref": "#/$defs/Binding"
+          },
+          "id": {
+            "type": "string"
+          },
+          "containers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "containerPort": {
+            "type": "integer"
+          },
+          "allowed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "denied": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "proxied": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "privateReach": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "binding",
+          "id",
+          "containers",
+          "containerPort",
+          "allowed",
+          "denied"
+        ]
+      },
+      "DockerNetwork": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "bridge": {
+            "type": "string"
+          },
+          "subnets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "id",
+          "bridge",
+          "subnets",
+          "protected"
+        ]
+      },
+      "DockerStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "driver": {
+            "type": "string"
+          },
+          "dockerVariant": {
+            "type": "string"
+          },
+          "ufwVariant": {
+            "type": "string"
+          },
+          "rawProtection": {
+            "type": "boolean"
+          },
+          "supported": {
+            "type": "boolean"
+          },
+          "unsupported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "health": {
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/$defs/Issue"
+            },
+            "type": "array"
+          },
+          "repairBlocked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Why firewall.docker.repair is refused, although it would settle one of the issues. None of them is repairable then."
+          },
+          "foreignRules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "foreignForwards": {
+            "items": {
+              "$ref": "#/$defs/Exemption"
+            },
+            "type": "array"
+          },
+          "manualRoutes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Manual route rules to a container that do nothing for its published ports until a container rule binds one."
+          },
+          "manualAllowances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Manual route rules that open a container's port to those whom they name, because Docker uses nftables and Darkpanel's table is not loaded."
+          },
+          "manualDenials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Manual route rules that close a container's port to those whom they name, whatever Darkpanel allows. While Docker uses iptables, only those that stand before Darkpanel's own rule for the port."
+          },
+          "networks": {
+            "items": {
+              "$ref": "#/$defs/DockerNetwork"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/$defs/Settings"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/ContainerRule"
+            },
+            "type": "array"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/$defs/DockerBinding"
+            },
+            "type": "array"
+          },
+          "backend": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/DockerBackend",
+                "description": "Where Docker keeps its firewall rules and what follows from that; left out by an older agent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "rawProtection",
+          "supported",
+          "enabled",
+          "health",
+          "networks",
+          "settings",
+          "rules",
+          "bindings"
+        ]
+      },
+      "Exemption": {
+        "properties": {
+          "inInterface": {
+            "type": "string"
+          },
+          "origDestination": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "origPort": {
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "proto": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "origDestination",
+          "destination",
+          "proto"
+        ]
+      },
+      "Forwarding": {
+        "properties": {
+          "ipv4": {
+            "$ref": "#/$defs/Forwards"
+          },
+          "ipv6": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Forwards",
+                "description": "Only while a Docker network has IPv6."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acceptRa": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The interfaces that lose their IPv6 route when forwarding is turned on."
+          }
+        },
+        "type": "object",
+        "required": [
+          "ipv4"
+        ]
+      },
+      "Forwards": {
+        "properties": {
+          "now": {
+            "type": "boolean"
+          },
+          "atBoot": {
+            "type": "boolean"
+          },
+          "offIn": {
+            "type": "string",
+            "description": "The file that turns it off at boot, after every file in which the command of the health issues could turn it on."
+          }
+        },
+        "type": "object",
+        "required": [
+          "now",
+          "atBoot"
+        ]
+      },
+      "Issue": {
+        "properties": {
+          "level": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "What follows from it, or which part is concerned."
+          },
+          "command": {
+            "type": "string",
+            "description": "What to run on the host."
+          },
+          "repairable": {
+            "type": "boolean",
+            "description": "firewall.docker.repair settles it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "reason"
+        ]
+      },
+      "Settings": {
+        "properties": {
+          "privateSources": {
+            "items": {
+              "type": "string",
+              "format": "ip-prefix"
+            },
+            "type": "array"
+          },
+          "forwardExemptions": {
+            "items": {
+              "$ref": "#/$defs/Exemption"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "privateSources",
+          "forwardExemptions"
+        ]
+      }
+    }
+  }
+}

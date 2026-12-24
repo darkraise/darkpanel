@@ -1,0 +1,63 @@
+{
+  "name": "backups.repo.adopt",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/AdoptInput",
+    "$defs": {
+      "AdoptInput": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "location": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId",
+          "destination",
+          "password"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RepoRef",
+    "$defs": {
+      "RepoRef": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "destination",
+          "location"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "name": "wireguard.host.list",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostListInput",
+    "$defs": {
+      "HostListInput": {
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "The name of a network to add a host to: each host then says whether the network fits there."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostList",
+    "$defs": {
+      "Endpoint": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "An IP address, without a port."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "own",
+              "private",
+              "seen"
+            ],
+            "description": "own: on an interface of the host; private: in a private network it shares with another host; seen: of the router or provider in front of it, which has to pass the port on."
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "kind"
+        ]
+      },
+      "HostList": {
+        "properties": {
+          "hosts": {
+            "items": {
+              "$ref": "#/$defs/HostOption"
+            },
+            "type": "array",
+            "description": "The enrolled hosts, by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hosts"
+        ]
+      },
+      "HostOption": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "member",
+              "offline",
+              "silent",
+              "old",
+              "off",
+              "container",
+              "unsupported",
+              "refused"
+            ],
+            "description": "member: it is in the network; silent: it did not answer in time; old: its agent does not know this module; off: the module is turned off there; container: the machine it runs on has not loaded WireGuard; unsupported: its kernel has none; refused: the network's range or name does not fit there."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it cannot be added, in words; empty when it can."
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/$defs/Endpoint"
+            },
+            "type": "array",
+            "description": "Where the other hosts may reach it, the best first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "name",
+          "state",
+          "reason",
+          "endpoints"
+        ]
+      }
+    }
+  }
+}

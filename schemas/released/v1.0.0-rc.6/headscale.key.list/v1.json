@@ -1,0 +1,101 @@
+{
+  "name": "headscale.key.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/KeyListInput",
+    "$defs": {
+      "KeyListInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/JoinKeys",
+    "$defs": {
+      "JoinKey": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The key's id."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Its first characters."
+          },
+          "user": {
+            "type": "string",
+            "description": "The name of the user whose devices it signs in; empty for a key with tags."
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The tags of the devices it signs in; empty for a key of a user."
+          },
+          "reusable": {
+            "type": "boolean",
+            "description": "Whether it works more than once."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "Whether a device that signed in with it is removed when it goes offline."
+          },
+          "used": {
+            "type": "boolean",
+            "description": "Whether a device has signed in with it."
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it stops working."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was made."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "prefix",
+          "user",
+          "tags",
+          "reusable",
+          "ephemeral",
+          "used",
+          "expires",
+          "createdAt"
+        ]
+      },
+      "JoinKeys": {
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/$defs/JoinKey"
+            },
+            "type": "array",
+            "description": "The keys, the newest first."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether there are more than the 1,000 listed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "keys",
+          "truncated"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "name": "wireguard.device.add",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DeviceAddInput",
+    "$defs": {
+      "DeviceAddInput": {
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "The network's name."
+          },
+          "name": {
+            "type": "string",
+            "description": "Up to 31 lower-case letters, digits and hyphens, starting with a letter or digit; unique in the network."
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "The ids of the hosts it reaches. Each needs an address the device can reach."
+          },
+          "publicKey": {
+            "type": "string",
+            "description": "The public key of a pair the device made itself, 44 characters. Left out, Darkpanel makes the pair and shows the private key once, in the configuration."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "network",
+          "name",
+          "hosts"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DeviceAdded",
+    "$defs": {
+      "DeviceAdded": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "description": "Its address in the network."
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/$defs/DeviceHost"
+            },
+            "type": "array"
+          },
+          "config": {
+            "type": "string",
+            "description": "The configuration for the device's WireGuard app. It is shown once: Darkpanel does not keep the private key in it.",
+            "x-secret": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "address",
+          "hosts",
+          "config"
+        ]
+      },
+      "DeviceHost": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Where the device reaches it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "publicKey",
+          "endpoint"
+        ]
+      }
+    }
+  }
+}

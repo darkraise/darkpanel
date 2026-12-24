@@ -1,0 +1,101 @@
+{
+  "name": "backups.repo.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RepoList",
+    "$defs": {
+      "RepoList": {
+        "properties": {
+          "repos": {
+            "items": {
+              "$ref": "#/$defs/RepoListEntry"
+            },
+            "type": "array"
+          },
+          "forgotten": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The attachments of the repositories this host gave up, by backups.repo.forget or the undo of a setup."
+          }
+        },
+        "type": "object",
+        "required": [
+          "repos"
+        ]
+      },
+      "RepoListEntry": {
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "destinationName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "attachment": {
+            "type": "string",
+            "description": "The id of the change that attached the repository."
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer",
+            "description": "The bytes the whole repository takes at the destination, read at most once a day; 0 until it is read."
+          },
+          "snapshots": {
+            "type": "integer",
+            "description": "The Darkpanel snapshots in the whole repository after the last run or attach."
+          },
+          "lastCheck": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination",
+          "destinationName",
+          "kind",
+          "credentialsVersion",
+          "size",
+          "snapshots",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

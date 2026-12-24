@@ -1,0 +1,371 @@
+{
+  "name": "headscale.server.check",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostInput",
+    "$defs": {
+      "HostInput": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the server."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Server",
+    "$defs": {
+      "Drift": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The relay's name in the list."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "gone"
+            ],
+            "description": "changed: it has another name or certificate now, and devices refuse it; gone: it no longer exists."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "state"
+        ]
+      },
+      "Public": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "ok",
+              "dns",
+              "unreachable",
+              "certificate",
+              "upgrade",
+              "proxy",
+              "other",
+              "cloudflare",
+              "unpublished"
+            ],
+            "description": "unknown: not checked yet; dns: the name does not resolve; unreachable: nothing answers; certificate: it is not valid; upgrade: the proxy drops the upgrade that a device signs in with; proxy: the proxy does not reach the server; other: another program or another server answers; cloudflare: Cloudflare's proxy is in between; unpublished: Nginx Proxy Manager has no proxy host for it, or one that is turned off."
+          },
+          "detail": {
+            "type": "string",
+            "description": "More about it, such as: the certificate expired on 3 Dec 2026."
+          },
+          "checkedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the name was last checked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "detail",
+          "checkedAt"
+        ]
+      },
+      "Relay": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the relay."
+          },
+          "regionId": {
+            "type": "integer",
+            "maximum": 999,
+            "minimum": 900,
+            "description": "The id of its region, 900 to 999."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The code of its region, such as home."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The name of its region."
+          },
+          "hostName": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "The relay's DNS name, or its public IP address."
+          },
+          "ipv4": {
+            "type": "string",
+            "description": "Its IPv4 address, when devices are not to look the name up."
+          },
+          "ipv6": {
+            "type": "string",
+            "description": "Its IPv6 address, when devices are not to look the name up."
+          },
+          "certName": {
+            "type": "string",
+            "description": "The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name",
+          "hostName"
+        ]
+      },
+      "Server": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "description": "Id of the host."
+          },
+          "host": {
+            "type": "string",
+            "description": "The host's name."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Whether the host is connected now. The facts of one that is not are the last ones known."
+          },
+          "off": {
+            "type": "boolean",
+            "description": "Whether the module is turned off there. The server runs on then, and Darkpanel does not look after it."
+          },
+          "recorded": {
+            "type": "boolean",
+            "description": "Whether this controller deployed or published the server."
+          },
+          "deployed": {
+            "type": "boolean",
+            "description": "Whether the host runs a Headscale server. Without one the facts about it are empty."
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "",
+              "creating",
+              "ready",
+              "updating"
+            ],
+            "description": "creating: it is being set up; updating: it is being updated."
+          },
+          "url": {
+            "type": "string",
+            "description": "Where devices sign in, such as https://hs.example.com."
+          },
+          "domain": {
+            "type": "string",
+            "description": "The server's name."
+          },
+          "baseDomain": {
+            "type": "string",
+            "description": "What the names of its devices end in."
+          },
+          "address": {
+            "type": "string",
+            "description": "The address on its host where the server listens, at port 8080."
+          },
+          "proxy": {
+            "type": "string",
+            "enum": [
+              "",
+              "npm",
+              "own"
+            ],
+            "description": "npm: Darkpanel publishes it through Nginx Proxy Manager; own: a proxy of yours does."
+          },
+          "container": {
+            "type": "string",
+            "enum": [
+              "",
+              "running",
+              "stopped",
+              "restarting",
+              "missing"
+            ],
+            "description": "restarting: it ends again and again; missing: it is gone, though nobody removed the server."
+          },
+          "busy": {
+            "type": "string",
+            "enum": [
+              "",
+              "backup",
+              "restore"
+            ],
+            "description": "What the server is stopped for; empty when it is not."
+          },
+          "healthy": {
+            "type": "boolean",
+            "description": "Whether the server answers on its host."
+          },
+          "serverKey": {
+            "type": "string",
+            "description": "The server's public key. A name leads to this server only when it shows this key."
+          },
+          "version": {
+            "type": "string",
+            "description": "The release of Headscale it runs, such as 0.29.9."
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "",
+              "ok",
+              "expiring",
+              "refused",
+              "unknown"
+            ],
+            "description": "The API key that Darkpanel holds and renews by itself. expiring: a renewal is due, since it ends soon or an older key is still to be deleted; unknown: the server does not answer."
+          },
+          "keyExpires": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When that key expires."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "How many devices it knows; null while it does not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodesOnline": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "How many of them are connected; null while it does not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cacheLine": {
+            "oneOf": [
+              {
+                "type": "boolean",
+                "description": "Whether its policy lets a device keep its addresses when it restarts while the server is down; null while it does not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "relays": {
+            "items": {
+              "$ref": "#/$defs/Relay"
+            },
+            "type": "array",
+            "description": "The DERP servers of the fleet that its devices use."
+          },
+          "updateAvailable": {
+            "type": "string",
+            "description": "The release that an update would bring; empty when there is none."
+          },
+          "keptDomain": {
+            "type": "string",
+            "description": "The name of the server whose data the host kept; empty without any."
+          },
+          "relayDrift": {
+            "items": {
+              "$ref": "#/$defs/Drift"
+            },
+            "type": "array",
+            "description": "The relays in the server's list that are no longer what it says."
+          },
+          "public": {
+            "$ref": "#/$defs/Public",
+            "description": "What the server's name leads to, seen from the controller."
+          },
+          "checkedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the host was last read; null when it never could be."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the host could not be read the last time; empty when it could."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "host",
+          "online",
+          "off",
+          "recorded",
+          "deployed",
+          "phase",
+          "url",
+          "domain",
+          "baseDomain",
+          "address",
+          "proxy",
+          "container",
+          "busy",
+          "healthy",
+          "serverKey",
+          "version",
+          "key",
+          "keyExpires",
+          "nodes",
+          "nodesOnline",
+          "cacheLine",
+          "relays",
+          "updateAvailable",
+          "keptDomain",
+          "relayDrift",
+          "public",
+          "checkedAt",
+          "error"
+        ]
+      }
+    }
+  }
+}

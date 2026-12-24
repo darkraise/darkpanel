@@ -1,0 +1,61 @@
+{
+  "name": "stacks.stack.update",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UpdateInput",
+    "$defs": {
+      "UpdateInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "The stack whose images to pull."
+          },
+          "autoDigest": {
+            "type": "string",
+            "description": "Set by an automatic update: the registry digests it updates to, recorded with its attempt."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Updated",
+    "$defs": {
+      "Updated": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string",
+            "description": "The deployed commit, which the update leaves as it is."
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The services that run another image now."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "commit",
+          "changed"
+        ]
+      }
+    }
+  }
+}

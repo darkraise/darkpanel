@@ -1,0 +1,302 @@
+{
+  "name": "docker.images.updates",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ImageUpdates",
+    "$defs": {
+      "Attempt": {
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "changeId": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "started",
+              "succeeded",
+              "failed",
+              "refused"
+            ],
+            "description": "How the attempt ended. started: its change is still running, or was cut off before it recorded its end; the change says which."
+          },
+          "code": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project",
+          "digest",
+          "changeId",
+          "result",
+          "code",
+          "at"
+        ]
+      },
+      "ContainerUpdate": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string",
+            "description": "The container's image reference; empty when it names its image by ID only, and that ID when Docker cannot read the container."
+          },
+          "project": {
+            "type": "string",
+            "description": "The Compose project the container belongs to."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "",
+              "current",
+              "update_available",
+              "pinned",
+              "local",
+              "unknown"
+            ],
+            "description": "Whether the container runs the image the registry has for its reference, whatever image the host's tag names now; empty when the last check did not see the reference."
+          },
+          "update": {
+            "type": "boolean",
+            "description": "The container has an update available."
+          },
+          "updatable": {
+            "type": "boolean",
+            "description": "An action can update the container: it belongs to a Compose project its owner updates. A container started outside Compose or by docker compose run is reported only, and so is one of a service whose pull policy is never or build, and one of a service that does not run, which docker.compose.update leaves as it is."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "ref",
+          "status",
+          "update",
+          "updatable"
+        ]
+      },
+      "ImageReference": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "The reference in Docker's familiar form, with its tag; the image ID for the containers Docker cannot read."
+          },
+          "registry": {
+            "type": "string",
+            "description": "The registry of the reference, as docker.registry.list names it; empty for an image ID."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "update_available",
+              "pinned",
+              "local",
+              "unknown"
+            ],
+            "description": "update_available when a container of the reference runs another image than the registry has; without a container, when the host's tag names another one."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "",
+              "needs registry sign-in",
+              "registry sign-in refused",
+              "registry sign-in lacks access",
+              "not found",
+              "rate limited",
+              "unreachable",
+              "Docker cannot read the image",
+              "Docker cannot read the container"
+            ],
+            "description": "Why the status is unknown."
+          },
+          "localDigest": {
+            "type": "string",
+            "description": "The digest of the image that status describes: of the containers' images, an outdated one first."
+          },
+          "registryDigest": {
+            "type": "string",
+            "description": "The digest the registry served for the reference."
+          },
+          "checkedAt": {
+            "type": "string",
+            "description": "When the registry was last asked, or a pinned or local image last checked; empty before the first time."
+          },
+          "retryAfter": {
+            "type": "string",
+            "description": "When the reference is asked again ahead of its daily check: after a rate limit, or since the sign-in to its registry changed."
+          },
+          "due": {
+            "type": "boolean",
+            "description": "The time in retryAfter has come by the host's clock: the check that the controller starts within seconds asks about the reference."
+          },
+          "containers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The containers that use the reference."
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The Compose projects whose services use the reference."
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref",
+          "registry",
+          "status",
+          "checkedAt",
+          "containers",
+          "projects"
+        ]
+      },
+      "ImageUpdates": {
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "description": "When the last check ended; empty before the first."
+          },
+          "retryDue": {
+            "type": "boolean",
+            "description": "The wait of a rate-limited reference is over on the host's clock, or the sign-in to a reference's registry changed, so the next check asks that registry again."
+          },
+          "refusedSignIns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The registries that refuse the sign-in stored on the host, sorted. Nothing uses such a sign-in until its registry takes it again."
+          },
+          "references": {
+            "items": {
+              "$ref": "#/$defs/ImageReference"
+            },
+            "type": "array",
+            "description": "Each image reference the last check found in use, ordered by reference."
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/$defs/ProjectUpdate"
+            },
+            "type": "array",
+            "description": "Each recorded Compose project, ordered by name."
+          },
+          "containers": {
+            "items": {
+              "$ref": "#/$defs/ContainerUpdate"
+            },
+            "type": "array",
+            "description": "Each container, running or stopped, ordered by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "checkedAt",
+          "refusedSignIns",
+          "references",
+          "projects",
+          "containers"
+        ]
+      },
+      "ProjectUpdate": {
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "stacks",
+              "databases"
+            ],
+            "description": "The module whose action updates the project."
+          },
+          "target": {
+            "type": "string",
+            "description": "What the owner's update action names: the project, the stack or the database instance."
+          },
+          "updateAvailable": {
+            "type": "boolean",
+            "description": "A container of the project runs another image than the registry has for its reference; one that the owner's update leaves as it is does not count."
+          },
+          "windowStart": {
+            "type": "string",
+            "description": "The start of the project's daily automatic update window, HH:MM on the host's clock; empty when off."
+          },
+          "windowEnd": {
+            "type": "string",
+            "description": "The end of that window, on the next day when before the start; empty when off."
+          },
+          "windowOpen": {
+            "type": "boolean",
+            "description": "The project's automatic update window is open now on the host's clock."
+          },
+          "digest": {
+            "type": "string",
+            "description": "The registry digests of the project's references with an update available, sorted and joined by commas; empty when none."
+          },
+          "updateDue": {
+            "type": "boolean",
+            "description": "An automatic update is due: the window is open, an update is available that the last automatic attempt was not made for, the project runs, and no change or backup run holds it. An attempt that a registry refused no longer counts once a sign-in was made or accepted after it began."
+          },
+          "lastAttempt": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Attempt",
+                "description": "The project's last automatic update; null when none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "project",
+          "owner",
+          "target",
+          "updateAvailable",
+          "windowStart",
+          "windowEnd",
+          "windowOpen",
+          "digest",
+          "updateDue",
+          "lastAttempt"
+        ]
+      }
+    }
+  }
+}

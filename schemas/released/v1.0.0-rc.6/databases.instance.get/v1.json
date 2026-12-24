@@ -1,0 +1,132 @@
+{
+  "name": "databases.instance.get",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NameInput",
+    "$defs": {
+      "NameInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "description": "The instance's name."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/InstanceDetail",
+    "$defs": {
+      "DatabaseView": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "bytes"
+        ]
+      },
+      "GrantView": {
+        "properties": {
+          "database": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "read-only"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "database",
+          "access"
+        ]
+      },
+      "InstanceDetail": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "description": "The instance's host name on the darkpanel-data network."
+          },
+          "port": {
+            "type": "integer",
+            "description": "The engine's port on that network."
+          },
+          "databases": {
+            "items": {
+              "$ref": "#/$defs/DatabaseView"
+            },
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/$defs/UserView"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "engine",
+          "host",
+          "port",
+          "databases",
+          "users"
+        ]
+      },
+      "UserView": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "superuser",
+              "temporary"
+            ],
+            "description": "What sets the user apart: superuser, or temporary for one that a restore made and that the next restore into the instance removes. Absent for an ordinary user."
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/$defs/GrantView"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "grants"
+        ]
+      }
+    }
+  }
+}

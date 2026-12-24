@@ -1,0 +1,63 @@
+{
+  "name": "backups.repo.secret",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SecretInput",
+    "$defs": {
+      "SecretInput": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "existing": {
+            "type": "boolean"
+          },
+          "credentialsVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "givenUp": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId",
+          "destination",
+          "credentialsVersion"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RepoSecrets",
+    "$defs": {
+      "RepoSecrets": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "x-secret": true
+          },
+          "secret": {
+            "type": "string",
+            "x-secret": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "password",
+          "secret"
+        ]
+      }
+    }
+  }
+}

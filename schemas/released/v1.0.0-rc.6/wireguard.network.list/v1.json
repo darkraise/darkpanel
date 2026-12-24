@@ -1,0 +1,192 @@
+{
+  "name": "wireguard.network.list",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NetworkList",
+    "$defs": {
+      "Network": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "description": "The UDP port of the hosts, but for those where it was taken."
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "type": "boolean",
+            "description": "Whether the hosts may reach every port of each other."
+          },
+          "devicesOpen": {
+            "type": "boolean",
+            "description": "Whether a device may reach every port of its hosts."
+          },
+          "hosts": {
+            "type": "integer",
+            "description": "How many hosts it has."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices it has."
+          },
+          "connected": {
+            "type": "integer",
+            "description": "How many pairs of hosts are connected."
+          },
+          "pairs": {
+            "type": "integer",
+            "description": "How many pairs of hosts there are, without those that cannot reach each other."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there."
+          },
+          "stateDetail": {
+            "type": "string",
+            "description": "What the state is about, in words; empty when there is nothing to add."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ]
+      },
+      "NetworkList": {
+        "properties": {
+          "networks": {
+            "items": {
+              "$ref": "#/$defs/Network"
+            },
+            "type": "array"
+          },
+          "removals": {
+            "items": {
+              "$ref": "#/$defs/Removal"
+            },
+            "type": "array",
+            "description": "What hosts still have to take down of networks they are no longer in."
+          },
+          "asOf": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When a host last answered; null before the first time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "networks",
+          "removals",
+          "asOf"
+        ]
+      },
+      "Removal": {
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "The network's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The network's name."
+          },
+          "hostId": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "description": "The host's name."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "working",
+              "offline",
+              "silent",
+              "old",
+              "off",
+              "refused",
+              "revoked"
+            ],
+            "description": "working: the host is about to be told; the others as for a host of a network."
+          },
+          "detail": {
+            "type": "string",
+            "description": "The state in words."
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it is tried again after the host refused; null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "network",
+          "name",
+          "hostId",
+          "host",
+          "state",
+          "detail",
+          "retryAt"
+        ]
+      }
+    }
+  }
+}

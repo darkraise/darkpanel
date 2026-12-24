@@ -1,0 +1,537 @@
+{
+  "name": "wireguard.network.get",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NetworkGetInput",
+    "$defs": {
+      "NetworkGetInput": {
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "The network's name."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "network"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NetworkDetails",
+    "$defs": {
+      "Connection": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "The name of the other host; empty for a device."
+          },
+          "device": {
+            "type": "string",
+            "description": "The name of the device; empty for a host."
+          },
+          "state": {
+            "type": "string",
+            "description": "For a host connected, unknown, waiting, impossible, connecting or down; for a device removed, connected, old-key, old-address, blocked, seen or never."
+          },
+          "why": {
+            "type": "string",
+            "description": "Why it is not connected, in words."
+          },
+          "hint": {
+            "type": "string",
+            "description": "What to do about it, or what may be the cause."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Where the host reaches the other end now; empty when it does not know."
+          },
+          "handshakeAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the last session began; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rx": {
+            "type": "integer",
+            "description": "The bytes received since the interface was made."
+          },
+          "tx": {
+            "type": "integer",
+            "description": "The bytes sent since the interface was made."
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "device",
+          "state",
+          "why",
+          "hint",
+          "endpoint",
+          "handshakeAt",
+          "rx",
+          "tx"
+        ]
+      },
+      "Device": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "description": "Its address in the network."
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "connected",
+              "old-key",
+              "old-address",
+              "blocked",
+              "seen",
+              "never"
+            ],
+            "description": "removed: a host still lets it in; old-key and old-address: its configuration names an old key or address of a host; blocked: it cannot reach a host now; seen: it was connected before."
+          },
+          "detail": {
+            "type": "string",
+            "description": "The state in words."
+          },
+          "seenAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When its last session with a host began; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/$defs/DeviceMember"
+            },
+            "type": "array",
+            "description": "The hosts it is attached to, by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "address",
+          "publicKey",
+          "state",
+          "detail",
+          "seenAt",
+          "createdAt",
+          "hosts"
+        ]
+      },
+      "DeviceMember": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "description": "The host's name."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "connected",
+              "old-key",
+              "old-address",
+              "blocked",
+              "seen",
+              "never"
+            ]
+          },
+          "why": {
+            "type": "string",
+            "description": "The state in words."
+          },
+          "hint": {
+            "type": "string",
+            "description": "What to do about it, or what may be the cause."
+          },
+          "seenAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When its last session with this host began; null without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rx": {
+            "type": "integer",
+            "description": "The bytes the host received from it."
+          },
+          "tx": {
+            "type": "integer",
+            "description": "The bytes the host sent to it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "host",
+          "state",
+          "why",
+          "hint",
+          "seenAt",
+          "rx",
+          "tx"
+        ]
+      },
+      "Member": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "address": {
+            "type": "string",
+            "description": "Its address in the network."
+          },
+          "port": {
+            "type": "integer",
+            "description": "The UDP port it listens on."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Where the others reach it; empty for a host that only connects to them."
+          },
+          "endpointKind": {
+            "type": "string",
+            "enum": [
+              "",
+              "own",
+              "private",
+              "seen"
+            ],
+            "description": "own: on an interface of the host; private: in a private network; seen: of the router or provider in front of it, which has to pass the port on."
+          },
+          "publicKey": {
+            "type": "string",
+            "description": "Empty until the host has made its key."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "revoked",
+              "offline",
+              "silent",
+              "old",
+              "off",
+              "key",
+              "refused",
+              "firewall",
+              "working",
+              "current"
+            ],
+            "description": "offline: the agent is not connected; silent: it is connected and does not answer; old: it does not know this module, or the controller does not support its version; off: the module is turned off there; key: it uses a key the others do not know; refused: it refused the change; firewall: its firewall refused a rule; working: it is being set up."
+          },
+          "since": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "Since when it has been offline or silent; null in every other state."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "description": "The state in words, with what the host said."
+          },
+          "retryAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it is told again after it refused, or after something on it undid the last change; null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "firewall": {
+            "type": "string",
+            "enum": [
+              "",
+              "on",
+              "off",
+              "unmanaged"
+            ],
+            "description": "What keeps the others from ports that are not open to everyone. off: nothing does; unmanaged: Darkpanel does not manage its firewall, or it has none; empty until it has answered."
+          },
+          "portState": {
+            "type": "string",
+            "enum": [
+              "open",
+              "other",
+              "closed",
+              "unknown",
+              "off",
+              "unmanaged",
+              "none"
+            ],
+            "description": "Whether its firewall lets the others in. other: by another rule than Darkpanel's; off: the firewall is off; unmanaged: Darkpanel does not manage it; none: it has no address, so nobody has to."
+          },
+          "portRule": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "description": "The firewall rule for its UDP port. other: another rule has the same content; deleted: somebody deleted it; none: it needs no such rule."
+          },
+          "hostsRule": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "description": "The rule that lets the other hosts in to every port."
+          },
+          "devicesRule": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "other",
+              "deleted",
+              "refused",
+              "none"
+            ],
+            "description": "The rule that lets its devices in to every port."
+          },
+          "docker": {
+            "type": "string",
+            "enum": [
+              "",
+              "absent",
+              "present",
+              "silent"
+            ],
+            "description": "Whether it runs Docker, whose published ports the switches of the network do not close; empty until it has answered."
+          },
+          "controllerPath": {
+            "type": "boolean",
+            "description": "Whether its agent reaches the controller through this network."
+          },
+          "suggestEndpoint": {
+            "type": "string",
+            "description": "Where the others reach it instead of at its address; empty without such a place."
+          },
+          "suggestMtu": {
+            "type": "integer",
+            "description": "The MTU the network would need for this host; 0 when the one it has will do."
+          },
+          "readAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When it last answered; null before the first time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/$defs/Connection"
+            },
+            "type": "array",
+            "description": "Its connections, to the hosts first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "host",
+          "address",
+          "port",
+          "endpoint",
+          "endpointKind",
+          "publicKey",
+          "state",
+          "since",
+          "detail",
+          "retryAt",
+          "firewall",
+          "portState",
+          "portRule",
+          "hostsRule",
+          "devicesRule",
+          "docker",
+          "controllerPath",
+          "suggestEndpoint",
+          "suggestMtu",
+          "readAt",
+          "peers"
+        ]
+      },
+      "Network": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "description": "The UDP port of the hosts, but for those where it was taken."
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "type": "boolean",
+            "description": "Whether the hosts may reach every port of each other."
+          },
+          "devicesOpen": {
+            "type": "boolean",
+            "description": "Whether a device may reach every port of its hosts."
+          },
+          "hosts": {
+            "type": "integer",
+            "description": "How many hosts it has."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices it has."
+          },
+          "connected": {
+            "type": "integer",
+            "description": "How many pairs of hosts are connected."
+          },
+          "pairs": {
+            "type": "integer",
+            "description": "How many pairs of hosts there are, without those that cannot reach each other."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there."
+          },
+          "stateDetail": {
+            "type": "string",
+            "description": "What the state is about, in words; empty when there is nothing to add."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ]
+      },
+      "NetworkDetails": {
+        "properties": {
+          "network": {
+            "$ref": "#/$defs/Network"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/$defs/Member"
+            },
+            "type": "array",
+            "description": "Its hosts, by name."
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/$defs/Device"
+            },
+            "type": "array",
+            "description": "By name, with those that a host still lets in after they were removed."
+          },
+          "asOf": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When a host last answered; null before the first time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "network",
+          "members",
+          "devices",
+          "asOf"
+        ]
+      }
+    }
+  }
+}

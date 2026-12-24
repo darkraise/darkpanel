@@ -1,0 +1,61 @@
+{
+  "name": "headscale.user.create",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UserCreateInput",
+    "$defs": {
+      "UserCreateInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 31,
+            "description": "A lower-case letter, then at most 30 lower-case letters, digits or hyphens."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/User",
+    "$defs": {
+      "User": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The user's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The user's name, which the policy writes with an @ after it."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices belong to the user."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the user was added."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "devices",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

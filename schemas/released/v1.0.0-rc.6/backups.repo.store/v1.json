@@ -1,0 +1,79 @@
+{
+  "name": "backups.repo.store",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/StoreInput",
+    "$defs": {
+      "StoreInput": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "keep": {
+            "type": "boolean"
+          },
+          "attachment": {
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId",
+          "destination",
+          "location",
+          "credentialsVersion",
+          "password"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Stored",
+    "$defs": {
+      "Stored": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "new": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "destination",
+          "location",
+          "new"
+        ]
+      }
+    }
+  }
+}

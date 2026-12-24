@@ -1,0 +1,254 @@
+{
+  "name": "wireguard.network.create",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NetworkCreateInput",
+    "$defs": {
+      "GuardContext": {
+        "properties": {
+          "client": {
+            "$ref": "#/$defs/Peer"
+          },
+          "via": {
+            "$ref": "#/$defs/ProxyPath"
+          },
+          "panelListen": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          },
+          "agentListen": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "type": "string",
+              "format": "ip-address"
+            },
+            "type": "array"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "HostChoice": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Where the other hosts reach it, as wireguard.host.add takes it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId"
+        ]
+      },
+      "NetworkCreateInput": {
+        "properties": {
+          "guard": {
+            "$ref": "#/$defs/GuardContext"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string",
+            "description": "Up to 12 lower-case letters, digits and hyphens, starting with a letter and not ending with a hyphen; unique. Each host names its interface after it: wg-office."
+          },
+          "range": {
+            "type": "string",
+            "description": "A private IPv4 network from /22 to /27 that no host and no other network uses, such as 10.83.7.0/24. The lower half is for hosts, the upper one for devices. Left out, Darkpanel picks a free /24."
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1024,
+            "description": "The UDP port the hosts listen on. A host where it is taken gets the next free one. Left out, the lowest from 51820 that no other network uses."
+          },
+          "hostsOpen": {
+            "type": "boolean",
+            "description": "Whether the hosts may reach every port of each other; true when left out. With false only ports that are open to everyone, and the published ports of containers as the firewall's Docker integration has it."
+          },
+          "devicesOpen": {
+            "type": "boolean",
+            "description": "Whether a device may reach every port of its hosts; false when left out."
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 1420,
+            "minimum": 1280,
+            "description": "The largest packet inside the tunnels. Left out, 80 less than the smallest MTU of the interfaces the hosts reach each other through."
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/$defs/HostChoice"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "minItems": 1,
+            "description": "The hosts to connect. Each has to be online."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "hosts"
+        ]
+      },
+      "Peer": {
+        "properties": {
+          "addr": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "addr",
+          "port"
+        ]
+      },
+      "ProxyPath": {
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "proxyAddr": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "listenerAddr": {
+            "type": "string",
+            "format": "ip-address-port"
+          },
+          "public": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Network",
+    "$defs": {
+      "Network": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "description": "The UDP port of the hosts, but for those where it was taken."
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "type": "boolean",
+            "description": "Whether the hosts may reach every port of each other."
+          },
+          "devicesOpen": {
+            "type": "boolean",
+            "description": "Whether a device may reach every port of its hosts."
+          },
+          "hosts": {
+            "type": "integer",
+            "description": "How many hosts it has."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices it has."
+          },
+          "connected": {
+            "type": "integer",
+            "description": "How many pairs of hosts are connected."
+          },
+          "pairs": {
+            "type": "integer",
+            "description": "How many pairs of hosts there are, without those that cannot reach each other."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there."
+          },
+          "stateDetail": {
+            "type": "string",
+            "description": "What the state is about, in words; empty when there is nothing to add."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "name": "headscale.apikey.renew",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/APIKeyInput",
+    "$defs": {
+      "APIKeyInput": {
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "description": "Renew a key that is accepted and has more than 30 days left too."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/APIKey",
+    "$defs": {
+      "APIKey": {
+        "properties": {
+          "renewed": {
+            "type": "boolean",
+            "description": "Whether there is a new key; false when the one before was still good."
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the key that Darkpanel holds now expires."
+          }
+        },
+        "type": "object",
+        "required": [
+          "renewed",
+          "expires"
+        ]
+      }
+    }
+  }
+}

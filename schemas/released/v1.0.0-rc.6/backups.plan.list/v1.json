@@ -1,0 +1,193 @@
+{
+  "name": "backups.plan.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/PlanList",
+    "$defs": {
+      "PlanList": {
+        "properties": {
+          "plans": {
+            "items": {
+              "$ref": "#/$defs/PlanView"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plans"
+        ]
+      },
+      "PlanView": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "sources": {
+            "$ref": "#/$defs/Sources"
+          },
+          "excludes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "scheduleText": {
+            "type": "string",
+            "description": "The schedule and its random delay in words."
+          },
+          "randomDelaySeconds": {
+            "type": "integer"
+          },
+          "retention": {
+            "$ref": "#/$defs/Retention"
+          },
+          "timeoutSeconds": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "nextRun": {
+            "type": "string"
+          },
+          "lastRunState": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed",
+              "skipped"
+            ]
+          },
+          "lastRunAt": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "repo",
+          "sources",
+          "excludes",
+          "schedule",
+          "scheduleText",
+          "randomDelaySeconds",
+          "retention",
+          "timeoutSeconds",
+          "enabled",
+          "createdAt",
+          "running"
+        ]
+      },
+      "Retention": {
+        "properties": {
+          "last": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "hourly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "daily": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "weekly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "monthly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "yearly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          }
+        },
+        "type": "object"
+      },
+      "Sources": {
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Absolute, clean paths on the host."
+          },
+          "volumes": {
+            "items": {
+              "$ref": "#/$defs/VolumeSource"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Docker volumes, by name."
+          },
+          "instances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Managed database instances; every database of each is dumped."
+          }
+        },
+        "type": "object"
+      },
+      "VolumeSource": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "stopContainers": {
+            "type": "boolean",
+            "description": "Stop the containers that mount the volume while it is read."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  }
+}

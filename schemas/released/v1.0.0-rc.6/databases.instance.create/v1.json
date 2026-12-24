@@ -1,0 +1,92 @@
+{
+  "name": "databases.instance.create",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/CreateInput",
+    "$defs": {
+      "CreateInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "description": "The instance's name: lower case letters, digits and hyphens."
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgres",
+              "mysql"
+            ],
+            "description": "The database engine."
+          },
+          "major": {
+            "type": "string",
+            "maxLength": 8,
+            "minLength": 1,
+            "description": "The engine's release series, such as 17 or 8.4."
+          },
+          "database": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "description": "The first database."
+          },
+          "owner": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$",
+            "description": "The user that owns the first database; its password is generated."
+          },
+          "loopbackPort": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1024,
+            "description": "Publish the instance on this port of 127.0.0.1; not published when omitted."
+          },
+          "memoryMiB": {
+            "type": "integer",
+            "maximum": 65536,
+            "minimum": 256,
+            "description": "The container's memory limit in MiB, 256 to 65536; unlimited when omitted."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "engine",
+          "major",
+          "database",
+          "owner"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/CreateOutput",
+    "$defs": {
+      "CreateOutput": {
+        "properties": {
+          "connectionString": {
+            "type": "string",
+            "description": "How a container on the darkpanel-data network connects as the owner.",
+            "x-secret": true
+          },
+          "password": {
+            "type": "string",
+            "description": "The owner's generated password.",
+            "x-secret": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "connectionString",
+          "password"
+        ]
+      }
+    }
+  }
+}

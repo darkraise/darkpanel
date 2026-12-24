@@ -1,0 +1,45 @@
+{
+  "name": "headscale.server.unpublish",
+  "version": 1,
+  "class": "composite",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/HostInput",
+    "$defs": {
+      "HostInput": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the server."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Unpublished",
+    "$defs": {
+      "Unpublished": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The name that Nginx Proxy Manager no longer serves."
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain"
+        ]
+      }
+    }
+  }
+}

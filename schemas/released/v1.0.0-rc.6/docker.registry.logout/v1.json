@@ -1,0 +1,48 @@
+{
+  "name": "docker.registry.logout",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RegistryLogoutInput",
+    "$defs": {
+      "RegistryLogoutInput": {
+        "properties": {
+          "registry": {
+            "type": "string",
+            "description": "The registry of a stored sign-in, as docker.registry.list names it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "registry"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RegistryLogout",
+    "$defs": {
+      "RegistryLogout": {
+        "properties": {
+          "registry": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string",
+            "description": "Whose sign-in was deleted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "registry",
+          "user"
+        ]
+      }
+    }
+  }
+}

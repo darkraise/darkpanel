@@ -1,0 +1,61 @@
+{
+  "name": "headscale.user.delete",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UserInput",
+    "$defs": {
+      "UserInput": {
+        "properties": {
+          "user": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "The user's id."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/User",
+    "$defs": {
+      "User": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The user's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The user's name, which the policy writes with an @ after it."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices belong to the user."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the user was added."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "devices",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

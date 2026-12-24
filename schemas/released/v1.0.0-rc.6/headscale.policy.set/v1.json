@@ -1,0 +1,77 @@
+{
+  "name": "headscale.policy.set",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/PolicySetInput",
+    "$defs": {
+      "PolicySetInput": {
+        "properties": {
+          "base": {
+            "type": "string",
+            "description": "The hash of the policy that the change starts from. The change is refused when the server holds another one."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 262144,
+            "description": "The new policy, as HuJSON of at most 256 KiB. Give this or addCacheLine."
+          },
+          "addCacheLine": {
+            "type": "boolean",
+            "description": "Add the line to the present policy that lets a device keep its addresses when it restarts while the server is down."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Policy",
+    "$defs": {
+      "Policy": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The access policy, as HuJSON."
+          },
+          "hash": {
+            "type": "string",
+            "description": "Stands for this text; headscale.policy.set takes it as base."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was stored."
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The tags a device can have: the names in its tagOwners."
+          },
+          "cacheLine": {
+            "type": "boolean",
+            "description": "Whether it lets a device keep its addresses when it restarts while the server is down."
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "hash",
+          "updatedAt",
+          "tags",
+          "cacheLine"
+        ]
+      }
+    }
+  }
+}

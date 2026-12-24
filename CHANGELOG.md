@@ -2,6 +2,1373 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.6 - 2026-12-24
+
+### Features
+
+- **web:** upgrade darkraise-ui to 7.2.2
+- **web:** fix the Glass look and first paint
+- **web:** add status and figure components
+- **web:** add gauge, bar, donut, card and stepper
+- **web:** add design language state boards
+- **core:** defer step plans and declare rechecks
+- **controller:** recheck module availability
+- **platform:** allow the system module's apt vectors
+- **platform:** schedule a reboot through logind
+- **platform:** add a bounded Docker data purge
+- **system:** parse apt simulations and failures
+- **system:** add the system module and apt runner
+- **system:** validate names and guard packages
+- **system:** read updates, packages and search
+- **apidocs:** tabulate array outputs by their item
+- **system:** read reboot, autoupdates and docker
+- **system:** refresh indexes and upgrade packages
+- **system:** install, remove and repair packages
+- **system:** switch auto updates and reboot
+- **system:** install and update Docker Engine
+- **system:** install Docker through a composite
+- **system:** uninstall Docker Engine
+- **web:** add the System overview
+- **web:** add the Updates and Packages tabs
+- **web:** offer Docker install on Docker-free hosts
+- **web:** add Docker update and uninstall
+- **web:** rebuild the shell and hosts list
+- **web:** rebuild the host overview
+- **web:** show change progress as a stepper
+- **web:** rebuild host information and firewall
+- **web:** rebuild Docker and Tailscale screens
+- **web:** rebuild tailnet, DERP and NPM screens
+- **web:** rebuild audit, rollouts and tunnels
+- **web:** rebuild change, tokens and login
+- **web:** match the Docker install panel board
+- **core:** add host access and HostData types
+- **auth:** resolve host access per request
+- **access:** classify controller reads by host data
+- **api:** enforce per-host access at every route
+- **api:** filter host lists in the query
+- **auth:** store sign-in method settings
+- **auth:** invite users with an enrollment link
+- **access:** manage user roles and identities
+- **access:** add host groups
+- **auth:** let members manage their own tokens
+- **auth:** sign in with OIDC
+- **tailscale:** record host addresses, add whois
+- **auth:** sign in with Tailscale identity
+- **notify:** add notification channels
+- **notify:** send on five channel kinds
+- **notify:** deliver from a durable outbox
+- **notify:** emit change and rollout events
+- **metrics:** sample host metrics on the agent
+- **metrics:** store and serve metrics history
+- **metrics:** evaluate alert rules
+- **web:** add the M10 state boards
+- **web:** show members only what they can use
+- **web:** manage users and enroll by link
+- **web:** add host groups and sign-in settings
+- **web:** offer OIDC and Tailscale sign-in
+- **web:** configure notification channels
+- **web:** show alerts and alert rules
+- **web:** chart host metrics history
+- **core:** show when an invite link expires
+- **core:** let a compensable action ask a phrase
+- **core:** ask for the username to invite
+- **auth:** [breaking] ask the code before remembering a node
+- **auth:** bind the Tailscale code step to its node
+- **api:** answer remembered and codeReady
+- **auth:** list and forget remembered devices
+- **core:** add the tailnet device actions
+- **web:** add the tailnet devices state boards
+- **web:** show remembered Continue-as states
+- **web:** add the Tailscale devices page
+- **web:** open a user's devices from the row menu
+- **modules:** register the six M11 modules
+- **auth:** add TOTP step-up for sessions
+- **platform:** add line streaming exec
+- **services:** control systemd units safely
+- **services:** query and follow the journal
+- **firewall:** accept fail2ban's nft table
+- **fail2ban:** install and manage fail2ban
+- **lifecycle:** erase marked secret inputs
+- **users:** manage host login accounts
+- **users:** manage authorized SSH keys
+- **users:** harden the SSH daemon safely
+- **tuning:** tune curated kernel parameters
+- **tuning:** manage a Darkpanel swap file
+- **platform:** add the unit-set ownership kind
+- **jobs:** schedule jobs as systemd timers
+- **agent:** add a host-local module deny policy
+- **agent:** add duplex module channels
+- **console:** run a root terminal on the agent
+- **api:** bridge terminals over WebSocket
+- **console:** add the root file manager
+- **api:** proxy console file transfers
+- **npm:** set a proxy host's WebSocket flag
+- **web:** add step-up and M11 module tabs
+- **web:** add the services tab and journal
+- **web:** add the users and SSH tab
+- **web:** add the intrusion prevention tab
+- **web:** add the console terminal
+- **web:** add the console file manager
+- **web:** add the jobs and tuning tabs
+- **core:** mark actions whose undo needs step-up
+- **agent:** journal host policy reloads
+- **platform:** add pinned restic downloads
+- **platform:** add the tree owned-path kind
+- **platform:** add piped exec with secret env
+- **dockerapi:** add exec attach, distribution, tag
+- **core:** add input-computed lock keys
+- **notify:** add data service notification kinds
+- **core:** add refreshing reads
+- **docker:** add compose keys and data network
+- **core:** add AnyHostScope for controller reads
+- **backups:** add fleet backup destinations
+- **core:** add composite undo and output take
+- **backups:** add host repositories
+- **backups:** add destination test and rekey
+- **backups:** add backup plans and units
+- **backups:** run backups from their own unit
+- **backups:** stop containers for volume snapshots
+- **backups:** notify failed and overdue backups
+- **backups:** add snapshot reads
+- **core:** take long-running output once
+- **docker:** read a container's health status
+- **databases:** create managed database instances
+- **databases:** add instance lifecycle and reads
+- **databases:** add databases, users and grants
+- **databases:** update instances with rollback
+- **backups:** dump managed databases into restic
+- **backups:** apply retention and checks
+- **backups:** restore snapshots side by side
+- **backups:** restore files and volumes in place
+- **backups:** restore databases and globals
+- **core:** let an action refuse an undo up front
+- **stacks:** add Git stacks with create and edit
+- **stacks:** add stack secrets, key and delete
+- **docker:** export the compose down call
+- **stacks:** fetch stacks with a locked-down git
+- **stacks:** add the untrusted stack policy
+- **stacks:** deploy stacks with rollback
+- **stacks:** add update, trust and reads
+- **stacks:** poll stacks and auto-deploy
+- **docker:** check images for updates
+- **docker:** add auto-update windows and attempts
+- **docker:** update compose projects with undo
+- **web:** add M12 state boards
+- **web:** add the backup destinations page
+- serve what the M12 pages need
+- **web:** complete the M12 state boards
+- **web:** add the Backups tab
+- **web:** set up repositories and backup plans
+- **web:** restore snapshots
+- **web:** add the Databases tab
+- **web:** let pages explain a refused plan
+- **web:** add the Stacks tab
+- **web:** let a change lead on to a next step
+- **web:** add stacks and edit their secrets
+- **stacks:** leave the first deploy to a person
+- **web:** show image updates on the Docker tab
+- **platform:** bound the memory of a program
+- **core:** let a module record a host's plans
+- **web:** know how hosts stand at a destination
+- **web:** tell how each host stands
+- **web:** delete a destination and give hosts up
+- **web:** set a repository up again on its card
+- **web:** ask an edit for the current key
+- **backups:** list the hosts being set up
+- **web:** withhold credentials from a host
+- **web:** use a repository from its kit
+- **web:** show how much of a list is on the page
+- **web:** read Cloudflare again after its changes
+- **web:** tell pages while a code is asked for
+- **web:** keep refused list items by their place
+- **web:** override a guard of a form's plan
+- **web:** show why a step of a change failed
+- **web:** let a page add to an open review
+- **web:** add a block for commands run by hand
+- **web:** let forms say more about a choice
+- **web:** show the address an agent dials
+- **databases:** let a new database have an owner
+- **databases:** add the user who loads a dump
+- **databases:** choose what owners can load
+- **databases:** give new instances more locks
+- **databases:** mark superusers in the user list
+- **errcode:** add the codes of DNS records
+- **core:** describe the names in use
+- **cloud:** keep the code of a provider's answer
+- **cloud:** keep the errors of earlier attempts
+- **cloudflare:** add the normal form of records
+- **cloudflare:** name the API version of zones
+- **cloudflare:** add the calls for DNS records
+- **agent:** say which address the agent dials
+- **fleet:** keep the address each agent dials
+- **core:** collect the public names in use
+- **platform:** read addresses with their marks
+- **platform:** tell a host's public addresses
+- **hostinfo:** report the public addresses
+- **cloudflare:** answer the names of a zone
+- **cloudflare:** check a change of a record
+- **cloudflare:** add notes to a record change
+- **ext:** let services read module resources
+- **notify:** add the security check's message
+- **core:** allow external socket units
+- **firewall:** declare what a stranger gets
+- **baseline:** add the security check's shapes
+- **platform:** read sshd's settings one way
+- **users:** say who gets in with a password
+- **system:** date the security archive's list
+- **system:** say whether automatic updates run
+- **docker:** read warnings and process mode
+- **tuning:** set twelve kernel security keys
+- **firewall:** evaluate a source's first packet
+- **firewall:** skip unread rules a packet misses
+- **firewall:** say what a stranger gets
+- **firewall:** read a host without UFW
+- **firewall:** report strangers and defaults
+- **firewall:** judge ports of a host without UFW
+- **web:** format a day without its time
+- **web:** give a section's pill its own icon
+- **web:** add the parts of the security check
+- **baseline:** rank severities, name a late read
+- **system:** name a held package's archive
+- **baseline:** judge SSH and the accounts
+- **baseline:** judge updates and package lists
+- **baseline:** judge open ports and Docker
+- **baseline:** judge files and the kernel
+- **baseline:** list the remedies for the web
+- **netguard:** add the rules for named addresses
+- **core:** add reads only a service dispatches
+- **monitors:** check targets in batches
+- **monitors:** add the agent's two reads
+- **notify:** name who receives an event
+- **monitors:** define, change and list monitors
+- **monitors:** register the module
+- **monitors:** tell whether a result can be one
+- **monitors:** check the targets on a schedule
+- **monitors:** test a target without a monitor
+- **cloudflare:** read domains and their records
+- **cloudflare:** say how two records differ
+- **cloudflare:** add, change, delete DNS records
+- **cloudflare:** check DNS undos and lost writes
+- **cloudflare:** show what the token may write
+- **cloudflare:** lock the DNS names of tunnels
+- **cloudflare:** keep names in use from tunnels
+- **users:** export the size of an SSH key
+- **baseline:** read the facts of a host
+- **platform:** let restic read a dump unlocked
+- **lifecycle:** read how a change's task ended
+- **errcode:** name why a dump cannot be loaded
+- **dockerapi:** hand on all of a command's stderr
+- **backups:** read the errors of pg_restore
+- **backups:** restore a database as its owners
+- **backups:** end what a cut-off restore left
+- **dockerapi:** send a registry sign-in
+- **dockerapi:** tell what a registry answered
+- **platform:** make a managed directory ahead
+- **errcode:** add the container registry codes
+- **docker:** tell which registry an image is of
+- **docker:** keep registry sign-ins for Compose
+- **docker:** ask a registry about its sign-in
+- **docker:** wire up the registry sign-ins
+- **docker:** say what a registry answered
+- **lifecycle:** let a module close undo windows
+- **docker:** sign hosts in to registries
+- **docker:** name the registry of each image
+- **system:** remove the sign-ins with Docker
+- **docker:** announce a refused registry sign-in
+- **web:** offer superuser rights after a refusal
+- **web:** say that reading a dump takes long
+- **web:** name views that a restore left empty
+- **web:** mark the superusers of an instance
+- **docker:** check and pull with the sign-ins
+- **npm:** pull with the host's sign-in
+- **cloudflare:** pull with the host's sign-in
+- **docker:** run Compose with the sign-ins
+- **docker:** try again after a sign-in
+- **docker:** read registry names in the web
+- **web:** lead from a refusal to the sign-ins
+- **docker:** manage registry sign-ins in the web
+- **baseline:** mark severities that are certain
+- **baseline:** check every host once a day
+- **baseline:** accept findings until they change
+- **firewall:** say when any address gets in
+- **web:** show the security check of a host
+- **web:** add the page Security
+- **monitors:** tell dead targets from lost lines
+- **metrics:** name hosts an offline rule covers
+- **monitors:** send alerts to the channels
+- **core:** tell what a host that goes leaves
+- **npm:** say whether a proxy host is on
+- **monitors:** book hours, days and uptime
+- **monitors:** suggest names Darkpanel knows
+- **web:** let an info tip have its own icon
+- **web:** add the words and rules of DNS pages
+- **web:** add the parts of the DNS pages
+- **web:** add the DNS pages
+- **web:** add a strip of days
+- **monitors:** show monitors in the web UI
+- **monitors:** add, change and pause in the web UI
+- **web:** list the alerts of monitors
+- **netstat:** read the MTU of an interface
+- **secret:** load a key without making one
+- **core:** add the error codes of WireGuard
+- **wg:** set up and read WireGuard interfaces
+- **wireguard:** add names, inputs and outputs
+- **wireguard:** bring a network up from a record
+- **wireguard:** register the module
+- **cli:** add the commands of a network's unit
+- **wireguard:** pick ranges, addresses and rules
+- **wireguard:** tell the state of hosts and pairs
+- **core:** tell modules where an agent comes from
+- **wireguard:** make and change networks
+- **firewall:** tell other modules what UFW holds
+- **wg:** take peers from an interface alone
+- **agent:** tell wireguard the controller's address
+- **wireguard:** hold networks on a host
+- **wireguard:** keep every host as wanted
+- **web:** add the words of WireGuard networks
+- **web:** read networks again after a change
+- **web:** add the pages of WireGuard networks
+- **web:** manage WireGuard hosts and devices
+- **core:** add the codes for Headscale
+- **platform:** name a node's control server
+- **platform:** limit a container's log
+- **tailscale:** probe a control server
+- **headscale:** register the module
+- **tailscale:** log in at another control server
+- **auth:** trust Tailscale's own server only
+- **tailnet:** refuse a join to another network
+- **npm:** reserve what publishes Headscale
+- **headscale:** speak to a Headscale server
+- **headscale:** run a server in a container
+- **headscale:** publish servers and join hosts
+- **headscale:** tell which names servers use
+- **cloudflare:** keep tunnels from Headscale
+- **headscale:** manage users, devices and keys
+- **backups:** hold the containers of modules
+- **derp:** keep relays that Headscale uses
+- **headscale:** update, renew keys, set relays
+- **headscale:** watch keys and relays
+- **headscale:** pull with registry sign-ins
+- **headscale:** name servers when a host goes
+- **monitors:** suggest the Headscale servers
+- **web:** tell a page how a change ended
+- **web:** show and deploy Headscale servers
+- **web:** name the control server of a host
+- **web:** manage devices, users, keys, policy
+- **web:** update Headscale and set its relays
+- **web:** confirm a change on its own page
+- **core:** tell a handler that it plans again
+- **backup:** say what a restore leaves to do
+- **firewall:** render Docker's nftables gate
+- **platform:** check what a program reads
+- **platform:** let nft load a table for Docker
+- **platform:** read nftables tables up to 8 MiB
+- **platform:** let dockerd check its settings
+- **platform:** read sysctl files in one place
+- **dockerapi:** read whether Docker is in a swarm
+- **firewall:** edit Docker's backend setting
+- **firewall:** read what Docker starts with
+- **netfilter:** read one table of nftables
+- **firewall:** walk Docker's nftables rules
+- **firewall:** guard ports that Docker publishes
+- **firewall:** show who decides on nftables
+- **firewall:** know Docker's nftables tables
+- **netfilter:** read ICMPv6 types and whole marks
+- **firewall:** refuse container rules on nftables
+- **firewall:** check Docker's nftables rules
+- **firewall:** show which backend Docker uses
+- **npm:** deploy where Docker uses nftables
+- **firewall:** keep Docker on iptables
+- **firewall:** place UFW's line for the mark
+- **firewall:** load Darkpanel's table in changes
+- **firewall:** write many container rules at once
+- **firewall:** deny routed traffic for Docker
+- **firewall:** keep Docker's table in all changes
+- **firewall:** settle Docker's table in the pass
+- **firewall:** remove Docker's table on uninstall
+- **web:** show Docker's firewall backend
+- **web:** keep Docker on iptables at its install
+- **web:** deploy NPM beside Docker's nftables
+
+### Fixes
+
+- **web:** copy from the open dialog's field
+- **web:** let wrapping table cells wrap under 7.x
+- **web:** keep status pill labels legible on glass
+- **system:** add the read schemas and API docs
+- **system:** name install effects by package
+- **system:** keep pre-installed names out of undo
+- **system:** restore auto-update file mode on undo
+- **system:** observe auto-update file owner
+- **web:** route System tabs and old agents
+- **web:** keep Docker networks inside 375 px
+- **web:** type the e2e fixtures without JSX
+- **platform:** give the apt-cache read its own cap
+- **harness:** redial after a dropped SSH connection
+- **web:** lint the first-paint theme script
+- **web:** match the hosts, overview and System boards
+- **web:** stack upgradable rows as a table
+- **web:** place the install stepper by step action
+- **web:** offer repair on a broken-package failure
+- **web:** show uptime past a day as days and hours
+- **web:** mark diff lines once and retry in the alert
+- **web:** follow the Docker install board's copy
+- **web:** name the stopped daemon and a user revert
+- **controller:** retry a failed module recheck
+- **platform:** refuse a purge across two devices
+- **system:** pin the Docker keyring to one key
+- **system:** fix the task lock wait and kernel check
+- **web:** follow a Docker install across reloads
+- **web:** show the System module's degraded states
+- **web:** read Docker again when its dialog closes
+- **web:** offer only the repair on an interrupted dpkg
+- **web:** find a Docker install through its host step
+- **web:** say why a second architecture has no Remove
+- **access:** close rollout and probe host leaks
+- **api:** harden event filter and change access
+- **auth:** recheck a restored OIDC redirect base
+- **auth:** drop the default port of redirect bases
+- **auth:** end unused enrollment links on reset
+- **auth:** renew an OIDC-activated invite's link
+- **fleet:** record only tailnet addresses
+- **auth:** require TLS and a node for Tailscale
+- **auth:** audit refused Tailscale whois lookups
+- **notify:** re-enter secrets for a new destination
+- **notify:** hold a delivery whose record failed
+- **notify:** report failed reverts and check facts
+- **web:** cover every M10 page state
+- **web:** stack tables when their frame is narrow
+- **web:** wrap the enrollment link in its dialog
+- **web:** use the kit select for rule hosts
+- **web:** keep the alerts page still as it loads
+- **web:** word a single event group as only
+- **web:** show the spec's text for a test send
+- **web:** keep chart key values with units
+- **web:** mark the selected segment with a pill
+- **web:** put the link's expiry beside Copy
+- **web:** draw chart time axes on a 24-hour clock
+- **web:** give Continue as a full button height
+- **web:** show times as day and 24-hour clock
+- **notify:** audit a channel test as a check
+- **core:** refuse the last admin's delete at plan
+- **auth:** audit a password sign-in's method
+- **web:** show a pending test send as the board does
+- **web:** keep hidden inputs inside their checklist
+- **web:** reset Continue as after the code step
+- **web:** refocus the page when a row is removed
+- **web:** label charts by the range they show
+- **web:** focus the first invalid field on submit
+- **metrics:** warn when an answer's minutes are bad
+- **web:** say a pending test send once
+- **web:** ignore inherited sign-in outcomes
+- **web:** announce loading, keep Enter in search
+- **web:** accept a pasted code with a space
+- **web:** check an invitation has its user
+- **core:** refuse a taken identity at invite plan
+- **web:** announce the alerts loading state
+- **web:** wrap the users' access instead of a title
+- **api:** log a failed composite steps read
+- **auth:** answer a sign-in that was not audited
+- **auth:** audit why an OIDC sign-in was refused
+- **auth:** audit an expired code-step ticket
+- **web:** hide update selection from a viewer
+- **web:** keep focus in a dialog a row menu opens
+- **cli:** take the phrase a compensable plan asks
+- **web:** show no role on an unticked group
+- **server:** drop modules whose migration failed
+- **core:** treat an unknown scope as no access
+- **core:** name only a live link in a set-role plan
+- **install-sh:** turn echo off before the token prompt
+- **notify:** never resend a delivery from a stale read
+- **harness:** raise the agent memory budget to 55 MB
+- **fleet:** record only a session's own tailnet addr
+- **auth:** match managed tailnet nodes by address
+- **api:** let any user list their own devices
+- **web:** draw the login board with the real copy
+- **core:** add the tailnet device action schemas
+- **auth:** let a second first-time ticket sign in
+- **api:** name the session rule without tokens
+- **fleet:** close a session whose address is not recorded
+- **web:** stop focus placement on a new forget
+- **auth:** refuse a password reset before enrollment
+- **api:** use __Host- names for the sign-in cookies
+- **fleet:** keep only a host's current tailnet address
+- **web:** move no focus after a cancelled forget
+- **auth:** mark a device remembered once its session opens
+- **fleet:** skip a replaced session's address write
+- **api:** let a member without grants list its tokens
+- **coreactions:** name the token cap by the caller's access
+- **web:** upgrade darkraise-ui to 7.2.3
+- **services:** refuse no-op changes, harden reads
+- **firewall:** make status neighbours optional
+- **lifecycle:** refuse repairs of erased inputs
+- **users:** chown .ssh through its descriptor
+- **users:** record removed key lines
+- **users:** match sshd patterns in linear time
+- **jobs:** disable job timers while the module is off
+- **jobs:** keep job commands out of the audit log
+- **agent:** keep denied modules unavailable
+- **agent:** close channels caught mid-accept
+- **api:** free terminals a stuck agent holds
+- **console:** require admin for every file operation
+- **api:** keep long transfers within listener limits
+- **panel:** pass WebSocket upgrades through NPM
+- **panel:** undo the recorded WebSocket passthrough
+- **platform:** wait for the shell to enter its scope
+- **fail2ban:** start fail2ban when its package did not
+- **audit:** accept the console's journal phases
+- **jobs:** keep command text out of change effects
+- **jobs:** stop every timer when the module is off
+- **fail2ban:** refuse writes without the controller
+- **services:** refuse stopping systemd-storagetm
+- **jobs:** make the schedule check admin-only
+- **platform:** refuse darkpanel units given by path
+- **console:** report a file result left unrecorded
+- **platform:** fail a listing on an unreadable entry
+- **api:** log an exit frame that does not decode
+- **runtime:** refuse a module journal phase
+- **web:** offer Reconnect and keep the shell on tabs
+- **web:** show the journal's following state
+- **web:** keep users forms through a refused plan
+- **web:** let keyboards scroll the M11 tables
+- **web:** keep the job form through a refused plan
+- **web:** refuse a port range with equal ends
+- **web:** ask before the editor drops unsaved text
+- **web:** send a typed ignore entry with the change
+- **web:** stream downloads instead of holding them
+- **web:** keep focus on the journal after View logs
+- **web:** mount the terminal once its tab shows
+- **web:** size journal lines by their frame
+- **web:** wrap long text in capped M11 cells
+- **web:** show a locked kernel key as its badge
+- **web:** reopen a reviewed form on Review change
+- **web:** keep wrapped M11 columns readable
+- **api:** require step-up to undo root grants
+- **lifecycle:** refuse UndoStepUp composite steps
+- **core:** close unit ownership gaps
+- **services:** show unit file text to admins only
+- **services:** guard units pulled in by deps
+- **services:** check every pulled unit's module
+- **users:** explain expired unlocks and half-made users
+- **users:** keep I/O errors out of invalid input
+- **users:** honour earlier sshd drop-ins in guard
+- **users:** publish sshd effective values unbounded
+- **jobs:** keep job scripts root-only
+- **jobs:** skip vanished jobs, refuse never schedules
+- **agent:** guard job timers while jobs is off
+- **jobs:** pause jobs caught by turning jobs off
+- **jobs:** keep the off hook's record on a retry
+- **agent:** drop module checks a reload outdated
+- **api:** name oversize and failed-recheck closes
+- **controller:** recheck modules after policy reload
+- **platform:** start the shell inside its scope
+- **store:** erase deleted secrets from disk pages
+- **web:** wrap unbroken host text in tables
+- **web:** review only edited sshd fields
+- **web:** send only sshd fields the operator changed
+- **api:** ask step-up for changes of unknown actions
+- **services:** refuse pulling Darkpanel's own units
+- **jobs:** keep a paused job's record on update
+- **web:** explain bad frame and browser gone closes
+- **web:** keep plan words whole and show full commands
+- **runtime:** end Preflight's retry when ctx ends
+- **api:** keep unknown-action changes held to admin
+- **web:** skip A35 without a built UI
+- **ci:** fetch full history in the build job
+- **users:** wait for sshd's reload job to finish
+- **users:** keep command output out of errors
+- **events:** one policy recheck per host
+- **services:** admin only for Darkpanel logs
+- **agent:** end channels when a session ends
+- **services:** guard update and rollback runner logs
+- **platform:** feed Pipe stdin outside exec's wait
+- **docker:** guard joins of the data network
+- **backups:** check endpoint hosts and use at write
+- **backups:** refuse attach outside repository init
+- **api:** show own composites and check output scope
+- **backups:** order run ids and resolve sources
+- **backups:** keep unstarted containers and refuse device volumes
+- **backups:** bound what a host's run list can do
+- **backups:** derive the run cursor and budget events
+- **backups:** forget revoked hosts on each tick
+- **cli:** take long-running secret output once
+- **databases:** hide engine errors from non-admins
+- **databases:** revoke unescaped grants on drop
+- **databases:** keep a failed update uncertain
+- **databases:** set default roles after grants
+- **backups:** keep a due time that cannot be read
+- **backups:** count a never-run plan from creation
+- **backups:** refuse pattern paths in a restore
+- **backups:** keep the first pre-restore snapshot
+- **backups:** restore only the checked paths
+- **backups:** report failed database loads
+- **backups:** keep dump data out of load errors
+- **backups:** redact load errors before the cut
+- **databases:** end a transaction before the reset
+- **stacks:** refuse a create over a kept directory
+- **docker:** check Compose plugin in preflights
+- **stacks:** delete despite a failed down
+- **stacks:** check stack paths as Compose reads them
+- **stacks:** allow only local logging drivers
+- **core:** run a task undo as its undoer
+- **stacks:** record a deploy before it can fail
+- **docker:** hold failed automatic plans an hour
+- **backups:** keep database dumps restorable
+- **databases:** reset superuser by SCRAM verifier
+- **backups:** clear locks of killed restic runs
+- **backups:** never signal a stranger's process
+- **backups:** let a new backup plan be applied
+- **auth:** raise go-jose past three advisories
+- **go:** bump toolchain to go1.27.5
+- **core:** let a task that timed out roll back
+- **notify:** alert on every failed automatic change
+- **core:** keep a resumed apply's own actor
+- **docker:** correct image checks and auto-updates
+- **stacks:** make automatic deploys safe
+- **backups:** correct the early review's findings
+- **stacks:** bound what a host or git can hold up
+- **docker:** show an update again after its undo
+- **backups:** count overdue from when turned on
+- **stacks:** roll back an app that crashes early
+- **jobs:** read systemd 249's later elapses
+- **backups:** name the roles a restore lacks
+- **install:** clear a removed unit's failed state
+- **npm:** keep no connection to the NPM API
+- **web:** drop backup dialogs on a host switch
+- **stacks:** let a plan wait for a fetch
+- **backups:** list no snapshots as an empty list
+- **web:** tell upkeep failures from source ones
+- **web:** keep a refused destination's form
+- **web:** clear the mark of old credentials
+- **web:** name the instance of a new password
+- **web:** say why a module is unavailable
+- **web:** restore a volume's folder as a copy
+- **web:** fit the Docker tab on a phone
+- **core:** settle a change in its own time
+- **core:** wait for a backup before an update
+- **web:** refuse a pasted secret of several lines
+- **web:** say when image updates wait for Docker
+- **stacks:** free the name of a deleted stack
+- **stacks:** deploy a head nobody was shown
+- **stacks:** bound a host's automatic deploys
+- **web:** reword dumps without a record
+- **backups:** forget only dumps known to be cut
+- **backups:** stay overdue after a wrong clock
+- **backups:** let a run past a waiting restore
+- **backups:** refuse an older instance's volume
+- **backups:** keep the location out of causes
+- **backups:** let an unused destination be deleted
+- **backups:** make the recovery kit restore files
+- **backups:** confirm a dump when it ends
+- **backups:** reach SFTP servers at IPv6 addresses
+- **backups:** hide the location below admin
+- **web:** show when a destination is free again
+- **web:** correct the texts of backup dialogs
+- **core:** say why an undo stopped
+- **core:** ask a task action's undo check too
+- **docker:** refuse a hopeless undo up front
+- **databases:** check a user before its undo
+- **core:** let a rollout wait for a running change
+- **docker:** bound a host's updates and notices
+- **docker:** never reveal a stack's env values
+- **databases:** show an engine's words to admins
+- **audit:** bound a host's failure notices
+- **backups:** time a start from when it begins
+- **backups:** keep a run's SFTP key in its unit
+- **backups:** prune and check once per repository
+- **backups:** tell a failed check beside a source
+- **backups:** give excludes the real source path
+- **backups:** refuse restored copies as a source
+- **backups:** count a plan from its new schedule
+- **backups:** prune though a run forgot nothing
+- **backups:** wait for a stop before the start
+- **install:** give a backup run time to end
+- **databases:** find only the server's names
+- **web:** start a host's page anew on a switch
+- **web:** ask for a code only on its own page
+- **web:** keep the focus on a button that works
+- **web:** keep the user sheet on Escape
+- **web:** keep the lists when a poll fails
+- **web:** know a project's owner without updates
+- **web:** list what an update changes by service
+- **web:** name only what a stop switch stops
+- **web:** say when a list could not be read again
+- **web:** keep the host page when a read fails
+- **web:** shorten what the copy guard missed
+- **web:** take a held Enter as one press
+- **web:** keep the focus on Upload while it sends
+- **backups:** keep the kit off pre-restore copies
+- **backups:** move the kit to a new SFTP user
+- **backups:** start containers in their own time
+- **backups:** check the room before a restore
+- **backups:** name the directories a restore sets
+- **api:** wait for slow reads and plans
+- **cli:** wait as long as an action may take
+- **databases:** store globals without accounts
+- **core:** plan slow changes beside the others
+- **backups:** wait for a stop in a restore too
+- **backups:** refuse an exclude of a whole source
+- **backups:** give a restored volume its owner
+- **backups:** refuse a restore over a FIFO
+- **backups:** tell of links a restore replaces
+- **agent:** outlive a program killed for memory
+- **stacks:** keep a host key trusted on first use
+- **stacks:** refuse a host key line for others
+- **stacks:** check the files Compose reads
+- **stacks:** run no down on unchecked files
+- **stacks:** wait for a fetch before a delete
+- **stacks:** allow version and x- keys untrusted
+- **stacks:** refuse a way through the data
+- **stacks:** give Compose what was checked
+- **stacks:** accept port numbers as Compose does
+- **stacks:** name a command that shows the failure
+- **stacks:** plan with the stored env values
+- **stacks:** bound what a repository may cost
+- **stacks:** bound the Compose files it checks
+- **stacks:** keep plans and reads answerable
+- **stacks:** let no stack pose as a module
+- **stacks:** end the check of the files in time
+- **stacks:** name what a changed env makes anew
+- **stacks:** keep a fetch that could not run git
+- **docker:** check the images Docker can read
+- **backups:** restart containers on uninstall
+- **stacks:** say how to see why a pull failed
+- **platform:** refuse restic's --keep-within
+- **docker:** update projects with an env_file
+- **stacks:** name what an update makes anew
+- **docker:** check despite a broken container
+- **databases:** name a command that works
+- **docker:** update what shares a container
+- **docker:** name what a compose up changes
+- **docker:** open a project's files once
+- **core:** name the backups a host delete costs
+- **backups:** name the hosts of older passwords
+- **backups:** delete only planned passwords
+- **backups:** give a password up only on a forget
+- **backups:** count hosts without a held password
+- **backups:** ask hosts again after a restore
+- **backups:** let a paste replace a dead password
+- **backups:** keep a host's newer credentials
+- **core:** cover later steps in a plan's hash
+- **backups:** send keys only where an admin set up
+- **backups:** let no claim hold up a destination
+- **backups:** keep the place a setup recorded
+- **backups:** plan for one repository of a host
+- **backups:** let an update end a host's setup
+- **backups:** send nothing on a backup's word
+- **backups:** know what was sent after a restore
+- **core:** release a change that waits for a host
+- **backups:** keep every password of a repository
+- **core:** refuse an undo that cannot finish
+- **backups:** make every kit on the controller
+- **backups:** hold an update to the hosts it names
+- **backups:** keep a late refusal too late
+- **core:** take back a record on a refusal only
+- **core:** refuse a child that cannot be pending
+- **backups:** count every setup that has not ended
+- **backups:** give a withheld host's setup nothing
+- **core:** release a setup whose host is away
+- **backups:** quote the password in the kit
+- **core:** wait for a host that was revoked
+- **core:** free the lock of an older release
+- **core:** follow a pending step of a release
+- **core:** give an apply the time of its plan
+- **core:** name the host that does not answer
+- **core:** list changes past a host that fails
+- **core:** hold up no change for a journal
+- **core:** purge what a composite's steps kept
+- **backups:** test from no host that gave up
+- **backups:** keep an adoption that just ended
+- **backups:** check the place before a hold
+- **backups:** bring no backup's secret back
+- **backups:** say why restic failed
+- **backups:** believe no check that failed
+- **backups:** plan a setup for what it sends
+- **backups:** ask for the kit before a setup
+- **backups:** say what only a host vouches for
+- **backups:** count setups that can complete
+- **backups:** hash the passwords a delete takes
+- **backups:** name the password a delete takes
+- **backups:** settle a quarantined setup first
+- **backups:** record a first setup's version
+- **backups:** name a way back that is open
+- **core:** ask all hosts for a change at once
+- **web:** say where a repository setup goes
+- **web:** move the focus to a refused field
+- **web:** keep the focus when a destination goes
+- **web:** let a revoked host hold no edit up
+- **web:** place a refusal at the kit's field
+- **web:** tell another name from another place
+- **web:** space a refusal under the new key pair
+- **web:** stop looking in a form that is gone
+- **backups:** refuse a test after an undone setup
+- **web:** name a module as its label is written
+- **web:** leave out a password of several lines
+- **web:** wrap long words in dialogs and forms
+- **backups:** show ssh's reason for a lost server
+- **dockerapi:** end a call when its command ends
+- **databases:** choose the encoding of a dump
+- **databases:** pin every PostgreSQL session
+- **databases:** dump MySQL without its GTIDs
+- **cloudflare:** tell a refusal from a lost answer
+- **cloudflare:** take the bare answer to a delete
+- **fleet:** list what an agent has just said
+- **controller:** mark modules an agent lacks
+- **users:** manage SSH before the first sign-in
+- **fail2ban:** read SSH's ports before a sign-in
+- **users:** read accounts as the C library does
+- **system:** mark more updates as security fixes
+- **system:** recheck the firewall after apt
+- **ssh:** say why sshd refuses its settings
+- **system:** list updates that apt keeps back
+- **system:** show a package change at once
+- **system:** make automatic updates take effect
+- **fail2ban:** need SSH's ports to plan an install
+- **firewall:** read negated lists of -m recent
+- **platform:** list a route once for each gateway
+- **firewall:** skip a container that just ended
+- **core:** audit a reveal that fails late
+- **monitors:** see through a carried own address
+- **cloudflare:** read international domain names
+- **lifecycle:** keep what a lost undo made
+- **cloudflare:** tell harms apart in guard keys
+- **cloudflare:** refuse an undo beside its twin
+- **cloudflare:** notice a renamed tunnel record
+- **cloudflare:** keep the account during a change
+- **databases:** create through the caller's client
+- **databases:** skip owners of temporary objects
+- **databases:** hide only a restore's own users
+- **docker:** run Compose without a home directory
+- **platform:** clear what a killed write left
+- **web:** say what a restored dump takes away
+- **web:** drop a plan when its question changes
+- **web:** keep a link that takes the focus
+- **baseline:** accept at the finding's severity
+- **web:** offer no Enable to an older agent
+- **web:** do not call an accepted finding fixed
+- **web:** show a change's effects on a phone
+- **web:** break a fact between its words
+- **web:** leave out proxy hosts that are off
+- **web:** show rows to come on the Docker tab
+- **audit:** list entries as they were stored
+- **audit:** keep a put-back host's entries
+- **dispatch:** let no host hide or take a change
+- **rollout:** give up a host that does not answer
+- **cli:** exit with the end of the change
+- **backups:** name a file restic could not read
+- **backups:** forget only a plan's own snapshots
+- **backups:** list what a plan change changes
+- **web:** warn when a plan keeps fewer snapshots
+- **backups:** tell which snapshots lack files
+- **web:** mark snapshots that lack files
+- **backups:** name the hosts at one repository
+- **backups:** look at excludes for the last backup
+- **install:** tell which passwords are deleted
+- **web:** tell a released setup as given up
+- **backups:** name an unreadable file only once
+- **backups:** mark the snapshots of another host
+- **web:** mark the snapshots of another host
+- **backups:** catch up on a mark that failed
+- **backups:** count runs without a disk apart
+- **core:** lend a key after an agent restart
+- **backups:** stop a network's users with it
+- **backups:** stop no container that would be lost
+- **backups:** notice containers started meanwhile
+- **docker:** leave what a backup holds alone
+- **backups:** dump an engine once it has started
+- **backups:** name containers a restore leaves up
+- **backups:** say what Run now would stop
+- **backups:** bound each look at Docker
+- **backups:** start one whose network was gone
+- **system:** wait for all that has not ended
+- **system:** see stacks when removing Docker
+- **docker:** put back what each service ran
+- **docker:** update what runs and only its images
+- **docker:** clear what an interrupted up left
+- **docker:** refuse an undo that cannot succeed
+- **docker:** leave paused services to their update
+- **databases:** dump MySQL without its GTIDs
+- **databases:** keep a MySQL user who is a definer
+- **databases:** let owners use each other's tables
+- **backups:** keep today's rights over a restore
+- **stacks:** keep what a deploy would replace
+- **stacks:** keep written files over a delete
+- **stacks:** tell a changed service in a plan
+- **lifecycle:** let the asker of an apply leave
+- **dispatch:** wait longer than a host works
+- **stacks:** stop with the controller
+- **server:** end soon after being asked to
+- **agent:** end serve and agent run in time
+- **backups:** say why ssh let nobody in
+- **backups:** measure once the host is let in
+- **docker:** count no image check that was cut
+- **docker:** know a project that just started
+- **web:** bring the open host tab into sight
+- **backups:** let ssh give up a silent server
+- **backups:** keep whole copies over used ones
+- **docker:** count no update as a run of files
+- **dispatch:** record no owner from the log alone
+- **dispatch:** act on the change that was allowed
+- **docker:** count .env as a file of its project
+- **docker:** refuse a value from an included file
+- **wg:** send many peers and take routes back
+- **wireguard:** start beside network mounts
+- **firewall:** know who sends through WireGuard
+- **firewall:** probe WireGuard with its peers
+- **firewall:** heed replies by source address
+- **wireguard:** ask again for a new host's key
+- **web:** read WireGuard states as they are sent
+- **web:** tell WireGuard reviews from their forms
+- **system:** recheck all that needs Docker
+- **tailscale:** leave loopback out of the guard
+- **firewall:** leave loopback out of the guard
+- **firewall:** allow a tailnet host without IPv6
+- **npm:** end a refused certificate cleanly
+- **tailscale:** send an enrol key to Tailscale
+- **headscale:** spare a server not yet replaced
+- **headscale:** take back only what was made
+- **headscale:** keep the reason of a refused policy
+- **headscale:** leave what a backup holds alone
+- **web:** keep the output of a change that ended
+- **web:** lead to the guide's steps for a phone
+- **cloudflare:** keep undos before an empty edit
+- **cloudflare:** call no waiting domain proxied
+- **web:** review no answer to an older question
+- **web:** read once when a change ends
+- **web:** open a busy button's menu by key
+- **web:** write out unseen characters in effects
+- **web:** say why an undo of a record is refused
+- **web:** say how a change ended after its dialog
+- **web:** review no edit that changes nothing
+- **web:** show a doubled record name as it is
+- **web:** keep the authority of a CAA record
+- **web:** let a proxy tick always come off
+- **web:** keep an address typed meanwhile
+- **web:** say when a domain's facts are old
+- **web:** tell records with one name apart
+- **web:** keep the focus in an emptied domain
+- **web:** show when nobody passes the proxy
+- **web:** say when a search saw a part only
+- **web:** read wide digits in a name as digits
+- **web:** name DNS records above the DNS pages
+- **web:** stop the plan of a replaced policy
+- **web:** tell a check that was cut off
+- **web:** show no tab that the agent lacks
+- **baseline:** check again after a failure
+- **baseline:** list accepted findings apart
+- **baseline:** leave a stopped Docker alone
+- **baseline:** name the folders it searches
+- **web:** name a rise only before the last day
+- **web:** say that there are no hosts
+- **monitors:** keep a certificate per address
+- **monitors:** keep the end of an old issuer
+- **monitors:** tell an ended certificate once
+- **monitors:** tell IPv4 and IPv6 apart
+- **monitors:** bound the names that hosts claim
+- **monitors:** count unheard warnings apart
+- **web:** hand on the focus after Check now
+- **web:** start a pause at its first choice
+- **web:** keep the focus of monitors' buttons
+- **web:** keep long host names readable
+- **web:** fit the monitors in a narrow table
+- **monitors:** say that a proxy answers itself
+- **monitors:** word the loss of several hosts
+- **lifecycle:** give lock epochs back only once
+- **baseline:** judge new machines as they come
+- **headscale:** say when devices are not listed
+- **web:** let no server's host pose as another
+- **web:** copy no command that a host made up
+- **web:** name the hosts a change would cut off
+- **web:** say what a failed change left
+- **web:** keep a policy while it is typed
+- **web:** keep what was chosen in a form
+- **web:** say why a server was not read
+- **web:** keep a secret from a stray press
+- **web:** call no new server missing
+- **web:** leave the focus where it was put
+- **web:** open a form's links beside it
+- **web:** say which control server is meant
+- **web:** link the server that was made here
+- **web:** lead to the examples for a proxy
+- **firewall:** tie a listener to who can reach it
+- **wireguard:** replace a rule that is outdated
+- **wireguard:** trust the port rule in place
+- **wireguard:** answer for what a host can read
+- **netstat:** leave out routes of other families
+- **wireguard:** let a deleted rule stay deleted
+- **wireguard:** ask only whether agents are known
+- **wireguard:** protect an agent at its own tunnel
+- **wireguard:** remove a network by its name too
+- **wireguard:** say who has the port of a network
+- **wireguard:** take interfaces down at uninstall
+- **wireguard:** pass nothing on out of a tunnel
+- **core:** leave the guard context as released
+- **lifecycle:** end an undo with its secret
+- **headscale:** keep what each change replaced
+- **headscale:** take back what is refused
+- **headscale:** run an earlier server again
+- **headscale:** date backups by the volume
+- **headscale:** delete every copy of the data
+- **headscale:** tell of a restored setup
+- **derp:** renew certificates on older agents
+- **headscale:** take relays at IPv6 addresses
+- **headscale:** keep the relays on a takeover
+- **headscale:** keep a published server
+- **headscale:** keep data that others use
+- **headscale:** say why a change did nothing
+- **headscale:** copy only what can go back
+- **headscale:** show each restore as one
+- **headscale:** check what a server says it is
+- **headscale:** delete every old API key
+- **derp:** let no host hold up the others
+- **headscale:** keep undos before idle changes
+- **tailscale:** name only the server it is at
+- **auth:** refuse tickets of no control server
+- **tailscale:** keep a login within its time
+- **headscale:** say how a signed-out host returns
+- **headscale:** let no host hold up the others
+- **headscale:** see a proxy host that is off
+- **headscale:** publish at an IPv4 address only
+- **headscale:** take a new server's name at once
+- **cloudflare:** heed only real server addresses
+- **headscale:** join only servers made from here
+- **web:** offer hosts only to servers of ours
+- **web:** say why sign-in by identity is refused
+- **web:** name a proxy host that is turned off
+- **web:** say what a join ends elsewhere
+- **headscale:** keep no facts of an earlier server
+- **web:** call no host that left a member
+- **docker:** run no up after a refused pull
+- **docker:** judge a run by the sign-ins it had
+- **docker:** keep credential helpers out of pulls
+- **docker:** name the registry of a volume's image
+- **docker:** tell a full disk from a registry
+- **docker:** ask again soon after a lockout
+- **docker:** let the host say what is due
+- **docker:** do not fill in a stack's registry
+- **docker:** offer no sign-in that cannot help
+- **docker:** name commands that find the sign-ins
+- **lifecycle:** let a purge keep a step's undo
+- **web:** keep every secret from a stray press
+- **web:** keep the tailnet's policy as typed
+- **console:** change files where the dialog opened
+- **console:** connect once the terminal can show
+- **cli:** print an error of several lines as lines
+- **wireguard:** name the host that needs the MTU
+- **wireguard:** cut what a host says on joining
+- **wireguard:** refuse a name that a host has
+- **wireguard:** ask the hosts for every new plan
+- **wireguard:** keep an undo from locking out
+- **wireguard:** let no host hold up the others
+- **wireguard:** drop all keys of a revoked host
+- **wireguard:** say what cutting by hand costs
+- **wireguard:** tell silent hosts from lost ones
+- **wireguard:** say what a restore takes back
+- **web:** say when a device's key was lost
+- **web:** ask before a new key is left behind
+- **web:** keep what was chosen in network forms
+- **web:** offer a retry only where one waits
+- **web:** say when no connection is possible
+- **web:** say what cutting a device off costs
+- **web:** say what turning WireGuard on does
+- **wireguard:** replace a rule without a wait
+- **wireguard:** see a session that begins at once
+- **lifecycle:** leave a step what its undo needs
+- **netfilter:** keep unread matches out of a rule
+- **netfilter:** leave open statements unread
+- **firewall:** touch Docker's table only at need
+- **databases:** give nobody back a right taken since
+- **databases:** make only ordinary users owners
+- **databases:** open a schema that comes back
+- **databases:** keep closed tables closed
+- **backups:** try again to give rights back
+- **backups:** let users into a lost database
+- **databases:** drop users whom a copy keeps out
+- **web:** say what an apply reads again
+- **databases:** give rights in the order of roles
+- **databases:** keep who was let in off the load
+- **databases:** repeat later rights after a cut
+- **backups:** keep the record until it is done
+- **databases:** give nobody back a right taken since
+- **backups:** wait and mark with containers up
+- **stacks:** lose nothing to a cut or forced checkout
+- **cli:** say when an apply had no answer
+- **system:** keep Docker while it is needed
+- **docker:** pull what a registry can have
+- **docker:** take only an up for a run of files
+- **docker:** name what an up or an update leaves
+- **stacks:** see edits before the first deploy
+- **stacks:** tell of a git lock that stays
+- **stacks:** look at the branch's commit once
+- **dispatch:** hold an answer against the log
+- **lifecycle:** name the stop that cut a change
+- **server:** let the controller's changes end
+- **backups:** read ssh's reason where it logs it
+- **stacks:** make up for a fetch the host lost
+- **web:** bring the tab into sight on each host
+- **audit:** read large entries in smaller pages
+- **audit:** bound what one host adds to the log
+- **databases:** handle users without schema public
+- **services:** keep Docker up while others need it
+- **netfilter:** read a set of interface names
+- **firewall:** tell a table that nft did not list
+- **firewall:** guard a panel that Docker publishes
+- **firewall:** tell what a manual route opens
+- **firewall:** say that Docker is named twice
+- **firewall:** judge Docker by its loaded rules
+- **firewall:** report a table the boot leaves out
+- **firewall:** end the row of a disabled unit
+- **firewall:** say what a missing table opens
+- **firewall:** enable without a pin that fails
+- **firewall:** forget a pin the file does not have
+- **firewall:** survive an unreadable daemon.json
+- **system:** say why Docker cannot be pinned
+- **firewall:** leave a stopped Docker alone
+- **firewall:** refuse a bridge no table can name
+- **firewall:** list Docker's tables twice if short
+- **system:** let an install confirm lost traffic
+- **harness:** give the fuzz targets their time
+- **baseline:** say what UFW does on nftables
+- **web:** show what UFW opens on nftables
+- **web:** wait for a table that the boot loads
+- **web:** confirm traffic an install would stop
+- **firewall:** say why Darkpanel's line stays
+- **firewall:** ask the writer about a restore
+- **firewall:** keep allowed traffic in a change
+- **firewall:** finish an undo that was cut off
+- **firewall:** keep Docker's table after an undo
+- **firewall:** put back the block UFW had left
+- **firewall:** repair for the backend in use
+- **firewall:** restore rules of a silent Docker
+- **firewall:** leave a mark that others use
+- **firewall:** ask about traffic with UFW off
+- **firewall:** keep ufw out while rules go in
+- **firewall:** say what an uninstall leaves open
+- **agent:** wake tasks when a change has ended
+- **web:** ask before a repair that stops traffic
+- **firewall:** name the file against forwarding
+- **firewall:** send the files Docker starts with
+- **firewall:** offer no repair that is refused
+- **npm:** say that UFW keeps IPv6 visitors out
+- **web:** call ports nobody could judge unknown
+- **web:** say when Docker is not kept on iptables
+- **web:** stack Docker's networks on small screens
+- **web:** tell what Docker's next start brings
+- **web:** lead out of a change half way
+- **npm:** keep the tabs within a phone's screen
+- **web:** keep a long label within the screen
+- **web:** propose a server that answered last
+- **npm:** leave a stopped Docker stopped
+- **firewall:** give up on a Docker that hangs
+- **firewall:** say what stays open with UFW off
+- **firewall:** name denials that close on iptables
+- **firewall:** tell who gets in by walked packets
+- **web:** name ports open past Darkpanel's rules
+- **web:** keep a long server name in its cell
+- **npm:** shorten what the deploy form says
+- **agent:** ask Docker where there is no systemd
+- **tailscale:** stack the peers on small screens
+- **dispatch:** ask again before a refusal
+- **tailscale:** let a sign-in wait for the start
+- **backups:** say what a MySQL restore takes away
+- **backups:** give tidying up its time after views
+- **headscale:** tell of an older key that stays
+- **baseline:** doubt the brake when sshd differs
+- **web:** keep automatic updates from viewers
+- **web:** show an undone change as undone
+- **web:** word a DNS change's error on its page
+- **wireguard:** name another port in a device plan
+- **web:** stop reporting an undo as still running
+
+### Performance
+
+- **notify:** build controller-only values lazily
+- **web:** thin long metrics ranges before drawing
+- **agent:** halve an idle agent's heap
+- **platform:** turn huge pages off in services
+- **stacks:** extract a commit without syncs
+- **backups:** find a plan's newest run by its id
+- **stacks:** unpack a plan without syncing it
+- **web:** load a form's fields with its page
+- **databases:** stream the record of rights
+- **audit:** find a change's entries by an index
+- **firewall:** judge published ports once a read
+- **platform:** give unused memory back
+- **lifecycle:** list the actions once at start
+- **runtime:** read a module's actions alone
+- **platform:** cache the program in small pieces
+
+### Refactoring
+
+- **system:** pull the output parsers out of runners
+- **auth:** build the admin-grants refusal once
+- **notify:** split a send pass into read and start
+- **core:** look the device owner up by id
+- **fleet:** drop the unused host resource reader
+- **auth:** give the device scanner a specific name
+- **users:** write the half-made text once
+- **docker:** move the Engine check to a leaf
+- **docker:** share the Compose run checks
+- **web:** share list parts and copy field
+- **web:** share forms and change tracking
+- **web:** share the update window form
+- **backups:** leave Secrets to the tests
+- **core:** name new agents in one place
+- **derp:** take the rules from netguard
+- **web:** share the frames of the boards
+- **web:** share the walk over the boards
+- **monitors:** keep the lines about hosts apart
+- **web:** share the words of a change's state
+- **web:** share the head of Cloudflare pages
+- **web:** share the download of a text
+- **backups:** name a refusal for what it is
+- **netstat:** give netlink its own package
+- **panel:** share the choice of a free range
+- **web:** share the QR code and downloads
+- **harness:** share enrolling a host again
+- **tailscale:** share the agent's link check
+- **headscale:** write a region's id plainly
+- **web:** share the editor of a policy
+- **web:** keep the event stream as it was
+- **web:** move the hook of the tags out
+- **harness:** share more of the Docker steps
+- **firewall:** drop a function nobody calls
+
+### Documentation
+
+- **install:** note the --web-listen port floor
+- add the design language standard
+- **platform:** say what the name pattern guards
+- record the system module decision
+- document the System module and Docker install
+- **accessibility:** regenerate the screenshots
+- **web:** match the design language to its guards
+- **security:** list the System readers left unfuzzed
+- **security:** list the OIDC parsers
+- describe roles, sign-in, notifications, metrics
+- state the Tailscale and link residuals
+- **web:** correct three code comments
+- correct the token scope bullets
+- **auth:** describe the links loadEnrollment takes
+- **user:** list the tailnet device actions
+- describe remembered tailnet devices
+- **api:** describe own forget and renew for active users
+- **user:** say an upgrade cuts a sign-in under way
+- **user:** name the remedy for a refused password reset
+- **user:** say renew-invite is an admin API action
+- **users:** use the registered action names
+- document the M11 host administration modules
+- state what the policy file does not bound
+- **dev:** add reload and DirMaker to the guide
+- **api:** regenerate jobs for the admin check
+- describe M11 hardening follow-ups
+- say which undos exist and who can give them
+- **readme:** link the backups module
+- add M12 data services guides and ADR
+- **jobs:** name systemd 252's elapse lines
+- **runbook:** keep a lost host's record
+- name the test of the user sheet's Escape
+- **runbook:** restore the controller's own host
+- tell when change.failed is sent too
+- name what viewers do not see of backups
+- name the check before a stack's delete
+- **backups:** say who may set a repository up
+- **backups:** name the one step back to a host
+- **backups:** name what no host can hold up
+- **backups:** say where the pages do it
+- **backups:** say who may do what
+- **cloudflare:** say how refusals are answered
+- describe new SSH, update and kernel reads
+- tell what a stranger's connection gets
+- **backups:** say whose rights a restore uses
+- warn of loading a dump as the superuser
+- **security:** say what a restored dump can do
+- **adr:** record how a database dump is loaded
+- name the checks of a database's restore
+- **databases:** say how a MySQL dump is loaded
+- **adr:** record the registry sign-ins
+- **docker:** explain the registry sign-ins
+- **security:** add the registry sign-ins
+- **dev:** say how a module pulls images
+- **baseline:** say what sends a message
+- **accessibility:** cite the Security pages
+- **adr:** record how hosts are checked
+- **security:** model the security check
+- **baseline:** say what is read and what is not
+- **accessibility:** cite the security walks
+- **baseline:** say where findings are shown
+- **users:** name the button as the page does
+- **monitors:** explain outages and alerts
+- **monitors:** order the command line section
+- **adr:** add 0022 on monitoring and audit
+- **security:** model the threats of monitors
+- **monitors:** explain certificates and limits
+- **user:** say what monitors do to alerts, hosts
+- name the monitors in the README
+- **cloudflare:** explain the DNS records
+- **security:** add the threats to DNS records
+- **adr:** record locks and names of DNS changes
+- say what a log and an image name show
+- **users:** say what an operator may do
+- **security:** say what a host is trusted with
+- decide what a backup run may remove
+- **backups:** tidy what is said on shared hosts
+- **backups:** name the new marks in the table
+- **backups:** say when a restore fails for others
+- **databases:** describe the way to a new major
+- **stacks:** describe how a stack comes back
+- **stacks:** say when a fetch counts as timeout
+- say what a stop and an update cut off
+- **wireguard:** explain networks and their states
+- **firewall:** say what a WireGuard network opens
+- **user:** say what a host's end does to networks
+- **adr:** record how WireGuard networks are kept
+- **security:** model WireGuard networks
+- name the private networks in the README
+- **wireguard:** name the undo and the network's id
+- **adr:** record addresses, ports and devices
+- **security:** put WireGuard after the new areas
+- **headscale:** explain names and joins
+- **headscale:** explain updates and relays
+- **headscale:** write the guide
+- say what Headscale changes elsewhere
+- **adr:** record how Headscale is run
+- **security:** model the Headscale servers
+- name Headscale in the README
+- **headscale:** name the image and its registry
+- **headscale:** correct details of the guide
+- **headscale:** say when a cut-off change ends
+- wrap what Headscale added to other pages
+- **adr:** put ADR 0024's index entry in one line
+- **cloudflare:** say when the DNS pages read
+- **core:** say how to keep older undos open
+- **baseline:** correct three statements
+- **notify:** say when an alert is sent again
+- **firewall:** say who reaches a tunnel's address
+- **api:** bring the WireGuard shapes up to date
+- **api:** follow the control server's fields
+- **security:** name what a move leaves open
+- wrap two paragraphs again
+- sign in before the stacks come back
+- say what the roles mean for new pages
+- say what a stop does to the new features
+- **wireguard:** say how hosts wait and fail
+- **security:** say what a hung host delays
+- **api:** add gateOnly to the Docker repair
+- **adr:** record Docker's nftables firewall
+- **security:** model Docker on nftables
+- **user:** explain Docker's firewall backends
+- name the install's box and link ADR 25
+- **backups:** say how an owner gets in again
+- **lifecycle:** say when a step's secret goes
+- **security:** name a made-up DERP name
+- **api:** regenerate the schemas
+- follow the corrections for nftables
+- **firewall:** explain the refusals left out
+- **readme:** name Docker's nftables backend
+- **users:** name the button Add user
+- **monitors:** say a cut-off host has one alert
+- **firewall:** explain two reasons for nftables
 ## 1.0.0-rc.5 - 2026-11-18
 
 ### Features

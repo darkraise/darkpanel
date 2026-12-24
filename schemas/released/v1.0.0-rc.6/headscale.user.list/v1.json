@@ -1,0 +1,72 @@
+{
+  "name": "headscale.user.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UserListInput",
+    "$defs": {
+      "UserListInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Users",
+    "$defs": {
+      "User": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The user's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The user's name, which the policy writes with an @ after it."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices belong to the user."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the user was added."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "devices",
+          "createdAt"
+        ]
+      },
+      "Users": {
+        "properties": {
+          "users": {
+            "items": {
+              "$ref": "#/$defs/User"
+            },
+            "type": "array",
+            "description": "The users by name."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether there are more than the 1,000 listed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "users",
+          "truncated"
+        ]
+      }
+    }
+  }
+}

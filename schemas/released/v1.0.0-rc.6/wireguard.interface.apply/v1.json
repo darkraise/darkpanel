@@ -1,0 +1,232 @@
+{
+  "name": "wireguard.interface.apply",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/InterfaceApplyInput",
+    "$defs": {
+      "GuardContext": {
+        "properties": {
+          "client": {
+            "$ref": "#/$defs/Peer"
+          },
+          "via": {
+            "$ref": "#/$defs/ProxyPath"
+          },
+          "panelListen": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          },
+          "agentListen": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "type": "string",
+              "format": "ip-address"
+            },
+            "type": "array"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "InterfaceApplyInput": {
+        "properties": {
+          "guard": {
+            "$ref": "#/$defs/GuardContext"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "network": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The network's id."
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z]([a-z0-9-]{0,10}[a-z0-9])?$",
+            "description": "The network's name. The interface is called wg-\u003cname\u003e."
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "description": "Stands for these settings. The host keeps it and answers it, without a meaning for itself."
+          },
+          "address": {
+            "type": "string",
+            "format": "ip-prefix",
+            "description": "The host's address in the network, with the length of the range."
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1024
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 1420,
+            "minimum": 1280
+          },
+          "retireKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9+/]{43}=$",
+            "description": "A public key the host must not use any more. If it does, it makes a new pair."
+          },
+          "cut": {
+            "type": "boolean",
+            "description": "Only take away the peers that are not in the list."
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/$defs/InterfacePeer"
+            },
+            "type": "array",
+            "maxItems": 163
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "network",
+          "name",
+          "revision",
+          "address",
+          "port",
+          "mtu",
+          "peers"
+        ]
+      },
+      "InterfacePeer": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The name of the host or device, for people."
+          },
+          "publicKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9+/]{43}=$"
+          },
+          "address": {
+            "type": "string",
+            "format": "ip-address",
+            "description": "Its address in the network, the only one it may use."
+          },
+          "endpoint": {
+            "type": "string",
+            "format": "ip-address-port",
+            "description": "Where it is reached; left out when it has to connect by itself."
+          },
+          "keepalive": {
+            "type": "integer",
+            "description": "Seconds between two packets that keep firewalls on the way open; none when left out."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "publicKey",
+          "address"
+        ]
+      },
+      "Peer": {
+        "properties": {
+          "addr": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "addr",
+          "port"
+        ]
+      },
+      "ProxyPath": {
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "proxyAddr": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "listenerAddr": {
+            "type": "string",
+            "format": "ip-address-port"
+          },
+          "public": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/InterfaceApplied",
+    "$defs": {
+      "InterfaceApplied": {
+        "properties": {
+          "network": {
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string",
+            "description": "The host's public key. The private one stays on the host."
+          },
+          "revision": {
+            "type": "string",
+            "description": "The revision the host holds now; empty after a cut."
+          }
+        },
+        "type": "object",
+        "required": [
+          "network",
+          "publicKey",
+          "revision"
+        ]
+      }
+    }
+  }
+}

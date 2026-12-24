@@ -1,0 +1,376 @@
+{
+  "name": "backups.destination.create",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DestinationInput",
+    "$defs": {
+      "B2Input": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The bucket: 6 to 50 letters, digits or hyphens."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "A path inside the bucket; the host repositories lie below it."
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The bucket's region, such as us-west-004."
+          },
+          "keyId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The application key's id."
+          },
+          "applicationKey": {
+            "type": "string",
+            "description": "The application key; write-only, required on create, and an update keeps a stored one it omits.",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bucket",
+          "region",
+          "keyId"
+        ]
+      },
+      "DestinationInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$",
+            "description": "The name: 1 to 48 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "b2",
+              "sftp"
+            ],
+            "description": "The destination kind."
+          },
+          "s3": {
+            "$ref": "#/$defs/S3Input",
+            "description": "The settings of an s3 destination."
+          },
+          "b2": {
+            "$ref": "#/$defs/B2Input",
+            "description": "The settings of a b2 destination."
+          },
+          "sftp": {
+            "$ref": "#/$defs/SFTPInput",
+            "description": "The settings of an sftp destination."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ]
+      },
+      "S3Input": {
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The S3 endpoint, an https URL of a host and optional port."
+          },
+          "bucket": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The bucket: 3 to 63 lower case letters, digits, dots or hyphens."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "A path inside the bucket; the host repositories lie below it."
+          },
+          "region": {
+            "type": "string",
+            "description": "The bucket's region, when the provider needs one."
+          },
+          "accessKeyId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The access key id."
+          },
+          "secretKey": {
+            "type": "string",
+            "description": "The secret access key; write-only, required on create, and an update keeps a stored one it omits.",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "endpoint",
+          "bucket",
+          "accessKeyId"
+        ]
+      },
+      "SFTPInput": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The server's host name or IP address."
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535,
+            "minimum": 1,
+            "description": "The SSH port; 22 when omitted."
+          },
+          "user": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The user to sign in as."
+          },
+          "basePath": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An absolute, clean path; the host repositories lie below it."
+          },
+          "knownHosts": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The server's known_hosts line, naming the host (as [host]:port off port 22)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host",
+          "user",
+          "basePath",
+          "knownHosts"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Destination",
+    "$defs": {
+      "B2View": {
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "applicationKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "prefix",
+          "region",
+          "keyId",
+          "applicationKeyStored"
+        ]
+      },
+      "Destination": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outOfDate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settingUp": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts."
+          },
+          "newerCredentials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold."
+          },
+          "credentialsWithheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, give the controller the password of its recovery kit with backups.repo.adopt: the host keeps its backup plans and is sent the credentials from then on. backups.destination.delete takes these hosts in giveUp."
+          },
+          "withoutPassword": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups."
+          },
+          "elsewhere": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did."
+          },
+          "cannotForget": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/S3View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b2": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/B2View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sftp": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/SFTPView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "hosts",
+          "outOfDate",
+          "createdAt"
+        ]
+      },
+      "S3View": {
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "accessKeyId": {
+            "type": "string"
+          },
+          "secretKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "endpoint",
+          "bucket",
+          "prefix",
+          "region",
+          "accessKeyId",
+          "secretKeyStored"
+        ]
+      },
+      "SFTPView": {
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "user",
+          "basePath",
+          "knownHosts",
+          "publicKey"
+        ]
+      }
+    }
+  }
+}

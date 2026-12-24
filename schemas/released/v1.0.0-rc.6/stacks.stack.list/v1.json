@@ -1,0 +1,225 @@
+{
+  "name": "stacks.stack.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/StackList",
+    "$defs": {
+      "AutoAttempt": {
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "started",
+              "succeeded",
+              "failed",
+              "refused"
+            ],
+            "description": "How the attempt ended; started while its change is still running."
+          },
+          "code": {
+            "type": "string",
+            "description": "The error code of a failed or refused attempt."
+          },
+          "changeId": {
+            "type": "string",
+            "description": "The deploy change; empty for a refused plan, which made none."
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit",
+          "result",
+          "code",
+          "changeId",
+          "at"
+        ]
+      },
+      "StackList": {
+        "properties": {
+          "stacks": {
+            "items": {
+              "$ref": "#/$defs/StackRow"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stacks"
+        ]
+      },
+      "StackRow": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "subdirectory": {
+            "type": "string"
+          },
+          "composeFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "auth": {
+            "type": "string"
+          },
+          "pollMinutes": {
+            "type": "integer"
+          },
+          "healthWaitMinutes": {
+            "type": "integer"
+          },
+          "autoDeploy": {
+            "type": "boolean"
+          },
+          "autoDue": {
+            "type": "boolean",
+            "description": "The branch head waits for an automatic deploy: auto-deploy is on, a person has tried a first deploy, and the head is new since the last automatic deploy and the last deploy by a person. When the plan of its automatic deploy was cut short, as by a time limit, it waits once more from the next fetch on, and when a registry refused the deploy, once a sign-in was made or accepted after it began."
+          },
+          "trusted": {
+            "type": "boolean",
+            "description": "The untrusted stack policy is off for the stack: its containers can hold root on the host."
+          },
+          "hostKey": {
+            "type": "string",
+            "description": "How an SSH repository's host key is trusted: pinned, or on first use."
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deployed": {
+            "type": "string",
+            "description": "The commit the stack runs, empty before its first deploy."
+          },
+          "deployedAt": {
+            "type": "string",
+            "description": "When the stack started running that commit."
+          },
+          "head": {
+            "type": "string",
+            "description": "The branch head at the last fetch that succeeded, empty before the first."
+          },
+          "behind": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The commits of the branch after the deployed one, from the last fetch; 50 means 50 or more. Null when unknown until the next fetch."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The stack's containers that run; null when Docker did not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "containers": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "The stack's containers, running or not; null when Docker did not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fetchedAt": {
+            "type": "string",
+            "description": "When the last fetch ran, empty before the first."
+          },
+          "fetchResult": {
+            "type": "string",
+            "enum": [
+              "",
+              "ok",
+              "auth_failed",
+              "host_key_mismatch",
+              "timeout",
+              "unreachable"
+            ]
+          },
+          "auto": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/AutoAttempt",
+                "description": "The last automatic deploy, null when there was none since a person deployed and while a plan that was cut short waits to be made once more."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "repository",
+          "branch",
+          "subdirectory",
+          "composeFiles",
+          "profiles",
+          "auth",
+          "pollMinutes",
+          "healthWaitMinutes",
+          "autoDeploy",
+          "autoDue",
+          "trusted",
+          "createdAt",
+          "deployed",
+          "deployedAt",
+          "head",
+          "behind",
+          "running",
+          "containers",
+          "fetchedAt",
+          "fetchResult",
+          "auto"
+        ]
+      }
+    }
+  }
+}

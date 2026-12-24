@@ -1,0 +1,100 @@
+{
+  "name": "core.user.create",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": true,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/UserCreateInput",
+    "$defs": {
+      "UserCreateInput": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "description": "The user's name: lower-case letters, digits, dot, underscore and hyphen, starting with a letter or digit, at most 64 characters."
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 12,
+            "description": "The password, 12 to 128 characters.",
+            "writeOnly": true,
+            "x-secret": true
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "description": "admin, the default, has every scope on every host; member starts with no grants."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Enrollment",
+    "$defs": {
+      "Enrollment": {
+        "properties": {
+          "user": {
+            "$ref": "#/$defs/User",
+            "description": "The user, pending until core.user.activate confirms a code."
+          },
+          "totpSecret": {
+            "type": "string",
+            "description": "The TOTP secret in unpadded base32, for an authenticator app; shown only once.",
+            "x-secret": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "totpSecret"
+        ]
+      },
+      "User": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "True while core.user.disable keeps the user from signing in."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "role",
+          "state",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

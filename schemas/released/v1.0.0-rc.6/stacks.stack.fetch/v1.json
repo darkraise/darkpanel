@@ -1,0 +1,108 @@
+{
+  "name": "stacks.stack.fetch",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/FetchInput",
+    "$defs": {
+      "FetchInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "description": "The stack's name."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/FetchOutput",
+    "$defs": {
+      "Commit": {
+        "properties": {
+          "hash": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hash",
+          "subject",
+          "author",
+          "date"
+        ]
+      },
+      "FetchOutput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "deployed": {
+            "type": "string",
+            "description": "The deployed commit, empty before the first deploy."
+          },
+          "head": {
+            "type": "string",
+            "description": "The branch head at the last fetch that succeeded."
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/$defs/Commit"
+            },
+            "type": "array",
+            "description": "Up to 50 commits after the deployed commit, newest first; none before the first deploy."
+          },
+          "fetchedAt": {
+            "type": "string",
+            "description": "When the last fetch ran, success or not; empty before the first."
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "",
+              "ok",
+              "auth_failed",
+              "host_key_mismatch",
+              "timeout",
+              "unreachable"
+            ],
+            "description": "How the last fetch ended."
+          },
+          "hostKeyFingerprint": {
+            "type": "string",
+            "description": "The SHA256 fingerprint of the SSH server key the stack checks: the pasted one, or the one trusted on first use."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "deployed",
+          "head",
+          "commits",
+          "fetchedAt",
+          "result"
+        ]
+      }
+    }
+  }
+}

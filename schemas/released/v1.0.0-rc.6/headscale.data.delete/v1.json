@@ -1,0 +1,36 @@
+{
+  "name": "headscale.data.delete",
+  "version": 1,
+  "class": "irreversible",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DataDeleteInput",
+    "$defs": {
+      "DataDeleteInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DataDeleted",
+    "$defs": {
+      "DataDeleted": {
+        "properties": {
+          "volume": {
+            "type": "string",
+            "description": "The volume that is gone."
+          }
+        },
+        "type": "object",
+        "required": [
+          "volume"
+        ]
+      }
+    }
+  }
+}

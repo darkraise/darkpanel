@@ -1,0 +1,53 @@
+{
+  "name": "databases.instance.start",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NameInput",
+    "$defs": {
+      "NameInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "description": "The instance's name."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RunState",
+    "$defs": {
+      "RunState": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "The container's state, such as running or exited."
+          },
+          "health": {
+            "type": "string",
+            "description": "The healthcheck's result: healthy, or starting when the instance was still starting when the action stopped waiting."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "state"
+        ]
+      }
+    }
+  }
+}

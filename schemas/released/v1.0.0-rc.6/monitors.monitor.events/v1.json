@@ -1,0 +1,100 @@
+{
+  "name": "monitors.monitor.events",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/EventsInput",
+    "$defs": {
+      "EventsInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The monitor's id."
+          },
+          "before": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only events before this time, such as the next of the page before; the newest when left out."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/EventList",
+    "$defs": {
+      "Event": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "up",
+              "down",
+              "unmeasured",
+              "paused"
+            ],
+            "description": "The state that began."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Why, in words; empty for up, paused and waiting."
+          },
+          "seconds": {
+            "type": "integer",
+            "description": "How long it lasted, or has lasted so far."
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "state",
+          "detail",
+          "seconds"
+        ]
+      },
+      "EventList": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/$defs/Event"
+            },
+            "type": "array",
+            "description": "At most 50, the newest first."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "The before of the next page; null on the last."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "events",
+          "next"
+        ]
+      }
+    }
+  }
+}

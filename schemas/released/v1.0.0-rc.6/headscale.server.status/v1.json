@@ -1,0 +1,327 @@
+{
+  "name": "headscale.server.status",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/StatusInput",
+    "$defs": {
+      "StatusInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Status",
+    "$defs": {
+      "KeptData": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The name of the server it belongs to; empty when it does not say."
+          },
+          "version": {
+            "type": "string",
+            "description": "The release of Headscale that wrote it."
+          },
+          "usable": {
+            "type": "boolean",
+            "description": "Whether this release of Darkpanel can run a server on it."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it cannot."
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "version",
+          "usable",
+          "reason"
+        ]
+      },
+      "Relay": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host that runs the relay."
+          },
+          "regionId": {
+            "type": "integer",
+            "maximum": 999,
+            "minimum": 900,
+            "description": "The id of its region, 900 to 999."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The code of its region, such as home."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The name of its region."
+          },
+          "hostName": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "The relay's DNS name, or its public IP address."
+          },
+          "ipv4": {
+            "type": "string",
+            "description": "Its IPv4 address, when devices are not to look the name up."
+          },
+          "ipv6": {
+            "type": "string",
+            "description": "Its IPv6 address, when devices are not to look the name up."
+          },
+          "certName": {
+            "type": "string",
+            "description": "The pin of its certificate, sha256-raw: and 64 hexadecimal digits, when no authority signed it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "regionId",
+          "code",
+          "name",
+          "hostName"
+        ]
+      },
+      "Status": {
+        "properties": {
+          "deployed": {
+            "type": "boolean",
+            "description": "Whether the host runs a Headscale server. Without one the facts about it are empty."
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "",
+              "creating",
+              "ready",
+              "updating"
+            ],
+            "description": "creating: it is being set up; updating: it is being updated."
+          },
+          "url": {
+            "type": "string",
+            "description": "Where devices sign in, such as https://hs.example.com."
+          },
+          "domain": {
+            "type": "string",
+            "description": "The server's name."
+          },
+          "baseDomain": {
+            "type": "string",
+            "description": "What the names of its devices end in."
+          },
+          "address": {
+            "type": "string",
+            "description": "The address on its host where the server listens, at port 8080."
+          },
+          "proxy": {
+            "type": "string",
+            "enum": [
+              "",
+              "npm",
+              "own"
+            ],
+            "description": "npm: Darkpanel publishes it through Nginx Proxy Manager; own: a proxy of yours does."
+          },
+          "container": {
+            "type": "string",
+            "enum": [
+              "",
+              "running",
+              "stopped",
+              "restarting",
+              "missing"
+            ],
+            "description": "restarting: it ends again and again; missing: it is gone, though nobody removed the server."
+          },
+          "busy": {
+            "type": "string",
+            "enum": [
+              "",
+              "backup",
+              "restore"
+            ],
+            "description": "What the server is stopped for; empty when it is not."
+          },
+          "healthy": {
+            "type": "boolean",
+            "description": "Whether the server answers on its host."
+          },
+          "serverKey": {
+            "type": "string",
+            "description": "The server's public key. A name leads to this server only when it shows this key."
+          },
+          "version": {
+            "type": "string",
+            "description": "The release of Headscale it runs, such as 0.29.9."
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "",
+              "ok",
+              "expiring",
+              "refused",
+              "unknown"
+            ],
+            "description": "The API key that Darkpanel holds and renews by itself. expiring: a renewal is due, since it ends soon or an older key is still to be deleted; unknown: the server does not answer."
+          },
+          "keyExpires": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When that key expires."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "How many devices it knows; null while it does not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodesOnline": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "How many of them are connected; null while it does not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cacheLine": {
+            "oneOf": [
+              {
+                "type": "boolean",
+                "description": "Whether its policy lets a device keep its addresses when it restarts while the server is down; null while it does not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "relays": {
+            "items": {
+              "$ref": "#/$defs/Relay"
+            },
+            "type": "array",
+            "description": "The DERP servers of the fleet that its devices use."
+          },
+          "network": {
+            "type": "string",
+            "description": "The Docker network of the server, which a proxy in a container has to join."
+          },
+          "image": {
+            "type": "string",
+            "description": "The image it runs."
+          },
+          "pinnedImage": {
+            "type": "string",
+            "description": "The image that this release of Darkpanel runs. An update is due when it is another one."
+          },
+          "users": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "description": "How many users it knows; null while it does not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "relaysFrom": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the list of Tailscale's public relays was read; null when the devices do not use them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastError": {
+            "type": "string",
+            "description": "Why the server does not run, such as the last line of its log; at most 300 characters."
+          },
+          "dataMissing": {
+            "type": "boolean",
+            "description": "Whether the server's data is gone too, so that it cannot be started again before a backup is restored."
+          },
+          "otherConfig": {
+            "type": "boolean",
+            "description": "Whether the server runs with other relays or settings than Darkpanel gave it, such as those of a restored backup. A restart puts that right."
+          },
+          "keptData": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/KeptData",
+                "description": "What an earlier server left on this host; null when that is nothing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "deployed",
+          "phase",
+          "url",
+          "domain",
+          "baseDomain",
+          "address",
+          "proxy",
+          "container",
+          "busy",
+          "healthy",
+          "serverKey",
+          "version",
+          "key",
+          "keyExpires",
+          "nodes",
+          "nodesOnline",
+          "cacheLine",
+          "relays",
+          "network",
+          "image",
+          "pinnedImage",
+          "users",
+          "relaysFrom",
+          "lastError",
+          "dataMissing",
+          "otherConfig",
+          "keptData"
+        ]
+      }
+    }
+  }
+}

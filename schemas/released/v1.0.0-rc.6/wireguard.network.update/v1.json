@@ -1,0 +1,217 @@
+{
+  "name": "wireguard.network.update",
+  "version": 1,
+  "class": "compensable",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NetworkUpdateInput",
+    "$defs": {
+      "GuardContext": {
+        "properties": {
+          "client": {
+            "$ref": "#/$defs/Peer"
+          },
+          "via": {
+            "$ref": "#/$defs/ProxyPath"
+          },
+          "panelListen": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          },
+          "agentListen": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          },
+          "agentPeers": {
+            "items": {
+              "type": "string",
+              "format": "ip-address"
+            },
+            "type": "array"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "NetworkUpdateInput": {
+        "properties": {
+          "guard": {
+            "$ref": "#/$defs/GuardContext"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "network": {
+            "type": "string",
+            "description": "The network's name."
+          },
+          "hostsOpen": {
+            "type": "boolean",
+            "description": "Whether the hosts may reach every port of each other."
+          },
+          "devicesOpen": {
+            "type": "boolean",
+            "description": "Whether a device may reach every port of its hosts."
+          },
+          "mtu": {
+            "type": "integer",
+            "maximum": 1420,
+            "minimum": 1280,
+            "description": "The largest packet inside the tunnels."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "network"
+        ]
+      },
+      "Peer": {
+        "properties": {
+          "addr": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "addr",
+          "port"
+        ]
+      },
+      "ProxyPath": {
+        "properties": {
+          "exposureId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "proxyAddr": {
+            "type": "string",
+            "format": "ip-address"
+          },
+          "listenerAddr": {
+            "type": "string",
+            "format": "ip-address-port"
+          },
+          "public": {
+            "items": {
+              "type": "string",
+              "format": "ip-address-port"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "exposureId",
+          "kind",
+          "proxyAddr",
+          "listenerAddr",
+          "public"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Network",
+    "$defs": {
+      "Network": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "description": "The UDP port of the hosts, but for those where it was taken."
+          },
+          "mtu": {
+            "type": "integer"
+          },
+          "hostsOpen": {
+            "type": "boolean",
+            "description": "Whether the hosts may reach every port of each other."
+          },
+          "devicesOpen": {
+            "type": "boolean",
+            "description": "Whether a device may reach every port of its hosts."
+          },
+          "hosts": {
+            "type": "integer",
+            "description": "How many hosts it has."
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices it has."
+          },
+          "connected": {
+            "type": "integer",
+            "description": "How many pairs of hosts are connected."
+          },
+          "pairs": {
+            "type": "integer",
+            "description": "How many pairs of hosts there are, without those that cannot reach each other."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "attention",
+              "working",
+              "waiting",
+              "ok"
+            ],
+            "description": "attention: something needs a step; working: a host is being set up; waiting: a host is not there."
+          },
+          "stateDetail": {
+            "type": "string",
+            "description": "What the state is about, in words; empty when there is nothing to add."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "range",
+          "port",
+          "mtu",
+          "hostsOpen",
+          "devicesOpen",
+          "hosts",
+          "devices",
+          "connected",
+          "pairs",
+          "state",
+          "stateDetail",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

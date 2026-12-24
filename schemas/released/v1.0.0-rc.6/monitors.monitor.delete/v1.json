@@ -1,0 +1,50 @@
+{
+  "name": "monitors.monitor.delete",
+  "version": 1,
+  "class": "irreversible",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/IDInput",
+    "$defs": {
+      "IDInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The monitor's id."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Named",
+    "$defs": {
+      "Named": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The monitor's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The monitor's name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ]
+      }
+    }
+  }
+}

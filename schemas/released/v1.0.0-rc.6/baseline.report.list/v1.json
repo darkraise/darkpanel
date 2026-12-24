@@ -1,0 +1,199 @@
+{
+  "name": "baseline.report.list",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/List",
+    "$defs": {
+      "Attempt": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "nextAt": {
+            "type": "string",
+            "description": "When it is tried again; empty when that is as soon as the host is connected, and for a host that is not checked any more."
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "reason",
+          "nextAt"
+        ]
+      },
+      "Counts": {
+        "properties": {
+          "critical": {
+            "type": "integer"
+          },
+          "high": {
+            "type": "integer"
+          },
+          "medium": {
+            "type": "integer"
+          },
+          "low": {
+            "type": "integer"
+          },
+          "accepted": {
+            "type": "integer"
+          },
+          "unknown": {
+            "type": "integer",
+            "description": "Checks that could not be made, or only in part. They have not passed."
+          },
+          "passed": {
+            "type": "integer"
+          },
+          "notApplicable": {
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "accepted",
+          "unknown",
+          "passed",
+          "notApplicable"
+        ]
+      },
+      "List": {
+        "properties": {
+          "hosts": {
+            "items": {
+              "$ref": "#/$defs/Row"
+            },
+            "type": "array",
+            "description": "Every host the caller may read, by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "hosts"
+        ]
+      },
+      "Row": {
+        "properties": {
+          "hostId": {
+            "type": "string"
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "checked",
+              "never",
+              "failed",
+              "off",
+              "old_agent",
+              "pending",
+              "revoked"
+            ],
+            "description": "As in baseline.report.get."
+          },
+          "checking": {
+            "type": "string",
+            "enum": [
+              "",
+              "waiting",
+              "running"
+            ]
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "description": "When the host was last seen; empty when it never was."
+          },
+          "failed": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Attempt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/$defs/Counts",
+            "description": "Of the last report of a host in the state checked; zero in any other."
+          },
+          "worst": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Worst",
+                "description": "The most severe open finding; null when none is open."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "hostId",
+          "hostName",
+          "state",
+          "checking",
+          "checkedAt",
+          "lastSeenAt",
+          "failed",
+          "counts",
+          "worst"
+        ]
+      },
+      "Worst": {
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "unconfirmed": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "severity",
+          "unconfirmed"
+        ]
+      }
+    }
+  }
+}

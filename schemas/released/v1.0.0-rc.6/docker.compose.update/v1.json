@@ -1,0 +1,64 @@
+{
+  "name": "docker.compose.update",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ComposeUpdateInput",
+    "$defs": {
+      "ComposeUpdateInput": {
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
+            "description": "A recorded Compose project."
+          },
+          "autoDigest": {
+            "type": "string",
+            "description": "Set by an automatic update: the registry digests it updates to, recorded with its attempt."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ComposeUpdated",
+    "$defs": {
+      "ComposeUpdated": {
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The services the update acted on: those that ran, and the jobs whose end one of them waits for."
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The services that run another image now."
+          }
+        },
+        "type": "object",
+        "required": [
+          "project",
+          "services",
+          "changed"
+        ]
+      }
+    }
+  }
+}

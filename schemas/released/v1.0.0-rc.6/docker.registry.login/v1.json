@@ -1,0 +1,79 @@
+{
+  "name": "docker.registry.login",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RegistryLoginInput",
+    "$defs": {
+      "RegistryLoginInput": {
+        "properties": {
+          "registry": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "description": "The registry: what stands before the first slash of its images, such as ghcr.io or registry.example.com:5000, and docker.io for Docker Hub."
+          },
+          "user": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "description": "The registry's user. A name holds no colon."
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1,
+            "description": "The user's password or token. It is stored sealed, and no read returns it.",
+            "writeOnly": true,
+            "x-secret": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "registry",
+          "user",
+          "password"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RegistryLogin",
+    "$defs": {
+      "RegistryLogin": {
+        "properties": {
+          "registry": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "unchecked"
+            ],
+            "description": "accepted: the registry takes the sign-in. unchecked: it takes any password or did not say whether it looks at them, so a wrong one shows only at a pull."
+          },
+          "replaced": {
+            "type": "boolean",
+            "description": "The host had a sign-in to the registry before."
+          }
+        },
+        "type": "object",
+        "required": [
+          "registry",
+          "user",
+          "state",
+          "replaced"
+        ]
+      }
+    }
+  }
+}

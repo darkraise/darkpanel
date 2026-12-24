@@ -1,0 +1,85 @@
+{
+  "name": "backups.restore.copy",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RestoreCopyInput",
+    "$defs": {
+      "RestoreCopyInput": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination id of the host's repository."
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8,64}$",
+            "description": "The snapshot's id."
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "The files and directories to restore, absolute; the whole snapshot when empty."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repo",
+          "snapshot"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/RestoredCopy",
+    "$defs": {
+      "RestoredCopy": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The restore's id, which backups.restore.delete asks for as its phrase."
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "The paths that were chosen; empty for the whole snapshot."
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "description": "The bytes of the files restored, as restic counted them before the restore."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "snapshot",
+          "paths",
+          "path",
+          "size",
+          "createdAt"
+        ]
+      }
+    }
+  }
+}

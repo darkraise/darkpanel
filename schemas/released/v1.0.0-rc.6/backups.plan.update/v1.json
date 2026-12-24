@@ -1,0 +1,167 @@
+{
+  "name": "backups.plan.update",
+  "version": 1,
+  "class": "compensable",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/PlanUpdateInput",
+    "$defs": {
+      "PlanUpdateInput": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "description": "The plan to change."
+          },
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination id of the host's repository the plan backs up into from now on. Its snapshots so far stay in the one before."
+          },
+          "sources": {
+            "$ref": "#/$defs/Sources",
+            "description": "All that the plan backs up from now on. The snapshots of what it no longer backs up together stay in the repository."
+          },
+          "excludes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "description": "All its restic exclude patterns from now on, at most 50."
+          },
+          "schedule": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "A systemd calendar expression."
+          },
+          "randomDelaySeconds": {
+            "type": "integer",
+            "maximum": 21600,
+            "minimum": 0,
+            "description": "Delay each run by up to this many seconds, at most 6 hours."
+          },
+          "retention": {
+            "$ref": "#/$defs/Retention",
+            "description": "All the snapshots to keep from now on; a period left out here keeps none. The next run removes what this no longer keeps."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "maximum": 86400,
+            "minimum": 600,
+            "description": "How long a run may take, 10 minutes to 24 hours."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "slug"
+        ]
+      },
+      "Retention": {
+        "properties": {
+          "last": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "hourly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "daily": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "weekly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "monthly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          },
+          "yearly": {
+            "type": "integer",
+            "maximum": 10000,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "Sources": {
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Absolute, clean paths on the host."
+          },
+          "volumes": {
+            "items": {
+              "$ref": "#/$defs/VolumeSource"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Docker volumes, by name."
+          },
+          "instances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "description": "Managed database instances; every database of each is dumped."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "VolumeSource": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "stopContainers": {
+            "type": "boolean",
+            "description": "Stop the containers that mount the volume while it is read."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/PlanChanged",
+    "$defs": {
+      "PlanChanged": {
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug"
+        ]
+      }
+    }
+  }
+}

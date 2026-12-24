@@ -1,0 +1,113 @@
+{
+  "name": "backups.snapshot.list",
+  "version": 1,
+  "class": "read",
+  "side": "agent",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SnapshotListInput",
+    "$defs": {
+      "SnapshotListInput": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination id of the host's repository."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "The cursor of the page before; empty for the newest snapshots."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repo"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/SnapshotList",
+    "$defs": {
+      "Snapshot": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "files",
+              "volume",
+              "db"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "What was backed up: paths and volumes, a volume, or instance/database."
+          },
+          "size": {
+            "type": "integer",
+            "description": "The bytes the snapshot holds."
+          },
+          "preRestoreOf": {
+            "type": "string"
+          },
+          "otherHost": {
+            "type": "boolean",
+            "description": "Taken by another host that uses the repository, or by this one before it was enrolled anew."
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "restic could not read every file when the snapshot was taken, so it lacks some, or a container used the volume meanwhile."
+          },
+          "unconfirmed": {
+            "type": "boolean",
+            "description": "A database dump that no record of this host confirms as complete, such as one from before the host was rebuilt or put back to an older image: it is restored only as a copy or into a new database."
+          },
+          "superuserNeeded": {
+            "type": "string",
+            "description": "A dump of a PostgreSQL database: what PostgreSQL refused, for want of rights, in the newest restore of it that ran without superuser rights. Filled for admins of the host only."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "time",
+          "kind",
+          "source",
+          "size"
+        ]
+      },
+      "SnapshotList": {
+        "properties": {
+          "snapshots": {
+            "items": {
+              "$ref": "#/$defs/Snapshot"
+            },
+            "type": "array"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pass it to read the next page; absent on the last one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshots"
+        ]
+      }
+    }
+  }
+}

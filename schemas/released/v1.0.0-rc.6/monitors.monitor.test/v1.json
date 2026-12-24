@@ -1,0 +1,151 @@
+{
+  "name": "monitors.monitor.test",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/TestInput",
+    "$defs": {
+      "Check": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Names the check in the answer; each id stands once in a batch."
+          },
+          "kind": {
+            "type": "string",
+            "description": "http | tcp | tls | ping."
+          },
+          "target": {
+            "type": "string",
+            "description": "A URL for http, host:port for tcp and tls, a host for ping."
+          },
+          "serverName": {
+            "type": "string",
+            "description": "tls: the name to ask for and to verify, when it is not the target's host."
+          },
+          "expectStatus": {
+            "type": "string",
+            "description": "http: the accepted codes and ranges, such as 200-299,401; empty for 200-299."
+          },
+          "expectText": {
+            "type": "string",
+            "description": "http: a text the first 1 MiB of the answer must hold."
+          },
+          "noRedirects": {
+            "type": "boolean",
+            "description": "http: take a redirect as the answer instead of following it."
+          },
+          "acceptUntrusted": {
+            "type": "boolean",
+            "description": "http and tls: a certificate that is not valid is reported and does not fail the check."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "1 to 30."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "target",
+          "timeoutSeconds"
+        ]
+      },
+      "TestInput": {
+        "properties": {
+          "placeId": {
+            "type": "string",
+            "description": "The host to check from; the controller's own when left out."
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/$defs/Check"
+            },
+            "type": "array",
+            "description": "1 to 100."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "checks"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/TestOutput",
+    "$defs": {
+      "TestOutput": {
+        "properties": {
+          "problem": {
+            "type": "string",
+            "description": "Why nothing was checked, in words; empty when the host checked."
+          },
+          "results": {
+            "items": {
+              "$ref": "#/$defs/Tested"
+            },
+            "type": "array",
+            "description": "One for each check, in order; empty with a problem."
+          }
+        },
+        "type": "object",
+        "required": [
+          "problem",
+          "results"
+        ]
+      },
+      "Tested": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The check's."
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string",
+            "description": "Why it did not pass, in words; empty when it did."
+          },
+          "ms": {
+            "type": "integer",
+            "description": "How long the answer took, in milliseconds."
+          },
+          "status": {
+            "type": "integer",
+            "description": "http: the code of the answer; 0 without one."
+          },
+          "certificateEnds": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the target's certificate ends; null when none was seen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "passed",
+          "detail",
+          "ms",
+          "status",
+          "certificateEnds"
+        ]
+      }
+    }
+  }
+}

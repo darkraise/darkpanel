@@ -1,0 +1,69 @@
+{
+  "name": "headscale.server.deploy",
+  "version": 1,
+  "class": "composite",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/DeployInput",
+    "$defs": {
+      "DeployInput": {
+        "properties": {
+          "hostId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Id of the host to run the server on. Whoever controls it controls the network of every host that joins."
+          },
+          "domain": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "The server's name, a lower-case DNS name whose record points at this host. It cannot be changed later."
+          },
+          "baseDomain": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "What the names of its devices end in; tailnet.internal when absent. It cannot be changed later."
+          },
+          "proxy": {
+            "type": "string",
+            "enum": [
+              "npm",
+              "own"
+            ],
+            "description": "npm: publish it through Nginx Proxy Manager on this host; own: a proxy of yours on this host will."
+          },
+          "useExisting": {
+            "type": "boolean",
+            "description": "Take over the data that an earlier server of this name left, with its devices, keys, policy and relays."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hostId",
+          "domain",
+          "proxy"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Deployed",
+    "$defs": {
+      "Deployed": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where devices sign in."
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ]
+      }
+    }
+  }
+}

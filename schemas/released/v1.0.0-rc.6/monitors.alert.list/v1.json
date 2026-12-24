@@ -1,0 +1,108 @@
+{
+  "name": "monitors.alert.list",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/NoInput",
+    "$defs": {
+      "NoInput": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/AlertList",
+    "$defs": {
+      "Alert": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "down",
+              "certificate",
+              "cut_off",
+              "no_result"
+            ],
+            "description": "down and certificate are about a monitor. cut_off, for a host that reaches none of its targets, and no_result, for monitors without a result for 10 minutes, are about a host that checks."
+          },
+          "monitorId": {
+            "type": "string",
+            "description": "Empty for an alert about a host that checks."
+          },
+          "hostId": {
+            "type": "string",
+            "description": "The host the monitor belongs to, or the one that checks; empty for a monitor of no host, and for the monitors that no host checks."
+          },
+          "hostName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "Such as: shop is down."
+          },
+          "detail": {
+            "type": "string",
+            "description": "In at most 90 characters: why it fires, or how long it lasted once it is resolved. For a certificate it is when that ends, the new one's once it is resolved."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "warning",
+              "critical"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "firing",
+              "resolved"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it fired, or when it was resolved."
+          },
+          "monitors": {
+            "type": "integer",
+            "description": "1 for an alert about a monitor; for one about a host, how many monitors that host checks, and for the one about monitors without such a host, how many these are, as far as the caller may read them."
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "monitorId",
+          "hostId",
+          "hostName",
+          "title",
+          "detail",
+          "severity",
+          "state",
+          "since",
+          "monitors"
+        ]
+      },
+      "AlertList": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/$defs/Alert"
+            },
+            "type": "array",
+            "description": "The firing alerts, then those resolved in the last 24 hours, each the newest first: of monitors the caller may read, and of hosts that check."
+          }
+        },
+        "type": "object",
+        "required": [
+          "alerts"
+        ]
+      }
+    }
+  }
+}

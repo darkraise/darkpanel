@@ -1,0 +1,98 @@
+{
+  "name": "cloudflare.zone.export",
+  "version": 1,
+  "class": "read",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ZoneInput",
+    "$defs": {
+      "ZoneInput": {
+        "properties": {
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The domain: its name or its id at Cloudflare."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "zone"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/ZoneExport",
+    "$defs": {
+      "ZoneExport": {
+        "properties": {
+          "zone": {
+            "$ref": "#/$defs/ZoneView",
+            "description": "The domain."
+          },
+          "text": {
+            "type": "string",
+            "description": "Its records as a BIND zone file, without the SOA record and the domain's own NS records."
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When Cloudflare answered."
+          }
+        },
+        "type": "object",
+        "required": [
+          "zone",
+          "text",
+          "readAt"
+        ]
+      },
+      "ZoneView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The domain's id at Cloudflare."
+          },
+          "name": {
+            "type": "string",
+            "description": "The domain's name; an international one in Punycode, as in the names of its records."
+          },
+          "status": {
+            "type": "string",
+            "description": "Cloudflare's word for the domain's state: initializing, pending, active or moved."
+          },
+          "type": {
+            "type": "string",
+            "description": "Who answers for the domain: full is Cloudflare alone; partial, secondary and internal are others."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Cloudflare answers for the domain, but proxies none of its records."
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether records of the domain can be changed here."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why they cannot: status, partial, secondary or internal, and from cloudflare.record.list also large (more than 5,000 records) or names (it is not known which names Darkpanel uses itself). Empty when they can."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "type",
+          "paused",
+          "editable",
+          "reason"
+        ]
+      }
+    }
+  }
+}
