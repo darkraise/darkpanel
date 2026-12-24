@@ -115,8 +115,8 @@ func (d *fakeDocker) ListContainers(_ context.Context, opts dockerapi.ListContai
 		return nil, errors.New("fakeDocker: the list leaves out stopped containers")
 	}
 	var out []dockerapi.ContainerSummary
-	for name := range d.containers {
-		out = append(out, dockerapi.ContainerSummary{ID: name})
+	for name, c := range d.containers {
+		out = append(out, dockerapi.ContainerSummary{ID: name, Names: []string{"/" + name}, Image: c.Config.Image})
 	}
 	slices.SortFunc(out, func(a, b dockerapi.ContainerSummary) int { return strings.Compare(a.ID, b.ID) })
 	return out, nil
@@ -274,6 +274,11 @@ func TestInstanceUpdate(t *testing.T) {
 
 	t.Run("plan", func(t *testing.T) {
 		r, _, _, _ := updateRig(t)
+		r.docker.edit(func() {
+			for name, image := range map[string]string{"web-db": pgRef, "shop-db": pgRef, "old-db": "postgres:15"} {
+				r.docker.containers[name] = dockerapi.ContainerJSON{ID: name, Name: "/" + name, Config: dockerapi.ContainerConfig{Image: image}}
+			}
+		})
 		warned := func() bool {
 			t.Helper()
 			pv, err := r.planOf(refUpdate, in)
@@ -288,6 +293,9 @@ func TestInstanceUpdate(t *testing.T) {
 			}
 			if !hasLine(pv.Diff, " ", "darkpanel-db-pg1-data", "kept") {
 				t.Errorf("the plan does not say the data volume is kept: %+v", pv.Diff)
+			}
+			if !hasLine(pv.Diff, " ", "the tag "+pgRef, ": shop-db, web-db") {
+				t.Errorf("the plan does not name the other containers of the tag alone: %+v", pv.Diff)
 			}
 			return hasLine(pv.Diff, " ", "no successful dump", "24 h")
 		}

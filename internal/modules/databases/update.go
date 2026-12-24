@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
@@ -186,6 +187,14 @@ func (h updateHandler) plan(ctx context.Context, env core.Env, in UpdateInput) (
 			"container is recreated from it; an undo does the same, and restores the image, not data the new version wrote",
 			h.m.d.healthWait, m.Image())},
 	}
+	others, err := h.sharing(ctx, m.Image(), container)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	if len(others) > 0 {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "the tag " + m.Image() + " is the whole host's: these containers of it run on, and get the " +
+			"new image when they are next made again: " + strings.Join(others, ", ")})
+	}
 	dumped, err := lastDump(ctx, env.DB.Read(), in.Name)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
@@ -197,6 +206,26 @@ func (h updateHandler) plan(ctx context.Context, env core.Env, in UpdateInput) (
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s", in.Name, r.Engine, r.Major, c.Image))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
+}
+
+// sharing are the containers but own that were made from the tag image, sorted
+// by name.
+func (h updateHandler) sharing(ctx context.Context, image, own string) ([]string, error) {
+	list, err := h.m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true})
+	if err != nil {
+		return nil, dockerFailure("list", "the containers of image", image, err)
+	}
+	var out []string
+	for _, c := range list {
+		if c.Image != image || len(c.Names) == 0 {
+			continue
+		}
+		if name := strings.TrimPrefix(c.Names[0], "/"); name != own {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // restore rolls instance name back to rec after an update that failed with

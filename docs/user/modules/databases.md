@@ -172,7 +172,8 @@ nothing, and the instance stays free for other changes and backups.
 
 Image tags are host-wide. An update's pull and its rollback's re-tag move
 the tag, such as `postgres:16`, for every Compose project on the host that
-names it. Another project that was not updated shows an update available and
+names it; the plan lists the other containers of the tag. Another project that
+was not updated shows an update available and
 picks up the moved tag at its next recreation.
 
 The plan warns when no successful dump of the instance is younger than 24
