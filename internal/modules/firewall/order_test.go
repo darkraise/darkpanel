@@ -25,6 +25,7 @@ func TestRuleOrderNotes(t *testing.T) {
 		{"with a range around the port", "firewall.rules.apply", `{"add":[{"id":"` + other + `","direction":"in","to":"any","action":"deny","proto":"tcp","from":"any","toPort":"20:30","family":"both"}]}`,
 			"this rule does not close what a rule before it lets in: rule "},
 		{"with a rejection", "firewall.rule.add", `"action":"reject","proto":"tcp","from":"203.0.113.0/24","toPort":"22","family":"v4"`, "this rule has no effect: rule "},
+		{"with a limit", "firewall.rule.add", `"action":"limit","proto":"tcp","from":"203.0.113.0/24","toPort":"22","family":"v4"`, "this rule has no effect: rule "},
 		{"every port of an address", "firewall.rule.add", `"action":"deny","proto":"any","from":"203.0.113.7","family":"v4"`, "this rule does not close what a rule before it lets in: rule "},
 		{"another port", "firewall.rule.add", `"action":"deny","proto":"tcp","from":"203.0.113.0/24","toPort":"23","family":"v4"`, ""},
 		{"the same way", "firewall.rule.add", `"action":"allow","proto":"tcp","from":"203.0.113.0/24","toPort":"22","family":"v4"`, ""},
@@ -64,10 +65,15 @@ func TestRuleOrderNotesWays(t *testing.T) {
 		{"a container's allowance", "allow", model.Tag(first, "ctr "+ctrRow1), "deny", "firewall.container.deny to close the port to some addresses, or remove the container rule with firewall.container.remove"},
 		{"a container's deny", "deny", model.Tag(first, "ctr "+ctrRow1), "allow", remove},
 		{"a rule of Darkpanel", "allow", model.Tag(first, "web"), "deny", "Delete that one and add it again"},
+		{"an allowance after a limit", "limit", model.Tag(first, "web"), "allow", "Delete that one and add it again"},
 		{"a manual rule with such a comment", "allow", "ctr " + ctrRow1, "deny", "Delete that one and add it again"},
 	} {
+		route, iface := "route:", "out_docker0"
+		if c.before == "limit" { // UFW has it for incoming traffic alone
+			route, iface = "", "in"
+		}
 		tuple := func(action, from, comment string) model.Tuple {
-			parsed, err := model.ParseTuple("### tuple ### route:"+action+" tcp 80 172.17.0.2 any "+from+" out_docker0 comment="+hex.EncodeToString([]byte(comment)), false)
+			parsed, err := model.ParseTuple("### tuple ### "+route+action+" tcp 80 172.17.0.2 any "+from+" "+iface+" comment="+hex.EncodeToString([]byte(comment)), false)
 			if err != nil {
 				t.Fatal(err)
 			}

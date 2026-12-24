@@ -160,8 +160,9 @@ yours.
 
 UFW goes by the first rule that matches a packet, and a new rule comes last. A
 `deny` for one address therefore does nothing about a port that a rule before it
-allows to everyone. The plan says so and names that rule. There are two ways to
-put yours first:
+allows to everyone, and a `limit` nothing about one that an `allow` before it
+lets in without a limit. The plan says so and names that rule. There are two
+ways to put yours first:
 
 - Delete the other rule, add yours, and add the other one again.
 - Where that would cut your own access, as with the rule for SSH, put yours in

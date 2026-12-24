@@ -15,7 +15,7 @@ import (
 const maxOrderNotes = 5
 
 // orderNotes says of each rule of ids, which a change adds to end up with cfg, when a
-// rule before it decides the same traffic the other way: UFW goes by the first rule
+// rule before it decides the same traffic in another way: UFW goes by the first rule
 // that matches and puts a new one last.
 func orderNotes(cfg fwstate.Config, ids []string) []core.DiffLine {
 	groups := ruleGroups(cfg)
@@ -70,8 +70,9 @@ func orderNotes(cfg fwstate.Config, ids []string) []core.DiffLine {
 }
 
 // decidedBefore looks in one family, in which place gives a rule's position or -1, at
-// the rules before added: dead is the one that decides about all of its traffic the
-// other way, and open are otherwise those that let in some of what added closes.
+// the rules before added: dead is the one that decides about all of its traffic in
+// another way, which a limit is to an allow, and open are otherwise those that let in
+// some of what added closes.
 func decidedBefore(groups []ruleGroup, added ruleGroup, place func(ruleGroup) int) (dead *model.Rule, open []model.Rule) {
 	before := slices.DeleteFunc(slices.Clone(groups), func(g ruleGroup) bool { return place(g) < 0 || place(g) >= place(added) })
 	slices.SortFunc(before, func(a, b ruleGroup) int { return cmp.Compare(place(a), place(b)) })
@@ -79,7 +80,7 @@ func decidedBefore(groups []ruleGroup, added ruleGroup, place func(ruleGroup) in
 		other := letsIn(g.Rule) != letsIn(added.Rule)
 		switch {
 		case model.Covers(g.Rule, added.Rule):
-			if other {
+			if other || (g.Rule.Action == model.ActionLimit) != (added.Rule.Action == model.ActionLimit) {
 				return &g.Rule, nil
 			}
 			return nil, open
