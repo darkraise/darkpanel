@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // aptCauses maps apt's and dpkg's messages to codes, first match wins: a
@@ -20,6 +21,12 @@ var aptCauses = []struct {
 	}},
 	{errcode.SystemBrokenPackages, []string{"held broken packages", "unmet dependencies", "Unmet dependencies", "Unable to correct problems"}},
 }
+
+var urlUser = lazyregexp.New(`://[^/\s"'@]+@`)
+
+// AptWords is what apt or dpkg printed, for a person to read: without the user
+// and password that the URL of a package source can hold.
+func AptWords(s string) string { return urlUser.ReplaceAllString(s, "://[redacted]@") }
 
 // ClassifyApt returns the code of a failed apt or dpkg run from its output,
 // system.apt_failed when no known cause appears.

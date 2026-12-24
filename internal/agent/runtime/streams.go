@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"sync"
 
@@ -225,7 +224,7 @@ type streamEnd struct {
 
 // endLine is the end line: done when err is nil and no emit failed, else
 // error with the first emit failure or err. Like the agent API's problem
-// details, a 5xx code carries only its title; an internal error is logged.
+// details, an internal error carries only its title and is logged.
 func (p *streamPipe) endLine(log *slog.Logger, err error) []byte {
 	p.mu.Lock()
 	if p.failed != nil {
@@ -240,10 +239,8 @@ func (p *streamPipe) endLine(log *slog.Logger, err error) []byte {
 			code = errcode.Internal
 		}
 		problem := &streamProblem{Code: code, Detail: c.Detail}
-		if code.Status() >= http.StatusInternalServerError {
-			problem.Detail = code.Title()
-		}
 		if code == errcode.Internal {
+			problem.Detail = ""
 			log.Error("runtime: stream failed", "code", c.Code, "err", err)
 		}
 		if problem.Detail == "" {

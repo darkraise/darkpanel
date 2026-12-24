@@ -37,9 +37,10 @@ type problem struct {
 
 // writeProblem answers err as problem details. A code outside the registry
 // becomes internal, and a request that was cut off, because the controller
-// stops or its client left, unavailable. A 5xx answer carries only the code's
-// title and no field errors, because neither the detail nor the cause of an
-// internal failure is client-safe; the cause is logged instead. So do codes whose detail is for admins of the host: what a host
+// stops or its client left, unavailable. Both, and an internal failure, carry
+// only the code's title and no field errors, because neither the detail nor
+// the cause of an internal failure is client-safe; the cause is logged
+// instead. So do codes whose detail is for admins of the host: what a host
 // answered goes through refuse, which knows who asks.
 func writeProblem(w http.ResponseWriter, log *slog.Logger, err error) {
 	answerProblem(w, log, err, false)
@@ -68,7 +69,7 @@ func answerProblem(w http.ResponseWriter, log *slog.Logger, err error, admin boo
 		log.Log(context.Background(), level, "api: request failed", "code", e.Code, "err", err)
 	}
 	switch {
-	case status >= http.StatusInternalServerError, !admin && code.AdminDetail():
+	case code == errcode.Internal, code != e.Code, !admin && code.AdminDetail():
 		p.Detail, p.Errors = "", nil
 	case !admin:
 		p.Detail = e.ForEveryone()

@@ -200,7 +200,7 @@ func TestOpenStreamAcrossClose(t *testing.T) {
 		t.Errorf("Run's context ended with %v, want context.Canceled", err)
 	}
 	rest, err := io.ReadAll(read)
-	if want := `{"end":{"reason":"error","error":{"code":"unavailable","detail":"Unavailable"}}}` + "\n"; err != nil || string(rest) != want {
+	if want := `{"end":{"reason":"error","error":{"code":"unavailable","detail":"the agent runtime closed; open the stream again"}}}` + "\n"; err != nil || string(rest) != want {
 		t.Errorf("after Close: %q, %v; want %q", rest, err, want)
 	}
 	_, err = f.rt.OpenStream(context.Background(), alice, "sm", "logs", nil)

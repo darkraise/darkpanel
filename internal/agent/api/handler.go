@@ -929,9 +929,10 @@ type problem struct {
 }
 
 // writeProblem answers err as problem details. A code outside the registry
-// becomes internal, and a 5xx answer carries only its title: the cause is
-// logged on the agent, never sent. Only a 500 is an error of the agent; the
-// other codes tell of what the host lacks and are logged once.
+// becomes internal, and an internal failure carries only its title: the cause
+// is logged on the agent, never sent. The controller decides who may read a
+// detail that is for admins of the host. Only a 500 is an error of the agent;
+// the other codes tell of what the host lacks and are logged once.
 func (h *handler) writeProblem(w http.ResponseWriter, err error) {
 	e := errcode.From(err)
 	code := e.Code
@@ -940,8 +941,10 @@ func (h *handler) writeProblem(w http.ResponseWriter, err error) {
 	}
 	status := code.Status()
 	p := problem{Type: "about:blank", Title: code.Title(), Status: status, Detail: e.Detail, Code: code, Errors: e.Fields}
+	if code == errcode.Internal {
+		p.Detail, p.Errors = "", nil
+	}
 	if status >= http.StatusInternalServerError {
-		p.Detail, p.Errors = code.Title(), nil
 		if status == http.StatusInternalServerError {
 			h.cfg.Log.Error("api: request failed", "code", e.Code, "err", err)
 		} else if h.absent.news(code, err.Error(), time.Now()) {

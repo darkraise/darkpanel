@@ -252,7 +252,7 @@ func apt(ctx context.Context, env core.Env, args []string) ([]byte, error) {
 	}
 	if res.ExitCode != 0 {
 		return out, errcode.New(platform.ClassifyApt(out), fmt.Sprintf("apt-get ended with exit code %d:\n%s", res.ExitCode,
-			cut(lastLines(strings.TrimSpace(string(out)), 20))))
+			cut(lastLines(platform.AptWords(strings.TrimSpace(string(out))), 20))))
 	}
 	return out, nil
 }

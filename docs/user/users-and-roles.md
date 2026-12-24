@@ -45,6 +45,11 @@ A host that no grant covers does not exist for the member: Darkpanel answers
 learn other hosts' names or ids. Fleet-wide pages, such as Network and the
 admin settings, are hidden from members.
 
+When something is refused or fails, everybody who may see it reads why. Only
+the words of some programs, such as those of a database engine, can quote data
+or a password. Admins read them; everybody else reads what kind of failure it
+was, and asks an admin for the rest.
+
 Grant changes apply to the member's next request, and an open live view ends
 within 30 seconds once its host is no longer visible.
 

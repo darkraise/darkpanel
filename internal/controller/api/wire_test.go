@@ -49,36 +49,40 @@ func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder, status int, cod
 
 func TestWriteProblemStatuses(t *testing.T) {
 	for code, status := range map[errcode.Code]int{
-		errcode.InvalidJSON:            400,
-		errcode.InvalidInput:           422,
-		errcode.TooLarge:               413,
-		errcode.UnsupportedMediaType:   415,
-		errcode.MethodNotAllowed:       405,
-		errcode.AuthRequired:           401,
-		errcode.InvalidCredentials:     401,
-		errcode.RateLimited:            429,
-		errcode.CSRF:                   403,
-		errcode.Forbidden:              403,
-		errcode.NotFound:               404,
-		errcode.ActionUnknown:          404,
-		errcode.ModuleUnavailable:      409,
-		errcode.PlanNotFound:           404,
-		errcode.PlanExpired:            410,
-		errcode.PlanStateChanged:       409,
-		errcode.PlanPrincipalMismatch:  403,
-		errcode.PlanConfirmationNeeded: 422,
-		errcode.PlanGuardFailed:        409,
-		errcode.ChangeNotFound:         404,
-		errcode.ChangeNotPending:       409,
-		errcode.LockHeld:               423,
-		errcode.Internal:               500,
+		errcode.InvalidJSON:             400,
+		errcode.InvalidInput:            422,
+		errcode.TooLarge:                413,
+		errcode.UnsupportedMediaType:    415,
+		errcode.MethodNotAllowed:        405,
+		errcode.AuthRequired:            401,
+		errcode.InvalidCredentials:      401,
+		errcode.RateLimited:             429,
+		errcode.CSRF:                    403,
+		errcode.Forbidden:               403,
+		errcode.NotFound:                404,
+		errcode.ActionUnknown:           404,
+		errcode.ModuleUnavailable:       409,
+		errcode.PlanNotFound:            404,
+		errcode.PlanExpired:             410,
+		errcode.PlanStateChanged:        409,
+		errcode.PlanPrincipalMismatch:   403,
+		errcode.PlanConfirmationNeeded:  422,
+		errcode.PlanGuardFailed:         409,
+		errcode.ChangeNotFound:          404,
+		errcode.ChangeNotPending:        409,
+		errcode.LockHeld:                423,
+		errcode.Unavailable:             503,
+		errcode.DeadlineExceeded:        504,
+		errcode.DockerEngineUnavailable: 503,
+		errcode.BackupsNoSpace:          507,
+		errcode.Internal:                500,
 	} {
 		log, _ := testLog()
 		rec := httptest.NewRecorder()
 		writeProblem(rec, log, errcode.New(code, "the detail"))
 		p := decodeProblem(t, rec, status, code)
 		want := "the detail"
-		if status == 500 {
+		if code == errcode.Internal {
 			want = code.Title()
 		}
 		if p.Detail != want {

@@ -80,7 +80,7 @@ func TestReopenDoesNotWaitForStreams(t *testing.T) {
 		t.Fatal("replacing the runtime waited for the open stream")
 	}
 	rest, err := io.ReadAll(br)
-	if want := `{"end":{"reason":"error","error":{"code":"unavailable","detail":"Unavailable"}}}` + "\n"; err != nil || string(rest) != want {
+	if want := `{"end":{"reason":"error","error":{"code":"unavailable","detail":"the agent runtime closed; open the stream again"}}}` + "\n"; err != nil || string(rest) != want {
 		t.Errorf("after the replacement: %q, %v; want %q", rest, err, want)
 	}
 }

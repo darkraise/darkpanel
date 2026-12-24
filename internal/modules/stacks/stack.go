@@ -459,7 +459,7 @@ func (m module) installGit(ctx context.Context, env core.Env) error {
 			return failed("apt-get did not run: " + err.Error())
 		}
 		if res.ExitCode != 0 {
-			return failed(fmt.Sprintf("apt-get exited %d: %s", res.ExitCode, lastLine(slices.Concat(res.Stdout, res.Stderr))))
+			return failed(fmt.Sprintf("apt-get exited %d: %s", res.ExitCode, platform.AptWords(lastLine(slices.Concat(res.Stdout, res.Stderr)))))
 		}
 	}
 	switch ok, err := m.d.gitInstalled(); {

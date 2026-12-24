@@ -105,7 +105,7 @@ func aptFailure(out []byte) error {
 	if pkg != "" {
 		head += " on " + pkg
 	}
-	return errcode.New(platform.ClassifyApt(out), head+":\n"+strings.Join(tail, "\n"))
+	return errcode.New(platform.ClassifyApt(out), head+":\n"+platform.AptWords(strings.Join(tail, "\n")))
 }
 
 // installedPackage is one line of platform.DpkgQueryFormat.
