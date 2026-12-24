@@ -788,6 +788,9 @@ func (u *Uninstall) removeUnitSets(ctx context.Context, units []core.OwnedEntry)
 		if err := u.files.Remove(ctx, e.Module, e.Path); err != nil {
 			return "", err
 		}
+		if err := u.files.RemoveTimerStamp(filepath.Base(e.Path)); err != nil {
+			return "", err
+		}
 	}
 	return fmt.Sprintf("removed %d unit files", len(units)), nil
 }

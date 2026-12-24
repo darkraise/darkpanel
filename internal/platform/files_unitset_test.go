@@ -44,3 +44,32 @@ func TestPatternDirMode(t *testing.T) {
 		t.Error("a write into a group-writable directory passed")
 	}
 }
+
+func TestRemovedTimerLeavesNoStamp(t *testing.T) {
+	root := t.TempDir()
+	units, stamps := filepath.Join(root, "units"), filepath.Join(root, "timers")
+	for _, dir := range []string{units, stamps} {
+		if err := os.Mkdir(dir, 0o755); err != nil { //nolint:gosec // G301: the mode of systemd's own directories
+			t.Fatal(err)
+		}
+	}
+	f, _ := fpFiles(t, FilesConfig{TimerStamps: stamps, Owned: map[string][]core.OwnedPath{
+		"jobs": {{Path: units, Kind: core.OwnedUnitSet, Pattern: `^darkpanel-job-[a-z]+\.(service|timer)$`}}}})
+	ctx := context.Background()
+	for _, name := range []string{"stamp-darkpanel-job-a.timer", "stamp-darkpanel-job-b.timer"} {
+		if err := os.WriteFile(filepath.Join(stamps, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"darkpanel-job-a.timer", "darkpanel-job-a.service"} {
+		if err := f.WriteUnitInSet(ctx, "jobs", name, []byte("[Unit]\n")); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.RemoveUnitInSet(ctx, "jobs", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := dirNames(t, stamps); len(got) != 1 || got[0] != "stamp-darkpanel-job-b.timer" {
+		t.Errorf("stamps %v, want that of the other timer alone", got)
+	}
+}

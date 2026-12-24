@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -98,8 +99,9 @@ func (f *Files) WriteUnitInSet(ctx context.Context, module, name string, data []
 }
 
 // RemoveUnitInSet removes the unit file name from the unit set of module
-// that holds it and forgets it. A missing file is not an error; a file the
-// ownership store does not record as module's, or a directory, is refused.
+// that holds it and forgets it, and what systemd remembers of a timer. A
+// missing file is not an error; a file the ownership store does not record as
+// module's, or a directory, is refused.
 func (f *Files) RemoveUnitInSet(ctx context.Context, module, name string) error {
 	op, err := f.unitSet(module, name)
 	if err != nil {
@@ -117,6 +119,9 @@ func (f *Files) RemoveUnitInSet(ctx context.Context, module, name string) error 
 	err = unix.Fstatat(p.fd, name, &st, unix.AT_SYMLINK_NOFOLLOW)
 	switch {
 	case errors.Is(err, unix.ENOENT):
+		if err := f.RemoveTimerStamp(name); err != nil {
+			return err
+		}
 		return f.cfg.Ownership.Forget(ctx, module, p.path, "")
 	case err != nil:
 		return fmt.Errorf("platform: stat %s: %w", p.path, err)
@@ -132,7 +137,29 @@ func (f *Files) RemoveUnitInSet(ctx context.Context, module, name string) error 
 	if err := unix.Fsync(p.fd); err != nil {
 		return fmt.Errorf("platform: sync directory of %s: %w", p.path, err)
 	}
+	if err := f.RemoveTimerStamp(name); err != nil {
+		return err
+	}
 	return f.cfg.Ownership.Forget(ctx, module, p.path, "")
+}
+
+// RemoveTimerStamp removes the file in which systemd keeps when the persistent
+// timer name last ran; any other unit has none. systemd leaves it when the
+// timer goes, and starts a later timer of that name at once, as if it had
+// missed a run.
+func (f *Files) RemoveTimerStamp(name string) error {
+	dir := f.cfg.TimerStamps
+	if dir == "" && !f.cfg.TestMode {
+		dir = "/var/lib/systemd/timers"
+	}
+	if dir == "" || !strings.HasSuffix(name, ".timer") || filepath.Base(name) != name {
+		return nil
+	}
+	path := filepath.Join(dir, "stamp-"+name)
+	if err := unix.Unlink(path); err != nil && !errors.Is(err, unix.ENOENT) {
+		return fmt.Errorf("platform: remove %s: %w", path, err)
+	}
+	return nil
 }
 
 // ownedUnit refuses the existing unit file path unless the ownership store

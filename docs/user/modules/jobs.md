@@ -127,6 +127,8 @@ For a job named `<slug>`:
   root, in `/var/lib/darkpanel/jobs`, which is root-owned with mode 0700. The
   job's user can neither read nor change it: systemd hands the job a copy each
   time it starts.
+- `/var/lib/systemd/timers/stamp-darkpanel-job-<slug>.timer`, where systemd keeps
+  when a job with catch up last ran. Darkpanel removes it with the job.
 
 Darkpanel records each unit file in the host's ownership store when it writes
 it, and removes the record when it deletes the file. `sudo darkpanel uninstall`

@@ -37,6 +37,9 @@ type FilesConfig struct {
 	// ProcSys is the sysctl root; "" means /proc/sys, and only then is the
 	// procfs check made, so tests can use a temporary tree.
 	ProcSys string
+	// TimerStamps is where systemd keeps when a persistent timer last ran; ""
+	// means /var/lib/systemd/timers, and in TestMode nowhere.
+	TimerStamps string
 	// LookupUser returns a service-dir owner's ids; nil means os/user.Lookup.
 	LookupUser func(name string) (uid, gid int, err error)
 }
