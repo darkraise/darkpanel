@@ -1925,6 +1925,20 @@ func TestLoaderRemoval(t *testing.T) {
 			t.Errorf("20 tries that failed took %s, want %s between two", took, tidyEvery)
 		}
 	})
+	t.Run("has its own time after views that took long", func(t *testing.T) {
+		views := holding("1259 TABLE public orders app", "1259 MATERIALIZED VIEW public mv app", "0 MATERIALIZED VIEW DATA public mv app")
+		for _, in := range []RestoreInplaceInput{overShop, intoCopy} {
+			var r *dbRig
+			r = newPGRig(t, views, onPG(func(p *pgFake) {
+				p.fails["remove LOADER"] = &failing{20, starting}
+				p.views = func(context.Context, *pgCall) (int, string, error) {
+					r.clock.Advance(2 * tidyLimit)
+					return 0, "", nil
+				}
+			}))
+			r.restored(in)
+		}
+	})
 	t.Run("fails the restore when it does not work", func(t *testing.T) {
 		r := newPGRig(t, onPG(func(p *pgFake) { p.fails["remove LOADER"] = &failing{-1, starting} }))
 		cv, msg := r.text(overShop, errcode.DatabasesEngineRefused)

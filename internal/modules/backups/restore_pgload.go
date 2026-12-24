@@ -28,9 +28,10 @@ const (
 	watchFirst = time.Second
 	roomEvery  = time.Second
 	// tidyLimit bounds what a restore does in an instance whatever became of
-	// it: ending its load, giving the rights back and removing its users. An
-	// engine that crashed needs time to come back, and an application can hold
-	// a table, so it is tried every tidyEvery.
+	// it: ending its load, giving the rights back and removing its users. What
+	// follows the load has this time, and so has what follows the filling of the
+	// views. An engine that crashed needs time to come back, and an application
+	// can hold a table, so it is tried every tidyEvery.
 	tidyLimit = 3 * time.Minute
 	tidyEvery = 3 * time.Second
 	// leftLimit bounds removing the users of earlier restores.
@@ -171,7 +172,7 @@ type tidyUp struct {
 	inst    databases.Instance
 	loader  string
 	secrets []string
-	until   time.Time // set by the first try
+	until   time.Time // set by the first try, and again by the first one after another command
 }
 
 // try calls do until it succeeds, or until the time for all of this is over.
@@ -426,6 +427,8 @@ type pgEnd struct {
 // dump is ended in the instance too, where it would go on without its client,
 // and commit.
 func (l *pgRestore) command(ctx context.Context, ids []int, dump io.Reader, oneTransaction bool, keep int) pgEnd {
+	// It can take hours, which are not those of what is tidied up after it.
+	l.tidy.until = time.Time{}
 	e := pgEnd{errs: &loadErrors{keep: keep}}
 	ec := databases.LoadDumpCmd(l.inst, l.t.db, l.loader, l.load.superuser, oneTransaction)
 	ec.Stderr = e.errs
