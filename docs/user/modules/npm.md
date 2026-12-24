@@ -74,7 +74,9 @@ and refuse with `npm.not_public` otherwise.
 The page is `/hosts/<id>/npm`, the Nginx Proxy Manager tab of a host. A warning
 titled **Admin interface exposed** shows at its top while the admin interface is
 published. The same warning shows on every other page of the web UI, with a link
-to this page.
+to this page. **Admin exposure not checked** names the enrolled hosts that could
+not be asked, such as one that is offline. It goes away once they answer, or when
+you revoke a host that is gone for good.
 
 The page has four tabs.
 

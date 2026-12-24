@@ -30,8 +30,8 @@ type ctlInstanceListReader struct{}
 // ctlHost is one row of core_hosts.
 type ctlHost struct{ ID, Name string }
 
-// Read lists the hosts whose status could be read, in id order, and names the hosts whose status could not be read
-// in Unreadable, in id order. A cancelled request fails the list, because a list thinned by the cancellation would
+// Read lists the enrolled hosts whose status could be read, in id order, and names those whose status could not be
+// read in Unreadable, in id order. A cancelled request fails the list, because a list thinned by the cancellation would
 // claim that nothing is exposed.
 func (ctlInstanceListReader) Read(ctx context.Context, env core.Env, _ InstanceListInput) (InstancesOutput, error) {
 	hosts, err := ctlListHosts(ctx, env.DB.Read())
@@ -87,9 +87,10 @@ fanOut:
 	return out, nil
 }
 
-// ctlListHosts reads every host by id.
+// ctlListHosts reads the enrolled hosts by id. A pending or revoked host has no agent to ask, so it would count as
+// unreadable for as long as its row stands.
 func ctlListHosts(ctx context.Context, db *sql.DB) ([]ctlHost, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id, name FROM core_hosts ORDER BY id`)
+	rows, err := db.QueryContext(ctx, `SELECT id, name FROM core_hosts WHERE state = ? ORDER BY id`, core.HostEnrolled)
 	if err != nil {
 		return nil, fmt.Errorf("npm: read the hosts: %w", err)
 	}

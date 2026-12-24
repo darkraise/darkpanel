@@ -19,12 +19,17 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/schema"
 )
 
-// ckAddHost adds a core_hosts row to the controller database.
+// ckAddHost adds an enrolled host to the controller database.
 func ckAddHost(t *testing.T, h *thHost, id, name string) {
 	t.Helper()
+	ckAddHostIn(t, h, id, name, core.HostEnrolled)
+}
+
+func ckAddHostIn(t *testing.T, h *thHost, id, name, state string) {
+	t.Helper()
 	err := h.ctlDB.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO core_hosts (id, name, is_local, created_at) VALUES (?, ?, 0, ?)`,
-			id, name, h.clock.Now().UTC().Format(time.RFC3339))
+		_, err := tx.Exec(`INSERT INTO core_hosts (id, name, is_local, state, created_at) VALUES (?, ?, 0, ?, ?)`,
+			id, name, state, h.clock.Now().UTC().Format(time.RFC3339))
 		return err
 	})
 	if err != nil {
@@ -93,6 +98,22 @@ func TestCkInstanceList(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Instances, want) {
 		t.Errorf("instances %+v, want %+v: by host id, without the failing host h2 and the host h4 that has no agent", got.Instances, want)
+	}
+}
+
+// TestCkInstanceListAsksEnrolledHostsOnly: a host that never enrolled, or was revoked, cannot be read and is no
+// reason for a warning on every page.
+func TestCkInstanceListAsksEnrolledHostsOnly(t *testing.T) {
+	h := newTHHost(t)
+	ckAddHostIn(t, h, "h1", "added", core.HostPending)
+	ckAddHostIn(t, h, "h2", "gone", core.HostRevoked)
+	ckAddHost(t, h, "h3", "offline")
+	got, _, err := ckList(context.Background(), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"h3"}; !reflect.DeepEqual(got.Unreadable, want) || len(got.Instances) != 0 {
+		t.Errorf("unreadable %v, instances %+v; want only the enrolled host %v", got.Unreadable, got.Instances, want)
 	}
 }
 

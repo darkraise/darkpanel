@@ -37,7 +37,10 @@ export function AdminExposureBanner() {
     const exposure = i.status.adminExposure
     return exposure === null || exposure === undefined ? [] : [{ instance: i, hostname: exposure.hostname }]
   })
-  const names = unreadable.map((id) => hosts.data?.hosts.find((h) => h.id === id)?.name ?? id)
+  const names = unreadable.map((id) => {
+    const host = hosts.data?.hosts.find((h) => h.id === id)
+    return host === undefined ? id : host.online ? host.name : `${host.name} (offline)`
+  })
   return (
     <>
       {exposed.map(({ instance, hostname }) => (

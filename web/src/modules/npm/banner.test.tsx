@@ -85,6 +85,13 @@ test("warns about the hosts whose status could not be read, by display name, bes
   expect(screen.getAllByText(/NPM admin/)).toHaveLength(2)
 })
 
+test("says which of the hosts that could not be read is offline", async () => {
+  bnRender(bnFleet([], ["h2", "h3"]), <AdminExposureBanner />, {
+    [BN_HOSTS]: bnHosts({ ...bnHost("h2", "web-2"), online: false }, bnHost("h3", "web-3")),
+  })
+  expect(await screen.findByText("Could not check whether the NPM admin UI is exposed on: web-2 (offline), web-3.")).toBeTruthy()
+})
+
 test("names an unreadable host by its id while the host list is not available", async () => {
   bnRender(bnFleet([], ["h2"]), <AdminExposureBanner />, {
     [BN_HOSTS]: { status: 503, body: { type: "about:blank", title: "Unavailable", status: 503, detail: "the database is busy", code: "unavailable" } },
