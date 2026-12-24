@@ -478,6 +478,9 @@ func TestRemoveKeepsVolume(t *testing.T) {
 	if pv.Confirmation != "pg2" || !hasLine(pv.Diff, "-", "volume darkpanel-db-pg2-data") || !hasLine(pv.Diff, " ", "last successful dump: never backed up") {
 		t.Errorf("plan to delete the volume: phrase %q, diff %+v", pv.Confirmation, pv.Diff)
 	}
+	if !hasLine(pv.Diff, " ", "backup plan nightly dumps this instance") || !hasLine(pv.Diff, " ", "backup plan weekly dumps this instance") {
+		t.Errorf("the plan does not name the backup plans of the instance: %+v", pv.Diff)
+	}
 	if err := r.db.Write(ctx, func(tx *sql.Tx) error { return RecordDump(ctx, tx, "pg2", rigT0.Add(-time.Hour)) }); err != nil {
 		t.Fatal(err)
 	}

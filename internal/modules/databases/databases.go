@@ -18,6 +18,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/paths"
@@ -86,16 +87,21 @@ type deps struct {
 	// engine.CheckComposeRun reads the host with before each Compose run.
 	lstat    func(string) (fs.FileInfo, error)
 	readFile func(string) ([]byte, error)
+	plansOf  PlansOf
 }
+
+// PlansOf answers the backup plans that dump an instance.
+type PlansOf func(ctx context.Context, db *store.DB, instance string) ([]string, error)
 
 type module struct{ d deps }
 
-// Module returns the databases module.
-func Module() core.Module {
+// Module returns the databases module. The backups module, which knows
+// plansOf, builds on this one, so it is handed over.
+func Module(plansOf PlansOf) core.Module {
 	return module{d: deps{
 		docker: dockerapi.New(dockerapi.DefaultSocket), treeDir: TreeDir, portFree: portFree,
 		healthWait: healthWait, healthPoll: 2 * time.Second, startWait: startWait, password: newPassword, lstat: os.Lstat,
-		readFile: os.ReadFile,
+		readFile: os.ReadFile, plansOf: plansOf,
 	}}
 }
 

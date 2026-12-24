@@ -260,6 +260,10 @@ superuser password.
   every database in it are deleted. The plan shows when a backup run last
   dumped the whole instance, or "never backed up".
 
+The plan names the backup plans that dump the instance. Take it out of them:
+their runs end `partial`, or `failed` when they back up nothing else, as long as
+they look for it.
+
 The record is deleted last. When the volume cannot be deleted, for example
 because another container uses it, the change fails and the instance stays
 recorded without its container: run the removal again, or start the

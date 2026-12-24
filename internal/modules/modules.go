@@ -55,7 +55,7 @@ func All() []core.Module {
 		console.Module(),
 		jobs.Module(),
 		backups.Module(),
-		databases.Module(),
+		databases.Module(backups.PlansOf),
 		stacks.Module(),
 		monitors.Module(),
 		baseline.Module(),

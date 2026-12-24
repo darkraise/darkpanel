@@ -40,7 +40,7 @@ func pjDB(t *testing.T) *store.DB {
 	}, set, []store.MigrationSet{
 		{Module: ID, FS: agentMigrations()},
 		// docker.images.updates reads database instances' windows.
-		{Module: databases.ID, FS: databases.Module().Manifest().Migrations[core.SideAgent]},
+		{Module: databases.ID, FS: databases.Module(nil).Manifest().Migrations[core.SideAgent]},
 	})
 	if err != nil {
 		t.Fatal(err)

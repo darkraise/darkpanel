@@ -40,7 +40,7 @@ func m12Entry(t *testing.T, reg *core.Registry, seq int64, actor, action, input,
 
 func m12Registry(t *testing.T) *core.Registry {
 	t.Helper()
-	reg, err := core.NewRegistry(backups.Module(), databases.Module(), stacks.Module(), docker.Module())
+	reg, err := core.NewRegistry(backups.Module(), databases.Module(backups.PlansOf), stacks.Module(), docker.Module())
 	if err != nil {
 		t.Fatal(err)
 	}

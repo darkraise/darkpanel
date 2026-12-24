@@ -20,6 +20,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/backups/controller"
 	"github.com/darkraise/darkpanel/internal/modules/jobs"
@@ -425,6 +426,26 @@ func planSlugs(ctx context.Context, q querier) ([]string, error) {
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// PlansOf are the plans that dump database instance name, those whose timer is
+// off too: they still run when asked to.
+func PlansOf(ctx context.Context, db *store.DB, name string) ([]string, error) {
+	slugs, err := planSlugs(ctx, db.Read())
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, slug := range slugs {
+		p, err := loadPlan(ctx, db.Read(), slug)
+		if err != nil {
+			return nil, err
+		}
+		if p != nil && slices.Contains(p.Sources.Instances, name) {
+			out = append(out, slug)
+		}
+	}
+	return out, nil
 }
 
 // storePlan writes p's record at the time now, keeping the run state a run

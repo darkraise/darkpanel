@@ -386,6 +386,13 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in RemoveInput) (
 	} else {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "the data volume " + volume + " is kept; " + ID + ".volume.delete deletes it later"})
 	}
+	plans, err := h.m.d.plansOf(ctx, env.DB, in.Name)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	for _, plan := range plans {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "backup plan " + plan + " dumps this instance: its runs do not succeed until you take the instance out of the plan"})
+	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%t\x00%s\x00%s", in.Name, in.DeleteVolume, r.CreatedAt, dumped))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:]), Confirmation: in.Name}, nil
 }

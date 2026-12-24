@@ -317,6 +317,12 @@ func newRig(t *testing.T) *rig {
 			return enginetest.Lstat(path)
 		}),
 		readFile: r.signIns.ReadFile(enginetest.ReadFile),
+		plansOf: func(_ context.Context, _ *store.DB, instance string) ([]string, error) {
+			if instance == "pg2" {
+				return []string{"nightly", "weekly"}, nil
+			}
+			return nil, nil
+		},
 		password: func() (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -626,7 +632,7 @@ func TestCreateFlow(t *testing.T) {
 			t.Errorf("output field %s is not marked secret", name)
 		}
 	}
-	if d := Module().(module).d; d.healthWait != 3*time.Minute {
+	if d := Module(nil).(module).d; d.healthWait != 3*time.Minute {
 		t.Errorf("the production health wait is %v, want 3 minutes", d.healthWait)
 	}
 

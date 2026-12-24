@@ -40,7 +40,7 @@ var m12Docker = []string{"docker.compose.update", "docker.images.check", "docker
 // reveals and applies everything it is handed, counting each call.
 func m12Harness(t *testing.T) (*harness, *int) {
 	t.Helper()
-	h := newHarnessWith(t, backups.Module(), databases.Module(), stacks.Module(), docker.Module())
+	h := newHarnessWith(t, backups.Module(), databases.Module(backups.PlansOf), stacks.Module(), docker.Module())
 	var calls int
 	h.disp.PlanFunc = func(context.Context, core.Principal, string, core.ActionRef, json.RawMessage, core.PlanOptions) (core.PlanView, error) {
 		calls++
@@ -64,7 +64,7 @@ func m12Harness(t *testing.T) (*harness, *int) {
 func m12Actions(t *testing.T, h *harness) []core.ActionDef {
 	t.Helper()
 	var out []core.ActionDef
-	for _, m := range []core.Module{backups.Module(), databases.Module(), stacks.Module(), docker.Module()} {
+	for _, m := range []core.Module{backups.Module(), databases.Module(backups.PlansOf), stacks.Module(), docker.Module()} {
 		id := m.Manifest().ID
 		for _, a := range m.Manifest().Actions {
 			if id == "docker" && !slices.Contains(m12Docker, a.Spec.Name) {

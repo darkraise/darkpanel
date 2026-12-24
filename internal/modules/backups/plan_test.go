@@ -323,7 +323,7 @@ func newPlanRig(t *testing.T) *planRig {
 		Side: store.SideAgent, BinaryVersion: "test", BackupRoot: filepath.Join(t.TempDir(), "backups"), Keep: 5, Now: agentT0,
 	}, set, []store.MigrationSet{
 		{Module: ID, FS: r.m.Manifest().Migrations[core.SideAgent]},
-		{Module: databases.ID, FS: databases.Module().Manifest().Migrations[core.SideAgent]},
+		{Module: databases.ID, FS: databases.Module(nil).Manifest().Migrations[core.SideAgent]},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1069,5 +1069,29 @@ func TestPlanDeleteAfterAFailedRun(t *testing.T) {
 	r.apply("delete", SlugInput{Slug: "nightly"})
 	if calls := r.units.take(); !slices.Equal(calls, []string{"Stop " + tmr, "Disable " + tmr, "ResetFailed " + svc, "Reload"}) || r.units.failed[svc] {
 		t.Errorf("delete: calls %q, the service still failed: %t", calls, r.units.failed[svc])
+	}
+}
+
+func TestPlansOfAnInstance(t *testing.T) {
+	r := newPlanRig(t)
+	for slug, instances := range map[string][]string{"a": {"pg1", "pg2"}, "b": {"pg2"}, "c": nil} {
+		p := validPlan(slug)
+		p.Sources.Instances = instances
+		sources, err := json.Marshal(p.Sources)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.apply("create", validPlan(slug))
+		if err := r.db.Write(t.Context(), func(tx *sql.Tx) error {
+			_, err := tx.Exec(`UPDATE backups_plans SET sources_json = ? WHERE slug = ?`, string(sources), slug)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string][]string{"pg1": {"a"}, "pg2": {"a", "b"}, "pg3": nil} {
+		if got, err := PlansOf(t.Context(), r.db, name); err != nil || !slices.Equal(got, want) {
+			t.Errorf("the plans of %s: %q, %v, want %q", name, got, err, want)
+		}
 	}
 }
