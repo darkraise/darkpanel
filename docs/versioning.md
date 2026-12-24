@@ -72,6 +72,12 @@ until it is updated. The controller is updated first, on its own host, and
 then updates agents up to its own version, one host at a time, stopping at
 the first failure.
 
+An agent can be newer than its controller only when you put the controller back
+to an older version by hand. The controller then refuses the actions of that
+agent whose schema it does not know, with "agent schema unknown", even where the
+change was additive, and the page that needs one says so. Update the controller
+again, and they are back.
+
 ## Updates
 
 - An update moves at most one minor version at a time. From 1.2 to 1.5 a
