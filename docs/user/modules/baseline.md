@@ -84,7 +84,8 @@ leave room.
 
 A finding opens with what was read, what is expected, why it matters and what to
 do. A button leads to the page that repairs it; where no page does, an admin
-sees the commands. After a repair the finding stays until the next check. One
+sees the commands. Its dates are those of UTC, which can be a day off from the
+calendar of the host. After a repair the finding stays until the next check. One
 that the last check could not look at again stays open for up to 7 days, marked
 **Not confirmed**.
 

@@ -196,19 +196,19 @@ var updateCases = []testCase{
 	}, outcome: finding, found: []result{{severity: medium, cause: "refresh", title: "2 package sources failed at the last refresh", value: "a source without a host name, apt.example.com",
 		read: "refreshed 2026-12-22; security archive of 2026-12-22; failed a source without a host name, apt.example.com"}}},
 	{check: "apt.stale", name: "an old security archive", change: func(f *fixture) { f.Updates.Answer.SecurityArchiveAt = ptr("2026-12-05T10:00:00Z") }, outcome: finding,
-		found: []result{{severity: high, cause: "refresh", title: "The security archive was last read on 5 December", value: "security archive old"}}},
+		found: []result{{severity: high, cause: "refresh", title: "The security archive was last read on 5 December (UTC)", value: "security archive old"}}},
 	{check: "apt.stale", name: "a new host with the lists of its image", change: func(f *fixture) {
 		f.Facts.OS.UptimeSeconds, f.Updates.Answer.RefreshedAt, f.Updates.Answer.SecurityArchiveAt = 60, f.ago(60), f.ago(61)
 	}, outcome: finding, found: []result{{severity: medium, cause: "refresh", title: "apt has not read the package lists since this host started", value: "security archive old"}}},
 	{check: "apt.stale", name: "a host with the lists of its image after a day", change: func(f *fixture) {
 		f.Facts.OS.UptimeSeconds, f.Updates.Answer.RefreshedAt, f.Updates.Answer.SecurityArchiveAt = 86400, f.ago(60), f.ago(61)
-	}, outcome: finding, found: []result{{severity: high, cause: "refresh", title: "The security archive was last read on 22 October", value: "security archive old"}}},
+	}, outcome: finding, found: []result{{severity: high, cause: "refresh", title: "The security archive was last read on 22 October (UTC)", value: "security archive old"}}},
 	{check: "apt.stale", name: "a host that started today, and whose apt ran since", change: func(f *fixture) {
 		f.Facts.OS.UptimeSeconds, f.Updates.Answer.SecurityArchiveAt = 7200, f.ago(20)
 		f.Updates.Answer.RefreshedAt = ptr(f.now.Add(-time.Hour).UTC().Format(time.RFC3339))
-	}, outcome: finding, found: []result{{severity: high, cause: "refresh", title: "The security archive was last read on 2 December", value: "security archive old"}}},
+	}, outcome: finding, found: []result{{severity: high, cause: "refresh", title: "The security archive was last read on 2 December (UTC)", value: "security archive old"}}},
 	{check: "apt.stale", name: "a security archive of last year", change: func(f *fixture) { f.Updates.Answer.SecurityArchiveAt = ptr("2025-06-05T10:00:00Z") }, outcome: finding,
-		found: []result{{severity: high, cause: "refresh", title: "The security archive was last read on 5 June 2025", value: "security archive old"}}},
+		found: []result{{severity: high, cause: "refresh", title: "The security archive was last read on 5 June 2025 (UTC)", value: "security archive old"}}},
 	{check: "apt.stale", name: "no security archive of Debian", change: func(f *fixture) { f.Updates.Answer.SecurityArchiveAt = ptr("") }, outcome: finding,
 		found: []result{{severity: high, cause: "no_debian_archive", title: "The package lists hold no security archive", value: "no security archive", read: "refreshed 2026-12-22; no list of the security archive"}}},
 	{check: "apt.stale", name: "no security archive of Ubuntu", change: both(release("ubuntu", "24.04", "noble"), func(f *fixture) { f.Updates.Answer.SecurityArchiveAt = ptr("") }), outcome: finding,

@@ -547,7 +547,7 @@ func (h *host) staleLists() verdict {
 		severity, d.Title, d.Value = report.SeverityHigh, "The package lists hold no security archive", "no security archive"
 		d.Cause, d.Args = h.archiveLine()
 	case h.now.Sub(archive) > archiveOld:
-		d.Title, d.Value = "The security archive was last read on "+h.dayOf(archive), "security archive old"
+		d.Title, d.Value = "The security archive was last read on "+h.dayOf(archive)+" (UTC)", "security archive old"
 		switch started, known := h.started(); {
 		case !known:
 			severity, sure = report.SeverityHigh, report.SeverityMedium
