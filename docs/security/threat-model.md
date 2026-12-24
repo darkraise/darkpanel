@@ -221,6 +221,7 @@ This page is the written threat model of Darkpanel. It states what the product p
 
 - A Compose file can still mount host paths and start privileged containers, which is root-equivalent by design.
 - The key allowlist follows the Compose version installed on the host.
+- Of a plugin directory that is searched before the copy that runs and has none, or that does not exist, only the directory itself is checked and not those above it. Whoever may write there, such as the group `staff` where `/usr/local/lib` is that group's, can place a copy between the check and the run, which root then starts.
 - A Compose plugin that an administrator installed by hand runs in place of the packaged one and gets no update from the host's packages, so a flaw in it stays until somebody replaces it.
 
 ### Secret handling and delivery
