@@ -224,7 +224,7 @@ Returned in the `output` field of the response.
 | `service` | string | no |  |
 | `startedAt` | string | no |  |
 | `state` | string | yes |  |
-| `unpublishedPorts` | array of object | no | Ports that the running container is set up to publish and that Docker does not publish, as when another program had them at its start. |
+| `unpublishedPorts` | array of object | no | Ports that the running container is set up to publish and that Docker does not publish. With no network in networks, the container has lost its own. |
 | `unpublishedPorts[].ip` | string | no |  |
 | `unpublishedPorts[].privatePort` | integer | yes |  |
 | `unpublishedPorts[].proto` | string | yes |  |

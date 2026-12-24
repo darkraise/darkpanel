@@ -15712,7 +15712,7 @@
             "type": "string"
           },
           "unpublishedPorts": {
-            "description": "Ports that the running container is set up to publish and that Docker does not publish, as when another program had them at its start.",
+            "description": "Ports that the running container is set up to publish and that Docker does not publish. With no network in networks, the container has lost its own.",
             "items": {
               "$ref": "#/components/schemas/docker.container.inspect.v1.output.Port"
             },
