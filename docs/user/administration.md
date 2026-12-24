@@ -292,7 +292,8 @@ any number of entries.
 
 ## Updates and rollouts
 
-A host updates to a signed release on its channel. The
+A host updates to a signed release on its channel. A pre-release, such as
+1.3.0-rc.1, is only on the channel `beta`. The
 [versioning page](../versioning.md) explains the rules: an update moves at most
 one minor version at a time, a new binary that fails its health check is rolled
 back automatically, and the controller supports agents of its own minor version

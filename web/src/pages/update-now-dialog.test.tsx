@@ -9,8 +9,21 @@ const PLAN = "POST /api/v1/actions/core.update.rollout/v1/plan"
 const APPLY = "POST /api/v1/actions/core.update.rollout/v1/apply"
 
 test("UX-7: releaseError accepts semantic versions and refuses the rest", () => {
-  for (const ok of ["1.2.3", "0.0.1", "1.0.0-beta.1"]) expect(releaseError(ok)).toBeUndefined()
-  for (const bad of ["", "v1.2.3", "1.2", "01.2.3", "1.2.3-"]) expect(releaseError(bad)).toBe("Enter a version such as 1.2.3.")
+  for (const version of ["1.2.3", "0.0.1", "1.0.0-beta.1"]) expect(releaseError({ version, channel: "beta" })).toBeUndefined()
+  for (const version of ["", "v1.2.3", "1.2", "01.2.3", "1.2.3-"]) expect(releaseError({ version, channel: "stable" })).toBe("Enter a version such as 1.2.3.")
+})
+
+test("a pre-release is refused on Stable, where none is ever published", async () => {
+  const calls = stubFetch({ [PLAN]: { body: makePlan("core.update.rollout") } })
+  renderWithProviders(<UpdateNowButton host={makeHost({ id: "h1" })} />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Update now" }))
+  await user.type(screen.getByLabelText("Version"), "1.0.0-rc.8{Enter}")
+  screen.getByText("1.0.0-rc.8 is a pre-release: choose Beta.")
+  expect(calls).toHaveLength(0)
+  await user.click(screen.getByRole("radio", { name: "Beta" }))
+  await user.click(screen.getByRole("button", { name: "Continue" }))
+  await waitFor(() => expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { hosts: ["h1"], version: "1.0.0-rc.8", channel: "beta" } }))
 })
 
 test("UX-7: update now plans a one-host rollout and links to the rollouts page", async () => {

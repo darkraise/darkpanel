@@ -211,6 +211,7 @@ func TestCreateRefusals(t *testing.T) {
 		{"a revoked host", []string{"R"}, "1.3.0", core.ChannelStable, "1.3.0", errcode.InvalidInput},
 		{"a malformed version", []string{"A"}, "v1.3.0", core.ChannelStable, "1.3.0", errcode.InvalidInput},
 		{"an unknown channel", []string{"A"}, "1.3.0", "nightly", "1.3.0", errcode.InvalidInput},
+		{"a pre-release on stable", []string{"A"}, "1.3.0-rc.1", core.ChannelStable, "1.3.0", errcode.InvalidInput},
 		{"ahead of the controller", []string{"A"}, "1.3.0", core.ChannelStable, "1.2.0", errcode.InvalidInput},
 		{"ahead of a development controller", []string{"A"}, "1.3.0", core.ChannelStable, "dev", errcode.InvalidInput},
 		{"ahead of the controller with the own host", []string{"A", "OWN"}, "1.3.0", core.ChannelStable, "1.2.0", ""},

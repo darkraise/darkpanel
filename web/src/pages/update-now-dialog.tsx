@@ -18,8 +18,9 @@ const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]
 // Exported beside the dialog because Contracts fix its home; the start-rollout
 // form shares it.
 // eslint-disable-next-line react-refresh/only-export-components
-export function releaseError(version: string): string | undefined {
-  return SEMVER.test(version) ? undefined : "Enter a version such as 1.2.3."
+export function releaseError({ version, channel }: Release): string | undefined {
+  if (!SEMVER.test(version)) return "Enter a version such as 1.2.3."
+  return channel === "stable" && version.includes("-") ? `${version} is a pre-release: choose Beta.` : undefined
 }
 
 export interface Release {
@@ -112,7 +113,7 @@ export function UpdateNowButton({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const version = releaseError(release.version)
+    const version = releaseError(release)
     setErrors({ version })
     if (version !== undefined) {
       document.getElementById("release-version")?.focus()

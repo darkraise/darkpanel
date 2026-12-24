@@ -72,7 +72,7 @@ export function StartRolloutFlow({ onClose }: { onClose: () => void }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const next = { hosts: selected.length === 0 ? "Choose at least one host." : undefined, version: releaseError(release.version) }
+    const next = { hosts: selected.length === 0 ? "Choose at least one host." : undefined, version: releaseError(release) }
     setErrors(next)
     if (next.hosts !== undefined) {
       if (firstHost !== null) firstHost.focus()

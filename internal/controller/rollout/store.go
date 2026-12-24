@@ -79,17 +79,21 @@ func Create(ctx context.Context, tx *sql.Tx, p CreateParams) (core.Rollout, erro
 
 // check validates a rollout of in and returns its hosts in update order.
 func check(ctx context.Context, q querier, in core.RolloutInput, controllerVersion string) ([]string, error) {
-	if _, err := update.ParseVersion(in.Version); err != nil {
+	version, err := update.ParseVersion(in.Version)
+	if err != nil {
 		return nil, errcode.New(errcode.InvalidInput, fmt.Sprintf("version %q is not a semantic version", in.Version))
 	}
 	if in.Channel != core.ChannelStable && in.Channel != core.ChannelBeta {
 		return nil, errcode.New(errcode.InvalidInput, fmt.Sprintf("unknown channel %q", in.Channel))
 	}
+	if in.Channel == core.ChannelStable && version.Pre != "" {
+		return nil, errcode.New(errcode.InvalidInput, fmt.Sprintf("%s is a pre-release: choose the channel beta", in.Version))
+	}
 	if len(in.Hosts) == 0 {
 		return nil, errcode.New(errcode.InvalidInput, "a rollout needs at least one host")
 	}
 	var own string
-	err := q.QueryRowContext(ctx, "SELECT id FROM core_hosts WHERE is_local = 1").Scan(&own)
+	err = q.QueryRowContext(ctx, "SELECT id FROM core_hosts WHERE is_local = 1").Scan(&own)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("rollout: read the controller's host: %w", err)
 	}
