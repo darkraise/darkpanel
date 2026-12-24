@@ -16,6 +16,7 @@ import (
 type runFile struct {
 	mode fs.FileMode
 	uid  uint32
+	gid  uint32
 }
 
 func (f runFile) Name() string       { return "" }
@@ -23,7 +24,7 @@ func (f runFile) Size() int64        { return 0 }
 func (f runFile) Mode() fs.FileMode  { return f.mode }
 func (f runFile) ModTime() time.Time { return time.Time{} }
 func (f runFile) IsDir() bool        { return f.mode.IsDir() }
-func (f runFile) Sys() any           { return &syscall.Stat_t{Uid: f.uid} }
+func (f runFile) Sys() any           { return &syscall.Stat_t{Uid: f.uid, Gid: f.gid} }
 
 // runHost is a host with the system plugin directory, the Compose plugin and
 // the DOCKER_CONFIG directory, all root-owned and closed to group and others.
@@ -100,6 +101,22 @@ func TestCheckComposeRun(t *testing.T) {
 		{"a plugin below a directory another user owns", func(h *runHost) {
 			h.files["/usr/libexec/docker"] = runFile{mode: fs.ModeDir | 0o755, uid: 1000}
 		}, []string{"/usr/libexec/docker is owned by uid 1000", "Run on the host: sudo chown root /usr/libexec/docker"}},
+		{"a missing plugin directory below one that a group may write", func(h *runHost) {
+			h.files["/usr/local"] = runFile{mode: fs.ModeDir | 0o755}
+			h.files["/usr/local/lib"] = runFile{mode: fs.ModeDir | 0o775, gid: 1000}
+		}, []string{"/usr/local/lib is writable by its group or others", "Run on the host: sudo chmod go-w /usr/local/lib"}},
+		{"an empty plugin directory below one another user owns", func(h *runHost) {
+			h.install(ShadowPluginDirs[0])
+			delete(h.files, ShadowPluginDirs[0]+"/docker-compose")
+			h.files["/usr/local/lib/docker"] = runFile{mode: fs.ModeDir | 0o755, uid: 1000}
+		}, []string{"/usr/local/lib/docker is owned by uid 1000", "sudo chown root /usr/local/lib/docker"}},
+		{"a directory of the group staff that all may write", func(h *runHost) {
+			h.files["/usr/local"] = runFile{mode: fs.ModeDir | 0o777, gid: 50}
+		}, []string{"/usr/local is writable by its group or others"}},
+		{"a plugin directory of the group staff", func(h *runHost) {
+			h.install(ShadowPluginDirs[0])
+			h.files[ShadowPluginDirs[0]] = runFile{mode: fs.ModeDir | 0o775, gid: 50}
+		}, []string{ShadowPluginDirs[0] + " is writable by its group or others"}},
 		{"no plugin", func(h *runHost) {
 			delete(h.files, ComposePlugin)
 		}, []string{ComposePlugin, "install the Docker Compose plugin"}},
@@ -131,6 +148,28 @@ func TestCheckComposeRun(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a linked directory above a missing plugin directory", func(t *testing.T) {
+		h := cleanHost()
+		h.files["/usr/local"] = runFile{mode: fs.ModeSymlink | 0o777}
+		err := CheckComposeRun(h.lstat, h.readFile)
+		if err == nil || !strings.Contains(err.Error(), "/usr/local is a symlink") || strings.Contains(err.Error(), "sudo rm") {
+			t.Errorf("error = %v, want the link named and no command that removes it", err)
+		}
+	})
+	t.Run("the directories Debian gave to the group staff", func(t *testing.T) {
+		for _, second := range []bool{false, true} {
+			h := cleanHost()
+			if second {
+				h.install(ShadowPluginDirs[0])
+			}
+			for _, dir := range []string{"/usr/local", "/usr/local/lib"} {
+				h.files[dir] = runFile{mode: fs.ModeDir | fs.ModeSetgid | 0o775, gid: 50}
+			}
+			if err := CheckComposeRun(h.lstat, h.readFile); err != nil {
+				t.Errorf("a second plugin: %t: %v", second, err)
+			}
+		}
+	})
 	t.Run("no DOCKER_CONFIG yet", func(t *testing.T) {
 		h := cleanHost()
 		delete(h.files, DockerConfigDir)

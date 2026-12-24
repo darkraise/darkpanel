@@ -187,20 +187,16 @@ func checkPlugins(lstat func(string) (fs.FileInfo, error)) error {
 	if err != nil {
 		return err
 	}
+	if found != "" {
+		if err := checkPlugin(lstat, found); err != nil {
+			return err
+		}
+	}
 	for _, dir := range append(slices.Clone(ShadowPluginDirs), PluginDir) {
 		if dir == found {
-			return checkPlugin(lstat, dir)
+			return nil
 		}
-		path := dir
-		_, err := lstat(path)
-		for errors.Is(err, syscall.ENOTDIR) {
-			path = filepath.Dir(path)
-			_, err = lstat(path)
-		}
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err := systemPath(lstat, path, true, removal(lstat, path)); err != nil {
+		if err := checkEmpty(lstat, dir); err != nil {
 			return err
 		}
 	}
@@ -221,13 +217,39 @@ func removal(lstat func(string) (fs.FileInfo, error), path string) string {
 	return command
 }
 
-func checkPlugin(lstat func(string) (fs.FileInfo, error), dir string) error {
-	plugin := dir + "/docker-compose"
-	for i, c := range plugin {
-		if c != '/' {
+// checkEmpty checks a plugin directory that has no docker-compose, or does not
+// exist: nobody but root may be able to place one there before the CLI looks.
+func checkEmpty(lstat func(string) (fs.FileInfo, error), dir string) error {
+	for _, path := range upTo(dir) {
+		info, err := lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		path := plugin[:max(i, 1)]
+		replace := ""
+		if path == dir || err == nil && info.Mode().IsRegular() {
+			replace = removal(lstat, path)
+		}
+		if err := systemPath(lstat, path, true, replace); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// upTo lists / and every directory on the way to path, and path itself.
+func upTo(path string) []string {
+	paths := []string{path}
+	for path != "/" {
+		path = filepath.Dir(path)
+		paths = append(paths, path)
+	}
+	slices.Reverse(paths)
+	return paths
+}
+
+func checkPlugin(lstat func(string) (fs.FileInfo, error), dir string) error {
+	plugin := dir + "/docker-compose"
+	for _, path := range upTo(dir) {
 		replace := ""
 		switch {
 		case dir == PluginDir:
@@ -247,6 +269,15 @@ func checkPlugin(lstat func(string) (fs.FileInfo, error), dir string) error {
 		replace = removal(lstat, plugin)
 	}
 	return systemPath(lstat, plugin, false, replace)
+}
+
+// staffs reports whether path is a directory that Debian, up to release 11, gave
+// to the group staff to write in. Its members can become root there anyway, by
+// /usr/local/sbin, which comes first on root's PATH.
+func staffs(path string, info fs.FileInfo) bool {
+	const staff = 50 // the same on every Debian and Ubuntu
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Gid == staff && (path == "/usr/local" || path == "/usr/local/lib")
 }
 
 // systemPath checks that only root can change path, a directory or a program,
@@ -286,7 +317,7 @@ func systemPath(lstat func(string) (fs.FileInfo, error), path string, dir bool, 
 	if uid != 0 {
 		return refused(owner, onlyRoot, "is owned by uid %d, not root", uid)
 	}
-	if info.Mode().Perm()&0o022 != 0 {
+	if writable := info.Mode().Perm() & 0o022; writable != 0 && (!dir || writable != 0o020 || !staffs(path, info)) {
 		return refused(mode, onlyRoot, "is writable by its group or others")
 	}
 	if !dir && info.Mode().Perm()&0o111 == 0 {

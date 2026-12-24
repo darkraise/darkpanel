@@ -46,8 +46,10 @@ host's packages; `sudo docker compose version` shows which version runs.
 Compose runs as root, so Darkpanel refuses a copy that somebody other than root
 can change. The file that the CLI runs must be a regular, executable file, and
 neither it nor a directory on its path may be a symlink, belong to anyone but
-root, or be writable by its group or others. One of the directories above that
-exists without a copy must belong to root and be closed in the same way. When a
+root, or be writable by its group or others. The same holds for the
+directories of the list that are searched before it and hold no copy, and for
+the directories above them. Only the group `staff` may write in `/usr/local` and
+`/usr/local/lib`, as on hosts upgraded from Debian 11 or earlier. When a
 file stands in its place, as after a `cp` to a directory that did not exist yet,
 the Docker CLI finds no plugin at all, not even the package's.
 
