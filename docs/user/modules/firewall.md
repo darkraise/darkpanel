@@ -169,6 +169,10 @@ put yours first:
   `sudo ufw insert 1 deny from 192.0.2.7 to any port 22 proto tcp`. It is a
   manual rule then.
 
+Neither is right where the rule before yours belongs to a
+[container rule](#container-policy). To close a container's port to some
+addresses, use `firewall.container.deny`.
+
 `firewall.rule.add` adds one rule, `firewall.rule.delete` removes one by its
 id as the status lists it, and `firewall.rules.apply` adds and deletes a batch
 as one change with one label.

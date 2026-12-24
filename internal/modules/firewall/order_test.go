@@ -1,8 +1,12 @@
 package firewall
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
+
+	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
 
 // TestRuleOrderNotes: a plan names the rules before a new one that decide its traffic
@@ -48,5 +52,31 @@ func TestRuleOrderNotes(t *testing.T) {
 	}
 	if lines := strings.Join(acDiff(plan), "\n"); strings.Contains(lines, "no effect") {
 		t.Errorf("a batch that deletes the rule before: %s", lines)
+	}
+}
+
+// TestRuleOrderNotesWays: a note names a way out that the agent does not refuse. A rule
+// drawn for a container rule cannot be deleted by itself.
+func TestRuleOrderNotesWays(t *testing.T) {
+	const first, added = "01J00000000000000000000091", "01J00000000000000000000092"
+	const remove = "belongs to the container rule " + ctrRow1 + ": remove the container rule with firewall.container.remove"
+	for _, c := range []struct{ name, before, comment, action, want string }{
+		{"a container's allowance", "allow", model.Tag(first, "ctr "+ctrRow1), "deny", "firewall.container.deny to close the port to some addresses, or remove the container rule with firewall.container.remove"},
+		{"a container's deny", "deny", model.Tag(first, "ctr "+ctrRow1), "allow", remove},
+		{"a rule of Darkpanel", "allow", model.Tag(first, "web"), "deny", "Delete that one and add it again"},
+		{"a manual rule with such a comment", "allow", "ctr " + ctrRow1, "deny", "Delete that one and add it again"},
+	} {
+		tuple := func(action, from, comment string) model.Tuple {
+			parsed, err := model.ParseTuple("### tuple ### route:"+action+" tcp 80 172.17.0.2 any "+from+" out_docker0 comment="+hex.EncodeToString([]byte(comment)), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return parsed
+		}
+		cfg := fwstate.Config{Rules4: []model.Tuple{tuple(c.before, "0.0.0.0/0", c.comment), tuple(c.action, "203.0.113.7", model.Tag(added, ""))}}
+		got := pdLines(orderNotes(cfg, []string{added}))
+		if len(got) != 1 || !strings.Contains(got[0], c.want) || strings.Contains(got[0], "Delete that one") != strings.Contains(c.want, "Delete that one") {
+			t.Errorf("%s: %q, want one note with %q", c.name, got, c.want)
+		}
 	}
 }

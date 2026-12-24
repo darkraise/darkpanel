@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
@@ -42,10 +43,18 @@ func orderNotes(cfg fwstate.Config, ids []string) []core.DiffLine {
 			over4, over6 = "", ""
 		}
 		dead := func(by *model.Rule, over string) {
-			if by != nil {
-				note(fmt.Sprintf("%s has no effect%s: %s comes first and decides about all of its traffic. Delete that one and add it again after this one, "+
-					"or put this one before it with sudo ufw insert on the host", name, over, ruleText(*by)))
+			if by == nil {
+				return
 			}
+			way := "Delete that one and add it again after this one, or put this one before it with sudo ufw insert on the host"
+			if row, ok := dockerfw.RuleOf(by.Comment); ok && by.Origin == model.OriginDarkpanel {
+				way = "It belongs to the container rule " + row + ": "
+				if !letsIn(added.Rule) {
+					way += "use firewall.container.deny to close the port to some addresses, or "
+				}
+				way += "remove the container rule with firewall.container.remove"
+			}
+			note(fmt.Sprintf("%s has no effect%s: %s comes first and decides about all of its traffic. %s", name, over, ruleText(*by), way))
 		}
 		dead(dead4, over4)
 		dead(dead6, over6)
