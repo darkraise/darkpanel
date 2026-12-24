@@ -65,7 +65,7 @@ and nothing else. The commands are:
 
 | What is wrong | Command |
 |---|---|
-| There is no plugin | `sudo apt-get install --reinstall docker-compose-plugin && sudo systemctl restart darkpanel-agent`. It also puts back a file that was deleted while the package stayed installed. Darkpanel looks whether the two tabs can be used when the agent connects |
+| There is no plugin | `sudo apt-get install --reinstall docker-compose-plugin`. It also puts back a file that was deleted while the package stayed installed. An open page of the host notices the plugin within some seconds |
 | A copy put there by hand is a symlink, belongs to somebody else or can be changed by others | `sudo rm <file>`; the package's copy is then used. Without the package's copy, also `sudo apt-get install --reinstall docker-compose-plugin` |
 | The package's copy is | `sudo apt-get install --reinstall docker-compose-plugin` |
 | A directory stands where the file belongs | `sudo rm -r <directory>` |

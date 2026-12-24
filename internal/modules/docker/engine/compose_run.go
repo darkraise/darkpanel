@@ -29,10 +29,6 @@ const (
 	// installPlugin also puts the file back when somebody deleted it and left
 	// the package installed; apt-get then does nothing without --reinstall.
 	installPlugin = "sudo apt-get install --reinstall docker-compose-plugin"
-	// installFirstPlugin is for a host without any plugin, where the databases
-	// and stacks modules are unavailable: the controller asks for that again
-	// only when the agent connects.
-	installFirstPlugin = installPlugin + " && sudo systemctl restart darkpanel-agent"
 	// commandMark stands in a refusal before the command that puts it right.
 	commandMark = ". Run on the host: "
 
@@ -200,7 +196,7 @@ func checkPlugins(lstat func(string) (fs.FileInfo, error)) error {
 			return err
 		}
 	}
-	return unavailable("%s does not exist; install the Docker Compose plugin%s%s", ComposePlugin, commandMark, installFirstPlugin)
+	return unavailable("%s does not exist; install the Docker Compose plugin%s%s", ComposePlugin, commandMark, installPlugin)
 }
 
 // removal is the command that takes path away, and installs Docker's package

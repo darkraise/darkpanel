@@ -40,7 +40,7 @@ func CheckCompose(lstat func(string) (fs.FileInfo, error)) error {
 	case err != nil:
 		return err
 	case dir == "":
-		return fmt.Errorf("docker: %s does not exist%s%s", ComposePlugin, commandMark, installFirstPlugin)
+		return fmt.Errorf("docker: %s does not exist%s%s", ComposePlugin, commandMark, installPlugin)
 	}
 	return nil
 }

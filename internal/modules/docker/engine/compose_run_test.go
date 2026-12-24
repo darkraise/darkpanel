@@ -283,7 +283,7 @@ func TestFindComposeIssueOfAFileInPlaceOfAPluginDirectory(t *testing.T) {
 func TestFindComposeIssue(t *testing.T) {
 	h := cleanHost()
 	delete(h.files, ComposePlugin)
-	want := ComposeIssue{Reason: ComposePlugin + " does not exist; install the Docker Compose plugin", Command: "sudo apt-get install --reinstall docker-compose-plugin && sudo systemctl restart darkpanel-agent"}
+	want := ComposeIssue{Reason: ComposePlugin + " does not exist; install the Docker Compose plugin", Command: "sudo apt-get install --reinstall docker-compose-plugin"}
 	if got := FindComposeIssue(h.lstat, h.readFile); got == nil || *got != want {
 		t.Errorf("without a plugin: %+v, want %+v", got, want)
 	}
