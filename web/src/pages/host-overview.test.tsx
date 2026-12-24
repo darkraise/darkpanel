@@ -213,6 +213,16 @@ test("a tool that the host does not have is not shown as a failure", async () =>
   expect((await tailscale.findByRole("img", { name: "Tailscale: Not installed or not running" })).getAttribute("data-status")).toBe("off")
 })
 
+test.each([
+  ["Tailscale is not installed on this host", "Not installed", "off"],
+  ["tailscaled does not answer on its socket", "Not running", "warn"],
+])("the Tailscale tile of a host that says %j shows %s", async (detail, label, status) => {
+  stubFetch({ "GET /api/v1/hosts/h1/resources/tailscale/status": { status: 503, body: { type: "about:blank", title: "Tailscale unavailable", status: 503, detail, code: "tailscale.unavailable" } } })
+  renderWithProviders(<HostOverview host={makeHost({ id: "h1", modules: [on("tailscale")] })} />)
+  const tile = within(screen.getByRole("region", { name: "Tailscale" }))
+  expect((await tile.findByRole("img", { name: `Tailscale: ${label}` })).getAttribute("data-status")).toBe(status)
+})
+
 test("UI-4: each service tile says when its module is off, unavailable or predates the agent", async () => {
   const calls = stubFetch({})
   renderWithProviders(<HostOverview host={makeHost({ id: "h1", online: true, modules: [on("docker", { enabled: false }), on("tailscale", { available: false, reason: "tailscaled is not installed" })] })} />)

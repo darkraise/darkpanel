@@ -17,10 +17,13 @@ func (t ts) statusResource() core.ResourceDef {
 }
 
 // statusRead reads the status and the preferences, in that order, and nothing else.
-func (t ts) statusRead(ctx context.Context, _ core.Env) (Status, error) {
+func (t ts) statusRead(ctx context.Context, env core.Env) (Status, error) {
 	local := t.d.local()
 	s, err := local.Status(ctx)
 	if err != nil {
+		if version, verr := t.installedVersion(ctx, env); ctx.Err() == nil && verr == nil && version == "" {
+			return Status{}, errcode.Wrap(errcode.TailscaleUnavailable, err, notInstalled)
+		}
 		return Status{}, statusLocalErr(ctx, err)
 	}
 	prefs, err := local.Prefs(ctx)
@@ -68,6 +71,10 @@ func (t ts) statusRead(ctx context.Context, _ core.Env) (Status, error) {
 	})
 	return out, nil
 }
+
+// notInstalled is what a status read says of a host without Tailscale. The web
+// page tells it by this text from one whose tailscaled has stopped.
+const notInstalled = "Tailscale is not installed on this host"
 
 // statusLocalErr is the error of a failed local API call: the context's own error when the read was cut off,
 // else tailscale.unavailable with the cause kept.

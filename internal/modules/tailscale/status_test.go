@@ -325,6 +325,13 @@ func TestStUnavailable(t *testing.T) {
 	}
 
 	h := newTSHost(t)
+	h.reads[thDpkgPath] = thDpkgStatus("")
+	h.local.Errs = map[string]error{"Status": tslocal.ErrUnavailable}
+	if _, _, err := stRead(t, h); errcode.From(err).Code != errcode.TailscaleUnavailable || errcode.From(err).Detail != "Tailscale is not installed on this host" {
+		t.Errorf("without the package: %v, want tailscale.unavailable that says so", err)
+	}
+
+	h = newTSHost(t)
 	h.local.Errs = map[string]error{"Status": context.Canceled}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

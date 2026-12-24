@@ -17,7 +17,7 @@ import { StatusDonut } from "@/components/visual/status-donut"
 import { StatusDot } from "@/components/visual/status-dot"
 import { stateVariant } from "@/lib/badges"
 import { formatTime, formatUptime } from "@/lib/format"
-import { isNotInstalled } from "@/lib/not-installed"
+import { isNotInstalled, tailscaleState } from "@/lib/not-installed"
 import { focusableScroller } from "@/lib/table"
 import { DOCKER_MODULE, containerSegments, dockerKey, type DockerContainer, type DockerEngine } from "@/modules/docker/types"
 import { FIREWALL_MODULE, statusQueryKey, type FirewallStatus } from "@/modules/firewall/types"
@@ -60,6 +60,18 @@ function Absent({ what, label, tip }: { what: string; label: string; tip?: strin
       <StatusDot status="off" label={`${what}: ${label}`} />
       <span aria-hidden>{label}</span>
       {tip && <InfoTip label={`Why ${what.toLowerCase()} is unavailable`}>{tip}</InfoTip>}
+    </div>
+  )
+}
+
+function NoTailscale({ what, detail }: { what: string; detail: string }) {
+  const state = tailscaleState(detail)
+  if (state !== "stopped") return <Absent what={what} label={state === "missing" ? "Not installed" : "Not installed or not running"} />
+  return (
+    <div className="flex items-center gap-1 text-sm">
+      <StatusDot status="warn" label={`${what}: Not running`} />
+      <span aria-hidden>Not running</span>
+      <InfoTip label={`Why ${what.toLowerCase()} is unavailable`}>{detail}</InfoTip>
     </div>
   )
 }
@@ -162,7 +174,7 @@ function GatedTile({
   else if (g.kind === "unavailable" && isNotInstalled(g.reason)) body = <Absent what={title} label="Not installed" tip={g.reason} />
   else if (g.kind === "unavailable") body = <Unavailable what={title} reason={g.reason} />
   else if (read.pending) body = <TileSkeleton />
-  else if (read.error instanceof ApiError && read.error.code === "tailscale.unavailable") body = <Absent what={title} label="Not installed or not running" />
+  else if (read.error instanceof ApiError && read.error.code === "tailscale.unavailable") body = <NoTailscale what={title} detail={read.error.message} />
   else if (read.error !== null) body = <Unavailable what={title} reason={errorMessage(read.error)} />
   else {
     body = children
