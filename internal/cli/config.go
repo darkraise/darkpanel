@@ -54,7 +54,7 @@ const maxConfigBytes = 1 << 20
 func loadConfig(path string) (fileConfig, error) {
 	var cfg fileConfig
 	refuse := func(why string) (fileConfig, error) {
-		return cfg, fmt.Errorf("the config file %s %s; run chmod 600 %s", path, why, path)
+		return cfg, fmt.Errorf("the config file %s %s; run chmod 600 %s", path, why, shellWord(path))
 	}
 	// O_NONBLOCK keeps a FIFO planted at path from blocking the open; the
 	// regular-file check below then refuses it.

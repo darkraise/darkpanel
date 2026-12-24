@@ -535,3 +535,24 @@ func TestLocalRefusesLongRunningSecrets(t *testing.T) {
 		t.Errorf("exit %d, out %q, err %q; want a usage error saying %q", code, out, errOut, want)
 	}
 }
+
+func TestShellWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"web-1.example": "web-1.example", "web cli two": "'web cli two'", "it's": `'it'\''s'`, "": "''", "$HOME": "'$HOME'", "Büro": "'Büro'",
+	} {
+		if got := shellWord(in); got != want {
+			t.Errorf("shellWord(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// TestTheConfirmationHintCanBeCopied: a phrase with a space is one word of the flag that the message gives.
+func TestTheConfirmationHintCanBeCopied(t *testing.T) {
+	base := newFakeAPI(t, testToken, hostList("h1:web"),
+		exchange{method: "POST", path: "/api/v1/hosts/h1/actions/demo.item.remove/v1/plan", body: `{"input":{"id":"i1"}}`,
+			reply: planJSON("p1", "demo.item.remove", "h1", "web cli two", `[]`)})
+	_, errOut, code := cliEnv{env: tokenEnv}.run(t, "demo", "item", "remove", "--id", "i1", "--yes", "--url", base)
+	if code != ExitRefused || !strings.Contains(errOut, "pass --confirmation 'web cli two', or run on a terminal") {
+		t.Errorf("exit %d, err %q", code, errOut)
+	}
+}

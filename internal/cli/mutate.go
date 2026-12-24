@@ -445,9 +445,9 @@ func (a *app) confirmation(cmd *cobra.Command, want string, undoable bool) (stri
 	if given == "" {
 		if !a.term.isTerm {
 			if undoable {
-				return "", refusedf("this change needs its confirmation phrase: pass --confirmation %s, or run on a terminal", want)
+				return "", refusedf("this change needs its confirmation phrase: pass --confirmation %s, or run on a terminal", shellWord(want))
 			}
-			return "", refusedf("this change cannot be undone: pass --confirmation %s, or run on a terminal", want)
+			return "", refusedf("this change cannot be undone: pass --confirmation %s, or run on a terminal", shellWord(want))
 		}
 		prompt := "This cannot be undone. Type %s to confirm: "
 		if undoable {
@@ -463,6 +463,19 @@ func (a *app) confirmation(cmd *cobra.Command, want string, undoable bool) (stri
 		return "", refusedf("the confirmation does not match %q; nothing was applied", want)
 	}
 	return given, nil
+}
+
+// shellWord is s as one word of a command line to copy: in single quotes when
+// a shell would take it for anything else.
+func shellWord(s string) string {
+	special := func(r rune) bool {
+		plain := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:@%+,=", r)
+		return !plain
+	}
+	if s != "" && !strings.ContainsFunc(s, special) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // printPlan writes the plan's diff and guards, sanitized.
