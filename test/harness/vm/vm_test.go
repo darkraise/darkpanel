@@ -111,6 +111,45 @@ func TestBootRefusesOneLinkTwice(t *testing.T) {
 	}
 }
 
+// TestBootTakesAnotherPort: QEMU that finds its port taken is started again on
+// another one, a few times; any other exit ends the boot at once.
+func TestBootTakesAnotherPort(t *testing.T) {
+	const taken = "Could not set up host forwarding rule 'tcp:127.0.0.1:1-:22'"
+	for _, c := range []struct {
+		first, then string
+		starts      int
+	}{{taken, taken, portTries}, {taken, "no KVM", 2}, {"no KVM", taken, 1}} {
+		key, err := NewKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		starts := filepath.Join(dir, "starts")
+		for name, script := range map[string]string{
+			"qemu-img": "", "cloud-localds": "",
+			"qemu-system-x86_64": fmt.Sprintf(`echo "$*" >>%[1]s; if [ "$(wc -l <%[1]s)" = 1 ]; then echo "%[2]s"; else echo "%[3]s"; fi; exit 1`, starts, c.first, c.then),
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil { //nolint:gosec // G306: a script the test runs
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+		_, err = Boot(context.Background(), Config{Name: "controller", Dir: dir, Image: "image.qcow2", MemoryMiB: 2048, CPUs: 2,
+			MgmtMAC: "52:54:00:d0:01:10", InetMAC: "52:54:00:d0:00:10", McastPort: 23456, Key: key})
+		last := c.then
+		if c.starts == 1 {
+			last = c.first
+		}
+		if err == nil || !strings.Contains(err.Error(), last) {
+			t.Errorf("%q, then %q: Boot = %v, want an error with the last output", c.first, c.then, err)
+		}
+		b, _ := os.ReadFile(starts) //nolint:gosec // G304: a file in the test's own directory
+		if n := strings.Count(string(b), "\n"); n != c.starts {
+			t.Errorf("%q, then %q: %d starts, want %d", c.first, c.then, n, c.starts)
+		}
+	}
+}
+
 // TestConnectGivesUpOnASilentPeer: a peer that accepts TCP and never speaks
 // SSH must not hold connect past its context.
 func TestConnectGivesUpOnASilentPeer(t *testing.T) {

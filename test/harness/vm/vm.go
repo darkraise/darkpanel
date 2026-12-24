@@ -37,6 +37,7 @@ const (
 	commLen          = 15 // the longest process name Linux keeps (TASK_COMM_LEN - 1)
 	diskSize         = "20G"
 	tailLines        = 40 // log lines an error quotes
+	portTries        = 5  // ports QEMU is started on before Boot gives up
 )
 
 // VM is one running virtual machine. Its methods are safe for concurrent use.
@@ -87,6 +88,30 @@ func Boot(ctx context.Context, cfg Config) (*VM, error) {
 	if err := run(ctx, "qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", image, overlay, diskSize); err != nil {
 		return nil, err
 	}
+	bootCtx, cancel := context.WithTimeout(ctx, bootTimeout)
+	defer cancel()
+	var v *VM
+	for try := 1; ; try++ {
+		if v, err = start(cfg, hostSigner.PublicKey(), overlay, seedPath); err != nil {
+			return nil, err
+		}
+		if err = v.connect(bootCtx); err == nil {
+			break
+		}
+		v.Shutdown()
+		if try == portTries || !v.portTaken() {
+			return nil, v.withConsole(err)
+		}
+	}
+	if err := v.waitProvisioned(bootCtx); err != nil {
+		v.Shutdown()
+		return nil, v.withConsole(err)
+	}
+	return v, nil
+}
+
+// start starts QEMU for cfg on a free port.
+func start(cfg Config, hostKey ssh.PublicKey, overlay, seed string) (*VM, error) {
 	port, err := freePort()
 	if err != nil {
 		return nil, fmt.Errorf("vm %s: %w", cfg.Name, err)
@@ -97,10 +122,10 @@ func Boot(ctx context.Context, cfg Config) (*VM, error) {
 	}
 	v := &VM{
 		cfg: cfg, sshAddr: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
-		hostKey: hostSigner.PublicKey(), exited: make(chan struct{}),
+		hostKey: hostKey, exited: make(chan struct{}),
 	}
-	// Not CommandContext: the VM outlives ctx, and Shutdown stops it.
-	v.cmd = exec.Command("qemu-system-x86_64", qemuArgs(cfg, overlay, seedPath, port)...) //nolint:gosec // G204: arguments the harness builds
+	// Not CommandContext: the VM outlives Boot's context, and Shutdown stops it.
+	v.cmd = exec.Command("qemu-system-x86_64", qemuArgs(cfg, overlay, seed, port)...) //nolint:gosec // G204: arguments the harness builds
 	v.cmd.Stdout, v.cmd.Stderr = qemuLog, qemuLog
 	if err := v.cmd.Start(); err != nil {
 		_ = qemuLog.Close()
@@ -111,17 +136,14 @@ func Boot(ctx context.Context, cfg Config) (*VM, error) {
 		_ = qemuLog.Close()
 		close(v.exited)
 	}()
-	bootCtx, cancel := context.WithTimeout(ctx, bootTimeout)
-	defer cancel()
-	if err := v.connect(bootCtx); err != nil {
-		v.Shutdown()
-		return nil, v.withConsole(err)
-	}
-	if err := v.waitProvisioned(bootCtx); err != nil {
-		v.Shutdown()
-		return nil, v.withConsole(err)
-	}
 	return v, nil
+}
+
+// portTaken reports whether QEMU gave up because something took its port after
+// freePort had found it free: another VM or any connection of the machine may.
+func (v *VM) portTaken() bool {
+	b, err := os.ReadFile(qemuLogPath(v.cfg))
+	return err == nil && strings.Contains(string(b), "Could not set up host forwarding rule")
 }
 
 // qemuArgs are the QEMU arguments of cfg: KVM, the overlay and the seed as
