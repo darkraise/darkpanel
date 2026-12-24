@@ -120,7 +120,10 @@ func (u *units) Restart(_ context.Context, unit string) error {
 	return nil
 }
 func (u *units) Kill(context.Context, string, syscall.Signal) error { return errors.New("not here") }
-func (u *units) ResetFailed(context.Context, string) error          { return errors.New("not here") }
+func (u *units) ResetFailed(_ context.Context, unit string) error {
+	u.record("ResetFailed " + unit)
+	return nil
+}
 func (u *units) Enable(_ context.Context, f ...string) error {
 	for _, unit := range f {
 		if err := u.guard(unit); err != nil {
@@ -556,13 +559,15 @@ func TestUpdateUndo(t *testing.T) {
 
 	// Delete removes every file and the timer; its undo brings them back.
 	r.units.calls = nil
+	r.units.states = map[string]core.UnitState{"darkpanel-job-backup.service": {LoadState: "loaded", ActiveState: "failed"}}
 	cv = r.apply("jobs.job.delete", `{"slug":"backup"}`)
+	r.units.states = nil
 	for _, p := range paths {
 		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s after delete: %v", p, err)
 		}
 	}
-	if want := []string{"Stop darkpanel-job-backup.timer", "Disable darkpanel-job-backup.timer", "Reload"}; !slices.Equal(r.units.calls, want) {
+	if want := []string{"Stop darkpanel-job-backup.timer", "Disable darkpanel-job-backup.timer", "ResetFailed darkpanel-job-backup.service", "Reload"}; !slices.Equal(r.units.calls, want) {
 		t.Errorf("delete calls %q, want %q", r.units.calls, want)
 	}
 	if v := r.undoChange(cv.ID); v.State != core.StateReverted {

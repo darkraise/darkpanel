@@ -217,6 +217,12 @@ func (m module) setJob(ctx context.Context, env core.Env, slug string, now, want
 		if err := forget(ctx, env, timer); err != nil {
 			return false, err
 		}
+		// systemd goes on listing a failed unit after its file is gone.
+		if st, err := env.Units.State(ctx, serviceName(slug)); err == nil && st.ActiveState == "failed" {
+			if err := env.Units.ResetFailed(ctx, serviceName(slug)); err != nil {
+				env.Log.Warn("jobs: clear the failed state of a deleted job", "job", slug, "err", err)
+			}
+		}
 		return false, env.Units.Reload(ctx)
 	}
 	if err := w.WriteDirFile(ctx, ID, m.scriptDir, scriptName(slug), []byte(want.Script), scriptMode, -1); err != nil {
