@@ -19,7 +19,7 @@ import { JournalPanel } from "@/modules/services/journal-panel"
 import { useCanOnHost } from "@/session/can"
 import { JobForm, type JobInput } from "./job-form"
 import { jobUnit, lastResult, scheduleText, type Job, type JobList } from "./jobs"
-import { focusableScroller } from "@/lib/table"
+import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 
 // Pending is one change a menu or the form asks for, planned in ChangeDialog.
 interface Pending {
@@ -66,51 +66,53 @@ function JobMenu({ job, onPick }: { job: Job; onPick: (j: Job, p: Pick) => void 
 
 function JobsTable({ jobs, admin, onPick }: { jobs: Job[]; admin: boolean; onPick: (j: Job, p: Pick) => void }) {
   return (
-    <Table aria-label="Darkpanel jobs" ref={focusableScroller("Darkpanel jobs table")}>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Name</TableHead>
-          <TableHead>Schedule</TableHead>
-          <TableHead>User</TableHead>
-          <TableHead>Last result</TableHead>
-          <TableHead>Next run</TableHead>
-          {admin && (
-            <TableHead>
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          )}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {jobs.map((j) => {
-          const [status, label] = lastResult(j)
-          const words = scheduleText(j.schedule)
-          return (
-            <TableRow key={j.slug}>
-              <TableCell className="max-w-[24rem] min-w-40 whitespace-normal wrap-anywhere">
-                <span className="font-mono text-sm">{j.slug}</span>
-                {(j.description ?? "") !== "" && <span className="block text-xs text-muted-foreground">{j.description}</span>}
-                {(j.command ?? "") !== "" && <span className="block max-w-48 truncate font-mono text-xs text-muted-foreground md:max-w-96" title={j.command}>{j.command}</span>}
-              </TableCell>
-              <TableCell>
-                {words !== "" && <span className="block">{words}</span>}
-                <span className="block font-mono text-xs text-muted-foreground">{j.schedule}</span>
-              </TableCell>
-              <TableCell>{j.user}</TableCell>
-              <TableCell>
-                <StatusPill status={status} label={label} />
-              </TableCell>
-              <TableCell className="whitespace-nowrap">{!j.enabled ? "Disabled" : (j.nextRun ?? "") === "" ? "—" : formatTime(j.nextRun ?? null)}</TableCell>
-              {admin && (
-                <TableCell>
-                  <JobMenu job={j} onPick={onPick} />
+    <div className={STACKED_FRAME}>
+      <Table aria-label="Darkpanel jobs" ref={focusableScroller("Darkpanel jobs table")} className={STACKED_TABLE}>
+        <TableHeader className={STACKED_HEAD}>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Schedule</TableHead>
+            <TableHead>User</TableHead>
+            <TableHead>Last result</TableHead>
+            <TableHead>Next run</TableHead>
+            {admin && (
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            )}
+          </TableRow>
+        </TableHeader>
+        <TableBody className={STACKED_BODY}>
+          {jobs.map((j) => {
+            const [status, label] = lastResult(j)
+            const words = scheduleText(j.schedule)
+            return (
+              <TableRow key={j.slug} className={STACKED_ROW}>
+                <TableCell data-label="Name" className={`max-w-[24rem] min-w-40 whitespace-normal wrap-anywhere ${STACKED_WIDE_CELL}`}>
+                  <span className="font-mono text-sm">{j.slug}</span>
+                  {(j.description ?? "") !== "" && <span className="block text-xs text-muted-foreground">{j.description}</span>}
+                  {(j.command ?? "") !== "" && <span className="block max-w-48 truncate font-mono text-xs text-muted-foreground md:max-w-96" title={j.command}>{j.command}</span>}
                 </TableCell>
-              )}
-            </TableRow>
-          )
-        })}
-      </TableBody>
-    </Table>
+                <TableCell data-label="Schedule" className={STACKED_WIDE_CELL}>
+                  {words !== "" && <span className="block">{words}</span>}
+                  <span className="block font-mono text-xs text-muted-foreground">{j.schedule}</span>
+                </TableCell>
+                <TableCell data-label="User" className={STACKED_CELL}>{j.user}</TableCell>
+                <TableCell data-label="Last result" className={STACKED_CELL}>
+                  <StatusPill status={status} label={label} />
+                </TableCell>
+                <TableCell data-label="Next run" className={`whitespace-nowrap ${STACKED_CELL}`}>{!j.enabled ? "Disabled" : (j.nextRun ?? "") === "" ? "—" : formatTime(j.nextRun ?? null)}</TableCell>
+                {admin && (
+                  <TableCell className={STACKED_CELL}>
+                    <JobMenu job={j} onPick={onPick} />
+                  </TableCell>
+                )}
+              </TableRow>
+            )
+          })}
+        </TableBody>
+      </Table>
+    </div>
   )
 }
 
