@@ -23,7 +23,7 @@ func (s *Server) handleAvailability(w http.ResponseWriter, r *http.Request) {
 		m, err = s.cfg.Availability(r.Context(), r.PathValue("host"), r.PathValue("module"))
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, r.PathValue("host"), err)
 		return
 	}
 	actions := make([]core.ActionAvailability, 0, len(m.Actions))

@@ -43,12 +43,12 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	body, err := s.cfg.Dispatcher.OpenStream(r.Context(), c.principal, r.PathValue("host"),
 		r.PathValue("module"), r.PathValue("name"), r.URL.Query())
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, host, err)
 		return
 	}
 	defer func() { _ = body.Close() }()
 	frames := make(chan sseFrame, relayBuffer+1)
-	go relay(body, frames, s.log.With("host", r.PathValue("host"), "module", r.PathValue("module"), "stream", r.PathValue("name")))
+	go relay(body, frames, c.principal.HostAccess().On(host).Allows(core.ScopeAdmin), s.log.With("host", r.PathValue("host"), "module", r.PathValue("module"), "stream", r.PathValue("name")))
 	rw := &relayWriter{ResponseWriter: w}
 	// The stream ends with revoked once its host leaves the caller's access.
 	reason := s.sseStreamChecked(rw, r, frames, func(p core.Principal) (string, []sseFrame) {
@@ -98,8 +98,9 @@ func (w *relayWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // relayBuffer frames wait, so the end frame always fits in out's last
 // slot: when the client falls that far behind, relay closes body, which
 // ends the agent's stream, and ends with overflow. A line too long or not
-// JSON is logged on log, since the client sees only internal.
-func relay(body io.ReadCloser, out chan<- sseFrame, log *slog.Logger) {
+// JSON is logged on log, since the client sees only internal. admin says
+// whether the reader is one of the host.
+func relay(body io.ReadCloser, out chan<- sseFrame, admin bool, log *slog.Logger) {
 	defer close(out)
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 0, 4096), maxRelayLine)
@@ -118,7 +119,7 @@ func relay(body io.ReadCloser, out chan<- sseFrame, log *slog.Logger) {
 			out <- endFrame("done", nil)
 			return
 		case line.End != nil:
-			out <- endFrame("error", agentProblem(line.End.Error))
+			out <- endFrame("error", agentProblem(line.End.Error, admin))
 			return
 		case line.Data == nil:
 			out <- endFrame("error", nil)
@@ -141,14 +142,18 @@ func relay(body io.ReadCloser, out chan<- sseFrame, log *slog.Logger) {
 
 // agentProblem keeps the code and detail of the problem an agent ended its
 // stream with, the only members its framing has; anything else, such as a
-// null or a string, is nil.
-func agentProblem(raw json.RawMessage) json.RawMessage {
+// null or a string, is nil. Whoever is no admin of the host reads the title
+// in place of a detail for admins.
+func agentProblem(raw json.RawMessage, admin bool) json.RawMessage {
 	var p struct {
 		Code   string `json:"code"`
 		Detail string `json:"detail"`
 	}
 	if json.Unmarshal(raw, &p) != nil || p.Code == "" {
 		return nil
+	}
+	if !admin {
+		p.Detail = errcode.ForEveryone(p.Detail, p.Code)
 	}
 	b, err := json.Marshal(p)
 	if err != nil {

@@ -369,6 +369,26 @@ func TestRolloutCancelRefusals(t *testing.T) {
 	wantCode(t, err, errcode.NotFound)
 }
 
+func TestRolloutWordsForAdmins(t *testing.T) {
+	db := openDB(t)
+	addHost(t, db, "OWN", true, "1.2.0")
+	eng := newEngine(t, db, coretest.NewFakeClock(testStart), "1.2.0")
+	mustCreate(t, db, "1.3.0", "1.2.0", "OWN")
+	const code, words = "databases.engine_refused", "hunter2"
+	exec(t, db, "UPDATE core_rollouts SET error_code = ?, error_message = ?", code, "host OWN: "+words)
+	exec(t, db, "UPDATE core_rollout_hosts SET error_code = ?, error_message = ?", code, words)
+	for scope, want := range map[core.Scope]int{core.ScopeAdmin: 2, core.ScopeOperate: 0} {
+		p := core.Principal{Actor: "user:u", Scope: scope, Access: core.Access{All: scope, Fleet: true}}
+		out, err := eng.Read(context.Background(), p, core.ActionRef{Name: ActionRollouts, Version: 1}, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(string(out), words); got != want || strings.Count(string(out), code) != 2 {
+			t.Errorf("%s reads %s, want the words %d times", scope, out, want)
+		}
+	}
+}
+
 func TestRolloutsAction(t *testing.T) {
 	db := openDB(t)
 	addHost(t, db, "OWN", true, "1.2.0")

@@ -386,6 +386,9 @@ func (listAction) Read(ctx context.Context, env core.Env, in core.RolloutsInput)
 	out := core.RolloutList{Rollouts: make([]core.Rollout, 0, len(records))}
 	for _, r := range records {
 		v := r.view()
+		for i := range v.Hosts {
+			v.Hosts[i].Error = shownError(access, v.Hosts[i].Error, v.Hosts[i].HostID)
+		}
 		var cut []string
 		v.Hosts = slices.DeleteFunc(v.Hosts, func(h core.RolloutHost) bool {
 			if access.Sees(h.HostID) {
@@ -397,6 +400,11 @@ func (listAction) Read(ctx context.Context, env core.Env, in core.RolloutsInput)
 		if len(v.Hosts) == 0 && !access.Fleet {
 			continue
 		}
+		var hosts []string
+		for _, h := range r.Hosts {
+			hosts = append(hosts, h.HostID)
+		}
+		v.Error = shownError(access, v.Error, hosts...)
 		// The driver writes a host's failure into the rollout's own error
 		// as "host <id>: ...", which would name a host the caller cannot see.
 		if v.Error != nil && slices.ContainsFunc(cut, func(id string) bool { return strings.Contains(v.Error.Message, id) }) {
@@ -405,6 +413,15 @@ func (listAction) Read(ctx context.Context, env core.Env, in core.RolloutsInput)
 		out.Rollouts = append(out.Rollouts, v)
 	}
 	return out, nil
+}
+
+// shownError is e as access may read it: without what is for admins only,
+// unless it is one of all hosts.
+func shownError(access core.Access, e *core.ErrorDetail, hosts ...string) *core.ErrorDetail {
+	if e == nil || !slices.ContainsFunc(hosts, func(id string) bool { return !access.On(id).Allows(core.ScopeAdmin) }) {
+		return e
+	}
+	return &core.ErrorDetail{Code: e.Code, Message: errcode.ForEveryone(e.Message, e.Code)}
 }
 
 // list reads the newest limit rollouts with their hosts, newest first; with

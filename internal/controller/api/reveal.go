@@ -53,7 +53,7 @@ func (s *Server) revealHandler(side core.Side) http.HandlerFunc {
 			out, err = s.cfg.Dispatcher.Reveal(r.Context(), c.principal, r.PathValue("host"), def.Ref(), in.Input)
 		}
 		if err != nil {
-			writeProblem(w, s.log, err)
+			s.refuse(w, c.principal, r.PathValue("host"), err)
 			return
 		}
 		writeJSON(w, s.log, http.StatusOK, revealResponse{Value: orNull(out)})

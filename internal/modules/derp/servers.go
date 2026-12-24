@@ -313,7 +313,7 @@ func storable(st ServerStatus) error {
 // refusal, else a generic sentence, since an uncoded error may carry transport internals.
 func serversReadFailure(err error) string {
 	if coded := errcode.From(err); coded.Code != errcode.Internal && coded.Detail != "" {
-		return coded.Detail
+		return coded.ForEveryone()
 	}
 	return probeAgentNoAnswer
 }

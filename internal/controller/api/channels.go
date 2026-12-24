@@ -205,7 +205,7 @@ func (s *Server) handleChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	agent, err := channels.OpenChannel(r.Context(), c.principal, host, module, name, params)
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, host, err)
 		return
 	}
 	defer func() { _ = agent.Close() }()

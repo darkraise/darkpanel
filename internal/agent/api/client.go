@@ -189,7 +189,7 @@ func answerError(what string, resp *http.Response, data []byte) error {
 	if mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil && mt == problemContentType {
 		var p problem
 		if json.Unmarshal(data, &p) == nil && p.Code != "" {
-			return &errcode.Error{Code: p.Code, Detail: p.Detail, Fields: p.Errors}
+			return errcode.Received(p.Code, p.Detail, p.Errors)
 		}
 	}
 	return fmt.Errorf("api: %s: unexpected answer %s", what, resp.Status)

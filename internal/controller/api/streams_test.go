@@ -175,7 +175,7 @@ func TestRelayLogsBadLines(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			log, buf := testLog()
 			out := make(chan sseFrame, relayBuffer+1)
-			relay(&relayBody{Reader: strings.NewReader(tc.lines)}, out, log.With("host", "h1"))
+			relay(&relayBody{Reader: strings.NewReader(tc.lines)}, out, true, log.With("host", "h1"))
 			var last sseFrame
 			for f := range out {
 				last = f
@@ -187,7 +187,7 @@ func TestRelayLogsBadLines(t *testing.T) {
 	}
 	log, buf := testLog()
 	out := make(chan sseFrame, relayBuffer+1)
-	relay(&relayBody{Reader: strings.NewReader(`{"data":{"n":1}}` + "\n")}, out, log)
+	relay(&relayBody{Reader: strings.NewReader(`{"data":{"n":1}}` + "\n")}, out, true, log)
 	for range out {
 	}
 	if buf.Len() != 0 {
@@ -210,7 +210,7 @@ func TestRelayOverflow(t *testing.T) {
 		}
 	}()
 	out := make(chan sseFrame, relayBuffer+1)
-	relay(body, out, slog.New(slog.DiscardHandler))
+	relay(body, out, true, slog.New(slog.DiscardHandler))
 	if n := <-wrote; n != relayBuffer+1 {
 		t.Errorf("the agent wrote %d events before its stream closed, want %d", n, relayBuffer+1)
 	}

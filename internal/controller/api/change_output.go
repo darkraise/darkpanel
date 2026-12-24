@@ -32,7 +32,7 @@ func (s *Server) handleChangeOutput(w http.ResponseWriter, r *http.Request) {
 		out, err = s.cfg.Dispatcher.TakeOutput(r.Context(), c.principal, v.Ref())
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, v.HostID, err)
 		return
 	}
 	writeJSON(w, s.log, http.StatusOK, revealResponse{Value: orNull(out)})

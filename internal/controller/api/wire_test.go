@@ -7,14 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/controller/auth"
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
@@ -90,7 +93,7 @@ func TestWriteProblemHidesInternalText(t *testing.T) {
 		"plain error":   cause,
 		"wrapped":       errcode.Wrap(errcode.Internal, cause, "detail with hunter2"),
 		"unknown code":  errcode.Wrap("made.up", cause, "hunter2"),
-		"action code":   errcode.Wrap(errcode.ChangeRevertFailed, cause, "hunter2"),
+		"action code":   errcode.Wrap(errcode.ChangeRevertFailed, cause, ""),
 		"with a field":  &errcode.Error{Code: errcode.Internal, Fields: []errcode.FieldError{{Path: "/x", Message: "hunter2"}}, Err: cause},
 		"empty detail ": errcode.New(errcode.Internal, ""),
 	} {
@@ -113,6 +116,62 @@ func TestWriteProblemHidesInternalText(t *testing.T) {
 		if name != "empty detail " && !strings.Contains(logged.String(), "hunter2") {
 			t.Errorf("%s: the cause was not logged: %s", name, logged)
 		}
+	}
+}
+
+// Who is no admin of the host reads the title in place of a program's words,
+// and the log of the controller has them for nobody.
+func TestProblemWordsForAdmins(t *testing.T) {
+	h := accHarness(t)
+	accExec(t, h, `INSERT INTO core_host_group_members (group_id, host_id) VALUES ('G', ?)`, accHostX)
+	const words = `ERROR:  password "hunter2" is refused`
+	refusal := errcode.Received(errcode.DatabasesEngineRefused, words, []errcode.FieldError{{Path: "/sql", Message: words}})
+	h.disp.ResourceFunc = func(context.Context, core.Principal, string, string) (json.RawMessage, error) { return nil, refusal }
+	h.disp.ReadFunc = func(context.Context, core.Principal, string, core.ActionRef, json.RawMessage) (json.RawMessage, error) {
+		return nil, refusal
+	}
+	h.disp.PlanFunc = func(context.Context, core.Principal, string, core.ActionRef, json.RawMessage, core.PlanOptions) (core.PlanView, error) {
+		return core.PlanView{}, refusal
+	}
+	h.disp.OpenStreamFunc = func(context.Context, core.Principal, string, string, string, url.Values) (io.ReadCloser, error) {
+		return nil, refusal
+	}
+	h.disp.ApplyFunc = func(_ context.Context, _ core.Principal, hostID string, a core.ActionRef, _ string, _ core.ApplyOptions) (core.ChangeView, error) {
+		return core.ChangeView{ID: "c1", HostID: hostID, Action: a.Name, Version: a.Version, State: core.StateFailed, Output: json.RawMessage(`{"once":1}`),
+			Error: &core.ChangeError{Code: string(refusal.Code), Message: words}}, nil
+	}
+	h.disp.ChangeFunc = func(_ context.Context, _ core.Principal, id string) (core.ChangeView, error) {
+		return core.ChangeView{ID: id, HostID: accHostG, Action: "demo.item.add", Version: 1, State: core.StateFailed}, nil
+	}
+	h.disp.StepsFunc = func(context.Context, core.Principal, core.ChangeRef) ([]core.StepView, error) {
+		return []core.StepView{{ID: "s1", Host: accHostG, Action: core.ActionRef{Name: "demo.item.add", Version: 1},
+			Error: &core.ChangeError{Code: string(errcode.ChildFailed), Message: "child c2 is failed: " + string(refusal.Code) + ": " + words}}}, nil
+	}
+	operate, admin := h.token(core.ScopeOperate), h.token(core.ScopeAdmin)
+	host := "/api/v1/hosts/" + accHostG
+	for _, tc := range []struct{ method, path, body string }{
+		{"GET", host + "/resources/demo/status", ""},
+		{"POST", host + "/actions/demo.item.get/v1/read", `{"input":{}}`},
+		{"POST", host + "/actions/demo.item.add/v1/plan", `{"input":{}}`},
+		{"POST", host + "/actions/demo.item.add/v1/apply", `{"planId":"p1"}`},
+		{"GET", host + "/streams/sm/logs", ""},
+		{"GET", "/api/v1/changes/c1/steps", ""},
+	} {
+		others := h.serve(withToken(request(tc.method, tc.path, tc.body), operate))
+		if got := others.Body.String(); strings.Contains(got, "hunter2") || !strings.Contains(got, refusal.Code.Title()) {
+			t.Errorf("%s %s shows an operator %d %s, want only the title", tc.method, tc.path, others.Code, got)
+		}
+		if got := h.serve(withToken(request(tc.method, tc.path, tc.body), admin)); !strings.Contains(got.Body.String(), "hunter2") {
+			t.Errorf("%s %s shows an admin %d %s, want the words", tc.method, tc.path, got.Code, got.Body)
+		}
+	}
+	if strings.Contains(h.log.String(), "hunter2") {
+		t.Errorf("the log has the words: %s", h.log)
+	}
+	log, logged := testLog()
+	log.Info("a change ended", "err", fmt.Errorf("api: %w", refusal))
+	if strings.Contains(logged.String(), "hunter2") {
+		t.Errorf("a wrapped error logs the words: %s", logged)
 	}
 }
 

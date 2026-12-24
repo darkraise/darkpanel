@@ -86,7 +86,7 @@ func (d dp) fallbackRead(ctx context.Context, env core.Env, in FallbackCheckInpu
 // generic sentence, since an uncoded error may carry transport internals.
 func fallbackWhy(err error) string {
 	if coded := errcode.From(err); coded.Code != errcode.Internal && coded.Detail != "" {
-		return coded.Detail
+		return coded.ForEveryone()
 	}
 	return "the probe could not be read"
 }

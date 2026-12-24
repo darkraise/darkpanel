@@ -76,7 +76,7 @@ func clientMessage(err error) string {
 	}
 	var coded *errcode.Error
 	if errors.As(err, &coded) && coded.Code.Status() < 500 && coded.Detail != "" {
-		return coded.Detail
+		return coded.ForEveryone()
 	}
 	return "internal error; see the controller log"
 }

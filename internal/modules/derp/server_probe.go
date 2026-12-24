@@ -405,7 +405,7 @@ func probeFromAgent(ctx context.Context, env core.Env, a probeHost, in NodeProbe
 		src.Error = probeAgentNoAnswer
 		var coded *errcode.Error
 		if errors.As(err, &coded) && coded.Code != errcode.Internal && coded.Detail != "" {
-			src.Error = coded.Detail
+			src.Error = coded.ForEveryone()
 		}
 		src.TLS, src.STUN = ProbeResult{Error: "failed"}, ProbeResult{Error: "failed"}
 		return src, nil

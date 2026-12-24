@@ -92,7 +92,7 @@ func overdue(err error) bool { return err != nil && errcode.From(err).Code == er
 
 func failureOf(err error) failure {
 	e := errcode.From(err)
-	return failure{Code: e.Code, Detail: cmp.Or(brief(e.Detail), e.Code.Title())}
+	return failure{Code: e.Code, Detail: cmp.Or(brief(e.ForEveryone()), e.Code.Title())}
 }
 
 // change plans an action on a host and applies the plan, confirmed at once:
@@ -125,7 +125,7 @@ func (p *pass) change(ctx context.Context, hostID string, ref core.ActionRef, in
 	case err != nil:
 		return err
 	case v.State != core.StateCompleted && v.State != core.StateConfirmed && v.Error != nil:
-		return errcode.New(errcode.Code(v.Error.Code), v.Error.Message)
+		return errcode.Received(errcode.Code(v.Error.Code), v.Error.Message, nil)
 	case v.State != core.StateCompleted && v.State != core.StateConfirmed:
 		return fmt.Errorf("wireguard: the change %s is %s", v.ID, v.State)
 	}

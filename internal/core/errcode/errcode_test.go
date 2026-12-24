@@ -265,6 +265,37 @@ func TestAdminDetail(t *testing.T) {
 	}
 }
 
+func TestForEveryone(t *testing.T) {
+	const words = `ERROR:  value "hunter2" is refused`
+	engine := string(DatabasesEngineRefused)
+	for _, tc := range []struct {
+		message string
+		codes   []string
+		want    string
+	}{
+		{words, []string{engine}, DatabasesEngineRefused.Title()},
+		{words, []string{string(NeedsRepair), engine}, DatabasesEngineRefused.Title()},
+		{words, []string{string(Unavailable), ""}, words},
+		{"step a (b on host c): child d is failed: " + engine + ": " + words, []string{string(ChildFailed)},
+			"step a (b on host c): child d is failed: " + DatabasesEngineRefused.Title()},
+		{"port 80 is in use", []string{"a.code.of.tomorrow"}, "port 80 is in use"},
+	} {
+		if got := ForEveryone(tc.message, tc.codes...); got != tc.want {
+			t.Errorf("ForEveryone(%q, %q) = %q, want %q", tc.message, tc.codes, got, tc.want)
+		}
+	}
+	err := fmt.Errorf("a step: %w", Received(DatabasesEngineRefused, words, nil))
+	if got, want := err.Error(), "a step: databases.engine_refused: "+DatabasesEngineRefused.Title(); got != want {
+		t.Errorf("the log says %q, want %q", got, want)
+	}
+	if got := New(DatabasesEngineRefused, words).Error(); !strings.Contains(got, words) {
+		t.Errorf("the host's own log says %q, want why", got)
+	}
+	if got := From(err); got.Detail != words || got.ForEveryone() != DatabasesEngineRefused.Title() {
+		t.Errorf("the error lost its detail, or shows it to everyone: %+v", got)
+	}
+}
+
 func TestAnswered(t *testing.T) {
 	for code := range registry {
 		none := code == Internal || code == Unavailable || code == HostOffline || code == DeadlineExceeded

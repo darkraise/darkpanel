@@ -306,7 +306,7 @@ func (d dp) editOmitAllowed(ctx context.Context, env core.Env, m derpMap, in Reg
 // else a generic sentence, since an uncoded error's text may carry transport internals.
 func editProbeFailure(err error) string {
 	if coded := errcode.From(err); coded.Code != errcode.Internal && coded.Detail != "" {
-		return coded.Detail
+		return coded.ForEveryone()
 	}
 	return "its server could not be probed"
 }
@@ -419,7 +419,7 @@ func (d dp) editRemove(ctx context.Context, env core.Env, in RegionEditsInput) (
 		// An uncoded error's text may carry provider internals, so only a coded refusal's detail is shown.
 		why := "its tag could not be read"
 		if coded := errcode.From(err); coded.Code != errcode.Internal && coded.Detail != "" {
-			why = coded.Detail
+			why = coded.ForEveryone()
 		}
 		return RegionEdits{Edits: edits, Warnings: []string{"the visibility grant of region " + strconv.Itoa(in.RegionID) +
 			"'s server stays in the policy: " + why}}, nil

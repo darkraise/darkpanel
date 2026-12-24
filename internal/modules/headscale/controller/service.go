@@ -176,7 +176,7 @@ func (c ctl) renew(ctx context.Context, env core.Env, h host) error {
 	case err != nil:
 		err = unread(h, renewal.Name, err)
 	case change.Error != nil:
-		err = errcode.New(errcode.Code(change.Error.Code), change.Error.Message)
+		err = errcode.Received(errcode.Code(change.Error.Code), change.Error.Message, nil)
 	default:
 		return nil
 	}

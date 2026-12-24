@@ -246,9 +246,7 @@ func (s *Server) recordVisible(p core.Principal, v core.ChangeView) bool {
 var hiddenRecord = json.RawMessage(`"` + secret.Redacted + `"`)
 
 // changeFor is change v as p reads it: a record p may not read is hidden,
-// and the rest, the change's state and error included, stays. Below admin on
-// v's host an error whose code keeps its detail for admins shows the code's
-// title instead.
+// and the rest, the change's state and error included, stays.
 func (s *Server) changeFor(p core.Principal, v core.ChangeView) changeResponse {
 	if !s.recordVisible(p, v) {
 		for _, raw := range []*json.RawMessage{&v.Output, &v.Override} {
@@ -257,15 +255,27 @@ func (s *Server) changeFor(p core.Principal, v core.ChangeView) changeResponse {
 			}
 		}
 	}
-	c := toChange(v)
-	if c.Error != nil && !p.HostAccess().On(v.HostID).Allows(core.ScopeAdmin) {
-		for _, code := range []string{c.Error.Code, c.Error.Cause} {
-			if code := errcode.Code(code); code.AdminDetail() {
-				c.Error.Message = code.Title()
-			}
-		}
+	return s.ownChange(p, v)
+}
+
+// ownChange is change v as the answer to p, who has just run or decided it:
+// whole, its one-time output included, but for an error in words that are for
+// admins of its host.
+func (s *Server) ownChange(p core.Principal, v core.ChangeView) changeResponse {
+	if v.Error != nil {
+		e := *v.Error
+		hideWords(p, v.HostID, &e)
+		v.Error = &e
 	}
-	return c
+	return toChange(v)
+}
+
+// hideWords leaves out of e, in place, what is for admins of hostID when p is
+// none.
+func hideWords(p core.Principal, hostID string, e *core.ChangeError) {
+	if e != nil && !p.HostAccess().On(hostID).Allows(core.ScopeAdmin) {
+		e.Message = errcode.ForEveryone(e.Message, e.Code, e.Cause)
+	}
 }
 
 // hideStates hides, in place, the states effects hold. What each effect did

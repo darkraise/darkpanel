@@ -120,13 +120,13 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		req, err = fileRequest(w, r, name, op)
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, host, err)
 		return
 	}
 	if !op.transfer {
 		ans, err := files.File(r.Context(), c.principal, host, req)
 		if err != nil {
-			writeProblem(w, s.log, err)
+			s.refuse(w, c.principal, host, err)
 			return
 		}
 		s.answerFile(w, r, op, ans, nil)
@@ -134,7 +134,7 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	release, err := s.longLived.takeTransfer(host)
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, host, err)
 		return
 	}
 	defer release()
@@ -155,7 +155,7 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 			return // the browser left
 		}
 		_ = t.rc.SetWriteDeadline(time.Now().Add(s.transferIdle))
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, host, err)
 		return
 	}
 	s.answerFile(w, r, op, ans, t)

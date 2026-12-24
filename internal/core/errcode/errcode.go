@@ -590,9 +590,33 @@ func (c Code) Title() string {
 
 // AdminDetail reports whether an error's detail under c is for admins of the
 // host only: it quotes a program, or names what the module's reads show to
-// admins only. Below admin a change's error shows the code's title instead.
+// admins only. Everybody else reads the code's title instead, see ForEveryone,
+// and so does the controller's log, see Received.
 func (c Code) AdminDetail() bool {
 	return c == DatabasesEngineRefused || c == BackupsSuperuserNeeded || strings.HasPrefix(string(c), "headscale.")
+}
+
+// ForEveryone is message, the text of an error with codes, as somebody may
+// read it who is no admin of the host: the title of a code whose AdminDetail
+// is true in place of its words. An error that repeats another one, as a
+// composite change repeats that of its step, has it as "<code>: <words>", and
+// is cut there.
+func ForEveryone(message string, codes ...string) string {
+	for _, c := range codes {
+		if c := Code(c); c.AdminDetail() {
+			return c.Title()
+		}
+	}
+	cut, title := len(message), ""
+	for c := range registry {
+		if !c.AdminDetail() {
+			continue
+		}
+		if i := strings.Index(message, string(c)+": "); i >= 0 && i < cut {
+			cut, title = i, c.Title()
+		}
+	}
+	return message[:cut] + title
 }
 
 // FieldError is one validation failure, reported in a problem's "errors".
@@ -608,11 +632,21 @@ type Error struct {
 	Detail string
 	Fields []FieldError
 	Err    error
+
+	received bool
 }
 
 // New returns an error with code and a client-safe detail.
 func New(code Code, detail string) *Error {
 	return &Error{Code: code, Detail: detail}
+}
+
+// Received is the error that a host's agent answered. Its text as an error, so
+// what the controller logs or adds to a message of its own, leaves out a detail
+// that is for admins of the host. The agent's own log, which is for them, has
+// it.
+func Received(code Code, detail string, fields []FieldError) *Error {
+	return &Error{Code: code, Detail: detail, Fields: fields, received: true}
 }
 
 // InvalidField refuses the input's field at path, a JSON pointer. The detail
@@ -627,7 +661,14 @@ func Wrap(code Code, err error, detail string) *Error {
 	return &Error{Code: code, Detail: detail, Err: err}
 }
 
+// ForEveryone is e's detail as somebody may read it who is no admin of the
+// host.
+func (e *Error) ForEveryone() string { return ForEveryone(e.Detail, string(e.Code)) }
+
 func (e *Error) Error() string {
+	if e.received {
+		return fmt.Sprintf("%s: %s", e.Code, e.ForEveryone())
+	}
 	if e.Err != nil {
 		return fmt.Sprintf("%s: %s: %v", e.Code, e.Detail, e.Err)
 	}

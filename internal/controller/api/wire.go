@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/controller/auth"
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 )
 
@@ -38,8 +39,18 @@ type problem struct {
 // becomes internal, and a request that was cut off, because the controller
 // stops or its client left, unavailable. A 5xx answer carries only the code's
 // title and no field errors, because neither the detail nor the cause of an
-// internal failure is client-safe; the cause is logged instead.
+// internal failure is client-safe; the cause is logged instead. So do codes whose detail is for admins of the host: what a host
+// answered goes through refuse, which knows who asks.
 func writeProblem(w http.ResponseWriter, log *slog.Logger, err error) {
+	answerProblem(w, log, err, false)
+}
+
+// refuse answers err, by which hostID or the controller, "", refused p.
+func (s *Server) refuse(w http.ResponseWriter, p core.Principal, hostID string, err error) {
+	answerProblem(w, s.log, err, p.HostAccess().On(hostID).Allows(core.ScopeAdmin))
+}
+
+func answerProblem(w http.ResponseWriter, log *slog.Logger, err error, admin bool) {
 	e := errcode.From(err)
 	code, level := e.Code, slog.LevelError
 	switch {
@@ -54,8 +65,13 @@ func writeProblem(w http.ResponseWriter, log *slog.Logger, err error) {
 	}
 	p := problem{Type: "about:blank", Title: code.Title(), Status: status, Detail: e.Detail, Code: code, Errors: e.Fields}
 	if status >= http.StatusInternalServerError {
-		p.Detail, p.Errors = code.Title(), nil
 		log.Log(context.Background(), level, "api: request failed", "code", e.Code, "err", err)
+	}
+	switch {
+	case status >= http.StatusInternalServerError, !admin && code.AdminDetail():
+		p.Detail, p.Errors = "", nil
+	case !admin:
+		p.Detail = e.ForEveryone()
 	}
 	if p.Detail == "" {
 		p.Detail = code.Title()

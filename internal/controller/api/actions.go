@@ -273,30 +273,30 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request, p core.Princi
 	if op == opApply {
 		var in applyRequest
 		if err := decodeBody(w, r, &in); err != nil {
-			writeProblem(w, s.log, err)
+			s.refuse(w, p, hostID, err)
 			return
 		}
 		opts, err := in.options()
 		if err != nil {
-			writeProblem(w, s.log, err)
+			s.refuse(w, p, hostID, err)
 			return
 		}
 		awaitAnswer(w, def.Spec, op)
 		v, err := s.cfg.Dispatcher.Apply(ctx, p, hostID, def.Ref(), in.PlanID, opts)
 		if err != nil {
-			writeProblem(w, s.log, err)
+			s.refuse(w, p, hostID, err)
 			return
 		}
 		status := http.StatusOK
 		if v.State == core.StateApplying {
 			status = http.StatusAccepted
 		}
-		writeJSON(w, s.log, status, toChange(v))
+		writeJSON(w, s.log, status, s.ownChange(p, v))
 		return
 	}
 	var in inputRequest
 	if err := decodeBody(w, r, &in); err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, hostID, err)
 		return
 	}
 	if len(in.Input) == 0 {
@@ -305,13 +305,13 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request, p core.Princi
 	}
 	if op == opRead {
 		if err := authorizeInputHosts(p, def, in.Input); err != nil {
-			writeProblem(w, s.log, err)
+			s.refuse(w, p, hostID, err)
 			return
 		}
 		awaitAnswer(w, def.Spec, op)
 		out, err := s.cfg.Dispatcher.Read(ctx, p, hostID, def.Ref(), in.Input)
 		if err != nil {
-			writeProblem(w, s.log, err)
+			s.refuse(w, p, hostID, err)
 			return
 		}
 		writeJSON(w, s.log, http.StatusOK, readResponse{Output: orNull(out)})
@@ -324,7 +324,7 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request, p core.Princi
 	awaitAnswer(w, def.Spec, op)
 	v, err := s.cfg.Dispatcher.Plan(ctx, p, hostID, def.Ref(), in.Input, core.PlanOptions{})
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, hostID, err)
 		return
 	}
 	writeJSON(w, s.log, http.StatusOK, toPlan(v))
@@ -358,12 +358,12 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request) {
 		err = authorizeHost(c.principal, r.PathValue("host"), core.ScopeRead)
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, r.PathValue("host"), err)
 		return
 	}
 	out, err := s.cfg.Dispatcher.Resource(r.Context(), c.principal, r.PathValue("host"), name)
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, r.PathValue("host"), err)
 		return
 	}
 	writeJSON(w, s.log, http.StatusOK, orNull(out))
@@ -435,7 +435,7 @@ func (s *Server) handleChange(w http.ResponseWriter, r *http.Request) {
 		err = errHiddenChange(id)
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, c.principal, v.HostID, err)
 		return
 	}
 	writeJSON(w, s.log, http.StatusOK, s.changeFor(c.principal, v))
@@ -504,11 +504,12 @@ func (s *Server) changeOp(confirm bool) http.HandlerFunc {
 		if confirm {
 			run = s.cfg.Dispatcher.Confirm
 		}
+		host := v.HostID
 		v, err = run(r.Context(), c.principal, v.Ref())
 		if err != nil {
-			writeProblem(w, s.log, err)
+			s.refuse(w, c.principal, host, err)
 			return
 		}
-		writeJSON(w, s.log, http.StatusOK, toChange(v))
+		writeJSON(w, s.log, http.StatusOK, s.ownChange(c.principal, v))
 	}
 }

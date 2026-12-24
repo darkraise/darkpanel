@@ -85,7 +85,7 @@ func (k dk) filesIssue(p projectRow, hash string) string {
 	case err == nil:
 		return ""
 	case e.Detail != "":
-		return e.Detail
+		return e.ForEveryone()
 	}
 	return "the project's files cannot be checked; the agent's log has the reason"
 }

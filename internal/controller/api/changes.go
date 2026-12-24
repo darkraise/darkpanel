@@ -116,18 +116,19 @@ func (s *Server) handleUndo(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.requireChangeStepUp(r.Context(), v, undoNeedsStepUp)
 	}
+	host := v.HostID
 	if err == nil {
 		v, err = s.cfg.Dispatcher.Undo(r.Context(), p, v.Ref())
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, host, err)
 		return
 	}
 	status := http.StatusOK
 	if v.State == core.StateUndoing {
 		status = http.StatusAccepted
 	}
-	writeJSON(w, s.log, status, toChange(v))
+	writeJSON(w, s.log, status, s.ownChange(p, v))
 }
 
 // handleRepair needs the scope of the change's own action and of every
@@ -155,12 +156,12 @@ func (s *Server) handleRepair(w http.ResponseWriter, r *http.Request) {
 		res, err = s.cfg.Dispatcher.Repair(r.Context(), p, v.Ref(), req)
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, v.HostID, err)
 		return
 	}
 	switch {
 	case res.Change != nil:
-		ch := toChange(*res.Change)
+		ch := s.ownChange(p, *res.Change)
 		writeJSON(w, s.log, http.StatusAccepted, repairResponse{Change: &ch})
 	case res.Plan != nil:
 		pl := toPlan(*res.Plan)
@@ -243,14 +244,14 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 		res, err = s.cfg.Dispatcher.Release(r.Context(), p, v.Ref(), body.Reason)
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, v.HostID, err)
 		return
 	}
 	abandoned := res.Abandoned
 	if abandoned == nil {
 		abandoned = []core.EffectView{}
 	}
-	writeJSON(w, s.log, http.StatusOK, releaseResponse{Change: toChange(res.Change), Abandoned: abandoned})
+	writeJSON(w, s.log, http.StatusOK, releaseResponse{Change: s.ownChange(p, res.Change), Abandoned: abandoned})
 }
 
 func (s *Server) handleEffects(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +261,7 @@ func (s *Server) handleEffects(w http.ResponseWriter, r *http.Request) {
 		effects, err = s.cfg.Dispatcher.Effects(r.Context(), p, v.Ref())
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, v.HostID, err)
 		return
 	}
 	if effects == nil {
@@ -283,7 +284,7 @@ func (s *Server) handleObserve(w http.ResponseWriter, r *http.Request) {
 		res, err = s.cfg.Dispatcher.Observe(r.Context(), p, v.Ref(), seq)
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, v.HostID, err)
 		return
 	}
 	writeJSON(w, s.log, http.StatusOK, res)
@@ -308,7 +309,7 @@ func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
 			core.ResolveRequest{Resolution: body.Resolution, Resource: body.Resource})
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, v.HostID, err)
 		return
 	}
 	writeJSON(w, s.log, http.StatusOK, e)
@@ -321,13 +322,16 @@ func (s *Server) handleSteps(w http.ResponseWriter, r *http.Request) {
 		steps, err = s.cfg.Dispatcher.Steps(r.Context(), p, v.Ref())
 	}
 	if err != nil {
-		writeProblem(w, s.log, err)
+		s.refuse(w, p, v.HostID, err)
 		return
 	}
 	if steps == nil {
 		steps = []core.StepView{}
 	}
 	hideStepChildren(s.cfg.Registry, steps)
+	for i := range steps {
+		hideWords(p, steps[i].Host, steps[i].Error)
+	}
 	writeJSON(w, s.log, http.StatusOK, stepsResponse{Steps: steps})
 }
 

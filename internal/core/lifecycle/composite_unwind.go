@@ -200,7 +200,7 @@ func (e *Engine) sendUndo(ctx context.Context, c compositeRow, s stepRow) error 
 		return waitChild(ChildPoll)
 	case code == errcode.UndoConflict, code == errcode.LockHeld, code == errcode.NeedsRepair:
 		return e.compositeNeedsRepair(ctx, c, s, &core.ChangeError{Code: string(code),
-			Message: fmt.Sprintf("step %s: the undo of child %s was refused: %s", s.ID, s.ChildID, errcode.From(err).Detail)})
+			Message: fmt.Sprintf("step %s: the undo of child %s was refused: %s", s.ID, s.ChildID, errcode.From(err).ForEveryone())})
 	case code == errcode.HostOffline:
 		return e.childUnreachable(ctx, c, s, err)
 	case !childRefusalClears(code):
