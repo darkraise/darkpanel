@@ -28,6 +28,8 @@ type User = ReturnType<typeof userEvent.setup>
 async function pick(user: User, field: string, option: string) {
   await user.click(await screen.findByRole("combobox", { name: field }))
   await user.click(await screen.findByRole("option", { name: option }))
+  // A list that closes takes the focus back, and with it what is typed meanwhile.
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
 }
 
 async function choose(user: User, of: string, item: string) {
