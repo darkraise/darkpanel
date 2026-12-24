@@ -56,8 +56,9 @@ var causes = []struct {
 	{lazyregexp.New(`cannot assign requested address`), "an address that a port is published on is none of this host's"},
 	{lazyregexp.New(`chdir to cwd|current working directory is outside of container mount namespace`), "the container's working directory does not exist or cannot be entered"},
 	{lazyregexp.New(`exec format error|does not provide the specified platform|does not match the (?:specified|detected host) platform`), "the image is not made for the platform of this host"},
-	{lazyregexp.New(`(?s)exec: .*: (?:executable file not found in \$PATH|no such file or directory)`), "the program that the container starts is not in its image"},
-	{lazyregexp.New(`(?s)exec: .*: permission denied`), "the program that the container starts may not be run; it is not executable, or the host does not permit it"},
+	// Without the container's process, it is a program of the host that is missing, such as runc.
+	{lazyregexp.New(`(?s)container process.*exec: .*: (?:executable file not found in \$PATH|no such file or directory)`), "the program that the container starts is not in its image"},
+	{lazyregexp.New(`(?s)container process.*exec: .*: permission denied`), "the program that the container starts may not be run; it is not executable, or the host does not permit it"},
 	{lazyregexp.New(`container name \S+ is already in use`), "another container has the name"},
 	{lazyregexp.New(`network with name \S+ already exists`), "another network has the name"},
 	{lazyregexp.New(`no space left on device`), "no space is left on the disk that Docker uses"},

@@ -17,7 +17,7 @@ func TestRefused(t *testing.T) {
 		message string
 		code    errcode.Code
 	}{
-		"a known cause": {`exec: "` + words + `": executable file not found in $PATH`, errcode.DockerNotPossible},
+		"a known cause": {`unable to start container process: exec: "` + words + `": executable file not found in $PATH`, errcode.DockerNotPossible},
 		"another one":   {"what is " + words, errcode.DockerFailed},
 	} {
 		err := fmt.Errorf("start: %w", &dockerapi.APIError{StatusCode: 500, Message: tc.message})

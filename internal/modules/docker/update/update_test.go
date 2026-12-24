@@ -1112,7 +1112,7 @@ func TestFailureNamesACommonCause(t *testing.T) {
 		"dependency failed to start: container shop-db-1 exited (1)\n":                                                                                                                                                ": container shop-db-1, which another one waits for, exited (1); its log may say why",
 		"service \"migrate\" didn't complete successfully: exit 3\n":                                                                                                                                                  ": service migrate, which another one waits for, ended with exit 3; its log may say why",
 		"failed to create network shop_default: Error response from daemon: all predefined address pools have been fully subnetted\n":                                                                                 ": Docker has no free subnet left for a network; remove networks that nothing uses",
-		"Error response from daemon: OCI runtime create failed: exec: \"hunter2\": executable file not found in $PATH: unknown\n":                                                                                     ": the program that the container starts is not in its image",
+		"Error response from daemon: OCI runtime create failed: runc create failed: unable to start container process: exec: \"hunter2\": executable file not found in $PATH: unknown\n":                              ": the program that the container starts is not in its image",
 		"open hunter2: no space left on device\n": " with exit status 1; what it printed is not shown, because it can hold env values",
 		"no such service: hunter2\n":              " with exit status 1; what it printed is not shown, because it can hold env values",
 	} {

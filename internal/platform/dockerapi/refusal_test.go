@@ -52,7 +52,10 @@ func TestCause(t *testing.T) {
 		`error gathering device information while adding custom device "/dev/placeholder": no such file or directory`:            "a device",
 		"unknown or invalid runtime name: placeholder":                                                                           "a runtime",
 		`invalid mount config for type "bind": bind source path does not exist: /placeholder`:                                    "that the container mounts does not exist",
-		"something about placeholder":                                                                                            "",
+		"failed to create task for container: failed to create shim task: OCI runtime create failed: unable to retrieve OCI runtime error (open /run/placeholder/log.json: no such file or directory): " +
+			`exec: "runc": executable file not found in $PATH: <nil>: unknown`: "",
+		`failed to set up container networking: driver failed programming external connectivity on endpoint placeholder: exec: "docker-proxy": executable file not found in $PATH`: "",
+		"something about placeholder": "",
 	} {
 		got := Cause(text)
 		if strings.Contains(got, "placeholder") || !strings.Contains(got, want) || (want == "") != (got == "") {
