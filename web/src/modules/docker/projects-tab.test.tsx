@@ -87,6 +87,12 @@ test("a changed hash and unreadable files are called out", async () => {
   expect(within(mail).queryByText("The project's files changed since the last Up, which applies them.")).toBeNull()
 })
 
+test("says why the files of a project are refused", async () => {
+  ptRender([dkProject({ name: "shop", filesIssue: "/srv/shop/.env is a symlink; put what it leads to in its place" })])
+  const shop = await ptProject("shop")
+  expect(within(shop).getByText("No Compose action can run: /srv/shop/.env is a symlink; put what it leads to in its place.")).toBeTruthy()
+})
+
 test("says so when no Compose project was found", async () => {
   ptRender([])
   expect((await screen.findByText("No Compose projects")).textContent).toBe("No Compose projects")

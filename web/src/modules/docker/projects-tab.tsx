@@ -122,9 +122,12 @@ function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, 
               <AlertDescription>The project's files changed since the last Up, which applies them.</AlertDescription>
             </Alert>
           )}
-          {project.configHash === "" && (
+          {/* An agent of 1.0.0-rc.6 gives no reason. */}
+          {(project.filesIssue !== undefined || project.configHash === "") && (
             <Alert variant="warning" role="status">
-              <AlertDescription>The project's files cannot be read.</AlertDescription>
+              <AlertDescription className="wrap-anywhere">
+                {project.filesIssue === undefined ? "The project's files cannot be read." : `No Compose action can run: ${project.filesIssue}.`}
+              </AlertDescription>
             </Alert>
           )}
           <div role="group" aria-label="Project details" className="flex flex-wrap gap-1">

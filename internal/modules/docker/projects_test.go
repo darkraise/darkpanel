@@ -109,11 +109,16 @@ func TestPjProjectsResourceListsDiscoveredProjects(t *testing.T) {
 	// An unreadable file has no hash and is not reported as a change.
 	delete(h.files, "/srv/blog/compose.yaml")
 	got, _ = pjRead(t, h, k)
-	if p := got.Projects[0]; p.HashChanged || p.ConfigHash != "" {
-		t.Errorf("with a missing file: %+v, want an empty hash and no change", p)
+	if p := got.Projects[0]; p.HashChanged || p.ConfigHash != "" || p.FilesIssue != "/srv/blog/compose.yaml does not exist" {
+		t.Errorf("with a missing file: %+v, want an empty hash, no change and the reason", p)
 	}
 
-	h.files["/srv/blog/compose.yaml"] = dkFile{Data: []byte("services: {}\n")}
+	// A file that can be read and that no action takes has its reason too.
+	h.files["/srv/blog/compose.yaml"] = dkFile{Mode: 0o664, Data: []byte("services: {}\n")}
+	got, _ = pjRead(t, h, k)
+	if p := got.Projects[0]; p.ConfigHash == "" || p.FilesIssue != "/srv/blog/compose.yaml is writable by its group or others; take that away with chmod go-w" {
+		t.Errorf("with a file others can write: %+v, want a hash and the reason", p)
+	}
 
 	// The project stays listed once its containers are gone (after down).
 	d.listed = nil

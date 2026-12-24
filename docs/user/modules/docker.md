@@ -391,6 +391,9 @@ of them names in `include` is not compared. Versions up to
 1.0.0-rc.5 kept no record of a `.env` that no label names, so a change of that
 file alone shows only after the next run.
 
+A project whose files Darkpanel would refuse, for the reasons below, says so on
+its card, with what to do.
+
 ### What a project must satisfy
 
 Compose runs as root and reads files that someone can edit, so the module

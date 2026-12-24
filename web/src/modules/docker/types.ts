@@ -92,6 +92,8 @@ export interface DockerProject {
   configHash: string
   hashChanged: boolean
   containers: string[]
+  // Why no Compose action runs the project's files.
+  filesIssue?: string
   running: number
   firstSeen: string
   lastRun?: string

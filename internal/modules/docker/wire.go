@@ -122,6 +122,7 @@ type Project struct {
 	Running     int        `json:"running"`
 	FirstSeen   time.Time  `json:"firstSeen"`
 	LastRun     *time.Time `json:"lastRun,omitempty" jsonschema:"nullable"`
+	FilesIssue  string     `json:"filesIssue,omitempty" jsonschema_description:"Why no Compose action runs the project's files, and what to do; absent when nothing is wrong with them, and for a project of a Git stack or a database."`
 }
 
 // ProjectList is the output of the projects resource.

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -59,6 +60,9 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 			ConfigHash: hash, HashChanged: k.filesChanged(row, hash),
 			Containers: members, Running: running[row.Name], FirstSeen: row.FirstSeen,
 		}
+		if projectOwnerOf(row.Name, row.Directory) == ownerDocker && !strings.HasPrefix(row.Name, "darkpanel") {
+			p.FilesIssue = k.filesIssue(row, hash)
+		}
 		if !row.LastRun.IsZero() {
 			lastRun := row.LastRun
 			p.LastRun = &lastRun
@@ -66,6 +70,21 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 		out = append(out, p)
 	}
 	return ProjectList{Projects: out}, nil
+}
+
+// filesIssue is why a Compose action would refuse the files of p, whose
+// configHash is hash, "" when it would not.
+func (k dk) filesIssue(p projectRow, hash string) string {
+	err := k.checkProjectPaths(p)
+	switch e := errcode.From(err); {
+	case err == nil && hash == "":
+		return "one of the project's files cannot be read, or is larger than 4 MiB"
+	case err == nil:
+		return ""
+	case e.Detail != "":
+		return e.Detail
+	}
+	return "the project's files cannot be checked; the agent's log has the reason"
 }
 
 // filesGone reports whether none of p's Compose files is there any more.

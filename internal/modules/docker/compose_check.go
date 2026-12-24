@@ -229,7 +229,7 @@ func (k dk) checkProjectPaths(p projectRow) error {
 	trusted := func(ancestors []composeAncestor) error {
 		for _, a := range ancestors {
 			if a.uid != 0 && a.uid != dirOwner {
-				return composeUnavailable("%s is owned by uid %d, not root or the project directory's owner", a.path, a.uid)
+				return composeUnavailable("%s is owned by uid %d, not root or the project directory's owner; give it to one of them with chown", a.path, a.uid)
 			}
 		}
 		return nil
@@ -253,7 +253,7 @@ func (k dk) checkProjectPaths(p projectRow) error {
 			return err
 		}
 		if uid != 0 && uid != dirOwner {
-			return composeUnavailable("%s is owned by uid %d, not root or the directory's owner", path, uid)
+			return composeUnavailable("%s is owned by uid %d, not root or the directory's owner; give it to one of them with chown", path, uid)
 		}
 	}
 	return nil
@@ -299,7 +299,7 @@ func (k dk) composeLstatPath(path string) (fs.FileInfo, []composeAncestor, error
 			return nil, nil, fmt.Errorf("docker: check %s: %w", prefix, err)
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
-			return nil, nil, composeUnavailable("%s is a symlink", prefix)
+			return nil, nil, composeUnavailable("%s is a symlink; put what it leads to in its place", prefix)
 		}
 		last := i == len(prefixes)-1
 		var uid uint32
@@ -312,7 +312,7 @@ func (k dk) composeLstatPath(path string) (fs.FileInfo, []composeAncestor, error
 		if info.Mode().Perm()&0o022 == 0 || !last && info.Mode()&fs.ModeSticky != 0 && uid == 0 {
 			continue
 		}
-		return nil, nil, composeUnavailable("%s is writable by its group or others", prefix)
+		return nil, nil, composeUnavailable("%s is writable by its group or others; take that away with chmod go-w", prefix)
 	}
 	return info, ancestors, nil
 }
