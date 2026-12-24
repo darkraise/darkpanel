@@ -63,7 +63,13 @@ func TestAPIKeyRenew(t *testing.T) {
 	if got := r.apiKeys(); !slices.Equal(got[:1], []string{first}) {
 		t.Errorf("a key with more than 30 days left was replaced: %q", got)
 	}
+	if s := r.status(); s.Key != wire.KeyOK {
+		t.Errorf("with more than 30 days left the key is %s", s.Key)
+	}
 	r.clock.Advance(2 * time.Hour)
+	if s := r.status(); s.Key != wire.KeyExpiring {
+		t.Errorf("with fewer than 30 days left the key is %s", s.Key)
+	}
 	renews(wire.APIKeyInput{}, made, gone)
 	second := r.row().APIKeyPrefix
 	if got := r.apiKeys(); second == first || slices.Contains(got, first) || !slices.Contains(got, second) || r.row().OldKeyPrefix != "" {
