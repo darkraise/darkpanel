@@ -185,6 +185,13 @@ func TestMonitorsUnitPace(t *testing.T) {
 	if late, err := monitorsPace(failed, 1, 30, from, to); err != nil || !slices.Equal(late, []int64{2, 3, 3}) {
 		t.Errorf("the checks of an undecided monitor are late by %d s, %v", late, err)
 	}
+	var most strings.Builder
+	for i := range 39 {
+		most.WriteString(line(fmt.Sprintf("m%d", i), 3, 3, 3, 3))
+	}
+	if _, err := monitorsPace(most.String(), 40, 30, from, to); err == nil || !strings.Contains(err.Error(), "1 of 40 monitors") {
+		t.Errorf("one monitor of 40 is missing: %v", err)
+	}
 	for _, c := range []struct{ name, out, want string }{
 		{"one of several outcomes too late", strings.Replace(line("a", 3, 21, 3, 3), "|1|", "|2|", 1) + line("b", 3, 3, 3, 3), "21 s late"},
 		{"the same times with one outcome", strings.Replace(failed, "|2|", "|1|", 1) + line("b", 3, 3, 3, 3), "21 s late"},
