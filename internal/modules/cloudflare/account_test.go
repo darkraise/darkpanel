@@ -529,6 +529,9 @@ func TestAcWriteCapabilities(t *testing.T) {
 	r.srv.Cloud().Fail(http.MethodPost, r.path("/dns_records"), dnFailure(http.StatusForbidden, 1046, "read only"))
 	create("example.com", core.StateFailed)
 	shows("after a record that Cloudflare manages", "ok", "unverified")
+	r.srv.Cloud().Fail(http.MethodPost, r.path("/dns_records"), dnFailure(http.StatusForbidden, 9109, "Unauthorized to access requested resource"))
+	create("example.com", core.StateFailed)
+	shows("after a record that the token may not make", "ok", "missing not for example.com")
 	create("example.com", core.StateCompleted)
 	shows("after a new record", "ok", "ok")
 
