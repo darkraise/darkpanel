@@ -361,6 +361,15 @@ func TestPlanWarnings(t *testing.T) {
 		append(caution, "+ device phone in office: 10.83.7.129, reaches open ports of web-1, web-2, web-3, home-1 and home-2",
 			"  phone reaches home-2 only inside 192.168.2.0/24")...)
 
+	// The network office has their port already.
+	lab := office("ctl")
+	lab.Name, lab.Range, lab.Port = "lab", "10.85.0.0/24", 51820
+	e.run("network.create", lab)
+	for i, host := range []string{"web-1", "web-2", "web-3", "home-1"} {
+		p := e.planned("host.add", mesh.HostAddInput{Network: "lab", HostID: host})
+		e.says(p, strings.ReplaceAll(caution[i], "51820", "51821"), "  "+host+" listens on 51821/udp: 51820/udp is in use there by the network office")
+	}
+
 	// More pairs than a plan names.
 	many := office()
 	many.Name, many.Range = "many", "10.84.0.0/24"
