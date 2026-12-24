@@ -159,6 +159,10 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 		failed  error
 	)
 	for _, ref := range slices.Sorted(maps.Keys(users)) {
+		if users[ref].built {
+			results = append(results, imagecheck.Result{Ref: ref, Status: imagecheck.Local, CheckedAt: now})
+			continue
+		}
 		p, ok := prev[ref]
 		r, present, err := imagecheck.Check(ctx, checkEngine{k.d.docker, signIns}, ref, users[ref].images, st, p.Result, ok, now, in.Force)
 		switch {
@@ -226,6 +230,9 @@ func unreadable(err error) bool {
 type refUsers struct {
 	projects map[string]bool
 	images   []string
+	// built says that each container of it is of a service that its project
+	// builds under a name of Compose's own.
+	built bool
 }
 
 // referenceUsers returns each normalised reference the containers and the
@@ -241,7 +248,7 @@ func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []docke
 		}
 		users[ref].images = append(users[ref].images, images...)
 	}
-	withContainers := map[string]bool{}
+	withContainers, built := map[string]bool{}, map[string]map[string]bool{}
 	for _, c := range containers {
 		project := c.Labels[projectLabelName]
 		withContainers[project] = true
@@ -252,7 +259,14 @@ func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []docke
 		case err != nil:
 			return nil, err
 		case ref != "":
+			files := c.Labels[projectLabelFiles]
+			if built[files] == nil {
+				built[files] = compose.BuiltHere(k.composeFiles(files)...)
+			}
+			here := built[files][c.Labels[serviceLabel]]
+			here = here && (users[ref] == nil || users[ref].built)
 			add(ref, project, c.ImageID)
+			users[ref].built = here
 		}
 	}
 	rows, err := listProjects(ctx, env.DB)
@@ -266,6 +280,7 @@ func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []docke
 		for _, image := range k.projectImages(ctx, env, row) {
 			if ref, ok := imagecheck.Normalize(image); ok {
 				add(ref, row.Name)
+				users[ref].built = false
 			}
 		}
 	}
@@ -365,6 +380,12 @@ func (s *refState) see(status, digest string) {
 // neverPulled is compose.NeverPulled of the files that a container's label
 // names.
 func (k dk) neverPulled(label string) map[string]bool {
+	return compose.NeverPulled(k.composeFiles(label)...)
+}
+
+// composeFiles are the files that a container's label names, without those that
+// cannot be read.
+func (k dk) composeFiles(label string) [][]byte {
 	var files [][]byte
 	for _, path := range projectSplit(label) {
 		if !filepath.IsAbs(path) {
@@ -374,7 +395,7 @@ func (k dk) neverPulled(label string) map[string]bool {
 			files = append(files, file)
 		}
 	}
-	return compose.NeverPulled(files...)
+	return files
 }
 
 // updates joins the last check with the containers, their images and the

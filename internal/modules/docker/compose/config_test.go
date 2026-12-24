@@ -173,6 +173,14 @@ func TestNeverPulled(t *testing.T) {
 	}
 }
 
+func TestBuiltHere(t *testing.T) {
+	got := BuiltHere([]byte("services:\n  a: {build: .}\n  b: {build: ., image: x}\n  c: {image: x}\n  d: {build: ., extends: {service: c}}\n  e: {build: {context: e}}\n  f: {build: .}\n"),
+		[]byte("services: [\n"), []byte("services: {e: {image: y}, f: {ports: [80]}}\n"))
+	if want := map[string]bool{"a": true, "f": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("built here: %v, want %v", got, want)
+	}
+}
+
 // TestCPParseNamedVolumes: only mounts of type volume with a source count,
 // once each.
 func TestCPParseNamedVolumes(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -132,6 +133,35 @@ func NeverPulled(files ...[]byte) map[string]bool {
 		}
 	}
 	return never
+}
+
+// BuiltHere are the services that files, the Compose files of a project in
+// their order, give a build and no image: Compose names what it builds for them
+// itself, and no registry has it. It resolves nothing, so a service that
+// extends another one, which may have an image, is left out.
+func BuiltHere(files ...[]byte) map[string]bool {
+	built, named := map[string]bool{}, map[string]bool{}
+	for _, file := range files {
+		dec := yaml.NewDecoder(bytes.NewReader(file))
+		for {
+			var doc struct {
+				Services map[string]struct {
+					Build   yaml.Node `yaml:"build"`
+					Image   yaml.Node `yaml:"image"`
+					Extends yaml.Node `yaml:"extends"`
+				} `yaml:"services"`
+			}
+			if dec.Decode(&doc) != nil {
+				break
+			}
+			for name, s := range doc.Services {
+				built[name] = built[name] || !s.Build.IsZero()
+				named[name] = named[name] || !s.Image.IsZero() || !s.Extends.IsZero()
+			}
+		}
+	}
+	maps.DeleteFunc(built, func(name string, is bool) bool { return !is || named[name] })
+	return built
 }
 
 // ImageName is the image a service runs: its image member, else

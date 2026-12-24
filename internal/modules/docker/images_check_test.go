@@ -354,6 +354,32 @@ func TestCheckForgetsReferencesNoLongerUsed(t *testing.T) {
 	}
 }
 
+// Under the containerd store an older Engine says of an image that the host built
+// what it says of a pulled one. The Compose files tell that a project builds it.
+func TestCheckKnowsWhatAProjectBuilds(t *testing.T) {
+	h, k := icHost(t)
+	icImage(h, "shop-cache:latest", icDigest('d'), "")
+	icContainer(h, "shop-cache-1", "shop-cache", icLabels("shop"))
+	compose := func(service string) {
+		h.files["/srv/shop/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("services: {cache: " + service + "}\n")}
+	}
+	const ref = "shop-cache:latest"
+	compose("{image: shop-cache}")
+	if r := icRef(t, icCheck(t, h, k, `{"force":true}`), ref); r.Status != imagecheck.Unknown {
+		t.Fatalf("an image that only looks pulled: %+v", r)
+	}
+	compose("{build: .}")
+	asked := icRegistryCalls(h)
+	u := icCheck(t, h, k, `{"force":true}`)
+	if r, c := icRef(t, u, ref), icContainerOf(u, "shop-cache-1"); r.Status != imagecheck.Local || r.Reason != "" || c.Status != imagecheck.Local || icRegistryCalls(h) != asked {
+		t.Errorf("an image that the project builds: %+v, container %+v, want local without asking a registry", r, c)
+	}
+	icContainer(h, "alone", "shop-cache", nil)
+	if r := icRef(t, icCheck(t, h, k, `{"force":true}`), ref); r.Status == imagecheck.Local {
+		t.Errorf("an image that a container outside the project uses too: %+v, want it checked", r)
+	}
+}
+
 func TestStandaloneReportOnly(t *testing.T) {
 	h, k := icHost(t)
 	icImage(h, "redis:7", icDigest('e'), icDigest('f'))
