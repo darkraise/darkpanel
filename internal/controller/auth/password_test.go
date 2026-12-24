@@ -50,6 +50,40 @@ func TestHashAndVerify(t *testing.T) {
 	}
 }
 
+// TestPasswordInEveryUnicodeForm: the same typed text signs in from every keyboard, and a hash of a decomposed password
+// made before passwords had one form still matches what its owner sends.
+func TestPasswordInEveryUnicodeForm(t *testing.T) {
+	h := newHasher(testParams)
+	ctx := context.Background()
+	const composed = "Gr\u00f6\u00dfe \u0110\u00e0 N\u1eb5ng"
+	const decomposed = "Gro\u0308\u00dfe \u0110a\u0300 Na\u0306\u0303ng"
+	hashed := func(password string) string {
+		phc, err := h.hash(ctx, password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return phc
+	}
+	for _, tt := range []struct {
+		name, phc, password string
+		want                bool
+	}{
+		{"set composed, sent decomposed", hashed(composed), decomposed, true},
+		{"set decomposed, sent composed", hashed(decomposed), composed, true},
+		{"set decomposed, sent decomposed", hashed(decomposed), decomposed, true},
+		{"an old hash of the composed form", h.encode([]byte(composed)), decomposed, true},
+		{"an old hash of the decomposed form", h.encode([]byte(decomposed)), decomposed, true},
+		{"without the accents", hashed(composed), "Grosse Da Nang", false},
+	} {
+		if got, err := h.verify(ctx, tt.phc, tt.password); err != nil || got != tt.want {
+			t.Errorf("%s: verify = %v, %v; want %v", tt.name, got, err, tt.want)
+		}
+	}
+	if err := checkPassword("a\u0300a\u0300a\u0300a\u0300a\u0300a\u0300"); err == nil {
+		t.Error("six letters with an accent passed for twelve characters")
+	}
+}
+
 func TestVerifyReadsParametersFromTheHash(t *testing.T) {
 	old := newHasher(Params{Memory: 16, Iterations: 2, Parallelism: 1, SaltLen: 16, KeyLen: 32})
 	ctx := context.Background()

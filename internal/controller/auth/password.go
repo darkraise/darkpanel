@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
@@ -88,7 +89,12 @@ func (h *hasher) acquire(ctx context.Context) error {
 
 func (h *hasher) release() { <-h.sem }
 
-// hash returns password's PHC string:
+// canonical is the form of password that is hashed: Unicode's composed form
+// (NFC), as RFC 8265 has it, because keyboards and systems send one letter with
+// an accent as one character or as two.
+func canonical(password string) string { return norm.NFC.String(password) }
+
+// hash returns the PHC string of password's canonical form:
 // $argon2id$v=19$m=<KiB>,t=<iterations>,p=<parallelism>$<salt>$<key>, salt and
 // key in unpadded standard base64.
 func (h *hasher) hash(ctx context.Context, password string) (string, error) {
@@ -96,17 +102,22 @@ func (h *hasher) hash(ctx context.Context, password string) (string, error) {
 		return "", err
 	}
 	defer h.release()
-	return h.encode([]byte(password)), nil
+	return h.encode([]byte(canonical(password))), nil
 }
 
-// verifyHeld is verify for a caller that already holds a slot.
+// verifyHeld is verify for a caller that already holds a slot. A password that
+// does not match in its canonical form is tried as it was sent: a hash made
+// before passwords had one form can hold another.
 func (h *hasher) verifyHeld(phc, password string) (bool, error) {
 	p, salt, want, err := parsePHC(phc)
 	if err != nil {
 		return false, err
 	}
-	got := h.compute([]byte(password), salt, p)
-	return subtle.ConstantTimeCompare(got, want) == 1, nil
+	form := canonical(password)
+	match := func(password string) bool {
+		return subtle.ConstantTimeCompare(h.compute([]byte(password), salt, p), want) == 1
+	}
+	return match(form) || form != password && match(password), nil
 }
 
 // verifyDummyHeld is verifyDummy for a caller that already holds a slot.
@@ -150,10 +161,10 @@ func checkUsername(username string) error {
 	return nil
 }
 
-// checkPassword refuses a password outside the length bounds, with a field
-// error at /password that never quotes the value.
+// checkPassword refuses a password whose canonical form is outside the length
+// bounds, with a field error at /password that never quotes the value.
 func checkPassword(password string) error {
-	if n := utf8.RuneCountInString(password); n < MinPasswordLength || n > MaxPasswordLength {
+	if n := utf8.RuneCountInString(canonical(password)); n < MinPasswordLength || n > MaxPasswordLength {
 		return &errcode.Error{Code: errcode.InvalidInput, Detail: "invalid password",
 			Fields: []errcode.FieldError{{Path: "/password", Message: fmt.Sprintf("must be %d to %d characters", MinPasswordLength, MaxPasswordLength)}}}
 	}
