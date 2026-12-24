@@ -64,7 +64,7 @@ in. For a lost password, or for a locked account, see
 ## Next: an API token for the CLI
 
 The CLI has no login command. It authenticates with an API token. Create one
-on the Tokens page of the web interface after you sign in. Choose a name, a
+on the API tokens page of the web interface after you sign in. Choose a name, a
 scope and, if you want, a number of days:
 
 - The scope is `read`, `operate` or `admin`, from the least to the most a token
@@ -73,18 +73,24 @@ scope and, if you want, a number of days:
   days, when you create it.
 - The token is shown once. Copy it before you leave the page.
 
-Give the token and the controller's address to the CLI in environment
-variables:
+On the controller's host, give the token to the CLI in an environment variable:
 
 ```sh
-export DARKPANEL_URL=http://127.0.0.1:8080 DARKPANEL_TOKEN=<token>
+export DARKPANEL_TOKEN=<token>
 darkpanel hostinfo summary get
 darkpanel audit list
 ```
 
-On the controller's host you can leave `DARKPANEL_URL` out: the CLI reads the
-controller's port from its systemd unit, so a token does not go to another
-program that holds port 8080. Through an SSH tunnel, use the tunnel's port.
+The CLI there reads the controller's port from its systemd unit. On another
+machine, also give the controller's address, or that of an SSH tunnel to it:
+
+```sh
+export DARKPANEL_URL=http://127.0.0.1:<port>
+```
+
+Every command first asks, without the token, whether a Darkpanel controller
+answers at that address. When another program does, the command ends, names the
+address, and sends neither the token nor anything else.
 
 You can also put `"token"` and `"url"` in `~/.config/darkpanel/cli.json`, which
 must have mode 0600. The CLI sends a token only to the `"url"` of the same

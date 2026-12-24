@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -23,6 +24,11 @@ type client struct {
 	base  string // scheme and host, no trailing slash
 	token string // "" sends no Authorization header
 	http  *http.Client
+	// asked is set for the network API: checkServer has not been answered as
+	// long as it is false. The copies of a client share it.
+	asked *bool
+	// check is what to look at when base is no controller.
+	check string
 }
 
 // newSocketClient returns a client that reaches the controller socket at
@@ -42,9 +48,48 @@ func newSocketClient(path string) *client {
 // waiting is c with the time that action s may take to answer added to the
 // limit of its requests.
 func (c *client) waiting(s core.ActionSpec) *client {
-	hc := *c.http
+	hc, longer := *c.http, *c
 	hc.Timeout += s.AnswerLimit()
-	return &client{base: c.base, token: c.token, http: &hc}
+	longer.http = &hc
+	return &longer
+}
+
+// sessionPath answers a request without credentials with auth.required on
+// every controller, which other programs hardly do. /healthz says too little:
+// many programs have one that answers {"status":"ok"}.
+const sessionPath = "/api/v1/auth/session"
+
+// checkServer asks the server at c.base, once per command and without the
+// token, whether it is a controller. A token, or a password in an input, must
+// not go to the program that holds the port of a mistaken address.
+func (c *client) checkServer(ctx context.Context) error {
+	if c.asked == nil || *c.asked {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+sessionPath, nil)
+	if err != nil {
+		return fmt.Errorf("GET %s: %w", sessionPath, err)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("GET %s: %w", sessionPath, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return fmt.Errorf("GET %s: read the answer: %w", sessionPath, err)
+	}
+	var problem *problemError
+	switch err := answerError(http.MethodGet, sessionPath, resp, data); {
+	case !errors.As(err, &problem) || !errcode.Known(problem.Code):
+		return fmt.Errorf("%s answered %s: no Darkpanel controller answers there, so neither the command nor an API token was sent; check %s",
+			serverOf(c.base), resp.Status, c.check)
+	case problem.Code != errcode.AuthRequired:
+		return problem
+	}
+	*c.asked = true
+	return nil
 }
 
 // do sends a request with body as JSON (nil sends none) and decodes a 2xx
@@ -58,6 +103,9 @@ func (c *client) do(ctx context.Context, method, path string, body, out any) err
 			return fmt.Errorf("encode the request: %w", err)
 		}
 		r = bytes.NewReader(b)
+	}
+	if err := c.checkServer(ctx); err != nil {
+		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
 	if err != nil {

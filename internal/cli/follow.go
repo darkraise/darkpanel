@@ -131,6 +131,9 @@ func streamingHTTP(hc *http.Client) (*http.Client, error) {
 // follow reads the server-sent events at path with its own streaming
 // client and writes each data event to w as one line.
 func (c *client) follow(ctx context.Context, path string, w io.Writer) error {
+	if err := c.checkServer(ctx); err != nil {
+		return err
+	}
 	hc, err := streamingHTTP(c.http)
 	if err != nil {
 		return err

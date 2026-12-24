@@ -39,11 +39,31 @@ type fakeAPI struct {
 	mu    sync.Mutex
 	want  []exchange
 	n     int
+	asked int // requests to sessionPath without credentials
+}
+
+const signedOutProblem = `{"type":"about:blank","title":"Authentication required","status":401,` +
+	`"detail":"authentication required","code":"auth.required"}`
+
+// answeredSignedOut answers r as a controller does when it is the question
+// whether one is there, which comes without a token before anything else.
+func answeredSignedOut(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path != sessionPath || r.Header.Get("Authorization") != "" {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = io.WriteString(w, signedOutProblem)
+	return true
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if answeredSignedOut(w, r) {
+		f.asked++
+		return
+	}
 	if f.n >= len(f.want) {
 		f.t.Errorf("unexpected request %s %s", r.Method, r.URL.RequestURI())
 		w.WriteHeader(http.StatusTeapot)
@@ -91,6 +111,9 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (f *fakeAPI) check() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(f.want) == 0 && f.asked > 0 {
+		f.t.Errorf("the fake API got %d requests, want none", f.asked)
+	}
 	if f.n != len(f.want) {
 		f.t.Errorf("the fake API served %d of %d expected requests", f.n, len(f.want))
 	}
@@ -333,8 +356,7 @@ func TestClientDo(t *testing.T) {
 			reply: `{"type":"about:blank","title":"Invalid input","status":422,"detail":"invalid input",` +
 				`"code":"request.invalid_input","errors":[{"path":"/name","message":"too short"}]}`},
 		exchange{method: "GET", path: "/api/v1/changes", status: 401, problem: true,
-			reply: `{"type":"about:blank","title":"Authentication required","status":401,` +
-				`"detail":"authentication required","code":"auth.required"}`},
+			reply: signedOutProblem},
 		exchange{method: "GET", path: "/api/v1/changes/c1", status: 502},
 	)
 	c, err := connectNetwork(base, envOf(map[string]string{EnvToken: "dpt_t1"}), homeAt(t.TempDir()), defaultLocal, io.Discard)
@@ -364,6 +386,87 @@ func TestClientDo(t *testing.T) {
 	}
 	if err := c.do(ctx, "GET", "/api/v1/changes/c1", nil, nil); err == nil || !strings.Contains(err.Error(), "502") {
 		t.Errorf("502 without problem details: error %v", err)
+	}
+}
+
+// TestNothingGoesToAnotherProgram: whatever answers at a mistaken address, or
+// at the port of this host's stopped controller, gets one question without the
+// token, and the error names the address and where it came from.
+func TestNothingGoesToAnotherProgram(t *testing.T) {
+	for name, answer := range map[string]http.HandlerFunc{
+		"404 Not Found": http.NotFound,
+		"200 OK": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "<!doctype html>")
+		},
+		"401 Unauthorized": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"status":401,"detail":"log in","code":"E_LOGIN"}`)
+		},
+		"502 Bad Gateway": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				got = append(got, fmt.Sprintf("%s %s%s%s", r.Method, r.URL.Path, r.Header.Get("Authorization"), body))
+				answer(w, r)
+			}))
+			defer srv.Close()
+			byURL := map[string]string{EnvURL: srv.URL}
+			withToken := map[string]string{EnvURL: srv.URL, EnvToken: testToken}
+			for _, c := range []struct {
+				env   map[string]string
+				args  []string
+				check string
+			}{
+				{withToken, []string{"host", "list"}, EnvURL},
+				{withToken, []string{"demo", "status", "get"}, EnvURL},
+				{withToken, []string{"cfl", "logs", "--follow", "--url", srv.URL}, "--url"},
+				{byURL, []string{"host", "list"}, EnvURL},
+			} {
+				got = nil
+				_, errOut, code := cliEnv{env: c.env}.run(t, c.args...)
+				if want := srv.URL + " answered " + name; code != ExitError || !strings.Contains(errOut, want) ||
+					!strings.HasSuffix(errOut, "check "+c.check+"\n") {
+					t.Errorf("%v: exit %d, err %q; want %q and to check %s", c.args, code, errOut, want, c.check)
+				}
+				if len(got) != 1 || got[0] != "GET "+sessionPath {
+					t.Errorf("%v: the program got %q, want one question without a token", c.args, got)
+				}
+			}
+		})
+	}
+}
+
+func TestTheControllerIsAskedOncePerCommand(t *testing.T) {
+	f := &fakeAPI{t: t, token: testToken, want: []exchange{hostList("h1:web"),
+		{method: "GET", path: "/api/v1/hosts/h1/resources/demo/rule", reply: `{"name":"web","port":443}`}}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	if _, errOut, code := (cliEnv{env: tokenEnv}).run(t, "demo", "rule", "get", "--url", srv.URL); code != ExitOK {
+		t.Fatalf("exit %d, err %q", code, errOut)
+	}
+	if f.check(); f.asked != 1 {
+		t.Errorf("asked %d times whether a controller is there, want once", f.asked)
+	}
+}
+
+// TestAFailingControllerIsNamedAsOne: an answer in Darkpanel's own words is
+// passed on, still without the token.
+func TestAFailingControllerIsNamedAsOne(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("the token was sent")
+		}
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, `{"status":500,"detail":"see the log","code":"internal"}`)
+	}))
+	defer srv.Close()
+	if _, errOut, code := (cliEnv{env: tokenEnv}).run(t, "host", "list", "--url", srv.URL); code != ExitError || errOut != "darkpanel: see the log (internal)\n" {
+		t.Errorf("exit %d, err %q", code, errOut)
 	}
 }
 

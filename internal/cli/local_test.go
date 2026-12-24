@@ -539,6 +539,9 @@ func TestSlowAnswersAreWaitedFor(t *testing.T) {
 	}
 
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answeredSignedOut(w, r) {
+			return
+		}
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "application/json")
 		_, op, _ := strings.Cut(r.URL.Path, "/v1/hosts/h1/actions/")

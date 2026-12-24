@@ -90,6 +90,9 @@ func TestFollowCommand(t *testing.T) {
 func TestFollowPrintsAsItArrives(t *testing.T) {
 	printed := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answeredSignedOut(w, r) {
+			return
+		}
 		if r.Method == http.MethodPost {
 			_, _ = io.WriteString(w, `{"output":{"hosts":[{"id":"h1","name":"web"}]}}`)
 			return

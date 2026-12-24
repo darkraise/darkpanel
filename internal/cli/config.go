@@ -101,7 +101,8 @@ func loadConfig(path string) (fileConfig, error) {
 // register row 91). The config file is read whenever it exists.
 func connectNetwork(flagURL string, getenv func(string) string, home, localURL func() (string, error), stderr io.Writer) (*client, error) {
 	var cfg fileConfig
-	if path, err := configPath(getenv, home); err == nil {
+	path, err := configPath(getenv, home)
+	if err == nil {
 		if cfg, err = loadConfig(path); err != nil {
 			return nil, err
 		}
@@ -114,6 +115,15 @@ func connectNetwork(flagURL string, getenv func(string) string, home, localURL f
 		}
 	}
 	raw := firstOf(named, fileServer)
+	check := "that the controller of this host runs"
+	switch {
+	case flagURL != "":
+		check = "--url"
+	case named != "":
+		check = EnvURL
+	case cfg.URL != "":
+		check = `"url" in ` + path
+	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, usagef("server URL %q: want http://<host>:<port> or https://<host>:<port>", raw)
@@ -134,7 +144,7 @@ func connectNetwork(flagURL string, getenv func(string) string, home, localURL f
 	if err != nil {
 		return nil, err
 	}
-	return &client{base: strings.TrimSuffix(u.String(), "/"), token: token, http: hc}, nil
+	return &client{base: strings.TrimSuffix(u.String(), "/"), token: token, http: hc, asked: new(bool), check: check}, nil
 }
 
 func firstOf(values ...string) string {
