@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -60,6 +61,21 @@ func Read(ctx context.Context, x core.Runner, conn *platform.SshdConn) (Settings
 		}
 	}
 	return Parse(out), out, nil
+}
+
+// NoRunDirectory is what sshd says without /run/sshd, which ssh.service makes
+// when it starts and takes away when it stops.
+const NoRunDirectory = "Missing privilege separation directory"
+
+// Refusal is what a change or a read that needs sshd's settings answers for
+// err, an error of Read. sshd's own words can quote its files, so they have a
+// code that keeps them for admins.
+func Refusal(err error) *errcode.Error {
+	const unread = "sshd cannot read its settings: "
+	if strings.Contains(err.Error(), NoRunDirectory) {
+		return errcode.Wrap(errcode.ModuleUnavailable, err, unread+"/run/sshd is missing, as while SSH is stopped; start SSH and try again")
+	}
+	return errcode.Wrap(errcode.SshdRefused, err, unread+err.Error())
 }
 
 // run is what sshd prints for args; its error holds sshd's own words.

@@ -2,11 +2,13 @@ package fail2ban
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 func TestStatusParse(t *testing.T) {
@@ -60,6 +62,17 @@ func TestStatusParse(t *testing.T) {
 	}
 	if _, err := parseBanTimes("sshd", "192.0.2.10\n"); err == nil {
 		t.Error("a line without times was read")
+	}
+
+	// The reads need no admin, and fail2ban quotes its files.
+	r.fail(platform.Fail2banClientPath, platform.Fail2banStatus(""), 255, "[line 6]: smtppass hunter2")
+	_, status := statusReader{m: r.module()}.Read(ctx, r.env(operatorP), struct{}{})
+	_, list := banLister{}.Read(ctx, r.env(operatorP), BanListInput{})
+	for what, err := range map[string]error{"status": status, "bans": list} {
+		wantCode(t, what+" of a fail2ban that refuses", err, errcode.Fail2banNoAnswer)
+		if d := errcode.From(err).Detail; strings.Contains(d, "hunter2") {
+			t.Errorf("%s says %q", what, d)
+		}
 	}
 
 	// A stopped fail2ban has no jails and runs no client; a host without it

@@ -398,14 +398,27 @@ func TestVerifySaysThatSystemdGoesOn(t *testing.T) {
 	}
 }
 
+// TestSystemdRefusalIsShown: a refusal whose reason is known is told to
+// everybody, and any other in systemd's words, under a code for admins alone.
 func TestSystemdRefusalIsShown(t *testing.T) {
-	r := newRig(t, unit("nginx.service"))
-	r.units.err = fmt.Errorf("platform: reload nginx.service: %w", dbus.Error{
-		Name: "org.freedesktop.systemd1.JobTypeNotApplicable", Body: []any{"Job type reload is not applicable for unit nginx.service."}})
-	_, err := unitHandler{m: r.module(), op: opReload}.Apply(context.Background(), r.env(adminP), UnitInput{Unit: "nginx.service"})
-	wantCode(t, "a reload systemd refuses", err, errcode.ServicesRefused)
-	if got := errcode.From(err).Detail; got != "systemd refused to reload nginx.service: Job type reload is not applicable for unit nginx.service." {
-		t.Errorf("detail %q", got)
+	for _, tt := range []struct {
+		name, says string
+		code       errcode.Code
+		want       string
+	}{
+		{"JobTypeNotApplicable", "Job type reload is not applicable for unit nginx.service.", errcode.ServicesNotPossible, "unit nginx.service does not support it"},
+		{"UnitMasked", "Unit dep.socket is masked.", errcode.ServicesNotPossible, "unit dep.socket is masked"},
+		{"OnlyByDependency", "Operation refused, unit nginx.service may be requested by dependency only (it is configured to refuse manual start/stop).",
+			errcode.ServicesNotPossible, "only other units start or stop unit nginx.service, by its own settings"},
+		{"Strange", "something with token=x", errcode.ServicesRefused, "something with token=x"},
+	} {
+		r := newRig(t, unit("nginx.service"))
+		r.units.err = fmt.Errorf("platform: reload nginx.service: %w", dbus.Error{Name: "org.freedesktop.systemd1." + tt.name, Body: []any{tt.says}})
+		_, err := unitHandler{m: r.module(), op: opReload}.Apply(context.Background(), r.env(adminP), UnitInput{Unit: "nginx.service"})
+		wantCode(t, tt.name, err, tt.code)
+		if got, want := errcode.From(err).Detail, "systemd refused to reload nginx.service: "+tt.want; got != want {
+			t.Errorf("%s: detail %q, want %q", tt.name, got, want)
+		}
 	}
 }
 

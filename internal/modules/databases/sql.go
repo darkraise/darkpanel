@@ -506,7 +506,7 @@ func RestoreGlobals(ctx context.Context, api Execer, inst Instance, sql []byte) 
 		code, tail, err := attach(ctx, api, inst, ec, input, io.Discard)
 		switch {
 		case err != nil:
-			loadErr = errcode.New(errcode.Unavailable, fmt.Sprintf("the users and grants did not load in %s: %v", inst.Container, err))
+			loadErr = dockerFailure("load the users and grants in", "container", inst.Container, err)
 		case code != 0:
 			loadErr = errcode.New(errcode.DatabasesEngineRefused, fmt.Sprintf("the users and grants did not load in %s: %s exited %d: %s",
 				inst.Container, ec.Cmd[0], code, redact(tail, []string{inst.SuperPassword})))

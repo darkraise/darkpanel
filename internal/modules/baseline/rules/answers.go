@@ -305,6 +305,9 @@ func Reason(module string, err error) string {
 		}
 		return fmt.Sprintf("%s is unavailable on this host: %s", tab(module), quoted(why))
 	}
+	if e.Code.AdminDetail() {
+		return unread(e.Code.Title())
+	}
 	return unread(cmp.Or(e.Detail, e.Code.Title()))
 }
 

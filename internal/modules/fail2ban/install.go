@@ -126,8 +126,12 @@ func (h installHandler) Task(ctx context.Context, env core.Env, _ struct{}) (Pac
 	}
 	if st.ActiveState != "active" {
 		if err := env.Units.Start(ctx, fail2banUnit); err != nil {
+			const refused = "fail2ban is installed, and systemd refused to start it: "
+			if cause := platform.SystemdCause(err, fail2banUnit); cause != "" {
+				return Packages{}, errcode.Wrap(errcode.ServicesNotPossible, err, refused+cause)
+			}
 			if reason := platform.SystemdReason(err); reason != "" {
-				return Packages{}, errcode.Wrap(errcode.ServicesRefused, err, "fail2ban is installed, and systemd refused to start it: "+reason)
+				return Packages{}, errcode.Wrap(errcode.ServicesRefused, err, refused+reason)
 			}
 			return Packages{}, fmt.Errorf("fail2ban: start %s: %w", fail2banUnit, err)
 		}

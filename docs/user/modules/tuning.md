@@ -154,4 +154,4 @@ Darkpanel](../uninstall.md).
 |---|---|---|
 | `request.invalid_input` | A value is out of range, a parameter is not in the list or another module manages it, a size is outside the free space, or the swapped memory is too large to turn the swap file off. The message says which. | Correct the value, or free memory first. |
 | `module.unavailable` | Darkpanel cannot make a swap file here: the root file system is not ext4 or xfs, or the host is a container. The message says which. | Use the swap the host has, or add a swap partition by hand; for a container, set swap on the machine around it. |
-| `tuning.swap_failed` | The host refused to make the swap file or to turn it on or off; the message holds its own words. | Do what the message says, then try again. |
+| `tuning.swap_failed` | The host refused to make the swap file or to turn it on or off; the message holds its own words, for admins of the host only. | Do what the message says, then try again. |

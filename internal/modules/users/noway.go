@@ -276,7 +276,7 @@ func (m module) accountGuard(ctx context.Context, env core.Env, g core.Guarded, 
 	}
 	t, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		out := core.Guard{ID: GuardNoWayIn, Message: "sshd's settings cannot be read, so no account is known to be able to sign in: " + err.Error()}
+		out := core.Guard{ID: GuardNoWayIn, Message: "sshd's settings cannot be read, so no account is known to be able to sign in; sudo sshd -T on the host says why"}
 		if slices.Contains(g.Overrides, GuardNoWayIn) {
 			out.OK, out.Overridden = true, true
 		}

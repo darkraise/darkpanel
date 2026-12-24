@@ -259,8 +259,15 @@ func TestSection11Codes(t *testing.T) {
 }
 
 func TestAdminDetail(t *testing.T) {
+	foreign := map[Code]bool{
+		DatabasesEngineRefused: true, BackupsSuperuserNeeded: true,
+		DockerFailed:    true,
+		ServicesRefused: true, TuningSwapFailed: true, Fail2banRefused: true, SshdRefused: true,
+		SystemAptFailed: true, SystemAptBusy: true, SystemDpkgInterrupted: true, SystemDiskFull: true,
+		SystemRepoSignature: true, SystemBrokenPackages: true, SystemLogindRefused: true,
+	}
 	for code := range registry {
-		if got, want := code.AdminDetail(), code == DatabasesEngineRefused || code == BackupsSuperuserNeeded || code == DockerFailed || strings.HasPrefix(string(code), "headscale."); got != want {
+		if got, want := code.AdminDetail(), foreign[code] || strings.HasPrefix(string(code), "headscale."); got != want {
 			t.Errorf("%s.AdminDetail() = %t, want %t", code, got, want)
 		}
 	}

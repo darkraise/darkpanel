@@ -94,7 +94,8 @@ func (m module) keyActions() []core.ActionDef {
 func keysAvailable(ctx context.Context, env core.Env) error {
 	s, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		return fmt.Errorf("cannot read sshd's settings: %w", err)
+		// Everybody who reads the host sees why its actions are unavailable.
+		return errors.New("sshd cannot read its settings; sudo sshd -T on the host says why")
 	}
 	if file := s.First("authorizedkeysfile"); file != "" && file != defaultKeysFile {
 		return fmt.Errorf("sshd reads authorized keys from %s, not ~/.ssh/authorized_keys", file)

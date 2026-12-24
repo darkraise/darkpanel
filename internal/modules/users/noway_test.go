@@ -107,7 +107,7 @@ func TestNoWayIn(t *testing.T) {
 			says: []string{"the OpenSSH server is not installed: /etc/ssh/sshd_config is missing, so the change does not affect SSH sign-in."}},
 		{name: "sshd -T fails", setup: func(r *rig) {
 			r.answers[key(platform.SshdPath, platform.SshdEffective())] = core.CmdResult{ExitCode: 255, Stderr: []byte("no hostkeys available")}
-		}, action: "users.user.lock", input: `{"name":"alice"}`, says: []string{"sshd's settings cannot be read", "no hostkeys available"}},
+		}, action: "users.user.lock", input: `{"name":"alice"}`, says: []string{"sshd's settings cannot be read", "sudo sshd -T"}},
 		{name: "passwords off for key-only users", keys: []string{"alice"}, sshd: map[string]string{"passwordauthentication": "yes"},
 			setup:  func(r *rig) { r.liveSshd(); r.files[dropInDir+"/50-cloud-init.conf"] = "PasswordAuthentication yes\n" },
 			action: "users.sshd.apply", input: `{"passwordAuthentication":false}`, ok: true, says: []string{"alice (key)"}},

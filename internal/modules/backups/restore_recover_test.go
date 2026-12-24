@@ -290,7 +290,7 @@ func TestRecoverPassesOn(t *testing.T) {
 		{"a volume", volume, onVolume, "restore", "the restore was cut off: " + pgdataPath + " may be partly restored, and " + itsWayBack, []string{"start c1", "start c2"}},
 		{"a volume before its record", volume, onVolume, "backup", "the task ended without recording a result; nothing was restored", []string{"start c1", "start c2"}},
 		{"a volume whose container does not start again", volume, func(r *dbRig) { onVolume(r); r.docker.failStart["c1"] = true }, "restore",
-			"the restore was cut off: " + pgdataPath + " may be partly restored, and " + itsWayBack + "; the containers that it stopped did not start again: start container c1: ", []string{"start c1", "start c2"}},
+			"the restore was cut off: " + pgdataPath + " may be partly restored, and " + itsWayBack + "; the containers that it stopped did not start again", []string{"start c1", "start c2"}},
 		{"a MySQL database", mysql, onMySQL, "load", "the restore was cut off: my1/shop may be partly restored, and " + itsWayBack, nil},
 	} {
 		t.Run(tt.name+" that was cut off", func(t *testing.T) {

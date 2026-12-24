@@ -533,13 +533,13 @@ func TestSshdRefusesItsFiles(t *testing.T) {
 	_, get := sshdGetter{m: r.module()}.Read(context.Background(), r.env(adminP), struct{}{})
 	_, change := sshdHandler{m: r.module()}.Plan(context.Background(), r.env(adminP), SshdInput{SshdSettings: SshdSettings{MaxAuthTries: ptr(3)}})
 	for what, err := range map[string]error{"users.sshd.get": get, "users.sshd.apply": change} {
-		wantCode(t, what, err, errcode.ModuleUnavailable)
+		wantCode(t, what, err, errcode.SshdRefused)
 		if d := errcode.From(err).Detail; d != "sshd cannot read its settings: sshd -T exited 255: "+why {
 			t.Errorf("%s says %q", what, d)
 		}
 	}
 	// Nobody knows then which files sshd reads the keys from.
-	if err := keysAvailable(context.Background(), r.env(adminP)); err == nil || err.Error() != "cannot read sshd's settings: sshd -T exited 255: "+why {
+	if err := keysAvailable(context.Background(), r.env(adminP)); err == nil || strings.Contains(err.Error(), "Foo") {
 		t.Errorf("the key actions are available, or say something else: %v", err)
 	}
 }

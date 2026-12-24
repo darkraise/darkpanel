@@ -193,7 +193,7 @@ func TestSSHPorts(t *testing.T) {
 	}{
 		"sshd -T answers":           {effective: "port 22\nport 2222\nport 22\nlistenaddress [::]:22\n", want: []string{"22", "2222"}},
 		"nobody has signed in yet":  {parsed: "port 2222\npasswordauthentication yes\n", want: []string{"2222"}},
-		"sshd refuses its files":    {says: "module.unavailable: sshd cannot read its settings: sshd -T exited 255: Missing privilege separation directory: /run/sshd"},
+		"sshd refuses its files":    {says: "module.unavailable: sshd cannot read its settings: /run/sshd is missing, as while SSH is stopped; start SSH and try again: sshd -T exited 255: Missing privilege separation directory: /run/sshd"},
 		"no port among the answers": {effective: "usepam yes\n", says: "fail2ban: sshd printed no port"},
 		"a port that cannot be one": {effective: "port x\nport 0\nport 65536\n", says: "fail2ban: sshd printed no port"},
 	} {

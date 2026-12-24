@@ -104,49 +104,53 @@ const (
 	DockerEngineUnavailable          Code = "docker.engine_unavailable"
 	DockerInUse                      Code = "docker.in_use"
 	ServicesProtected                Code = "services.protected"
-	ServicesRefused                  Code = "services.refused"
-	ServicesUnitFailed               Code = "services.unit_failed"
-	ServicesStillRunning             Code = "services.still_running"
-	ConsoleLimit                     Code = "console.limit"
-	FilesConflict                    Code = "files.conflict"
-	FilesNotText                     Code = "files.not_text"
-	DockerOwned                      Code = "docker.owned"
-	DockerComposeUnavailable         Code = "docker.compose_unavailable"
-	TailscaleUnavailable             Code = "tailscale.unavailable"
-	TailscaleRepoConflict            Code = "tailscale.repo_conflict"
-	TailscalePackagePresent          Code = "tailscale.package_present"
-	TailscalePackageHeld             Code = "tailscale.package_held"
-	TailnetPolicyConflict            Code = "tailnet.policy_conflict"
-	TailnetPolicyInvalid             Code = "tailnet.policy_invalid"
-	CloudNotConnected                Code = "cloud.not_connected"
-	CloudAuthFailed                  Code = "cloud.auth_failed"
-	CloudPermissionMissing           Code = "cloud.permission_missing"
-	CloudRateLimited                 Code = "cloud.rate_limited"
-	CloudUnavailable                 Code = "cloud.unavailable"
-	CloudConflict                    Code = "cloud.conflict"
-	CloudCleanupPending              Code = "cloud.cleanup_pending"
-	NPMUnhealthy                     Code = "npm.unhealthy"
-	NPMNotPublic                     Code = "npm.not_public"
-	NPMReserved                      Code = "npm.reserved"
-	NPMForwardUnanswered             Code = "npm.forward_unanswered"
-	NPMForwardUnresolved             Code = "npm.forward_unresolved"
-	NPMUnsupportedTarget             Code = "npm.unsupported_target"
-	CloudflareReserved               Code = "cloudflare.reserved"
-	CloudflareUnsupportedTarget      Code = "cloudflare.unsupported_target"
-	CloudflareConnectorMissing       Code = "cloudflare.connector_missing"
-	CloudflareRecordLocked           Code = "cloudflare.record_locked"
-	CloudflareRecordQuota            Code = "cloudflare.record_quota"
-	DERPRegionTaken                  Code = "derp.region_taken"
-	DERPPortInUse                    Code = "derp.port_in_use"
-	DERPNotReady                     Code = "derp.not_ready"
-	DERPNoFallback                   Code = "derp.no_fallback"
-	PanelTOTPIncomplete              Code = "panel.totp_incomplete"
-	PanelAlreadyExposed              Code = "panel.already_exposed"
-	PanelWrongHost                   Code = "panel.wrong_host"
-	PanelNotExposed                  Code = "panel.not_exposed"
-	Quarantined                      Code = "core.quarantined"
-	UserLastAdmin                    Code = "user.last_admin"
-	GroupInUse                       Code = "group.in_use"
+	// ServicesRefused carries systemd's own words, see AdminDetail. The other
+	// codes of the module carry Darkpanel's: ServicesNotPossible is for a
+	// refusal whose reason is known.
+	ServicesRefused             Code = "services.refused"
+	ServicesNotPossible         Code = "services.not_possible"
+	ServicesUnitFailed          Code = "services.unit_failed"
+	ServicesStillRunning        Code = "services.still_running"
+	ConsoleLimit                Code = "console.limit"
+	FilesConflict               Code = "files.conflict"
+	FilesNotText                Code = "files.not_text"
+	DockerOwned                 Code = "docker.owned"
+	DockerComposeUnavailable    Code = "docker.compose_unavailable"
+	TailscaleUnavailable        Code = "tailscale.unavailable"
+	TailscaleRepoConflict       Code = "tailscale.repo_conflict"
+	TailscalePackagePresent     Code = "tailscale.package_present"
+	TailscalePackageHeld        Code = "tailscale.package_held"
+	TailnetPolicyConflict       Code = "tailnet.policy_conflict"
+	TailnetPolicyInvalid        Code = "tailnet.policy_invalid"
+	CloudNotConnected           Code = "cloud.not_connected"
+	CloudAuthFailed             Code = "cloud.auth_failed"
+	CloudPermissionMissing      Code = "cloud.permission_missing"
+	CloudRateLimited            Code = "cloud.rate_limited"
+	CloudUnavailable            Code = "cloud.unavailable"
+	CloudConflict               Code = "cloud.conflict"
+	CloudCleanupPending         Code = "cloud.cleanup_pending"
+	NPMUnhealthy                Code = "npm.unhealthy"
+	NPMNotPublic                Code = "npm.not_public"
+	NPMReserved                 Code = "npm.reserved"
+	NPMForwardUnanswered        Code = "npm.forward_unanswered"
+	NPMForwardUnresolved        Code = "npm.forward_unresolved"
+	NPMUnsupportedTarget        Code = "npm.unsupported_target"
+	CloudflareReserved          Code = "cloudflare.reserved"
+	CloudflareUnsupportedTarget Code = "cloudflare.unsupported_target"
+	CloudflareConnectorMissing  Code = "cloudflare.connector_missing"
+	CloudflareRecordLocked      Code = "cloudflare.record_locked"
+	CloudflareRecordQuota       Code = "cloudflare.record_quota"
+	DERPRegionTaken             Code = "derp.region_taken"
+	DERPPortInUse               Code = "derp.port_in_use"
+	DERPNotReady                Code = "derp.not_ready"
+	DERPNoFallback              Code = "derp.no_fallback"
+	PanelTOTPIncomplete         Code = "panel.totp_incomplete"
+	PanelAlreadyExposed         Code = "panel.already_exposed"
+	PanelWrongHost              Code = "panel.wrong_host"
+	PanelNotExposed             Code = "panel.not_exposed"
+	Quarantined                 Code = "core.quarantined"
+	UserLastAdmin               Code = "user.last_admin"
+	GroupInUse                  Code = "group.in_use"
 )
 
 // Action-level codes of the v1 modules: they appear in a change's error,
@@ -207,7 +211,8 @@ const (
 	BackupsWithheld         Code = "backups.withheld"
 	BackupsInterrupted      Code = "backups.interrupted"
 	BackupsKitRefused       Code = "backups.kit_refused"
-	// BackupsResticFailed carries restic's own words.
+	// BackupsResticFailed carries restic's own words, without any secret and
+	// without what tells where the repository is.
 	BackupsResticFailed Code = "backups.restic_failed"
 	// BackupsSuperuserNeeded refuses a dump that the users who own what it
 	// holds cannot load, or tells what PostgreSQL refused them of it.
@@ -302,6 +307,14 @@ const TuningSwapFailed Code = "tuning.swap_failed"
 // Fail2banRefused carries what fail2ban's own program said when it refused a
 // setting, a ban or an unban, or did not answer.
 const Fail2banRefused Code = "fail2ban.refused"
+
+// Fail2banNoAnswer ends a read that fail2ban's own program did not answer. The
+// detail has none of its words, because the reads need no admin.
+const Fail2banNoAnswer Code = "fail2ban.no_answer"
+
+// SshdRefused carries what the SSH daemon said when it could not read its
+// settings or refused them, which can quote its files.
+const SshdRefused Code = "sshd.refused"
 
 // NPMCertificateFailed ends a certificate request that the certificate
 // authority refused, after which nothing is in doubt.
@@ -418,6 +431,7 @@ var registry = map[Code]info{
 	DockerInUse:                      {http.StatusConflict, "In use"},
 	ServicesProtected:                {http.StatusConflict, "Protected unit"},
 	ServicesRefused:                  {http.StatusConflict, "Refused by systemd"},
+	ServicesNotPossible:              {http.StatusConflict, "Not possible for this unit"},
 	ServicesUnitFailed:               {http.StatusConflict, "The unit failed"},
 	ServicesStillRunning:             {http.StatusConflict, "systemd has not finished yet"},
 	ConsoleLimit:                     {http.StatusTooManyRequests, "Console limit reached"},
@@ -549,6 +563,8 @@ var registry = map[Code]info{
 	TailscaleClientTooOld:            {http.StatusConflict, "Tailscale too old"},
 	TuningSwapFailed:                 {http.StatusConflict, "Swap file not changed"},
 	Fail2banRefused:                  {http.StatusConflict, "fail2ban refused"},
+	Fail2banNoAnswer:                 {http.StatusConflict, "fail2ban does not answer"},
+	SshdRefused:                      {http.StatusConflict, "Refused by sshd"},
 	NPMCertificateFailed:             {http.StatusConflict, "Certificate not issued"},
 	DockerImageGone:                  {http.StatusConflict, "Recorded image no longer on the host"},
 	DockerComposeConfigChanged:       {http.StatusConflict, "Compose configuration changed"},
@@ -602,6 +618,10 @@ func (c Code) AdminDetail() bool {
 	case DatabasesEngineRefused, BackupsSuperuserNeeded:
 		return true
 	case DockerFailed:
+		return true
+	case ServicesRefused, TuningSwapFailed, Fail2banRefused, SshdRefused:
+		return true
+	case SystemAptFailed, SystemAptBusy, SystemDpkgInterrupted, SystemDiskFull, SystemRepoSignature, SystemBrokenPackages, SystemLogindRefused:
 		return true
 	}
 	return strings.HasPrefix(string(c), "headscale.")

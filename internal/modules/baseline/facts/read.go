@@ -194,6 +194,9 @@ func reason(err error) string {
 		return ReasonLate
 	}
 	if e := (*errcode.Error)(nil); errors.As(err, &e) {
+		if e.Code.AdminDetail() {
+			return e.Code.Title()
+		}
 		return oneLine(e.Detail)
 	}
 	return oneLine(packageName.ReplaceAllString(err.Error(), ""))

@@ -122,11 +122,11 @@ func instanceDatabases(ctx context.Context, api databases.Execer, inst databases
 // about something and failed with err, before anything was changed.
 func notAnswering(inst databases.Instance, about string, err error, secrets []string) error {
 	code, cause := failure(err, secrets)
-	if c := errcode.Code(code); c.AdminDetail() {
+	if c := errcode.Code(code); c == errcode.DatabasesEngineRefused {
 		// The engine runs, and says itself what is wrong.
 		return core.Definite(errcode.New(c, fmt.Sprintf("instance %s refused to answer about %s, so nothing was restored: %s", inst.Name, about, cause)))
 	}
-	return core.Definite(errcode.New(errcode.Unavailable, fmt.Sprintf(
+	return core.Definite(errcode.New(quoting(errcode.Unavailable, err), fmt.Sprintf(
 		"database instance %s does not answer, so nothing was restored; start it and try again: %s", inst.Name, cause)))
 }
 
@@ -295,6 +295,7 @@ func (r inplaceRun) load(ctx context.Context, api databases.Execer) error {
 		// A dump that failed also ends the command's input with an error,
 		// which says nothing more.
 		_, cause := failure(loadErr, secrets)
+		out = quoting(out, loadErr)
 		parts = append(parts, fmt.Sprintf("%s in %s did not take the dump: %s", cmd.Cmd[0], t.inst.Container, cause))
 	}
 	if len(parts) == 0 {

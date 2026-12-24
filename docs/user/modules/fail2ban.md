@@ -123,9 +123,11 @@ installed.
 | Code | What it means here | What you do |
 |---|---|---|
 | `plan.guard_failed` | `fail2ban.self_ban` refused: recidive could ban your own address on every port. | Add your address to the ignore list, or override the guard. |
-| `fail2ban.refused` | fail2ban refused a setting, a ban or an unban, or did not answer; the message holds its own words. After refused settings the previous file is back. | Correct what the message names, or start `fail2ban.service`. |
-| `services.refused` | The packages are installed and systemd refused to start `fail2ban.service`; the message says why. | Do what the message says, then start the service on the **Services** tab. |
-| `system.apt_failed`, `system.apt_busy` and the other `system` codes of packages | apt could not install or remove the packages; the message holds the end of its output. | See [System](system.md#errors). |
+| `fail2ban.refused` | fail2ban refused a setting, a ban or an unban, or did not answer. After refused settings the previous file is back. Its own words can quote its files, so only admins of the host read them. | Correct what the message names, or start `fail2ban.service`. |
+| `fail2ban.no_answer` | The page or the list of bans could not be read, because fail2ban's own program ended with an error. | Run `sudo fail2ban-client status` on the host; it says why. |
+| `services.not_possible`, `services.refused` | The packages are installed and systemd refused to start `fail2ban.service`; the message says why. | Do what the message says, then start the service on the **Services** tab. |
+| `system.apt_failed`, `system.apt_busy` and the other `system` codes of packages | apt could not install or remove the packages; the message holds the end of its output for admins of the host. | See [System](system.md#errors). |
 | `system.removal_refused` | Removing fail2ban would also remove other packages; the message names them. | Remove it by hand on the host. |
-| `module.unavailable` | "fail2ban is not installed on this host" for a change that needs it, "CrowdSec is installed on this host" for an install, or "sshd cannot read its settings" with sshd's own words, because the `sshd` jail needs SSH's ports. On Debian 12 and Ubuntu 22.04 sshd names no port while SSH is stopped, and misses `/run/sshd`. | Install fail2ban first, keep CrowdSec, start SSH, or repair `sshd_config`. |
+| `module.unavailable` | "fail2ban is not installed on this host" for a change that needs it, "CrowdSec is installed on this host" for an install, or "sshd cannot read its settings", because the `sshd` jail needs SSH's ports: on Debian 12 and Ubuntu 22.04 sshd names no port while SSH is stopped, and misses `/run/sshd`. | Install fail2ban first, keep CrowdSec, or start SSH. |
+| `sshd.refused` | sshd refuses its own settings, so nobody knows SSH's ports. Admins of the host read sshd's words. | Repair `sshd_config`, then try again. |
 | `request.invalid_input` | An input is invalid: a removed fixed ignore entry, an unknown jail, a malformed address, an address already banned or not banned, or a setting out of range. | Read the message and correct the input. |

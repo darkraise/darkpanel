@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -65,7 +66,9 @@ func (h restoreInplace) recovered(ctx context.Context, env core.Env) string {
 	}
 	text := h.cutOff(ctx, env, failed.Message)
 	if err := putBackStopped(ctx, env); err != nil {
-		text += "; the containers that it stopped did not start again: " + err.Error()
+		// Everybody who reads the host reads this text.
+		slog.Error("backups: start the containers that a restore stopped", "restore", env.ChangeID, "error", err)
+		text += "; " + beside("", "the containers that it stopped did not start again", string(quoting("", err)), err.Error())
 	}
 	return text
 }

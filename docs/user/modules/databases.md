@@ -451,7 +451,8 @@ same change ran.
 | `databases.not_ready` | The instance is not running: start it. Or it takes no connections now, as while it starts, stops or restarts: try again in a moment. |
 | `not_found` | No instance, or no kept volume, has the name given. |
 | `docker.registry_refused`, `docker.registry_unreachable` | Docker Hub refused the image, or gave no answer about it. The message says what to do; see [Registry sign-ins](docker.md#registry-sign-ins). |
-| `docker.in_use` | A volume to delete is still used by a container. |
+| `docker.in_use` | A volume to delete is still used by a container, or another change of it is under way. |
+| `docker.failed` | Docker refused a step of the change. Admins of the host read its own words, which can quote a container's command. |
 | `docker.owned` | A network named `darkpanel-data` exists that Darkpanel did not create. |
 | `invalid_input` | A field is out of range, the name or port is taken, or a container with the instance's name exists. |
 

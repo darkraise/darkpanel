@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform"
 )
 
@@ -70,6 +71,21 @@ func (m module) reads() []core.ActionDef {
 type statusReader struct{ m module }
 
 func (r statusReader) Read(ctx context.Context, env core.Env, _ struct{}) (Status, error) {
+	out, err := r.read(ctx, env)
+	return out, unanswered(err)
+}
+
+// unanswered is err as the answer of a read, which needs no admin: without the
+// words of fail2ban, which can quote its files. Its cause holds them for the log.
+func unanswered(err error) error {
+	var e *errcode.Error
+	if !errors.As(err, &e) || e.Code != errcode.Fail2banRefused {
+		return err
+	}
+	return errcode.Wrap(errcode.Fail2banNoAnswer, err, "fail2ban's own program ended with an error; on the host, sudo fail2ban-client status says why")
+}
+
+func (r statusReader) read(ctx context.Context, env core.Env) (Status, error) {
 	out := Status{Jails: []Jail{}, IgnoreFixed: fixedIgnore(env)}
 	var err error
 	if out.CrowdSec, err = loaded(ctx, env, crowdsecUnit); err != nil {
@@ -110,7 +126,12 @@ func (r statusReader) Read(ctx context.Context, env core.Env, _ struct{}) (Statu
 
 type banLister struct{}
 
-func (banLister) Read(ctx context.Context, env core.Env, in BanListInput) (BanList, error) {
+func (l banLister) Read(ctx context.Context, env core.Env, in BanListInput) (BanList, error) {
+	out, err := l.read(ctx, env, in)
+	return out, unanswered(err)
+}
+
+func (banLister) read(ctx context.Context, env core.Env, in BanListInput) (BanList, error) {
 	out := BanList{Bans: []Ban{}}
 	st, err := env.Units.State(ctx, fail2banUnit)
 	if err != nil {

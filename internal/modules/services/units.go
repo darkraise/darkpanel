@@ -169,6 +169,9 @@ func inspect(ctx context.Context, env core.Env, unit string) (core.UnitInfo, err
 		return core.UnitInfo{}, err
 	}
 	u, err := admin.Inspect(ctx, unit)
+	if cause := platform.SystemdCause(err, unit); cause != "" {
+		return core.UnitInfo{}, core.Definite(errcode.Wrap(errcode.ServicesNotPossible, err, "systemd cannot read "+unit+": "+cause))
+	}
 	if reason := platform.SystemdReason(err); reason != "" {
 		return core.UnitInfo{}, core.Definite(errcode.Wrap(errcode.ServicesRefused, err, "systemd cannot read "+unit+": "+reason))
 	}

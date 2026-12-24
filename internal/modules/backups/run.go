@@ -817,7 +817,8 @@ func exitCode(err error) int {
 
 // failure is the error code and cause a record holds for err: what restic
 // said for a restic exit, err's message otherwise, every secret replaced by
-// [redacted], at most 300 bytes.
+// [redacted], at most 300 bytes. Where the cause has the words of Docker
+// or of a database engine, the code keeps it for admins (AdminDetail).
 func failure(err error, secrets []string) (code, cause string) {
 	var text string
 	var x *resticExit
@@ -829,8 +830,12 @@ func failure(err error, secrets []string) (code, cause string) {
 		if text == "" {
 			text = err.Error()
 		}
-		if e.Code == errcode.Internal && errors.Is(err, context.DeadlineExceeded) {
+		switch {
+		case e.Code != errcode.Internal:
+		case errors.Is(err, context.DeadlineExceeded):
 			code = string(errcode.DeadlineExceeded)
+		case dockerapi.IsAnswer(err):
+			code = string(errcode.DockerFailed)
 		}
 	}
 	return code, clip(redact(text, secrets))

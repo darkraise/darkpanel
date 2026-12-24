@@ -121,6 +121,10 @@ package or apt would remove it as a consequence. Protected are:
 
 ## Errors
 
+An error of apt, dpkg or logind quotes the end of what it printed. That can hold
+anything, so only admins of the host read it; everybody else reads the title of
+the code.
+
 | Code | Meaning | What to do |
 |---|---|---|
 | `system.apt_busy` | Another apt or dpkg run holds the lock. | Wait for it to finish, then try again. |

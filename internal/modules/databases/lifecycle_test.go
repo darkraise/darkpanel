@@ -701,3 +701,23 @@ func TestPlansWhereComposeCannotRun(t *testing.T) {
 	}
 	r.completed(refRemove, RemoveInput{Name: "pg1"}, "pg1")
 }
+
+// TestDockerFailureKeepsItsWordsForAdmins: what Docker answers can quote a
+// container's command, and only its refusals have a text for everybody.
+func TestDockerFailureKeepsItsWordsForAdmins(t *testing.T) {
+	const words = `exec: "/app --password hunter2": executable file not found`
+	for _, tt := range []struct {
+		err   error
+		code  errcode.Code
+		shown bool
+	}{
+		{&dockerapi.APIError{StatusCode: 409, Message: words}, errcode.DockerInUse, false},
+		{&dockerapi.APIError{StatusCode: 500, Message: words}, errcode.DockerFailed, true},
+		{errors.New("dial unix /run/docker.sock: connection refused"), errcode.Unavailable, false},
+	} {
+		e := errcode.From(dockerFailure("start", "container", "c1", tt.err))
+		if e.Code != tt.code || strings.Contains(e.Detail, words) != tt.shown || tt.shown && !e.Code.AdminDetail() {
+			t.Errorf("%v gives %s, %q", tt.err, e.Code, e.Detail)
+		}
+	}
+}

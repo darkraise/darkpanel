@@ -62,7 +62,8 @@ func volumeLockKeys(input json.RawMessage) ([]string, error) {
 }
 
 // dockerFailure is a call the daemon refused or could not finish, as the
-// operator reads it.
+// operator reads it. The daemon's own words can quote a container's command, so
+// they have a code that keeps them for admins.
 func dockerFailure(verb, kind, name string, err error) error {
 	what := "Docker could not " + verb + " " + kind + " " + name
 	if dockerapi.IsConflict(err) {

@@ -562,7 +562,8 @@ causes of runs and the errors of restores, `[redacted]` stands for every
 secret and for whatever tells where the repository is, since readers below
 `admin` see them too; an admin finds the location on the repository's card.
 What a database engine said when it refused a dump or a statement can quote the
-data, so only admins of the host read it there; others read that it refused.
+data, and what Docker said a container's command, so only admins of the host
+read it there; others read that it refused.
 When an SFTP server does not let the host in, the cause is what `ssh` says, such
 as `ssh: Permission denied (publickey).` while the server lacks the
 destination's public key. A cause that ends in `packet too long` means that the
@@ -1176,6 +1177,7 @@ the undo of an earlier one.
 | `backups.withheld` | The host is sent no credentials of the destination since its repository there was given up, and a test would give it the current ones. Test from another host, or set the repository up again. |
 | `backups.source_refused` | A source lies inside Darkpanel's own directories or does not exist. Pick another path. |
 | `backups.ssh_missing` | The host has no `ssh` client for an SFTP destination. Install `openssh-client`. |
+| `docker.failed` | Docker refused a step, such as the stop or the start of a container that uses the volume. An admin of the host reads Docker's own words, which can quote a container's command. Remove the reason, and look whether the containers run again. |
 | `databases.engine_refused` | PostgreSQL or MySQL refused the dump, or a statement of the restore. An admin of the host reads the engine's own words in the run's cause or the change's error, and there what became of the database. |
 | `tools.checksum_mismatch`, `tools.download_failed` | The pinned restic did not download or did not match its sums; nothing was installed. Check the host's outbound HTTPS and try again. |
 

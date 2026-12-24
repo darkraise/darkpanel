@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -546,7 +547,7 @@ func TestStopMarkedVolumeFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := rec.Snapshots[0].Cause; !strings.HasPrefix(c, "Fatal: unable to save snapshot") || !strings.Contains(c, "c1") {
+	if c := rec.Snapshots[0].Cause; !strings.HasPrefix(c, "Fatal: unable to save snapshot") || !strings.Contains(c, "did not start again") {
 		t.Errorf("cause %q, want restic's failure then the start failure", c)
 	}
 }
@@ -1373,4 +1374,22 @@ func TestCutOffRunIsRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantLast(4, "", "")
+}
+
+// TestDockersWordsAreForAdmins: they can quote a container's whole command.
+func TestDockersWordsAreForAdmins(t *testing.T) {
+	refused := fmt.Errorf("start container c1: %w", &dockerapi.APIError{StatusCode: 500, Message: `exec: "/app --password hunter2": executable file not found`})
+	code, cause := failure(refused, nil)
+	if code != string(errcode.DockerFailed) || !strings.Contains(cause, "hunter2") {
+		t.Fatalf("failure is %s, %q; want what Docker said, under %s", code, cause, errcode.DockerFailed)
+	}
+	if got := causeBelowAdmin(code, cause); got != errcode.DockerFailed.Title() {
+		t.Errorf("below admin the cause is %q", got)
+	}
+	if got := beside(string(errcode.Unavailable), "the containers did not start again", code, cause); got != "the containers did not start again" {
+		t.Errorf("next to a text for everybody it says %q", got)
+	}
+	if got := beside(code, "the containers did not start again", code, cause); !strings.HasSuffix(got, cause) {
+		t.Errorf("next to a text for admins it says %q", got)
+	}
 }

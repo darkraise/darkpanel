@@ -15,6 +15,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 const (
@@ -254,6 +255,38 @@ func SystemdReason(err error) string {
 		return ""
 	}
 	return busReason(dbusErr)
+}
+
+// refusedUnit is the unit a refusal of systemd names.
+var refusedUnit = lazyregexp.New(`[A-Za-z0-9:_.\\@-]{1,240}\.(?:service|socket|timer|mount|path|target|swap|slice|scope|device|automount)\b`)
+
+// SystemdCause is why systemd refused a call on unit, in words of Darkpanel's,
+// when err is a refusal whose reason its name tells, and "" for any other
+// error. Of systemd's own text it takes the name of a unit alone, which can be
+// another than unit: one that unit needs.
+func SystemdCause(err error, unit string) string {
+	var dbusErr dbus.Error
+	if !errors.As(err, &dbusErr) {
+		return ""
+	}
+	if named := refusedUnit.FindString(busReason(dbusErr)); named != "" && named != dbusErr.Name {
+		unit = named
+	}
+	switch strings.TrimPrefix(dbusErr.Name, systemdDest+".") {
+	case "UnitMasked":
+		return "unit " + unit + " is masked"
+	case "NoSuchUnit":
+		return "there is no unit " + unit
+	case "OnlyByDependency":
+		return "only other units start or stop unit " + unit + ", by its own settings"
+	case "JobTypeNotApplicable":
+		return "unit " + unit + " does not support it"
+	case "BadUnitSetting":
+		return "the unit file of " + unit + " has a wrong setting"
+	case "TransactionIsDestructive":
+		return "another start or stop is under way that it would cancel"
+	}
+	return ""
 }
 
 // maxBusReason is the most characters of a refusal's text busReason keeps.

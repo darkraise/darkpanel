@@ -213,6 +213,9 @@ func (h unitHandler) Apply(ctx context.Context, env core.Env, in UnitInput) (Uni
 			err = admin.Reload(ctx)
 		}
 	}
+	if cause := platform.SystemdCause(err, u.ID); cause != "" {
+		return UnitChanged{}, errcode.Wrap(errcode.ServicesNotPossible, err, fmt.Sprintf("systemd refused to %s %s: %s", h.op, u.ID, cause))
+	}
 	if reason := platform.SystemdReason(err); reason != "" {
 		return UnitChanged{}, errcode.Wrap(errcode.ServicesRefused, err, fmt.Sprintf("systemd refused to %s %s: %s", h.op, u.ID, reason))
 	}

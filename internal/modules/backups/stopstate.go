@@ -174,28 +174,30 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 		}
 	}
 	// also records what else went wrong; the snapshot's own failure stays first.
-	also := func(err error) {
+	also := func(what string, err error) {
 		code, cause := failure(err, r.secrets())
+		slog.Warn("backups: a volume's snapshot", "plan", r.plan.Slug, "volume", name, "code", code, "cause", cause)
 		if snap.State == RunSucceeded {
-			snap.State, snap.ErrorCode, snap.Cause = RunPartial, code, cause
+			snap.State, snap.ErrorCode = RunPartial, code
+			snap.Cause = clip(beside(code, what, code, cause))
 		} else {
-			snap.Cause = clip(snap.Cause + "; " + cause)
+			snap.Cause = clip(snap.Cause + "; " + beside(snap.ErrorCode, what, code, cause))
 		}
 	}
 	if snap.ID != "" {
 		if err := quiet.look(ctx, "the files of volume "+name+" may not fit together"); err != nil {
-			also(err)
+			also("", err)
 			snap.Incomplete = true
 		}
 	}
 	gone, err := putBackNow(ctx, r.d, tree, file, st)
 	if err != nil {
 		// The file and the rows stay for finish, which tries again.
-		also(fmt.Errorf("the containers of volume %s did not start again: %w", name, err))
+		also("the containers of volume "+name+" did not start again", err)
 		return snap
 	}
 	if len(gone) > 0 {
-		also(errcode.New(errcode.NotFound, "the containers of volume "+name+" did not start again: "+use.missing(gone)))
+		also("the containers of volume "+name+" did not start again", errcode.New(errcode.NotFound, use.missing(gone)))
 	}
 	r.release(ctx, owner)
 	return snap
@@ -210,6 +212,18 @@ func (r *runner) release(ctx context.Context, owner string) {
 	if err := returnKeys(ctx, r.d, owner); err != nil {
 		slog.Warn("backups: release the run's lock rows", "owner", owner, "error", err)
 	}
+}
+
+// beside is what as told next to a text that has code: with its cause, unless
+// causeCode keeps that for admins and code does not.
+func beside(code, what, causeCode, cause string) string {
+	switch {
+	case what == "":
+		return cause
+	case errcode.Code(causeCode).AdminDetail() && !errcode.Code(code).AdminDetail():
+		return what
+	}
+	return what + ": " + cause
 }
 
 // holdProjects takes the lock keys of what uses volume name (projectKeys) as

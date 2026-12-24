@@ -157,7 +157,7 @@ func checkSettings(s Settings) error {
 func sshPorts(ctx context.Context, env core.Env) ([]string, error) {
 	s, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		return nil, errcode.New(errcode.ModuleUnavailable, "sshd cannot read its settings: "+err.Error())
+		return nil, sshdconf.Refusal(err)
 	}
 	var ports []string
 	for _, v := range s["port"] {

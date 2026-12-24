@@ -360,10 +360,8 @@ func (f sshdFiles) firstValue(keyword string) string {
 }
 
 // unreadable is the refusal of a request that needs sshd's settings when sshd
-// does not print them; its own words say what to repair.
-func unreadable(err error) error {
-	return core.Definite(errcode.New(errcode.ModuleUnavailable, "sshd cannot read its settings: "+err.Error()))
-}
+// does not print them.
+func unreadable(err error) error { return core.Definite(sshdconf.Refusal(err)) }
 
 // effective reads the settings of sshdFields from what sshd prints.
 func effective(t sshdconf.Settings) SshdEffective {
@@ -508,14 +506,10 @@ func writeDropIn(ctx context.Context, env core.Env, data []byte) error {
 	return env.Files.WriteFile(ctx, ID, dropInFile, data, 0o644)
 }
 
-// noRunDirectory is what sshd -t says without /run/sshd, which ssh.service
-// makes when it starts and takes away when it stops. sshd looks for it last:
-// it has found nothing wrong with its files and host keys by then.
-const noRunDirectory = "Missing privilege separation directory"
-
 // sshdTest runs sshd -t; a refusal comes back with sshd's message. The files
 // are good, too, when only /run/sshd is missing because ssh.service does not
-// run.
+// run: sshd looks for it last, and has found nothing wrong with its files and
+// host keys by then.
 func sshdTest(ctx context.Context, env core.Env) error {
 	var refused error
 	// The second run is for a service that has started since the first.
@@ -528,7 +522,7 @@ func sshdTest(ctx context.Context, env core.Env) error {
 			return nil
 		}
 		refused = fmt.Errorf("sshd -t exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
-		if !bytes.Contains(res.Stderr, []byte(noRunDirectory)) {
+		if !bytes.Contains(res.Stderr, []byte(sshdconf.NoRunDirectory)) {
 			return refused
 		}
 		if st, err := env.Units.State(ctx, sshUnit); err == nil && st.ActiveState != "active" {
@@ -678,7 +672,7 @@ func (h sshdHandler) Apply(ctx context.Context, env core.Env, in SshdInput) (Ssh
 		if serr := env.Effects.Skipped(ctx, seq); serr != nil {
 			return SshdApplied{}, serr
 		}
-		return SshdApplied{}, core.Definite(errcode.New(errcode.InvalidInput,
+		return SshdApplied{}, core.Definite(errcode.New(errcode.SshdRefused,
 			"sshd refused the settings, so the previous "+dropInFile+" is back: "+err.Error()))
 	}
 	if err := env.Effects.Made(ctx, seq, sshdEffect, after); err != nil {
@@ -706,7 +700,7 @@ func verifySettings(ctx context.Context, env core.Env, m module, want SshdSettin
 	}
 	t, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
-		if strings.Contains(err.Error(), noRunDirectory) {
+		if strings.Contains(err.Error(), sshdconf.NoRunDirectory) {
 			return nil // SSH is stopped, and this sshd names its settings only while it runs
 		}
 		return fmt.Errorf("users: %w", err)
