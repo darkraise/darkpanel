@@ -91,7 +91,8 @@ type Deps struct {
 // after a failure. Services, when set, are all the routine acts on, each with
 // as many containers as it has, or one, whatever the files declare: another
 // service stays as it is. Label is what a message calls the project, "project
-// <Name>" when empty. MaxMemory bounds a look at its resolved configuration,
+// <Name>" when empty. Anew are services whose containers the next up makes anew
+// though their configuration is the same (see Renew). MaxMemory bounds a look at its resolved configuration,
 // which other people's files can make very large.
 type Project struct {
 	Name, Dir                 string
@@ -100,6 +101,7 @@ type Project struct {
 	Commit                    string
 	Services                  []string
 	Label                     string
+	Anew                      []string
 	MaxMemory                 core.Memory
 }
 
@@ -174,10 +176,31 @@ func ClearCut(ctx context.Context, api API, project string, services ...string) 
 	return nil
 }
 
+// Renew makes the containers of services anew. Compose does not when the value
+// of a config or secret changed that it had copied into them. It belongs before
+// the up of the whole project, which then recreates each container that uses the
+// network or volumes of one of them. alone leaves out the services they depend
+// on.
+func Renew(ctx context.Context, d Deps, p Project, services []string, alone bool, flags ...string) error {
+	if len(services) == 0 {
+		return nil
+	}
+	verb := slices.Concat([]string{"up", "-d", "--no-build"}, flags, []string{"--force-recreate"})
+	if alone {
+		verb = append(verb, "--no-deps")
+	}
+	return Compose(ctx, d, p, append(append(verb, "--"), services...)...)
+}
+
 // up runs up with flags on p, or, when it is given some, on services alone,
 // which leaves out those they depend on.
 func up(ctx context.Context, d Deps, p Project, services []string, flags ...string) error {
 	if err := ClearCut(ctx, d.Docker, p.Name, services...); err != nil {
+		return err
+	}
+	alone := len(services) > 0
+	anew := slices.DeleteFunc(slices.Clone(p.Anew), func(s string) bool { return alone && !slices.Contains(services, s) })
+	if err := Renew(ctx, d, p, anew, alone, flags...); err != nil {
 		return err
 	}
 	verb := append([]string{"up", "-d", "--no-build"}, flags...)
@@ -675,6 +698,10 @@ func Rollback(ctx context.Context, d Deps, p Project, r Record) error {
 		if err := up(ctx, d, p, now, "--pull", "missing"); err != nil {
 			return err
 		}
+		if len(now) == 0 {
+			p.Anew = nil
+		}
+		p.Anew = slices.DeleteFunc(slices.Clone(p.Anew), func(s string) bool { return slices.Contains(now, s) })
 	}
 	return restored(ctx, d, p, r)
 }

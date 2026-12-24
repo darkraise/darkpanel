@@ -296,7 +296,7 @@ func (h deploy) plan(ctx context.Context, env core.Env, in DeployInput) (core.Pl
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
-	preview, err := h.preview(ctx, st, r, from, in.Commit, last)
+	preview, err := h.preview(ctx, env, st, r, from, in.Commit, last)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -454,7 +454,7 @@ func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) 
 // preview answers the plan's lines for a deploy of commit: the Compose files
 // its archive lacks, the policy preview of an untrusted stack, the data
 // directories and the service diff.
-func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit, last string) ([]core.DiffLine, error) {
+func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, from, commit, last string) ([]core.DiffLine, error) {
 	cfg, missing, err := h.resolve(ctx, st, r, commit)
 	if err != nil {
 		return nil, err
@@ -496,6 +496,9 @@ func (h deploy) preview(ctx context.Context, st stackCtx, r row, from, commit, l
 	old, known := h.running(ctx, st, from)
 	if !known && from != "" {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "the configuration of the deployed commit could not be read, so every service is listed as new"})
+	}
+	if err := markGiven(ctx, env, r.Name, cfg, old); err != nil {
+		return nil, core.Definite(err)
 	}
 	diff = append(diff, firstLines(serviceDiff(old, next), "lines about services")...)
 	wait := h.m.healthWait(r)
@@ -953,14 +956,39 @@ func checkout(ctx context.Context, st stackCtx, commit string) error {
 	return err
 }
 
-// ready makes the commit that is checked out ready for an up: the .env file,
-// then checkBeforeUp.
-func (m module) ready(ctx context.Context, env core.Env, st stackCtx) error {
+// ready makes the commit that is checked out ready for an up, the .env file,
+// then checkBeforeUp, and answers its configuration.
+func (m module) ready(ctx context.Context, env core.Env, st stackCtx) ([]byte, error) {
 	if err := m.freshEnv(ctx, env, st); err != nil {
+		return nil, err
+	}
+	cfg, err := checkBeforeUp(ctx, st)
+	if err == nil && st.trusted {
+		cfg, err = composeConfig(ctx, st)
+	}
+	return cfg, err
+}
+
+// rollback runs the images of rec again with the configuration that is checked
+// out, and waits for the containers.
+func (m module) rollback(ctx context.Context, env core.Env, st stackCtx, r row, rec update.Record) error {
+	cfg, err := m.ready(ctx, env, st)
+	if err != nil {
 		return err
 	}
-	_, err := checkBeforeUp(ctx, st)
-	return err
+	again, err := m.renew(ctx, env, st, cfg)
+	if err != nil {
+		return err
+	}
+	p := st.project
+	p.Anew = again.Anew
+	if err := update.Rollback(ctx, m.updateDeps(env), p, rec); err != nil {
+		return err
+	}
+	if err := again.done(ctx, env, st); err != nil {
+		return err
+	}
+	return update.WaitHealthy(ctx, m.d.docker, r.Name, m.healthWait(r))
 }
 
 // restore puts stack r back to s, from before the deploy that is env's
@@ -987,13 +1015,7 @@ func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s
 	if update.OnlyPulled(cause) {
 		return update.Retag(ctx, m.updateDeps(env), st.project, s.Images)
 	}
-	if err := m.ready(ctx, env, st); err != nil {
-		return err
-	}
-	if err := update.Rollback(ctx, m.updateDeps(env), st.project, s.Images); err != nil {
-		return err
-	}
-	return update.WaitHealthy(ctx, m.d.docker, r.Name, m.healthWait(r))
+	return m.rollback(ctx, env, st, r, s.Images)
 }
 
 // recordDeploy writes one row of stack name's deploy history and keeps the
@@ -1150,13 +1172,18 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 		err = checkout(ctx, next, in.Commit)
 		broken = err != nil
 	}
+	var again renewal
 	if err == nil {
-		err = h.m.ready(ctx, env, next)
+		var cfg []byte
+		if cfg, err = h.m.ready(ctx, env, next); err == nil {
+			again, err = h.m.renew(ctx, env, next, cfg)
+		}
 	}
 	if err != nil {
 		return Deployed{}, h.refused(ctx, env, st, r, seq, from, in.Commit, broken, err)
 	}
 	p := st.project
+	p.Anew = again.Anew
 	if from != "" && from != in.Commit {
 		p.Commit = short(in.Commit)
 	}
@@ -1166,6 +1193,9 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	// The stack runs the commit now: the row says so before anything else
 	// can fail, so the deployed commit never names the one it replaced.
 	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, from, in.Commit, deploySucceeded); err != nil {
+		return Deployed{}, err
+	}
+	if err := again.done(ctx, env, st); err != nil {
 		return Deployed{}, err
 	}
 	if err := st.ended(env.ChangeID); err != nil {

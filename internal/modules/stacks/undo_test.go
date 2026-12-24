@@ -268,8 +268,8 @@ func TestStackUndoStartsWhenTheCheckCannotTell(t *testing.T) {
 		r.w.archiveErr = errors.New("a trusted stack's commit is not extracted")
 		at := r.w.mark()
 		r.undone(id, was)
-		if got := r.w.since(at); hasEvent(got, "config ") {
-			t.Errorf("events = %q, want no docker compose config of a trusted stack", got)
+		if got := r.w.since(at); len(got) < 2 || got[0] != "checkout c1" || !strings.HasPrefix(got[1], "config ") || hasEvent(got[2:], "config ") {
+			t.Errorf("events = %q, want one docker compose config of a trusted stack, of what the undo checked out", got)
 		}
 	})
 }

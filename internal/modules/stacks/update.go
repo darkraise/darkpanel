@@ -139,6 +139,9 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 		stale[name] = map[string]json.RawMessage{}
 	}
 	h.m.markStale(ctx, st, cfg, stale)
+	if err := markGiven(ctx, env, r.Name, cfg, stale); err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
 	diff := []core.DiffLine{{Op: " ", Text: "stack " + r.Name + " stays at commit " + short(commit)}}
 	var lines []core.DiffLine
 	for _, name := range slices.Sorted(maps.Keys(svcs)) {
@@ -181,13 +184,7 @@ func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, r
 	if update.OnlyPulled(cause) {
 		return update.Retag(ctx, m.updateDeps(env), st.project, rec)
 	}
-	if err := m.ready(ctx, env, st); err != nil {
-		return err
-	}
-	if err := update.Rollback(ctx, m.updateDeps(env), st.project, rec); err != nil {
-		return err
-	}
-	return update.WaitHealthy(ctx, m.d.docker, r.Name, m.healthWait(r))
+	return m.rollback(ctx, env, st, r, rec)
 }
 
 // Task records the images, checks the checkout before the up, pulls, runs
@@ -249,12 +246,17 @@ func (h stackUpdate) task(ctx context.Context, env core.Env, in UpdateInput) (Up
 	if err != nil {
 		return Updated{}, err
 	}
-	images, err := h.ready(ctx, env, st)
+	images, again, err := h.ready(ctx, env, st)
 	if err != nil {
 		return Updated{}, h.refused(ctx, env, r, seq, err)
 	}
-	if err := update.Update(ctx, d, st.project, images, h.m.healthWait(r)); err != nil {
+	p := st.project
+	p.Anew = again.Anew
+	if err := update.Update(ctx, d, p, images, h.m.healthWait(r)); err != nil {
 		return Updated{}, h.failed(ctx, env, st, r, seq, rec, err)
+	}
+	if err := again.done(ctx, env, st); err != nil {
+		return Updated{}, err
 	}
 	now, err := update.Capture(ctx, d, st.project)
 	if err != nil {
@@ -272,21 +274,20 @@ func (h stackUpdate) task(ctx context.Context, env core.Env, in UpdateInput) (Up
 	return Updated{Name: r.Name, Commit: commit, Changed: changed}, nil
 }
 
-// ready is module.ready for an update, and what that does about the images. It
-// reads them from the configuration that was checked: Compose runs nothing more
-// between the check and the pull.
-func (h stackUpdate) ready(ctx context.Context, env core.Env, st stackCtx) (update.Images, error) {
-	if err := h.m.freshEnv(ctx, env, st); err != nil {
-		return update.Images{}, err
-	}
-	cfg, err := checkBeforeUp(ctx, st)
-	if err == nil && st.trusted {
-		cfg, err = composeConfig(ctx, st)
-	}
+// ready is module.ready for an update, and what that does about the images and
+// the values the services are given. It reads both from the configuration that
+// was checked: Compose runs nothing more between the check and the pull.
+func (h stackUpdate) ready(ctx context.Context, env core.Env, st stackCtx) (update.Images, renewal, error) {
+	cfg, err := h.m.ready(ctx, env, st)
 	if err != nil {
-		return update.Images{}, err
+		return update.Images{}, renewal{}, err
 	}
-	return update.ImagesOf(ctx, h.m.d.docker, cfg)
+	images, err := update.ImagesOf(ctx, h.m.d.docker, cfg)
+	if err != nil {
+		return update.Images{}, renewal{}, err
+	}
+	again, err := h.m.renew(ctx, env, st, cfg)
+	return images, again, err
 }
 
 func updateDetail(name string, err error) (errcode.Code, string) {

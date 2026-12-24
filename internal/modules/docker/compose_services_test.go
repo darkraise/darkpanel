@@ -735,3 +735,49 @@ func TestUpPlanNamesNumbersAndStarts(t *testing.T) {
 		t.Errorf("the plan says\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// Compose compares no value that a container is given as a config or secret, so
+// an up after a change of the files makes the containers of such a service anew
+// before it brings up the whole project. The others stay.
+func TestUpRenewsWhatIsGivenByValue(t *testing.T) {
+	ctx := context.Background()
+	w := newUpWorld(t)
+	w.add("side", 1, dkRunning)
+	w.declare(`{"web": {"image": "nginx:1.27", "secrets": [{"source": "s"}], "networks": {"default": null}},
+		"side": {"image": "nginx:1.27", "networks": {"default": null}},
+		"new": {"image": "nginx:1.27", "secrets": [{"source": "s"}], "networks": {"default": null}}}`,
+		`"secrets": {"s": {"name": "shop_s", "environment": "V"}},`)
+	up := w.h.dk().composeUp()
+	const line = "service web is made anew, so that it gets the value that secret s has now"
+	run := func(when string, renews bool) {
+		t.Helper()
+		out, err := w.plan(up)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cuHasLine(out.Diff, "+", line) != renews || says(out, "service side is made anew") || says(out, "service new is made anew") {
+			t.Errorf("%s the plan is %+v, want web made anew: %v", when, out.Diff, renews)
+		}
+		w.h.cmds = nil
+		if _, err := up.Handler.Apply(ctx, w.env("chg1", ""), json.RawMessage(cuInput)); err != nil {
+			t.Fatal(err)
+		}
+		var ups []string
+		for _, c := range w.h.cmds {
+			if i := slices.Index(c.Args, "up"); i >= 0 {
+				ups = append(ups, strings.Join(c.Args[i:], " "))
+			}
+		}
+		want := []string{"up -d --no-build"}
+		if renews {
+			want = []string{"up -d --no-build --force-recreate -- web", "up -d --no-build"}
+		}
+		if !slices.Equal(ups, want) {
+			t.Errorf("%s Compose ran %q, want %q", when, ups, want)
+		}
+	}
+	run("without a record", true)
+	run("with the files of the last run", false)
+	w.h.files["/srv/shop/.env"] = dkFile{Mode: 0o600, Data: []byte("V=two\n")}
+	run("after a change", true)
+}

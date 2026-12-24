@@ -457,8 +457,8 @@ func TestComposeUpdateLive(t *testing.T) {
 		l.runs("after the refusal", before)
 	})
 	// Compose hashes no value that a secret or a config takes from the project's
-	// .env, and names that file in no label. A container that an up finds keeps
-	// the value it was given, and one that is made anew gets that of the file.
+	// .env, and names that file in no label. Its up leaves a container with the
+	// value it was given, so docker.compose.up makes it anew once a file changed.
 	for kind, given := range map[string]string{
 		"secret": "    secrets: [v]\nsecrets:\n  v: {environment: V}\n",
 		"config": "    configs: [v]\nconfigs:\n  v: {content: \"${V}\"}\n",
@@ -501,6 +501,21 @@ func TestComposeUpdateLive(t *testing.T) {
 			l.pull[l.ref] = im.three
 			l.refused(unknown, "+"+unknown)
 			has("after an up and an update", "three", "two")
+
+			l.write(".env", "V=three\n")
+			up := func(when string) {
+				l.t.Helper()
+				if _, err := l.k.composeUp().Handler.Apply(context.Background(), l.env("chg3"), l.input()); err != nil {
+					l.t.Fatal(err)
+				}
+				has(when, "three", "three")
+			}
+			up("after an up alone")
+			id := liveDocker(l.t, "inspect", "--format", "{{.Id}}", l.name+"-web-1")
+			up("after an up of the same files")
+			if got := liveDocker(l.t, "inspect", "--format", "{{.Id}}", l.name+"-web-1"); got != id {
+				l.t.Error("an up of files that did not change made the container anew")
+			}
 		})
 	}
 	run("files of env values and labels", func(l *live) {

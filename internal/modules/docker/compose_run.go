@@ -169,6 +169,9 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 				line("+", "%s", d)
 			}
 		}
+		if slices.Contains(renewed(r, cs), s) {
+			line("+", "service %s is made anew, so that it gets the value that %s has now", s, r.Config.GivenByValue(s))
+		}
 		if given := r.Config.GivenByValue(s); given != "" && included {
 			line("+", "service %s is given %s by its value, and the project's files include others, which Darkpanel does not compare: "+
 				"a container that is made anew gets the value they have now", s, given)
@@ -183,6 +186,22 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs []docker
 		}
 	}
 	return lines
+}
+
+// renewed are the services with containers in cs that an up of r has to make
+// anew: they are given a config or secret by its value, which Compose does not
+// compare, and the project's files are not those that Darkpanel last ran.
+func renewed(r composeRun, cs []dockerapi.ContainerJSON) []string {
+	if r.Project.RunHash == r.Hash {
+		return nil
+	}
+	var out []string
+	for _, s := range slices.Sorted(maps.Keys(r.Config.Services)) {
+		if r.Config.GivenByValue(s) != "" && r.Config.Services[s].Containers() > 0 && len(containersOf(cs, s)) > 0 {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (ComposeResult, error) {
@@ -216,6 +235,13 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 
 	if v.word == "up" {
 		if err := update.ClearCut(ctx, v.k.d.docker, name); err != nil {
+			return ComposeResult{}, err
+		}
+		cs, err := v.k.composeContainersOf(ctx, name)
+		if err != nil {
+			return ComposeResult{}, err
+		}
+		if err := update.Renew(ctx, v.k.updateDeps(env), r.project(), renewed(r, cs), false); err != nil {
 			return ComposeResult{}, err
 		}
 	}

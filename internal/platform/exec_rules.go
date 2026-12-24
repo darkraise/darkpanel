@@ -416,8 +416,8 @@ func execMatchDocker(args []string) error {
 
 // execComposeServices is the verb of args without the services it names:
 // pull [--policy always [--ignore-pull-failures]] -- <service>+, or up ...
-// --no-deps (--scale=<service>=<n>)* -- <service>+. A name comes after --, so
-// none is an option.
+// [--force-recreate] --no-deps (--scale=<service>=<n>)* -- <service>+, or up ...
+// --force-recreate -- <service>+. A name comes after --, so none is an option.
 func execComposeServices(args []string) ([]string, error) {
 	i := slices.Index(args, "--")
 	if i < 1 {
@@ -431,14 +431,24 @@ func execComposeServices(args []string) ([]string, error) {
 		for composeScalePattern.MatchString(verb[len(verb)-1]) {
 			verb = verb[:len(verb)-1]
 		}
-		if last := len(verb) - 1; verb[last] == "--no-deps" {
-			return verb[:last], nil
+		rest, alone := cutLast(verb, "--no-deps")
+		rest, anew := cutLast(rest, "--force-recreate")
+		if alone || anew && len(rest)+1 == i {
+			return rest, nil
 		}
 	}
 	if verb[0] == "pull" && execOneOf(verb[1:], []string{}, []string{"--policy", "always"}, []string{"--policy", "always", "--ignore-pull-failures"}) == nil {
 		return verb[:1], nil
 	}
 	return nil, errExecVector
+}
+
+// cutLast is args without its last one, when that is flag.
+func cutLast(args []string, flag string) ([]string, bool) {
+	if last := len(args) - 1; last >= 0 && args[last] == flag {
+		return args[:last], true
+	}
+	return args, false
 }
 
 // The programs of the users module's login accounts (M11 spec section 3).

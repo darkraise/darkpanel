@@ -349,10 +349,17 @@ The plan of `up` names each service without a container, and each whose
 configuration changed since its container was made, be it in the Compose files,
 in an `env_file` or in the project's `.env`. It names no value, and says
 "perhaps" when Compose does not answer in time. Containers that use the network,
-processes, IPC or volumes of a service it names are recreated too. When the
-project's files `include` others, which Darkpanel does not compare, it also names
-each service that is given a config or secret by its value: a container that is
-made anew gets the value those files have then.
+processes, IPC or volumes of a service it names are recreated too.
+
+Compose itself never notices when the value of a config or secret changes that the
+files give with `content` or `environment`: a container keeps the one it was made
+with. So once one of the project's files changed since the last `up` that
+Darkpanel ran, or when it ran none yet, `up` makes the containers of each service
+with such a value anew, and the plan names them. When the project's files
+`include` others, which Darkpanel does not compare, a change of those alone does
+not reach such a container. The plan then names each service that is given a
+config or secret by its value: a container that is made anew gets the value those
+files have then.
 
 Every Compose action takes `project`, the project's name, and an optional list
 of Compose profiles, `profiles`. When you give the list, it replaces the
