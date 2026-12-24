@@ -408,6 +408,54 @@ func TestVerifyOfAUnitThatRestarts(t *testing.T) {
 	}
 }
 
+// TestVerifyLooksAgain: systemd ends the start job when it has started the
+// program, so the first look finds one running that fails a moment later.
+func TestVerifyLooksAgain(t *testing.T) {
+	running := core.UnitState{LoadState: "loaded", ActiveState: "active", SubState: "running"}
+	again := core.UnitState{LoadState: "loaded", ActiveState: "activating", SubState: "auto-restart"}
+	failed := core.UnitState{LoadState: "loaded", ActiveState: "failed", SubState: "failed"}
+	for name, tt := range map[string]struct {
+		unit, result string
+		states       []core.UnitState
+		problem      string // "" when the start completes
+	}{
+		"a crash":                           {"app.service", "exit-code", []core.UnitState{running, failed}, "app.service failed after the start; its logs say why"},
+		"a crash with Restart=":             {"app.service", "exit-code", []core.UnitState{running, again}, "app.service ended right after the start and systemd starts it again; its logs say why"},
+		"a crash with a program at the end": {"app.service", "exit-code", []core.UnitState{{ActiveState: "deactivating"}, failed}, "app.service failed after the start; its logs say why"},
+		"a program that works by rounds":    {"app.service", "success", []core.UnitState{running, again, again, again, again, again}, ""},
+		"a crash that is seen for a moment": {"app.service", "exit-code", append(slices.Repeat([]core.UnitState{running}, 8), again), "app.service ended right after the start and systemd starts it again; its logs say why"},
+		"a program that has done its work":  {"app.service", "success", []core.UnitState{running, {LoadState: "loaded", ActiveState: "inactive", SubState: "dead"}}, ""},
+		"a timer, judged at once":           {"app.timer", "success", []core.UnitState{{ActiveState: "active", SubState: "waiting"}, failed}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, unit(tt.unit, func(u *core.UnitInfo) { u.Result = tt.result }))
+			r.units.states = tt.states
+			err := unitHandler{m: r.module(), op: opStart}.Verify(context.Background(), r.env(adminP), UnitInput{Unit: tt.unit}, UnitChanged{})
+			switch {
+			case tt.problem == "" && err != nil:
+				t.Errorf("verify: %v", err)
+			case tt.problem != "":
+				wantCode(t, "verify", err, errcode.ServicesUnitFailed)
+				if d := errcode.From(err).Detail; d != tt.problem {
+					t.Errorf("detail %q, want %q", d, tt.problem)
+				}
+			}
+		})
+	}
+}
+
+// TestVerifyKeepsAGoodLook: a service that took nearly all of the change's time
+// to start is not called one that systemd still has to start.
+func TestVerifyKeepsAGoodLook(t *testing.T) {
+	r := newRig(t, unit("nginx.service"))
+	ctx, cancel := context.WithTimeout(context.Background(), verifyMargin)
+	defer cancel()
+	if err := (unitHandler{m: r.module(), op: opStart}).Verify(ctx, r.env(adminP), UnitInput{Unit: "nginx.service"}, UnitChanged{}); err != nil {
+		t.Errorf("verify of a slow start: %v", err)
+	}
+}
+
 func TestVerifySaysThatSystemdGoesOn(t *testing.T) {
 	r := newRig(t, unit("nginx.service"))
 	r.units.states = []core.UnitState{{LoadState: "loaded", ActiveState: "deactivating", PendingJob: "stop"}}

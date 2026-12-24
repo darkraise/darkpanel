@@ -616,7 +616,7 @@ func TestUnitInspect(t *testing.T) {
 			}}, nil
 		case c.method == "org.freedesktop.DBus.Properties.GetAll" && c.path == path && c.args[0] == serviceInterface:
 			return []any{map[string]dbus.Variant{"MainPID": dbus.MakeVariant(uint32(42)), "NRestarts": dbus.MakeVariant(uint32(2)),
-				"MemoryCurrent": dbus.MakeVariant(uint64(12 << 20)), "TasksCurrent": dbus.MakeVariant(^uint64(0))}}, nil
+				"Result": dbus.MakeVariant("exit-code"), "MemoryCurrent": dbus.MakeVariant(uint64(12 << 20)), "TasksCurrent": dbus.MakeVariant(^uint64(0))}}, nil
 		case c.method == "org.freedesktop.DBus.Properties.GetAll":
 			return []any{map[string]dbus.Variant{"Id": dbus.MakeVariant("gone.service"), "LoadState": dbus.MakeVariant("not-found")}}, nil
 		}
@@ -627,7 +627,7 @@ func TestUnitInspect(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.ID != "nginx.service" || !slices.Equal(got.Names, []string{"nginx.service", "nginx"}) || got.MainPID != 42 ||
-		got.Restarts != 2 || got.MemoryCurrent == nil || *got.MemoryCurrent != 12<<20 || got.TasksCurrent != nil ||
+		got.Restarts != 2 || got.Result != "exit-code" || got.MemoryCurrent == nil || *got.MemoryCurrent != 12<<20 || got.TasksCurrent != nil ||
 		got.FailureAction != "reboot" || !got.StartedAt.Equal(started) || got.FragmentPath != file ||
 		len(got.FileText) != 64<<10 || !got.FileTruncated || !slices.Equal(got.DropInPaths, []string{"/etc/x.conf"}) {
 		t.Errorf("Inspect = %+v", got)

@@ -142,6 +142,7 @@ type UnitInfo struct {
 	SuccessAction, FailureAction, JobTimeoutAction, StartLimitAction string
 	MemoryCurrent, TasksCurrent                                      *uint64 // nil when systemd does not account them
 	Restarts                                                         uint32
+	Result                                                           string    // of the last run, as in ServiceRun; "" for a type of unit without one
 	StartedAt                                                        time.Time // zero when the unit never became active
 	LeftInactive                                                     uint64    // InactiveExitTimestamp, microseconds; it advances whenever a job starts the unit
 	FragmentPath                                                     string

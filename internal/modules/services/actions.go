@@ -32,6 +32,14 @@ type UnitChanged struct {
 const (
 	// verifyPoll is how often Verify reads the unit while a job runs.
 	verifyPoll = 250 * time.Millisecond
+	// verifyWatch is how long Verify goes on looking at a service after
+	// its start: systemd ends the start job as soon as it has started the program,
+	// which can fail a moment later.
+	verifyWatch = time.Second
+	// verifyWatchPoll is how often it looks meanwhile. systemd waits 100 ms by
+	// default before it starts a unit again, and likes to do so when a question
+	// wakes it: whoever asks more seldom finds the program running each time.
+	verifyWatchPoll = 50 * time.Millisecond
 	// jobTimeout bounds an apply with its verify: the longest a synchronous
 	// action may take, since systemd gives a unit 90 seconds by default.
 	jobTimeout = 45 * time.Second
@@ -227,7 +235,8 @@ func (h unitHandler) Apply(ctx context.Context, env core.Env, in UnitInput) (Uni
 
 // Verify waits for the unit's job to finish and checks the state it left:
 // started units run, or ran and ended without failing, stopped units are
-// inactive or failed, and unit files are enabled or disabled as asked.
+// inactive or failed, and unit files are enabled or disabled as asked. A
+// service that has not ended is looked at for verifyWatch.
 func (h unitHandler) Verify(ctx context.Context, env core.Env, in UnitInput, out UnitChanged) error {
 	admin, err := unitAdmin(env)
 	if err != nil {
@@ -237,31 +246,46 @@ func (h unitHandler) Verify(ctx context.Context, env core.Env, in UnitInput, out
 	if err != nil {
 		return err
 	}
+	var good time.Time // when nothing was wrong for the first time
 	for {
-		if h.op != opStop {
-			if u, err = admin.Inspect(ctx, u.ID); err != nil {
-				return err
-			}
-		}
 		st, err := admin.State(ctx, u.ID)
 		if err != nil {
 			return err
 		}
-		done, problem := h.settled(u, st, out.LeftInactive)
-		if done && problem == "" {
-			return nil
+		if h.op != opStop {
+			// After the state, so that they are not those of an earlier run.
+			if u, err = admin.Inspect(ctx, u.ID); err != nil {
+				return err
+			}
 		}
-		if done {
+		if !good.IsZero() && st.ActiveState == "inactive" && st.PendingJob == "" {
+			return nil // It ran and ended well. By now systemd may have forgotten when.
+		}
+		done, problem := h.settled(u, st, out.LeftInactive)
+		if done && problem != "" {
 			return errcode.New(errcode.ServicesUnitFailed, problem)
 		}
+		if done && good.IsZero() {
+			good = time.Now()
+		}
+		if done && (!h.watched(u, st) || time.Since(good) >= verifyWatch) {
+			return nil
+		}
 		if end, ok := ctx.Deadline(); ok && time.Until(end) < verifyMargin {
+			if done {
+				return nil
+			}
 			return errcode.New(errcode.ServicesStillRunning, fmt.Sprintf(
 				"systemd still has to %s %s, which is %s, and goes on with it; look at its state again in a while", h.op, u.ID, st.ActiveState))
+		}
+		wait := verifyPoll
+		if done {
+			wait = verifyWatchPoll
 		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("services: %s of %s did not finish: the unit is %s with job %q: %w", h.op, u.ID, st.ActiveState, st.PendingJob, ctx.Err())
-		case <-time.After(verifyPoll):
+		case <-time.After(wait):
 		}
 	}
 }
@@ -294,14 +318,21 @@ func (h unitHandler) settled(u core.UnitInfo, st core.UnitState, before uint64) 
 		return true, fmt.Sprintf("%s failed after the %s; its logs say why", u.ID, h.op)
 	}
 	// With Restart= a unit that ended is not failed: systemd waits to start it
-	// again. Newer releases also say auto-restart-queued.
-	if h.op.starts() && st.ActiveState == "activating" && strings.HasPrefix(st.SubState, "auto-restart") {
+	// again. Newer releases also say auto-restart-queued. The result tells a
+	// program that failed from one that works by rounds.
+	if h.op.starts() && st.ActiveState == "activating" && strings.HasPrefix(st.SubState, "auto-restart") && u.Result != "success" {
 		return true, fmt.Sprintf("%s ended right after the %s and systemd starts it again; its logs say why", u.ID, h.op)
 	}
 	if h.op.starts() && st.ActiveState == "inactive" && (u.LeftInactive == 0 || u.LeftInactive <= before) {
 		return true, fmt.Sprintf("the %s job ended without starting %s; its logs say why", h.op, u.ID)
 	}
 	return true, ""
+}
+
+// watched reports whether op has started a program that can still fail: that of
+// a service which has not ended yet.
+func (h unitHandler) watched(u core.UnitInfo, st core.UnitState) bool {
+	return h.op.starts() && unitType(u.ID) == "service" && st.ActiveState != "inactive"
 }
 
 func wrongFileState(u core.UnitInfo, want ...string) string {

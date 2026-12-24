@@ -144,7 +144,7 @@ stops, reloads, enables or disables the unit you named, through systemd, and
 
 | Code | What it means here | What you do |
 |---|---|---|
-| `services.unit_failed` | systemd did what was asked and the unit failed, such as a service whose command ended with an error, also when systemd starts it again and again (`Restart=`). | Open **View logs** of the unit; its last lines say why. |
+| `services.unit_failed` | systemd did what was asked and the unit failed, such as a service whose command ended with an error within a second of the start, also when systemd starts it again (`Restart=`). | Open **View logs** of the unit; its last lines say why. |
 | `services.still_running` | systemd needs longer than the 45 seconds that a change waits, such as for a service that takes its time to stop (`TimeoutStopSec` allows 90 seconds by default). systemd goes on with it. | Look at the unit's state again a little later. |
 | `services.not_possible` | systemd refused the change for a reason that the message names, such as a masked unit or one that knows no reload. | Do what the message says, on the host. |
 | `services.refused` | systemd refused the change for another reason. Admins of the host read its own words; everybody else reads that it refused. | Do what the message says, on the host. |

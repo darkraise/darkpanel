@@ -608,7 +608,9 @@ func (s *DBusSystemd) Inspect(ctx context.Context, unit string) (core.UnitInfo, 
 			return core.UnitInfo{}, fmt.Errorf("platform: %s: %w", what, err)
 		}
 		var memory, tasks uint64
-		for name, dst := range map[string]any{"MainPID": &info.MainPID, "NRestarts": &info.Restarts, "MemoryCurrent": &memory, "TasksCurrent": &tasks} {
+		for name, dst := range map[string]any{
+			"MainPID": &info.MainPID, "NRestarts": &info.Restarts, "Result": &info.Result, "MemoryCurrent": &memory, "TasksCurrent": &tasks,
+		} {
 			if err := storeProperty(tp, name, dst); err != nil {
 				return core.UnitInfo{}, fmt.Errorf("platform: %s: read %s: %w", what, name, err)
 			}
