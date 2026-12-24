@@ -50,6 +50,14 @@ func TestPtClasses(t *testing.T) {
 		},
 		{"no private ranges", nil, fwstate.V4, []string{"internet", "tailnet", "localhost"}},
 		{
+			"v6 keeps the link-local addresses that no entry holds", []netip.Prefix{netip.MustParsePrefix("10.99.0.0/24"), netip.MustParsePrefix("fe80::/64")}, fwstate.V6,
+			[]string{"internet", "private fe80::/64", "private fe80::/10", "tailnet", "localhost"},
+		},
+		{
+			"v6 has them once when a wider entry holds them", []netip.Prefix{netip.MustParsePrefix("fe00::/7")}, fwstate.V6,
+			[]string{"internet", "private fe00::/7", "tailnet", "localhost"},
+		},
+		{
 			"an invalid prefix is skipped", []netip.Prefix{{}, netip.MustParsePrefix("10.0.0.0/8")}, fwstate.V4,
 			[]string{"internet", "private 10.0.0.0/8", "tailnet", "localhost"},
 		},

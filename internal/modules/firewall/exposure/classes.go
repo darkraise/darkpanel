@@ -77,16 +77,24 @@ type Class struct {
 // PortRange is an inclusive range of ports.
 type PortRange struct{ From, To uint16 }
 
+// linkLocal is where the hosts of the same network can always come from over IPv6.
+var linkLocal = netip.MustParsePrefix("fe80::/10")
+
 // Classes returns the source classes of family f in report order: internet,
-// one private class per valid entry of private that belongs to f, tailnet
-// and localhost.
+// one private class per valid entry of private that belongs to f, another for
+// the link-local addresses of IPv6 that no entry holds, tailnet and localhost.
 func Classes(private []netip.Prefix, f fwstate.Family) []Class {
 	out := []Class{{Name: "internet"}}
+	held := f == fwstate.V4
 	for _, p := range private {
 		if !p.IsValid() || p.Addr().Is4() != (f == fwstate.V4) {
 			continue
 		}
+		held = held || (p.Bits() <= linkLocal.Bits() && p.Contains(linkLocal.Addr()))
 		out = append(out, Class{Name: "private", Range: p})
+	}
+	if !held {
+		out = append(out, Class{Name: "private", Range: linkLocal})
 	}
 	return append(out, Class{Name: "tailnet"}, Class{Name: "localhost"})
 }

@@ -860,8 +860,9 @@ port and family. A published Docker port appears as its container's binding,
 even when `docker-proxy` holds the socket. For each row, the verdict is shown
 for each class of source:
 
-- `internet`: addresses outside every `privateSources` range.
-- `private`: one entry per `privateSources` range.
+- `internet`: addresses outside every one of these `private` ranges.
+- `private`: one entry per `privateSources` range, and for IPv6 always one for
+  `fe80::/10`, also when your list leaves it out.
 - `tailnet`: Tailscale's addresses, arriving on `tailscale0`. The verdict is
   the host firewall's only. The row says "host firewall; tailnet policy not
   evaluated", because the tailnet's own access rules can block traffic earlier.

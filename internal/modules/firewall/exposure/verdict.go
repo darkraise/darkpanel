@@ -362,7 +362,7 @@ func (r *evRun) atoms(c Class) []Range {
 		if is4 {
 			whole = netip.MustParsePrefix("0.0.0.0/0")
 		}
-		return Atoms([]netip.Prefix{whole}, slices.Concat(r.in.Private, evNever(is4)), r.cuts)
+		return Atoms([]netip.Prefix{whole}, slices.Concat(r.in.Private, []netip.Prefix{linkLocal}, evNever(is4)), r.cuts)
 	case "private":
 		return Atoms([]netip.Prefix{c.Range}, nil, r.cuts)
 	case "tailnet":

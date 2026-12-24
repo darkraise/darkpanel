@@ -604,12 +604,16 @@ COMMIT
 // TestExLinkLocal: hosts on the link reach a link-local address, which is no way in
 // for any other class.
 func TestExLinkLocal(t *testing.T) {
-	for _, c := range []struct{ policy, want string }{{"ACCEPT", "open"}, {"DROP", "filtered"}} {
+	own := []netip.Prefix{netip.MustParsePrefix("10.99.0.0/24"), netip.MustParsePrefix("fc00::/7")}
+	for _, c := range []struct {
+		policy, want string
+		private      []netip.Prefix
+	}{{"ACCEPT", "open", exPrivate()}, {"DROP", "filtered", exPrivate()}, {"ACCEPT", "open", own}} {
 		rs, err := netfilter.Parse(strings.NewReader("*filter\n:INPUT " + c.policy + " [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		in := Input{Rules: rs, Family: fwstate.V6, Private: exPrivate(), Ifaces: []Iface{
+		in := Input{Rules: rs, Family: fwstate.V6, Private: c.private, Ifaces: []Iface{
 			{Name: "eth0", Up: true, Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.10")}, LinkLocal: []netip.Addr{netip.MustParseAddr("fe80::10")}},
 			{Name: "docker0", Up: true, Bridge: true, LinkLocal: []netip.Addr{netip.MustParseAddr("fe80::20")}},
 		}}
