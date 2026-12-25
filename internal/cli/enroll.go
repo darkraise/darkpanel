@@ -94,6 +94,10 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 	if err := checkKnown(def)(known); err != nil {
 		return err
 	}
+	c, err := a.connect(cmd)
+	if err != nil {
+		return err
+	}
 	if def.Spec.Name == actionUserCreate {
 		password, err := a.newPassword()
 		if err != nil {
@@ -103,10 +107,6 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 		if f := cmd.Flags().Lookup("role"); f != nil && f.Changed {
 			input["role"] = f.Value.String()
 		}
-	}
-	c, err := a.connect(cmd)
-	if err != nil {
-		return err
 	}
 	out := cmd.OutOrStdout()
 	ch, _, err := a.planAndApply(cmd, apiCalls(c, def, ""), input, false)

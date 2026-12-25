@@ -202,6 +202,12 @@ func (a *app) runMutating(cmd *cobra.Command, def core.ActionDef, fields []input
 	if err != nil {
 		return err
 	}
+	var c *client
+	if !local {
+		if c, err = a.connect(cmd); err != nil {
+			return err
+		}
+	}
 	input, err := collectInput(cmd, fields, a.term, checkKnown(def))
 	if err != nil {
 		return err
@@ -211,10 +217,6 @@ func (a *app) runMutating(cmd *cobra.Command, def core.ActionDef, fields []input
 	}
 	if local {
 		return a.localMutating(cmd, def, input, secrets)
-	}
-	c, err := a.connect(cmd)
-	if err != nil {
-		return err
 	}
 	host, err := hostFor(cmd, c, def.Spec.Side)
 	if err != nil {

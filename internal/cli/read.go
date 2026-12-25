@@ -3,13 +3,16 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/core"
 )
@@ -29,7 +32,11 @@ func addConnFlags(cmd *cobra.Command, breakGlass, agent bool) {
 	}
 }
 
-// connect returns the client cmd's connection flags choose.
+// socketAccess is access(2). It is a variable so tests can refuse it.
+var socketAccess = unix.Access
+
+// connect returns the client cmd's connection flags choose. It refuses who may
+// not use the controller socket, so call it before asking for a secret.
 func (a *app) connect(cmd *cobra.Command) (*client, error) {
 	if cmd.Flags().Lookup("socket") != nil {
 		path, _ := cmd.Flags().GetString("socket")
@@ -40,6 +47,9 @@ func (a *app) connect(cmd *cobra.Command) (*client, error) {
 				return nil, err
 			}
 			path = p.ControllerSocket
+		}
+		if err := socketAccess(path, unix.W_OK); errors.Is(err, fs.ErrPermission) {
+			return nil, usagef("only root on the controller's host may run %s; run it with sudo", cmd.CommandPath())
 		}
 		return newSocketClient(path), nil
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/controller/auth"
 )
@@ -134,6 +135,26 @@ func TestAWrongUserNameComesBeforeThePassword(t *testing.T) {
 		_, errOut, exit := cliEnv{terminal: true}.run(t, "user", command, "--username", "Büro", "--socket", sock)
 		if exit != ExitError || !strings.HasSuffix(errOut, want) || strings.Contains(errOut, "assword") || strings.Contains(errOut, "Code") {
 			t.Errorf("user %s: exit %d, err %q", command, exit, errOut)
+		}
+	}
+}
+
+// TestTheControllerSocketNeedsRoot: who forgot sudo hears it before any secret
+// is asked for.
+func TestTheControllerSocketNeedsRoot(t *testing.T) {
+	was := socketAccess
+	t.Cleanup(func() { socketAccess = was })
+	socketAccess = func(string, uint32) error { return unix.EACCES }
+	sock := newFakeSocket(t)
+	for _, args := range [][]string{{"create"}, {"reset-password"}, {"reset-totp"}, {"activate"}, {"list"}} {
+		args = append([]string{"user"}, args...)
+		want := "darkpanel: only root on the controller's host may run darkpanel " + strings.Join(args, " ") + "; run it with sudo\n"
+		args = append(args, "--socket", sock)
+		if args[1] != "list" {
+			args = append(args, "--username", "ann")
+		}
+		if _, errOut, exit := (cliEnv{terminal: true}).run(t, args...); exit != ExitUsage || errOut != want {
+			t.Errorf("%v: exit %d, err %q, want %q", args, exit, errOut, want)
 		}
 	}
 }
