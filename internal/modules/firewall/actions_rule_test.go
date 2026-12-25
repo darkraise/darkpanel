@@ -169,6 +169,12 @@ func TestRuleAddRefusesAReplacement(t *testing.T) {
 			t.Errorf("%s: %v, want an invalid input that names the rule to delete", c.name, err)
 		}
 	}
+	for _, action := range []string{"allow", "deny"} {
+		_, err := f.rulesApply().Handler.Plan(ctx, env, json.RawMessage(`{"delete":["01J00000000000000000000000"],"add":[{"id":"01J00000000000000000000091","direction":"in","proto":"tcp","from":"any","to":"any","toPort":"22","family":"both","action":"`+action+`"}]}`))
+		if e := errcode.From(err); e.Code != errcode.InvalidInput || e.Fields[0].Path != "/add/0" || !strings.Contains(e.Detail, "adds its rules before it deletes any") {
+			t.Errorf("a batch that deletes the rule and adds one with %s: %v, want a word on the order", action, err)
+		}
+	}
 	if _, err := f.ruleAdd().Handler.Plan(ctx, env, json.RawMessage(
 		`{"rule":{"direction":"in","proto":"tcp","from":"203.0.113.0/24","to":"any","action":"deny","toPort":"22","family":"v4"}}`)); err != nil {
 		t.Errorf("a rule for other sources: %v", err)

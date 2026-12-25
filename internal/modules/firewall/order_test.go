@@ -54,6 +54,21 @@ func TestRuleOrderNotes(t *testing.T) {
 	if lines := strings.Join(acDiff(plan), "\n"); strings.Contains(lines, "no effect") {
 		t.Errorf("a batch that deletes the rule before: %s", lines)
 	}
+
+	const second = "01J00000000000000000000092"
+	rule := func(id, rest string) string {
+		return `{"id":"` + id + `","direction":"in","proto":"tcp","to":"any","toPort":"23",` + rest + `}`
+	}
+	deny, allow := rule(other, `"action":"deny","from":"203.0.113.0/24","family":"v4"`), rule(second, `"action":"allow","from":"any","family":"both"`)
+	for add, noted := range map[string]bool{deny + "," + allow: false, allow + "," + deny: true} {
+		plan, err := e2ePlan(t, h, "firewall.rules.apply", `{"add":[`+add+`]}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Join(acDiff(plan), "\n"); strings.Contains(lines, "has no effect") != noted {
+			t.Errorf("a batch with %s: %s, want a note: %v", add, lines, noted)
+		}
+	}
 }
 
 // TestRuleOrderNotesWays: a note names a way out that the agent does not refuse. A rule

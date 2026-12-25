@@ -156,8 +156,8 @@ access.
 UFW keeps one rule for the same traffic. A new rule that differs from an existing
 one only in its action, logging or comment, such as a `deny` for a port that a
 rule allows, would take its place. Darkpanel refuses it with
-`request.invalid_input` and names the rule. Delete that one first, then add
-yours.
+`request.invalid_input` and names the rule. Delete that one first, in a change
+of its own, then add yours.
 
 UFW goes by the first rule that matches a packet, and a new rule comes last. A
 `deny` for one address therefore does nothing about a port that a rule before it
@@ -165,7 +165,9 @@ allows to everyone, and a `limit` nothing about one that an `allow` before it
 lets in without a limit. The plan says so and names that rule. There are two
 ways to put yours first:
 
-- Delete the other rule, add yours, and add the other one again.
+- Delete the other rule, then add yours and the other one again, in this order,
+  with one `firewall.rules.apply`. The deletion has to be a change of its own,
+  because a batch adds its rules before it deletes any.
 - Where that would cut your own access, as with the rule for SSH, put yours in
   front on the host, for example with
   `sudo ufw insert 1 deny from 192.0.2.7 to any port 22 proto tcp`. It is a

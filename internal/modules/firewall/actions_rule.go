@@ -71,6 +71,9 @@ func newRule(r model.Rule, id, path string) (model.Rule, error) {
 	return r, nil
 }
 
+// errRuleHeld is the cause of a refusal because UFW has a rule for the same traffic.
+var errRuleHeld = errors.New("UFW has a rule for the same traffic")
+
 // addOp is the effect that adds r to cfg, with the configuration it
 // leads to. UFW skips a rule it already holds under another comment, so a
 // rule the prediction does not add is refused. So is one that would take the
@@ -87,7 +90,7 @@ func (f fw) addOp(cfg fwstate.Config, r model.Rule, path string) (ufwOp, fwstate
 			Fields: []errcode.FieldError{{Path: path, Message: err.Error()}}}
 	}
 	if len(findRules(next, r.ID)) == 0 {
-		return ufwOp{}, fwstate.Config{}, &errcode.Error{Code: errcode.InvalidInput, Detail: "UFW already holds this rule",
+		return ufwOp{}, fwstate.Config{}, &errcode.Error{Code: errcode.InvalidInput, Detail: "UFW already holds this rule", Err: errRuleHeld,
 			Fields: []errcode.FieldError{{Path: path, Message: "UFW already holds this rule under another comment"}}}
 	}
 	if replaces(cfg, next, r.ID) {
@@ -95,7 +98,7 @@ func (f fw) addOp(cfg fwstate.Config, r model.Rule, path string) (ufwOp, fwstate
 		if old := replaced(cfg, next); old != "" {
 			msg += ": " + old
 		}
-		return ufwOp{}, fwstate.Config{}, &errcode.Error{Code: errcode.InvalidInput, Detail: msg,
+		return ufwOp{}, fwstate.Config{}, &errcode.Error{Code: errcode.InvalidInput, Detail: msg, Err: errRuleHeld,
 			Fields: []errcode.FieldError{{Path: path, Message: msg}}}
 	}
 	return op, next, nil

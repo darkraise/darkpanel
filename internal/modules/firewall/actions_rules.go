@@ -182,7 +182,8 @@ func sameRule(cfg fwstate.Config, held, r model.Rule) bool {
 // batchChange adds, in order, each rule not present yet, then deletes each
 // rule still present. A rule present under its id with another definition
 // is refused. With keepManual, a rule that manual rules hold in every
-// family it covers is left out and named in the plan instead.
+// family it covers is left out and named in the plan instead. What the batch deletes
+// goes last, so that no port closes in between.
 func (f fw) batchChange(cfg fwstate.Config, in RulesApplyInput) (change, error) {
 	rules, err := batch(in)
 	if err != nil {
@@ -205,6 +206,9 @@ func (f fw) batchChange(cfg fwstate.Config, in RulesApplyInput) (change, error) 
 			}
 		}
 		op, next, err := f.addOp(cfg, r, path)
+		if errors.Is(err, errRuleHeld) && len(in.Delete) > 0 {
+			return change{}, ctrInvalid(path, errcode.From(err).Detail+". A batch adds its rules before it deletes any, so the deletion has to be a change of its own")
+		}
 		if err != nil {
 			return change{}, err
 		}
