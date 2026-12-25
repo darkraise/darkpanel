@@ -358,7 +358,7 @@ const planOf = (action: string, diff: Plan["diff"]): Plan => ({
 })
 
 export const deployPlan = planOf("headscale.server.deploy", [
-  { op: " ", text: "[public] Read, for the controller's own use, whether a host's Nginx Proxy Manager instance is confirmed public." },
+  { op: " ", text: "[public] checks that Nginx Proxy Manager on the host is known to be reachable from the internet" },
   { op: "+", text: "server: Headscale server hs.example.com" },
   { op: "+", text: "server: container darkpanel-headscale, ghcr.io/juanfont/headscale:0.29.9, reachable at 172.31.254.242:8080 on this host only" },
   { op: " ", text: "server: hs.example.com leads to 203.0.113.7, which is this host" },

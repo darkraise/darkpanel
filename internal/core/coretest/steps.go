@@ -9,17 +9,18 @@ import (
 
 // StepsSay fails the test for a step of a composite that its plan cannot
 // dry-run and that does not say in words what it does: the plan would show the
-// template of its input. reads are the ids of its read steps, for which the plan
-// has the summary of their action.
+// template of its input. It fails too for a check that says nothing, since the
+// summary of its action is not written for those who approve a plan. reads are
+// the ids of the read steps whose summary is.
 func StepsSay(t *testing.T, steps []core.Step, reads ...string) {
 	t.Helper()
 	for _, s := range steps {
-		later := s.DeferPlan || strings.Contains(strings.ReplaceAll(string(s.Input), "$$", ""), "${steps.")
+		silent := s.DeferPlan || strings.HasSuffix(s.Action.Name, ".check") || strings.Contains(strings.ReplaceAll(string(s.Input), "$$", ""), "${steps.")
 		for _, id := range reads {
-			later = later && s.ID != id
+			silent = silent && s.ID != id
 		}
-		if later && s.Says == "" {
-			t.Errorf("step %s is planned only later and says nothing: %s", s.ID, s.Input)
+		if silent && s.Says == "" {
+			t.Errorf("step %s has no dry run and says nothing: %s", s.ID, s.Input)
 		}
 		if strings.ContainsAny(s.Says, "${}") {
 			t.Errorf("step %s says %q, which holds the syntax of a template", s.ID, s.Says)

@@ -62,7 +62,7 @@ func (c serverRemoveComposer) Steps(ctx context.Context, env core.Env, in Server
 				return nil, fmt.Errorf("derp: %w", err)
 			}
 			steps = append(steps,
-				core.Step{ID: "edits", Action: core.ActionRef{Name: ID + ".region.edits", Version: 1}, Input: edits},
+				core.Step{ID: "edits", Action: core.ActionRef{Name: ID + ".region.edits", Version: 1}, Input: edits, Says: editsSays},
 				core.Step{
 					ID: "region", Action: core.ActionRef{Name: "tailnet.policy.patch", Version: 1},
 					Input: json.RawMessage(serverRemovePatch), After: []string{"edits"},

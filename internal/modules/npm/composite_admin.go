@@ -86,7 +86,7 @@ func (adminExposeComposer) Steps(_ context.Context, _ core.Env, in AdminExposeIn
 		return nil, err
 	}
 	return []core.Step{
-		{ID: "public", Action: core.ActionRef{Name: ID + ".public.check", Version: 1}, Input: public},
+		{ID: "public", Action: core.ActionRef{Name: ID + ".public.check", Version: 1}, Input: public, Says: PublicCheckSays},
 		{
 			ID: "cert", Host: in.HostID, Action: core.ActionRef{Name: ID + ".certificate.request", Version: 1},
 			Input: cert, After: []string{"public"},

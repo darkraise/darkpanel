@@ -31,7 +31,7 @@ type part struct {
 	id, host, action string
 	input            map[string]any
 	atItsTurn        bool   // it depends on what the steps before it make
-	says             string // for a step that the plan of the change cannot dry-run
+	says             string // for a step that the plan of the change does not dry-run
 }
 
 func sequence(parts ...part) ([]core.Step, error) {
@@ -140,7 +140,7 @@ func nameFree(ctx context.Context, env core.Env, h host, domain string) error {
 }
 
 // publicCheck is the first step of whatever publishes a server.
-var publicCheck = part{id: "public", action: npm.ID + ".public.check", input: map[string]any{"hostId": "${input.hostId}"}}
+var publicCheck = part{id: "public", action: npm.ID + ".public.check", input: map[string]any{"hostId": "${input.hostId}"}, says: npm.PublicCheckSays}
 
 // proxyReady refuses a host whose Nginx Proxy Manager cannot publish a server. It returns the certificate that this has
 // for the name already, 0 for none, and the proxy host that serves the name, nil for none.

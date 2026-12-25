@@ -127,7 +127,7 @@ func (serverUpgradeComposer) Steps(ctx context.Context, env core.Env, in Upgrade
 		if err != nil {
 			return nil, fmt.Errorf("derp: %w", err)
 		}
-		steps = append(steps, core.Step{ID: "fallback", Action: core.ActionRef{Name: ID + ".fallback.check", Version: 1}, Input: fallback})
+		steps = append(steps, core.Step{ID: "fallback", Action: core.ActionRef{Name: ID + ".fallback.check", Version: 1}, Input: fallback, Says: fallbackSays})
 		pinAfter = []string{"fallback"}
 	}
 	return append(steps,

@@ -144,7 +144,8 @@ func deployPublicSteps(hostID string, check map[string]any) ([]core.Step, error)
 		return nil, err
 	}
 	return []core.Step{
-		{ID: "check", Action: core.ActionRef{Name: ID + ".instance.check", Version: 1}, Input: checkIn},
+		{ID: "check", Action: core.ActionRef{Name: ID + ".instance.check", Version: 1}, Input: checkIn,
+			Says: "checks that the host can run Nginx Proxy Manager and that its firewall is still as this plan expects"},
 		{
 			ID: "deploy", Host: hostID, Action: core.ActionRef{Name: ID + ".instance.deploy", Version: 1},
 			Input: deploy, After: []string{"check"},
@@ -256,7 +257,7 @@ func (exposeContainerComposer) Steps(_ context.Context, _ core.Env, in ExposeInp
 		return nil, err
 	}
 	return []core.Step{
-		{ID: "public", Action: core.ActionRef{Name: ID + ".public.check", Version: 1}, Input: public},
+		{ID: "public", Action: core.ActionRef{Name: ID + ".public.check", Version: 1}, Input: public, Says: PublicCheckSays},
 		{
 			ID: "network", Host: in.HostID, Action: core.ActionRef{Name: ID + ".network.attach", Version: 1},
 			Input: network, After: []string{"public"},

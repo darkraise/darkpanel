@@ -49,8 +49,12 @@ func (dockerInstallComposer) Steps(_ context.Context, _ core.Env, in dockerInsta
 	if err != nil {
 		return nil, fmt.Errorf("system: %w", err)
 	}
+	checks := "checks that Darkpanel manages no active firewall on the host"
+	if in.FirewallIntegration {
+		checks = "checks that Darkpanel manages an active firewall on the host"
+	}
 	steps := []core.Step{
-		{ID: "check", Action: core.ActionRef{Name: ID + ".docker.check", Version: 1}, Input: check},
+		{ID: "check", Action: core.ActionRef{Name: ID + ".docker.check", Version: 1}, Input: check, Says: checks},
 		{
 			ID: "engine", Host: in.HostID, Action: core.ActionRef{Name: ID + ".docker.engine-install", Version: 1},
 			Input: json.RawMessage(`{}`), After: []string{"check"},

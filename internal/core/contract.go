@@ -586,7 +586,8 @@ type Step struct {
 	// nor hashes it, for a step whose plan depends on what earlier steps do.
 	DeferPlan bool `json:"deferPlan,omitempty"`
 	// Says is what the step does, for the composite's plan, which has no dry
-	// run to show of a step that is planned only later. It names all that the
+	// run to show of a read step or of one that is planned only later. A read
+	// step without it is shown by its action's summary. It names all that the
 	// input asks for, as what the user typed or as where a step gets it from.
 	Says string `json:"-"`
 }

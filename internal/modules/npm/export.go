@@ -21,6 +21,9 @@ func ReservedFor(ctx context.Context, db *store.DB, owner string) (exposure stri
 	return exposure, nil
 }
 
+// PublicCheckSays is what npm.public.check does, for the plan of a composite that starts with it.
+const PublicCheckSays = "checks that Nginx Proxy Manager on the host is known to be reachable from the internet"
+
 // Public returns what npm.public.check answers for a host, for the composers of other modules: it refuses with
 // npm.not_public where Nginx Proxy Manager is not deployed or not confirmed public.
 func Public(ctx context.Context, env core.Env, hostID string) (PublicResult, error) {

@@ -137,9 +137,9 @@ func (addComposer) Steps(ctx context.Context, env core.Env, in ExposeInput) ([]c
 	listens := fmt.Sprintf("opens a listener of the panel for %s on port %d of the network's gateway address, which admits the proxy's address alone", in.Hostname, port)
 	var tmpls []template
 	if tunnel {
-		tmpls = append(tmpls, template{"connector", in.HostID, ActionConnCheck, map[string]any{"tunnel": "${input.tunnel}"}, ""})
+		tmpls = append(tmpls, template{"connector", in.HostID, ActionConnCheck, map[string]any{"tunnel": "${input.tunnel}"}, "checks that the connector of tunnel " + in.Tunnel + " runs on the host"})
 	} else {
-		tmpls = append(tmpls, template{"public", "", addPublicCheck, map[string]any{"hostId": "${input.hostId}"}, ""})
+		tmpls = append(tmpls, template{"public", "", addPublicCheck, map[string]any{"hostId": "${input.hostId}"}, "checks that Nginx Proxy Manager on the host is known to be reachable from the internet"})
 	}
 	tmpls = append(tmpls, template{"network", in.HostID, ActionNetCreate, map[string]any{}, ""})
 	attach := map[string]any{"network": NetworkName, "claimant": Claimant, "address": "${steps.network.output.proxy}"}

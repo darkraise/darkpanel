@@ -41,6 +41,12 @@ func (d dp) certRotate() core.ActionDef {
 // keeps their JSON type, an array.
 const regionCompositePatch = `{"edits":"${steps.edits.output.edits}"}`
 
+// What the read steps of a composite do, for its plan.
+const (
+	editsSays    = "works out the change to the tailnet policy file"
+	fallbackSays = "checks that the host can be managed without its own DERP region"
+)
+
 // regionCompositeRegion is the step that applies the edits step's edits to the tailnet policy file, which are what
 // says names.
 func regionCompositeRegion(says string) core.Step {
@@ -62,7 +68,7 @@ func regionCompositeEdits(in any, after []string) (core.Step, error) {
 	if err != nil {
 		return core.Step{}, fmt.Errorf("derp: %w", err)
 	}
-	return core.Step{ID: "edits", Action: core.ActionRef{Name: ID + ".region.edits", Version: 1}, Input: raw, After: after}, nil
+	return core.Step{ID: "edits", Action: core.ActionRef{Name: ID + ".region.edits", Version: 1}, Input: raw, After: after, Says: editsSays}, nil
 }
 
 // compositeEditWarnings returns the warnings of the edits step, or an empty
@@ -194,7 +200,7 @@ func (certRotateComposer) Steps(ctx context.Context, env core.Env, in CertRotate
 		return nil, err
 	}
 	return []core.Step{
-		{ID: "fallback", Action: core.ActionRef{Name: ID + ".fallback.check", Version: 1}, Input: fallback},
+		{ID: "fallback", Action: core.ActionRef{Name: ID + ".fallback.check", Version: 1}, Input: fallback, Says: fallbackSays},
 		cert,
 		edits,
 		regionCompositeRegion(fmt.Sprintf("region %d gets the new certificate's pin", rec.RegionID)),
