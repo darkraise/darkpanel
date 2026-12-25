@@ -109,7 +109,7 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 				if err != nil {
 					return change{}, err
 				}
-				c.notes = slices.Concat(c.notes, idleNotes(st, c.rowsAdd), overruledNotes(st.after(c).rows, ops(in)), keptDenies(st, c))
+				c.notes = slices.Concat(c.notes, idleNotes(st, c.rowsAdd), overruledNotes(st.after(c).rows, st.facts, ops(in)), keptDenies(st, c))
 				if !st.cfg.Enabled {
 					return c, nil
 				}
@@ -308,14 +308,14 @@ func idleNotes(st dockerState, add []dockerfw.ContainerRule) []core.DiffLine {
 
 // overruledNotes names the denial among rows that keeps out the whole range that an
 // operation allows, which may have been allowed before.
-func overruledNotes(rows []dockerfw.ContainerRule, ops []ContainerOp) []core.DiffLine {
+func overruledNotes(rows []dockerfw.ContainerRule, facts dockerfw.Facts, ops []ContainerOp) []core.DiffLine {
 	var out []core.DiffLine
 	for _, op := range ops {
 		if op.Op != "allow" || !op.From.IsValid() {
 			continue
 		}
 		at := slices.IndexFunc(rows, func(r dockerfw.ContainerRule) bool {
-			return r.Kind == dockerfw.Deny && r.Binding == *op.Binding && r.From.Bits() <= op.From.Bits() && r.From.Contains(op.From.Addr())
+			return r.Kind == dockerfw.Deny && dockerfw.Together(r.Binding, *op.Binding, facts) && r.From.Bits() <= op.From.Bits() && r.From.Contains(op.From.Addr())
 		})
 		if at >= 0 {
 			out = append(out, core.DiffLine{Op: " ", Text: op.From.String() + " stays out: container rule " + rows[at].ID + " denies it, and a denial wins: " + ddfRuleText(rows[at]) +
@@ -326,11 +326,16 @@ func overruledNotes(rows []dockerfw.ContainerRule, ops []ContainerOp) []core.Dif
 }
 
 // keptDenies names the denials of st that c leaves stored without an allowance to
-// narrow: UFW has no rule for them then, and the next allowance brings them back.
+// narrow: UFW has no rule for them then, and the next allowance brings them back. One
+// whose port another binding opens stays in effect.
 func keptDenies(st dockerState, c change) []core.DiffLine {
-	rows := st.after(c).rows
+	after := st.after(c)
+	rows := after.rows
 	var out []core.DiffLine
 	for _, r := range rows {
+		if slices.ContainsFunc(after.realized.Rules, func(o model.Rule) bool { return o.Comment == dockerfw.LabelPrefix+r.ID }) {
+			continue
+		}
 		allows := func(o dockerfw.ContainerRule) bool { return o.Kind == dockerfw.Allow && o.Binding == r.Binding }
 		if r.Kind != dockerfw.Deny || !slices.ContainsFunc(st.rows, allows) || slices.ContainsFunc(rows, allows) {
 			continue

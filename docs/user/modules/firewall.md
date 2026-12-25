@@ -426,10 +426,12 @@ gateway mode, is listed as unprotected and makes the integration `degraded`.
 
 A binding is one published port: a container name or a Compose
 `project/service`, a host address (all by default), a host port and a protocol.
-Each binding has its own policy, so two bindings to the same container port
-never share one. The container policy lives in the module, not in your UFW
-files, and the module draws the matching rules for the containers that exist
-now.
+Each binding has its own policy, so two host ports of the same container port
+never share one. Bindings that name one and the same host port, such as by container
+name and by Compose service, or for every host address and for one, decide together:
+whom one of them denies stays out, and whom any of the others allows gets in. The
+container policy lives in the module, not in your UFW files, and the module draws the
+matching rules for the containers that exist now.
 
 This is the same with both backends, but for four differences that [How it works
 with nftables](#how-it-works-with-nftables) names.
@@ -529,7 +531,8 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
   follows once Docker runs again. A deny outlives the allowance that it narrows:
   UFW has no rule for it then, so the rules table does not show it, and it applies
   again with the next allowance of the port. The plan names each deny that stays,
-  with the id to remove it by.
+  with the id to remove it by. While another binding opens the same port, such a deny
+  goes on to count.
 - `firewall.containers.apply` applies a list of these operations in one change.
   An empty list realizes the stored rules again against the current
   containers.

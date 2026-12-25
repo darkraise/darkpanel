@@ -225,6 +225,54 @@ func TestARoutedRuleByHandInAContainersPlace(t *testing.T) {
 	is("Darkpanel's allowance again", 0, "")
 }
 
+// TestTwoBindingsOfOnePort: web's port has a binding for every host address and one for a
+// single address. What either denies stays out, also once that one allows nobody any more,
+// and the plans say so.
+func TestTwoBindingsOfOnePort(t *testing.T) {
+	const denied = "198.51.100.7/32"
+	for name, start := range map[string]func(*testing.T) *gnHost{"iptables": gnOnIPTables, "nftables": gnOn} {
+		t.Run(name, func(t *testing.T) {
+			h := start(t)
+			one := `{"selector":"web","hostAddr":"192.0.2.10","hostPort":8080,"proto":"tcp"}`
+			deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+			deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+one+`,"from":"203.0.113.0/24"}`)
+			deeConfirm(t, h.engine(t), "firewall.container.deny", `{"binding":`+one+`,"from":"`+denied+`"}`)
+			row := func(kind dockerfw.Kind) string {
+				rows := h.rows(t)
+				return rows[slices.IndexFunc(rows, func(r dockerfw.ContainerRule) bool { return r.Kind == kind && r.Binding.HostAddr.IsValid() })].ID
+			}
+			staysOut := func(when string) {
+				t.Helper()
+				h.clock.Advance(time.Minute)
+				h.passes(t, when, nil)
+				route := func(fwstate.Packet) (string, string, error) { return "forward", "docker0", nil }
+				for src, want := range map[string]fwstate.Verdict{"198.51.100.7": fwstate.Drop, "198.51.100.8": fwstate.Accept} {
+					got := eval.Evaluate(h.loaded.Evaluated(fwstate.V4, false), fwstate.Packet{Family: fwstate.V4, Path: "input", InIface: "eth0", CtState: "NEW", Proto: "tcp",
+						Src: netip.MustParseAddr(src), Dst: netip.MustParseAddr("192.0.2.10"), SrcPort: 40000, DstPort: 8080}, route)
+					if got.Verdict != want {
+						t.Errorf("%s: %s is %s by %s (%s), want %s", when, src, got.Verdict, got.Decided, got.Reason, want)
+					}
+				}
+			}
+			staysOut("with both bindings")
+			pv, err := h.engine(t).Plan(t.Context(), eeUser, core.ActionRef{Name: "firewall.container.allow", Version: 1}, []byte(`{"binding":`+deeBinding+`,"from":"`+denied+`"}`), core.PlanOptions{})
+			if err != nil || !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+				return strings.HasPrefix(l.Text, denied+" stays out: container rule "+row(dockerfw.Deny)+" denies it")
+			}) {
+				t.Errorf("an allowance of the other binding for the denied one: %+v, %v; want the denial named", pv.Diff, err)
+			}
+			pv, cv, err := deePlanApply(t, h.engine(t), "firewall.container.remove", `{"id":"`+row(dockerfw.Allow)+`"}`)
+			if err != nil || slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, " applies again once ") }) {
+				t.Fatalf("without the allowance: %+v, %v; want no word that the denial rests", pv.Diff, err)
+			}
+			if _, err := h.engine(t).Confirm(t.Context(), eeUser, cv.ID); err != nil {
+				t.Fatal(err)
+			}
+			staysOut("with a denial alone")
+		})
+	}
+}
+
 // TestRestoreBesideARuleInAContainersPlace: a snapshot from before Docker's switch to
 // nftables has a rule by hand in the place of a container rule, and comes back.
 func TestRestoreBesideARuleInAContainersPlace(t *testing.T) {

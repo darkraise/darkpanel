@@ -39,7 +39,10 @@ type BindingLine struct {
 	// the match, so the line holds for every host address.
 	HostAddr netip.Addr
 	HostPort uint16
-	// Chain is the binding's dp-b-<id> chain.
+	// From is the source that the line is for; the zero value is every source.
+	From netip.Prefix
+	// Chain is the binding's dp-b-<id> chain, or ChainDeny for a source that another
+	// binding of the same port would let in first.
 	Chain string
 }
 
@@ -51,6 +54,9 @@ type BindingChain struct {
 	// Allow holds the sources let through, in order; empty allows every
 	// source.
 	Allow []netip.Prefix
+	// Shared says that another binding names the same port of the same container, so that
+	// a source which this one does not allow is asked for there too.
+	Shared bool
 }
 
 // BlockInput is everything Render needs to write the block.
@@ -158,7 +164,11 @@ func Render(in BlockInput, f fwstate.Family) []byte {
 
 	for _, l := range lines {
 		var s strings.Builder
-		fmt.Fprintf(&s, "-A %s -p %s -d %s --dport %d -m conntrack", ChainBindings, l.Proto, l.ContainerAddr, l.ContainerPort)
+		fmt.Fprintf(&s, "-A %s", ChainBindings)
+		if l.From.IsValid() {
+			fmt.Fprintf(&s, " -s %s", l.From)
+		}
+		fmt.Fprintf(&s, " -p %s -d %s --dport %d -m conntrack", l.Proto, l.ContainerAddr, l.ContainerPort)
 		if l.HostAddr.IsValid() {
 			s.WriteString(" --ctorigdst " + l.HostAddr.String())
 		}
@@ -181,7 +191,9 @@ func Render(in BlockInput, f fwstate.Family) []byte {
 				w("-A %s -s %s -j %s", c.Name, p, user)
 			}
 		}
-		w("-A %s -j %s", c.Name, ChainDeny)
+		if !c.Shared {
+			w("-A %s -j %s", c.Name, ChainDeny)
+		}
 	}
 
 	w("-A %s -m limit --limit 3/min -j LOG --log-prefix \"%s\"", ChainDeny, LogPrefix)

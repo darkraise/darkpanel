@@ -34,6 +34,12 @@ func rsWorlds() []rsWorld {
 	web, api := Binding{Selector: "web", HostPort: 8080, Proto: "tcp"}, Binding{Selector: "api", HostPort: 8081, Proto: "tcp"}
 	twice := Binding{Selector: "web", HostPort: 8081, Proto: "tcp"}
 	both := append(rsPorts(8080, 80), rsPorts(8081, 80)...)
+	one := Binding{Selector: "web", HostAddr: netip.MustParseAddr("192.0.2.10"), HostPort: 8080, Proto: "tcp"}
+	service := rzContainer("web", rsPorts(8080, 80), rzEp("bridge", "docker0", "172.17.0.2", ""))
+	service.Project, service.Service = "shop", "web"
+	service6, service4, one6 := service, service, one
+	service6.Endpoints, service4.Endpoints = []Endpoint{rzEp("bridge", "docker0", "172.17.0.2", "fd00::2")}, []Endpoint{rzEp("bridge", "docker0", "", "fd00::2")}
+	one6.HostAddr = netip.MustParseAddr("2001:db8::10")
 	return []rsWorld{
 		{"IPv6 through docker-proxy", []Container{rzContainer("web", rsPorts(8080, 80), rzEp("bridge", "docker0", "172.17.0.2", ""))}, []Binding{web}},
 		{"an address of both families", []Container{rzContainer("web", rsPorts(8080, 80), rzEp("bridge", "docker0", "172.17.0.2", "fd00::2"))}, []Binding{web}},
@@ -45,6 +51,12 @@ func rsWorlds() []rsWorld {
 		{"one private port published twice", []Container{rzContainer("web", both, rzEp("bridge", "docker0", "172.17.0.2", ""))}, []Binding{web, twice}},
 		{"one private port published twice, an address of both families",
 			[]Container{rzContainer("web", both, rzEp("bridge", "docker0", "172.17.0.2", "fd00::2"))}, []Binding{web, twice}},
+		{"a container and its service", []Container{service}, []Binding{web, {Selector: "shop/web", HostPort: 8080, Proto: "tcp"}}},
+		{"every host address and one", []Container{service}, []Binding{web, one}},
+		{"one host address and every one", []Container{service}, []Binding{one, web}},
+		{"a container and its service, an address of both families", []Container{service6}, []Binding{web, {Selector: "shop/web", HostPort: 8080, Proto: "tcp"}}},
+		{"every host address and one of IPv6, an address of both families", []Container{service6}, []Binding{web, one6}},
+		{"every host address and one, IPv4 through docker-proxy", []Container{service4}, []Binding{web, one}},
 	}
 }
 
@@ -248,11 +260,12 @@ func (h rsHost) load(t *testing.T, family fwstate.Family, nft bool) *netfilter.R
 }
 
 // promised is what the guide says about a source outside the private ranges: it gets in
-// where an allowance of the port has it and no denial of the port does.
+// where an allowance of the port has it and no denial of the port does, whichever of the
+// bindings for it they belong to.
 func (h rsHost) promised(port uint16, src netip.Addr) bool {
 	in := func(kind Kind) bool {
 		return slices.ContainsFunc(h.rows, func(r ContainerRule) bool {
-			return r.Kind == kind && r.Binding.HostPort == port && (!r.From.IsValid() || r.From.Contains(src))
+			return r.Kind == kind && r.Binding.HostPort == port && (!r.Binding.HostAddr.IsValid() || r.Binding.HostAddr.Is4() == src.Is4()) && (!r.From.IsValid() || r.From.Contains(src))
 		})
 	}
 	return in(Allow) && !in(Deny)

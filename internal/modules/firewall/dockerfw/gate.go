@@ -108,7 +108,10 @@ func RenderGate(in BlockInput, others []string, marks bool) []byte {
 		if len(c.Allow) == 0 {
 			last = pass
 		}
-		chain(c.Name, append(rules, last)...)
+		if !c.Shared || len(c.Allow) == 0 {
+			rules = append(rules, last)
+		}
+		chain(c.Name, rules...)
 	}
 
 	chain("deny", `limit rate 3/minute burst 10 packets log prefix "`+LogPrefix+`"`, "drop")
@@ -207,7 +210,7 @@ func gatePrefix(p netip.Prefix) string {
 // bindings publish the same port. Those of one chain are sorted, so that the
 // text does not depend on the order of the containers.
 func gateLines(in BlockInput) []BindingLine {
-	at := map[string]int{}
+	at := map[string]int{ChainDeny: -1}
 	for i, c := range in.Chains {
 		at[c.Name] = i
 	}
@@ -220,11 +223,16 @@ func gateLines(in BlockInput) []BindingLine {
 
 func gateLine(l BindingLine) string {
 	f := gateFamily(l.ContainerAddr)
-	s := f + " daddr " + l.ContainerAddr.String() + " " + l.Proto + " dport " + strconv.Itoa(int(l.ContainerPort))
+	to := l.Chain
+	var s string
+	if to == ChainDeny {
+		s, to = f+" saddr "+gatePrefix(l.From)+" ", "deny"
+	}
+	s += f + " daddr " + l.ContainerAddr.String() + " " + l.Proto + " dport " + strconv.Itoa(int(l.ContainerPort))
 	if l.HostAddr.IsValid() {
 		s += " ct original " + f + " daddr " + l.HostAddr.String()
 	}
-	return s + " ct original proto-dst " + strconv.Itoa(int(l.HostPort)) + " jump " + l.Chain
+	return s + " ct original proto-dst " + strconv.Itoa(int(l.HostPort)) + " jump " + to
 }
 
 func gateExemption(e Exemption) string {

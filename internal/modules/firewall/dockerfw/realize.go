@@ -43,12 +43,12 @@ func Realize(rows []ContainerRule, facts Facts, s Settings) Realized {
 		}
 	}
 
-	for _, g := range rzGroups(rows) {
-		if len(g.allow) == 0 {
-			continue
-		}
+	// refused goes in front of the lines of every binding.
+	var refused []BindingLine
+	groups := rzGroups(rows)
+	for _, g := range groups {
 		b := g.binding
-		lines := 0
+		lines, shared := 0, false
 		for _, c := range facts.Containers {
 			if !b.Selects(c.Name, c.Project, c.Service) {
 				continue
@@ -58,11 +58,11 @@ func Realize(rows []ContainerRule, facts Facts, s Settings) Realized {
 				if !published[i] {
 					continue
 				}
-				allow := rzApplying(g.allow, v6)
-				if len(allow) == 0 {
+				allow, deny := rzApplying(g.allow, v6), rzApplying(g.deny, v6)
+				opened := rzOpenedBeside(groups, g, c, v6)
+				if len(allow) == 0 && len(opened) == 0 {
 					continue
 				}
-				deny := rzApplying(g.deny, v6)
 				family := model.FamilyV4
 				if v6 {
 					family = model.FamilyV6
@@ -80,11 +80,21 @@ func Realize(rows []ContainerRule, facts Facts, s Settings) Realized {
 					continue
 				}
 				for _, t := range targets {
-					out.Block.Lines = append(out.Block.Lines, BindingLine{
+					line := BindingLine{
 						Proto: b.Proto, ContainerAddr: t.addr, ContainerPort: ports[i],
 						HostAddr: b.HostAddr, HostPort: b.HostPort, Chain: b.Chain(),
-					})
-					lines++
+					}
+					if len(allow) > 0 {
+						out.Block.Lines = append(out.Block.Lines, line)
+						lines++
+						shared = shared || slices.Contains(opened, ports[i])
+					}
+					for _, port := range opened {
+						for _, row := range deny {
+							line.ContainerPort, line.From, line.Chain = port, row.From, ChainDeny
+							refused = append(refused, line)
+						}
+					}
 					for _, row := range rules {
 						add(rzRule(b, row, model.DirRoute, t.bridge, t.addr.String(), ports[i], family))
 					}
@@ -92,9 +102,12 @@ func Realize(rows []ContainerRule, facts Facts, s Settings) Realized {
 			}
 		}
 		if lines > 0 {
-			out.Block.Chains = append(out.Block.Chains, rzChain(g))
+			chain := rzChain(g)
+			chain.Shared = shared
+			out.Block.Chains = append(out.Block.Chains, chain)
 		}
 	}
+	out.Block.Lines = append(refused, out.Block.Lines...)
 
 	var denyIn, allowIn, routeAllow, routeDeny []model.Rule
 	for _, r := range generated {
@@ -318,6 +331,41 @@ func rzChain(g *rzGroup) BindingChain {
 		chain.Allow = append(chain.Allow, r.From)
 	}
 	return chain
+}
+
+// rzTogether reports whether a and b name one published port of c: by its name and by its
+// Compose service, or at every host address and at one. They decide about it together
+// then, as UFW's incoming rules do: whom one denies stays out, and whom another one allows
+// gets in.
+func rzTogether(a, b Binding, c Container) bool {
+	return a.HostPort == b.HostPort && a.Proto == b.Proto && (a.HostAddr == b.HostAddr || !a.HostAddr.IsValid() || !b.HostAddr.IsValid()) &&
+		a.Selects(c.Name, c.Project, c.Service) && b.Selects(c.Name, c.Project, c.Service)
+}
+
+// Together reports whether a and b are one binding, or name one port of a container that
+// runs.
+func Together(a, b Binding, facts Facts) bool {
+	return a == b || slices.ContainsFunc(facts.Containers, func(c Container) bool { return rzTogether(a, b, c) })
+}
+
+// rzOpenedBeside returns the private ports of c, sorted, that other bindings than g's
+// open to somebody of the family at g's host port.
+func rzOpenedBeside(groups []*rzGroup, g *rzGroup, c Container, v6 bool) []uint16 {
+	i := 0
+	if v6 {
+		i = 1
+	}
+	var out []uint16
+	for _, o := range groups {
+		if o == g || !rzTogether(o.binding, g.binding, c) || len(rzApplying(o.allow, v6)) == 0 {
+			continue
+		}
+		if ports, published := rzContainerPorts(o.binding, c); published[i] {
+			out = append(out, ports[i])
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // rzMergeFamilies joins an allow-in rule for IPv4 with the equal rule for
