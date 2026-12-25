@@ -326,7 +326,9 @@ have no network, and the one that uses it gets the new network only when it star
 again itself, although Docker shows it as running all the time. So:
 
 - a start or restart of a container restarts the running ones that use its network
-  after it, and `docker.compose.restart` does so for those outside the project.
+  after it, each with 10 seconds to stop, also one that was made with more.
+  `docker.compose.restart` does so for those outside the project, with the time that
+  each was made with.
   An up does so when it starts a stopped container again. One that uses the network
   of a container restarted so loses it in turn: the plan names it, and you restart
   it yourself;
