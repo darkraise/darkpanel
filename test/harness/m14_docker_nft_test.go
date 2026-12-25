@@ -32,9 +32,9 @@ const (
 	// dnftWindow is how many seconds a change waits for a confirmation that
 	// does not come.
 	dnftWindow = 20
-	// dnftMemory is how much more memory an idle agent may use, in bytes, once
-	// Docker is on nftables.
-	dnftMemory = 2_000_000
+	// dnftMemory is how much more data of its own an idle agent may hold, in bytes,
+	// once Docker is on nftables.
+	dnftMemory = 1_000_000
 
 	dnftIPT = string(dockerfw.BackendIPTables)
 	dnftNFT = string(dockerfw.BackendNFTables)
@@ -523,9 +523,9 @@ func (r *dnftRun) memory(t *testing.T) {
 	r.root(t, dnftRestart)
 	r.settles(t, dnftNFT)
 	after := r.weigh(t, dnftNFT)
-	t.Logf("the idle agent uses %+.2f MB with Docker on nftables", float64(after-before)/1e6)
+	t.Logf("the idle agent holds %+.2f MB of its own data with Docker on nftables", float64(after-before)/1e6)
 	if after-before > dnftMemory {
-		t.Errorf("the idle agent uses %d bytes with Docker on nftables and %d on iptables, want %d more at most", after, before, dnftMemory)
+		t.Errorf("the idle agent holds %d bytes of its own data with Docker on nftables and %d on iptables, want %d more at most", after, before, dnftMemory)
 	}
 }
 
@@ -569,10 +569,11 @@ func (r *dnftRun) newest(t *testing.T) dnftChange {
 	return list.Changes[0]
 }
 
-// weigh starts the agent anew and answers the memory it has once it is idle, in
-// bytes: the mean of three whole rounds of two minutes, after each of which it
-// gives memory back. The first round is left out. The peak of one round differs by
-// about a megabyte from that of the next.
+// weigh starts the agent anew and answers how much data of its own it holds once it
+// is idle, in bytes: the mean of three whole rounds of two minutes, after each of
+// which it gives memory back. The first round is left out. What it occupies in all is
+// only logged: that counts the pages of its program file too, which the kernel loads
+// and drops as it likes, up to 5 MB more or less from one time to the next.
 func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	t.Helper()
 	r.quiet(t)
@@ -589,7 +590,7 @@ func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	for i := range samples {
 		var kb, anon int64
 		out := r.root(t, fmt.Sprintf("awk '/^(VmRSS|RssAnon)/{print $2}' /proc/%d/status", pid))
-		if _, err := fmt.Sscan(out, &kb, &anon); err != nil || kb <= 0 {
+		if _, err := fmt.Sscan(out, &kb, &anon); err != nil || kb <= 0 || anon <= 0 {
 			t.Fatalf("the agent's memory reads %q: %v", out, err)
 		}
 		samples[i] = kb * 1024
@@ -599,10 +600,10 @@ func (r *dnftRun) weigh(t *testing.T, backend string) int64 {
 	if now := r.newest(t); now.ID != before.ID || now.State != before.State {
 		t.Errorf("the agent was not idle while it was weighed: %s is %s", now.Action, now.State)
 	}
-	mean := sum / int64(len(samples))
-	t.Logf("with Docker on %s the idle agent uses %d bytes in the mean, from %d to %d; %d of the mean are its own data", backend, mean,
-		slices.Min(samples), slices.Max(samples), own/int64(len(samples)))
-	return mean
+	n := int64(len(samples))
+	t.Logf("with Docker on %s the idle agent uses %d bytes in the mean, from %d to %d; %d of the mean are its own data", backend, sum/n,
+		slices.Min(samples), slices.Max(samples), own/n)
+	return own / n
 }
 
 // uninstall takes Darkpanel off a host whose UFW let routed traffic pass before.
