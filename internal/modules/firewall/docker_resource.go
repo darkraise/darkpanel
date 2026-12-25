@@ -400,14 +400,11 @@ func statusContainers(b *DockerBinding, facts dockerfw.Facts) {
 	}
 }
 
-// statusProxied lists the families in which the rows' allow rules are
-// realized as incoming rules, which docker-proxy serves.
+// statusProxied lists the families in which the rows are realized as incoming
+// rules, which docker-proxy serves.
 func statusProxied(rows []dockerfw.ContainerRule, realized []model.Rule) []string {
 	var out []string
 	for _, row := range rows {
-		if row.Kind != dockerfw.Allow {
-			continue
-		}
 		for _, r := range realized {
 			if r.Direction == model.DirIn && r.Comment == dockerfw.LabelPrefix+row.ID && !slices.Contains(out, string(r.Family)) {
 				out = append(out, string(r.Family))

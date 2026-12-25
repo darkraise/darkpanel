@@ -518,8 +518,11 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
   container need not exist yet. The plan says when no running
   container publishes the port, and which ports it publishes instead.
 - `firewall.container.deny` denies a source range on a binding that is
-  allowed. A deny inside a `privateSources` range is refused, because it could
-  never match.
+  allowed. It wins over every allowance of the binding, whichever came first. For
+  the very range that is allowed as well, UFW has one place, and the rules table
+  shows the deny alone. To let the address in again, remove the deny: the plan of
+  an allowance that a deny keeps out names it. A deny inside a `privateSources`
+  range is refused, because it could never match.
 - `firewall.container.remove` removes an allowance or a deny by its id, as
   `firewall.docker` lists it. This also works while Docker does not answer: the
   rules in UFW go at once, and what Darkpanel keeps for Docker beside them

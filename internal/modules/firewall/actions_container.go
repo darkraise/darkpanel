@@ -109,7 +109,7 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 				if err != nil {
 					return change{}, err
 				}
-				c.notes = append(idleNotes(st, c.rowsAdd), keptDenies(st, c)...)
+				c.notes = slices.Concat(idleNotes(st, c.rowsAdd), overruledNotes(st.after(c).rows, ops(in)), keptDenies(st, c))
 				if !st.cfg.Enabled {
 					return c, nil
 				}
@@ -301,6 +301,25 @@ func idleNotes(st dockerState, add []dockerfw.ContainerRule) []core.DiffLine {
 			text = r.Binding.Selector + " publishes no port now"
 		}
 		out = append(out, core.DiffLine{Op: " ", Text: text + ": the rule waits for one that fits"})
+	}
+	return out
+}
+
+// overruledNotes names the denial among rows that keeps out the whole range that an
+// operation allows, which may have been allowed before.
+func overruledNotes(rows []dockerfw.ContainerRule, ops []ContainerOp) []core.DiffLine {
+	var out []core.DiffLine
+	for _, op := range ops {
+		if op.Op != "allow" || !op.From.IsValid() {
+			continue
+		}
+		at := slices.IndexFunc(rows, func(r dockerfw.ContainerRule) bool {
+			return r.Kind == dockerfw.Deny && r.Binding == *op.Binding && r.From.Bits() <= op.From.Bits() && r.From.Contains(op.From.Addr())
+		})
+		if at >= 0 {
+			out = append(out, core.DiffLine{Op: " ", Text: op.From.String() + " stays out: container rule " + rows[at].ID + " denies it, and a denial wins: " + ddfRuleText(rows[at]) +
+				". Remove that one first with firewall.container.remove"})
+		}
 	}
 	return out
 }

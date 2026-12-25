@@ -67,13 +67,14 @@ func Realize(rows []ContainerRule, facts Facts, s Settings) Realized {
 				if v6 {
 					family = model.FamilyV6
 				}
+				rules := slices.Concat(rzUndenied(allow, deny), deny)
 				targets := rzTargets(c, v6)
 				if len(targets) == 0 {
 					to := "any"
 					if b.HostAddr.IsValid() {
 						to = b.HostAddr.String()
 					}
-					for _, row := range append(slices.Clone(allow), deny...) {
+					for _, row := range rules {
 						add(rzRule(b, row, model.DirIn, "", to, b.HostPort, family))
 					}
 					continue
@@ -84,7 +85,7 @@ func Realize(rows []ContainerRule, facts Facts, s Settings) Realized {
 						HostAddr: b.HostAddr, HostPort: b.HostPort, Chain: b.Chain(),
 					})
 					lines++
-					for _, row := range append(slices.Clone(allow), deny...) {
+					for _, row := range rules {
 						add(rzRule(b, row, model.DirRoute, t.bridge, t.addr.String(), ports[i], family))
 					}
 				}
@@ -108,6 +109,10 @@ func Realize(rows []ContainerRule, facts Facts, s Settings) Realized {
 			routeDeny = append(routeDeny, r)
 		}
 	}
+	// UFW holds one rule for the same traffic. A forwarded packet has passed its own
+	// binding's chain, which refuses what that binding denies, so what another one
+	// allows wins here. docker-proxy's ports have UFW's rules alone.
+	allowIn, routeDeny = rzWithout(allowIn, denyIn), rzWithout(routeDeny, routeAllow)
 	out.Rules = slices.Concat(denyIn, rzMergeFamilies(allowIn), routeAllow, routeDeny)
 	if len(out.Rules) == 0 {
 		out.Rules = nil
@@ -234,6 +239,29 @@ func rzApplying(rows []ContainerRule, v6 bool) []ContainerRule {
 		}
 	}
 	return out
+}
+
+// rzUndenied returns the allowances of one binding and family but those whose range it
+// denies as a whole: they let nobody in, and UFW has one place for both.
+func rzUndenied(allow, deny []ContainerRule) []ContainerRule {
+	return slices.DeleteFunc(slices.Clone(allow), func(a ContainerRule) bool {
+		return slices.ContainsFunc(deny, func(d ContainerRule) bool {
+			return d.From == a.From || !a.From.IsValid() && d.From.Bits() == 0
+		})
+	})
+}
+
+// rzWithout returns rules without those for the same traffic as one of winners.
+func rzWithout(rules, winners []model.Rule) []model.Rule {
+	traffic := func(r model.Rule) model.Rule {
+		r.Action, r.Comment = "", ""
+		return r
+	}
+	taken := map[model.Rule]bool{}
+	for _, r := range winners {
+		taken[traffic(r)] = true
+	}
+	return slices.DeleteFunc(rules, func(r model.Rule) bool { return taken[traffic(r)] })
 }
 
 // rzTarget is a container's address on a bridge network.
