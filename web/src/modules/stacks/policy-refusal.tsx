@@ -20,7 +20,7 @@ export function PolicyRefusal({ fields, change, admin }: { fields: { path: strin
       <Alert variant="destructive" role="alert">
         <AlertTitle as="h3">{`The policy for untrusted stacks refused this ${change}`}</AlertTitle>
         <AlertDescription>
-          {builds > 0 && "Darkpanel builds no images, not for a trusted stack either: publish the image to a registry and name it with image: in place of build:. "}
+          {builds > 0 && "Darkpanel builds no images. Publish the image and name it with image: in place of build:. "}
           {builds === 0 ? `Remove these keys, or ${trust}` : builds < refused.length && `Remove the other keys, or ${trust}`}
         </AlertDescription>
       </Alert>
