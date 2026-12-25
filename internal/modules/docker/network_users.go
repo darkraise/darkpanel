@@ -135,16 +135,20 @@ const (
 	onceRemoved   = "once that one is removed"
 )
 
+// ownTimeout gives a container the time to stop that it was made with, as Compose
+// does.
+const ownTimeout time.Duration = -1
+
 // restartAll restarts cs side by side, since each may take as long to stop as the
 // time a change of a container has left. The errors are in the order of cs.
-func (k dk) restartAll(ctx context.Context, cs []dockerapi.ContainerJSON) []error {
+func (k dk) restartAll(ctx context.Context, cs []dockerapi.ContainerJSON, timeout time.Duration) []error {
 	errs := make([]error, len(cs))
 	var wg sync.WaitGroup
 	for i, c := range cs {
 		wg.Go(func() {
 			// A backup may have stopped it since the change was planned.
 			if errs[i] = k.refuseHeld(ctx, c); errs[i] == nil {
-				errs[i] = k.d.docker.RestartContainer(ctx, c.ID, stopTimeout)
+				errs[i] = k.d.docker.RestartContainer(ctx, c.ID, timeout)
 			}
 		})
 	}
@@ -174,7 +178,7 @@ func (k dk) reconnect(ctx context.Context, env core.Env, done string, users []do
 	if err != nil {
 		return err
 	}
-	errs := k.restartAll(ctx, users)
+	errs := k.restartAll(ctx, users, stopTimeout)
 	for i, err := range errs {
 		// Of a call without an answer the engine settles the effect.
 		if err != nil && !dockerapi.IsAnswer(err) && !core.IsDefinite(err) {
@@ -222,7 +226,7 @@ func (k dk) finishRestart(ctx context.Context, env core.Env, r composeRun, was [
 			break
 		}
 		left = notIn(next, left)
-		for i, err := range k.restartAll(ctx, next) {
+		for i, err := range k.restartAll(ctx, next, ownTimeout) {
 			if err == nil {
 				continue
 			}
@@ -331,7 +335,7 @@ func (k dk) reconnectCutOff(ctx context.Context, done string, owners, users []do
 		if err != nil || len(cut) == 0 {
 			return err
 		}
-		if err := notReconnected(done, cut, k.restartAll(ctx, cut)); err != nil {
+		if err := notReconnected(done, cut, k.restartAll(ctx, cut, ownTimeout)); err != nil {
 			return err
 		}
 		left = notIn(cut, left)
@@ -359,7 +363,7 @@ func (k dk) startAgain(ctx context.Context, env core.Env, id string) error {
 		return !reconnectable(u) || k.refuseHeld(ctx, u) != nil
 	})
 	if err == nil {
-		err = notReconnected("container "+id+" runs again", users, k.restartAll(ctx, users))
+		err = notReconnected("container "+id+" runs again", users, k.restartAll(ctx, users, stopTimeout))
 	}
 	if err != nil {
 		env.Log.Error("docker: restart the containers that use the network of one that an undo started", "container", id, "error", err)

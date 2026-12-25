@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -316,11 +317,19 @@ func TestComposeReconnectsNetworkUsers(t *testing.T) {
 // program has.
 type nuDocker struct {
 	*fakeDocker
-	taken string
+	taken    string
+	mu       sync.Mutex
+	timeouts map[string]time.Duration // of the last restart, by name
 }
 
 func (d *nuDocker) RestartContainer(ctx context.Context, id string, timeout time.Duration) error {
 	c, _ := d.container(id)
+	d.mu.Lock()
+	if d.timeouts == nil {
+		d.timeouts = map[string]time.Duration{}
+	}
+	d.timeouts[containerName(c)] = timeout
+	d.mu.Unlock()
 	d.clock.Advance(time.Second)
 	var err error
 	if owner, shares := sharedNetwork(c.HostConfig.NetworkMode); shares {
@@ -523,6 +532,9 @@ func TestComposeRestartThatFailsIsFinished(t *testing.T) {
 			for _, name := range all {
 				c, _ := d.container(name)
 				stopped, same := slices.Contains(tc.stopped, name), slices.Contains(tc.same, name)
+				if timeout, ok := d.timeouts[name]; ok && timeout >= 0 && !slices.Contains(tc.compose, name) {
+					t.Errorf("%s had %s to stop, want the time that it was made with", name, timeout)
+				}
 				if c.State.Running == stopped || !stopped && (c.State.StartedAt == before[name]) != same {
 					t.Errorf("%s runs: %v, since %s", name, c.State.Running, c.State.StartedAt)
 				}

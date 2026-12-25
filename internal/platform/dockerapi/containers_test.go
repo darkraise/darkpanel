@@ -189,8 +189,10 @@ func TestStartStopRestartRemove(t *testing.T) {
 	if changed, err := c.StopContainer(ctx, "broken", time.Second); err == nil || changed {
 		t.Fatalf("stop answered 500: changed = %v, err = %v", changed, err)
 	}
-	if err := c.RestartContainer(ctx, "web", 5*time.Second); err != nil {
-		t.Fatal(err)
+	for _, timeout := range []time.Duration{5 * time.Second, -1} {
+		if err := c.RestartContainer(ctx, "web", timeout); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := c.RemoveContainer(ctx, "web", RemoveContainerOptions{Force: true, Volumes: true}); err != nil {
 		t.Fatal(err)
@@ -199,7 +201,7 @@ func TestStartStopRestartRemove(t *testing.T) {
 		t.Fatalf("remove of a running container err = %v", err)
 	}
 	want := []string{
-		"start web ", "start already ", "stop web t=10", "stop already t=0", "start broken ", "stop broken t=1", "restart web t=5",
+		"start web ", "start already ", "stop web t=10", "stop already t=0", "start broken ", "stop broken t=1", "restart web t=5", "restart web ",
 		"delete web force=true&v=true", "delete busy force=false&v=false",
 	}
 	if !reflect.DeepEqual(seen, want) {

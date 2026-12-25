@@ -278,12 +278,15 @@ func (c *Client) StopContainer(ctx context.Context, id string, timeout time.Dura
 }
 
 // RestartContainer restarts a container, killing it after timeout if it
-// does not stop.
+// does not stop. With a negative timeout the container's own one applies.
 func (c *Client) RestartContainer(ctx context.Context, id string, timeout time.Duration) error {
 	if err := requireID("container", id); err != nil {
 		return err
 	}
-	q := url.Values{"t": {strconv.Itoa(int(timeout / time.Second))}}
+	q := url.Values{}
+	if timeout >= 0 {
+		q.Set("t", strconv.Itoa(int(timeout/time.Second)))
+	}
 	_, err := c.call(ctx, request{method: http.MethodPost, path: "/containers/" + url.PathEscape(id) + "/restart", query: q}, nil)
 	return err
 }
