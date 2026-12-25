@@ -237,7 +237,7 @@ func (s *Server) actionHandler(side core.Side, op string) http.HandlerFunc {
 // the code dialog; any other caller, an API token, can never step up.
 func (s *Server) requireElevated(ctx context.Context, c caller) error {
 	if !c.identity.FromSession {
-		return auth.ErrStepUpUnavailable()
+		return auth.ErrStepUpToken()
 	}
 	ok, err := s.cfg.Auth.Elevated(ctx, c.session)
 	if err != nil {

@@ -102,14 +102,18 @@ func TestStepUpUnavailable(t *testing.T) {
 	u, secret := createActive(t, s, clock, "alice")
 	code, _ := TOTPCode(secret, clock.Now())
 	token := core.Principal{Actor: "token:t1", UserID: u.ID, TokenID: "t1", Scope: core.ScopeAdmin, Source: "10.0.0.1"}
-	for name, call := range map[string]func() error{
-		"pending user": func() error { return s.StepUp(ctx, stepUpPrincipal(pending), session, "000000") },
-		"API token":    func() error { return s.StepUp(ctx, token, "", code) },
+	for name, c := range map[string]struct {
+		call func() error
+		want string
+	}{
+		"pending user": {func() error { return s.StepUp(ctx, stepUpPrincipal(pending), session, "000000") }, "Set up an authenticator to use the console and jobs"},
+		"API token": {func() error { return s.StepUp(ctx, token, "", code) },
+			"This needs an authenticator code, which an API token cannot give; sign in to the web UI to do it"},
 	} {
-		err := call()
+		err := c.call()
 		wantStepUpCode(t, name, err, errcode.StepUpUnavailable)
-		if got := errcode.From(err).Detail; got != "Set up an authenticator to use the console and jobs" {
-			t.Errorf("%s: message %q", name, got)
+		if got := errcode.From(err).Detail; got != c.want {
+			t.Errorf("%s: message %q, want %q", name, got, c.want)
 		}
 	}
 	// The token's refusal came before any code check: the code still works.
@@ -171,4 +175,5 @@ func TestStepUpErrorTypes(t *testing.T) {
 	}
 	want("ErrStepUpRequired()", ErrStepUpRequired(), errcode.StepUpRequired)
 	want("ErrStepUpUnavailable()", ErrStepUpUnavailable(), errcode.StepUpUnavailable)
+	want("ErrStepUpToken()", ErrStepUpToken(), errcode.StepUpUnavailable)
 }

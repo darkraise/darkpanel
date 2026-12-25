@@ -15,10 +15,16 @@ import (
 // section 1.1).
 const StepUpWindow = 15 * time.Minute
 
-// ErrStepUpUnavailable is the refusal of step-up to a caller that cannot give
-// a code: an API token, or a user who never confirmed an authenticator.
+// ErrStepUpUnavailable is the refusal of step-up to a user who never confirmed
+// an authenticator.
 func ErrStepUpUnavailable() *errcode.Error {
 	return errcode.New(errcode.StepUpUnavailable, "Set up an authenticator to use the console and jobs")
+}
+
+// ErrStepUpToken is the refusal of step-up to an API token, whose user may well
+// have an authenticator.
+func ErrStepUpToken() *errcode.Error {
+	return errcode.New(errcode.StepUpUnavailable, "This needs an authenticator code, which an API token cannot give; sign in to the web UI to do it")
 }
 
 func errStepUpWait() *errcode.Error {
@@ -49,7 +55,7 @@ func (r userRecord) codeConfirmed() bool { return r.usable() && r.lastStep > 0 }
 // elevation, so two step-ups racing with one code cannot both succeed.
 func (s *Service) StepUp(ctx context.Context, p core.Principal, sessionID, code string) error {
 	if p.TokenID != "" || p.UserID == "" {
-		return ErrStepUpUnavailable()
+		return ErrStepUpToken()
 	}
 	raw, ok := decodeSessionID(sessionID)
 	if !ok {
