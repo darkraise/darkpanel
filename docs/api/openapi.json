@@ -108,6 +108,9 @@
           "id": {
             "type": "string"
           },
+          "needsAdmin": {
+            "type": "boolean"
+          },
           "noUndo": {
             "type": "boolean"
           },
@@ -3569,6 +3572,10 @@
               "database",
               "globals"
             ],
+            "type": "string"
+          },
+          "noGrants": {
+            "description": "Kind database, MySQL only: that no grant is for the database, so that only users with rights on all databases get in, and how to give one; absent when there is one.",
             "type": "string"
           },
           "preRestoreSnapshot": {

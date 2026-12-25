@@ -45,6 +45,7 @@ This reference is generated from the action schemas. `openapi.json` is the OpenA
 | `error` | object or null | yes |  |
 | `hostId` | string or null | yes |  |
 | `id` | string | yes |  |
+| `needsAdmin` | boolean | no |  |
 | `noUndo` | boolean | no |  |
 | `output` | any | yes |  |
 | `override` | any | yes |  |

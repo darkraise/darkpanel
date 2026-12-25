@@ -93,6 +93,10 @@
             },
             "type": "array",
             "description": "Kind database, PostgreSQL only: the materialized views that were restored without their rows, because their query failed."
+          },
+          "noGrants": {
+            "type": "string",
+            "description": "Kind database, MySQL only: that no grant is for the database, so that only users with rights on all databases get in, and how to give one; absent when there is one."
           }
         },
         "type": "object",

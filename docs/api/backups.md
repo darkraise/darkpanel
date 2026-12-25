@@ -936,6 +936,7 @@ Returned in the `output` field of the change that apply returns.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `kind` | string | yes | Values: files, volume, database, globals. |
+| `noGrants` | string | no | Kind database, MySQL only: that no grant is for the database, so that only users with rights on all databases get in, and how to give one; absent when there is one. |
 | `preRestoreSnapshot` | string | no | The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed and for a database loaded into a new name. |
 | `snapshot` | string | yes |  |
 | `targets` | array of string | yes | What was overwritten: the paths, the volume's mount point, \<instance\>/\<database\>, or \<instance\> globals. |
