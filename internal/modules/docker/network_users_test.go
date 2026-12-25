@@ -10,6 +10,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -388,6 +389,61 @@ func TestUndoOfAComposeRestartStartsOwnersFirst(t *testing.T) {
 	for name := range strings.FieldsSeq(names) {
 		if c, _ := d.container(name); !c.State.Running {
 			t.Errorf("%s is stopped after the undo", name)
+		}
+	}
+}
+
+// The undo starts the owner of a network and with it restarts the user, which ran on
+// since Compose restarted it, and is not in its own way by that.
+func TestUndoOfAComposeRestartWithAUserThatRuns(t *testing.T) {
+	ctx := context.Background()
+	for _, names := range [][2]string{{"alpha", "beta"}, {"beta", "alpha"}} {
+		owner, user := "shop-"+names[0]+"-1", "shop-"+names[1]+"-1"
+		w := newUpWorld(t)
+		w.declare(`{"`+names[1]+`": {"image": "nginx:1.27", "network_mode": "container:`+owner+`"}, "`+names[0]+`": `+csNginx+`}`, "")
+		w.add(names[1], 1, dkRunning, nuUses(owner))
+		w.add(names[0], 1, dkRunning)
+		d := &nuDocker{fakeDocker: w.h.docker}
+		k := w.h.dk()
+		k.d.docker = d
+		w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "restart"))] = core.CmdResult{ExitCode: 1}
+		env := w.h.env("chg1")
+		env.Exec = cuExec{Runner: w.h, before: func(c core.Cmd) {
+			if slices.Contains(c.Args, "restart") {
+				_ = d.RestartContainer(ctx, user, 0)
+				d.taken = owner
+				_ = d.RestartContainer(ctx, owner, 0)
+			}
+		}}
+		w.h.clock.Advance(time.Minute)
+		handler := k.composeRestart().Handler
+		if _, err := handler.Apply(ctx, env, json.RawMessage(cuInput)); err == nil {
+			t.Fatalf("the restart that left %s stopped did not fail", owner)
+		}
+		d.taken = ""
+		w.h.clock.Advance(time.Minute)
+		effects := w.h.journal.effects()
+		if err := handler.UndoCheck(ctx, env, effects); err != nil {
+			t.Fatal(err)
+		}
+		undone := 0
+		for _, e := range slices.Backward(effects) {
+			if e.State == core.EffectSkipped {
+				continue
+			}
+			obs, err := handler.Observe(ctx, env, e)
+			if err != nil || !dstate.SameState(obs.Current.State, e.Post.State) {
+				t.Fatalf("the undo stops at %s: it is %s now (%v), and was %s after the restart", e.Resource, obs.Current.State, err, e.Post.State)
+			}
+			if _, err := handler.Inverse(ctx, env, e); err != nil {
+				t.Fatal(err)
+			}
+			undone++
+		}
+		o, _ := d.container(owner)
+		u, _ := d.container(user)
+		if undone != 2 || !o.State.Running || !u.State.Running || !startedBefore(o, u) {
+			t.Errorf("after the undo of %d effects %s is %+v and %s is %+v, want the user running since after the owner", undone, owner, o.State, user, u.State)
 		}
 	}
 }

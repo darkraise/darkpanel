@@ -482,8 +482,15 @@ func (v composeVerb) Verify(ctx context.Context, _ core.Env, in ComposeInput, _ 
 	return nil
 }
 
+// Observe takes a restarted container that still runs for unchanged, whenever it
+// started: the undo starts only stopped ones, and then restarts those that use the
+// network of one, whose own effects it may not have come to yet.
 func (v composeVerbUndo) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
-	return v.k.observe(ctx, env, e)
+	obs, err := v.k.observe(ctx, env, e)
+	if err == nil && e.State == core.EffectMade && e.Post != nil && runs(obs.Current.State) && runs(e.Post.State) {
+		obs.Current = *e.Post
+	}
+	return obs, err
 }
 
 func (v composeVerbUndo) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {

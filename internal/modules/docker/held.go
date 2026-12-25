@@ -91,10 +91,7 @@ func (k dk) refuseGoneUndo(ctx context.Context, e core.Effect) error {
 	if !ok {
 		return nil
 	}
-	var before struct {
-		Running bool `json:"running"`
-	}
-	if err := json.Unmarshal(e.Before.State, &before); err != nil || !before.Running {
+	if !runs(e.Before.State) {
 		return nil
 	}
 	c, err := k.d.docker.InspectContainer(ctx, id)
@@ -102,6 +99,14 @@ func (k dk) refuseGoneUndo(ctx context.Context, e core.Effect) error {
 		return nil
 	}
 	return k.refuseGone(ctx, c)
+}
+
+// runs reports whether state is that of a running container.
+func runs(state json.RawMessage) bool {
+	var doc struct {
+		Running bool `json:"running"`
+	}
+	return json.Unmarshal(state, &doc) == nil && doc.Running
 }
 
 // nameOf is the object of an effect for a person: by its name, or by its short ID
