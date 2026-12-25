@@ -501,7 +501,7 @@ func TestTaskApplyFails(t *testing.T) {
 		rowAfter string
 	}{
 		{"the task failed", true, taskRowFailed, 0, string(errcode.Unavailable), taskRowFailed},
-		{"the process died before its deadline", true, taskRowRunning, 0, string(errcode.Internal), taskRowFailed},
+		{"the process died before its deadline", true, taskRowRunning, 0, string(errcode.Unavailable), taskRowFailed},
 		{"the unit outran its deadline", true, taskRowRunning, tskTimeout + time.Second,
 			string(errcode.DeadlineExceeded), taskRowFailed},
 	}
@@ -613,7 +613,7 @@ func TestTaskReadsForModules(t *testing.T) {
 	}{
 		{"succeeded", taskRowSucceeded, 0, core.ChangeError{}, false},
 		{"failed", taskRowFailed, 0, core.ChangeError{Code: string(errcode.Unavailable), Message: mirror}, false},
-		{"died", taskRowRunning, 0, core.ChangeError{Code: string(errcode.Internal), Message: "the task ended without recording a result"}, true},
+		{"died", taskRowRunning, 0, core.ChangeError{Code: string(errcode.Unavailable), Message: "the task ended without recording a result"}, true},
 		{"outran its time", taskRowRunning, tskTimeout + time.Second,
 			core.ChangeError{Code: string(errcode.DeadlineExceeded), Message: "the task did not finish within 5m0s"}, true},
 		{"never started", "", 0, core.ChangeError{Code: string(errcode.Unavailable), Message: "the task unit did not start"}, true},

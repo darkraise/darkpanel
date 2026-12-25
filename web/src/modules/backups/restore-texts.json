@@ -293,7 +293,7 @@
       "message": "cannot drop table public.orders because other objects depend on it: view public.newer depends on table public.orders; database shop is as it was before; drop them first, or restore into a new database; snapshot 9e7b1c04aa3f5d2286c1f07be94a3d5810b7c6e2f4a98d31705ebc8264fd19a3 holds what was there before"
     },
     "cutOff": {
-      "code": "internal",
+      "code": "unavailable",
       "message": "the restore was cut off and its load was rolled back: database shop is as it was before; snapshot 9e7b1c04aa3f5d2286c1f07be94a3d5810b7c6e2f4a98d31705ebc8264fd19a3 holds what was there before"
     },
     "gained": {

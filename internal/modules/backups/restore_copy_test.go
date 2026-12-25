@@ -900,8 +900,8 @@ func TestRestoreCopyCutOff(t *testing.T) {
 		}
 		cv = r.until(cv.ID, ended)
 		r.fake.restore = nil
-		if cv.State != core.StateFailed {
-			t.Fatalf("a restore cut off (with its host: %t) ended %s: %+v, want failed", host, cv.State, cv.Error)
+		if cv.State != core.StateFailed || cv.Error == nil || cv.Error.Message != "the task ended without recording a result" {
+			t.Fatalf("a restore cut off (with its host: %t) ended %s: %+v, want failed because its task ended", host, cv.State, cv.Error)
 		}
 		if kept := r.kept(); !slices.Contains(kept, cv.ID) {
 			t.Fatalf("the restores tree holds %q, want what restore %s wrote", kept, cv.ID)

@@ -195,7 +195,8 @@ func (e *Engine) followTask(ctx context.Context, changeID, op string, attempt in
 		case r.state == taskRowFailed:
 			return taskEnd{Row: taskRowFailed, Err: &core.ChangeError{Code: r.code, Message: r.message}}, nil
 		case r.state == taskRowRunning:
-			ce := &core.ChangeError{Code: string(errcode.Internal), Message: taskDied}
+			// Not errcode.Internal, whose message nobody is shown.
+			ce := &core.ChangeError{Code: string(errcode.Unavailable), Message: taskDied}
 			if !now.Before(r.started.Add(timeout)) {
 				ce = &core.ChangeError{Code: string(errcode.DeadlineExceeded), Message: taskOverdue + timeout.String()}
 			}
