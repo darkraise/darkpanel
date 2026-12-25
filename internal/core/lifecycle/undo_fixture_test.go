@@ -306,6 +306,9 @@ func (h ufxResetHandler) Verify(context.Context, core.Env, ufxResetIn, ufxResetO
 
 type ufxModule struct{ s *ufxStore }
 
+// refUfxTake is compensated by another action: it has no undo handler either.
+var refUfxTake = core.ActionRef{Name: "ufx.item.take", Version: 1}
+
 func (m ufxModule) Manifest() core.Manifest {
 	return core.Manifest{ID: "ufx", Version: 1, Actions: []core.ActionDef{
 		core.DefineMutating(core.ActionSpec{
@@ -314,6 +317,10 @@ func (m ufxModule) Manifest() core.Manifest {
 		core.DefineMutating(core.ActionSpec{
 			Name: refUfxReset.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
 			LockKeys: []string{ufxKey}, ForwardOnly: true, Converges: true,
+		}, ufxResetHandler(m)),
+		core.DefineMutating(core.ActionSpec{
+			Name: refUfxTake.Name, Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
+			LockKeys: []string{ufxKey}, CompensatedBy: refUfxReset.Name,
 		}, ufxResetHandler(m)),
 	}}
 }

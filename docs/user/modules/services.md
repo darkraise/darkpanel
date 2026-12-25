@@ -60,12 +60,12 @@ create. Each command below is the generated command of one action, and the
 | `services.unit.get` | `darkpanel services unit get` | Shows one unit: state, memory, tasks, restarts, start time, drop-in paths and, for an admin, the unit file text up to 64 KiB, since a unit can hold secrets. | Nothing; it only reads. |
 | `services.journal.query` | `darkpanel services journal query` | Reads a page of journal entries by unit, priority, time range and message text. | Nothing; it only reads. |
 | `services.journal-follow` | `darkpanel services journal-follow` | Follows the journal with the same filters, starting with the last `--lines` entries (100 by default, at most 500). | Nothing; it only reads. |
-| `services.unit.start` | `darkpanel services unit start` | Starts a service, socket or timer. | Nothing. Undo with `change undo`, which stops it. |
-| `services.unit.stop` | `darkpanel services unit stop` | Stops a service, socket or timer. | Nothing. Undo with `change undo`, which starts it. |
+| `services.unit.start` | `darkpanel services unit start` | Starts a service, socket or timer. | Nothing. `change undo` cannot reverse it; stop it with `services.unit.stop`. |
+| `services.unit.stop` | `darkpanel services unit stop` | Stops a service, socket or timer. | Nothing. `change undo` cannot reverse it; start it with `services.unit.start`. |
 | `services.unit.restart` | `darkpanel services unit restart` | Restarts a service, socket or timer. | Nothing; a restart cannot be undone. |
 | `services.unit.reload` | `darkpanel services unit reload` | Reloads the configuration of a unit that runs. | Nothing; a reload cannot be undone. |
-| `services.unit.enable` | `darkpanel services unit enable` | Enables a unit at boot. | Nothing. Undo with `change undo`. |
-| `services.unit.disable` | `darkpanel services unit disable` | Disables a unit at boot. | Nothing. Undo with `change undo`. |
+| `services.unit.enable` | `darkpanel services unit enable` | Enables a unit at boot. | Nothing. `change undo` cannot reverse it; disable it with `services.unit.disable`. |
+| `services.unit.disable` | `darkpanel services unit disable` | Disables a unit at boot. | Nothing. `change undo` cannot reverse it; enable it with `services.unit.enable`. |
 
 ```sh
 darkpanel services unit list --host web-1 --type service --state failed

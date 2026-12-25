@@ -30,6 +30,7 @@ test.each([
   ["a failed one", { state: "failed" }, true],
   ["an interrupted one", { state: "interrupted" }, true],
   ["one that needs repair", { state: "needs_repair" }, true],
+  ["a change whose action has no undo", { noUndo: true }, false],
   ["a revertible change", { class: "revertible" }, false],
   ["a composite", { class: "composite" }, false],
   ["an owned change", { owner: "engine" }, false],

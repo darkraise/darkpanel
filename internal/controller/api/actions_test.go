@@ -446,7 +446,7 @@ func TestChangeRoutes(t *testing.T) {
 
 	rec = h.serve(withToken(request("GET", "/api/v1/changes/c1", ""), token))
 	recs = append(recs, rec)
-	want := `{"id":"c1","hostId":null,"action":"demo.item.remove","version":1,"class":"compensable","state":"completed","actor":"user:u1","createdAt":"2026-10-17T12:05:00Z","updatedAt":"2026-10-17T12:05:00Z","revertDeadline":null,"output":null,"error":null,"compensatedBy":null,"parentChangeId":null,"owner":null,"repairedBy":null,"repairOutcome":null,"override":null}`
+	want := `{"id":"c1","hostId":null,"action":"demo.item.remove","version":1,"class":"compensable","state":"completed","actor":"user:u1","createdAt":"2026-10-17T12:05:00Z","updatedAt":"2026-10-17T12:05:00Z","revertDeadline":null,"output":null,"error":null,"compensatedBy":null,"parentChangeId":null,"owner":null,"repairedBy":null,"repairOutcome":null,"override":null,"noUndo":true}`
 	if rec.Code != 200 || rec.Body.String() != want || last.method != "Change" || last.changeID != "c1" {
 		t.Errorf("get: %d %s (dispatched %+v)", rec.Code, rec.Body, last)
 	}

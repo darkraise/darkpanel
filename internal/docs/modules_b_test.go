@@ -2,6 +2,7 @@ package docs_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -168,6 +169,32 @@ func TestDnPagesNameEveryAction(t *testing.T) {
 			}
 			dcMentions(t, p.path, names...)
 		})
+	}
+}
+
+// TestDnUndoIsPromisedOnlyWhereThereIsOne checks that no page sends its reader
+// to `change undo` for an action without an undo handler.
+func TestDnUndoIsPromisedOnlyWhereThereIsOne(t *testing.T) {
+	reg, err := registry.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	undoes := map[string]bool{}
+	for _, a := range reg.Actions() {
+		undoes[a.Spec.Name] = a.Handler.Inverse != nil
+	}
+	pages, err := filepath.Glob(filepath.Join(dcRoot(t), "docs/user/modules/*.md"))
+	if err != nil || len(pages) == 0 {
+		t.Fatalf("docs: module pages %v, %v", pages, err)
+	}
+	for _, page := range pages {
+		page = "docs/user/modules/" + filepath.Base(page)
+		for line := range strings.Lines(dcRead(t, page)) {
+			name, _, ok := strings.Cut(strings.TrimPrefix(line, "| `"), "` |")
+			if undo, action := undoes[name]; ok && action && !undo && strings.Contains(line, "Undo with `change undo`") {
+				t.Errorf("%s promises an undo of %s, which has none", page, name)
+			}
+		}
 	}
 }
 

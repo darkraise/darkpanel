@@ -267,7 +267,11 @@ func (s *Server) ownChange(p core.Principal, v core.ChangeView) changeResponse {
 		hideWords(p, v.HostID, &e)
 		v.Error = &e
 	}
-	return toChange(v)
+	c := toChange(v)
+	if def, ok := s.cfg.Registry.Action(core.ActionRef{Name: v.Action, Version: v.Version}); ok {
+		c.NoUndo = v.Class == core.ClassCompensable && def.Handler.Inverse == nil
+	}
+	return c
 }
 
 // hideWords leaves out of e, in place, what is for admins of hostID when p is

@@ -301,7 +301,11 @@ func undoRefusal(ctx context.Context, q queryer, f changeFacts, def core.ActionD
 		return errcode.New(errcode.ChangeBusy,
 			fmt.Sprintf("change %s repairs change %s; repair or release change %s", f.id, f.repairs, f.repairs))
 	case f.class != core.ClassCompensable || def.Handler.Inverse == nil:
-		return errcode.New(errcode.ChangeNotPending, fmt.Sprintf("change %s has no undo handler", f.id))
+		text := fmt.Sprintf("change %s has no undo handler", f.id)
+		if def.Spec.CompensatedBy != "" {
+			text += "; use " + def.Spec.CompensatedBy + " instead"
+		}
+		return errcode.New(errcode.ChangeNotPending, text)
 	}
 	if f.state == core.StateReverted || undoable(f.state) {
 		return nil

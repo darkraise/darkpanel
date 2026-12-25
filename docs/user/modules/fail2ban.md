@@ -56,11 +56,11 @@ create. Each command below is the generated command of one action, and the
 |---|---|---|---|
 | `fail2ban.status.get` | `darkpanel fail2ban status get` | Reads fail2ban's version, service state, jails, settings, and whether CrowdSec is installed. | Nothing; it only reads. |
 | `fail2ban.ban.list` | `darkpanel fail2ban ban list` | Lists the banned addresses per jail, with each ban's start and end. | Nothing; it only reads. |
-| `fail2ban.package.install` | `darkpanel fail2ban package install` | Writes Darkpanel's settings, then installs `fail2ban` and `python3-systemd` and starts fail2ban. | Nothing. Undo with `change undo`, which removes the packages. |
-| `fail2ban.package.remove` | `darkpanel fail2ban package remove` | Removes `fail2ban` and `python3-systemd`; Darkpanel's settings file stays, and so do the packages that came with them, until `apt autoremove`. | Nothing. Undo with `change undo`. |
+| `fail2ban.package.install` | `darkpanel fail2ban package install` | Writes Darkpanel's settings, then installs `fail2ban` and `python3-systemd` and starts fail2ban. | Nothing. `change undo` cannot reverse it; remove the packages with `fail2ban.package.remove`. |
+| `fail2ban.package.remove` | `darkpanel fail2ban package remove` | Removes `fail2ban` and `python3-systemd`; Darkpanel's settings file stays, and so do the packages that came with them, until `apt autoremove`. | Nothing. `change undo` cannot reverse it; install them again with `fail2ban.package.install`. |
 | `fail2ban.settings.apply` | `darkpanel fail2ban settings apply` | Writes the jail settings and reloads fail2ban. | Nothing. Undo with `change undo`, which puts the previous settings back. |
-| `fail2ban.ban.add` | `darkpanel fail2ban ban add` | Bans an address in a jail. | Nothing. Undo with `change undo`. |
-| `fail2ban.ban.remove` | `darkpanel fail2ban ban remove` | Unbans an address in a jail. | Nothing. Undo with `change undo`. |
+| `fail2ban.ban.add` | `darkpanel fail2ban ban add` | Bans an address in a jail. | Nothing. `change undo` cannot reverse it; unban it with `fail2ban.ban.remove`. |
+| `fail2ban.ban.remove` | `darkpanel fail2ban ban remove` | Unbans an address in a jail. | Nothing. `change undo` cannot reverse it; ban it again with `fail2ban.ban.add`. |
 
 ```sh
 darkpanel fail2ban package install --host web-1

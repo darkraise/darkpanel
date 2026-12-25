@@ -145,8 +145,8 @@ an admin of the host. It needs a step-up code, so run it from the web UI.
 
 `databases.instance.start`, `.stop` and `.restart` act on the instance's
 container and need `operate` on the host. A stop gives the engine 30 seconds
-to shut down. Start and stop are each other's undo: there is no Undo
-button, you run the other one. A start of a running instance and a stop of
+to shut down. A stop takes a start back, and a start a stop: there is
+no Undo button, you run the other one. A start of a running instance and a stop of
 a stopped one are refused, and a restart cannot be undone.
 
 A start or restart waits up to 75 seconds for the instance to report
@@ -401,8 +401,8 @@ a step-up cannot run with an API token, so it runs from the web UI.
 | Name | CLI | Kind | Minimum scope | What it does |
 |---|---|---|---|---|
 | `databases.instance.create` | `darkpanel databases instance create` | Compensable | `admin` on the host | Creates an instance with its first database and owner. The undo removes it and keeps the data volume. |
-| `databases.instance.start` | `darkpanel databases instance start` | Compensable | `operate` on the host | Starts an instance. Its undo is a stop. |
-| `databases.instance.stop` | `darkpanel databases instance stop` | Compensable | `operate` on the host | Stops an instance. Its undo is a start. |
+| `databases.instance.start` | `darkpanel databases instance start` | Compensable, no undo | `operate` on the host | Starts an instance. A stop takes it back. |
+| `databases.instance.stop` | `darkpanel databases instance stop` | Compensable, no undo | `operate` on the host | Stops an instance. A start takes it back. |
 | `databases.instance.restart` | `darkpanel databases instance restart` | Compensable, no undo | `operate` on the host | Restarts an instance. |
 | `databases.instance.update` | `darkpanel databases instance update` | Compensable | `operate` on the host | Pulls an instance's image and recreates its container from it. The undo restores the previous image. |
 | `databases.instance.autoupdate` | `darkpanel databases instance autoupdate` | Compensable | `admin` on the host | Sets or turns off an instance's daily automatic update window. The undo restores the previous setting. |

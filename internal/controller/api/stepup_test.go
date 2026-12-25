@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/controller/auth"
@@ -211,6 +212,25 @@ func TestUndoNeedsStepUp(t *testing.T) {
 	}
 	if calls != 3 {
 		t.Errorf("the dispatcher's Undo ran %d times, want 3", calls)
+	}
+}
+
+// TestChangeSaysThatItHasNoUndo checks that a change says when its action has
+// no undo handler, so that the page offers no undo that can only be refused.
+func TestChangeSaysThatItHasNoUndo(t *testing.T) {
+	var calls int
+	h := stepUpChanges(t, core.StateCompleted, map[string]string{
+		"cjob": "jobs.job.delete", "crun": "jobs.job.run", "csudo": "users.sudo.remove", "cgate": "surv.gate.set", "cgone": "gone.item.add",
+	}, &calls)
+	session, csrf := h.login()
+	for id, want := range map[string]bool{"cjob": false, "crun": true, "csudo": true, "cgate": false, "cgone": false} {
+		rec := h.serve(withSession(request("GET", "/api/v1/changes/"+id, ""), session, csrf))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("change %s: %d %s", id, rec.Code, rec.Body)
+		}
+		if got := strings.Contains(rec.Body.String(), `"noUndo":true`); got != want {
+			t.Errorf("change %s: noUndo %v, want %v: %s", id, got, want, rec.Body)
+		}
 	}
 }
 

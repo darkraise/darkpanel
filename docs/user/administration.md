@@ -257,6 +257,10 @@ see.
   that is wrong, and the change is the other's. A confirm, a revert, an undo or
   another act on a change gets this error too when the change is found on another
   host than a moment before, and then changes nothing.
+- `darkpanel change undo <id>` takes a change back, and so does **Undo** on its
+  page. Not every action has such an undo: where it has none, the page shows no
+  **Undo**, and the command names the action that takes the change back, when
+  there is one.
 
 ## Audit log
 
