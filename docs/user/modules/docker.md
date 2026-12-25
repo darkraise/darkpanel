@@ -331,7 +331,9 @@ again itself, although Docker shows it as running all the time. So:
   those that Compose leaves without a network, also outside the project, with the
   time that each was made with. An up does so when it starts a stopped container
   again. The plan names each. When one does not start again, the change fails and
-  names it and those that run without a network now;
+  names it and those that run without a network now. A start or restart of a
+  container has 45 seconds in all. When a long chain of containers that are slow to
+  stop needs more, it fails and names the container that you restart then;
 - Compose does not know which of two services comes first when one names the
   other's container, as `network_mode: container:vpn` does, and its restart can
   leave that one stopped. `docker.compose.restart` then restarts what Compose left,

@@ -159,6 +159,49 @@ func TestContainerRestartNamesAllThatFail(t *testing.T) {
 	}
 }
 
+// nuDeadline is a context whose deadline comes nearer with each container that dies
+// only when it is killed.
+type nuDeadline struct {
+	context.Context
+	d *nuDocker
+}
+
+func (c nuDeadline) Deadline() (time.Time, bool) {
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
+	return time.Now().Add(45*time.Second - time.Duration(len(c.d.timeouts))*(stopTimeout+time.Second/4)), true
+}
+
+// A restart that is cut off would keep the lock of the host's Docker.
+func TestContainerRestartOfALongChainEndsInTime(t *testing.T) {
+	h, k, _ := crSetup(t, true)
+	of := "web"
+	for _, name := range []string{"one", "two", "three", "four", "five"} {
+		h.docker.put(dkContainer(name, dkRunning, nuUses(of)))
+		of = name
+	}
+	d := &nuDocker{fakeDocker: h.docker}
+	k.d.docker = d
+	h.clock.Advance(time.Minute)
+	_, err := k.containerRestart().Handler.Apply(nuDeadline{context.Background(), d}, h.env("c1"), crIn("web"))
+	const want = "container web runs, but container four, which uses the network of another one, was not restarted after it and has none now: " +
+		"the change had no time left for it; restart it now; container five runs without a network now"
+	if got := errcode.From(err); got.Code != errcode.DockerNotPossible || got.Detail != want {
+		t.Errorf("the change says %s: %q, want %q", got.Code, got.Detail, want)
+	}
+	for _, e := range h.journal.effects() {
+		var name string
+		for _, n := range []string{"web", "one", "two", "three", "four", "five"} {
+			if e.Resource == containerResource(dkID(n)) {
+				name = n
+			}
+		}
+		if want := map[bool]core.EffectState{true: core.EffectSkipped, false: core.EffectMade}[name == "four" || name == "five"]; e.State != want {
+			t.Errorf("the effect on %s is %s, want %s", name, e.State, want)
+		}
+	}
+}
+
 // nuFailing fails to restart one container, or two.
 type nuFailing struct {
 	*crDocker

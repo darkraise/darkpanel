@@ -227,6 +227,12 @@ func (k dk) reconnect(ctx context.Context, done string, owners, users []dockerap
 		if len(next) == 0 {
 			break
 		}
+		// A restart that the deadline cuts off would leave the host's Docker locked.
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < max(timeout, stopTimeout)+3*time.Second {
+			failed = append(failed, next...)
+			first = cmp.Or(first, error(errcode.New(errcode.DockerNotPossible, "the change had no time left for it; restart it now")))
+			break
+		}
 		for i, err := range k.restartAll(ctx, next, timeout) {
 			if err == nil {
 				continue
