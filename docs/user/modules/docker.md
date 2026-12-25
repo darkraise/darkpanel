@@ -723,20 +723,27 @@ project inside the window once the daily check finds an update, as a change
 by `system:auto-update`. A Git stack's project is updated with
 `stacks.stack.update` and a database instance with
 `databases.instance.update`. The window is read on the host's clock in the
-time zone the host has at that moment. Each project gets one automatic
-attempt per new image, whatever its result: a refused plan counts, and so
-does an update that was cut off, which shows as `started`. An attempt that a
-registry refused, with `docker.registry_refused`, counts no more once somebody
-signed the host in or a registry took its sign-in again. While another
-change or a backup run holds the project, or a container outside it that would
-restart after the update, the update waits; it runs once they are free, if the
-window is still open. The projects of a host that are
-neither stacks nor databases are updated one after another: on a host with
-many of them, make their windows long enough for all. A failed automatic
-update is rolled back and sends one `image.auto_update_failed` notification;
-after any other failure the next attempt waits for a newer image than those of
-the last one. When the rollback fails too, the change needs repair and
-`change.failed` is sent as well.
+time zone the host has at that moment.
+
+Nobody reads the plan of an automatic update, so the plan that sets the window
+names the containers outside the project that use the network of one in it, such as
+a VPN. An update that makes that one anew can leave them running without a network,
+and neither its result nor a notification says so. Keep such containers in one
+project with it, or leave its window off and update it yourself.
+
+Each project gets one automatic attempt per new image, whatever its result: a
+refused plan counts, and so does an update that was cut off, which shows as
+`started`. An attempt that a registry refused, with `docker.registry_refused`,
+counts no more once somebody signed the host in or a registry took its sign-in
+again. While another change or a backup run holds the project, or a container
+outside it that would restart after the update, the update waits; it runs once
+they are free, if the window is still open. The projects of a host that are
+neither stacks nor databases are updated one after another: on a host with many
+of them, make their windows long enough for all. A failed automatic update is
+rolled back and sends one `image.auto_update_failed` notification; after any
+other failure the next attempt waits for a newer image than those of the last
+one. When the rollback fails too, the change needs repair and `change.failed`
+is sent as well.
 
 ## Registry sign-ins
 

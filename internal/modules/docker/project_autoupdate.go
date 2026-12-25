@@ -13,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // windowEffectPrefix starts the resource of a project's window effect.
@@ -49,43 +50,69 @@ func windowDoc(w autoupdate.Window) core.StateDoc {
 	return core.StateDoc{State: b}
 }
 
-// check returns the project's window now and the one in asks for, or the
+// outsideLines name the containers outside a project that use the network of one in
+// it, which an update may make anew. Nobody reads the plan of an automatic one.
+func (h projectAutoUpdateHandler) outsideLines(ctx context.Context, project projectRow) []core.DiffLine {
+	var users []dockerapi.ContainerJSON
+	cs, err := h.k.composeContainersOf(ctx, project.Name)
+	if err == nil {
+		users, err = h.k.networkUsers(ctx, cs...)
+	}
+	if err != nil {
+		return []core.DiffLine{{Op: " ", Text: "Docker did not say which containers outside the project use the network of one in it; an update can leave those without one"}}
+	}
+	fates := map[string]fate{}
+	for _, c := range cs {
+		fates[c.ID] = remade
+	}
+	outside := notIn(cs, users)
+	if projectOwnerOf(project.Name, project.Directory) == ownerStacks {
+		// The update of a stack restarts none of them, as that of a project does no paused one.
+		for i := range outside {
+			outside[i].State.Paused = true
+		}
+	}
+	lines, _ := networkLines(cs, outside, fates)
+	return lines
+}
+
+// check returns the project, its window now and the one in asks for, or the
 // refusal. Only a docker project or a stack's project takes a window here:
 // a database instance's is its own setting, and Darkpanel's other projects
 // are updated by nobody. It sets nothing, so its refusals are Definite.
-func (h projectAutoUpdateHandler) check(ctx context.Context, env core.Env, in ProjectAutoUpdateInput) (now, want autoupdate.Window, err error) {
+func (h projectAutoUpdateHandler) check(ctx context.Context, env core.Env, in ProjectAutoUpdateInput) (row projectRow, now, want autoupdate.Window, err error) {
 	if !composeProjectPattern.MatchString(in.Project) {
-		return now, want, composeInvalid("/project", "project must be lowercase letters, digits, - and _, starting with a letter or digit")
+		return row, now, want, composeInvalid("/project", "project must be lowercase letters, digits, - and _, starting with a letter or digit")
 	}
 	want = autoupdate.Window{Start: in.Start, End: in.End}
 	var fe *autoupdate.FieldError
 	if err := autoupdate.Check(want); errors.As(err, &fe) {
-		return now, want, composeInvalid("/"+fe.Field, fe.Message)
+		return row, now, want, composeInvalid("/"+fe.Field, fe.Message)
 	}
 	row, ok, err := h.k.findProject(ctx, env, in.Project)
 	if err != nil {
-		return now, want, core.Definite(err)
+		return row, now, want, core.Definite(err)
 	}
 	if !ok {
-		return now, want, refuse(errcode.NotFound, "project %s is not known on this host, and no container on it belongs to one of that name", in.Project)
+		return row, now, want, refuse(errcode.NotFound, "project %s is not known on this host, and no container on it belongs to one of that name", in.Project)
 	}
 	switch owner := projectOwnerOf(row.Name, row.Directory); {
 	case owner == ownerDatabases:
-		return now, want, refuse(errcode.DockerOwned, "project %s belongs to module databases; set its window on the database instance", row.Name)
+		return row, now, want, refuse(errcode.DockerOwned, "project %s belongs to module databases; set its window on the database instance", row.Name)
 	case !projectUpdatable(row.Name, row.Directory):
-		return now, want, refuse(errcode.DockerOwned, "project %s is reserved for Darkpanel", row.Name)
+		return row, now, want, refuse(errcode.DockerOwned, "project %s is reserved for Darkpanel", row.Name)
 	}
 	if now, err = autoupdate.GetWindow(ctx, env.DB, in.Project); err != nil {
-		return now, want, core.Definite(err)
+		return row, now, want, core.Definite(err)
 	}
 	if now == want {
-		return now, want, composeInvalid("/start", "automatic updates of project "+in.Project+" are already "+want.String())
+		return row, now, want, composeInvalid("/start", "automatic updates of project "+in.Project+" are already "+want.String())
 	}
-	return now, want, nil
+	return row, now, want, nil
 }
 
 func (h projectAutoUpdateHandler) Plan(ctx context.Context, env core.Env, in ProjectAutoUpdateInput) (core.PlanOutcome, error) {
-	now, want, err := h.check(ctx, env, in)
+	row, now, want, err := h.check(ctx, env, in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -96,13 +123,14 @@ func (h projectAutoUpdateHandler) Plan(ctx context.Context, env core.Env, in Pro
 	if !want.Off() {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "inside the window, an image update the daily check finds pulls the project's images " +
 			"and recreates its containers; a failed update is rolled back and not tried again for the same images"})
+		diff = append(diff, h.outsideLines(ctx, row)...)
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%s", in.Project, now.Start, now.End, want.Start, want.End))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
 }
 
 func (h projectAutoUpdateHandler) Apply(ctx context.Context, env core.Env, in ProjectAutoUpdateInput) (ProjectAutoUpdate, error) {
-	now, want, err := h.check(ctx, env, in)
+	_, now, want, err := h.check(ctx, env, in)
 	if err != nil {
 		return ProjectAutoUpdate{}, err
 	}
