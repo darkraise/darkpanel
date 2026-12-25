@@ -66,7 +66,8 @@ var causes = []struct {
 	{lazyregexp.New(`cannot join network namespace of a non running container|namespace path: lstat /proc/\d+/ns/net`), "a container starts only while the one whose network it uses runs"},
 	{lazyregexp.New(`error gathering device information`), "a device that the container uses is not on this host"},
 	{lazyregexp.New(`unknown or invalid runtime name|could not select device driver`), "a runtime or device driver that the container needs is not installed on this host"},
-	{lazyregexp.New(`bind source path does not exist`), "a file or directory of this host that the container mounts does not exist"},
+	// A restart that finds the source of a mount missing says no more than that.
+	{lazyregexp.New(`bind source path does not exist|Cannot restart container \S+: no such file or directory(?:\s*\n|\s*$)`), "a file or directory of this host that the container mounts does not exist"},
 	{lazyregexp.New(`(?is)(?:OCI runtime|runc).*(?:apparmor|permission denied|operation not permitted)`), "the kernel or AppArmor does not permit what the container needs"},
 }
 

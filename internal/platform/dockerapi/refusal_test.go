@@ -55,6 +55,9 @@ func TestCause(t *testing.T) {
 		"Cannot restart container placeholder: namespace path: lstat /proc/949570/ns/net: no such file or directory":                      "only while the one whose network it uses runs",
 		"unknown or invalid runtime name: placeholder":                                                                                    "a runtime",
 		`invalid mount config for type "bind": bind source path does not exist: /placeholder`:                                             "that the container mounts does not exist",
+		"Cannot restart container placeholder: no such file or directory":                                                                 "that the container mounts does not exist",
+		"Error response from daemon: Cannot restart container placeholder: no such file or directory\n":                                   "that the container mounts does not exist",
+		"Cannot restart container placeholder: no such file or directory: placeholder":                                                    "",
 		"failed to create task for container: failed to create shim task: OCI runtime create failed: unable to retrieve OCI runtime error (open /run/placeholder/log.json: no such file or directory): " +
 			`exec: "runc": executable file not found in $PATH: <nil>: unknown`: "",
 		`failed to set up container networking: driver failed programming external connectivity on endpoint placeholder: exec: "docker-proxy": executable file not found in $PATH`: "",
