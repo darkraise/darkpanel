@@ -402,7 +402,8 @@ Three refusals protect objects from a careless change:
   restore has ended, nor can any other container of the volume it works on, and
   that volume cannot be removed. The message names the backup plan or the
   restore. The undo of such a change is refused the same way and can be tried
-  again later.
+  again later. So is a change that restarts such a container because it uses the
+  network of another one.
 - `docker.owned`: a change to an object that carries the label
   `darkpanel.module` is refused. Another Darkpanel module, such as the
   firewall, the reverse proxy or the tunnel connector, created it and manages
@@ -727,8 +728,9 @@ attempt per new image, whatever its result: a refused plan counts, and so
 does an update that was cut off, which shows as `started`. An attempt that a
 registry refused, with `docker.registry_refused`, counts no more once somebody
 signed the host in or a registry took its sign-in again. While another
-change or a backup run holds the project, the update waits; it runs once the
-project is free, if the window is still open. The projects of a host that are
+change or a backup run holds the project, or a container outside it that would
+restart after the update, the update waits; it runs once they are free, if the
+window is still open. The projects of a host that are
 neither stacks nor databases are updated one after another: on a host with
 many of them, make their windows long enough for all. A failed automatic
 update is rolled back and sends one `image.auto_update_failed` notification;

@@ -120,7 +120,9 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 				fates[c.ID] = remade
 			}
 		}
-		lines, _ = networkLines(cs, users, fates)
+		if lines, _, err = v.k.mayReconnect(ctx, cs, users, fates); err != nil {
+			return core.PlanOutcome{}, err
+		}
 		effect := "containers are created or recreated; a recreated container loses its writable layer"
 		switch {
 		case kept && len(services) == 0:

@@ -467,7 +467,13 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 	users = slices.DeleteFunc(users, func(c dockerapi.ContainerJSON) bool {
 		return r.joined(c) != "" && len(notIn(r.Containers, []dockerapi.ContainerJSON{c})) == 0
 	})
-	cut, _ := networkLines(updated, users, fates)
+	cut, _, err := h.k.mayReconnect(ctx, updated, users, fates)
+	if env.Principal.Actor == core.ActorAutoUpdate && errcode.From(err).Code == errcode.BackupsBusy {
+		return core.PlanOutcome{}, refuse(errcode.ChangeBusy, "%s; the automatic update waits", errcode.From(err).Detail)
+	}
+	if err != nil {
+		return core.PlanOutcome{}, err
+	}
 	diff = append(diff, cut...)
 	diff = append(diff,
 		core.DiffLine{Op: " ", Text: "a recreated container loses its writable layer and the networks it was connected to by hand"},

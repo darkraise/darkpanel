@@ -803,3 +803,26 @@ func TestAutomaticPlanWaitsForTheLocks(t *testing.T) {
 		t.Errorf("with every lock free the automatic plan answered %v", err)
 	}
 }
+
+// An automatic update that is refused is not tried again for the same images.
+func TestAutomaticPlanWaitsForABackup(t *testing.T) {
+	ctx := context.Background()
+	w := newUpWorld(t)
+	w.h.docker.put(dkContainer("side", dkRunning, func(c *dockerapi.ContainerJSON) { c.HostConfig.NetworkMode = "container:shop-web-1" }))
+	k := w.h.dk()
+	k.d.held = func(_ context.Context, id string, _ ...string) error {
+		if id == dkID("side") {
+			return errcode.New(errcode.BackupsBusy, "a backup holds container side")
+		}
+		return nil
+	}
+	for actor, want := range map[string]errcode.Code{core.ActorAutoUpdate: errcode.ChangeBusy, "": errcode.BackupsBusy} {
+		_, err := k.composeUpdate().Handler.Plan(ctx, w.env("", actor), json.RawMessage(`{"project":"shop","autoDigest":"sha256:d1"}`))
+		if e := errcode.From(err); e.Code != want || !strings.HasPrefix(e.Detail, "a backup holds container side") || !core.IsDefinite(err) {
+			t.Errorf("the plan of actor %q answers %v, want %s", actor, err, want)
+		}
+	}
+	if a, ok, err := autoupdate.LastAttempt(ctx, w.h.db, "shop"); err != nil || ok {
+		t.Errorf("the plan recorded the attempt %+v, %v", a, err)
+	}
+}

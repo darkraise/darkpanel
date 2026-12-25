@@ -238,6 +238,7 @@ func TestNetworkUsersOfEveryForm(t *testing.T) {
 		taken bool // web cannot start until the undo
 		undo  bool
 		ends  bool // a person brings the network back
+		waits bool // for a backup that holds one outside the project
 	}{
 		"restart of the owner":                  {def: dk.containerRestart, on: nfWeb},
 		"restart of the stopped owner":          {def: dk.containerRestart, on: nfWeb, web: stopped},
@@ -251,7 +252,7 @@ func TestNetworkUsersOfEveryForm(t *testing.T) {
 		"stop of a user of a stopped one":       {def: dk.containerStop, on: "side", web: stopped, undo: true},
 		"undo of a stop of a user":              {def: dk.containerStop, on: "side", undo: true},
 		"removal of the owner":                  {def: dk.containerRemove, on: nfWeb, ends: true},
-		"project restart":                       {def: dk.composeRestart},
+		"project restart":                       {def: dk.composeRestart, waits: true},
 		"project restart, users first":          {def: dk.composeRestart, order: "users first"},
 		"project restart, side by side":         {def: dk.composeRestart, order: "race"},
 		"restart of a stopped project":          {def: dk.composeRestart, web: stopped, order: "race"},
@@ -259,9 +260,9 @@ func TestNetworkUsersOfEveryForm(t *testing.T) {
 		"undo of a project restart that failed": {def: dk.composeRestart, order: "race", taken: true, undo: true},
 		"up that changes nothing":               {def: dk.composeUp},
 		"up that starts the owner":              {def: dk.composeUp, web: stopped},
-		"up that makes the owner anew":          {def: dk.composeUp, stale: true},
+		"up that makes the owner anew":          {def: dk.composeUp, stale: true, waits: true},
 		"down":                                  {def: dk.composeDown, ends: true},
-		"update":                                {def: dk.composeUpdate},
+		"update":                                {def: dk.composeUpdate, waits: true},
 		"undo of an update":                     {def: dk.composeUpdate, undo: true},
 	} {
 		for form, f := range nfForms {
@@ -306,6 +307,9 @@ func TestNetworkUsersOfEveryForm(t *testing.T) {
 				env := w.h.env("chg1")
 				env.Exec = cuExec{Runner: w.h, before: w.compose}
 				refused := err != nil
+				if f.held && f.mode == nil && verb.waits && errcode.From(err).Code != errcode.BackupsBusy {
+					t.Errorf("the plan answers %v while a backup holds %s", err, side)
+				}
 				lines := nuLines(plan)
 				cut := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "-container "+side+" uses the network of container ") })
 				if further := "-container " + chain + " uses the network of container " + side + nuFurther; cut >= 0 && w.now(chain).State.Running &&
