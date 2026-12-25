@@ -40,6 +40,9 @@ export function enrollLink(token: string): string {
   return `${window.location.origin}/enroll#${token}`
 }
 
+// onlyHere tells whether a link to hostname opens on this computer alone.
+export const onlyHere = (hostname: string) => /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/.test(hostname)
+
 const GRANT_ROLE = { viewer: "Viewer", operator: "Operator" } as const
 
 // accessText is a user's access in a line: "Operator on web, db; Viewer on

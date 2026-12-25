@@ -18,7 +18,7 @@ import { EMAIL, WRONG_EMAIL } from "@/lib/form"
 import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SecretClipboard } from "@/components/secret-clipboard"
 import { formatTime } from "@/lib/format"
-import { applied, enrollLink, grantsOf, invitationOf, type AccessDraft } from "@/lib/users"
+import { applied, enrollLink, grantsOf, invitationOf, onlyHere, type AccessDraft } from "@/lib/users"
 
 const USERNAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
 
@@ -103,6 +103,13 @@ export function LinkDialog({ username, invitation, onClose }: { username: string
                 </ClipboardTrigger>
               </div>
             </SecretClipboard>
+            {onlyHere(window.location.hostname) && (
+              <Alert role="status">
+                <AlertDescription>
+                  {`${window.location.origin} opens only on a computer with an SSH tunnel to this port. For anyone else, put an address of the panel that they can reach in its place, such as one from Panel exposure or Tailscale.`}
+                </AlertDescription>
+              </Alert>
+            )}
             <DialogFooter>
               <Button onClick={onClose}>Done</Button>
             </DialogFooter>

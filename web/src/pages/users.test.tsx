@@ -67,6 +67,7 @@ test("UX-1 invite flow: the form plans core.user.invite, the link shows once, fo
   expect(within(link).getByLabelText("Enrollment link").textContent).toBe(`${window.location.origin}/enroll#tok-123`)
   expect(within(link).getByRole("button", { name: "Copy" })).toBeTruthy()
   expect(within(link).getByText(/^Expires /)).toBeTruthy()
+  expect(within(link).getByText(/^http:\/\/localhost(:\d+)? opens only on a computer with an SSH tunnel/)).toBeTruthy()
   await user.click(within(link).getByRole("button", { name: "Done" }))
   await waitFor(() => expect(document.activeElement?.getAttribute("data-username")).toBe("noor"))
   expect(screen.queryByText(/tok-123/)).toBeNull()

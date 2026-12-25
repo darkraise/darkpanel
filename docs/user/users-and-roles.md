@@ -71,7 +71,11 @@ each one.
    login a Tailscale sign-in should match ([Sign-in methods](sign-in.md)).
 4. Review the plan, type the username to confirm, and apply it. Darkpanel
    shows the enrollment link once, with the date it expires, 72 hours later.
-   Copy it and send it to the user.
+   Copy it and send it to the user. The link starts with the address you
+   opened the panel at. One at `127.0.0.1` or `localhost` opens only on a
+   computer with an [SSH tunnel](install.md#reach-the-web-interface) to the same
+   port: for anyone else, put an address that they can reach in its place, such
+   as one from [Panel exposure](modules/panel.md) or Tailscale.
 
 The user opens the link, sets a password, scans the authenticator QR code and
 enters a code, and is then signed in. A used or expired link says "This link
