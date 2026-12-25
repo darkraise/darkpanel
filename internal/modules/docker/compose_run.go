@@ -365,7 +365,8 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		}
 		runErr = v.k.finishRestart(ctx, env, r, cs, runErr)
 	}
-	cutErr := v.k.reconnectCutOff(ctx, "project "+name+" is up", cs, users)
+	// The plan of an up says that nothing restarts the rest of a chain.
+	cutErr := v.k.reconnectCutOff(ctx, "project "+name+" is up", cs, users, v.word == "restart")
 	if err := v.k.settleRestart(ctx, env, effects, runErr != nil || cutErr != nil); err != nil {
 		return ComposeResult{}, errors.Join(runErr, cutErr, err)
 	}

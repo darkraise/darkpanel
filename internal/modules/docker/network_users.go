@@ -337,15 +337,20 @@ func (k dk) cutOff(ctx context.Context, owners, users []dockerapi.ContainerJSON)
 	return out, nil
 }
 
-// reconnectCutOff restarts what cutOff finds of users, and then what lost its
-// network by that, each container once.
-func (k dk) reconnectCutOff(ctx context.Context, done string, owners, users []dockerapi.ContainerJSON) error {
+// reconnectCutOff restarts what cutOff finds of users and, with chain, then what
+// lost its network by that, each container once.
+func (k dk) reconnectCutOff(ctx context.Context, done string, owners, users []dockerapi.ContainerJSON, chain bool) error {
 	for left := users; ; {
 		cut, err := k.cutOff(ctx, owners, left)
 		if err != nil || len(cut) == 0 {
 			return err
 		}
-		if err := notReconnected(done, cut, k.restartAll(ctx, cut, ownTimeout)); err != nil {
+		// One whose owner is cut off too would lose its network again.
+		cut = slices.DeleteFunc(slices.Clone(cut), func(c dockerapi.ContainerJSON) bool {
+			_, waits := ownerIn(cut, c)
+			return waits
+		})
+		if err := notReconnected(done, cut, k.restartAll(ctx, cut, ownTimeout)); err != nil || !chain {
 			return err
 		}
 		left = notIn(cut, left)

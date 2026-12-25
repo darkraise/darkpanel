@@ -312,6 +312,63 @@ func TestComposeReconnectsNetworkUsers(t *testing.T) {
 	}
 }
 
+// Of a chain of containers in a project that use the network of the one before, a
+// run of Compose restarts those that its plan says.
+func TestComposeReconnectsAChainAsPlanned(t *testing.T) {
+	ctx := context.Background()
+	const web, side, chain = "shop-web-1", "shop-side-1", "shop-chain-1"
+	for _, tc := range []struct {
+		verb string
+		def  func(dk) core.ActionDef
+		web  []func(*dockerapi.ContainerJSON)
+		plan []string
+		same bool // chain runs on as before
+	}{
+		{verb: "up", def: dk.composeUp, same: true, plan: []string{
+			"+container " + side + " uses the network of container " + web + ", and is restarted after it",
+			"-container " + chain + " uses the network of container " + side + ", and has none from then on until you restart it"}},
+		{verb: "restart", def: dk.composeRestart, web: []func(*dockerapi.ContainerJSON){dkRunning}},
+	} {
+		w := newUpWorld(t)
+		w.declare(`{"chain": {"image": "nginx:1.27", "network_mode": "container:shop-side-1"}, "side": {"image": "nginx:1.27", "network_mode": "container:shop-web-1"}, "web": `+csNginx+`}`, "")
+		unnetworked := func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil }
+		w.add("web", 1, tc.web...)
+		w.add("side", 1, dkRunning, nuUses(web), unnetworked)
+		w.add("chain", 1, dkRunning, nuUses(side), unnetworked)
+		def := tc.def(w.h.dk())
+		out, err := w.plan(def)
+		if err != nil || !slices.Equal(nuLines(out), tc.plan) {
+			t.Errorf("the plan of %s says %q (%v), want %q", tc.verb, nuLines(out), err, tc.plan)
+		}
+		w.h.clock.Advance(time.Hour)
+		was := nuStarted(t, w.h, chain)
+		d := &nuDocker{fakeDocker: w.h.docker}
+		k := w.h.dk()
+		k.d.docker = d
+		env := w.h.env("chg1")
+		env.Exec = cuExec{Runner: w.h, before: func(c core.Cmd) {
+			switch {
+			case slices.Contains(c.Args, "restart"):
+				for _, name := range []string{chain, side, web} {
+					_ = d.RestartContainer(ctx, name, 0)
+				}
+				was = nuStarted(t, w.h, chain)
+			case slices.Contains(c.Args, "up"):
+				_, _ = d.StartContainer(ctx, web)
+			}
+		}}
+		if _, err := tc.def(k).Handler.Apply(ctx, env, json.RawMessage(cuInput)); err != nil {
+			t.Fatal(err)
+		}
+		webNow, _ := d.container(web)
+		sideNow, _ := d.container(side)
+		chainNow, _ := d.container(chain)
+		if !startedBefore(webNow, sideNow) || (chainNow.State.StartedAt == was) != tc.same || !tc.same && !startedBefore(sideNow, chainNow) {
+			t.Errorf("after %s web started at %s, side at %s and chain at %s, before that at %s", tc.verb, webNow.State.StartedAt, sideNow.State.StartedAt, chainNow.State.StartedAt, was)
+		}
+	}
+}
+
 // nuDocker takes time for a restart and, like Docker, does not start a container
 // without the one whose network it uses. taken is a container whose port another
 // program has.
