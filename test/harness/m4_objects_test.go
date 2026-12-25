@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -187,40 +188,39 @@ func m4dLifecycle(ctx context.Context, t *testing.T, f *fleet) {
 }
 
 // m4dUndoConflict: a container restarted by hand after docker.container.start
-// is not stopped by the undo, which becomes a conflict for the operator.
+// is not stopped by the undo, which is refused before it begins and holds nothing
+// up. An undo that Docker refuses waits for the operator, who releases it.
 func m4dUndoConflict(ctx context.Context, t *testing.T, f *fleet) {
-	const name = "m4-conflict"
-	m4dRun(ctx, t, f, name)
+	const name, other, publish = "m4-conflict", "m4-conflict-port", "127.0.0.1:18099:80"
+	m4dRun(ctx, t, f, name, "-p", publish)
 	m4dAct(ctx, t, f, "docker.container.stop", name)
 	start := m4dAct(ctx, t, f, "docker.container.start", name)
 	m4Docker(ctx, t, f.agent, "restart", name)
 
-	err := m4Undo(ctx, f.api, start.ID)
-	var ue *m4UndoError
-	if !errors.As(err, &ue) || ue.Change.State != "needs_repair" {
-		t.Fatalf("undo of start after a manual restart: %v, want an undo that ended needs_repair", err)
+	if err := m10xRefused(m4Undo(ctx, f.api, start.ID), http.StatusConflict, string(errcode.UndoConflict)); err != nil {
+		t.Fatalf("undo of start after a manual restart: %v", err)
 	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if err := m4Release(ctx, f.api, start.ID, "M4 scenario cleanup"); err != nil {
-			t.Errorf("release %s: %v", start.ID, err)
-		}
-	})
-	effs, err := m4Effects(ctx, f.api, start.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, e := range effs {
-		found = found || (e.State == "unresolved" && e.Reason == "conflict")
-	}
-	if !found {
-		t.Errorf("the effects of %s are %+v, want one unresolved with reason conflict", start.ID, effs)
+	if ch, err := m4Settle(ctx, f.api, start.ID); err != nil || ch.State != core.StateCompleted {
+		t.Errorf("after the refused undo the change is %q (%v), want it completed as before", ch.State, err)
 	}
 	if !m4dRunning(ctx, t, f, name) {
 		t.Error("the refused undo stopped the container")
 	}
+
+	stop := m4dAct(ctx, t, f, "docker.container.stop", name)
+	m4dRun(ctx, t, f, other, "-p", publish)
+	err := m4Undo(ctx, f.api, stop.ID)
+	var ue *m4UndoError
+	if !errors.As(err, &ue) || ue.Change.State != core.StateNeedsRepair {
+		t.Fatalf("undo of stop while another container has the port: %v, want an undo that ended needs_repair", err)
+	}
+	if ue.Change.Error == nil || !strings.Contains(ue.Change.Error.Message, "port 18099 is already in use") {
+		t.Errorf("the undo ended with %+v, want the port that is taken", ue.Change.Error)
+	}
+	if err := m4Release(ctx, f.api, stop.ID, "M4 scenario cleanup"); err != nil {
+		t.Fatal(err)
+	}
+	m4dAct(ctx, t, f, "docker.container.restart", other)
 }
 
 // m4dInspect: inspect redacts every environment value, reveal-env returns
