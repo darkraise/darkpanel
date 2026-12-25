@@ -80,7 +80,8 @@ func ufwChain(_ fwstate.Family, _, chain string) bool {
 // adds to another table's built-in chains repeat on every start and are
 // not compared). A disabled UFW is compared with the result of a stop, over
 // UFW's chains only, so a built-in policy set while UFW is off does not
-// count. A difference marks the host out of sync; after an apply, it fails
+// count, nor does an empty chain on one side: "ufw disable" leaves the one that
+// the Docker block leads to, also when the block goes later. A difference marks the host out of sync; after an apply, it fails
 // verify.
 func (f fw) syncDiffs(cfg fwstate.Config, cur fwstate.Loaded) ([]fwstate.ChainDiff, error) {
 	tr, keep := fwstate.TransReload, restoreKeep
@@ -91,7 +92,13 @@ func (f fw) syncDiffs(cfg fwstate.Config, cur fwstate.Loaded) ([]fwstate.ChainDi
 	if err != nil {
 		return nil, fmt.Errorf("firewall: predict the loaded state of the configuration: %w", err)
 	}
-	return withoutUserChain(cur, f.d.compare(pred, cur, keep)), nil
+	diffs := withoutUserChain(cur, f.d.compare(pred, cur, keep))
+	if !cfg.Enabled {
+		diffs = slices.DeleteFunc(diffs, func(d fwstate.ChainDiff) bool {
+			return len(d.OnlyA)+len(d.OnlyB) == 0 && !d.OrderDiffers && d.PolicyA == d.PolicyB
+		})
+	}
+	return diffs, nil
 }
 
 // withoutUserChain is diffs without DOCKER-USER where Docker uses nftables: the

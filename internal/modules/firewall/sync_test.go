@@ -229,3 +229,19 @@ func TestVerifyDiffs(t *testing.T) {
 		t.Errorf("verifyDiffs = %v, want the prediction's error", err)
 	}
 }
+
+// TestDockerDisableAfterUFWByHand: "ufw disable" by hand leaves the chain of UFW's that the
+// Docker block leads to. It stays, empty, when the integration goes, and stops neither
+// that change nor the next one.
+func TestDockerDisableAfterUFWByHand(t *testing.T) {
+	h := deeNewHost(t)
+	eng := deeEngine(t, h)
+	deeConfirm(t, eng, "firewall.docker.enable", `{}`)
+	deeConfirm(t, eng, "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+	h.ufw([]string{"disable"})
+	deeConfirm(t, eng, "firewall.docker.disable", `{}`)
+	if c := chainOf(h.loaded.V4, "filter", "ufw-user-forward"); c == nil || len(c.Rules) != 0 {
+		t.Fatalf("UFW's chain is %+v, want it left and empty", c)
+	}
+	deeConfirm(t, eng, "firewall.state.enable", `{}`)
+}
