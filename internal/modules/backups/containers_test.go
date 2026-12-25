@@ -51,6 +51,11 @@ func TestContainersThatShareStopAndStartTogether(t *testing.T) {
 		"a client of a client": {[]dockerapi.ContainerJSON{
 			dockerContainer("c1", "shop", "pgdata"), sharing(dockerContainer("last", "shop"), "processes:next"), sharing(dockerContainer("next", "shop"), "network:c1"),
 		}, []string{"last", "next", "c1"}, []string{"c1", "next", "last"}, []string{"compose:shop"}},
+		// Docker keeps a name when the client was made before its owner.
+		"a client that has the name": {[]dockerapi.ContainerJSON{
+			sharing(dockerContainer("last", "shop"), "network:next"), sharing(dockerContainer("next", "shop"), "network:the-c1"),
+			changed(dockerContainer("c1", "shop", "pgdata"), func(c *dockerapi.ContainerJSON) { c.Name = "/the-c1" }),
+		}, []string{"last", "next", "c1"}, []string{"c1", "next", "last"}, []string{"compose:shop"}},
 		// A link holds back only the start.
 		"linked ones": {[]dockerapi.ContainerJSON{
 			linked(dockerContainer("goes-on", "web"), "c1"), linked(dockerContainer("c2", "shop", "pgdata"), "c1"), dockerContainer("c1", "shop", "pgdata"),

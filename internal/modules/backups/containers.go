@@ -34,7 +34,7 @@ func (c container) name() string {
 	return cmp.Or(strings.TrimPrefix(c.Name, "/"), c.ID[:min(len(c.ID), 12)])
 }
 
-// need is a container, by id or name, that another does not start without,
+// need is a container, by its ID, short or not, or its name, that another does not start without,
 // and what of it the other uses, "" when it is only linked to it.
 type need struct{ of, what string }
 
@@ -44,13 +44,13 @@ type need struct{ of, what string }
 func (c container) needs() []need {
 	var out []need
 	for _, n := range []need{{c.HostConfig.NetworkMode, "network"}, {c.HostConfig.PidMode, "processes"}, {c.HostConfig.IpcMode, "IPC"}} {
-		if id, ok := strings.CutPrefix(n.of, "container:"); ok {
-			out = append(out, need{id, n.what})
+		if ref, ok := strings.CutPrefix(n.of, "container:"); ok {
+			out = append(out, need{strings.TrimPrefix(ref, "/"), n.what})
 		}
 	}
 	for _, link := range c.HostConfig.Links {
 		name, _, _ := strings.Cut(link, ":")
-		out = append(out, need{of: name})
+		out = append(out, need{of: strings.TrimPrefix(name, "/")})
 	}
 	return out
 }
@@ -60,7 +60,7 @@ func (c container) mounts(volume string) bool {
 }
 
 // unstoppable says how a stop and a start would not leave c as it was, "" when
-// they do. running has the containers that run, by id and by name.
+// they do. running has the containers that run, as a need has them.
 func (c container) unstoppable(running map[string]int) string {
 	switch {
 	case c.HostConfig.AutoRemove:
@@ -163,7 +163,7 @@ func volumeUsers(ctx context.Context, volume string) (volumeUse, error) {
 func goingDown(running []container, volume string) (down []container, cannot string) {
 	at := map[string]int{}
 	for i, c := range running {
-		at[c.ID], at[c.Name] = i, i
+		at[c.ID[:min(len(c.ID), 12)]], at[c.ID], at[strings.TrimPrefix(c.Name, "/")] = i, i, i
 	}
 	// No chain of containers that need each other is longer than all of them.
 	for range running {

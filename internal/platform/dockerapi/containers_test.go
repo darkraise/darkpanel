@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -206,5 +207,23 @@ func TestStartStopRestartRemove(t *testing.T) {
 	}
 	if !reflect.DeepEqual(seen, want) {
 		t.Fatalf("requests = %q", seen)
+	}
+}
+
+func TestContainerIs(t *testing.T) {
+	c := ContainerJSON{ID: "db" + strings.Repeat("4", 62), Name: "/db"}
+	for ref, want := range map[string][2]bool{ // Is and HasID
+		c.ID:           {true, true},
+		c.ID[:12]:      {true, true},
+		"db":           {true, false},
+		"/db":          {true, false},
+		"db4":          {false, false},
+		"db-1":         {false, false},
+		"":             {false, false},
+		"db444444x444": {false, false},
+	} {
+		if got := [2]bool{c.Is(ref), c.HasID(ref)}; got != want {
+			t.Errorf("%q: %v, want %v", ref, got, want)
+		}
 	}
 }

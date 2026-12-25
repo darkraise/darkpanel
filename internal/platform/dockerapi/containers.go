@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -59,6 +60,20 @@ type ContainerJSON struct {
 	Mounts          []MountPoint
 }
 
+// Is reports whether ref, as a mode "container:<ref>" has it, means c. Docker puts
+// the ID there, but keeps a name or a short ID as it was given when there was no
+// such container yet, and looks for it again at each start.
+func (c ContainerJSON) Is(ref string) bool {
+	return c.HasID(ref) || strings.TrimPrefix(ref, "/") == strings.TrimPrefix(c.Name, "/")
+}
+
+// HasID reports whether ref is the ID of c, whole or short, and not a name, which
+// another container may have later.
+func (c ContainerJSON) HasID(ref string) bool {
+	const short = 12
+	return ref == c.ID || len(ref) >= short && strings.HasPrefix(c.ID, ref)
+}
+
 // ContainerState is a container's run state. StartedAt and FinishedAt are
 // RFC 3339 with nanoseconds; a container that never ran has the zero time.
 type ContainerState struct {
@@ -109,8 +124,8 @@ type ContainerConfig struct {
 }
 
 // HostConfig is the host-dependent configuration of a container. Ports are
-// keyed "<port>/<proto>", for example "80/tcp". A mode "container:<id>" is of
-// one that uses another container's network, processes or IPC, a link is
+// keyed "<port>/<proto>", for example "80/tcp". A mode "container:<ref>" is of
+// one that uses another container's network, processes or IPC, which Is finds, a link is
 // "/<name>:/<own name>/<alias>", and AutoRemove is of one that Docker removes
 // once it has stopped (docker run --rm).
 type HostConfig struct {
