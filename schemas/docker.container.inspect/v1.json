@@ -136,6 +136,10 @@
             "type": "boolean",
             "description": "The running container has no network now, because the one in networkOf stopped, started again or was removed since. A restart gives it the network again, unless that one was removed."
           },
+          "networkGone": {
+            "type": "boolean",
+            "description": "The container in networkOf no longer exists. This one, running or not, does not start again until it is made anew."
+          },
           "project": {
             "type": "string"
           },

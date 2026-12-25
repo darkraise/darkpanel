@@ -39,7 +39,7 @@ Returned in the `output` field of the change that apply returns.
 
 ## jobs.job.delete v1
 
-Delete a job: stop its timer and remove its files.
+Delete a job: stop its timer, end a run in progress and remove its files.
 
 | Operation | Request |
 |---|---|

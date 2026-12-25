@@ -22,7 +22,7 @@
           "version": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
-            "description": "Semantic version to roll out."
+            "description": "Semantic version to roll out, such as 1.3.0 or 1.3.0-beta.1."
           },
           "channel": {
             "type": "string",

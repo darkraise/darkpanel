@@ -204,6 +204,7 @@ Returned in the `output` field of the response.
 | `mounts[].source` | string | yes |  |
 | `mounts[].type` | string | yes |  |
 | `name` | string | yes |  |
+| `networkGone` | boolean | no | The container in networkOf no longer exists. This one, running or not, does not start again until it is made anew. |
 | `networkLost` | boolean | no | The running container has no network now, because the one in networkOf stopped, started again or was removed since. A restart gives it the network again, unless that one was removed. |
 | `networkOf` | string | no | The container whose network this one uses in place of its own: its name, or its short ID when it no longer exists. |
 | `networks` | array of object | yes |  |

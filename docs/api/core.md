@@ -873,7 +873,7 @@ Sent in the `input` field of the request body.
 |---|---|---|---|
 | `channel` | string | yes | Channel the version must be signed for. Values: stable, beta. |
 | `hosts` | array of string | yes | Ids of the hosts to update, in order; the controller's own host always goes first. |
-| `version` | string | yes | Semantic version to roll out. |
+| `version` | string | yes | Semantic version to roll out, such as 1.3.0 or 1.3.0-beta.1. |
 
 ### Output
 

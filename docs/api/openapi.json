@@ -108,6 +108,9 @@
           "id": {
             "type": "string"
           },
+          "noUndo": {
+            "type": "boolean"
+          },
           "output": true,
           "override": true,
           "owner": {
@@ -11659,7 +11662,7 @@
             "uniqueItems": true
           },
           "version": {
-            "description": "Semantic version to roll out.",
+            "description": "Semantic version to roll out, such as 1.3.0 or 1.3.0-beta.1.",
             "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
             "type": "string"
           }
@@ -15677,6 +15680,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "networkGone": {
+            "description": "The container in networkOf no longer exists. This one, running or not, does not start again until it is made anew.",
+            "type": "boolean"
           },
           "networkLost": {
             "description": "The running container has no network now, because the one in networkOf stopped, started again or was removed since. A restart gives it the network again, unless that one was removed.",
@@ -70217,7 +70224,7 @@
             "token": []
           }
         ],
-        "summary": "Delete a job: stop its timer and remove its files."
+        "summary": "Delete a job: stop its timer, end a run in progress and remove its files."
       }
     },
     "/api/v1/hosts/{host}/actions/jobs.job.delete/v1/plan": {
@@ -70275,7 +70282,7 @@
             "token": []
           }
         ],
-        "summary": "Delete a job: stop its timer and remove its files."
+        "summary": "Delete a job: stop its timer, end a run in progress and remove its files."
       }
     },
     "/api/v1/hosts/{host}/actions/jobs.job.disable/v1/apply": {
