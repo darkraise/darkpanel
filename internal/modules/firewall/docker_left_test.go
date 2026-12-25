@@ -88,6 +88,45 @@ func (h *deeHost) issues(t *testing.T) []string {
 	return out
 }
 
+// The undo of a restored snapshot brings back what only the kernel had, also beside a
+// rule that somebody added in the meantime.
+func TestLeftBlockComesBackAfterARestore(t *testing.T) {
+	const foreign = "-A DOCKER-USER -s 203.0.113.9/32 -j RETURN"
+	h := leftHost(t, true)
+	snapshots := deeRead[SnapshotList](t, h, "firewall.snapshots").Snapshots
+	if len(snapshots) < 2 {
+		t.Fatalf("setup: %d snapshots, want the baseline and later ones", len(snapshots))
+	}
+	for i := range snapshots {
+		for _, added := range []bool{false, true} {
+			h := leftHost(t, true)
+			s := deeRead[SnapshotList](t, h, "firewall.snapshots").Snapshots[i]
+			before, eng := h.loaded, deeEngine(t, h)
+			_, cv, err := deePlanApply(t, eng, "firewall.snapshot.restore", `{"id":"`+s.ID+`","manual":true}`)
+			if err != nil || cv.State != core.StatePending {
+				t.Fatalf("snapshot %d: restore = %+v (%+v), %v; want it pending", i, cv, cv.Error, err)
+			}
+			if added {
+				h.addForeign(t, "-I"+foreign[2:])
+			}
+			if cv, err = eng.Revert(context.Background(), eeUser, cv.ID); err != nil || cv.State != core.StateReverted {
+				t.Fatalf("snapshot %d, rule added %t: revert = %+v (%+v), %v; want it reverted", i, added, cv, cv.Error, err)
+			}
+			if added {
+				if got := deeTexts(h, fwstate.V4, "DOCKER-USER"); len(got) == 0 || got[0] != foreign {
+					t.Errorf("snapshot %d: DOCKER-USER is %q after the undo, want the added rule first", i, got)
+				}
+			}
+			for _, d := range deeKernelDiffs(before, h.loaded) {
+				if added && len(d.OnlyA) == 0 && slices.Equal(d.OnlyB, []string{foreign[len("-A DOCKER-USER "):]}) {
+					continue
+				}
+				t.Errorf("snapshot %d, rule added %t, after the undo: %s", i, added, chainDiffText(d))
+			}
+		}
+	}
+}
+
 func TestLeftBlockIsRepairedByThePass(t *testing.T) {
 	h := leftHost(t, true)
 	eng := deeEngine(t, h)

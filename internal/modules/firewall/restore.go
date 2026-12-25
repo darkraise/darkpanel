@@ -252,8 +252,8 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 			rep.Excluded = plan.Excluded
 			return err
 		}
-		// The start of UFW does not bring back a block that its files did not have.
-		if kp.loads && (!snap.State.Enabled || tr == fwstate.TransEnable && len(snap.State.LeftBlock) > 0) {
+		// Neither a start nor a reload of UFW brings back a block that its files did not have.
+		if kp.loads && (!snap.State.Enabled || len(snap.State.LeftBlock) > 0) {
 			if err := f.settleKeptBlock(ctx, env, snap); err != nil {
 				return err
 			}
