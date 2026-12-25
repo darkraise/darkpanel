@@ -273,6 +273,9 @@ func (a *app) actionCommand(e entry) (*cobra.Command, error) {
 	}
 	for i, f := range fields {
 		fields[i].Hosts = def.Spec.Side == core.SideController && slices.Contains(hostFields, f.Name)
+		if rule, ok := newPasswords[e.Name]; ok && f.Name == "password" {
+			fields[i].Ask = func() (string, error) { return a.newPassword(rule) }
+		}
 	}
 	cmd := &cobra.Command{
 		Use:         e.Path[len(e.Path)-1],

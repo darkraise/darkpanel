@@ -68,7 +68,8 @@ type inputField struct {
 	Enum        []string
 	Required    bool
 	Secret      bool
-	Hosts       bool // it takes the ids of hosts, or their names
+	Hosts       bool                   // it takes the ids of hosts, or their names
+	Ask         func() (string, error) // asks for the secret; nil prompts with its name
 }
 
 // propSchema is the part of a JSON Schema the CLI reads.
@@ -315,7 +316,15 @@ func collectInput(cmd *cobra.Command, fields []inputField, term *terminal, check
 			}
 			check = nil
 		}
-		s, err := term.secret(f.Name + ": ")
+		ask := f.Ask
+		if ask == nil {
+			ask = func() (string, error) { return term.secret(f.Name + ": ") }
+		}
+		s, err := ask()
+		var usage *usageError
+		if errors.As(err, &usage) {
+			return nil, err
+		}
 		if errors.Is(err, io.EOF) {
 			return nil, usagef("no value for %s: run on a terminal, or give one line per secret on standard input", f.Name)
 		}

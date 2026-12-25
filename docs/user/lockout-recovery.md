@@ -26,7 +26,7 @@ sudo darkpanel user list
 Then choose the command that matches your problem:
 
 - A lost password: `sudo darkpanel user reset-password --username <name>` asks
-  for a new password of 12 to 128 characters and sets it. It ends the user's
+  twice for a new password of 12 to 128 characters and sets it. It ends the user's
   sessions and revokes the user's API tokens, so create new tokens afterwards.
   It refuses a user that never enrolled, since that user has never seen its
   code secret: an admin gives it a new link with New enrollment link in its

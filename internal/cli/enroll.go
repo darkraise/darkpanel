@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mdp/qrterminal/v3"
 	"github.com/spf13/cobra"
@@ -99,7 +100,7 @@ func (a *app) runEnrollment(cmd *cobra.Command, def, activate core.ActionDef) er
 		return err
 	}
 	if def.Spec.Name == actionUserCreate {
-		password, err := a.newPassword()
+		password, err := a.newPassword(newPasswords[def.Spec.Name])
 		if err != nil {
 			return err
 		}
@@ -226,10 +227,33 @@ func activateHint(cmd *cobra.Command, username string) string {
 	return hint
 }
 
-// newPassword reads the new user's password: twice on a terminal, without
-// echo, refusing two different answers; once from standard input otherwise.
-func (a *app) newPassword() (string, error) {
-	length := fmt.Sprintf("%d to %d characters", auth.MinPasswordLength, auth.MaxPasswordLength)
+// passwordRule is how long a new password has to be.
+type passwordRule struct {
+	min, max int
+	valid    func(password string) bool
+}
+
+var (
+	panelPassword   = passwordRule{min: auth.MinPasswordLength, max: auth.MaxPasswordLength, valid: auth.ValidPasswordLength}
+	accountPassword = passwordRule{min: 8, max: 256, valid: func(password string) bool {
+		n := utf8.RuneCountInString(password)
+		return n >= 8 && n <= 256
+	}}
+)
+
+// newPasswords are the actions whose password is a new one, which a typing
+// error would change unseen. Any other secret exists already, somewhere.
+var newPasswords = map[string]passwordRule{
+	actionUserCreate:           panelPassword,
+	"core.user.reset-password": panelPassword,
+	"users.user.create":        accountPassword,
+	"users.password.set":       accountPassword,
+}
+
+// newPassword reads a new password: twice on a terminal, without echo, refusing
+// two different answers; once from standard input otherwise.
+func (a *app) newPassword(rule passwordRule) (string, error) {
+	length := fmt.Sprintf("%d to %d characters", rule.min, rule.max)
 	password, err := a.term.secret("Password (" + length + "): ")
 	if errors.Is(err, io.EOF) {
 		return "", usagef("no password: run on a terminal, or give it as one line on standard input")
@@ -237,7 +261,7 @@ func (a *app) newPassword() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !auth.ValidPasswordLength(password) {
+	if !rule.valid(password) {
 		return "", usagef("the password must have %s", length)
 	}
 	if !a.term.isTerm {

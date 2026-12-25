@@ -89,7 +89,7 @@ darkpanel change confirm <change-id>
 ```
 
 The password of `users password set` and of `users user create` has no flag:
-the command asks for it without echo on a terminal, or reads one line from
+the command asks for it twice without echo on a terminal, or reads one line from
 standard input.
 
 ### Accounts

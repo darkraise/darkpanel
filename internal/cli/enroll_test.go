@@ -139,6 +139,35 @@ func TestAWrongUserNameComesBeforeThePassword(t *testing.T) {
 	}
 }
 
+// TestResetPasswordAsksTwice: a typing error must not become the new password,
+// since the user's sessions and tokens end with the change.
+func TestResetPasswordAsksTwice(t *testing.T) {
+	sock := newFakeSocket(t,
+		exchange{method: "POST", path: "/api/v1/actions/core.user.reset-password/v1/plan",
+			body:  `{"input":{"username":"ann","password":"` + testUserPassword + `"}}`,
+			reply: planJSON("pr", "core.user.reset-password", "", "ann", `[]`)},
+		exchange{method: "POST", path: "/api/v1/actions/core.user.reset-password/v1/apply", body: `{"planId":"pr","confirmation":"ann"}`,
+			reply: changeJSON("cr", "core.user.reset-password", "irreversible", "completed", noExtra)})
+	args := []string{"user", "reset-password", "--username", "ann", "--yes", "--confirmation", "ann", "--socket", sock}
+	_, errOut, exit := cliEnv{terminal: true, secrets: []string{testUserPassword, testUserPassword}}.run(t, args...)
+	if exit != 0 || errOut != "Password (12 to 128 characters): \nRepeat the password: \n" {
+		t.Errorf("exit %d, err %q", exit, errOut)
+	}
+
+	args[len(args)-1] = newFakeSocket(t)
+	for _, tt := range []struct {
+		secrets []string
+		want    string
+	}{
+		{[]string{testUserPassword, testUserPassword + "x"}, "darkpanel: the passwords do not match\n"},
+		{[]string{"short"}, "darkpanel: the password must have 12 to 128 characters\n"},
+	} {
+		if _, errOut, exit = (cliEnv{terminal: true, secrets: tt.secrets}).run(t, args...); exit != ExitUsage || !strings.HasSuffix(errOut, tt.want) {
+			t.Errorf("exit %d, err %q, want %q", exit, errOut, tt.want)
+		}
+	}
+}
+
 // TestTheControllerSocketNeedsRoot: who forgot sudo hears it before any secret
 // is asked for.
 func TestTheControllerSocketNeedsRoot(t *testing.T) {
