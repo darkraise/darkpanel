@@ -250,10 +250,18 @@ func (k dk) reconnect(ctx context.Context, done string, owners, users []dockerap
 	if first == nil {
 		return nil
 	}
+	// Docker stops a container before it finds that it cannot start it.
+	says := func(c dockerapi.ContainerJSON, stopped, runs string) string {
+		if now, err := k.d.docker.InspectContainer(ctx, c.ID); err == nil && !now.State.Running {
+			return stopped
+		}
+		return runs
+	}
 	e := errcode.From(first)
-	text := fmt.Sprintf("%s, but container %s, which uses the network of another one, was not restarted after it and has none now: %s", done, containerName(failed[0]), e.Detail)
+	text := fmt.Sprintf("%s, but container %s, which uses the network of another one, %s: %s", done, containerName(failed[0]),
+		says(failed[0], "is stopped now and did not start again", "was not restarted after it and has none now"), e.Detail)
 	for _, c := range failed[1:] {
-		text += "; container " + containerName(c) + " was not restarted either"
+		text += "; container " + containerName(c) + says(c, " is stopped now", " was not restarted either")
 	}
 	if also := k.withoutNetwork(ctx, users, failed...); also != "" {
 		text += "; " + also

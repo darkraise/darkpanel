@@ -159,6 +159,21 @@ func TestContainerRestartNamesAllThatFail(t *testing.T) {
 	}
 }
 
+func TestContainerRestartNamesWhatIsStoppedNow(t *testing.T) {
+	h, k, _ := crSetup(t, true)
+	for name, of := range map[string]string{"one": "web", "two": "web", "behind": "two"} {
+		h.docker.put(dkContainer(name, dkRunning, nuUses(of)))
+	}
+	k.d.docker = &nuDocker{fakeDocker: h.docker, taken: "one two"}
+	h.clock.Advance(time.Minute)
+	_, err := k.containerRestart().Handler.Apply(context.Background(), h.env("c1"), crIn("web"))
+	const want = "container web runs, but container one, which uses the network of another one, is stopped now and did not start again: container one: port 8080 is already in use on this host; " +
+		"stop what uses it, or publish another port; container two is stopped now; container behind runs without a network now"
+	if got := errcode.From(err).Detail; got != want {
+		t.Errorf("the change says %q, want %q", got, want)
+	}
+}
+
 // nuDeadline is a context whose deadline comes nearer with each container that dies
 // only when it is killed.
 type nuDeadline struct {
@@ -495,7 +510,7 @@ func TestComposeReconnectsAChainAsPlanned(t *testing.T) {
 }
 
 // nuDocker takes time for a restart and, like Docker, does not start a container
-// without the one whose network it uses. taken is a container whose port another
+// without the one whose network it uses. taken are containers whose port another
 // program has.
 type nuDocker struct {
 	*fakeDocker
@@ -519,7 +534,7 @@ func (d *nuDocker) RestartContainer(ctx context.Context, id string, timeout time
 			err = dkAPIError(500, "Cannot restart container %s: namespace path: lstat /proc/1/ns/net: no such file or directory", c.ID)
 		}
 	}
-	if containerName(c) == d.taken {
+	if slices.Contains(strings.Fields(d.taken), containerName(c)) {
 		err = dkAPIError(500, "driver failed programming external connectivity: Bind for 0.0.0.0:8080 failed: port is already allocated")
 	}
 	if err != nil {
@@ -671,7 +686,7 @@ func TestComposeRestartThatFailsIsFinished(t *testing.T) {
 			want: "project shop was not restarted completely: container shop-alone-1 was not restarted; a backup holds it", same: []string{alone}},
 		{name: "one outside the project does not start again either", compose: []string{web, side, chain}, held: alone, taken: outside,
 			want: "project shop was not restarted completely: container shop-alone-1 was not restarted; a backup holds it; other containers of the project run, " +
-				"but container outside, which uses the network of another one, was not restarted after it and has none now: container outside: port 8080 is already in use",
+				"but container outside, which uses the network of another one, is stopped now and did not start again: container outside: port 8080 is already in use",
 			stopped: []string{outside}, same: []string{alone}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

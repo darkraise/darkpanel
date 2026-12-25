@@ -702,6 +702,8 @@ check fails, when somebody gave a service another image by hand
 (`core.undo_conflict`), or when a recorded image is no longer on the host, for
 example after an image prune (`docker.image_gone`), the undo is refused with
 the reason: it changes nothing, and the project stays free for other changes.
+A container outside the project that uses the network of one in it, and that did not
+start again after the update, stays stopped after the undo: start it yourself.
 
 An update that a reboot or a kill cuts off while Compose replaces containers
 ends in `needs_repair` and holds the project. `darkpanel change effects <id>`
