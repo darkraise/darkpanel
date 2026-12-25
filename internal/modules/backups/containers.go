@@ -404,12 +404,16 @@ func (m module) containerLines(ctx context.Context, env core.Env, src Sources) [
 }
 
 // stopLines say what a run would do to the containers of each volume with the
-// stop setting as they are now.
+// stop setting as they are now, and which volume is gone.
 func (m module) stopLines(ctx context.Context, volumes []VolumeSource) []core.DiffLine {
 	ctx, cancel := context.WithTimeout(ctx, planLookLimit)
 	defer cancel()
 	var out []core.DiffLine
 	for _, v := range volumes {
+		if _, ok, err := m.d.volume(ctx, v.Name); err == nil && !ok {
+			out = append(out, core.DiffLine{Op: "-", Text: "there is no Docker volume " + v.Name + " now, and a run fails for it"})
+			continue
+		}
 		if !v.StopContainers {
 			continue
 		}

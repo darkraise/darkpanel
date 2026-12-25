@@ -847,6 +847,11 @@ func TestPlanNamesTheContainersRunsStop(t *testing.T) {
 	r.docker.has(containers...)
 	says("run", SlugInput{Slug: "a"})
 
+	delete(rigVolumes, "cache")
+	if pv, err := r.planAs(agentAdmin, "run", SlugInput{Slug: "a"}); err != nil || !strings.Contains(planText(pv), "there is no Docker volume cache now, and a run fails for it") {
+		t.Errorf("the plan does not say that the volume is gone (%v):%s", err, planText(pv))
+	}
+
 	r.m.d.users = func(context.Context, string) (volumeUse, error) { return volumeUse{}, errors.New("no answer") }
 	r.engine = r.newEngine()
 	pv, err := r.planAs(agentAdmin, "create", stopPlan("b"))
@@ -948,7 +953,8 @@ func TestPlansKeepDockersWordsOut(t *testing.T) {
 		writers: func(ctx context.Context, paths []string) ([]container, error) {
 			return writers(ctx, docker, paths, nil)
 		},
-		users: func(ctx context.Context, name string) (volumeUse, error) { return usersOf(ctx, docker, name) },
+		users:  func(ctx context.Context, name string) (volumeUse, error) { return usersOf(ctx, docker, name) },
+		volume: func(context.Context, string) (place, bool, error) { return place{}, false, errors.New("no answer") },
 	}}
 	env := core.Env{Units: &stateUnits{}}
 	lines := m.containerLines(t.Context(), env, Sources{Paths: []string{"/srv"}, Volumes: []VolumeSource{{Name: "pgdata", StopContainers: true}}})

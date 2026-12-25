@@ -381,8 +381,8 @@ path or an exclude pattern takes a line of its own. The form shows the
 schedule's next three runs, or why the host cannot read it, and names the
 running containers that use a volume with the stop switch on; one that does not
 run is neither stopped nor started. The review, and that of **Run now**, names
-every container a run would stop now, or the one that keeps it from reading the
-volume (see [Runs](#runs)). A plan's name cannot change. The form shows the
+every container a run would stop now, the one that keeps it from reading the
+volume (see [Runs](#runs)), or that the volume is gone. A plan's name cannot change. The form shows the
 random delay but does not set it; the API and the CLI do. Its settings:
 
 - **Sources:** absolute paths, Docker volumes by name (each with "Stop
