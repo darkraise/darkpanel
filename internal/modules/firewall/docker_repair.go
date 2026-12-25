@@ -107,7 +107,11 @@ func (f fw) dockerRepair() core.ActionDef {
 		if err != nil {
 			return core.PlanOutcome{}, fmt.Errorf("firewall: list the foreign rules: %w", err)
 		}
-		lines, err := repairDiscards(in, cfg, cur)
+		dc, err := readDockerConfig(ctx, env.DB)
+		if err != nil {
+			return core.PlanOutcome{}, err
+		}
+		lines, err := repairDiscards(in, withLeftBlock(cfg, cur, dc.Settings), cur)
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}

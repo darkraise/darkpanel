@@ -1,0 +1,156 @@
+package firewall
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
+)
+
+// leftHost is a host with the integration on, on which "ufw reset" has put back UFW's
+// own files. The chains of the block are still loaded. With on, UFW is enabled again.
+func leftHost(t *testing.T, on bool) *deeHost {
+	t.Helper()
+	h := deeNewHost(t)
+	eng := deeEngine(t, h)
+	deeConfirm(t, eng, "firewall.docker.enable", `{}`)
+	deeConfirm(t, eng, "firewall.docker.set-sources", `{"privateSources":["192.168.0.0/16","fd00::/8"]}`)
+	deeConfirm(t, eng, "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+	h.ufw([]string{"disable"})
+	for _, p := range []string{"etc/ufw/after.rules", "etc/ufw/after6.rules", "etc/ufw/user.rules", "etc/ufw/user6.rules"} {
+		h.write("/"+p, deeFile(t, "files/"+p))
+	}
+	if on {
+		h.ufw([]string{"--force", "enable"})
+	}
+	if len(deeOwnedChains(h)) == 0 || h.config().Enabled != on {
+		t.Fatal("setup: the chains are gone, or UFW is not as wanted")
+	}
+	return h
+}
+
+func TestLeftBlockIsDarkpanels(t *testing.T) {
+	for name, tc := range map[string]struct {
+		on     bool
+		action string
+		input  string
+		health string
+	}{
+		"enable UFW":        {false, "firewall.state.enable", `{}`, "degraded"},
+		"disable, UFW off":  {false, "firewall.docker.disable", `{}`, "off"},
+		"disable":           {true, "firewall.docker.disable", `{}`, "off"},
+		"repair the block":  {true, "firewall.docker.repair", `{}`, "degraded"},
+		"set the sources":   {true, "firewall.docker.set-sources", `{"privateSources":["10.0.0.0/8"]}`, "degraded"},
+		"turn UFW off":      {true, "firewall.state.disable", `{}`, "degraded"},
+		"allow a port":      {true, "firewall.rule.add", `{"rule":{"action":"allow","direction":"in","proto":"tcp","from":"any","to":"any","toPort":"9443","family":"both"}}`, "broken"},
+		"repair the reload": {true, "firewall.state.repair", `{}`, "broken"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := leftHost(t, tc.on)
+			if st := deeRead[DockerStatus](t, h, "firewall.docker"); len(st.ForeignRules) != 0 ||
+				slices.ContainsFunc(h.issues(t), func(s string) bool { return strings.Contains(s, "foreign") }) {
+				t.Errorf("foreign rules %q, issues %q; want none of Darkpanel's own among them", st.ForeignRules, h.issues(t))
+			}
+			before := h.loaded
+			eng := deeEngine(t, h)
+			_, cv, err := deePlanApply(t, eng, tc.action, tc.input)
+			if err != nil || cv.State != core.StatePending {
+				t.Fatalf("%s = %+v (%+v), %v; want it pending", tc.action, cv, cv.Error, err)
+			}
+			if st := deeRead[DockerStatus](t, h, "firewall.docker"); st.Health != tc.health || len(st.ForeignRules) != 0 {
+				t.Errorf("health %s, issues %+v, foreign %q; want %s", st.Health, st.Issues, st.ForeignRules, tc.health)
+			}
+			if got := deeInternet(t, h, "tcp", "0.0.0.0", 9090); tc.health != "off" && tc.action != "firewall.state.disable" && got == "open" {
+				t.Error("a published port that nobody allowed is open")
+			}
+			if cv, err = eng.Revert(context.Background(), eeUser, cv.ID); err != nil || cv.State != core.StateReverted {
+				t.Fatalf("revert = %+v, %v; want it reverted", cv, err)
+			}
+			for _, d := range deeKernelDiffs(before, h.loaded) {
+				t.Errorf("after the undo: %s", chainDiffText(d))
+			}
+		})
+	}
+}
+
+func (h *deeHost) issues(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, is := range deeRead[DockerStatus](t, h, "firewall.docker").Issues {
+		out = append(out, is.Reason)
+	}
+	return out
+}
+
+func TestLeftBlockIsRepairedByThePass(t *testing.T) {
+	h := leftHost(t, true)
+	eng := deeEngine(t, h)
+	env := h.env()
+	env.Principal = core.Principal{Actor: "system:firewall.reconcile", Scope: core.ScopeAdmin}
+	tc := core.TaskContext{Env: env, Apply: func(ctx context.Context, action string, input any) (core.ChangeView, error) {
+		raw, err := json.Marshal(input)
+		if err != nil {
+			return core.ChangeView{}, err
+		}
+		return eng.ApplySystem(ctx, env.Principal, core.ActionRef{Name: action, Version: 1}, raw)
+	}}
+	if err := h.fw().reconcile(context.Background(), tc); err != nil {
+		t.Fatal(err)
+	}
+	if st := deeRead[DockerStatus](t, h, "firewall.docker"); st.Health != "degraded" {
+		t.Errorf("health %s, issues %+v after the pass; want nothing broken", st.Health, st.Issues)
+	}
+	if got := deeInternet(t, h, "tcp", "0.0.0.0", 8080); got != "open" {
+		t.Errorf("the allowed port is %s after the pass, want open", got)
+	}
+}
+
+func TestLeftBlockGoesWithTheUninstall(t *testing.T) {
+	h := leftHost(t, false)
+	if err := h.fw().cleanupChains(context.Background(), h.env(), "uninstall", cleanupRefuse); err != nil {
+		t.Fatal(err)
+	}
+	if got := append(deeOwnedChains(h), deeTexts(h, fwstate.V4, "DOCKER-USER")...); !slices.Equal(got, []string{"-A DOCKER-USER -j RETURN"}) {
+		t.Errorf("the kernel holds %q after the uninstall, want Docker's own rule alone", got)
+	}
+}
+
+// A rule of somebody else among Darkpanel's stays somebody else's, also one that looks
+// like one of the block's lines.
+func TestLeftBlockKeepsForeignRules(t *testing.T) {
+	h := leftHost(t, false)
+	foreign := []string{
+		"-A DOCKER-USER -s 203.0.113.9/32 -j RETURN",
+		"-A DOCKER-USER -i eth0 -j RETURN",
+		"-A DOCKER-USER -s 203.0.113.0/24 -j darkpanel-docker-deny",
+		"-A DOCKER-USER -s 10.0.0.0/8 -j RETURN", // one of the default sources, not of the stored ones
+	}
+	for i, r := range foreign {
+		if i%2 == 0 {
+			r = "-I" + r[2:]
+		}
+		h.addForeign(t, r)
+	}
+	_, _, err := deePlanApply(t, deeEngine(t, h), "firewall.state.enable", `{}`)
+	refusal := errcode.From(err)
+	if refusal == nil || refusal.Code != errcode.FirewallDockerUserInUse || !strings.Contains(refusal.Detail, "holds 4 rule(s)") {
+		t.Fatalf("enable = %v; want it refused for the 4 rules alone", err)
+	}
+	for _, r := range foreign {
+		if !strings.Contains(refusal.Detail, r) {
+			t.Errorf("the refusal %q lacks %q", refusal.Detail, r)
+		}
+	}
+
+	// Without Darkpanel's chains the same lines are anybody's.
+	bare := fwstate.Loaded{V4: drefSave(t, fwstate.V4, false, "-A DOCKER-USER -i docker0 -j RETURN\n")}
+	if got := withLeftBlock(fwstate.Config{}, bare, dockerfw.DefaultSettings()); len(got.Files) != 0 {
+		t.Errorf("a chain without Darkpanel's jumps gives %d files, want none", len(got.Files))
+	}
+}

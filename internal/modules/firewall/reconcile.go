@@ -68,13 +68,23 @@ func (f fw) reconcile(ctx context.Context, tc core.TaskContext) error {
 	}
 }
 
+// isNews reports whether notes, what a pass leaves out, are others than those of the
+// pass before.
+func (f fw) isNews(notes []core.DiffLine) bool {
+	if f.logged == nil {
+		return true
+	}
+	if slices.Equal(*f.logged, notes) {
+		return false
+	}
+	*f.logged = notes
+	return true
+}
+
 // logNotes logs what a pass left out, once until it changes.
 func (f fw) logNotes(log *slog.Logger, notes []core.DiffLine) {
-	if f.logged != nil {
-		if slices.Equal(*f.logged, notes) {
-			return
-		}
-		*f.logged = notes
+	if !f.isNews(notes) {
+		return
 	}
 	for _, n := range notes {
 		log.Warn("reconcile: " + n.Text)
@@ -113,7 +123,7 @@ func (f fw) reconcileRead(ctx context.Context, env core.Env) (cfg fwstate.Config
 	if cur, err = f.d.readLoaded(ctx, env); err != nil {
 		return fail(err)
 	}
-	inUse, err := foreignInUse(cur, cfg)
+	inUse, err := foreignInUse(cur, withLeftBlock(cfg, cur, dc.Settings))
 	if err != nil {
 		return fail(err)
 	}
@@ -122,7 +132,9 @@ func (f fw) reconcileRead(ctx context.Context, env core.Env) (cfg fwstate.Config
 			return fail(err)
 		}
 		if !st.onNFT() && !st.nftNext() && !st.gateLoaded && st.gateFile == nil {
-			env.Log.Warn("reconcile skipped: DOCKER-USER holds foreign rules", "error", inUse)
+			if f.isNews([]core.DiffLine{{Text: inUse.Error()}}) {
+				env.Log.Warn("reconcile skipped: DOCKER-USER holds foreign rules", "error", inUse)
+			}
 			return cfg, cur, st, true, nil
 		}
 	}
@@ -218,7 +230,7 @@ func (f fw) leavesUFW(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) (w
 	if !cfg.Enabled {
 		return "UFW is off", nil, nil, nil
 	}
-	inUse, err := foreignInUse(cur, cfg)
+	inUse, err := foreignInUse(cur, withLeftBlock(cfg, cur, st.cfg.Settings))
 	switch {
 	case err != nil:
 		return "", nil, nil, err

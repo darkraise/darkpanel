@@ -120,6 +120,14 @@ func capture(ctx context.Context, env core.Env, d deps, gc *core.GuardContext, k
 		Gate:           gate,
 		NoBlock:        !cfg.Enabled && !blockChainsLeft(st),
 	}
+	for p, e := range withLeftBlock(cfg, st, dc.Settings).Files {
+		if !sameFile(e, cfg.Files[p]) {
+			if state.LeftBlock == nil {
+				state.LeftBlock = map[string][]byte{}
+			}
+			state.LeftBlock[p] = e.Data
+		}
+	}
 	if !cfg.Enabled && !ufwRunning(st) {
 		state.ForwardDrop = forwardDrops(st)
 	}

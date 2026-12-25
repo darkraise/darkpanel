@@ -98,6 +98,15 @@ func kfwPlanOf(now, after map[string]core.RestoreEntry, known [][]byte, loaded, 
 // is back: UFW loads it, or UFW was off and the block still there.
 func (s snapshot) loadsBlock() bool { return s.State.Enabled || !s.State.NoBlock }
 
+// withBlock is the after file e of s, with the block that only the kernel held when s was
+// taken in place of its content.
+func (s snapshot) withBlock(e core.RestoreEntry) core.RestoreEntry {
+	if block, ok := s.State.LeftBlock[e.Path]; ok {
+		e.Data = block
+	}
+	return e
+}
+
 // settleKeptBlock makes the Docker block in the kernel, for a UFW that goes off again,
 // what it was when s was taken: there, although UFW was off, or not. It comes before
 // "ufw disable", which leaves the block alone and with it the chain of UFW's that the
@@ -107,6 +116,9 @@ func (f fw) settleKeptBlock(ctx context.Context, env core.Env, s snapshot) error
 	cfg, err := f.snapshotConfig(s)
 	if err != nil {
 		return err
+	}
+	for _, p := range cleanupFiles {
+		cfg.Files[p] = s.withBlock(cfg.Files[p])
 	}
 	st, err := f.d.readLoaded(ctx, env)
 	if err != nil {
@@ -453,7 +465,7 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 		switch noun {
 		case nounFile:
 			if i := slices.IndexFunc(snap.Entries, func(s core.RestoreEntry) bool { return s.Path == ident }); i >= 0 && slices.Contains(cleanupFiles, ident) {
-				after[ident] = snap.Entries[i]
+				after[ident] = snap.withBlock(snap.Entries[i])
 			}
 		case nounState:
 			if e.Resource == resourceEnabled {

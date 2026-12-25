@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -59,6 +60,35 @@ func dockerUserInUse(cur fwstate.Loaded, cfg fwstate.Config, flag bool) error {
 		"DOCKER-USER holds "+strconv.Itoa(len(listed))+" rule(s) the Docker integration does not own: "+
 			strings.Join(listed, "; ")+
 			"; remove them, or run firewall.docker.repair with discardForeign: true and manual: true")
+}
+
+// withLeftBlock is cfg with nothing but the block that the kernel still holds
+// (dockerfw.LeftBlock) in each after file that has lost it. It serves to tell whose a
+// loaded rule is, and to an undo, which has to bring those chains back:
+// without it Darkpanel's own rules would count as somebody else's after "ufw reset" and
+// after a new installation of UFW.
+func withLeftBlock(cfg fwstate.Config, cur fwstate.Loaded, s dockerfw.Settings) fwstate.Config {
+	out := cfg
+	for _, after := range statusAfterFiles {
+		e := cfg.Files[after.path]
+		if _, ok, err := dockerfw.BlockOf(e.Data); ok || err != nil {
+			continue
+		}
+		block := dockerfw.LeftBlock(familyRules(cur, after.family), s, after.family)
+		if block == nil {
+			continue
+		}
+		data, err := dockerfw.WithBlock(nil, block)
+		if err != nil {
+			continue
+		}
+		if out.Files = maps.Clone(out.Files); out.Files == nil {
+			out.Files = map[string]core.RestoreEntry{}
+		}
+		e.Present, e.Data = true, data
+		out.Files[after.path] = e
+	}
+	return out
 }
 
 // drefKnownRules returns the DOCKER-USER rules of the block in the after

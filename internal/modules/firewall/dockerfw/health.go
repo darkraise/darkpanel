@@ -250,7 +250,7 @@ func hlFilter(rs *netfilter.Ruleset) *netfilter.Table {
 
 // hlKnownRules returns the DOCKER-USER rules that are Darkpanel's: the
 // expected block's and the block on disk's, so a stale block's rules are not
-// called foreign.
+// called foreign, nor those that a lost block has left in the kernel.
 func hlKnownRules(in HealthInput, f fwstate.Family) []netfilter.Rule {
 	var known []netfilter.Rule
 	collect := func(block []byte) {
@@ -265,7 +265,11 @@ func hlKnownRules(in HealthInput, f fwstate.Family) []netfilter.Rule {
 	if len(in.Expected[f]) > 0 {
 		collect(in.Expected[f])
 	}
-	if block, ok, err := BlockOf(in.Files[f]); err == nil && ok {
+	block, ok, err := BlockOf(in.Files[f])
+	if err == nil && !ok {
+		block = LeftBlock(in.Loaded[f], in.Settings, f)
+	}
+	if err == nil {
 		collect(block)
 	}
 	return known

@@ -445,7 +445,9 @@ refuses when:
   `-j RETURN` or the block's. The refusal is `firewall.docker_user_in_use` and
   lists the rules. Remove them, or run `firewall.docker.repair` with
   `discardForeign` and `manual` set, which lists each rule it discards.
-  Darkpanel never discards a foreign rule by itself.
+  Darkpanel never discards a foreign rule by itself. It knows its own rules in the
+  chain also after `ufw reset` and after you have removed UFW and installed it again,
+  which take the integration's block out of UFW's files and leave it in the kernel.
 - The host has a `DNAT` port forward that is not Docker's and no forward
   exemption covers it, because the integration's gate would catch that traffic.
   The refusal is `firewall.unsupported_integration`. `firewall.docker` lists a
@@ -924,6 +926,14 @@ starts it for the first program that connects, so neither this task nor the
 Firewall page asks it anything. The page says `Docker is stopped`, and the task
 goes on once Docker runs again.
 
+After `ufw reset`, or a new installation of UFW, UFW is off and its rules are gone.
+What Darkpanel has in the kernel for Docker with iptables stays until the next start of
+the host, and closes the ports that are forwarded to containers to everyone but the
+private sources, also where a container rule allows them. Add your own rules again, the
+one for SSH first, and turn UFW on in Darkpanel. Once you have confirmed that, this task
+brings the container rules back, and it does so within 5 minutes after `ufw enable` by
+hand.
+
 ## Exposure
 
 `firewall.exposure` lists one row for each listening port: protocol, address,
@@ -1138,7 +1148,7 @@ Then:
 
 These issues appear where Docker uses nftables, and some of them where its next
 start will. That of a backend which is set twice, and those about a container rule,
-appear on every host.
+appear on every host. That of a file without the block is for iptables.
 **Repair** settles those marked so. For the others the card shows the command, or
 this table says what to do. On a host with something that Darkpanel cannot judge,
 such as the nftables table of another program, every repair is refused. The card
@@ -1150,6 +1160,7 @@ of `darkpanel firewall docker get`.
 | `Darkpanel's table for Docker is not loaded.` | Published ports are closed and containers have no connections, but for what a `ufw route allow` of yours lets through. If UFW lets routed traffic pass, published ports are open instead. | Repair |
 | `Darkpanel's table for Docker differs from the stored rules.` | Something changed the table, or a container has a new address. The issue names the chain. | Repair |
 | `UFW lacks the rule for traffic that Darkpanel's table allows (IPv4).` | The line in `after.rules`, or `after6.rules` for IPv6, is missing, for example after `ufw reset`. Containers have no connections. | Repair |
+| `/etc/ufw/after.rules holds no Darkpanel Docker block` | The block is gone from UFW's file, or from `after6.rules` for IPv6, for example after `ufw reset` or a new installation of UFW. Until the next start of the host the rules in the kernel still keep published ports closed, those of your container rules too. | Repair, or wait up to 5 minutes |
 | `UFW lacks the rule for replies to containers (IPv4).` | `/etc/ufw/before.rules` does not accept established forwarded traffic, so answers do not arrive. | Put UFW's own line back, `-A ufw-before-forward -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT`, or in `before6.rules` the one for `ufw6-before-forward`. Then `sudo ufw reload` |
 | `Docker's nftables rules are incomplete.` | Something removed a part of Docker's tables. The issue names it. | `sudo systemctl restart docker` |
 | `IPv4 forwarding is off.` | Containers have no connections, and Docker does not start again. | `sudo sysctl -w net.ipv4.ip_forward=1`, and step 1 of [Change to nftables](#change-to-nftables) for the next boot |

@@ -106,9 +106,14 @@ func (f fw) runCleanup(ctx context.Context, env core.Env, owner string, mode cle
 	if err != nil {
 		return fmt.Errorf("firewall: cleanup: %w", err)
 	}
+	dc, err := readDockerConfig(ctx, env.DB)
+	if err != nil {
+		return err
+	}
 	var known [][]byte
+	ours := withLeftBlock(cfg, cur, dc.Settings)
 	for _, p := range cleanupFiles {
-		if e := cfg.Files[p]; e.Present {
+		if e := ours.Files[p]; e.Present {
 			known = append(known, e.Data)
 		}
 	}

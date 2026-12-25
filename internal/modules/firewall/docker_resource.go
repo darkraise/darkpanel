@@ -107,7 +107,7 @@ func dockerStatusOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) Dock
 		Available: st.available, Reason: st.reason, Enabled: st.cfg.Enabled,
 		Settings: st.cfg.Settings, Rules: st.rows,
 		Networks: []DockerNetwork{}, Bindings: []DockerBinding{},
-		ForeignRules: statusForeignRules(cfg, cur), Backend: dockerBackendOf(cfg, cur, st),
+		ForeignRules: statusForeignRules(withLeftBlock(cfg, cur, st.cfg.Settings), cur), Backend: dockerBackendOf(cfg, cur, st),
 	}
 	if ds.Settings.PrivateSources == nil {
 		ds.Settings.PrivateSources = []netip.Prefix{}

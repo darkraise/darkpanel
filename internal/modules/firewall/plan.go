@@ -78,21 +78,19 @@ func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepare
 	// refuse, so a change on a host without the integration's state never
 	// reads the Docker store.
 	if !c.discardForeign {
-		refusal := dockerUserInUse(cur, cfg0, true)
-		var foreign []string
-		if dockerOnNFT(cur) {
-			foreign = statusForeignRules(cfg0, cur)
-		}
-		if refusal != nil || len(foreign) > 0 {
+		if dockerUserInUse(cur, cfg0, true) != nil || dockerOnNFT(cur) && len(statusForeignRules(cfg0, cur)) > 0 {
 			stored, err := readDockerConfig(ctx, env.DB)
 			if err != nil {
 				return prepared{}, fmt.Errorf("firewall: read the Docker integration flag: %w", err)
 			}
 			if stored.Enabled || (c.flag != nil && *c.flag) {
-				if refusal != nil {
-					return prepared{}, refusal
+				known := withLeftBlock(cfg0, cur, stored.Settings)
+				if err := dockerUserInUse(cur, known, true); err != nil {
+					return prepared{}, err
 				}
-				c.notes = append(slices.Clone(c.notes), core.DiffLine{Op: " ", Text: "DOCKER-USER holds rules that stop working at the next start: " + strings.Join(foreign, "; ")})
+				if foreign := statusForeignRules(known, cur); len(foreign) > 0 {
+					c.notes = append(slices.Clone(c.notes), core.DiffLine{Op: " ", Text: "DOCKER-USER holds rules that stop working at the next start: " + strings.Join(foreign, "; ")})
+				}
 			}
 		}
 	}

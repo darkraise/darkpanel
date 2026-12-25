@@ -199,7 +199,7 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 	restored := map[string]core.RestoreEntry{}
 	for _, e := range snap.Entries {
 		if e.Present {
-			restored[e.Path] = e
+			restored[e.Path] = snap.withBlock(e)
 		}
 	}
 	known, err := knownBlocks(ctx, env)
@@ -252,7 +252,8 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 			rep.Excluded = plan.Excluded
 			return err
 		}
-		if !snap.State.Enabled && kp.loads {
+		// The start of UFW does not bring back a block that its files did not have.
+		if kp.loads && (!snap.State.Enabled || tr == fwstate.TransEnable && len(snap.State.LeftBlock) > 0) {
 			if err := f.settleKeptBlock(ctx, env, snap); err != nil {
 				return err
 			}

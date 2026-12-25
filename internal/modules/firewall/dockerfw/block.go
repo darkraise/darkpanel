@@ -335,6 +335,55 @@ func BlockRules(block []byte) (*netfilter.Ruleset, error) {
 	return netfilter.ParseRestore(bytes.NewReader(block))
 }
 
+// LeftBlock returns the block that the filter table of rs holds although the file has
+// lost it, as "ufw reset" and a new installation of UFW leave it: every chain of
+// Darkpanel's own, and of DOCKER-USER the lines that Render writes with the settings s
+// and for the bridges that the chain itself refuses traffic to. A DOCKER-USER that does
+// not lead to Darkpanel's chains gives nil, because the block's other lines may be
+// anybody's there.
+func LeftBlock(rs *netfilter.Ruleset, s Settings, f fwstate.Family) []byte {
+	user := hlChainOf(hlFilter(rs), ChainDockerUser)
+	if user == nil {
+		return nil
+	}
+	in, ours := BlockInput{Settings: s}, false
+	for _, r := range user.Rules {
+		switch key := netfilter.Key(r, f == fwstate.V6); {
+		case key == "-m conntrack --ctstate DNAT -j "+ChainBindings:
+			ours = true
+		case r.Out.Name == "docker0" || !bridgeNameRe.MatchString(r.Out.Name) || slices.Contains(in.CustomBridges, r.Out.Name):
+		case key == "-o "+r.Out.Name+" -j "+ChainDeny:
+			in.CustomBridges = append(in.CustomBridges, r.Out.Name)
+		}
+	}
+	written, err := BlockRules(Render(in, f))
+	if !ours || err != nil {
+		return nil
+	}
+	forward := "ufw-user-forward"
+	if f == fwstate.V6 {
+		forward = "ufw6-user-forward"
+	}
+	head, body := "*filter\n:"+forward+" - [0:0]\n", ""
+	for _, c := range rs.Table("filter").Chains {
+		if !Owned(c.Name) {
+			continue
+		}
+		rules := c.Rules
+		if c.Name == ChainDockerUser {
+			foreign := Foreign(user, written.Table("filter").Chain(ChainDockerUser).Rules, f)
+			rules = slices.DeleteFunc(slices.Clone(rules), func(r netfilter.Rule) bool {
+				return slices.ContainsFunc(foreign, func(o netfilter.Rule) bool { return o.Line == r.Line })
+			})
+		}
+		head += ":" + c.Name + " - [0:0]\n"
+		for _, r := range rules {
+			body += r.Text + "\n"
+		}
+	}
+	return []byte(head + body + "COMMIT\n")
+}
+
 // blockReturnKey is the key of an unconditional -j RETURN.
 const blockReturnKey = "-j RETURN"
 

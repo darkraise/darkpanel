@@ -99,6 +99,10 @@ type snapshotState struct {
 	// the block.
 	NoBlock bool `json:"noBlock,omitempty"`
 
+	// LeftBlock is, by the path of the after file that had lost it, the Docker block
+	// that the kernel still held (withLeftBlock).
+	LeftBlock map[string][]byte `json:"leftBlock,omitempty"`
+
 	// ForwardDrop are the families whose FORWARD policy was DROP while UFW was off,
 	// as Docker sets it.
 	ForwardDrop []fwstate.Family `json:"forwardDrop,omitempty"`
