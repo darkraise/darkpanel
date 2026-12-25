@@ -144,6 +144,41 @@ func TestLeftBlockKeepsItsSources(t *testing.T) {
 	deeConfirm(t, eng, "firewall.state.enable", `{}`)
 }
 
+// The plan of a repair names the foreign rules alone, and says when they stay.
+func TestLeftBlockDiscardsForeignRules(t *testing.T) {
+	const foreign, stays = "-A DOCKER-USER -s 203.0.113.9/32 -j RETURN", "UFW is off, so the kernel keeps these foreign rules"
+	for _, on := range []bool{false, true} {
+		h := leftHost(t, on)
+		h.addForeign(t, "-I"+foreign[2:])
+		eng := deeEngine(t, h)
+		pv, cv, err := deePlanApply(t, eng, "firewall.docker.repair", `{"discardForeign":true,"manual":true}`)
+		if err != nil || cv.State != core.StatePending {
+			t.Fatalf("UFW on %t: repair = %+v (%+v), %v; want it pending", on, cv, cv.Error, err)
+		}
+		var named, said []string
+		for _, l := range pv.Diff {
+			if strings.HasPrefix(l.Text, "foreign DOCKER-USER rule") {
+				named = append(named, l.Text)
+			}
+			if strings.HasPrefix(l.Text, stays) {
+				said = append(said, l.Text)
+			}
+		}
+		if !slices.Equal(named, []string{"foreign DOCKER-USER rule (v4): " + foreign}) || (len(said) == 1) == on {
+			t.Errorf("UFW on %t: the plan names %q and says %q", on, named, said)
+		}
+		if got := slices.Contains(deeTexts(h, fwstate.V4, "DOCKER-USER"), foreign); got == on {
+			t.Errorf("UFW on %t: the rule is loaded after the repair: %t", on, got)
+		}
+		if !on {
+			h.ufw([]string{"--force", "enable"})
+			if got := deeTexts(h, fwstate.V4, "DOCKER-USER"); slices.Contains(got, foreign) {
+				t.Errorf("DOCKER-USER is %q after ufw enable, want the rule gone", got)
+			}
+		}
+	}
+}
+
 func TestLeftBlockIsRepairedByThePass(t *testing.T) {
 	h := leftHost(t, true)
 	eng := deeEngine(t, h)

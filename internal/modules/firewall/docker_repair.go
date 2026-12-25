@@ -116,6 +116,9 @@ func (f fw) dockerRepair() core.ActionDef {
 			return core.PlanOutcome{}, err
 		}
 		out.Diff = append(out.Diff, lines...)
+		if len(lines) > 0 && !cfg.Enabled && !dockerOnNFT(cur) {
+			out.Diff = append(out.Diff, core.DiffLine{Op: " ", Text: "UFW is off, so the kernel keeps these foreign rules until you run `sudo ufw enable` or the host starts again"})
+		}
 		return out, nil
 	}
 	return def

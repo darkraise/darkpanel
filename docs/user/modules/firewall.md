@@ -500,6 +500,9 @@ says](#what-the-docker-card-says) lists those of a host with nftables. Run
 `firewall.docker.repair` when an issue is marked `repairable`; the card then has
 the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
 `gateOnly` it takes one at a time, and refuses two with `request.invalid_input`.
+While UFW is off and Docker uses iptables, `discardForeign` leaves the foreign rules
+in the kernel, and Darkpanel does not turn UFW on beside them. They go when you run
+`sudo ufw enable`, or with the next start of the host. The plan says so.
 
 ### Sources and exemptions
 
