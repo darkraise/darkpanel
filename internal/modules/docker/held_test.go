@@ -164,6 +164,13 @@ func TestUndoOfWhatWasChangedSinceIsRefused(t *testing.T) {
 			}, "network "},
 		{"a created volume that was removed", dk.volumeCreate, `{"name":"vol"}`, false,
 			func(_ *testing.T, d *fakeDocker) error { return d.RemoveVolume(ctx, "vol", false) }, "volume vol"},
+		{"a created volume that a container uses", dk.volumeCreate, `{"name":"vol"}`, false,
+			func(_ *testing.T, d *fakeDocker) error {
+				d.put(dkContainer("side", func(c *dockerapi.ContainerJSON) {
+					c.Mounts = []dockerapi.MountPoint{{Type: "volume", Name: "vol"}}
+				}))
+				return nil
+			}, "volume vol"},
 		{"a connected container that was disconnected", dk.networkConnect, `{"network":"front","container":"web"}`, false,
 			func(_ *testing.T, d *fakeDocker) error {
 				return d.DisconnectNetwork(ctx, dkID("network:front"), dkID("web"), false)
@@ -193,7 +200,11 @@ func TestUndoOfWhatWasChangedSinceIsRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 			err := def.Handler.UndoCheck(ctx, h.env("c1"), effects)
-			if e := errcode.From(err); e.Code != errcode.UndoConflict || !strings.HasPrefix(e.Detail, tc.says) || !strings.HasSuffix(e.Detail, " was changed or removed since, so nothing was undone") {
+			what := " was changed or removed since, so nothing was undone"
+			if strings.HasPrefix(tc.says, "network ") || strings.HasPrefix(tc.says, "volume ") {
+				what = " was changed, used or removed since, so nothing was undone"
+			}
+			if e := errcode.From(err); e.Code != errcode.UndoConflict || !strings.HasPrefix(e.Detail, tc.says) || !strings.HasSuffix(e.Detail, what) {
 				t.Errorf("err = %v, want %s that names %s", err, errcode.UndoConflict, tc.says)
 			}
 		})

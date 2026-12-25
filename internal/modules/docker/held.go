@@ -80,7 +80,12 @@ func (k dk) checkUndo(ctx context.Context, env core.Env, effects []core.Effect) 
 			continue
 		}
 		if !dstate.SameState(obs.Current.State, e.Post.State) {
-			return core.Definite(errcode.New(errcode.UndoConflict, k.nameOf(ctx, e.Resource)+" was changed or removed since, so nothing was undone"))
+			what := " was changed or removed since"
+			// The recorded state of these two says that nothing uses them.
+			if noun, _, _ := strings.Cut(e.Resource, ":"); noun == nounNetwork || noun == nounVolume {
+				what = " was changed, used or removed since"
+			}
+			return core.Definite(errcode.New(errcode.UndoConflict, k.nameOf(ctx, e.Resource)+what+", so nothing was undone"))
 		}
 		if err := k.refuseGoneUndo(ctx, e); err != nil {
 			return err

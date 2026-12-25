@@ -265,7 +265,8 @@ digits that every action takes. `--json` prints everything.
 
 An undo reads the record of what the change did and acts only on effects that
 happened. If someone changed the object since, for example by starting a
-container you stopped, the undo does not reverse that later change. It is refused
+container you stopped, the undo does not reverse that later change. Nor does it remove
+a network or volume that you created and that a container uses by now. It is refused
 with `core.undo_conflict`, names the object, and changes and holds nothing. The undo
 of a stop is refused the same way with `docker.not_possible` when the container can
 never start again.
@@ -918,7 +919,7 @@ network](wireguard.md#what-is-open-inside-a-network) are private too.
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
 | `docker.not_possible` | Docker could not do what was asked, for the reason in the message, such as a port that is already in use on the host. | Remove the reason and try again. For a port, stop the program or container that uses it (`ss -ltnp` on the host names it), or publish another one. |
 | `docker.failed` | Docker refused the change or could not finish it. An admin of the host reads Docker's own words in the message; everyone else reads only that it refused. | Remove the reason and try again. |
-| `core.undo_conflict` | What the change was about was changed or removed since: the message names it. | Make the change you need instead of the undo. |
+| `core.undo_conflict` | What the change was about was changed or removed since, or a container uses the network or volume that it created: the message names it. | Make the change you need instead of the undo. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
 | `backups.busy` | A backup run or a restore in place keeps the container stopped, or works on its volume or the volume you are removing. | Wait until it has ended; it starts the containers again itself. The message names the [backup plan or the restore](backups.md#runs). |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |
