@@ -442,7 +442,7 @@ func TestContainerWhoseNetworkIsGone(t *testing.T) {
 	d.netless = "c1"
 	r.apply("create", stopPlan("a"))
 	rec := r.mustRun("a")
-	if s := rec.Snapshots; len(s) != 1 || s[0].State != RunPartial || !strings.Contains(s[0].Cause, "start container c1") || strings.Contains(s[0].Cause, "no longer exists") {
+	if s := rec.Snapshots; len(s) != 1 || s[0].State != RunPartial || !strings.Contains(s[0].Cause, "keeps trying: container c1: ") || strings.Contains(s[0].Cause, "no longer exists") {
 		t.Errorf("record %+v, want partial for container c1, which did not start", rec)
 	}
 	if st, ok := r.stopFile("a.stopped"); !ok || !slices.Equal(st.Containers, []string{"c1"}) {

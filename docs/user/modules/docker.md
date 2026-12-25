@@ -335,7 +335,8 @@ again itself, although Docker shows it as running all the time. So:
   the container that gives the network first. When one does not start again, the
   change fails and names each container that is stopped now;
 - a stop names them. They have no network until both have started again, as a
-  start of the stopped container in Darkpanel or the undo of the stop does;
+  start of the stopped container in Darkpanel or the undo of the stop does. It also
+  names one that a backup keeps stopped, which cannot start again meanwhile;
 - Docker knows the other container by its ID. Once it is recreated or removed, a
   container that uses its network does not start again until it is made anew.
   An up or an update does that for the services it acts on, also for one whose

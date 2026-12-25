@@ -194,8 +194,8 @@ func (r *runner) stoppedVolume(ctx context.Context, name string) SnapshotRun {
 	}
 	gone, err := putBackNow(ctx, r.d, tree, file, st)
 	if err != nil {
-		// The file and the rows stay for finish, which tries again.
-		also("the containers of volume "+name+" did not start again: ", err)
+		// The file and the rows stay for finish and the agent, which try again.
+		also("the containers of volume "+name+" did not start again, and Darkpanel keeps trying: ", err)
 		return snap
 	}
 	if len(gone) > 0 {
@@ -402,17 +402,15 @@ func putBack(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, s
 // putBackWithin is putBack with wait for the stop that may be under way.
 func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name string, st stopState, wait time.Duration) (gone []string, err error) {
 	var left []string
-	var errs []error
+	var down []stillDown
 	start := func(id string) error {
 		if id == st.Stopping {
 			if err := awaitStop(ctx, d.Docker, &st, wait); err != nil {
-				return fmt.Errorf("wait until container %s is down: %w", id, err)
+				return err
 			}
 		}
-		if _, err := d.Docker.StartContainer(ctx, id); err != nil {
-			return fmt.Errorf("start container %s: %w", id, err)
-		}
-		return nil
+		_, err := d.Docker.StartContainer(ctx, id)
+		return err
 	}
 	for _, id := range st.Containers {
 		if d.Docker == nil {
@@ -420,18 +418,20 @@ func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 			continue
 		}
 		err := start(id)
-		if dockerapi.IsNotFound(err) {
-			// Docker says so of a network that the container is to join, too.
-			if _, err := d.Docker.InspectContainer(ctx, id); dockerapi.IsNotFound(err) {
-				gone = append(gone, id)
-				continue
-			}
+		if err == nil {
+			continue
 		}
-		if err != nil {
-			left = append(left, id)
-			errs = append(errs, err)
+		c, inspectErr := d.Docker.InspectContainer(ctx, id)
+		// Docker says so of a network that the container is to join, too.
+		if dockerapi.IsNotFound(err) && dockerapi.IsNotFound(inspectErr) {
+			gone = append(gone, id)
+			continue
 		}
+		c.ID = id
+		left = append(left, id)
+		down = append(down, stillDown{container{ContainerJSON: c}.name(), err})
 	}
+	errs := []error{whyDown(down)}
 	if d.Docker == nil && len(left) > 0 {
 		errs = append(errs, errors.New("this host has no Docker to start containers "+strings.Join(left, ", ")+" with"))
 	}
@@ -443,6 +443,37 @@ func putBackWithin(ctx context.Context, d RunDeps, tree core.TreeFiles, name str
 		return gone, fmt.Errorf("remove stop-state file %s: %w", name, err)
 	}
 	return gone, nil
+}
+
+// stillDown is a container that did not go down or start, by its name, and why.
+type stillDown struct {
+	name string
+	err  error
+}
+
+// whyDown is the error of all of down, nil for none. When Docker answered for each,
+// it has a code, and its detail gives a short reason for each.
+func whyDown(down []stillDown) error {
+	var says []string
+	var errs []error
+	code, answered := errcode.DockerNotPossible, true
+	for _, c := range down {
+		what := "container " + c.name
+		errs = append(errs, fmt.Errorf("%s: %w", what, c.err))
+		if !dockerapi.IsAnswer(c.err) {
+			answered = false
+			continue
+		}
+		e := engine.Refused(what, c.err)
+		says = append(says, e.Detail)
+		if e.Code != errcode.DockerNotPossible {
+			code = e.Code
+		}
+	}
+	if err := errors.Join(errs...); err == nil || !answered {
+		return err
+	}
+	return errcode.Wrap(code, errors.Join(errs...), strings.Join(says, "; "))
 }
 
 // ErrRestoring marks a refusal of Held that a restore is the reason of.

@@ -888,7 +888,7 @@ func (r inplaceRun) volume(ctx context.Context, docker *dockerapi.Client, unit s
 		backErr = errors.New(use.missing(gone))
 	}
 	if backErr != nil {
-		msg := fmt.Sprintf("the containers of volume %s did not start again: %v", t.volume, backErr)
+		msg := "the containers of volume " + t.volume + " did not start again: " + cmp.Or(errcode.From(backErr).Detail, backErr.Error())
 		if out.PreRestoreSnapshot != "" {
 			msg += "; snapshot " + out.PreRestoreSnapshot + " holds the volume as it was before the restore"
 		}

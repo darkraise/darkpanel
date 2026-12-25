@@ -547,7 +547,7 @@ func TestStopMarkedVolumeFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := rec.Snapshots[0].Cause; !strings.HasPrefix(c, "Fatal: unable to save snapshot") || !strings.Contains(c, "did not start again: Refused by Docker") || strings.Contains(c, "cannot start") {
+	if c := rec.Snapshots[0].Cause; !strings.HasPrefix(c, "Fatal: unable to save snapshot") || !strings.Contains(c, "did not start again, and Darkpanel keeps trying: Refused by Docker") || strings.Contains(c, "cannot start") {
 		t.Errorf("cause %q, want restic's failure then the start failure without Docker's words", c)
 	}
 }
@@ -573,6 +573,36 @@ func TestStopMarkedVolumeNotStarted(t *testing.T) {
 	s := rec.Snapshots
 	if rec.State != RunPartial || len(s) != 1 || s[0].ID != snapshotA || s[0].State != RunPartial || !strings.Contains(s[0].Cause, "c2") {
 		t.Errorf("record %+v, want the snapshot saved and partial, naming c2", rec)
+	}
+}
+
+// Containers that do not start again are named as people know them, each with its
+// reason, and with none of Docker's words where Darkpanel has its own.
+func TestStoppedContainersAreNamed(t *testing.T) {
+	r := newRunRig(t)
+	d := r.useStopDocker()
+	r.apply("create", stopPlan("a"))
+	user := func(n, name string) dockerapi.ContainerJSON {
+		c := sharing(dockerContainer(strings.Repeat(n, 64), "shop", "pgdata"), "network:vpn")
+		c.Name = "/" + name
+		return c
+	}
+	d.has(user("a", "shop-web"), user("b", "shop-worker"), dockerContainer("vpn", ""))
+	d.onStart = func(string) { d.stop("vpn") }
+	rec := r.mustRun("a")
+	const why = "a container starts only while the one whose network it uses runs"
+	want := "the containers of volume pgdata did not start again, and Darkpanel keeps trying: container shop-web: " + why + "; container shop-worker: " + why
+	if rec.State != RunPartial || rec.Cause != want || rec.ErrorCode != string(errcode.DockerNotPossible) {
+		t.Errorf("record %s %s %q\nwant %q", rec.State, rec.ErrorCode, rec.Cause, want)
+	}
+
+	refused := &dockerapi.APIError{StatusCode: 500, Message: "placeholder"}
+	if e := errcode.From(whyDown([]stillDown{{"web", &dockerapi.APIError{StatusCode: 507, Message: "no space left on device"}}, {"db", refused}})); e.Code != errcode.DockerFailed ||
+		!strings.HasPrefix(e.Detail, "container web: no space") || !strings.HasSuffix(e.Detail, "container db: Docker answered: placeholder") {
+		t.Errorf("two reasons: %v", e)
+	}
+	if err := whyDown([]stillDown{{"web", refused}, {"db", context.DeadlineExceeded}}); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "container web: ") {
+		t.Errorf("one without an answer: %v", err)
 	}
 }
 

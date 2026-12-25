@@ -513,7 +513,8 @@ does not go down or will not start again, the unit's stop step
 (`darkpanel agent backup finish <plan>`) starts the listed containers, one
 that Docker is still stopping once it is down, and frees the keys. The agent
 does the same at start and on each read of the run list for a run whose unit
-has ended. Until every container is back, the projects stay locked and the
+has ended. The cause of the run names each container that is not back yet, and
+why. Until every container is back, the projects stay locked and the
 plan's other stop-marked volumes are not read.
 
 A run stops no container that a stop and a start would not leave as it was: one

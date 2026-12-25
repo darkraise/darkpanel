@@ -124,6 +124,11 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 		for _, u := range users {
 			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(c) + ", and has none until both have started again"})
 		}
+		held, err := h.k.heldUsers(ctx, c)
+		if err != nil {
+			return core.PlanOutcome{}, err
+		}
+		lines = append(lines, held...)
 		if _, _, gone := h.k.networkOf(ctx, c); gone && c.State.Running {
 			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(c) + usesGone + ", and does not start again until it is made anew"})
 		}

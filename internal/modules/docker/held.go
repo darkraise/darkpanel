@@ -23,6 +23,26 @@ func (k dk) refuseHeld(ctx context.Context, c dockerapi.ContainerJSON) error {
 	return core.Definite(k.d.held(ctx, c.ID, volumes...))
 }
 
+// heldUsers name the containers that a backup keeps stopped and that cannot start
+// again once c is stopped, whose network they use.
+func (k dk) heldUsers(ctx context.Context, c dockerapi.ContainerJSON) ([]core.DiffLine, error) {
+	if !c.State.Running {
+		return nil, nil
+	}
+	users, err := k.networkUsers(ctx, c)
+	if err != nil {
+		return nil, core.Definite(err)
+	}
+	var lines []core.DiffLine
+	for _, u := range users {
+		if !u.State.Running && k.refuseHeld(ctx, u) != nil {
+			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(c) +
+				": a backup or a restore stopped it, and it does not start again until that one runs"})
+		}
+	}
+	return lines, nil
+}
+
 // refuseHeldUndo refuses to undo effect e of a container or volume that
 // refuseHeld would refuse to change. One it cannot look at is left to the undo.
 func (k dk) refuseHeldUndo(ctx context.Context, e core.Effect) error {

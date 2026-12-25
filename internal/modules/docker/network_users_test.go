@@ -190,6 +190,24 @@ func TestContainerRestartLeavesWhatABackupTakesMeanwhile(t *testing.T) {
 	}
 }
 
+// One that a backup keeps stopped starts at its end, which the stop would prevent.
+func TestContainerStopNamesWhatABackupHolds(t *testing.T) {
+	h, k, _ := crSetup(t, true)
+	h.docker.put(dkContainer("held", nuUses("web")))
+	h.docker.put(dkContainer("down", nuUses("web")))
+	k.d.held = func(_ context.Context, id string, _ ...string) error {
+		if id == dkID("held") {
+			return errcode.New(errcode.BackupsBusy, "a backup holds it")
+		}
+		return nil
+	}
+	out, err := k.containerStop().Handler.Plan(context.Background(), h.env(""), crIn("web"))
+	want := []string{"-container held uses the network of container web: a backup or a restore stopped it, and it does not start again until that one runs"}
+	if err != nil || !slices.Equal(nuLines(out), want) {
+		t.Errorf("the plan says %q (%v), want %q", nuLines(out), err, want)
+	}
+}
+
 func TestUndoOfAStopReconnectsNetworkUsers(t *testing.T) {
 	ctx := context.Background()
 	h, k, _ := crSetup(t, true)
