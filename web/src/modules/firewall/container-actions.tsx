@@ -7,6 +7,7 @@ import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { errorMessage, readResource } from "@/api/client"
+import { addressRange } from "@/lib/address-range"
 import type { ContainerRef } from "@/modules/types"
 import { FirewallChange } from "./firewall-change"
 import { dockerQueryKey, FIREWALL_MODULE, type Binding, type DockerStatus } from "./types"
@@ -108,7 +109,7 @@ function ContainerRuleForm({ kind, container, onDone }: { kind: Kind; container:
   const offered = candidatesOf(docker.data, container, name).filter((c) => kind === "allow" || c.allowed)
   const selected = offered.find((c) => c.key === picked) ?? offered[0]
   const reason = disabledReason(docker.data, kind, name, offered)
-  const source = from.trim()
+  const source = addressRange(from.trim())
   const verb = kind === "allow" ? "Allow" : "Deny"
   const fieldId = `ctr-${kind}-from`
 
@@ -148,7 +149,7 @@ function ContainerRuleForm({ kind, container, onDone }: { kind: Kind; container:
             value={from}
             autoComplete="off"
             disabled={reason !== null}
-            placeholder={kind === "allow" ? "203.0.113.0/24, empty for any source" : "203.0.113.0/24"}
+            placeholder={kind === "allow" ? "an address or a range, empty for any source" : "203.0.113.7 or 203.0.113.0/24"}
             onChange={(e) => setFrom(e.target.value)}
           />
         </div>

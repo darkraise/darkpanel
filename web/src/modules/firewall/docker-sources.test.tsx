@@ -52,9 +52,9 @@ test("plans the private source ranges typed one per line, without blanks and spa
   const submit = within(form).getByRole("button", { name: "Set private sources" })
   expect(submit.hasAttribute("disabled")).toBe(true)
   await user.clear(box)
-  await user.type(box, "10.0.0.0/8{Enter}  192.168.0.0/16 {Enter}{Enter}fc00::/7")
+  await user.type(box, "10.0.0.0/8{Enter}  192.168.0.0/16 {Enter}{Enter}fc00::/7{Enter}192.0.2.7")
   await user.click(submit)
-  expect(await dsPlanned(calls, "Set the private sources")).toEqual({ input: { privateSources: ["10.0.0.0/8", "192.168.0.0/16", "fc00::/7"] } })
+  expect(await dsPlanned(calls, "Set the private sources")).toEqual({ input: { privateSources: ["10.0.0.0/8", "192.168.0.0/16", "fc00::/7", "192.0.2.7/32"] } })
 })
 
 test("a status that changes under the form replaces the draft", async () => {

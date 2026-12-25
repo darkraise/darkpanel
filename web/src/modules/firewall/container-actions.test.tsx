@@ -83,6 +83,17 @@ test("Allow with a source plans the chosen binding and the source", async () => 
   })
 })
 
+test.each([["Allow", "203.0.113.7", "203.0.113.7/32"], ["Deny", "2001:db8::7", "2001:db8::7/128"]])("%s takes a single address", async (verb, typed, range) => {
+  const allowed = fwBinding({ ...caWeb.all, allowed: ["any"] })
+  const { calls } = caRender(verb === "Allow" ? "allow" : "deny", caDocker({ bindings: [allowed] }))
+  const user = userEvent.setup()
+  const form = await screen.findByRole("form", { name: verb })
+  await user.type(within(form).getByLabelText("From"), typed)
+  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await within(await screen.findByRole("dialog", { name: `${verb} ${range} to web on all:8080/tcp` })).findByLabelText("Planned changes")
+  expect(caPlanCall(calls).body).toEqual({ input: { binding: { selector: "web", hostPort: 8080, proto: "tcp" }, from: range } })
+})
+
 test("a published port the integration has no binding for yet is offered, once, as a binding on every address", async () => {
   const container = caContainer({
     ports: [

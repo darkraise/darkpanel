@@ -6,6 +6,7 @@ import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Textarea } from "darkraise-ui/components/textarea"
+import { addressRange } from "@/lib/address-range"
 import { FirewallChange } from "./firewall-change"
 import type { DockerProto, DockerStatus, Exemption } from "./types"
 import { Can, useCanOnHost } from "@/session/can"
@@ -33,9 +34,10 @@ interface Pending {
   input: Record<string, unknown>
 }
 
-// linesOf is the ranges a textarea holds: its lines, trimmed, blanks dropped.
+// linesOf is the ranges a textarea holds: its lines, trimmed, blanks dropped, a single
+// address as a range.
 function linesOf(text: string): string[] {
-  return text.split("\n").map((l) => l.trim()).filter((l) => l !== "")
+  return text.split("\n").map((l) => l.trim()).filter((l) => l !== "").map(addressRange)
 }
 
 function validPort(text: string): boolean {
@@ -167,7 +169,7 @@ export function DockerSources({ hostId, docker, fallbackFocus }: {
             <div className="flex flex-col gap-2">
               <Label htmlFor="ds-sources">Private source ranges</Label>
               <Textarea id="ds-sources" rows={6} className="font-mono" readOnly={!operate} value={text} onChange={(e) => setSourcesDraft({ base: current, text: e.target.value })} />
-              <p className="text-sm text-muted-foreground">One CIDR per line.</p>
+              <p className="text-sm text-muted-foreground">One range or address per line.</p>
             </div>
             <Can need="operate"><div>
               <Button type="submit" disabled={unchanged}>Set private sources</Button>

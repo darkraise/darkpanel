@@ -500,7 +500,8 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
 
 - `privateSources`: the ranges whose traffic reaches every published port,
   whatever the bindings say. No entry may be wider than `/8` for IPv4 or `/7`
-  for IPv6, so `0.0.0.0/0` and `::/0` are refused.
+  for IPv6, so `0.0.0.0/0` and `::/0` are refused. The form also takes a plain
+  address and writes it as a range.
 - `forwardExemptions`: the port forwards that are not Docker's, which the
   gate should let through. Each names the pre-translation address and port,
   the translated address and port and the protocol, and optionally the
@@ -510,7 +511,8 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
 ### Container policy
 
 - `firewall.container.allow` allows a binding, optionally only for the source
-  range `from`. The container need not exist yet. The plan says when no running
+  range `from`, such as `192.0.2.0/24`, or `192.0.2.7/32` for one address. The
+  container need not exist yet. The plan says when no running
   container publishes the port, and which ports it publishes instead.
 - `firewall.container.deny` denies a source range on a binding that is
   allowed. A deny inside a `privateSources` range is refused, because it could
@@ -524,7 +526,8 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
   containers.
 
 The forms **Allow** and **Deny** under **Actions** on a container's page in the
-Docker module are the first two actions. They are disabled, with the reason beside
+Docker module are the first two actions. They take a plain address as well, for
+which they write the range. They are disabled, with the reason beside
 them, when Docker is unavailable or the integration is not supported, when the
 container publishes no port, and, for Deny, when it has no allowed binding yet.
 
