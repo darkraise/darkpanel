@@ -249,6 +249,14 @@ as a plain file that holds its target. A plan made while a fetch or a deploy
 of the same stack is running waits up to 10 seconds for it to end, and is then
 refused with `core.change_busy`.
 
+The plan compares what the files declare, so it does not follow a shared network,
+such as that of a VPN. Compose makes each service of the stack that uses the network
+of another one anew along with that one, though the plan may call it unchanged.
+A container outside the stack that uses the network of one in it runs on without a
+network after that one was made anew, and neither this plan nor that of an update
+names it: [restart it or make it anew](docker.md#containers-images-networks-and-volumes)
+yourself.
+
 The deploy then records the image each service runs, checks the commit out,
 writes the `.env` file from the stored values, and, for an untrusted stack,
 checks the policy again on the checkout, which is what runs: the Compose
