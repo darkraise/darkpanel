@@ -78,7 +78,7 @@ func restricted(vs []Violation) error {
 	}
 	advice, lifted := "", "it"
 	if builds > 0 {
-		advice, lifted = "; "+noBuilds+", for a trusted stack neither: publish the image to a registry and name it with image: in place of build:", "the rest"
+		advice, lifted = "; "+noBuilds+", not for a trusted stack either: publish the image to a registry and name it with image: in place of build:", "the rest"
 	}
 	if builds < len(vs) {
 		advice += "; an admin can trust the stack to lift " + lifted

@@ -441,7 +441,7 @@ describe("a deploy", () => {
     await menu(user, "shop", "Deploy")
     await screen.findByRole("table", { name: "Refused keys" })
     expect(screen.getByRole("alert").textContent).toBe(
-      "The policy for untrusted stacks refused this deployDarkpanel builds no images, for a trusted stack neither: " +
+      "The policy for untrusted stacks refused this deployDarkpanel builds no images, not for a trusted stack either: " +
         `publish the image to a registry and name it with image: in place of build:.${rest || " "}`,
     )
   })
