@@ -134,7 +134,11 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		for _, c := range cs {
 			// Docker itself refuses to start one again whose network is another's that is stopped.
 			s := serviceOf(c.Config.Labels)
-			if _, _, gone := v.k.networkOf(ctx, c); gone || c.State.Running || anew[s] || r.Config.Services[s].Containers() == 0 {
+			declared, ok := r.Config.Services[s]
+			if !ok || c.State.Running || anew[s] || update.Count(containersOf(cs, s)) > declared.Containers() {
+				continue
+			}
+			if _, _, gone := v.k.networkOf(ctx, c); gone {
 				continue
 			}
 			if err := v.k.refuseStart(ctx, c, idsOf(cs)...); err != nil {

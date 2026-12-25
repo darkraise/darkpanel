@@ -1012,6 +1012,15 @@ func TestPlanOfAnUpNamesWhatCannotStart(t *testing.T) {
 	w.h.docker.put(dkContainer("vpn"))
 	w.add("side", 1, dkRunning, nuUses("vpn"), noNetwork)
 	warned("for a container that runs, which an up leaves alone,", false)
+	w.add("side", 1, nuUses("vpn"), noNetwork)
+	w.add("side", 2, dkRunning, noNetwork)
+	warned("for one of more containers than the service declares", false)
+	w = newUpWorld(t)
+	w.declare(`{"web": `+csNginx+`}`, "")
+	w.hashes("web " + uwHash + "\n")
+	w.h.docker.put(dkContainer("vpn"))
+	w.add("side", 1, nuUses("vpn"), noNetwork)
+	warned("for a service that is not declared", false)
 }
 
 // Docker takes two containers that name each other, of which neither ever starts.
