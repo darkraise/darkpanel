@@ -2,6 +2,55 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.10 - 2026-12-25
+
+### Fixes
+
+- **backups:** drop the lock of a killed restic
+- **backups:** give up a silent SFTP server
+- **backups:** give the reason of a failed dump
+- **databases:** say that a deletion has no undo
+- **backups:** say that restic was killed
+- **core:** say that a task was cut off
+- **backups:** give up a dump on a locked table
+- **backups:** find a network's owner by its name
+- **docker:** reconnect who has a network by a name
+- **docker:** pass a restart that got all running
+- **docker:** refuse a start its network prevents
+- **docker:** say that a restart misses a mount
+- **docker:** start a chain of networks in order
+- **docker:** say how a chain gets its network back
+- **docker:** end a restart before its deadline
+- **docker:** say which container stays stopped
+- **docker:** refuse an up that a backup prevents
+- **stacks:** say that no image is built here
+- **jobs:** list a job that is being stopped
+- **cli:** name sudo when --local needs it
+- **auth:** tell a token why it cannot step up
+- **users:** say who a loopback link is for
+- **core:** say in words what later steps do
+- **stacks:** correct the words on image builds
+- **core:** say in plain words what checks do
+- **stacks:** keep an image's name out of an error
+- **firewall:** let a denial win over its allowance
+- **firewall:** place container rules as ufw counts
+- **firewall:** undo a deletion as ufw counts
+- **firewall:** name a rule that ufw leaves out
+- **firewall:** log a failed reconcile as failed
+- **firewall:** go on beside a rule by hand
+- **firewall:** repair beside a rule by hand
+- **web:** shorten the refusal of a build
+- **firewall:** keep a denial beside a rule by hand
+- **firewall:** name container rules without effect
+- **firewall:** set sources beside a rule by hand
+- **firewall:** put denials before wider rules
+- **firewall:** let bindings of a port act as one
+- **firewall:** show a routed denial that counts
+- **firewall:** log only news of the reconcile task
+
+### Documentation
+
+- **backups:** say that a destination can be full
 ## 1.0.0-rc.9 - 2026-12-25
 
 ### Features
