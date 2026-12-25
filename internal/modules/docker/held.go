@@ -2,9 +2,12 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/dstate"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -33,9 +36,11 @@ func (k dk) refuseHeldUndo(ctx context.Context, e core.Effect) error {
 	return nil
 }
 
-// checkHeldUndo is the UndoCheck of the actions whose Inverse begins with
-// refuseHeldUndo.
-func (k dk) checkHeldUndo(ctx context.Context, effects []core.Effect) error {
+// checkUndo is the UndoCheck of the actions that change one object of Docker: it
+// refuses what refuseHeldUndo refuses, an object that was changed since, at which
+// the undo would stop halfway and keep Docker's lock, and one that cannot start
+// again. An object it cannot look at is left to the undo.
+func (k dk) checkUndo(ctx context.Context, env core.Env, effects []core.Effect) error {
 	for _, e := range effects {
 		if e.State != core.EffectMade {
 			continue
@@ -43,6 +48,67 @@ func (k dk) checkHeldUndo(ctx context.Context, effects []core.Effect) error {
 		if err := k.refuseHeldUndo(ctx, e); err != nil {
 			return err
 		}
+		if e.Post == nil {
+			continue
+		}
+		obs, err := k.observe(ctx, env, e)
+		if err != nil {
+			continue
+		}
+		if !dstate.SameState(obs.Current.State, e.Post.State) {
+			return core.Definite(errcode.New(errcode.UndoConflict, k.nameOf(ctx, e.Resource)+" was changed or removed since, so nothing was undone"))
+		}
+		if err := k.refuseGoneUndo(ctx, e); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// refuseGoneUndo is refuseGone for a container that undoing e starts.
+func (k dk) refuseGoneUndo(ctx context.Context, e core.Effect) error {
+	id, ok := strings.CutPrefix(e.Resource, containerResource(""))
+	if !ok {
+		return nil
+	}
+	var before struct {
+		Running bool `json:"running"`
+	}
+	if err := json.Unmarshal(e.Before.State, &before); err != nil || !before.Running {
+		return nil
+	}
+	c, err := k.d.docker.InspectContainer(ctx, id)
+	if err != nil || c.State.Running {
+		return nil
+	}
+	return k.refuseGone(ctx, c)
+}
+
+// nameOf is the object of an effect for a person: by its name, or by its short ID
+// when Docker does not describe it any more.
+func (k dk) nameOf(ctx context.Context, resource string) string {
+	container := func(id string) string {
+		if c, err := k.d.docker.InspectContainer(ctx, id); err == nil {
+			return "container " + containerName(c)
+		}
+		return "container " + id[:min(len(id), 12)]
+	}
+	network := func(id string) string {
+		if n, err := k.d.docker.InspectNetwork(ctx, id); err == nil {
+			return "network " + n.Name
+		}
+		return "network " + id[:min(len(id), 12)]
+	}
+	noun, identity, _ := strings.Cut(resource, ":")
+	switch noun {
+	case nounContainer:
+		return container(identity)
+	case nounNetwork:
+		return network(identity)
+	case nounEndpoint:
+		c, n, _ := strings.Cut(identity, "@")
+		return "the connection of " + container(c) + " to " + network(n)
+	default:
+		return "volume " + identity
+	}
 }

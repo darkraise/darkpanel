@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -127,5 +129,92 @@ func TestHeldCheckOfAnUndoThatCannotTell(t *testing.T) {
 		if err := k.containerStart().Handler.UndoCheck(context.Background(), h.env("c1"), []core.Effect{e}); err != nil {
 			t.Errorf("effect %+v: %v", e, err)
 		}
+	}
+}
+
+// An undo that would meet an object that was changed since is refused before it
+// begins, because it would stop there and keep the lock of Docker's changes.
+func TestUndoOfWhatWasChangedSinceIsRefused(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		def     func(dk) core.ActionDef
+		in      string
+		stopped bool // web, before the change
+		later   func(t *testing.T, d *fakeDocker) error
+		says    string
+	}{
+		{"a stopped container that was started", dk.containerStop, `{"container":"web"}`, false,
+			func(_ *testing.T, d *fakeDocker) error { _, err := d.StartContainer(ctx, "web"); return err }, "container web"},
+		{"a started container that was restarted", dk.containerStart, `{"container":"web"}`, true,
+			func(_ *testing.T, d *fakeDocker) error { return d.RestartContainer(ctx, "web", 0) }, "container web"},
+		{"a restarted container that was removed", dk.containerRestart, `{"container":"web"}`, false,
+			func(_ *testing.T, d *fakeDocker) error {
+				return d.RemoveContainer(ctx, "web", dockerapi.RemoveContainerOptions{Force: true})
+			}, "container " + dkID("web")[:12]},
+		{"a restarted project with a container that was stopped", dk.composeRestart, cuInput, false,
+			func(_ *testing.T, d *fakeDocker) error { _, err := d.StopContainer(ctx, "shop-web-1", 0); return err }, "container shop-web-1"},
+		{"a created network that was removed", dk.networkCreate, `{"name":"net"}`, false,
+			func(t *testing.T, d *fakeDocker) error {
+				list, err := d.ListNetworks(ctx, dockerapi.Filters{"name": {"net"}})
+				if err != nil || len(list) != 1 {
+					t.Fatalf("networks %v (%v)", list, err)
+				}
+				return d.RemoveNetwork(ctx, list[0].ID)
+			}, "network "},
+		{"a created volume that was removed", dk.volumeCreate, `{"name":"vol"}`, false,
+			func(_ *testing.T, d *fakeDocker) error { return d.RemoveVolume(ctx, "vol", false) }, "volume vol"},
+		{"a connected container that was disconnected", dk.networkConnect, `{"network":"front","container":"web"}`, false,
+			func(_ *testing.T, d *fakeDocker) error {
+				return d.DisconnectNetwork(ctx, dkID("network:front"), dkID("web"), false)
+			}, "the connection of container web to network front"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newDKHost(t)
+			cuProject(t, h)
+			cuContainers(h)
+			h.docker.putNetwork(dkNetwork("front"))
+			web := dkContainer("web", dkRunning)
+			if tc.stopped {
+				web = dkContainer("web")
+			}
+			h.docker.put(web)
+			h.clock.Advance(time.Minute)
+			def := tc.def(h.dk())
+			if _, err := def.Handler.Apply(ctx, h.env("c1"), json.RawMessage(tc.in)); err != nil {
+				t.Fatal(err)
+			}
+			effects := h.journal.effects()
+			if err := def.Handler.UndoCheck(ctx, h.env("c1"), effects); err != nil || len(effects) == 0 {
+				t.Fatalf("the undo of what nobody changed: %v, with %d effects", err, len(effects))
+			}
+			h.clock.Advance(time.Minute)
+			if err := tc.later(t, h.docker); err != nil {
+				t.Fatal(err)
+			}
+			err := def.Handler.UndoCheck(ctx, h.env("c1"), effects)
+			if e := errcode.From(err); e.Code != errcode.UndoConflict || !strings.HasPrefix(e.Detail, tc.says) || !strings.HasSuffix(e.Detail, " was changed or removed since, so nothing was undone") {
+				t.Errorf("err = %v, want %s that names %s", err, errcode.UndoConflict, tc.says)
+			}
+		})
+	}
+}
+
+func TestUndoOfAStopOfAContainerThatCannotStartAgain(t *testing.T) {
+	h, k, _ := crSetup(t, false)
+	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))
+	def := k.containerStop()
+	if _, err := def.Handler.Apply(context.Background(), h.env("c1"), crIn("side")); err != nil {
+		t.Fatal(err)
+	}
+	check := func() error { return def.Handler.UndoCheck(context.Background(), h.env("c1"), h.journal.effects()) }
+	if err := check(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.docker.RemoveContainer(context.Background(), "web", dockerapi.RemoveContainerOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); errcode.From(err).Code != errcode.DockerNotPossible {
+		t.Errorf("err = %v, want %s", err, errcode.DockerNotPossible)
 	}
 }

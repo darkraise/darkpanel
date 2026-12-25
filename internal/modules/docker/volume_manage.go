@@ -119,8 +119,8 @@ func (h volumeCreateHandler) Observe(ctx context.Context, env core.Env, e core.E
 	return h.k.observe(ctx, env, e)
 }
 
-func (h volumeCreateHandler) UndoCheck(ctx context.Context, _ core.Env, effects []core.Effect) error {
-	return h.k.checkHeldUndo(ctx, effects)
+func (h volumeCreateHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	return h.k.checkUndo(ctx, env, effects)
 }
 
 // Inverse removes the created volume, never forced. A volume already gone is

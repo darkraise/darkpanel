@@ -558,7 +558,7 @@ func TestEPApplyPlansAgain(t *testing.T) {
 	})
 }
 
-func TestEPUndoStopsAfterALaterChange(t *testing.T) {
+func TestEPUndoIsRefusedAfterALaterChange(t *testing.T) {
 	ctx := context.Background()
 	web, backend := dkContainer("web", dkRunning), dkNetwork("backend")
 	f := newEPFixture(t, web, backend)
@@ -573,13 +573,14 @@ func TestEPUndoStopsAfterALaterChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	uv := f.undo(cv.ID)
-	if uv.State != core.StateNeedsRepair {
-		t.Fatalf("undo settled %s, want needs_repair", uv.State)
+	if _, err := f.eng.Undo(ctx, epUser, cv.ID, nil); errcode.From(err).Code != errcode.UndoConflict {
+		t.Fatalf("undo = %v, want it refused with %s", err, errcode.UndoConflict)
 	}
-	e := f.effects(cv.ID)[0]
-	if e.State != core.EffectUnresolved || e.Reason != core.ReasonConflict {
-		t.Errorf("effect is %s (%s), want an unresolved conflict", e.State, e.Reason)
+	if v, err := f.eng.Change(ctx, cv.ID); err != nil || v.State != core.StateCompleted {
+		t.Errorf("the change is %s (%v) after a refused undo, want %s", v.State, err, core.StateCompleted)
+	}
+	if e := f.effects(cv.ID)[0]; e.State != core.EffectMade {
+		t.Errorf("effect is %s, want it left %s", e.State, core.EffectMade)
 	}
 	if _, on := f.endpoint(web.ID, backend.ID); !on {
 		t.Error("the undo detached an endpoint a later operation made")

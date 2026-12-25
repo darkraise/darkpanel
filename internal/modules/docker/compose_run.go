@@ -486,11 +486,11 @@ func (v composeVerbUndo) Observe(ctx context.Context, env core.Env, e core.Effec
 	return v.k.observe(ctx, env, e)
 }
 
-func (v composeVerbUndo) UndoCheck(ctx context.Context, _ core.Env, effects []core.Effect) error {
+func (v composeVerbUndo) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
 	if v.word == "pull" {
 		return nil
 	}
-	return v.k.checkHeldUndo(ctx, effects)
+	return v.k.checkUndo(ctx, env, effects)
 }
 
 // Inverse of a pull changes nothing: a pulled tag is not reverted. Inverse

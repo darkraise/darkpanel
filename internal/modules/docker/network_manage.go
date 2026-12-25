@@ -246,6 +246,10 @@ func (h networkCreateHandler) Observe(ctx context.Context, env core.Env, e core.
 	return h.k.observe(ctx, env, e)
 }
 
+func (h networkCreateHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	return h.k.checkUndo(ctx, env, effects)
+}
+
 // Inverse removes the created network. A network already gone is the state
 // the undo wants; one a container joined since is left alone and refused.
 func (h networkCreateHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {

@@ -245,8 +245,8 @@ func (h runHandler) Observe(ctx context.Context, env core.Env, e core.Effect) (c
 	return h.k.observe(ctx, env, e)
 }
 
-func (h runHandler) UndoCheck(ctx context.Context, _ core.Env, effects []core.Effect) error {
-	return h.k.checkHeldUndo(ctx, effects)
+func (h runHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	return h.k.checkUndo(ctx, env, effects)
 }
 
 // Inverse leaves the container in the running state its effect's Before

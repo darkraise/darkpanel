@@ -242,7 +242,7 @@ of the Docker actions has a revert timer.
 | `docker.container.reveal-env` | `darkpanel docker container reveal-env` | Read | `admin` | Returns a container's environment values once. |
 | `docker.container.start` | `darkpanel docker container start` | Undone by an inverse | `operate` | Starts a container, and restarts the running ones that use its network. Undo stops it, only if it was stopped before. |
 | `docker.container.stop` | `darkpanel docker container stop` | Undone by an inverse | `operate` | Stops a container. Undo starts it, only if it was running before. |
-| `docker.container.restart` | `darkpanel docker container restart` | Undone by an inverse | `operate` | Restarts a container, and after it the running ones that use its network. Undo starts it if it is stopped; the restart itself is not reversed. |
+| `docker.container.restart` | `darkpanel docker container restart` | Undone by an inverse | `operate` | Restarts a container, and after it the running ones that use its network. Undo starts it if the restart left it stopped; the restart itself is not reversed. |
 | `docker.container.remove` | `darkpanel docker container remove` | Irreversible | `operate` | Removes a container. You type its name. |
 | `docker.image.pull` | `darkpanel docker image pull` | Undone by an inverse | `operate` | Pulls an image from its registry. Undo does nothing: a pulled or re-pointed tag stays. |
 | `docker.image.remove` | `darkpanel docker image remove` | Irreversible | `operate` | Removes an image or one of its tags. You type the image reference. |
@@ -256,7 +256,7 @@ of the Docker actions has a revert timer.
 | `docker.compose.up` | `darkpanel docker compose up` | Irreversible | `admin` | Creates or recreates the containers of a project. The plan names each service that it changes, starts, or gives another number of containers. You type the project name. |
 | `docker.compose.down` | `darkpanel docker compose down` | Irreversible | `admin` | Stops and removes the containers of a project. You type the project name. |
 | `docker.compose.pull` | `darkpanel docker compose pull` | Undone by an inverse | `admin` | Pulls the images of a project. Undo does nothing. |
-| `docker.compose.restart` | `darkpanel docker compose restart` | Undone by an inverse | `admin` | Restarts the containers of a project. Undo starts the ones that were running before and are stopped now. |
+| `docker.compose.restart` | `darkpanel docker compose restart` | Undone by an inverse | `admin` | Restarts the containers of a project. Undo starts the ones that were running before and that the restart left stopped. |
 | `docker.compose.update` | `darkpanel docker compose update` | Undone by an inverse | `operate` | Pulls the images of the services of a project that run and recreates the containers whose image changed; when they do not run healthy, puts the images back. Undo tags the images the services ran again and recreates the containers from them. |
 
 On the command line the lists of containers, images, networks, volumes and
@@ -265,8 +265,10 @@ digits that every action takes. `--json` prints everything.
 
 An undo reads the record of what the change did and acts only on effects that
 happened. If someone changed the object since, for example by starting a
-container you stopped, the undo does not reverse that later change and reports
-a conflict instead.
+container you stopped, the undo does not reverse that later change. It is refused
+with `core.undo_conflict`, names the object, and changes and holds nothing. The undo
+of a stop is refused the same way with `docker.not_possible` when the container can
+never start again.
 
 When Docker refuses a change, for example because another program has the port
 that a container publishes, the change fails and holds nothing back. A common
@@ -912,6 +914,7 @@ network](wireguard.md#what-is-open-inside-a-network) are private too.
 | `docker.engine_unavailable` | The Docker socket is missing, the daemon does not answer, or its API is older than `1.44`. | Install or start Docker Engine 25 or later. The message says which of the three it is. |
 | `docker.not_possible` | Docker could not do what was asked, for the reason in the message, such as a port that is already in use on the host. | Remove the reason and try again. For a port, stop the program or container that uses it (`ss -ltnp` on the host names it), or publish another one. |
 | `docker.failed` | Docker refused the change or could not finish it. An admin of the host reads Docker's own words in the message; everyone else reads only that it refused. | Remove the reason and try again. |
+| `core.undo_conflict` | What the change was about was changed or removed since: the message names it. | Make the change you need instead of the undo. |
 | `docker.in_use` | The network or volume you are removing is used by a container. | Remove or disconnect the containers the message names first. |
 | `backups.busy` | A backup run or a restore in place keeps the container stopped, or works on its volume or the volume you are removing. | Wait until it has ended; it starts the containers again itself. The message names the [backup plan or the restore](backups.md#runs). |
 | `docker.owned` | The object or project belongs to a Darkpanel module, or a Compose project is named `darkpanel*`. | Change it through the module that owns it. Rename a project of your own that starts with `darkpanel`. `docker.container.reveal-env` shows no value of such a container: set a stack's values with `stacks.stack.set-secrets`, and read a database's superuser password with `databases.superuser.reveal`. |

@@ -307,6 +307,10 @@ func (h connectHandler) Observe(ctx context.Context, env core.Env, e core.Effect
 	return h.k.observe(ctx, env, e)
 }
 
+func (h connectHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	return h.k.checkUndo(ctx, env, effects)
+}
+
 // Inverse disconnects the container the journaled Before names.
 func (h connectHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (core.InverseResult, error) {
 	doc, err := endpointBefore(e)
@@ -381,6 +385,10 @@ func (h disconnectHandler) Verify(ctx context.Context, _ core.Env, in Disconnect
 
 func (h disconnectHandler) Observe(ctx context.Context, env core.Env, e core.Effect) (core.Observation, error) {
 	return h.k.observe(ctx, env, e)
+}
+
+func (h disconnectHandler) UndoCheck(ctx context.Context, env core.Env, effects []core.Effect) error {
+	return h.k.checkUndo(ctx, env, effects)
 }
 
 // Inverse reconnects the container the journaled Before names, with the
