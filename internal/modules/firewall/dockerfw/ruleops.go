@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/predict"
@@ -64,7 +65,7 @@ func (h Held) Passed(current []model.Rule) []model.Rule {
 			inFront = false
 			continue
 		}
-		if c.Direction != model.DirIn || roPort(c) != roPort(h.Rule) || !roOverlap(c.From, h.Rule.From) || !roOverlap(c.To, h.Rule.To) {
+		if !roMeets(c, h.Rule) {
 			continue
 		}
 		if letsIn(h.Rule) && !inFront && !letsIn(c) && IsContainerRule(c) || !letsIn(h.Rule) && inFront && letsIn(c) {
@@ -74,10 +75,36 @@ func (h Held) Passed(current []model.Rule) []model.Rule {
 	return out
 }
 
-func roOverlap(a, b string) bool {
-	p, okP := roPrefix(a)
-	q, okQ := roPrefix(b)
-	return !okP || !okQ || p.Overlaps(q)
+// roMeets reports whether some packet matches both c, any rule of UFW, and the incoming
+// container rule r. An application's rule is outside the model, but its line says what it
+// matches.
+func roMeets(c, r model.Rule) bool {
+	if c.Family != r.Family && c.Family != model.FamilyBoth && r.Family != model.FamilyBoth {
+		return false
+	}
+	if c.Raw != "" {
+		t, err := model.ParseTuple(c.Raw, c.Family == model.FamilyV6)
+		if err != nil {
+			return false
+		}
+		t.DApp, t.SApp = "", ""
+		if c, _ = t.Rule(); c.Raw != "" {
+			return false
+		}
+	}
+	return model.Overlaps(c.Normalize(), r.Normalize())
+}
+
+// roApp names the application of a rule as ufw tells the lines of one apart, "" without.
+func roApp(r model.Rule) string {
+	if r.Raw == "" {
+		return ""
+	}
+	t, err := model.ParseTuple(r.Raw, r.Family == model.FamilyV6)
+	if err != nil || t.DApp == "" && t.SApp == "" {
+		return ""
+	}
+	return strings.Join([]string{t.DApp, t.Dst, t.SApp, t.Src}, " ")
 }
 
 // roPrefix is the range of a rule's address, not ok for any.
@@ -107,8 +134,9 @@ type roBounds struct {
 
 // roBound returns the bounds of each desired rule. A rule of somebody else that has the
 // place of a container rule stands for it: allowances go behind a denial, and denials in
-// front of what lets in. The rules for such a port are a group of their own, so that
-// those of other ports stay where they are.
+// front of what lets in, as they do of every other rule that lets in some of whom they
+// deny, such as one for the port and any protocol. The rules for such a port are a group
+// of their own, so that those of other ports stay where they are.
 func roBound(current, des []model.Rule, held []Held) []roBounds {
 	out := make([]roBounds, len(des))
 	for i, d := range des {
@@ -133,6 +161,39 @@ func roBound(current, des []model.Rule, held []Held) []roBounds {
 				b.before = at
 			}
 		}
+	}
+	for i, d := range des {
+		if d.Direction != model.DirIn || letsIn(d) {
+			continue
+		}
+		at := slices.IndexFunc(current, func(c model.Rule) bool { return !IsContainerRule(c) && letsIn(c) && roMeets(c, d) })
+		if at < 0 {
+			continue
+		}
+		// ufw takes no rule in between the lines of an application.
+		for at > 0 && current[at-1].Family == current[at].Family && roApp(current[at]) != "" && roApp(current[at-1]) == roApp(current[at]) {
+			at--
+		}
+		if b := &out[i]; b.before == 0 || at+1 < b.before {
+			b.before = at + 1
+		}
+		for j, o := range des {
+			if o.Direction == model.DirIn && roPort(o) == roPort(d) {
+				out[j].group = roPort(o)
+			}
+		}
+	}
+	// A denial that has to stand in front of a rule takes those before it in its group along.
+	first := map[string]int{}
+	for i := len(des) - 1; i >= 0; i-- {
+		b := &out[i]
+		if des[i].Direction != model.DirIn || letsIn(des[i]) {
+			continue
+		}
+		if at := first[b.group]; at > 0 && (b.before == 0 || at < b.before) {
+			b.before = at
+		}
+		first[b.group] = b.before
 	}
 	return out
 }

@@ -571,6 +571,11 @@ time, 5 minutes at most, and **Repair** does it at once.
 For what is forwarded to a container only the last row matters: Darkpanel refuses a
 denied address before UFW's routed rules are asked. Plans and the agent's log name
 your rule as well.
+A rule of yours that lets in more than the one port, protocol or source, such as
+`ufw allow 8080` without a protocol, `ufw allow 8000:8100/tcp` or one for an application
+or an interface, has a place of its own in UFW: Darkpanel puts a container's deny in front
+of it, so the denied address stays out even where you typed the rule to let it in.
+
 
 A change that adds or removes more than 20 rules for containers, such as after a
 restart of many projects, does not call `ufw` for each. It writes them into
@@ -1160,7 +1165,7 @@ of `darkpanel firewall docker get`.
 | `Docker's tables could not be read.` | `nft` failed, took too long or listed more than 8 MiB. The rest is as in the row above. | `sudo nft list table ip docker-bridges` shows what is wrong. The issue goes once the agent can read the tables |
 | `Container rule <id> is not in effect: <rule> has its place in UFW.` | You added a rule for the same traffic with `ufw`, and UFW keeps one. The issue says whether yours denies the same, allows whom the container rule denies, or denies whom it allows. | Delete your rule, or remove the container rule if yours is to count. See [Container policy](#container-policy) |
 | `Container rule <id> is not in effect: <rule> has its place in UFW, too far behind.` | Your rule denies the same as the container rule, but a rule in front of it lets the address in. The issue names that one. | Repair. If the rule in front is yours too, delete one of the two |
-| `Container rule <id> is not in effect: <rule> stands in front of it in UFW.` | Your rule allows the port, and the container's deny comes too late. | Repair |
+| `Container rule <id> is not in effect: <rule> stands in front of it in UFW.` | Your rule allows the port, alone or with others, and the container's deny comes too late. | Repair |
 | `Container rule <id> is not in effect: UFW does not have it.` | Somebody deleted the deny with `ufw`, and an allowance of the port is still there. | Repair, or wait up to 5 minutes |
 | `IPV6=no in /etc/default/ufw: UFW drops the IPv6 traffic of Docker network <name>` | UFW does not handle IPv6 and drops it. | Set `IPV6=yes` there and run `sudo ufw reload`, or make the network without IPv6 |
 | `UFW is off.` | Darkpanel's rules still filter what is forwarded to containers: with nftables as long as its table is loaded, with iptables until the next start of the host. Published ports that `docker-proxy` serves are open to everyone, and without those rules all of them are. | Turn UFW on |

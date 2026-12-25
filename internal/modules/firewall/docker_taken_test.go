@@ -3,6 +3,7 @@ package firewall
 import (
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/eval"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/predict"
 )
 
 // TestContainerRuleWhosePlaceIsTaken: docker-proxy serves web's port over IPv6, which a
@@ -178,6 +180,13 @@ func TestARuleByHandInADenialsPlace(t *testing.T) {
 				is("the denial in front of that", false, true, "", "", "")
 				h.byHand(t, "delete allow "+all)
 				h.passes(t, "without what allows the port", rgApply)
+
+				wide := "allow in from 2001:db8::/32" + port // for any protocol, a place of its own in UFW
+				h.byHand(t, "insert "+strconv.Itoa(predict.RuleCount(h.config().Rules4)+1)+" "+wide)
+				is("the port allowed for any protocol in front of the denial", true, true, dockerfw.Broken, deny, "stands in front of it in UFW. That rule allows 2001:db8::/32.")
+				settle("the port allowed for any protocol in front of the denial")
+				is("the denial in front of that one", false, true, "", "", "")
+				h.byHand(t, "delete "+wide)
 
 				h.byHand(t, "deny "+all)
 				is("the port denied", false, false, dockerfw.Degraded, allow, "That rule denies everybody.")

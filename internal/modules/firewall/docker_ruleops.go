@@ -114,8 +114,11 @@ func doesTo(r model.Rule) string {
 	if letsIn(r) {
 		does = "allows "
 	}
-	if who == model.Any {
+	switch who {
+	case model.Any:
 		who = "everybody"
+	case "": // an application's rule, whose text says it
+		who = "whom it names"
 	}
 	return does + who
 }
@@ -134,11 +137,31 @@ func heldIssues(cfg fwstate.Config, st dockerState) []dockerfw.Issue {
 	const back = "Delete that rule, and Darkpanel's is back within 5 minutes"
 	all := model.Merge(cfg.Rules4, cfg.Rules6)
 	order := familyOrder(cfg)
+	// The rules table has a rule for both families once, with an id of its own.
+	listed := func(r model.Rule) model.Rule {
+		if at := slices.IndexFunc(all, func(o model.Rule) bool { return dockerfw.SameTraffic(o, r) }); r.Raw == "" && at >= 0 {
+			return all[at]
+		}
+		return r
+	}
 	rest, held, _ := besideOthers(cfg, realizedRules(st), nil)
 	for _, r := range rest {
+		if letsIn(r) {
+			continue
+		}
+		at := slices.IndexFunc(order, func(o model.Rule) bool { return dockerfw.SameTraffic(o, r) })
+		if at < 0 {
+			at = len(order)
+		}
 		// Without the allowances either, as before a new container's first pass, nobody gets in.
-		if !letsIn(r) && !slices.ContainsFunc(order, func(o model.Rule) bool { return dockerfw.SameTraffic(o, r) }) && len(dockerfw.Held{Rule: r, By: r}.Passed(order)) > 0 {
+		passed := dockerfw.Held{Rule: r, By: r}.Passed(order[:at])
+		switch {
+		case len(passed) == 0:
+		case at == len(order):
 			add(dockerfw.Issue{Level: dockerfw.Broken, Detail: r.From + " may get in.", Repairable: true}, r, "UFW does not have it.")
+		default:
+			add(dockerfw.Issue{Level: dockerfw.Broken, Detail: "That rule " + doesTo(passed[0]) + ". A repair puts the container rule in front of it.", Repairable: true},
+				r, ruleText(listed(passed[0]))+" stands in front of it in UFW.")
 		}
 	}
 	for _, h := range held {
@@ -147,16 +170,9 @@ func heldIssues(cfg fwstate.Config, st dockerState) []dockerfw.Issue {
 		case overrules(h):
 			add(dockerfw.Issue{Level: dockerfw.Degraded, Detail: "That rule " + doesTo(h.By) + ". " + back + ", or remove the container rule if yours is to count."},
 				h.Rule, by+" has its place in UFW.")
-		case letsIn(h.Rule):
-			for _, r := range passed {
-				add(dockerfw.Issue{Level: dockerfw.Broken, Detail: "That rule " + doesTo(h.By) + ". A repair puts the container rule in front of it.", Repairable: true},
-					r, by+" stands in front of it in UFW.")
-			}
+		case letsIn(h.Rule): // what it lets in too early is said of the denial above
 		case len(passed) > 0:
-			first := passed[0]
-			if at := slices.IndexFunc(all, func(r model.Rule) bool { return dockerfw.SameTraffic(r, first) }); at >= 0 {
-				first = all[at]
-			}
+			first := listed(passed[0])
 			is := dockerfw.Issue{Level: dockerfw.Degraded, Detail: "In front of that rule stands " + ruleText(first) + ". " + back + "."}
 			if slices.ContainsFunc(passed, dockerfw.IsContainerRule) {
 				is = dockerfw.Issue{Level: dockerfw.Broken, Detail: "In front of that rule stands " + ruleText(first) + ". A repair puts Darkpanel's allowances behind it.", Repairable: true}
