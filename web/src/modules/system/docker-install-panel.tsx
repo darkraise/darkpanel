@@ -24,7 +24,7 @@ import { INSTALL_ACTION, useLatestInstall } from "./install-lookup"
 import { installSteps, stepAt } from "./install-steps"
 import { TileError } from "./tile"
 import { SYSTEM_ACTION_VERSION, SYSTEM_MODULE, type DockerState } from "./types"
-import { Can } from "@/session/can"
+import { Can, useCanOnHost } from "@/session/can"
 
 // The firewall step's confirmation window (UX-5).
 const CONFIRM_SECONDS = 900
@@ -108,6 +108,7 @@ export function DockerInstallPanel({ host, reason, lastInstall }: { host: Host; 
 
 function Panel({ host, reason, lastInstall }: { host: Host; reason: string; lastInstall?: InstallChange }) {
   const client = useQueryClient()
+  const admin = useCanOnHost("admin")
   const [open, setOpen] = useState(false)
   const [keep, setKeep] = useState(true)
   const [stops, setStops] = useState(false)
@@ -283,7 +284,7 @@ function Panel({ host, reason, lastInstall }: { host: Host; reason: string; last
           data-testid="state-dockerAbsent"
           icon={<Container aria-hidden />}
           title="Docker is not installed"
-          description="Install Docker Engine from Docker's apt repository."
+          description={admin ? "Install Docker Engine from Docker's apt repository." : "An admin can install Docker here."}
           action={offerInstall("Install Docker")}
         />
       </>

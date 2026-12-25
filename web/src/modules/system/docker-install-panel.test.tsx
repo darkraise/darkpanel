@@ -25,6 +25,16 @@ test.each([
   if (docker.state === "distro") expect(screen.queryByRole("button", { name: "Install Docker" })).toBeNull()
 })
 
+test.each([
+  ["admin", "Install Docker Engine from Docker's apt repository.", true],
+  ["operate", "An admin can install Docker here.", false],
+] as const)("without Docker the scope %s reads who can install it", async (hostScope, text, button) => {
+  stubFetch({ ...NO_CHANGES, [R]: { body: { state: "absent" } } })
+  renderWithProviders(<DockerInstallPanel host={makeHost({ id: "h1", modules: [sys] })} reason="docker absent" />, { hostScope })
+  await screen.findByText(text)
+  expect(screen.queryByRole("button", { name: "Install Docker" }) !== null).toBe(button)
+})
+
 test("UX-5: Install Docker sends the firewall flag and asks for the 15-minute window", async () => {
   const calls = stubFetch({
     ...NO_CHANGES,

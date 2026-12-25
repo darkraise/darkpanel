@@ -92,7 +92,8 @@ Docker Engine tile offers the same.
 
 ### Install
 
-Install runs `system.docker.install`, which needs the `admin` scope. It writes
+Install runs `system.docker.install`, which needs the `admin` scope; everybody
+else reads that an admin can install Docker there. It writes
 Docker's repository files, `/usr/share/keyrings/docker-archive-keyring.gpg`
 (holding Docker's signing key, fingerprint
 `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`) and
