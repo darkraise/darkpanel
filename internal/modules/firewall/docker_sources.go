@@ -115,10 +115,11 @@ func dockerSourcesChange(cfg fwstate.Config, in DockerSourcesInput, st dockerSta
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: rewrite the Docker block: %w", err)
 	}
-	ops, err := containerRuleOps(cfg, realizedRules(st), nil, newID)
+	rules, held, notes := besideOthers(cfg, realizedRules(st), nil)
+	ops, err := containerRuleOps(cfg, rules, held, newID)
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: realize the container rules: %w", err)
 	}
-	c.files, c.ops, c.reload = files, ops, true
+	c.files, c.ops, c.notes, c.reload = files, ops, notes, true
 	return c, nil
 }

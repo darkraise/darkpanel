@@ -159,6 +159,7 @@ func TestARuleByHandInADenialsPlace(t *testing.T) {
 				is("an allowance for the denied one", true, true, dockerfw.Degraded, deny, "That rule allows "+denied+".")
 				anew()
 				is("web made anew beside that allowance", true, true, dockerfw.Degraded, deny, "That rule allows "+denied+".")
+				deeConfirm(t, h.engine(t), "firewall.docker.set-sources", `{"privateSources":["10.0.0.0/8"]}`)
 				h.byHand(t, "delete allow "+one)
 				h.passes(t, "without that allowance", rgApply)
 				is("without the admin's allowance", false, true, "", "", "")
@@ -213,6 +214,23 @@ func TestARoutedRuleByHandInAContainersPlace(t *testing.T) {
 	h.byHand(t, "route delete deny out on docker0 proto tcp from any"+to)
 	h.passes(t, "without that denial", rgApply)
 	is("Darkpanel's allowance again", 0, "")
+}
+
+// TestRestoreBesideARuleInAContainersPlace: a snapshot from before Docker's switch to
+// nftables has a rule by hand in the place of a container rule, and comes back.
+func TestRestoreBesideARuleInAContainersPlace(t *testing.T) {
+	h := gnOnIPTables(t)
+	h.deePublishV6(t)
+	deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+	h.byHand(t, "allow in proto tcp from any to any port 8080")
+	h.clock.Advance(time.Minute)
+	deeConfirm(t, h.engine(t), "firewall.logging.set", `{"level":"high"}`)
+	list := deeRead[SnapshotList](t, h.deeHost, "firewall.snapshots").Snapshots
+	h.toNFT(t)
+	h.pass(t)
+	h.clock.Advance(time.Minute)
+	deeConfirm(t, h.engine(t), "firewall.snapshot.restore", `{"id":"`+list[0].ID+`","manual":true}`)
+	h.passes(t, "after the restore", nil)
 }
 
 // TestAllowAndDenyForTheSameRange: a denial and an allowance for the same range of web's
