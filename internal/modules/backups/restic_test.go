@@ -112,7 +112,7 @@ func TestSFTPInvocation(t *testing.T) {
 		key := strings.Fields(o[i+4:])[0]
 		dir = filepath.Dir(key)
 		want := "sftp.command=ssh -F /dev/null bk@h -p 2222 -i " + dir + "/key -E " + dir + "/ssh.log -o IdentitiesOnly=yes -o BatchMode=yes " +
-			"-o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + dir + "/known_hosts -s sftp"
+			"-o ConnectTimeout=30 -o ServerAliveInterval=60 -o ServerAliveCountMax=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + dir + "/known_hosts -s sftp"
 		if o != want {
 			t.Errorf("-o %q\nwant %q", o, want)
 		}

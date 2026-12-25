@@ -300,11 +300,13 @@ func (rc resticCtx) with(run func(full []string) error, args []string) error {
 	}
 	t := rc.sftp
 	// restic starts ssh in a process group of its own, which ending restic does
-	// not end. Without ConnectTimeout an ssh whose server never answers stays.
+	// not end. Without ConnectTimeout an ssh whose server never answers stays, and
+	// without ServerAlive one whose server falls silent later: restic would wait for
+	// it until the plan's timeout, with containers stopped.
 	// ssh logs to a file: restic passes on what it prints, but mixed with the
 	// server's banner, and loses the last line when it exits first.
 	command := "sftp.command=ssh -F /dev/null " + t.User + "@" + t.Host + " -p " + strconv.Itoa(t.Port) +
-		" -i " + key + " -E " + log + " -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + known +
+		" -i " + key + " -E " + log + " -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=60 -o ServerAliveCountMax=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + known +
 		" -s sftp"
 	err = run(append(full, "-o", command))
 	var x *resticExit

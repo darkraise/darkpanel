@@ -575,7 +575,9 @@ When an SFTP server does not let the host in, the cause is what `ssh` says, such
 as `ssh: Permission denied (publickey).` while the server lacks the
 destination's public key. A cause that ends in `packet too long` means that the
 server let the host in, but the account there has no shell, or one that prints a
-text at the sign-in. A run that was killed, ran out of memory or lost its host's
+text at the sign-in. One that ends in `ssh command exited: exit status 255` means
+that the connection broke in the middle of the work; when a server falls silent,
+the host gives it up after 5 minutes. A run that was killed, ran out of memory or lost its host's
 power is `failed` with `backups.interrupted`. After a power cut or a crash of
 the host it is recorded when the host is up again, and that is its end in the
 list. The last 200 runs of each plan are kept. A run refuses to
