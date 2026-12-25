@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/predict"
 )
 
 // RuleOp is one step that brings UFW's container rules to the desired ones:
@@ -28,11 +29,13 @@ func (e *TakenError) Error() string {
 type roEntry struct{ des int }
 
 // RuleOps returns the operations that bring the container rules in current,
-// the configured rules of both families, to desired. A desired rule equal to
-// a current container rule in every field but its ID is kept; every other
-// current container rule is deleted and every missing desired rule is added
-// at the position that makes UFW's order match desired's. Other rules are
-// never deleted or moved. It is pure; newID mints the ID of each added rule.
+// the configured rules of both families, to desired. In current the rules of
+// each family stand in the order of its file, one for both families once in
+// each. A desired rule equal to a current container rule in every field but its
+// ID is kept; every other current container rule is deleted and every missing
+// desired rule is added at the position that makes UFW's order match desired's.
+// Other rules are never deleted or moved. It is pure; newID mints the ID of each
+// added rule.
 func RuleOps(current []model.Rule, desired []model.Rule, newID func() string) ([]RuleOp, error) {
 	des, err := roDesired(current, desired)
 	if err != nil {
@@ -48,7 +51,6 @@ func RuleOps(current []model.Rule, desired []model.Rule, newID func() string) ([
 	for j := range keeps {
 		keeps[j] = -1
 	}
-	kept := make([]bool, len(des))
 	last := map[model.Family]int{}
 	for i, d := range des {
 		for j, c := range current {
@@ -56,11 +58,20 @@ func RuleOps(current []model.Rule, desired []model.Rule, newID func() string) ([
 				continue
 			}
 			if j+1 > last[d.Family] {
-				keeps[j], kept[i] = i, true
+				keeps[j] = i
 				last[d.Family] = j + 1
 			}
 			break
 		}
+	}
+	adds, beyond := roPlace(current, des, keeps)
+	for beyond >= 0 {
+		for j, k := range keeps {
+			if k > beyond && des[k].Family == des[beyond].Family {
+				keeps[j] = -1
+			}
+		}
+		adds, beyond = roPlace(current, des, keeps)
 	}
 
 	var ops []RuleOp
@@ -69,46 +80,75 @@ func RuleOps(current []model.Rule, desired []model.Rule, newID func() string) ([
 			ops = append(ops, RuleOp{Delete: c.ID})
 		}
 	}
+	for _, a := range adds {
+		rule := des[a.des]
+		rule.ID = newID()
+		if err := rule.Validate(); err != nil {
+			return nil, fmt.Errorf("dockerfw: rule for %q: %v", rule.Comment, err) //nolint:errorlint // wrapping would let the field errors reach a client as the request's own
+		}
+		ops = append(ops, RuleOp{Add: &rule, Insert: a.insert})
+	}
+	return ops, nil
+}
 
-	var v4, v6 []roEntry
+// roAddition is the desired rule des and the position at which ufw inserts it, 0 to
+// append it.
+type roAddition struct{ des, insert int }
+
+// roPlace returns the desired rules that keeps, by index of current, does not have, with
+// their positions once the other container rules are deleted. ufw refuses a position
+// beyond its own count of a family's rules, which has an application's rule of several
+// protocols once, though its file has a line for each. For a rule that would stand there
+// in front of kept ones beyond is its index in des, and those have to be added again
+// behind it; otherwise beyond is -1.
+func roPlace(current, des []model.Rule, keeps []int) (adds []roAddition, beyond int) {
+	lists := map[model.Family][]roEntry{}
 	for j, c := range current {
 		if roIsContainer(c) && keeps[j] < 0 {
 			continue
 		}
-		e := roEntry{des: keeps[j]}
-		if c.Family == model.FamilyV4 || c.Family == model.FamilyBoth {
-			v4 = append(v4, e)
-		}
-		if c.Family == model.FamilyV6 || c.Family == model.FamilyBoth {
-			v6 = append(v6, e)
-		}
-	}
-
-	for i, d := range des {
-		if kept[i] {
-			continue
-		}
-		d.ID = newID()
-		if err := d.Validate(); err != nil {
-			return nil, fmt.Errorf("dockerfw: rule for %q: %v", d.Comment, err) //nolint:errorlint // wrapping would let the field errors reach a client as the request's own
-		}
-		list := &v4
-		if d.Family == model.FamilyV6 {
-			list = &v6
-		}
-		p := roPosition(*list, des, i)
-		insert := 0
-		if p < len(*list) {
-			insert = p + 1
-			if d.Family == model.FamilyV6 {
-				insert += len(v4)
+		for _, f := range []model.Family{model.FamilyV4, model.FamilyV6} {
+			if c.Family == f || c.Family == model.FamilyBoth {
+				lists[f] = append(lists[f], roEntry{des: keeps[j]})
 			}
 		}
-		*list = slices.Insert(*list, p, roEntry{des: i})
-		rule := d
-		ops = append(ops, RuleOp{Add: &rule, Insert: insert})
 	}
-	return ops, nil
+	apart := map[model.Family]int{model.FamilyV4: roUncounted(current, model.FamilyV4), model.FamilyV6: roUncounted(current, model.FamilyV6)}
+	for i, d := range des {
+		if slices.Contains(keeps, i) {
+			continue
+		}
+		list := lists[d.Family]
+		p, insert := roPosition(list, des, i), 0
+		switch {
+		case p < len(list)-apart[d.Family]:
+			insert = p + 1
+			if d.Family == model.FamilyV6 {
+				insert += len(lists[model.FamilyV4]) - apart[model.FamilyV4]
+			}
+		case slices.ContainsFunc(list[p:], func(e roEntry) bool { return e.des >= 0 }):
+			return nil, i
+		default:
+			p = len(list)
+		}
+		lists[d.Family] = slices.Insert(list, p, roEntry{des: i})
+		adds = append(adds, roAddition{des: i, insert: insert})
+	}
+	return adds, -1
+}
+
+// roUncounted is how many lines of a family ufw leaves out of its count.
+func roUncounted(rules []model.Rule, family model.Family) int {
+	var lines []model.Tuple
+	for _, r := range rules {
+		if r.Raw == "" || r.Family != family {
+			continue
+		}
+		if t, err := model.ParseTuple(r.Raw, family == model.FamilyV6); err == nil {
+			lines = append(lines, t)
+		}
+	}
+	return len(lines) - predict.RuleCount(lines)
 }
 
 // roDesired normalizes and checks the desired rules and returns the ones to
@@ -149,6 +189,9 @@ func roTuple(r model.Rule) model.Rule {
 	r.ID, r.Comment, r.Raw, r.Origin = "", "", "", ""
 	return r
 }
+
+// SameTraffic reports whether UFW has one place for a and b.
+func SameTraffic(a, b model.Rule) bool { return roSameTuple(a, b) }
 
 // roSameTuple reports whether a and b are one rule to UFW, whatever they do with the
 // traffic, family both being compatible with each single family.

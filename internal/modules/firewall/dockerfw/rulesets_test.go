@@ -1,9 +1,11 @@
 package dockerfw
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -116,6 +118,11 @@ func (h rsHost) wanted(nft bool) []model.Rule {
 	return rules
 }
 
+// rsHeld is what UFW holds, as RuleOps reads it.
+func rsHeld(cfg fwstate.Config) []model.Rule {
+	return slices.Concat(model.Merge(cfg.Rules4, nil), model.Merge(nil, cfg.Rules6))
+}
+
 // settle brings UFW's rules to those that the container rules need, as ufw takes each
 // command, and fails unless UFW then holds each of them once, in their order.
 func (h *rsHost) settle(t *testing.T, nft bool) error {
@@ -129,7 +136,7 @@ func (h *rsHost) settle(t *testing.T, nft bool) error {
 		}
 	}
 	newID := func() string { h.ids++; return roULID(1000 + h.ids) }
-	have := model.Merge(h.cfg.Rules4, h.cfg.Rules6)
+	have := rsHeld(h.cfg)
 	ops, err := RuleOps(have, want, newID)
 	if err != nil {
 		return err
@@ -149,7 +156,7 @@ func (h *rsHost) settle(t *testing.T, nft bool) error {
 			t.Fatalf("%s: ufw %q: %v", h, args, err)
 		}
 	}
-	after := model.Merge(h.cfg.Rules4, h.cfg.Rules6)
+	after := rsHeld(h.cfg)
 	for _, family := range []model.Family{model.FamilyV4, model.FamilyV6} {
 		var labels []string
 		for _, r := range want {
@@ -245,6 +252,13 @@ func rsArrives(family fwstate.Family, src netip.Addr, port uint16) fwstate.Packe
 
 func (h rsHost) check(t *testing.T, nft bool) {
 	t.Helper()
+	h.checkBut(t, nft, func(fwstate.Family, string) bool { return false })
+}
+
+// checkBut is check where another verdict is right by a rule of UFW's that but knows by
+// its text.
+func (h rsHost) checkBut(t *testing.T, nft bool, but func(family fwstate.Family, rule string) bool) {
+	t.Helper()
 	route := func(fwstate.Packet) (string, string, error) { return "forward", "docker0", nil }
 	for family, clients := range rsClients {
 		rs := h.load(t, family, nft)
@@ -252,12 +266,23 @@ func (h rsHost) check(t *testing.T, nft bool) {
 			src := netip.MustParseAddr(client)
 			for _, b := range h.w.bindings {
 				got := eval.Evaluate(rs, rsArrives(family, src, b.HostPort), route)
-				if want := h.promised(b.HostPort, src); got.Verdict == fwstate.Unknown || (got.Verdict == fwstate.Accept) != want {
+				if want := h.promised(b.HostPort, src); got.Verdict == fwstate.Unknown || (got.Verdict == fwstate.Accept) != want && !but(family, rsRule(rs, got.Decided)) {
 					t.Fatalf("%s, nftables %t: %s to port %d is %s by %s (%s), want let in: %t", h, nft, src, b.HostPort, got.Verdict, got.Decided, got.Reason, want)
 				}
 			}
 		}
 	}
+}
+
+// rsRule is the text of the rule that decided names, as "filter/ufw-user-input#2".
+func rsRule(rs *netfilter.Ruleset, decided string) string {
+	name, number, _ := strings.Cut(strings.TrimPrefix(decided, "filter/"), "#")
+	n, err := strconv.Atoi(number)
+	c := rs.Table("filter").Chain(name)
+	if err != nil || c == nil {
+		return ""
+	}
+	return c.Rules[n-1].Text
 }
 
 // rsEach adds up to most container rules to w, one after the other in every order, and
@@ -334,5 +359,91 @@ func TestEverySmallSetOfContainerRules(t *testing.T) {
 				t.Logf("%d sets", sets)
 			})
 		}
+	}
+}
+
+// TestSmallSetsBesideARuleOfTheUser: a rule of the user's for the same traffic is named,
+// whether it was there first or took the place of Darkpanel's by hand. Beside any other a
+// second pass changes nothing, and somebody whom the container rules do not name gets in,
+// or one whom they do does not, only by the user's rule itself.
+func TestSmallSetsBesideARuleOfTheUser(t *testing.T) {
+	for _, user := range []string{
+		"allow in proto tcp from any to any port 8080", "deny in proto tcp from any to any port 8080",
+		"allow in from any to any port 8080", "deny in from 203.0.113.0/24 to any",
+		"allow in proto tcp from 2001:db8:bad::7 to any port 8080", "deny in proto tcp from 2001:db8:bad::7 to any port 8080",
+		"route allow out on docker0 proto tcp from 203.0.113.7 to 172.17.0.2 port 80",
+		"route deny out on docker0 proto tcp from 203.0.113.7 to 172.17.0.2 port 80",
+		"route allow proto tcp from any to 172.17.0.2 port 80", "route deny proto tcp from 203.0.113.0/24 to 172.17.0.2 port 80",
+		"allow CIFS",
+	} {
+		t.Run(user, func(t *testing.T) {
+			t.Parallel()
+			add := func(cfg fwstate.Config) fwstate.Config {
+				if user == "allow CIFS" { // an application of two protocols: two lines in each file, which ufw counts as one
+					for _, ports := range []string{"udp 137,138", "tcp 139,445"} {
+						for v6, dst := range map[bool]string{false: "0.0.0.0/0", true: "::/0"} {
+							tuple, err := model.ParseTuple("### tuple ### allow "+ports+" "+dst+" any "+dst+" CIFS - in", v6)
+							if err != nil {
+								t.Fatal(err)
+							}
+							if v6 {
+								cfg.Rules6 = append(slices.Clone(cfg.Rules6), tuple)
+							} else {
+								cfg.Rules4 = append(slices.Clone(cfg.Rules4), tuple)
+							}
+						}
+					}
+					return cfg
+				}
+				next, err := predict.Edit(cfg, strings.Fields(user))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return next
+			}
+			met := 0
+			for _, w := range rsWorlds()[:2] {
+				alone := rsNew(w)
+				alone.cfg = add(alone.cfg)
+				own := rsHeld(alone.cfg)
+				for _, nft := range []bool{false, true} {
+					rsEach(w, 2, func(h *rsHost) {
+						first, between := *h, *h
+						first.cfg, between.cfg = alone.cfg, add(h.cfg)
+						if err := h.settle(t, nft); err != nil {
+							t.Fatalf("%s: %v", h, err)
+						}
+						last := *h
+						last.cfg = add(h.cfg)
+						meets := slices.ContainsFunc(h.wanted(nft), func(r model.Rule) bool {
+							return slices.ContainsFunc(own, func(o model.Rule) bool { return roSameTuple(o, r) })
+						})
+						for when, h := range map[string]rsHost{"first": first, "before the last one": between, "last": last} {
+							err := h.settle(t, nft)
+							taken, ok := errors.AsType[*TakenError](err)
+							if ok != meets || ok && taken.Rule.Origin != model.OriginManual || !ok && err != nil {
+								t.Fatalf("%s, the user's rule %s: %v, want it named: %t", h, when, err, meets)
+							}
+							if ok {
+								met++
+								continue
+							}
+							h.checkBut(t, nft, func(family fwstate.Family, by string) bool {
+								var texts []string
+								for _, c := range alone.load(t, family, nft).Table("filter").Chains {
+									for _, r := range c.Rules {
+										if strings.HasSuffix(c.Name, "-user-input") || strings.HasSuffix(c.Name, "-user-forward") {
+											texts = append(texts, r.Text)
+										}
+									}
+								}
+								return slices.Contains(texts, by)
+							})
+						}
+					})
+				}
+			}
+			t.Logf("%d sets need the place of the rule", met)
+		})
 	}
 }

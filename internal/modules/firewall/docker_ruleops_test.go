@@ -10,6 +10,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
@@ -165,5 +166,43 @@ func TestDroContainerRuleOpsError(t *testing.T) {
 	}
 	if len(ops) != 0 {
 		t.Errorf("an error came with operations %+v", ops)
+	}
+}
+
+// TestDroBesideARuleForBothFamilies: a rule of the user's for both families stands behind
+// Darkpanel's in user6.rules. A denial still goes in front of the allowance there, and
+// where the user's rule has a wanted one's place, it is named as the rules table names it.
+func TestDroBesideARuleForBothFamilies(t *testing.T) {
+	in := func(action model.Action, from string, row int) model.Rule {
+		r := droRoute(action, from, droULID(row))
+		r.Direction, r.OutIface, r.To, r.ToPort, r.Family = model.DirIn, "", model.Any, "8080", model.FamilyV6
+		return r
+	}
+	allow, deny := in(model.ActionAllow, model.Any, 1), in(model.ActionDeny, "2001:db8:bad::/48", 2)
+	config := func(port string, held ...string) fwstate.Config {
+		cfg := droConfig(t, "### tuple ### allow any "+port+" 0.0.0.0/0 any 0.0.0.0/0 in")
+		for _, line := range append(held, "### tuple ### allow any "+port+" ::/0 any ::/0 in") {
+			tuple, err := model.ParseTuple(line, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Rules6 = append(cfg.Rules6, tuple)
+		}
+		return cfg
+	}
+
+	cfg := config("8080", "### tuple ### allow tcp 8080 ::/0 any ::/0 in comment="+hex.EncodeToString([]byte(model.Tag(droULID(100), allow.Comment))))
+	got, err := containerRuleOps(cfg, []model.Rule{deny, allow}, droSeq(500))
+	if want := model.InsertArgs(2, droWithID(deny, droULID(500))); err != nil || len(got) != 1 || !reflect.DeepEqual(got[0].Args, want) {
+		t.Errorf("operations %+v, %v; want one of ufw %q", got, err, want)
+	}
+
+	cfg = config("8080")
+	for _, rules := range [][]model.Tuple{cfg.Rules4, cfg.Rules6} {
+		rules[0].Proto = model.ProtoTCP
+	}
+	named := "delete it first: rule " + model.Merge(cfg.Rules4, cfg.Rules6)[0].ID + " (manual): allow in proto tcp from any to any port 8080"
+	if _, err = containerRuleOps(cfg, []model.Rule{allow}, droSeq(500)); err == nil || !strings.HasSuffix(errcode.From(err).Detail, named) {
+		t.Errorf("the refusal is %v, want it to end with %q", err, named)
 	}
 }

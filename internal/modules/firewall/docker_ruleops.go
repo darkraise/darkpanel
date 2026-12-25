@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/oklog/ulid/v2"
 
@@ -27,8 +28,15 @@ func newULID(env core.Env) func() string {
 // rules to desired, in the order dockerfw.RuleOps gives them; newID mints
 // the id of each added rule. It reads no host state.
 func containerRuleOps(cfg fwstate.Config, desired []model.Rule, newID func() string) ([]ufwOp, error) {
-	steps, err := dockerfw.RuleOps(model.Merge(cfg.Rules4, cfg.Rules6), desired, newID)
+	steps, err := dockerfw.RuleOps(slices.Concat(model.Merge(cfg.Rules4, nil), model.Merge(nil, cfg.Rules6)), desired, newID)
 	if taken, ok := errors.AsType[*dockerfw.TakenError](err); ok {
+		// The rules table has a rule for both families once, with an id of its own.
+		for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
+			if dockerfw.SameTraffic(r, taken.Rule) {
+				taken.Rule = r
+				break
+			}
+		}
 		return nil, errcode.Wrap(errcode.InvalidInput, err,
 			"UFW keeps one rule for the same traffic, and a container rule needs the place of one that is there already; delete it first: "+ruleText(taken.Rule))
 	}

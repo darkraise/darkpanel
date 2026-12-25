@@ -240,9 +240,9 @@ func (e *editor) setPolicy(policy, chain string) error {
 // the families the rule belongs to, and for an insert the position in each
 // family's list, then the backend's set_rule per family.
 func (e *editor) rule(v vector) error {
-	num4, num6 := ruleCount(e.cfg.Rules4), 0
+	num4, num6 := RuleCount(e.cfg.Rules4), 0
 	if e.cfg.IPv6 {
-		num6 = ruleCount(e.cfg.Rules6)
+		num6 = RuleCount(e.cfg.Rules6)
 	}
 	if v.position > num4+num6 {
 		return fmt.Errorf("invalid position '%d'", v.position)
@@ -281,7 +281,7 @@ func (e *editor) rule(v vector) error {
 		return err
 	}
 	if !v.remove && userPos > 0 {
-		num4, pos = ruleCount(e.cfg.Rules4), userPos+1
+		num4, pos = RuleCount(e.cfg.Rules4), userPos+1
 	}
 	if !v.remove && pos > 0 && pos <= num4 {
 		p, err := e.otherPosition(pos, false)
@@ -321,9 +321,9 @@ func appTuple(t model.Tuple) string {
 	return tupl
 }
 
-// ruleCount is get_rules_count: the rules "ufw status numbered" lists, an
+// RuleCount is get_rules_count: the rules "ufw status numbered" lists, an
 // application rule's tuples counting once.
-func ruleCount(rules []model.Tuple) int {
+func RuleCount(rules []model.Tuple) int {
 	seen := map[string]bool{}
 	n := 0
 	for _, r := range rules {
