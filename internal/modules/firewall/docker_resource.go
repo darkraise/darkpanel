@@ -130,18 +130,7 @@ func dockerStatusOf(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) Dock
 	}
 	ds.Supported = len(ds.Unsupported) == 0
 	ds.ForeignForwards = statusForeignForwards(cur, st.cfg.Settings)
-	idle, denials, allowances := routesToContainers(cfg, st.facts, st.onNFT(), st.seen.open)
-	if st.cfg.Enabled {
-		// One that has the place of Darkpanel's rule for a port decides about it.
-		_, held, _ := besideOthers(cfg, realizedRules(st), nil)
-		idle = slices.DeleteFunc(idle, func(r model.Rule) bool {
-			has := slices.ContainsFunc(held, func(h dockerfw.Held) bool { return h.By == r })
-			if has && !letsIn(r) {
-				denials = append(denials, r)
-			}
-			return has
-		})
-	}
+	idle, denials, allowances := manualRoutes(cfg, st, st.onNFT())
 	for _, l := range []struct {
 		rules []model.Rule
 		into  *[]string

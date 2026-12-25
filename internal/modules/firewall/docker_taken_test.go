@@ -220,6 +220,12 @@ func TestARoutedRuleByHandInAContainersPlace(t *testing.T) {
 	is("the denied one allowed", 0, "")
 	h.byHand(t, "route deny out on docker0 proto tcp from any"+to)
 	is("the port denied", 1, " is not in effect: rule manual-")
+	if notes := deeRead[ExposureView](t, h.deeHost, "firewall.exposure").Notes; !slices.ContainsFunc(notes, func(n string) bool {
+		return strings.HasSuffix(n, "closes a container's port, whatever Darkpanel allows")
+	}) ||
+		slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, "no effect") }) {
+		t.Errorf("the exposure page says %q, want that the denial closes the port", notes)
+	}
 	h.byHand(t, "route delete deny out on docker0 proto tcp from any"+to)
 	h.passes(t, "without that denial", rgApply)
 	is("Darkpanel's allowance again", 0, "")

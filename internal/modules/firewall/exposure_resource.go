@@ -172,6 +172,13 @@ func (f fw) exposureOf(ctx context.Context, env core.Env, in exposureInput, ufw 
 	if dockerOnNFT(in.cur) && ufwAlone(in.cur) {
 		in.st.seen.open = openings(in)
 	}
+	if in.st.cfg.Enabled && in.st.available {
+		rows, err := listContainerRules(ctx, env.DB)
+		if err != nil {
+			return ExposureView{}, fmt.Errorf("firewall: exposure: %w", err)
+		}
+		in.st.realized = dockerfw.Realize(rows, in.st.facts, in.st.cfg.Settings)
+	}
 	view.Notes = append(view.Notes, exposureManualNotes(in.cfg, in.cur, in.st)...)
 
 	view.Rows, view.Defaults = exposureRows(in), exposureDefaults(in, false)
@@ -600,9 +607,10 @@ func xvOrigin(table string, chain *netfilter.Chain, i int, rules []model.Rule) s
 }
 
 // exposureManualNotes says what the manual route rules that concern containers do
-// about their published ports. st.seen has those that UFW's own rules open.
+// about their published ports. st.seen has those that UFW's own rules open, and
+// st.realized the rules of Darkpanel's whose place one of them can have.
 func exposureManualNotes(cfg fwstate.Config, cur fwstate.Loaded, st dockerState) []string {
-	idle, denials, allowances := routesToContainers(cfg, st.facts, dockerOnNFT(cur), st.seen.open)
+	idle, denials, allowances := manualRoutes(cfg, st, dockerOnNFT(cur))
 	var out []string
 	for _, r := range idle {
 		out = append(out, ruleText(r)+": no effect without a Darkpanel binding")

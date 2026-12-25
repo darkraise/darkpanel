@@ -194,6 +194,24 @@ func routesToContainers(cfg fwstate.Config, facts dockerfw.Facts, nft bool, open
 	return idle, denials, allowances
 }
 
+// manualRoutes is routesToContainers for the host of st. A rule that has the place of one
+// of Darkpanel's decides about the port, although no rule of Darkpanel's is there.
+func manualRoutes(cfg fwstate.Config, st dockerState, nft bool) (idle, denials, allowances []model.Rule) {
+	idle, denials, allowances = routesToContainers(cfg, st.facts, nft, st.seen.open)
+	if !st.cfg.Enabled || nft { // with nftables Darkpanel has no routed rules in UFW
+		return idle, denials, allowances
+	}
+	_, held, _ := besideOthers(cfg, realizedRules(st), nil)
+	idle = slices.DeleteFunc(idle, func(r model.Rule) bool {
+		has := slices.ContainsFunc(held, func(h dockerfw.Held) bool { return h.By == r })
+		if has && !letsIn(r) {
+			denials = append(denials, r)
+		}
+		return has
+	})
+	return idle, denials, allowances
+}
+
 // What a manual route rule does for a container's port where Docker uses nftables.
 func opensText(r model.Rule) string {
 	return ruleText(r) + ": opens a container's port" + whom(r) + " while Darkpanel's table for Docker is not loaded"
