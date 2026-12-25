@@ -361,12 +361,16 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		runErr = v.k.finishRestart(ctx, env, r, cs, runErr)
 	}
 	// The plan of an up says that nothing restarts the rest of a chain.
-	cutErr := v.k.reconnectCutOff(ctx, "project "+name+" is up", cs, users, v.word == "restart")
+	done := "project " + name + " is up"
+	if runErr != nil {
+		done = "other containers of the project run"
+	}
+	cutErr := v.k.reconnectCutOff(ctx, done, cs, users, v.word == "restart")
 	if err := v.k.settleRestart(ctx, env, effects, runErr != nil || cutErr != nil); err != nil {
 		return ComposeResult{}, errors.Join(runErr, cutErr, err)
 	}
 	if runErr != nil {
-		return ComposeResult{}, errors.Join(runErr, cutErr)
+		return ComposeResult{}, notReconnectedEither(runErr, cutErr)
 	}
 
 	// Only an up gives the containers what the files declare.

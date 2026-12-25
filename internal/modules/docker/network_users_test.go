@@ -581,6 +581,10 @@ func TestComposeRestartThatFailsIsFinished(t *testing.T) {
 			stopped: []string{web, side}, same: []string{alone, chain, outside}},
 		{name: "a backup holds one meanwhile", compose: []string{web, side, chain}, held: alone,
 			want: "project shop was not restarted completely: container shop-alone-1 was not restarted; a backup holds it", same: []string{alone}},
+		{name: "one outside the project does not start again either", compose: []string{web, side, chain}, held: alone, taken: outside,
+			want: "project shop was not restarted completely: container shop-alone-1 was not restarted; a backup holds it; other containers of the project run, " +
+				"but container outside, which uses the network of another one, was not restarted after it and has none now: container outside: port 8080 is already in use",
+			stopped: []string{outside}, same: []string{alone}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -638,7 +642,7 @@ func TestComposeRestartThatFailsIsFinished(t *testing.T) {
 					t.Errorf("%s runs: %v, since %s", name, c.State.Running, c.State.StartedAt)
 				}
 				id, shares := sharedNetwork(c.HostConfig.NetworkMode)
-				if owner, _ := d.container(id); shares && owner.State.Running && startedBefore(c, owner) {
+				if owner, _ := d.container(id); shares && c.State.Running && owner.State.Running && startedBefore(c, owner) {
 					t.Errorf("%s started before %s and has no network", name, containerName(owner))
 				}
 				if want := map[bool]core.EffectState{true: core.EffectSkipped, false: core.EffectMade}[same]; effects[containerResource(c.ID)] != want {

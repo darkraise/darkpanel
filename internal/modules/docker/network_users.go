@@ -171,6 +171,20 @@ func notReconnected(done string, users []dockerapi.ContainerJSON, errs []error) 
 	return nil
 }
 
+// notReconnectedEither is runErr, that of a restart, with what cutErr, the error of
+// reconnectCutOff after it, says too.
+func notReconnectedEither(runErr, cutErr error) error {
+	e, cut := errcode.From(runErr), errcode.From(cutErr)
+	if cutErr == nil || cut.Detail == "" {
+		return errors.Join(runErr, cutErr)
+	}
+	code := e.Code
+	if !code.AdminDetail() {
+		code = cut.Code
+	}
+	return errcode.Wrap(code, errors.Join(runErr, cutErr), e.Detail+"; "+cut.Detail)
+}
+
 // reconnect restarts users, which use the network of a container that has just
 // started, and journals that.
 func (k dk) reconnect(ctx context.Context, env core.Env, done string, users []dockerapi.ContainerJSON) error {
