@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"slices"
@@ -340,6 +341,13 @@ func TestNoInclude(t *testing.T) {
 	if err := available["users.sshd.get"](ctx, r.env(adminP)); err == nil || !strings.Contains(err.Error(), "the OpenSSH server is not installed") {
 		t.Errorf("without sshd_config: %v", err)
 	}
+	r.refuse(platform.SshdEffective(), 127, "not found")
+	r.refuse(platform.SshdParsed(), 127, "not found")
+	for _, name := range []string{"users.key.list", "users.key.add", "users.key.remove"} {
+		if err := available[name](ctx, r.env(adminP)); !errors.Is(err, errNoSSHServer) {
+			t.Errorf("%s without an SSH server: %v", name, err)
+		}
+	}
 }
 
 func TestRepair(t *testing.T) {
@@ -501,7 +509,7 @@ func TestBeforeTheFirstSignIn(t *testing.T) {
 	if err != nil || st.Effective.PasswordAuthentication == nil || !*st.Effective.PasswordAuthentication {
 		t.Errorf("settings %+v, %v", st.Effective, err)
 	}
-	if err := keysAvailable(ctx, r.env(adminP)); err != nil {
+	if err := r.module().keysAvailable(ctx, r.env(adminP)); err != nil {
 		t.Errorf("the key actions are unavailable: %v", err)
 	}
 	if g := guardOf(t, r, "users.password.remove", `{"name":"root"}`); !g.OK || !strings.Contains(g.Message, "alice (key)") {
@@ -539,7 +547,7 @@ func TestSshdRefusesItsFiles(t *testing.T) {
 		}
 	}
 	// Nobody knows then which files sshd reads the keys from.
-	if err := keysAvailable(context.Background(), r.env(adminP)); err == nil || strings.Contains(err.Error(), "Foo") {
+	if err := r.module().keysAvailable(context.Background(), r.env(adminP)); err == nil || strings.Contains(err.Error(), "Foo") {
 		t.Errorf("the key actions are available, or say something else: %v", err)
 	}
 }

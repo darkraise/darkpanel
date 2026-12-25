@@ -417,6 +417,9 @@ export function errorMessage(err: unknown): string {
   // This detail names the host by its id, and the page shows which one it is.
   // Others give its name, where two hosts take part.
   if (err.code === "host.offline" && /^host \S+ is offline$/.test(err.message)) return "The host is offline."
+  // The page shows what was asked and of which host; an action's name and a host's id say nothing there.
+  const reason = /^action [\w.-]+ is unavailable on host \S+: (.+)$/s.exec(err.message)?.[1]
+  if (err.code === "module.unavailable" && reason !== undefined) return reason
   const untold = err.fields.filter((f) => f.message !== "" && !err.message.includes(f.message) && !names(err.message, f))
   if (untold.length === 0) return err.message
   return VAGUE.has(err.message) ? fieldReasons(untold) : `${err.message}. ${fieldReasons(untold)}`

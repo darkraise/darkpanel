@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"unicode"
@@ -71,7 +72,7 @@ func (m module) keyActions() []core.ActionDef {
 	spec := func(verb, summary, by string) core.ActionSpec {
 		return core.ActionSpec{
 			Name: ID + ".key." + verb, Version: 1, Summary: summary, Class: core.ClassCompensable, Side: core.SideAgent,
-			LockKeys: []string{lockKey}, MinScope: core.ScopeAdmin, CompensatedBy: ID + ".key." + by, Available: keysAvailable,
+			LockKeys: []string{lockKey}, MinScope: core.ScopeAdmin, CompensatedBy: ID + ".key." + by, Available: m.keysAvailable,
 		}
 	}
 	add := spec("add", "Authorize one SSH public key for an account.", "remove")
@@ -81,7 +82,7 @@ func (m module) keyActions() []core.ActionDef {
 	remove.UndoStepUp = true
 	return []core.ActionDef{
 		core.DefineRead[NameInput, KeyList](core.ActionSpec{
-			Name: ID + ".key.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, Available: keysAvailable,
+			Name: ID + ".key.list", Version: 1, Class: core.ClassRead, Side: core.SideAgent, Available: m.keysAvailable,
 			Summary: "List an account's authorized SSH keys: type, bits, fingerprint, comment and options.",
 		}, keyLister{m: m}),
 		core.DefineMutating[KeyInput, KeyChanged](add, addHandler{keyHandler{m: m, add: true}}),
@@ -91,9 +92,12 @@ func (m module) keyActions() []core.ActionDef {
 
 // keysAvailable makes the key actions unavailable when sshd reads keys from
 // another file than the default.
-func keysAvailable(ctx context.Context, env core.Env) error {
+func (m module) keysAvailable(ctx context.Context, env core.Env) error {
 	s, _, err := sshdconf.Read(ctx, env.Exec, nil)
 	if err != nil {
+		if _, err := m.d.readFile(sshdConfig); errors.Is(err, fs.ErrNotExist) {
+			return errNoSSHServer
+		}
 		// Everybody who reads the host sees why its actions are unavailable.
 		return errors.New("sshd cannot read its settings; sudo sshd -T on the host says why")
 	}

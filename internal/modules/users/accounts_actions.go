@@ -193,7 +193,7 @@ func (h createHandler) check(ctx context.Context, env core.Env, in CreateInput) 
 		return "", err
 	}
 	if len(in.Keys) > 0 {
-		if err := keysAvailable(ctx, env); err != nil {
+		if err := h.m.keysAvailable(ctx, env); err != nil {
 			return "", invalid("/keys", err.Error())
 		}
 	}

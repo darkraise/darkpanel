@@ -300,7 +300,7 @@ func TestNonDefaultKeysFile(t *testing.T) {
 		t.Errorf("create without keys: %v", err)
 	}
 	r.answer(platform.SshdPath, platform.SshdEffective(), "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n")
-	if err := keysAvailable(ctx, r.env(adminP)); err != nil {
+	if err := r.module().keysAvailable(ctx, r.env(adminP)); err != nil {
 		t.Errorf("the default keys file: %v", err)
 	}
 }
