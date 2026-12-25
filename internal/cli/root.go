@@ -271,6 +271,9 @@ func (a *app) actionCommand(e entry) (*cobra.Command, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i, f := range fields {
+		fields[i].Hosts = def.Spec.Side == core.SideController && slices.Contains(hostFields, f.Name)
+	}
 	cmd := &cobra.Command{
 		Use:         e.Path[len(e.Path)-1],
 		Short:       def.Spec.Summary,

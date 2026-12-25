@@ -68,6 +68,7 @@ type inputField struct {
 	Enum        []string
 	Required    bool
 	Secret      bool
+	Hosts       bool // it takes the ids of hosts, or their names
 }
 
 // propSchema is the part of a JSON Schema the CLI reads.
@@ -208,6 +209,9 @@ func addInputFlags(cmd *cobra.Command, fields []inputField) {
 		}
 		if f.Required && f.Type != "boolean" {
 			usage += " (required)"
+		}
+		if f.Hosts {
+			usage += " The name of a host works too."
 		}
 		usage = strings.TrimSpace(usage)
 		switch f.Type + "/" + f.Items {

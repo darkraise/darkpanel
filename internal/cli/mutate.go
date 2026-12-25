@@ -220,6 +220,9 @@ func (a *app) runMutating(cmd *cobra.Command, def core.ActionDef, fields []input
 	if err != nil {
 		return err
 	}
+	if input, err = hostIDs(cmd.Context(), c, def.Spec.Side, input); err != nil {
+		return err
+	}
 	return a.applyAndShow(cmd, apiCalls(c, def, host), input, secrets)
 }
 

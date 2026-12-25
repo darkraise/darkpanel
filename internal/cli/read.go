@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -62,19 +63,31 @@ type hostRef struct {
 	Name string `json:"name"`
 }
 
-// resolveHost returns the id of the host --host names, by id or name, or
-// of the only host when want is empty (spec section 15). Hosts come from
-// core.host.list.
-func resolveHost(ctx context.Context, c *client, want string) (string, error) {
+// listHosts returns the hosts of core.host.list.
+func listHosts(ctx context.Context, c *client) ([]hostRef, error) {
 	var resp struct {
 		Output struct {
 			Hosts []hostRef `json:"hosts"`
 		} `json:"output"`
 	}
 	if err := c.do(ctx, http.MethodPost, "/api/v1/actions/core.host.list/v1/read", map[string]any{"input": map[string]any{}}, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Output.Hosts, nil
+}
+
+// resolveHost returns the id of the host --host names, by id or name, or
+// of the only host when want is empty (spec section 15).
+func resolveHost(ctx context.Context, c *client, want string) (string, error) {
+	hosts, err := listHosts(ctx, c)
+	if err != nil {
 		return "", err
 	}
-	hosts := resp.Output.Hosts
+	return pickHost(hosts, want)
+}
+
+// pickHost is resolveHost among hosts.
+func pickHost(hosts []hostRef, want string) (string, error) {
 	var listed []string
 	for _, h := range hosts {
 		listed = append(listed, h.ID+" ("+h.Name+")")
@@ -116,6 +129,62 @@ func hostFor(cmd *cobra.Command, c *client, side core.Side) (string, error) {
 	return resolveHost(cmd.Context(), c, want)
 }
 
+// hostFields are the fields with which a controller-side action takes the ids of
+// hosts.
+var hostFields = []string{"hostId", "serverHostId", "hostIds", "hosts", "placeId"}
+
+// hostIDs is input with the ids of the hosts that its hostFields name. A value
+// that can be an id is left to the controller.
+func hostIDs(ctx context.Context, c *client, side core.Side, input json.RawMessage) (json.RawMessage, error) {
+	if side == core.SideAgent {
+		return input, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(input, &obj); err != nil {
+		return nil, fmt.Errorf("cli: read the input: %w", err)
+	}
+	var hosts []hostRef
+	for _, field := range hostFields {
+		var one string
+		var many []string
+		if json.Unmarshal(obj[field], &one) == nil {
+			many = []string{one}
+		} else if json.Unmarshal(obj[field], &many) != nil {
+			continue
+		}
+		named := false
+		for i, want := range many {
+			if _, err := ulid.ParseStrict(want); err == nil || want == "" {
+				continue
+			}
+			if hosts == nil {
+				var err error
+				if hosts, err = listHosts(ctx, c); err != nil {
+					return nil, err
+				}
+			}
+			id, err := pickHost(hosts, want)
+			if err != nil {
+				return nil, err
+			}
+			many[i], named = id, true
+		}
+		if !named {
+			continue
+		}
+		var err error
+		if obj[field][0] == '"' {
+			obj[field], err = json.Marshal(many[0])
+		} else {
+			obj[field], err = json.Marshal(many)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(obj)
+}
+
 // runRead runs a read action and shows its output; with --local the agent
 // socket runs it.
 func (a *app) runRead(cmd *cobra.Command, def core.ActionDef, fields []inputField, secrets []string) error {
@@ -136,6 +205,9 @@ func (a *app) runRead(cmd *cobra.Command, def core.ActionDef, fields []inputFiel
 	}
 	host, err := hostFor(cmd, c, def.Spec.Side)
 	if err != nil {
+		return err
+	}
+	if input, err = hostIDs(cmd.Context(), c, def.Spec.Side, input); err != nil {
 		return err
 	}
 	var resp struct {

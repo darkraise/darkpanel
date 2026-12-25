@@ -556,3 +556,39 @@ func TestTheConfirmationHintCanBeCopied(t *testing.T) {
 		t.Errorf("exit %d, err %q", code, errOut)
 	}
 }
+
+// TestHostsByNameInTheInput: the actions of the controller take ids of hosts in
+// their input, and the command takes names there too, as --host does.
+func TestHostsByNameInTheInput(t *testing.T) {
+	const id1, id2 = "01M54VR9SG73GX5E56MBCZC941", "01M54VR9SG73GX5E56MBCZC942"
+	setMembers := func(body string) []exchange {
+		return []exchange{
+			{method: "POST", path: "/api/v1/actions/core.group.set-members/v1/plan", body: body,
+				reply: planJSON("p1", "core.group.set-members", "", "", `[]`)},
+			{method: "POST", path: "/api/v1/actions/core.group.set-members/v1/apply", body: `{"planId":"p1"}`,
+				reply: changeJSON("c1", "core.group.set-members", "compensable", "completed", noExtra)},
+		}
+	}
+	url := newFakeAPI(t, testToken, append([]exchange{hostList(id1+":web", id2+":tools")},
+		setMembers(`{"input":{"id":"g1","hostIds":["`+id2+`","`+id1+`"]}}`)...)...)
+	if _, errOut, code := (cliEnv{env: tokenEnv}).run(t, "group", "set-members", "--id", "g1", "--host-ids", "tools", "--host-ids", id1, "--yes", "--url", url); code != 0 {
+		t.Errorf("by name: exit %d, err %q", code, errOut)
+	}
+
+	url = newFakeAPI(t, testToken, setMembers(`{"input":{"id":"g1","hostIds":["`+id1+`"]}}`)...)
+	if _, errOut, code := (cliEnv{env: tokenEnv}).run(t, "group", "set-members", "--id", "g1", "--host-ids", id1, "--yes", "--url", url); code != 0 {
+		t.Errorf("by id: exit %d, err %q", code, errOut)
+	}
+
+	url = newFakeAPI(t, testToken, hostList(id1+":web"), exchange{method: "POST", path: "/api/v1/actions/core.module.list/v1/read",
+		body: `{"input":{"hostId":"` + id1 + `"}}`, reply: `{"output":{"modules":[]}}`})
+	if _, errOut, code := (cliEnv{env: tokenEnv}).run(t, "module", "list", "--host-id", "web", "--url", url); code != 0 {
+		t.Errorf("a read by name: exit %d, err %q", code, errOut)
+	}
+
+	url = newFakeAPI(t, testToken, hostList(id1+":web"))
+	if _, errOut, code := (cliEnv{env: tokenEnv}).run(t, "module", "list", "--host-id", "tools", "--url", url); code != ExitUsage ||
+		errOut != "darkpanel: no host \"tools\"; hosts: "+id1+" (web)\n" {
+		t.Errorf("an unknown name: exit %d, err %q", code, errOut)
+	}
+}
