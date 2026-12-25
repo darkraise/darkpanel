@@ -198,7 +198,7 @@ func hostIDs(ctx context.Context, c *client, side core.Side, input json.RawMessa
 // runRead runs a read action and shows its output; with --local the agent
 // socket runs it.
 func (a *app) runRead(cmd *cobra.Command, def core.ActionDef, fields []inputField, secrets []string) error {
-	local, err := useLocal(cmd)
+	local, err := a.useLocal(cmd)
 	if err != nil {
 		return err
 	}
@@ -251,7 +251,7 @@ func (a *app) resourceCommand(e entry) (*cobra.Command, error) {
 	addConnFlags(cmd, false, true)
 	cmd.Flags().Bool("json", false, "print the raw JSON output")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		local, err := useLocal(cmd)
+		local, err := a.useLocal(cmd)
 		if err != nil {
 			return err
 		}

@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
 
 	"github.com/darkraise/darkpanel/internal/agent/api"
 	"github.com/darkraise/darkpanel/internal/core"
@@ -71,8 +73,9 @@ func refuseLocal(cmd *cobra.Command) error {
 }
 
 // useLocal reports whether an agent-side command runs with --local, which
-// leaves no host and no API to choose.
-func useLocal(cmd *cobra.Command) (bool, error) {
+// leaves no host and no API to choose. It refuses who may not use the agent
+// socket, so call it before asking for a secret.
+func (a *app) useLocal(cmd *cobra.Command) (bool, error) {
 	local, _ := cmd.Flags().GetBool("local")
 	if !local {
 		return false, nil
@@ -81,6 +84,9 @@ func useLocal(cmd *cobra.Command) (bool, error) {
 		if cmd.Flags().Changed(flag) {
 			return false, usagef("--%s does not apply with --local: the agent socket serves this host only", flag)
 		}
+	}
+	if err := socketAccess(a.opts.AgentSocket, unix.W_OK); errors.Is(err, fs.ErrPermission) {
+		return false, usagef("only root on this host may use --local; run it with sudo")
 	}
 	return true, nil
 }

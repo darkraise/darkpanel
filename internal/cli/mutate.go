@@ -198,7 +198,7 @@ func (a *app) runMutating(cmd *cobra.Command, def core.ActionDef, fields []input
 	if _, err := confirmTimeout(cmd); err != nil {
 		return err
 	}
-	local, err := useLocal(cmd)
+	local, err := a.useLocal(cmd)
 	if err != nil {
 		return err
 	}

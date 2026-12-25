@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -183,6 +184,20 @@ func TestTheControllerSocketNeedsRoot(t *testing.T) {
 			args = append(args, "--username", "ann")
 		}
 		if _, errOut, exit := (cliEnv{terminal: true}).run(t, args...); exit != ExitUsage || errOut != want {
+			t.Errorf("%v: exit %d, err %q, want %q", args, exit, errOut, want)
+		}
+	}
+}
+
+// TestLocalNeedsRoot: the same for the agent's socket. "Does not answer" would
+// say that the agent is down.
+func TestLocalNeedsRoot(t *testing.T) {
+	was := socketAccess
+	t.Cleanup(func() { socketAccess = was })
+	socketAccess = func(string, uint32) error { return unix.EACCES }
+	const want = "darkpanel: only root on this host may use --local; run it with sudo\n"
+	for _, args := range [][]string{{"demo", "item", "get", "--id", "i1"}, {"demo", "item", "remove", "--id", "i1", "--yes"}, {"demo", "rule", "get"}} {
+		if _, errOut, exit := (cliEnv{agentSocket: filepath.Join(socketDir(t), "agent.sock")}).run(t, append(args, "--local")...); exit != ExitUsage || errOut != want {
 			t.Errorf("%v: exit %d, err %q, want %q", args, exit, errOut, want)
 		}
 	}
