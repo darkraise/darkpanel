@@ -130,6 +130,7 @@ describe("menus by unit and role", () => {
   test.each([
     ["logrotate.service", { enabled: "static" }, { Enable: "Static: no [Install] section in its unit file", Disable: "Static: no [Install] section in its unit file" }],
     ["cron.service", { load: "masked", enabled: "masked" }, { Start: "Masked on the host", Restart: "Masked on the host", Reload: "Masked on the host", Enable: "Masked on the host", Disable: "Masked on the host" }],
+    ["cron.service", { load: "not-loaded", enabled: "masked" }, { Start: "Masked on the host", Restart: "Masked on the host", Reload: "Masked on the host", Enable: "Masked on the host", Disable: "Masked on the host" }],
     ["apt-daily.timer", {}, { Reload: "Only a service can reload" }],
     ["run.mount", { enabled: "generated" }, Object.fromEntries(["Start", "Stop", "Restart", "Reload", "Enable", "Disable"].map((op) => [op, "Only services, sockets and timers can be changed"]))],
   ])("%s has what can never work disabled with its reason", async (name, change, want) => {

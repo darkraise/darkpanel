@@ -486,6 +486,24 @@ func TestEnableOfAUnitWithoutABootState(t *testing.T) {
 	}
 }
 
+// TestOnlyAStopWorksOnAMaskedUnit: the plan refuses the rest, also when only the
+// unit file says that the unit is masked.
+func TestOnlyAStopWorksOnAMaskedUnit(t *testing.T) {
+	for _, state := range []core.UnitInfo{{LoadState: "masked"}, {LoadState: "loaded", UnitFileState: "masked"}, {LoadState: "loaded", UnitFileState: "masked-runtime"}} {
+		r := newRig(t, unit("x.service", func(u *core.UnitInfo) { u.LoadState, u.UnitFileState = state.LoadState, state.UnitFileState }))
+		for _, o := range []op{opStart, opRestart, opReload} {
+			_, err := r.plan(o, adminP, "x.service")
+			wantCode(t, fmt.Sprintf("%s of a unit that is %s, %s", o, state.LoadState, state.UnitFileState), err, errcode.InvalidInput)
+			if d := errcode.From(err).Detail; d != "x.service is masked; run systemctl unmask x.service on the host first" {
+				t.Errorf("detail %q", d)
+			}
+		}
+		if _, err := r.plan(opStop, adminP, "x.service"); err != nil {
+			t.Errorf("stop of a running unit that is masked: %v", err)
+		}
+	}
+}
+
 func TestStopWaitsForAUnitThatIsDeactivating(t *testing.T) {
 	r := newRig(t, unit("nginx.service", func(u *core.UnitInfo) { u.ActiveState = "inactive" }))
 	r.units.states = []core.UnitState{{LoadState: "loaded", ActiveState: "deactivating"}}

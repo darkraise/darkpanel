@@ -123,6 +123,9 @@ func (h unitHandler) check(ctx context.Context, env core.Env, in UnitInput) (cor
 		}
 		d.merge(p.need)
 	}
+	if why := h.masked(u); why != "" {
+		return core.UnitInfo{}, demands{}, invalid("/unit", why)
+	}
 	if why := h.noBoot(u); why != "" {
 		return core.UnitInfo{}, demands{}, invalid("/unit", why)
 	}
@@ -130,6 +133,15 @@ func (h unitHandler) check(ctx context.Context, env core.Env, in UnitInput) (cor
 		return core.UnitInfo{}, demands{}, invalid("/unit", why)
 	}
 	return u, d, nil
+}
+
+// masked is why nothing but a stop can work on u, or "". systemd does not load
+// a masked unit that nothing uses, so its unit file can be all that says so.
+func (h unitHandler) masked(u core.UnitInfo) string {
+	if h.op == opStop || (u.LoadState != "masked" && u.UnitFileState != "masked" && u.UnitFileState != "masked-runtime") {
+		return ""
+	}
+	return fmt.Sprintf("%s is masked; run systemctl unmask %s on the host first", u.ID, u.ID)
 }
 
 // noBoot is why u can be neither enabled nor disabled, or "".
@@ -140,8 +152,6 @@ func (h unitHandler) noBoot(u core.UnitInfo) string {
 	switch u.UnitFileState {
 	case "enabled", "disabled":
 		return ""
-	case "masked", "masked-runtime":
-		return fmt.Sprintf("%s is masked; run systemctl unmask %s on the host first", u.ID, u.ID)
 	case "static":
 		return fmt.Sprintf("%s is static: its unit file has no [Install] section, so it cannot be %sd", u.ID, h.op)
 	case "":

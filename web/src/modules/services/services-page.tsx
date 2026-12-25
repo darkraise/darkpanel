@@ -65,7 +65,8 @@ const DONE: Record<Op, string> = { start: "started", stop: "stopped", restart: "
 function never(u: Unit, op: Op): string {
   if (u.name.startsWith("darkpanel-")) return OWN_UNITS_REASON
   if (!["service", "socket", "timer"].includes(u.type)) return "Only services, sockets and timers can be changed"
-  if (op !== "stop" && u.load === "masked") return "Masked on the host"
+  // systemd does not load a masked unit that nothing uses, so load alone does not say it.
+  if (op !== "stop" && (u.load === "masked" || u.enabled.startsWith("masked"))) return "Masked on the host"
   if (op === "reload" && u.type !== "service") return "Only a service can reload"
   if (op === "enable" || op === "disable") {
     if (u.enabled === "static") return "Static: no [Install] section in its unit file"
