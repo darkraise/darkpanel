@@ -367,6 +367,32 @@ func TestComposeRestartReconnectsAUserThatWasStopped(t *testing.T) {
 	}
 }
 
+// One that was stopped before loses the race against its owner like one that ran, and
+// nothing is wrong once it runs.
+func TestComposeRestartOfAStoppedUserThatIsOutrun(t *testing.T) {
+	ctx := context.Background()
+	const web, side = "shop-web-1", "shop-side-1"
+	w := newUpWorld(t)
+	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "container:shop-web-1"}, "web": `+csNginx+`}`, "")
+	w.add("side", 1, nuUses(web), func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil })
+	w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "restart"))] = core.CmdResult{ExitCode: 1}
+	d := &nuDocker{fakeDocker: w.h.docker}
+	k := w.h.dk()
+	k.d.docker = d
+	env := w.h.env("chg1")
+	env.Exec = cuExec{Runner: w.h, before: func(c core.Cmd) {
+		if slices.Contains(c.Args, "restart") {
+			_ = d.RestartContainer(ctx, web, 0)
+		}
+	}}
+	if _, err := k.composeRestart().Handler.Apply(ctx, env, json.RawMessage(cuInput)); err != nil {
+		t.Error(err)
+	}
+	if c, _ := d.container(side); !c.State.Running {
+		t.Error("the user of the network is stopped")
+	}
+}
+
 // After a run of Compose all of a chain of containers in a project that use the network
 // of the one before have it, and the plan says what restarts them.
 func TestComposeReconnectsAChainAsPlanned(t *testing.T) {

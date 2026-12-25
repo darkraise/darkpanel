@@ -302,8 +302,8 @@ func notReconnectedEither(runErr, cutErr error) error {
 // finishRestart restarts the containers of r, as they were in was, that Compose
 // did not restart before its restart failed with runErr. Its error is nil when all
 // that Compose failed on was a container that uses the network of another one by
-// its name: Compose knows no order between the two, and Docker does not start the
-// one while the other is stopped.
+// its name, whether it ran before or not: Compose knows no order between the two, and
+// Docker does not start the one while the other is stopped.
 func (k dk) finishRestart(ctx context.Context, env core.Env, r composeRun, was []dockerapi.ContainerJSON, runErr error) error {
 	var left, failed []dockerapi.ContainerJSON
 	outran := false
@@ -316,7 +316,7 @@ func (k dk) finishRestart(ctx context.Context, env core.Env, r composeRun, was [
 			continue
 		}
 		_, shares := ownerIn(was, c)
-		outran = outran || shares && err == nil && c.State.Running && !now.State.Running
+		outran = outran || shares && err == nil && !now.State.Running
 		left = append(left, c)
 	}
 	if len(left) == 0 {
