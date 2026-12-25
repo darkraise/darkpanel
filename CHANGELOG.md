@@ -2,6 +2,65 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.8 - 2026-12-25
+
+### Fixes
+
+- **console:** close a signed-out terminal at once
+- **web:** show every line of the journal
+- **api:** let a client catch up after a burst
+- **services:** keep a journal entry over 64 KiB
+- **services:** follow the journal from its end
+- **jobs:** clear the failed state of a deleted job
+- **jobs:** leave the timers of backup plans out
+- **services:** refuse to reload a stopped unit
+- **services:** name what starts a unit again
+- **services:** say why a unit cannot be enabled
+- **lifecycle:** say what holds a lock
+- **web:** show file and image dates in local time
+- **web:** work a gauge's share out of the bytes
+- **users:** say how other processes end
+- **tuning:** word the swap notices for people
+- **core:** say in words how a change is undone
+- **services:** read long journal entries whole
+- **web:** resume a journal from within a burst
+- **web:** reopen a quiet journal stream
+- **docker:** give network users a network again
+- **backups:** say how to restore a lost volume
+- **backups:** explain a delete after a forget
+- **docker:** shorten the plan of an up
+- **docker:** take users by container name along
+- **docker:** name whose network a container uses
+- **web:** say once that a host has no firewall
+- **docker:** name who uses a restarted user
+- **docker:** join a container that was made anew
+- **firewall:** keep a container rule's port shut
+- **web:** know a missing UFW and Docker again
+- **firewall:** name rules that defeat a new one
+- **web:** lead back from a plan to its form
+- **firewall:** derive a rule's address family
+- **web:** head the forms for a container's port
+- **firewall:** always show who comes by fe80
+- **firewall:** say for whom a port opens
+- **web:** keep the rules table in its frame
+- **firewall:** point to a container rule's deny
+- **firewall:** say what a stopped Docker needs
+- **firewall:** name an allow that defeats a limit
+- **cli:** send no token to another program
+- **cli:** say what to do about a refused token
+- **npm:** do not warn about hosts never enrolled
+- **api:** say in words what a name may hold
+- **cli:** quote a phrase a shell would split
+- **cli:** refuse a wrong name before the password
+- **cli:** let user activate ask as create does
+- **cli:** say in --help what each group is for
+- **update:** refuse a pre-release on stable
+- **web:** name more objects in the audit log
+- **cli:** say only what is wrong with a code
+- **docker:** leave what a backup holds stopped
+- **docker:** plan an update anew for a new user
+- **firewall:** remove a rule without Docker
+- **web:** name the host on the sign-in boards
 ## 1.0.0-rc.7 - 2026-12-24
 
 ### Features

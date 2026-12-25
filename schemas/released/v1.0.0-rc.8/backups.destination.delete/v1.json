@@ -1,0 +1,247 @@
+{
+  "name": "backups.destination.delete",
+  "version": 1,
+  "class": "irreversible",
+  "side": "controller",
+  "breakGlass": false,
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/IDInput",
+    "$defs": {
+      "IDInput": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The destination's id."
+          },
+          "giveUp": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Hosts from the destination's cannotForget or credentialsWithheld to give up, by name or id: their repository passwords are deleted too, though they may still need them."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$ref": "#/$defs/Destination",
+    "$defs": {
+      "B2View": {
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "applicationKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "prefix",
+          "region",
+          "keyId",
+          "applicationKeyStored"
+        ]
+      },
+      "Destination": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "credentialsVersion": {
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outOfDate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settingUp": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Hosts with a setup of their repository here, or an adoption of its password, that can still complete. After that they are sent the credentials, unless an update names them in withhold before. A host that is set up here for the first time is not in hosts."
+          },
+          "newerCredentials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that say they hold newer credentials than the controller, as after it was restored from a backup. While one of them is enrolled and not in credentialsWithheld, the next update has to bring the current secret, or a new key pair for sftp, or name the host in withhold."
+          },
+          "credentialsWithheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that say they have a repository here but are sent no credentials, because no setup of it by an admin of the fleet stands: the controller knows of none, it was undone, the host was asked to forget the repository since, or an update named the host in withhold. If the host is to back up here, give the controller the password of its recovery kit with backups.repo.adopt: the host keeps its backup plans and is sent the credentials from then on. backups.destination.delete takes these hosts in giveUp."
+          },
+          "withoutPassword": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts whose repository password the controller does not hold. Once such a host is lost, only its recovery kit opens its backups."
+          },
+          "elsewhere": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that say their repository lies elsewhere than the controller has it: not at this location, as after the controller was restored from a backup older than a move of the destination, or not where an admin set it up. The controller goes by what an admin did."
+          },
+          "cannotForget": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Those of hosts that cannot forget their repository, because they are not enrolled or, by their own word, do not have it now. The next update still sends its credentials to one that says it has the repository again, unless the update names it in withhold. backups.destination.delete takes these hosts in giveUp."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "s3": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/S3View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b2": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/B2View"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sftp": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/SFTPView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "location",
+          "credentialsVersion",
+          "hosts",
+          "outOfDate",
+          "createdAt"
+        ]
+      },
+      "S3View": {
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "accessKeyId": {
+            "type": "string"
+          },
+          "secretKeyStored": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "endpoint",
+          "bucket",
+          "prefix",
+          "region",
+          "accessKeyId",
+          "secretKeyStored"
+        ]
+      },
+      "SFTPView": {
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "string"
+          },
+          "basePath": {
+            "type": "string"
+          },
+          "knownHosts": {
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "user",
+          "basePath",
+          "knownHosts",
+          "publicKey"
+        ]
+      }
+    }
+  }
+}
