@@ -28,7 +28,7 @@ export interface DiffLine { op: string; text: string }
 export interface Guard { id: string; ok: boolean; message: string; overridable: boolean; overridden: boolean }
 export interface Plan { planId: string; hostId: string | null; action: string; version: number; inputHash: string; diff: DiffLine[]; guards: Guard[]; expiresAt: string; confirmation: string | null }
 export interface ChangeError { code: string; message: string; cause?: string }
-export interface Change<O = unknown> { id: string; hostId: string | null; action: string; version: number; class: string; state: string; actor: string; createdAt: string; updatedAt: string; revertDeadline: string | null; output: O | null; error: ChangeError | null; compensatedBy: string | null; parentChangeId: string | null; owner: string | null; repairedBy: string | null; repairOutcome: string | null; override: unknown; noUndo?: boolean }
+export interface Change<O = unknown> { id: string; hostId: string | null; action: string; version: number; class: string; state: string; actor: string; createdAt: string; updatedAt: string; revertDeadline: string | null; output: O | null; error: ChangeError | null; compensatedBy: string | null; parentChangeId: string | null; owner: string | null; repairedBy: string | null; repairOutcome: string | null; override: unknown; noUndo?: boolean; needsAdmin?: boolean }
 // The lifecycle shapes of spec 1.3's wire contract.
 export interface StateDoc { state: unknown; version?: unknown }
 export type EffectKind = "create" | "modify" | "delete"

@@ -269,9 +269,9 @@ func (s *Server) ownChange(p core.Principal, v core.ChangeView) changeResponse {
 		v.Error = &e
 	}
 	c := toChange(v)
-	if def, ok := s.cfg.Registry.Action(core.ActionRef{Name: v.Action, Version: v.Version}); ok {
-		c.NoUndo = v.Class == core.ClassCompensable && def.Handler.Inverse == nil
-	}
+	def, ok := s.cfg.Registry.Action(core.ActionRef{Name: v.Action, Version: v.Version})
+	c.NoUndo = ok && v.Class == core.ClassCompensable && def.Handler.Inverse == nil
+	c.NeedsAdmin = !ok || core.RequiredScope(def.Spec) == core.ScopeAdmin
 	return c
 }
 

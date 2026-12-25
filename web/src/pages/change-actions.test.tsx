@@ -2,9 +2,9 @@ import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
-import { changeQueryKey } from "@/api/client"
+import { HOSTS_QUERY_KEY, changeQueryKey } from "@/api/client"
 import type { Change, Plan, Step } from "@/api/types"
-import { renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { makeHost, memberSession, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { undoOffered } from "@/lib/undo"
 import { ChangeActions } from "./change-actions"
 import { ChangePage } from "./change"
@@ -40,6 +40,18 @@ test.each([
   ["an applying change", { state: "applying" }, false],
 ] as Array<[string, Partial<Change>, boolean]>)("undo is offered for %s: %s", (_name, over, offered) => {
   expect(undoOffered(cacChange(over))).toBe(offered)
+})
+
+test.each<[string, Partial<Change>, boolean]>([
+  ["a change of an operator's action", {}, true],
+  ["a change of an admin's action", { needsAdmin: true }, false],
+  ["one of an admin's action that needs repair", { needsAdmin: true, state: "needs_repair" }, false],
+])("an operator of the host of %s", async (_, over, offered) => {
+  stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: "h1", scope: "operate" })] } } } })
+  const { client } = renderWithProviders(<ChangeActions change={cacChange({ hostId: "h1", ...over })} />, { session: memberSession() })
+  await waitFor(() => expect(client.getQueryData(HOSTS_QUERY_KEY)).toBeTruthy())
+  await act(async () => undefined)
+  expect(screen.queryAllByRole("button").length > 0).toBe(offered)
 })
 
 test("undo asks first and stores the answered change", async () => {

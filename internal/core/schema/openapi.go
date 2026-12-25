@@ -62,6 +62,7 @@ type (
 		Override       json.RawMessage  `json:"override"`
 		CompositeUndo  bool             `json:"compositeUndo,omitempty"`
 		NoUndo         bool             `json:"noUndo,omitempty"`
+		NeedsAdmin     bool             `json:"needsAdmin,omitempty"`
 	}
 	applyWire struct {
 		PlanID                string `json:"planId"`

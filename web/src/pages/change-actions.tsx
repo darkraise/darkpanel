@@ -203,12 +203,13 @@ function StepDecision({ change, onError }: { change: Change; onError: (m: string
 }
 
 // useCanOperate reports whether the caller may undo or repair change: a
-// change on a host needs operate there, a controller change needs admin.
+// change on a host needs operate there, a controller change needs admin, and so
+// does one whose action is an admin's.
 function useCanOperate(change: Change): boolean {
   const admin = isAdmin(useSession().session)
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts, enabled: !admin && change.hostId !== null })
   const host = hosts.data?.hosts.find((h) => h.id === change.hostId)
-  return admin || (host !== undefined && canOnHost(host, "operate"))
+  return admin || (change.needsAdmin !== true && host !== undefined && canOnHost(host, "operate"))
 }
 
 // ChangeActions offers what can be done to a change: Confirm and Revert on

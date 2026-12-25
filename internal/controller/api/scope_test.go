@@ -163,6 +163,14 @@ func TestMinScopeOnChanges(t *testing.T) {
 	}
 	h.disp.ConfirmFunc, h.disp.RevertFunc, h.disp.UndoFunc = answer("confirm"), answer("revert"), answer("undo")
 	operate, admin := h.token(core.ScopeOperate), h.token(core.ScopeAdmin)
+	changes["c-plain"] = core.ChangeView{ID: "c-plain", HostID: "h1", Action: "msc.item.add", Version: 1, Class: core.ClassCompensable,
+		State: core.StateCompleted}
+	for id, want := range map[string]bool{"c-raised": true, "c-gone": true, "c-plain": false} {
+		rec := h.serve(withToken(request("GET", "/api/v1/changes/"+id, ""), operate))
+		if got := strings.Contains(rec.Body.String(), `"needsAdmin":true`); rec.Code != 200 || got != want {
+			t.Errorf("change %s: %d, needsAdmin %v, want %v: %s", id, rec.Code, got, want, rec.Body)
+		}
+	}
 	for _, op := range []string{"confirm", "revert", "undo"} {
 		rec := h.serve(withToken(request("POST", "/api/v1/changes/c-raised/"+op, ""), operate))
 		if p := decodeProblem(t, rec, 403, errcode.Forbidden); p.Detail != "this request needs the admin scope" {
