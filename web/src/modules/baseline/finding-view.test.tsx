@@ -1,11 +1,12 @@
-import { screen, within } from "@testing-library/react"
+import { act, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
+import { HOSTS_QUERY_KEY } from "@/api/client"
 import type { Scope } from "@/api/types"
 import { formatDay } from "@/lib/format"
 import * as fx from "@/modules/baseline-fixtures"
 import { expectNoAxeViolations } from "@/test/a11y"
-import { renderWithProviders } from "@/test/utils"
+import { makeHost, renderWithProviders } from "@/test/utils"
 import type { Item } from "./baseline"
 import { Decisions, FindingView } from "./finding-view"
 import type { Finding, Report } from "./types"
@@ -64,6 +65,12 @@ describe("a finding", () => {
     const [, first, ...rest] = [...screen.getByRole("heading", { name: "What to do" }).parentElement!.children].map((c) => c.textContent)
     expect(first?.startsWith(starts)).toBe(true)
     expect([todo.queryByRole("link") !== null, rest[rest.length - 1]]).toEqual([link, last])
+  })
+
+  test("on the controller's own host names an admin, as no member is an operator there", async () => {
+    const { client } = show(itemOf(fx.reportMember, "ports.no-login-service"), "read")
+    act(() => client.setQueryData(HOSTS_QUERY_KEY, { hosts: [makeHost({ id: "h1", scope: "read", isLocal: true })] }))
+    expect(await screen.findByText(/^An admin can do this: In Compose/)).toBeTruthy()
   })
 
   test("of a unit's program names the file to admins alone", () => {

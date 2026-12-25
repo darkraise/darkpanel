@@ -41,7 +41,8 @@ action: `read` is what a viewer has, and `operate` what an operator has.
 The target is a host group, or `*` for every host, including hosts enrolled
 later. When several grants cover a host, the highest role applies. On the
 controller's own host a member is never more than a viewer, because that host
-holds the panel's database and keys.
+holds the panel's database and keys. Its pages say so to members. With one host
+alone, the role `operator` therefore gives no more than `viewer`.
 
 A member whose grants cover no host yet can sign in, but reads "No hosts yet"
 on the pages about hosts, and the command line says "you have access to no host

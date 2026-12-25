@@ -183,6 +183,9 @@ export function HostPage() {
   return (
     <HostScope value={scope}>
       {header}
+      {host.isLocal && !isAdmin(session) && (
+        <p className="mb-4 text-sm text-muted-foreground">This is the controller's own host: members can only look here.</p>
+      )}
       {state}
       {/* Kept over a switch, an open terminal, dialog or draft of one host would act on the next. */}
       <Fragment key={`${host.id}/${moduleId ?? ""}`}>{body}</Fragment>

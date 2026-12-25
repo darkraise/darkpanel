@@ -241,7 +241,7 @@ test("roles: a viewer only reads, an operator also checks, and both read who can
     await expect(page.getByRole("dialog")).toHaveCount(0)
   }
 
-  await open(page, { scope: "read", report: fx.reportMember })
+  await open(page, { scope: "read", report: fx.reportMember, editHost: (h) => ({ ...h, isLocal: false }) })
   await expect(row(page, FORGED)).toBeVisible()
   await expect(page.getByRole("button", { name: "Check now" })).toHaveCount(0)
   let sheet = await read(FORGED)
@@ -256,6 +256,13 @@ test("roles: a viewer only reads, an operator also checks, and both read who can
   sheet = await read(REDIS)
   await expect(sheet.getByText(/^An operator can do this: /)).toBeVisible()
   await expect(sheet.getByRole("link", { name: /^Open / })).toHaveCount(0)
+
+  // No member is an operator of the controller's own host.
+  await page.unrouteAll()
+  await open(page, { scope: "read", report: fx.reportMember, editHost: (h) => ({ ...h, isLocal: true }) })
+  await expect(page.getByText("This is the controller's own host: members can only look here.")).toBeVisible()
+  sheet = await read(REDIS)
+  await expect(sheet.getByText(/^An admin can do this: /)).toBeVisible()
 
   await page.unrouteAll()
   await open(page, { scope: "operate", report: fx.reportMember })

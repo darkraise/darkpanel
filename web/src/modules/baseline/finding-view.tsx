@@ -1,8 +1,10 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router"
+import { useQuery } from "@tanstack/react-query"
 import { CircleHelp, History } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
+import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
 import { CommandBlock } from "@/components/command-block"
 import { Section } from "@/components/section"
 import { formatAgo, formatDay } from "@/lib/format"
@@ -40,10 +42,13 @@ type Of = Pick<Report, "hostId" | "state" | "checkedAt">
 function WhatToDo({ remedy: { text, page, scope, commands }, of, now }: { remedy: Remedy; of: Of; now?: number }) {
   const allowed = useCanOnHost(scope)
   const mayCheck = useCanCheck(of.state)
+  // The host's page has read the list. No member is an operator of the controller's own host.
+  const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts, enabled: false })
+  const own = hosts.data?.hosts.find((h) => h.id === of.hostId)?.isLocal === true
   return (
     <Section title="What to do">
       <Words>
-        {!allowed && `An ${scope === "admin" ? "admin" : "operator"} can do this: `}
+        {!allowed && `An ${scope === "admin" || own ? "admin" : "operator"} can do this: `}
         <Marked text={text} />
       </Words>
       {allowed && page !== "" && (

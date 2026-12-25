@@ -11,7 +11,7 @@ import { fail2banInstalled } from "@/modules/m11-fixtures"
 import { enabledModules, globalPages, hostCreateExtensions, moduleRegistry, moduleView } from "@/modules/registry"
 import { rebootFixture } from "@/modules/system/fixtures"
 import type { ModuleEntry } from "@/modules/types"
-import { makePlan, memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { adminSession, makePlan, memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { HostPage } from "./host"
 
 // What xterm hands the console for each key, as the surface opened last.
@@ -83,6 +83,22 @@ test("a member who lost the last host reads how to get one, also with the page o
   await screen.findByText("An admin can give you access to hosts.")
   expect(screen.queryByRole("alert")).toBeNull()
   expect(screen.queryByRole("heading", { name: "web-1" })).toBeNull()
+})
+
+test.each([
+  ["a member", true, memberSession("operate"), true],
+  ["an admin", true, adminSession, false],
+  ["a member on another host", false, memberSession("operate"), false],
+])("the controller's own host says to %s that members only look", async (_, isLocal, session, said) => {
+  stubFetch({ [HOSTS]: { body: { output: { hosts: [{ ...host([]), isLocal, scope: "read" }] } } }, [SUMMARY]: { body: summary }, [STATUS]: { body: { output: { transactions: [] } } } })
+  renderWithProviders(
+    <Routes>
+      <Route path="/hosts/:hostId" element={<HostPage />} />
+    </Routes>,
+    { path: "/hosts/h1", session },
+  )
+  await screen.findByRole("heading", { level: 1, name: "web-1" })
+  expect(screen.queryByText("This is the controller's own host: members can only look here.") !== null).toBe(said)
 })
 
 describe("registry", () => {
