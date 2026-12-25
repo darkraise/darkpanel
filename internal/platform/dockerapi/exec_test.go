@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/iotest"
@@ -191,6 +192,62 @@ func TestExecAttachStdin(t *testing.T) {
 	}
 	if created["AttachStdin"] != true {
 		t.Errorf("create body = %v, want AttachStdin", created)
+	}
+}
+
+// The daemon can lose the end of an input that ends as the command starts.
+func TestExecAttachEndsAnEmptyInputOnceTheCommandReadsIt(t *testing.T) {
+	broken := errors.New("no dump")
+	for name, tt := range map[string]struct {
+		in   io.Reader
+		want error
+	}{"empty": {strings.NewReader(""), nil}, "failed": {iotest.ErrReader(broken), broken}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var looks, ran atomic.Int64
+			mux := http.NewServeMux()
+			mux.HandleFunc("POST /v1.49/containers/{id}/exec", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, `{"Id":"e1"}`)
+			})
+			ended := make(chan struct{})
+			mux.HandleFunc("GET /v1.49/exec/{id}/json", func(w http.ResponseWriter, _ *http.Request) {
+				select {
+				case <-ended:
+					_, _ = io.WriteString(w, `{"ID":"e1","Running":false,"ExitCode":0,"Pid":42}`)
+					return
+				default:
+				}
+				pid := 0
+				if looks.Add(1) == 3 {
+					pid = 42
+					ran.Store(time.Now().UnixNano())
+				}
+				_, _ = fmt.Fprintf(w, `{"ID":"e1","Running":true,"ExitCode":null,"Pid":%d}`, pid)
+			})
+			mux.HandleFunc("POST /v1.49/exec/{id}/start", func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				conn, rw, err := w.(http.Hijacker).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer func() { _ = conn.Close() }()
+				_, _ = rw.WriteString("HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+				_ = rw.Flush()
+				n, err := io.Copy(io.Discard, rw)
+				if since := time.Since(time.Unix(0, ran.Load())); n != 0 || err != nil || looks.Load() != 3 || since < emptyInputWait {
+					t.Errorf("the input ended with %d bytes, %v, after %d looks and %v; want its end once the command reads it", n, err, looks.Load(), since)
+				}
+				close(ended)
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			code, _, err := newFakeDaemon(t, "1.49", mux).ExecAttach(ctx, "db", ExecCreate{Cmd: []string{"psql"}, AttachStdin: true}, tt.in, nil)
+			if code != 0 || !errors.Is(err, tt.want) {
+				t.Errorf("ExecAttach = %d, %v; want 0, %v", code, err, tt.want)
+			}
+		})
 	}
 }
 

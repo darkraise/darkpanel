@@ -29,10 +29,12 @@ type ExecCreate struct {
 }
 
 // ExecInspect is the state of an exec instance. ExitCode is nil until the
-// command has exited: the daemon answers null while it runs.
+// command has exited: the daemon answers null while it runs. Pid is 0 until it
+// has started.
 type ExecInspect struct {
 	ID       string
 	Running  bool
+	Pid      int
 	ExitCode *int
 }
 
@@ -165,17 +167,22 @@ func (c *Client) ExecAttach(ctx context.Context, container string, ec ExecCreate
 		return 0, nil, readAPIError(res)
 	}
 
+	attached, ended := context.WithCancel(ctx)
+	defer ended()
 	fed := make(chan error, 1)
 	if ec.AttachStdin && stdin != nil {
 		go func() {
 			in := &inputReader{r: stdin}
-			_, err := io.Copy(conn, in)
+			n, err := io.Copy(conn, in)
 			if err != nil && in.err == nil {
 				err = ErrInputLeft
 			}
 			// Told before the command can see the input's end, so that one
 			// that read to it never counts as one that left some.
 			fed <- err
+			if n == 0 {
+				c.awaitExec(attached, id)
+			}
 			if cw, ok := conn.(interface{ CloseWrite() error }); ok {
 				_ = cw.CloseWrite()
 			}
@@ -205,6 +212,36 @@ func (c *Client) ExecAttach(ctx context.Context, container string, ec ExecCreate
 		err = fmt.Errorf("dockerapi: exec attach: stdin: %w", fedErr)
 	}
 	return code, tail.bytes(), err
+}
+
+// emptyInputWait is how long after a command's start an input that held nothing
+// ends.
+const emptyInputWait = time.Second
+
+// awaitExec waits until a command has started and can read its input. The daemon
+// reports the start a moment before it has connected the input, loses the end of one
+// that ends until then, and the command waits for it forever. Input that holds
+// something needs no wait: the daemon passes it on only once the command can read it,
+// and its end after it.
+func (c *Client) awaitExec(ctx context.Context, id string) {
+	wait := func(d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
+	for wait(10 * time.Millisecond) {
+		st, err := c.ExecInspect(ctx, id)
+		if err != nil || st.ExitCode != nil {
+			return
+		}
+		if st.Pid != 0 {
+			wait(emptyInputWait)
+			return
+		}
+	}
 }
 
 // inputReader keeps what reading a command's input failed with, which tells
