@@ -256,7 +256,8 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 			return err
 		}
 		first := slices.DeleteFunc(slices.Clone(now), func(c dockerapi.ContainerJSON) bool {
-			return !in(c) || !slices.Contains(found.down, c.ID) || c.Config.Labels[dependsLabel] != ""
+			return !in(c) || !slices.Contains(found.down, c.ID) || c.Config.Labels[dependsLabel] != "" ||
+				slices.ContainsFunc(found.lost, func(l dockerapi.ContainerJSON) bool { return l.ID == c.ID })
 		})
 		if len(first) > 0 {
 			if err := p.upAlone(ctx, d, servicesOf(first), "up", "-d", "--no-build", "--pull", "missing"); err != nil {
@@ -267,7 +268,9 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 			}
 		}
 		// Another one may use the network of one that this makes anew.
+		var joined []string
 		for len(found.lost) > 0 {
+			joined = append(joined, servicesOf(found.lost)...)
 			idle := slices.DeleteFunc(slices.Clone(found.lost), func(c dockerapi.ContainerJSON) bool {
 				return !stopped(c) && len(without([]dockerapi.ContainerJSON{c}, found.waiting)) > 0
 			})
@@ -286,7 +289,34 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 				return err
 			}
 		}
-		return run("--pull", "missing")
+		// Compose would start those of a chain side by side, and Docker starts one only
+		// while the one before it runs. A job that had ended is left to the last run,
+		// which would start it a second time.
+		var failed error
+		for {
+			next := slices.DeleteFunc(slices.Clone(now), func(c dockerapi.ContainerJSON) bool {
+				s := c.Config.Labels[serviceLabel]
+				return !slices.Contains(joined, s) || !stopped(c) || c.Config.Labels[dependsLabel] != "" || !joinsRunning(c, now) ||
+					!slices.ContainsFunc(was, func(o dockerapi.ContainerJSON) bool { return o.Config.Labels[serviceLabel] == s && o.State.Running })
+			})
+			if len(next) == 0 {
+				break
+			}
+			some := servicesOf(next)
+			joined = slices.DeleteFunc(joined, func(s string) bool { return slices.Contains(some, s) })
+			if failed = p.upAlone(ctx, d, some, "up", "-d", "--no-build", "--pull", "missing"); failed != nil {
+				break
+			}
+			if err := look(); err != nil {
+				return err
+			}
+		}
+		// This also starts the services that have no part in the chain. When one of the
+		// chain failed, it may name only the next one, which cannot start without it.
+		if err := run("--pull", "missing"); err != nil {
+			return cmp.Or(failed, err)
+		}
+		return nil
 	}
 	err = joining(run(flags...))
 	var unready waitedFor
@@ -414,6 +444,15 @@ func (p Project) upAlone(ctx context.Context, d Deps, services []string, verb ..
 		}
 	}
 	return Compose(ctx, d, p, slices.Concat(verb, []string{"--"}, services)...)
+}
+
+// joinsRunning reports whether each container whose network, processes or IPC c uses
+// is one of cs that runs.
+func joinsRunning(c dockerapi.ContainerJSON, cs []dockerapi.ContainerJSON) bool {
+	return !slices.ContainsFunc([]string{c.HostConfig.NetworkMode, c.HostConfig.PidMode, c.HostConfig.IpcMode}, func(mode string) bool {
+		ref, ok := strings.CutPrefix(mode, "container:")
+		return ok && !slices.ContainsFunc(cs, func(o dockerapi.ContainerJSON) bool { return o.Is(ref) && o.State.Running })
+	})
 }
 
 // uses reports whether c has the network, processes, IPC or volumes of o, which is

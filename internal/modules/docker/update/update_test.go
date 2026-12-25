@@ -1422,6 +1422,119 @@ func TestUpJoinsTheNewContainer(t *testing.T) {
 	}
 }
 
+// Compose makes those of a chain anew side by side, each for the old one before it, and
+// starts them side by side, where Docker refuses each whose own one does not run yet.
+func TestUpStartsAChainInOrder(t *testing.T) {
+	exited := dockerapi.ContainerState{Status: "exited"}
+	for name, tc := range map[string]struct {
+		last   dockerapi.ContainerState
+		broken bool
+	}{
+		"all ran":                {last: running},
+		"the last one had ended": {last: exited},
+		"one cannot start":       {last: running, broken: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, run, d := shopRig()
+			delete(api.containers, "c-db")
+			chain := []string{"front", "helper", "second"}
+			for i, s := range chain {
+				api.add("shop", s, "c-"+s, "sha256:x", "busybox", running, "no")
+				if i > 0 {
+					c := api.containers["c-"+s]
+					c.HostConfig.NetworkMode = "container:c-" + chain[i-1]
+					api.containers[c.ID] = c
+				}
+			}
+			api.setState("c-second", tc.last)
+			now := func(service string) dockerapi.ContainerJSON {
+				for _, c := range api.containers {
+					if c.Name == "/shop-"+service+"-1" {
+						return c
+					}
+				}
+				return dockerapi.ContainerJSON{}
+			}
+			starts, made := map[string]int{}, 0
+			anew := func(services []string) {
+				var cs []dockerapi.ContainerJSON
+				for _, s := range services {
+					c := now(s)
+					if i := slices.Index(chain, s); i > 0 {
+						c.HostConfig.NetworkMode = "container:" + now(chain[i-1]).ID
+					}
+					cs = append(cs, c)
+				}
+				for _, c := range cs {
+					delete(api.containers, c.ID)
+					made++
+					c.ID, c.State = fmt.Sprintf("c-new-%d", made), dockerapi.ContainerState{Status: "created"}
+					api.containers[c.ID] = c
+				}
+			}
+			start := func(services []string) *core.CmdResult {
+				res := &core.CmdResult{}
+				var up []dockerapi.ContainerJSON
+				for _, s := range services {
+					c := now(s)
+					owner, shares := strings.CutPrefix(c.HostConfig.NetworkMode, "container:")
+					switch {
+					case c.State.Running:
+					case s == "helper" && tc.broken:
+						res = &core.CmdResult{ExitCode: 1, Stderr: []byte("Error response from daemon: runc create failed: unable to start container process: exec: \"/placeholder\": no such file or directory: unknown")}
+					case shares && !api.containers[owner].State.Running:
+						res = &core.CmdResult{ExitCode: 1, Stderr: []byte("Error response from daemon: cannot join network namespace of a non running container")}
+					default:
+						up = append(up, c)
+					}
+				}
+				for _, c := range up {
+					c.State = running
+					api.containers[c.ID] = c
+					starts[c.Config.Labels[serviceLabel]]++
+				}
+				return res
+			}
+			first := true
+			run.answer = func(_ context.Context, cmd core.Cmd, verb string) *core.CmdResult {
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				if verb == "config" {
+					return &core.CmdResult{Stdout: []byte(`{"services": {"front": {}, "helper": {"network_mode": "container:shop-front-1"}, "second": {"network_mode": "container:shop-helper-1"}, "web": {}}}`)}
+				}
+				services := append([]string{"web"}, chain...)
+				if at := slices.Index(cmd.Args, "--"); at > 0 {
+					services = cmd.Args[at+1:]
+				}
+				if first || slices.Contains(cmd.Args, "--force-recreate") {
+					anew(services)
+				}
+				if first {
+					// The failure in the chain ends the run before it starts web.
+					first, services = false, chain
+				}
+				if slices.Contains(cmd.Args, "--no-start") {
+					return &core.CmdResult{}
+				}
+				return start(services)
+			}
+			err := up(context.Background(), d, shop, nil)
+			if !tc.broken && err != nil || tc.broken && (err == nil || !strings.Contains(err.Error(), "the program that the container starts is not in its image")) {
+				t.Errorf("the up answers %v after\n%s", err, strings.Join(run.vectors(), "\n"))
+			}
+			up := []string{"web", "front", "helper", "second"}
+			if tc.broken {
+				up = up[:2]
+			}
+			for _, s := range up {
+				if c := now(s); !c.State.Running || starts[s] != 1 {
+					t.Errorf("%s runs: %v, and was started %d times, want once", s, c.State.Running, starts[s])
+				}
+			}
+		})
+	}
+}
+
 func prefixed(verbs []string) []string {
 	out := make([]string, len(verbs))
 	for i, v := range verbs {
