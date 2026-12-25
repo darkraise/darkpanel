@@ -29,6 +29,30 @@ func TestContainerRuleWhosePlaceIsTaken(t *testing.T) {
 	}
 }
 
+// TestARuleByHandInAContainersPlace: "ufw allow 8080/tcp" takes the place of the rule for
+// web's port over IPv6. That stops no change for something else, nor the one that a
+// container with another address needs.
+func TestARuleByHandInAContainersPlace(t *testing.T) {
+	h := gnOnIPTables(t)
+	h.deePublishV6(t)
+	deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+	h.byHand(t, "allow in proto tcp from any to any port 8080")
+	h.recreate(t, "web", netip.MustParseAddr("172.17.0.77"))
+
+	h.passes(t, "once web has another address", rgApply)
+	routed := func(r model.Rule) bool { return r.Direction == model.DirRoute && r.To == "172.17.0.77" }
+	if rules := deeContainerRules(h.config()); len(rules) != 1 || !routed(rules[0]) {
+		t.Errorf("UFW's rules for containers are %+v, want the routed one to the new address", rules)
+	}
+
+	pv, _, err := deePlanApply(t, h.engine(t), "firewall.container.allow", `{"binding":{"selector":"api","hostPort":9090,"proto":"tcp"}}`)
+	if err != nil || !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+		return strings.Contains(l.Text, " is not in UFW, which keeps one rule for the same traffic: rule manual-")
+	}) {
+		t.Errorf("the allowance of another port: %+v, %v; want it to go on and to name the rule", pv.Diff, err)
+	}
+}
+
 // TestAllowAndDenyForTheSameRange: a denial and an allowance for the same range of web's
 // port, whichever came first. UFW has the denial alone, the plan of the allowance says so,
 // and every later change of the rules for containers goes through.

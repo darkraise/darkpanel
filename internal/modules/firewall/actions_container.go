@@ -109,7 +109,7 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 				if err != nil {
 					return change{}, err
 				}
-				c.notes = slices.Concat(idleNotes(st, c.rowsAdd), overruledNotes(st.after(c).rows, ops(in)), keptDenies(st, c))
+				c.notes = slices.Concat(c.notes, idleNotes(st, c.rowsAdd), overruledNotes(st.after(c).rows, ops(in)), keptDenies(st, c))
 				if !st.cfg.Enabled {
 					return c, nil
 				}
@@ -252,7 +252,7 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 			}
 		}
 		c.reload = len(c.files) > 0 || st.stray()
-		desired = realizedRules(st)
+		desired, c.notes = besideOthers(cfg, realizedRules(st), add)
 	}
 	ruleOps, err := containerRuleOps(cfg, desired, newID)
 	if err != nil {

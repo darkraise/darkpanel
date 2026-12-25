@@ -74,3 +74,26 @@ func containerRuleOps(cfg fwstate.Config, desired []model.Rule, newID func() str
 	}
 	return ops, nil
 }
+
+// besideOthers is desired without the rules whose place in UFW a rule has that is no
+// container rule, as after a "ufw allow 8080/tcp" by hand, and a line for each of them. A
+// change that is not about them has to go on: what a container with another address needs
+// would be missing otherwise. Those of the container rules added stay in, so that
+// containerRuleOps refuses them.
+func besideOthers(cfg fwstate.Config, desired []model.Rule, added []dockerfw.ContainerRule) ([]model.Rule, []core.DiffLine) {
+	others := slices.DeleteFunc(model.Merge(cfg.Rules4, cfg.Rules6), func(r model.Rule) bool {
+		_, container := dockerfw.RuleOf(r.Comment)
+		return container && r.Origin == model.OriginDarkpanel
+	})
+	var notes []core.DiffLine
+	rest := slices.DeleteFunc(slices.Clone(desired), func(r model.Rule) bool {
+		row, _ := dockerfw.RuleOf(r.Comment)
+		at := slices.IndexFunc(others, func(o model.Rule) bool { return dockerfw.SameTraffic(o, r) })
+		if at < 0 || slices.ContainsFunc(added, func(a dockerfw.ContainerRule) bool { return a.ID == row }) {
+			return false
+		}
+		notes = append(notes, core.DiffLine{Op: " ", Text: "container rule " + row + " is not in UFW, which keeps one rule for the same traffic: " + ruleText(others[at]) + " has its place"})
+		return true
+	})
+	return rest, notes
+}

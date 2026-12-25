@@ -157,7 +157,11 @@ func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.
 		if err != nil {
 			return fmt.Errorf("firewall: reconcile: %w", err)
 		}
-		ops, err := containerRuleOps(cfg, realizedRules(st), newULID(tc.Env))
+		rules, notes := besideOthers(cfg, realizedRules(st), nil)
+		for _, n := range notes {
+			log.Warn("reconcile: " + n.Text)
+		}
+		ops, err := containerRuleOps(cfg, rules, newULID(tc.Env))
 		if err != nil {
 			return fmt.Errorf("firewall: reconcile: %w", err)
 		}

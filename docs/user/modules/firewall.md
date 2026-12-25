@@ -548,7 +548,10 @@ everyone, with or without a rule and with both of Docker's backends. A plain rul
 of yours for the same port, such as `ufw allow 8080/tcp` or a `deny`, stands in
 the place of that one. Allowing the port is then refused with
 `request.invalid_input`, which names the rule: delete it first. So is turning the
-integration on while an allowance of the port is stored.
+integration on while an allowance of the port is stored. Such a rule that you add
+later with `ufw` itself takes the place of Darkpanel's and decides about the port
+from then on. The rules for all other ports still follow the containers. Plans and
+the agent's log name your rule, and Darkpanel's comes back once you delete it.
 
 A change that adds or removes more than 20 rules for containers, such as after a
 restart of many projects, does not call `ufw` for each. It writes them into
