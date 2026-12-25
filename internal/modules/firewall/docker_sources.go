@@ -39,6 +39,12 @@ func (f fw) dockerSourcesSet() core.ActionDef {
 				if err != nil || !st.cfg.Enabled || c.sources == nil {
 					return c, err
 				}
+				// The rules in the kernel would keep the old sources and then count as
+				// somebody else's, which refuses every later change, turning UFW on included.
+				if !cfg.Enabled && blockChainsLeft(cur) && !dockerOnNFT(cur) {
+					return change{}, errcode.New(errcode.FirewallUnsupportedIntegration,
+						"UFW is off, and the kernel still has Darkpanel's rules with the old sources. Turn UFW on first, then change them")
+				}
 				return f.withGate(c, cfg, cur, st)
 			}
 		},

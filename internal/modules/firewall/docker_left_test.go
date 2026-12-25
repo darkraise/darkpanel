@@ -127,6 +127,23 @@ func TestLeftBlockComesBackAfterARestore(t *testing.T) {
 	}
 }
 
+// With UFW off nothing loads new sources, so changing them waits for UFW.
+func TestLeftBlockKeepsItsSources(t *testing.T) {
+	const set, input = "firewall.docker.set-sources", `{"privateSources":["10.0.0.0/8"]}`
+	h := leftHost(t, false)
+	eng := deeEngine(t, h)
+	_, _, err := deePlanApply(t, eng, set, input)
+	if e := errcode.From(err); e == nil || e.Code != errcode.FirewallUnsupportedIntegration || !strings.Contains(e.Detail, "Turn UFW on first") {
+		t.Fatalf("%s with UFW off = %v; want it refused", set, err)
+	}
+	deeConfirm(t, eng, "firewall.state.enable", `{}`)
+	deeConfirm(t, eng, set, input)
+
+	deeConfirm(t, eng, "firewall.state.disable", `{}`)
+	deeConfirm(t, eng, set, `{"privateSources":["192.168.0.0/16"]}`)
+	deeConfirm(t, eng, "firewall.state.enable", `{}`)
+}
+
 func TestLeftBlockIsRepairedByThePass(t *testing.T) {
 	h := leftHost(t, true)
 	eng := deeEngine(t, h)

@@ -515,6 +515,10 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
   interface. A destination inside a Docker network's subnet is refused with
   `firewall.unsupported_integration`.
 
+With the same code it refuses both while UFW is off and the kernel still has
+Darkpanel's rules for Docker with iptables, as after `ufw reset` or `ufw disable` by
+hand. Turn UFW on first.
+
 ### Container policy
 
 - `firewall.container.allow` allows a binding, optionally only for the source
@@ -940,7 +944,8 @@ After `ufw reset`, or a new installation of UFW, UFW is off and its rules are go
 What Darkpanel has in the kernel for Docker with iptables stays until the next start of
 the host, and closes the ports that are forwarded to containers to everyone but the
 private sources, also where a container rule allows them. Add your own rules again, the
-one for SSH first, and turn UFW on in Darkpanel. Once you have confirmed that, this task
+one for SSH first, and turn UFW on in Darkpanel. Until then the integration's sources
+and exemptions cannot be changed. Once you have confirmed that, this task
 brings the container rules back, and it does so within 5 minutes after `ufw enable` by
 hand.
 
