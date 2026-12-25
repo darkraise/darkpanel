@@ -121,4 +121,5 @@ tailnet login forgets all of them.
 A member creates its own API tokens on the API tokens page, with the `read` or
 `operate` scope. A token never does more than its user: a member's `operate`
 token can read, but not change, a host the member only views, and it loses
-access as soon as its user does.
+access as soon as its user does. Such a change is refused with "you need the
+role operator on this host": ask an admin for the role, not for another token.

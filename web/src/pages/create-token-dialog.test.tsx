@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest"
 import { axe } from "vitest-axe"
 import type { Change, NewToken, Plan } from "@/api/types"
 import { installClipboardFallback } from "@/lib/clipboard-fallback"
-import { pressBesideDialog, renderWithProviders, stubFetch } from "@/test/utils"
+import { adminSession, memberSession, pressBesideDialog, renderWithProviders, stubFetch } from "@/test/utils"
 import { CreateTokenDialog } from "./create-token-dialog"
 
 const PLAN = "POST /api/v1/actions/core.token.create/v1/plan"
@@ -62,6 +62,16 @@ test("creates a token and shows it once with a copy button", async () => {
   await user.click(screen.getByRole("button", { name: "Create token" }))
   expect(screen.queryByDisplayValue("dpt_example_secret")).toBeNull()
   expect(within(screen.getByRole("dialog")).getByLabelText("Name")).toBeTruthy()
+})
+
+test.each([
+  ["an admin", adminSession, ["Read", "Operate", "Admin"]],
+  ["a member", memberSession(), ["Read", "Operate"]],
+])("%s is offered the scopes that a token of theirs can have", async (_, session, scopes) => {
+  renderWithProviders(<CreateTokenDialog />, { session })
+  await userEvent.click(screen.getByRole("button", { name: "Create token" }))
+  expect(scopes.map((name) => screen.queryByRole("radio", { name }) !== null)).toEqual(scopes.map(() => true))
+  expect(screen.getAllByRole("radio")).toHaveLength(scopes.length)
 })
 
 test("the dialog stays open and submits once while a creation is in flight", async () => {

@@ -49,7 +49,7 @@ func authorizeHost(p core.Principal, hostID string, need core.Scope) error {
 		return errcode.New(errcode.NotFound, fmt.Sprintf("no host %s", hostID))
 	}
 	if !have.Allows(need) {
-		return errcode.New(errcode.Forbidden, fmt.Sprintf("this request needs the %s scope", need))
+		return p.Lacks(hostID, need)
 	}
 	return nil
 }

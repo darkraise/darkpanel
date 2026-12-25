@@ -157,5 +157,20 @@ func RequireScope(env Env, need Scope) error {
 	if env.Principal.HostAccess().On(env.HostID).Allows(need) {
 		return nil
 	}
-	return errcode.New(errcode.Forbidden, fmt.Sprintf("this request needs the %s scope", need))
+	return env.Principal.Lacks(env.HostID, need)
+}
+
+// Lacks is the refusal of p, whose scope on hostID is below need: it names the
+// role where the user's grants fall short, and the scope otherwise, as for a
+// token that has less than its user.
+func (p Principal) Lacks(hostID string, need Scope) error {
+	a := p.HostAccess()
+	member := p.UserID != "" && !a.Fleet && a.On(hostID) != ""
+	if !member || need != ScopeOperate || p.TokenID != "" && !p.TokenScope.Allows(need) {
+		return errcode.New(errcode.Forbidden, fmt.Sprintf("this request needs the %s scope", need))
+	}
+	if _, own := a.Ceil[hostID]; own {
+		return errcode.New(errcode.Forbidden, "this is the controller's own host: members can only look here")
+	}
+	return errcode.New(errcode.Forbidden, "you need the role operator on this host")
 }

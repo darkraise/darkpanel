@@ -265,7 +265,7 @@ func (s *Service) authenticateToken(ctx context.Context, token, source string) (
 		scope = core.ScopeAdmin
 	}
 	return Identity{
-		Principal: core.Principal{Actor: "token:" + id, UserID: u.ID, TokenID: id, Scope: scope, Source: source, Access: access},
+		Principal: core.Principal{Actor: "token:" + id, UserID: u.ID, TokenID: id, Scope: scope, Source: source, Access: access, TokenScope: info.Scope},
 		User:      u, ExpiresAt: info.ExpiresAt, Token: &info,
 	}, nil
 }

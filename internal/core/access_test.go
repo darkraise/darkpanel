@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/darkraise/darkpanel/internal/core/errcode"
+)
 
 func TestAccessOn(t *testing.T) {
 	cases := []struct {
@@ -67,5 +71,32 @@ func TestAccessUnknownScopeFailsClosed(t *testing.T) {
 	}
 	if r := a.RowScope(); r == nil || r.HostIDs == nil || len(r.HostIDs) != 0 {
 		t.Errorf("RowScope = %+v, want no hosts", r)
+	}
+}
+
+// TestLacks: a refusal names what is missing: the role of a member whose
+// token would be enough, else the scope.
+func TestLacks(t *testing.T) {
+	const scope, role = "this request needs the operate scope", "you need the role operator on this host"
+	viewer := Access{Hosts: map[string]Scope{"h1": ScopeRead}}
+	own := Access{Hosts: map[string]Scope{"h1": ScopeRead}, Ceil: map[string]Scope{"h1": ScopeRead}}
+	for _, c := range []struct {
+		name string
+		p    Principal
+		need Scope
+		want string
+	}{
+		{"a viewer's session", Principal{UserID: "u1", Access: viewer}, ScopeOperate, role},
+		{"a viewer's operate token", Principal{UserID: "u1", TokenID: "t1", TokenScope: ScopeOperate, Access: viewer}, ScopeOperate, role},
+		{"a read token", Principal{UserID: "u1", TokenID: "t1", TokenScope: ScopeRead, Access: viewer}, ScopeOperate, scope},
+		{"an admin's read token", Principal{UserID: "u1", TokenID: "t1", TokenScope: ScopeRead, Access: Access{Fleet: true, All: ScopeRead}}, ScopeOperate, scope},
+		{"the controller's own host", Principal{UserID: "u1", Access: own}, ScopeOperate, "this is the controller's own host: members can only look here"},
+		{"what needs an admin", Principal{UserID: "u1", Access: viewer}, ScopeAdmin, "this request needs the admin scope"},
+		{"a host out of sight", Principal{UserID: "u1"}, ScopeOperate, scope},
+	} {
+		err := RequireScope(Env{HostID: "h1", Principal: c.p}, c.need)
+		if e := errcode.From(err); err == nil || e.Code != errcode.Forbidden || e.Detail != c.want {
+			t.Errorf("%s: %v, want auth.forbidden %q", c.name, err, c.want)
+		}
 	}
 }

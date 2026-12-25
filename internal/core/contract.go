@@ -138,6 +138,9 @@ type Principal struct {
 	Scope   Scope  // local break-glass and system actors carry ScopeAdmin; members and capped tokens carry ""
 	Source  string // client address, or "socket"
 	Access  Access // the hosts the principal may act on, resolved per request
+	// TokenScope is the scope of a token principal's token, which Access is
+	// capped to. It only words refusals and stays on the controller.
+	TokenScope Scope
 }
 
 // Env is what a handler may use. HostID is empty for controller-side actions;

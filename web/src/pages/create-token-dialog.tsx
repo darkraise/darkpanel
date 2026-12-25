@@ -22,6 +22,8 @@ import { TOKENS_QUERY_KEY, applyPlan, changeError, errorMessage, planAction } fr
 import type { NewToken, Scope } from "@/api/types"
 import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { whole } from "@/lib/form"
+import { isAdmin } from "@/session/can"
+import { useSession } from "@/session/use-session"
 
 const SCOPES: Array<{ value: Scope; label: string; description: string }> = [
   { value: "read", label: "Read", description: "Reads hosts, resources, changes and the audit log." },
@@ -31,6 +33,8 @@ const SCOPES: Array<{ value: Scope; label: string; description: string }> = [
 
 export function CreateTokenDialog() {
   const client = useQueryClient()
+  // Only an admin can create a token with the admin scope.
+  const admin = isAdmin(useSession().session)
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<Scope>("read")
   const [busy, setBusy] = useState(false)
@@ -124,7 +128,7 @@ export function CreateTokenDialog() {
             <fieldset className="flex flex-col gap-2">
               <legend className="text-sm font-medium">Scope</legend>
               <RadioGroup value={scope} onValueChange={(value) => setScope(value as Scope)} aria-label="Scope">
-                {SCOPES.map((s) => (
+                {SCOPES.filter((s) => admin || s.value !== "admin").map((s) => (
                   <div key={s.value} className="flex items-start gap-2">
                     <RadioGroupItem id={`token-scope-${s.value}`} value={s.value} aria-describedby={`token-scope-${s.value}-help`} />
                     <div className="flex flex-col">

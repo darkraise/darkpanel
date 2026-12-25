@@ -93,7 +93,7 @@ func TestAuthenticateToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := core.Principal{Actor: "token:" + info.ID, UserID: u.ID, TokenID: info.ID, Source: "10.0.0.5",
-		Access: core.Access{Fleet: true, All: core.ScopeOperate}}
+		Access: core.Access{Fleet: true, All: core.ScopeOperate}, TokenScope: core.ScopeOperate}
 	if !reflect.DeepEqual(got.Principal, want) || got.FromSession || got.Token == nil || got.Token.ID != info.ID ||
 		got.User.ID != u.ID || !got.ExpiresAt.Equal(info.ExpiresAt) {
 		t.Errorf("identity = %+v, want principal %+v from a token", got, want)

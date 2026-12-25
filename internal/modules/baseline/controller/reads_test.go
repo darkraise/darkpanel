@@ -139,7 +139,7 @@ func TestCheckNowSaysWhyNot(t *testing.T) {
 		code   errcode.Code
 		detail string
 	}{
-		{member(core.ScopeRead, "h1"), "h1", errcode.Forbidden, "this request needs the operate scope"},
+		{member(core.ScopeRead, "h1"), "h1", errcode.Forbidden, "you need the role operator on this host"},
 		{member(core.ScopeOperate, "off"), "h1", errcode.Forbidden, "this request needs the operate scope"},
 		{member(core.ScopeOperate, "h1"), "h1", errcode.BaselineNotRunning,
 			"The controller is starting or restoring a backup. Try again in a minute."},
