@@ -428,9 +428,15 @@ func (r *monitorsRun) load(t *testing.T) {
 		}
 		return nil
 	})
+	// The checks that decided about the silent ones came out of turn, some right before the turn of their monitor, which
+	// then waits for the end of their batch. That evens out within two minutes.
+	settling := r.memory(t, "with 200 monitors each 30 s", 2*time.Minute, agent, own)
 	from := vmNow(r.ctx, t, r.f.controller)
 	used = r.memory(t, "with 200 monitors each 30 s", 3*time.Minute, agent, own)
 	to := vmNow(r.ctx, t, r.f.controller)
+	for i := range used {
+		used[i] = max(used[i], settling[i])
+	}
 	within("with 200 monitors each 30 s", used[0], idle[0]+monitorsManyMax)
 	within("with 20 monitors each minute on the controller's own host", used[1], monitorsOwnMax)
 	r.sleep(t, 25*time.Second) // for the checks under way
