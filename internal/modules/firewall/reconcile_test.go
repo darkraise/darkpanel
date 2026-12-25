@@ -1,14 +1,17 @@
 package firewall
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -271,6 +274,22 @@ func TestRcPass(t *testing.T) {
 		err := f.reconcileWith(t.Context(), rcTask(h, &calls, boom), h.config(), h.loaded, plain)
 		if !errors.Is(err, boom) || len(calls) != 1 {
 			t.Errorf("err %v after %d applies, want %v after one", err, len(calls), boom)
+		}
+	})
+
+	t.Run("a change that was undone is logged as a failure", func(t *testing.T) {
+		h, _, f := rcHost(t, true)
+		var log bytes.Buffer
+		tc := rcTask(h, nil, nil)
+		tc.Env.Log = slog.New(slog.NewTextHandler(&log, nil))
+		tc.Apply = func(context.Context, string, any) (core.ChangeView, error) {
+			return core.ChangeView{ID: "c7", State: core.StateReverted, Error: &core.ChangeError{Code: "internal", Message: "ufw is broken"}}, nil
+		}
+		if err := f.reconcileWith(t.Context(), tc, h.config(), h.loaded, plain); err != nil {
+			t.Fatal(err)
+		}
+		if text := log.String(); !strings.Contains(text, "level=WARN") || !strings.Contains(text, "ufw is broken") || strings.Contains(text, "reconcile applied") {
+			t.Errorf("the log is %q, want the failure", text)
 		}
 	})
 }

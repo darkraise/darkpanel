@@ -171,8 +171,15 @@ func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.
 		}
 		action, input = "firewall.containers.apply", ContainersApplyInput{Ops: []ContainerOp{}}
 	}
-	if _, err := tc.Apply(ctx, action, input); err != nil {
+	v, err := tc.Apply(ctx, action, input)
+	if err != nil {
 		return fmt.Errorf("firewall: reconcile: %s: %w", action, err)
+	}
+	if v.Error != nil {
+		// No failure of the pass, which would be tried again within seconds and make a
+		// change each time.
+		log.Warn("reconcile: "+action+" failed", "action", action, "change", v.ID, "state", v.State, "error", v.Error.Message)
+		return nil
 	}
 	log.Info("reconcile applied "+action, "action", action)
 	return nil
