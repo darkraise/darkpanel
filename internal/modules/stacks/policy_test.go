@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // policyRepo is a checkout holding testdata/policy/<name>.yaml as
@@ -483,6 +485,21 @@ func TestRefusalOfABuild(t *testing.T) {
 	both := errcode.From(restricted([]Violation{build, {File: "compose.yaml", Service: "web", Key: "privileged"}})).Detail
 	if !strings.Contains(both, noBuilds) || !strings.HasSuffix(both, "; an admin can trust the stack to lift the rest") {
 		t.Errorf("refusal of a build and another key %q", both)
+	}
+}
+
+// silentDocker does not answer, and its error holds the image that was asked for.
+type silentDocker struct{ dockerAPI }
+
+func (silentDocker) InspectImage(_ context.Context, ref string) (dockerapi.ImageInspect, error) {
+	return dockerapi.ImageInspect{}, fmt.Errorf("dockerapi: GET /images/%s/json: %w", ref, dockerapi.ErrUnavailable)
+}
+
+func TestABuildWithoutDockerKeepsTheImageBack(t *testing.T) {
+	m := module{d: deps{docker: silentDocker{}}}
+	_, err := m.builds(t.Context(), "shop", []byte(`{"services":{"web":{"image":"registry.example/s3cret:1","build":{}}}}`))
+	if e := errcode.From(err); e.Code != errcode.Unavailable || !strings.Contains(e.Detail, "service web") || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("err = %v, want the service named and not its image", err)
 	}
 }
 

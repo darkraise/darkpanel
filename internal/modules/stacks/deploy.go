@@ -544,7 +544,10 @@ func (m module) builds(ctx context.Context, name string, cfg []byte) ([]core.Dif
 		_, err := m.d.docker.InspectImage(ctx, cmp.Or(s.Image, name+"-"+service))
 		switch {
 		case err == nil:
-		case !dockerapi.IsNotFound(err) && !dockerapi.IsInvalid(err):
+		case !dockerapi.IsAnswer(err) && !errors.Is(err, dockerapi.ErrInvalidReference):
+			// err holds the image's name, in which a variable of the stack can put a secret.
+			return nil, errcode.New(errcode.Unavailable, "Docker did not say whether it has the image of service "+cut(service)+"; try again when it runs")
+		case dockerapi.IsAnswer(err) && !dockerapi.IsNotFound(err) && !dockerapi.IsInvalid(err):
 			return nil, engine.Failed("Docker could not look up the image of service "+cut(service), err)
 		case s.Image != "" && s.Policy != "never" && s.Policy != "build":
 			lines = append(lines, core.DiffLine{Op: " ", Text: "service " + cut(service) + " has a build section, and " + noBuilds +
