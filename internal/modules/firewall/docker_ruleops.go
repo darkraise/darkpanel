@@ -2,11 +2,13 @@ package firewall
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 
 	"github.com/oklog/ulid/v2"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
@@ -26,6 +28,10 @@ func newULID(env core.Env) func() string {
 // the id of each added rule. It reads no host state.
 func containerRuleOps(cfg fwstate.Config, desired []model.Rule, newID func() string) ([]ufwOp, error) {
 	steps, err := dockerfw.RuleOps(model.Merge(cfg.Rules4, cfg.Rules6), desired, newID)
+	if taken, ok := errors.AsType[*dockerfw.TakenError](err); ok {
+		return nil, errcode.Wrap(errcode.InvalidInput, err,
+			"UFW keeps one rule for the same traffic, and a container rule needs the place of one that is there already; delete it first: "+ruleText(taken.Rule))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("firewall: container rule operations: %w", err)
 	}

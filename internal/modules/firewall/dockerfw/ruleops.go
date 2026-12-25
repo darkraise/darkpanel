@@ -15,6 +15,14 @@ type RuleOp struct {
 	Insert int         // 1-based position for Add in UFW's numbering; 0 appends
 }
 
+// TakenError says that UFW holds Rule, which is no container rule, for the same traffic
+// as a desired one and keeps only one of the two.
+type TakenError struct{ Rule model.Rule }
+
+func (e *TakenError) Error() string {
+	return "dockerfw: a container rule would take over the rule " + e.Rule.ID + ": ufw keeps one rule per tuple"
+}
+
 // roEntry is a rule in the numbering list of one family: des is the index of
 // the desired rule it keeps, or -1 for a rule that is not a desired one.
 type roEntry struct{ des int }
@@ -120,7 +128,7 @@ func roDesired(current, desired []model.Rule) ([]model.Rule, error) {
 		}
 		for _, c := range current {
 			if !roIsContainer(c) && roSameTuple(c, r) {
-				return nil, fmt.Errorf("dockerfw: container rule %q would take over the rule %s: ufw keeps one rule per tuple", r.Comment, c.ID)
+				return nil, &TakenError{Rule: c}
 			}
 		}
 		des = append(des, r)
@@ -142,14 +150,15 @@ func roTuple(r model.Rule) model.Rule {
 	return r
 }
 
-// roSameTuple reports whether a and b have one tuple, family both being
-// compatible with each single family.
+// roSameTuple reports whether a and b are one rule to UFW, whatever they do with the
+// traffic, family both being compatible with each single family.
 func roSameTuple(a, b model.Rule) bool {
 	ta, tb := roTuple(a), roTuple(b)
 	if ta.Family != tb.Family && ta.Family != model.FamilyBoth && tb.Family != model.FamilyBoth {
 		return false
 	}
-	ta.Family, tb.Family = "", ""
+	ta.Family, ta.Action, ta.Log = "", "", ""
+	tb.Family, tb.Action, tb.Log = "", "", ""
 	return ta == tb
 }
 

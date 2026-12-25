@@ -541,7 +541,11 @@ A binding served by `docker-proxy` for an address family where the container
 has no address, such as IPv6 on an IPv4-only network, never crosses `FORWARD`.
 UFW's incoming rules govern it like a service on the host, and the allowance
 is a tagged `ufw allow in` rule. While UFW is off, such a port is open to
-everyone, with or without a rule and with both of Docker's backends.
+everyone, with or without a rule and with both of Docker's backends. A plain rule
+of yours for the same port, such as `ufw allow 8080/tcp` or a `deny`, stands in
+the place of that one. Allowing the port is then refused with
+`request.invalid_input`, which names the rule: delete it first. So is turning the
+integration on while an allowance of the port is stored.
 
 A change that adds or removes more than 20 rules for containers, such as after a
 restart of many projects, does not call `ufw` for each. It writes them into
