@@ -75,6 +75,21 @@ func TestList(t *testing.T) {
 	}
 }
 
+// The list calls a job running while its service has a process, as Run now and
+// the delete do: also while systemd stops one that outlived its time limit.
+func TestListRunning(t *testing.T) {
+	r := newRig(t)
+	r.apply("jobs.job.create", backupInput)
+	for state, want := range map[string]bool{"activating": true, "active": true, "deactivating": true, "inactive": false, "failed": false} {
+		r.units.runs[serviceName("backup")] = core.ServiceRun{ActiveState: state, Result: "timeout"}
+		var got JobList
+		r.read(adminP, "jobs.job.list", `{}`, &got)
+		if len(got.Jobs) != 1 || got.Jobs[0].Running != want {
+			t.Errorf("%s: jobs %+v, want running %t", state, got.Jobs, want)
+		}
+	}
+}
+
 func jobEqual(a, b Job) bool {
 	if (a.ExitStatus == nil) != (b.ExitStatus == nil) || (a.ExitStatus != nil && *a.ExitStatus != *b.ExitStatus) {
 		return false

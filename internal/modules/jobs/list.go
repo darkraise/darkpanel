@@ -122,7 +122,7 @@ func (l lister) Read(ctx context.Context, env core.Env, _ ListInput) (JobList, e
 		if err != nil {
 			return JobList{}, err
 		}
-		item.Running = run.ActiveState == "activating" || run.ActiveState == "active"
+		item.Running = inRun(run.ActiveState)
 		if !run.Started.IsZero() {
 			item.LastStart, item.LastResult = stamp(run.Started), run.Result
 			status := run.ExitStatus

@@ -507,7 +507,13 @@ func runs(ctx context.Context, env core.Env, slug string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return st.PendingJob != "" || slices.Contains([]string{"activating", "active", "deactivating"}, st.ActiveState), nil
+	return st.PendingJob != "" || inRun(st.ActiveState), nil
+}
+
+// inRun reports whether a job's service in the state active has a process: one
+// that systemd stops, as at the job's time limit, runs until it has ended.
+func inRun(active string) bool {
+	return slices.Contains([]string{"activating", "active", "deactivating"}, active)
 }
 
 func (h runHandler) Verify(context.Context, core.Env, SlugInput, Changed) error { return nil }
