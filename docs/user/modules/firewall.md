@@ -523,7 +523,10 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
 - `firewall.container.remove` removes an allowance or a deny by its id, as
   `firewall.docker` lists it. This also works while Docker does not answer: the
   rules in UFW go at once, and what Darkpanel keeps for Docker beside them
-  follows once Docker runs again.
+  follows once Docker runs again. A deny outlives the allowance that it narrows:
+  UFW has no rule for it then, so the rules table does not show it, and it applies
+  again with the next allowance of the port. The plan names each deny that stays,
+  with the id to remove it by.
 - `firewall.containers.apply` applies a list of these operations in one change.
   An empty list realizes the stored rules again against the current
   containers.

@@ -101,15 +101,16 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 					return change{}, err
 				}
 				if st.cfg.Enabled && !st.available && onlyRemoves(ops(in)) {
-					return removeWithoutDocker(cfg, st, ops(in), batch)
+					c, err := removeWithoutDocker(cfg, st, ops(in), batch)
+					c.notes = append(c.notes, keptDenies(st, c)...)
+					return c, err
 				}
 				c, err := containerChange(env, cfg, st, ops(in), batch)
 				if err != nil {
 					return change{}, err
 				}
-				idle := idleNotes(st, c.rowsAdd)
+				c.notes = append(idleNotes(st, c.rowsAdd), keptDenies(st, c)...)
 				if !st.cfg.Enabled {
-					c.notes = idle
 					return c, nil
 				}
 				if len(c.rowsAdd) > 0 {
@@ -117,7 +118,7 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 					if err != nil {
 						return change{}, err
 					}
-					c.notes = append(idle, deniedNotes(next, st, c.rowsAdd)...)
+					c.notes = append(c.notes, deniedNotes(next, st, c.rowsAdd)...)
 				}
 				return f.withGate(c, cfg, cur, st)
 			}
@@ -300,6 +301,22 @@ func idleNotes(st dockerState, add []dockerfw.ContainerRule) []core.DiffLine {
 			text = r.Binding.Selector + " publishes no port now"
 		}
 		out = append(out, core.DiffLine{Op: " ", Text: text + ": the rule waits for one that fits"})
+	}
+	return out
+}
+
+// keptDenies names the denials of st that c leaves stored without an allowance to
+// narrow: UFW has no rule for them then, and the next allowance brings them back.
+func keptDenies(st dockerState, c change) []core.DiffLine {
+	rows := st.after(c).rows
+	var out []core.DiffLine
+	for _, r := range rows {
+		allows := func(o dockerfw.ContainerRule) bool { return o.Kind == dockerfw.Allow && o.Binding == r.Binding }
+		if r.Kind != dockerfw.Deny || !slices.ContainsFunc(st.rows, allows) || slices.ContainsFunc(rows, allows) {
+			continue
+		}
+		out = append(out, core.DiffLine{Op: " ", Text: "container rule " + r.ID + " stays stored and applies again once the port is allowed: " + ddfRuleText(r) +
+			". Remove it too with firewall.container.remove"})
 	}
 	return out
 }

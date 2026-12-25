@@ -521,7 +521,7 @@ func ctrCreated(h *fakeHost) int {
 // deletes the rows as journaled effects without any ufw command, and verify
 // finds them.
 func TestCtrActions(t *testing.T) {
-	h, f, _ := ctrHost(t)
+	h, f, d := ctrHost(t)
 	web := `{"selector":"web","hostPort":8080,"proto":"tcp"}`
 	shop := `{"selector":"shop/api","hostAddr":"192.0.2.1","hostPort":9090,"proto":"tcp"}`
 	step := func(def core.ActionDef, raw string, wantLines ...string) {
@@ -557,6 +557,25 @@ func TestCtrActions(t *testing.T) {
 
 	step(f.containerDeny(), `{"binding":`+web+`,"from":"203.0.113.0/24"}`, "+ container rule + web all:8080/tcp deny 203.0.113.0/24")
 	deny := ctrFind(t, h, dockerfw.Deny, "web", "203.0.113.0/24")
+
+	kept := "container rule " + deny.ID + " stays stored and applies again once the port is allowed: web all:8080/tcp deny 203.0.113.0/24. Remove it too with firewall.container.remove"
+	for _, reachable := range []bool{true, false} {
+		if d.err = nil; !reachable {
+			d.err = dockerapi.ErrUnavailable
+		}
+		for _, on := range []bool{true, false} {
+			denSeed(t, h, on)
+			for raw, want := range map[string]bool{`{"ops":[{"op":"remove","id":"` + allow.ID + `"}]}`: true,
+				`{"ops":[{"op":"remove","id":"` + allow.ID + `"},{"op":"remove","id":"` + deny.ID + `"}]}`: false} {
+				out, err := f.containersApply().Handler.Plan(t.Context(), h.env(), json.RawMessage(raw))
+				if err != nil || slices.Contains(pdLines(out.Diff), kept) != want {
+					t.Errorf("Docker answers %t, integration on %t, %s: %q, %v; want the denial that stays: %t", reachable, on, raw, pdLines(out.Diff), err, want)
+				}
+			}
+		}
+	}
+	d.err = nil
+	denSeed(t, h, false)
 
 	step(f.containersApply(), `{"ops":[{"op":"allow","binding":`+shop+`,"from":"198.51.100.0/24"},{"op":"remove","id":"`+deny.ID+`"}]}`,
 		"+ container rule + shop/api 192.0.2.1:9090/tcp allow 198.51.100.0/24",
