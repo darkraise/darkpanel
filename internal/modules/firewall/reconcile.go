@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -18,6 +20,8 @@ import (
 const (
 	reconcileID    = ID + ".reconcile"
 	reconcileEvery = 5 * time.Minute
+	// reconcileTries is how often one pass reads a host that changes under its change.
+	reconcileTries = 3
 )
 
 // reconcileTask declares firewall.reconcile: a pass every five minutes and
@@ -50,11 +54,31 @@ func (f fw) reconcile(ctx context.Context, tc core.TaskContext) error {
 	if err != nil {
 		return fmt.Errorf("firewall: reconcile: finish the owned-chain cleanups: %w", err)
 	}
-	cfg, cur, st, skip, err := f.reconcileRead(ctx, env)
-	if err != nil || skip {
-		return err
+	for try := 1; ; try++ {
+		cfg, cur, st, skip, err := f.reconcileRead(ctx, env)
+		if err != nil || skip {
+			return err
+		}
+		err = f.reconcileWith(ctx, tc, cfg, cur, st)
+		// A container that is made anew gets its address while the change is planned.
+		if err == nil || try == reconcileTries || errcode.From(err).Code != errcode.PlanStateChanged {
+			return err
+		}
+		env.Log.Debug("reconcile: the host changed meanwhile, reading it again", "error", err)
 	}
-	return f.reconcileWith(ctx, tc, cfg, cur, st)
+}
+
+// logNotes logs what a pass left out, once until it changes.
+func (f fw) logNotes(log *slog.Logger, notes []core.DiffLine) {
+	if f.logged != nil {
+		if slices.Equal(*f.logged, notes) {
+			return
+		}
+		*f.logged = notes
+	}
+	for _, n := range notes {
+		log.Warn("reconcile: " + n.Text)
+	}
 }
 
 // reconcileRead reads, under the host-state lock for reading, what a pass
@@ -158,9 +182,7 @@ func (f fw) reconcileWith(ctx context.Context, tc core.TaskContext, cfg fwstate.
 			return fmt.Errorf("firewall: reconcile: %w", err)
 		}
 		rules, held, notes := besideOthers(cfg, realizedRules(st), nil)
-		for _, n := range notes {
-			log.Warn("reconcile: " + n.Text)
-		}
+		f.logNotes(log, notes)
 		ops, err := containerRuleOps(cfg, rules, held, newULID(tc.Env))
 		if err != nil {
 			return fmt.Errorf("firewall: reconcile: %w", err)

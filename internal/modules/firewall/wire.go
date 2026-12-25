@@ -32,6 +32,9 @@ type fw struct {
 	// of fw inside one module instance shares the pointer; a fw built
 	// without it takes no lock.
 	mu *sync.RWMutex
+	// logged is what the reconcile task last said of container rules without a place in
+	// UFW. It is shared as mu is, and its passes run one after the other.
+	logged *[]core.DiffLine
 }
 
 // productionFW is the firewall over this host.
@@ -60,6 +63,7 @@ func productionFW() fw {
 		ipv6Refusal: predict.IPv6Refusal,
 		check:       guard.Check,
 		mu:          new(sync.RWMutex),
+		logged:      new([]core.DiffLine),
 	}
 	f.d.cleanChains = f.cleanChainsPreserving
 	return f

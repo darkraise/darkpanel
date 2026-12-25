@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/platform"
@@ -274,6 +275,37 @@ func TestRcPass(t *testing.T) {
 		err := f.reconcileWith(t.Context(), rcTask(h, &calls, boom), h.config(), h.loaded, plain)
 		if !errors.Is(err, boom) || len(calls) != 1 {
 			t.Errorf("err %v after %d applies, want %v after one", err, len(calls), boom)
+		}
+	})
+
+	t.Run("a host that changes under the change is read again", func(t *testing.T) {
+		for changes, want := range map[int]int{1: 2, 9: reconcileTries} {
+			h := gnOnIPTables(t)
+			deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+			h.recreate(t, "web", rgNew)
+			calls := 0
+			tc := core.TaskContext{Env: h.env()}
+			tc.Apply = func(context.Context, string, any) (core.ChangeView, error) {
+				if calls++; calls <= changes {
+					return core.ChangeView{}, fmt.Errorf("rctest: %w", errcode.New(errcode.PlanStateChanged, "plan again"))
+				}
+				return core.ChangeView{}, nil
+			}
+			if err := h.fw().reconcile(t.Context(), tc); calls != want || (err == nil) != (calls > changes) {
+				t.Errorf("a host that changes %d times: %d applies and %v, want %d", changes, calls, err, want)
+			}
+		}
+	})
+
+	t.Run("a rule without a place is logged once until that changes", func(t *testing.T) {
+		var log bytes.Buffer
+		f := fw{logged: new([]core.DiffLine)}
+		a, b := []core.DiffLine{{Text: "a is out"}}, []core.DiffLine{{Text: "b is out"}}
+		for _, notes := range [][]core.DiffLine{a, a, b, b, nil, b} {
+			f.logNotes(slog.New(slog.NewTextHandler(&log, nil)), notes)
+		}
+		if n, m := strings.Count(log.String(), "a is out"), strings.Count(log.String(), "b is out"); n != 1 || m != 2 {
+			t.Errorf("logged a %d times and b %d times, want 1 and 2: %s", n, m, log.String())
 		}
 	})
 

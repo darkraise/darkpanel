@@ -571,14 +571,14 @@ After a `ufw` command that adds or deletes such a rule, a denied address can get
 until the reconcile task has put the rules in order. The health is `broken` for that
 time, 5 minutes at most, and **Repair** does it at once.
 
-For what is forwarded to a container only the last row matters: Darkpanel refuses a
-denied address before UFW's routed rules are asked. Plans and the agent's log name
-your rule as well.
 A rule of yours that lets in more than the one port, protocol or source, such as
 `ufw allow 8080` without a protocol, `ufw allow 8000:8100/tcp` or one for an application
 or an interface, has a place of its own in UFW: Darkpanel puts a container's deny in front
 of it, so the denied address stays out even where you typed the rule to let it in.
 
+For what is forwarded to a container only the last row matters: Darkpanel refuses a
+denied address before UFW's routed rules are asked. Plans name your rule as well, and
+the agent's log does once.
 
 A change that adds or removes more than 20 rules for containers, such as after a
 restart of many projects, does not call `ufw` for each. It writes them into
