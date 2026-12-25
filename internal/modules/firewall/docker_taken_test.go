@@ -5,10 +5,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/eval"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
@@ -65,6 +67,152 @@ func TestARuleByHandInAContainersPlace(t *testing.T) {
 	}) {
 		t.Errorf("the allowance of another port: %+v, %v; want it to go on and to name the rule", pv.Diff, err)
 	}
+}
+
+// TestARuleByHandInADenialsPlace: docker-proxy serves web's port over IPv6, where UFW's
+// incoming rules alone decide. Rules typed with ufw have the places of Darkpanel's there.
+// Whom a container rule denies stays out, unless the admin allows him, the admin's rules
+// stay where they are, and the status names them for as long as they are there.
+func TestARuleByHandInADenialsPlace(t *testing.T) {
+	const (
+		denied, other = "2001:db8:1::7", "2001:db8:1::8"
+		port          = " to any port 8080"
+		all           = "in proto tcp from any" + port
+		one           = "in proto tcp from " + denied + port
+	)
+	for name, start := range map[string]func(*testing.T) *gnHost{"iptables": gnOnIPTables, "nftables": gnOn} {
+		for _, by := range []string{"the task", "a repair"} {
+			t.Run(name+", "+by, func(t *testing.T) {
+				h := start(t)
+				h.deePublishV6(t)
+				ports := h.deeContainer(t, "web").NetworkSettings.Ports
+				deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+				deeConfirm(t, h.engine(t), "firewall.container.deny", `{"binding":`+deeBinding+`,"from":"`+denied+`/128"}`)
+				rowOf := func(kind dockerfw.Kind, from netip.Prefix) string {
+					rows := h.rows(t)
+					return rows[slices.IndexFunc(rows, func(r dockerfw.ContainerRule) bool {
+						return r.Kind == kind && r.From == from && r.Binding.Selector == "web"
+					})].ID
+				}
+				allow, deny := rowOf(dockerfw.Allow, netip.Prefix{}), rowOf(dockerfw.Deny, netip.MustParsePrefix(denied+"/128"))
+
+				getsIn := func(src string) bool {
+					t.Helper()
+					v := eval.Evaluate(h.loaded.Evaluated(fwstate.V6, true), fwstate.Packet{Family: fwstate.V6, Path: "input", InIface: "eth0", CtState: "NEW", Proto: "tcp",
+						Src: netip.MustParseAddr(src), Dst: netip.MustParseAddr("2001:db8::10"), SrcPort: 40000, DstPort: 8080}, nil)
+					if v.Verdict == fwstate.Unknown {
+						t.Fatalf("%s: %s", src, v.Reason)
+					}
+					return v.Verdict == fwstate.Accept
+				}
+				// is checks who gets in and the one issue of the status, "" for none.
+				is := func(when string, deniedIn, otherIn bool, level dockerfw.Level, row, text string) {
+					t.Helper()
+					h.clock.Advance(time.Minute)
+					if d, o := getsIn(denied), getsIn(other); d != deniedIn || o != otherIn {
+						t.Errorf("%s: the denied one gets in: %t, another: %t; want %t, %t", when, d, o, deniedIn, otherIn)
+					}
+					// The recorded networks have issues of their own.
+					issues := slices.DeleteFunc(h.status(t).Issues, func(is dockerfw.Issue) bool { return strings.HasPrefix(is.Reason, "network ") })
+					if text == "" {
+						if len(issues) > 0 {
+							t.Errorf("%s: %+v; want no issue", when, issues)
+						}
+						return
+					}
+					if len(issues) != 1 || issues[0].Level != level || !strings.HasPrefix(issues[0].Reason, "Container rule "+row+" is not in effect: ") ||
+						!strings.Contains(issues[0].Reason+" "+issues[0].Detail, text) || issues[0].Repairable != (level == dockerfw.Broken) {
+						t.Errorf("%s: %+v; want one %s for %s with %q", when, issues, level, row, text)
+					}
+				}
+				settle := func(when string) {
+					t.Helper()
+					if by == "a repair" {
+						deeConfirm(t, h.engine(t), pkRepair, `{}`)
+						h.passes(t, when+", after the repair", nil)
+						return
+					}
+					h.passes(t, when, rgApply)
+				}
+				anew := func() {
+					t.Helper()
+					h.deeContainer(t, "web").NetworkSettings.Ports = nil
+					h.pass(t)
+					h.deeContainer(t, "web").NetworkSettings.Ports = ports
+					h.passes(t, "once web is back", rgApply)
+				}
+				is("before", false, true, "", "", "")
+
+				h.byHand(t, "delete deny "+one)
+				h.byHand(t, "deny "+one)
+				is("a denial behind the allowance", true, true, dockerfw.Broken, deny, "too far behind. In front of that rule stands rule ")
+				settle("a denial behind the allowance")
+				is("the allowance behind that denial", false, true, dockerfw.Degraded, deny, "That rule denies the same.")
+				anew()
+				is("web made anew behind that denial", false, true, dockerfw.Degraded, deny, "That rule denies the same.")
+				h.byHand(t, "delete deny "+one)
+				is("without that denial", true, true, dockerfw.Broken, deny, "UFW does not have it.")
+				settle("without that denial")
+				is("Darkpanel's denial again", false, true, "", "", "")
+
+				h.byHand(t, "allow "+one)
+				is("an allowance for the denied one", true, true, dockerfw.Degraded, deny, "That rule allows "+denied+".")
+				anew()
+				is("web made anew beside that allowance", true, true, dockerfw.Degraded, deny, "That rule allows "+denied+".")
+				h.byHand(t, "delete allow "+one)
+				h.passes(t, "without that allowance", rgApply)
+				is("without the admin's allowance", false, true, "", "", "")
+
+				h.byHand(t, "allow "+all)
+				is("the port allowed", false, true, "", "", "")
+				h.byHand(t, "delete deny "+one)
+				h.pass(t)
+				is("the denial back in front of what allows the port", false, true, "", "", "")
+				anew()
+				is("web made anew where the port is allowed", false, true, "", "", "")
+				h.byHand(t, "delete allow "+all)
+				h.byHand(t, "insert 1 allow "+all)
+				is("the port allowed in front of the denial", true, true, dockerfw.Broken, deny, "stands in front of it in UFW. That rule allows everybody.")
+				settle("the port allowed in front of the denial")
+				is("the denial in front of that", false, true, "", "", "")
+				h.byHand(t, "delete allow "+all)
+				h.passes(t, "without what allows the port", rgApply)
+
+				h.byHand(t, "deny "+all)
+				is("the port denied", false, false, dockerfw.Degraded, allow, "That rule denies everybody.")
+				h.byHand(t, "delete deny "+all)
+				h.passes(t, "without what denies the port", rgApply)
+				is("after all of it", false, true, "", "", "")
+			})
+		}
+	}
+}
+
+// TestARoutedRuleByHandInAContainersPlace: over IPv4 a denial by hand in the place of the
+// allowance closes web's port, which the status says for as long as it is there. The other
+// way round nothing opens, because the port's own chain refuses whom Darkpanel denies.
+func TestARoutedRuleByHandInAContainersPlace(t *testing.T) {
+	h := gnOnIPTables(t)
+	deeConfirm(t, h.engine(t), "firewall.container.allow", `{"binding":`+deeBinding+`}`)
+	deeConfirm(t, h.engine(t), "firewall.container.deny", `{"binding":`+deeBinding+`,"from":"198.51.100.7/32"}`)
+	to := " to " + h.deeAddr(t, "web").String() + " port 80"
+	is := func(when string, denials int, text string) {
+		t.Helper()
+		h.clock.Advance(time.Minute)
+		h.passes(t, when, nil)
+		st := h.status(t)
+		if len(st.ManualRoutes) > 0 || len(st.ManualDenials) != denials || (len(st.Issues) > 0) != (text != "") || text != "" && !strings.Contains(st.Issues[0].Reason+" "+st.Issues[0].Detail, text) {
+			t.Errorf("%s: routes %q, denials %q, issues %+v; want %d denials and an issue with %q", when, st.ManualRoutes, st.ManualDenials, st.Issues, denials, text)
+		}
+	}
+	is("before", 0, "")
+	h.byHand(t, "route allow out on docker0 proto tcp from 198.51.100.7"+to)
+	is("the denied one allowed", 0, "")
+	h.byHand(t, "route deny out on docker0 proto tcp from any"+to)
+	is("the port denied", 1, " is not in effect: rule manual-")
+	h.byHand(t, "route delete deny out on docker0 proto tcp from any"+to)
+	h.passes(t, "without that denial", rgApply)
+	is("Darkpanel's allowance again", 0, "")
 }
 
 // TestAllowAndDenyForTheSameRange: a denial and an allowance for the same range of web's

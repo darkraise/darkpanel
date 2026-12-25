@@ -120,6 +120,55 @@ func doesTo(r model.Rule) string {
 	return does + who
 }
 
+// heldIssues are the container rules that are not in effect because of what somebody has
+// done with ufw. Darkpanel never deletes or moves a rule of somebody else.
+func heldIssues(cfg fwstate.Config, st dockerState) []dockerfw.Issue {
+	var out []dockerfw.Issue
+	add := func(is dockerfw.Issue, r model.Rule, why string) {
+		row, _ := dockerfw.RuleOf(r.Comment)
+		is.Reason = "Container rule " + row + " is not in effect: " + why
+		if !slices.Contains(out, is) {
+			out = append(out, is)
+		}
+	}
+	const back = "Delete that rule, and Darkpanel's is back within 5 minutes"
+	all := model.Merge(cfg.Rules4, cfg.Rules6)
+	order := familyOrder(cfg)
+	rest, held, _ := besideOthers(cfg, realizedRules(st), nil)
+	for _, r := range rest {
+		// Without the allowances either, as before a new container's first pass, nobody gets in.
+		if !letsIn(r) && !slices.ContainsFunc(order, func(o model.Rule) bool { return dockerfw.SameTraffic(o, r) }) && len(dockerfw.Held{Rule: r, By: r}.Passed(order)) > 0 {
+			add(dockerfw.Issue{Level: dockerfw.Broken, Detail: r.From + " may get in.", Repairable: true}, r, "UFW does not have it.")
+		}
+	}
+	for _, h := range held {
+		by, passed := ruleText(h.By), h.Passed(order)
+		switch {
+		case overrules(h):
+			add(dockerfw.Issue{Level: dockerfw.Degraded, Detail: "That rule " + doesTo(h.By) + ". " + back + ", or remove the container rule if yours is to count."},
+				h.Rule, by+" has its place in UFW.")
+		case letsIn(h.Rule):
+			for _, r := range passed {
+				add(dockerfw.Issue{Level: dockerfw.Broken, Detail: "That rule " + doesTo(h.By) + ". A repair puts the container rule in front of it.", Repairable: true},
+					r, by+" stands in front of it in UFW.")
+			}
+		case len(passed) > 0:
+			first := passed[0]
+			if at := slices.IndexFunc(all, func(r model.Rule) bool { return dockerfw.SameTraffic(r, first) }); at >= 0 {
+				first = all[at]
+			}
+			is := dockerfw.Issue{Level: dockerfw.Degraded, Detail: "In front of that rule stands " + ruleText(first) + ". " + back + "."}
+			if slices.ContainsFunc(passed, dockerfw.IsContainerRule) {
+				is = dockerfw.Issue{Level: dockerfw.Broken, Detail: "In front of that rule stands " + ruleText(first) + ". A repair puts Darkpanel's allowances behind it.", Repairable: true}
+			}
+			add(is, h.Rule, by+" has its place in UFW, too far behind.")
+		case h.Rule.Direction == model.DirIn:
+			add(dockerfw.Issue{Level: dockerfw.Degraded, Detail: "That rule denies the same. " + back + "."}, h.Rule, by+" has its place in UFW.")
+		}
+	}
+	return out
+}
+
 // familyOrder are UFW's rules in the order of each family's file, one for both families
 // once in each.
 func familyOrder(cfg fwstate.Config) []model.Rule {

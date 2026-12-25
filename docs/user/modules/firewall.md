@@ -561,10 +561,12 @@ the containers. What counts then depends on the two rules:
 | `allow` or `limit` | a deny | Those whom your rule allows, although the container rule denies them. |
 | `deny` or `reject` | an allowance | Your rule keeps out those whom it names. |
 
-Delete your rule to have Darkpanel's back within 5 minutes, or at once with
-`firewall.containers.apply` and an empty list. After a `ufw` command that adds or
-deletes such a rule, a denied address can get in until the reconcile task has put the
-rules in order, 5 minutes at most.
+In all cases but the first the health is `degraded` at least, and an issue names the
+container rule that is not in effect and yours. Delete your rule to have Darkpanel's
+back within 5 minutes, or at once with `firewall.containers.apply` and an empty list.
+After a `ufw` command that adds or deletes such a rule, a denied address can get in
+until the reconcile task has put the rules in order. The health is `broken` for that
+time, 5 minutes at most, and **Repair** does it at once.
 
 For what is forwarded to a container only the last row matters: Darkpanel refuses a
 denied address before UFW's routed rules are asked. Plans and the agent's log name
@@ -1127,7 +1129,8 @@ Then:
 ### What the Docker card says
 
 These issues appear where Docker uses nftables, and some of them where its next
-start will. That of a backend which is set twice appears on every host.
+start will. That of a backend which is set twice, and those about a container rule,
+appear on every host.
 **Repair** settles those marked so. For the others the card shows the command, or
 this table says what to do. On a host with something that Darkpanel cannot judge,
 such as the nftables table of another program, every repair is refused. The card
@@ -1155,5 +1158,9 @@ of `darkpanel firewall docker get`.
 | `DOCKER-USER holds rules that stop working at the next start.` | They are left from iptables. | Turn them into container rules |
 | `Docker's tables have parts that Darkpanel does not know.` | Docker is newer than what this Darkpanel can read. Your container rules still decide, but who reaches a published port is shown as `unknown`. | Update Darkpanel |
 | `Docker's tables could not be read.` | `nft` failed, took too long or listed more than 8 MiB. The rest is as in the row above. | `sudo nft list table ip docker-bridges` shows what is wrong. The issue goes once the agent can read the tables |
+| `Container rule <id> is not in effect: <rule> has its place in UFW.` | You added a rule for the same traffic with `ufw`, and UFW keeps one. The issue says whether yours denies the same, allows whom the container rule denies, or denies whom it allows. | Delete your rule, or remove the container rule if yours is to count. See [Container policy](#container-policy) |
+| `Container rule <id> is not in effect: <rule> has its place in UFW, too far behind.` | Your rule denies the same as the container rule, but a rule in front of it lets the address in. The issue names that one. | Repair. If the rule in front is yours too, delete one of the two |
+| `Container rule <id> is not in effect: <rule> stands in front of it in UFW.` | Your rule allows the port, and the container's deny comes too late. | Repair |
+| `Container rule <id> is not in effect: UFW does not have it.` | Somebody deleted the deny with `ufw`, and an allowance of the port is still there. | Repair, or wait up to 5 minutes |
 | `IPV6=no in /etc/default/ufw: UFW drops the IPv6 traffic of Docker network <name>` | UFW does not handle IPv6 and drops it. | Set `IPV6=yes` there and run `sudo ufw reload`, or make the network without IPv6 |
 | `UFW is off.` | Darkpanel's rules still filter what is forwarded to containers: with nftables as long as its table is loaded, with iptables until the next start of the host. Published ports that `docker-proxy` serves are open to everyone, and without those rules all of them are. | Turn UFW on |
