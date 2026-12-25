@@ -144,6 +144,21 @@ func TestLeftBlockKeepsItsSources(t *testing.T) {
 	deeConfirm(t, eng, "firewall.state.enable", `{}`)
 }
 
+func TestLeftBlockIsNotEnabledAgain(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		h := leftHost(t, on)
+		eng := deeEngine(t, h)
+		_, _, err := deePlanApply(t, eng, "firewall.docker.enable", `{}`)
+		if e := errcode.From(err); e == nil || e.Code != errcode.InvalidInput || !strings.Contains(e.Detail, "run firewall.docker.repair") {
+			t.Errorf("UFW on %t: enable = %v; want it to name the repair", on, err)
+		}
+		deeConfirm(t, eng, "firewall.docker.repair", `{}`)
+		if pv, _, err := deePlanApply(t, eng, "firewall.docker.enable", `{}`); err != nil || len(pv.Diff) > 0 {
+			t.Errorf("UFW on %t: enable after the repair = %+v, %v; want nothing to do", on, pv.Diff, err)
+		}
+	}
+}
+
 // The plan of a repair names the foreign rules alone, and says when they stay.
 func TestLeftBlockDiscardsForeignRules(t *testing.T) {
 	const foreign, stays = "-A DOCKER-USER -s 203.0.113.9/32 -j RETURN", "UFW is off, so the kernel keeps these foreign rules"

@@ -530,6 +530,7 @@ func TestDenEnablePlan(t *testing.T) {
 		h, f, d := denHost(t)
 		denSupported(h)
 		denSeed(t, h, true)
+		rcWriteBlock(t, h, rcState(false))
 		d.err = fmt.Errorf("dial unix /var/run/docker.sock: %w", dockerapi.ErrUnavailable)
 		out, err := f.dockerEnable().Handler.Plan(ctx, h.env(), raw)
 		if err != nil {

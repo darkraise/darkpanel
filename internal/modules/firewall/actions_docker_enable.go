@@ -38,6 +38,11 @@ func (f fw) dockerEnable() core.ActionDef {
 				if err != nil {
 					return change{}, err
 				}
+				if st.cfg.Enabled {
+					if err := refuseLostBlock(cfg); err != nil {
+						return change{}, err
+					}
+				}
 				open := exposureInput{cfg: cfg, cur: cur, st: st}
 				if st.onNFT() && ufwAlone(cur) {
 					if _, err := f.exposureNet(&open); err != nil {
@@ -235,6 +240,18 @@ func dockerDisableChange(env core.Env, cfg fwstate.Config, st dockerState) (chan
 	}
 	off := false
 	return change{flag: &off, files: files, cleanup: true, ops: ops}, nil
+}
+
+// refuseLostBlock refuses to turn on an integration that is on and whose block is gone
+// from UFW's files, as after "ufw reset": only the repair writes it again.
+func refuseLostBlock(cfg fwstate.Config) error {
+	for _, after := range statusAfterFiles {
+		if _, ok, err := dockerfw.BlockOf(cfg.Files[after.path].Data); err == nil && !ok {
+			return errcode.New(errcode.InvalidInput,
+				"the Docker integration is on already, but its block is gone from "+after.path+"; run firewall.docker.repair")
+		}
+	}
+	return nil
 }
 
 // dockerFlagCheck is the verify of firewall.docker.enable (on) and
