@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/oklog/ulid/v2"
 
@@ -93,13 +94,37 @@ func besideOthers(cfg fwstate.Config, desired []model.Rule, added []dockerfw.Con
 	var notes []core.DiffLine
 	for _, h := range held {
 		row, _ := dockerfw.RuleOf(h.Rule.Comment)
-		text := "container rule " + row + " is not in UFW, which keeps one rule for the same traffic: " + ruleText(h.By) + " has its place"
+		text := "container rule " + row + " is not in UFW" + over(h.Rule.Family) + ", which keeps one rule for the same traffic: " + ruleText(h.By) + " has its place"
 		if overrules(h) {
-			text += ", and " + doesTo(h.By)
+			text += ", and " + doesTo(h.By) + over(h.Rule.Family)
+			if other := otherFamily(h.Rule.Family); slices.ContainsFunc(rest, func(r model.Rule) bool { return r.Comment == h.Rule.Comment && r.Family == other }) {
+				text += "." + stillCounts(other)
+			}
 		}
 		notes = append(notes, core.DiffLine{Op: " ", Text: text})
 	}
 	return rest, held, notes
+}
+
+// over names the family of a container's rule in UFW, which is for one of the two.
+func over(f model.Family) string {
+	if f == model.FamilyV6 {
+		return " over IPv6"
+	}
+	return " over IPv4"
+}
+
+func otherFamily(f model.Family) model.Family {
+	if f == model.FamilyV4 {
+		return model.FamilyV6
+	}
+	return model.FamilyV4
+}
+
+// stillCounts is said of the family in which nothing has the place of a container rule:
+// "ufw deny 8080/tcp" reads as if it closed the port, and closes what docker-proxy serves.
+func stillCounts(f model.Family) string {
+	return strings.Replace(over(f), "over", "Over", 1) + " the container rule still counts"
 }
 
 // overrules reports whether somebody else's rule decides otherwise than the container
@@ -129,7 +154,7 @@ func heldIssues(cfg fwstate.Config, st dockerState) []dockerfw.Issue {
 	var out []dockerfw.Issue
 	add := func(is dockerfw.Issue, r model.Rule, why string) {
 		row, _ := dockerfw.RuleOf(r.Comment)
-		is.Reason = "Container rule " + row + " is not in effect: " + why
+		is.Reason = "Container rule " + row + " is not in effect" + over(r.Family) + ": " + why
 		if !slices.Contains(out, is) {
 			out = append(out, is)
 		}
@@ -145,6 +170,13 @@ func heldIssues(cfg fwstate.Config, st dockerState) []dockerfw.Issue {
 		return r
 	}
 	rest, held, _ := besideOthers(cfg, realizedRules(st), nil)
+	// Where Docker uses nftables Darkpanel's table decides about what is forwarded, not UFW.
+	counts := func(comment string, f model.Family) bool {
+		return slices.ContainsFunc(st.realized.Rules, func(r model.Rule) bool {
+			return r.Comment == comment && r.Family == f && (st.onNFT() && r.Direction == model.DirRoute ||
+				slices.ContainsFunc(order, func(o model.Rule) bool { return dockerfw.IsContainerRule(o) && dockerfw.SameTraffic(o, r) }))
+		})
+	}
 	for _, r := range rest {
 		if letsIn(r) {
 			continue
@@ -168,7 +200,11 @@ func heldIssues(cfg fwstate.Config, st dockerState) []dockerfw.Issue {
 		by, passed := ruleText(h.By), h.Passed(order)
 		switch {
 		case overrules(h):
-			add(dockerfw.Issue{Level: dockerfw.Degraded, Detail: "That rule " + doesTo(h.By) + ". " + back + ", or remove the container rule if yours is to count."},
+			does := "That rule " + doesTo(h.By) + over(h.Rule.Family) + "."
+			if other := otherFamily(h.Rule.Family); counts(h.Rule.Comment, other) {
+				does += stillCounts(other) + "."
+			}
+			add(dockerfw.Issue{Level: dockerfw.Degraded, Detail: does + " " + back + ", or remove the container rule if yours is to count."},
 				h.Rule, by+" has its place in UFW.")
 		case letsIn(h.Rule): // what it lets in too early is said of the denial above
 		case len(passed) > 0:

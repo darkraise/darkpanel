@@ -65,7 +65,7 @@ func TestARuleByHandInAContainersPlace(t *testing.T) {
 
 	pv, _, err := deePlanApply(t, h.engine(t), "firewall.container.allow", `{"binding":{"selector":"api","hostPort":9090,"proto":"tcp"}}`)
 	if err != nil || !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
-		return strings.Contains(l.Text, " is not in UFW, which keeps one rule for the same traffic: rule manual-")
+		return strings.Contains(l.Text, " is not in UFW over IPv6, which keeps one rule for the same traffic: rule manual-")
 	}) {
 		t.Errorf("the allowance of another port: %+v, %v; want it to go on and to name the rule", pv.Diff, err)
 	}
@@ -122,7 +122,7 @@ func TestARuleByHandInADenialsPlace(t *testing.T) {
 						}
 						return
 					}
-					if len(issues) != 1 || issues[0].Level != level || !strings.HasPrefix(issues[0].Reason, "Container rule "+row+" is not in effect: ") ||
+					if len(issues) != 1 || issues[0].Level != level || !strings.HasPrefix(issues[0].Reason, "Container rule "+row+" is not in effect over IPv6: ") ||
 						!strings.Contains(issues[0].Reason+" "+issues[0].Detail, text) || issues[0].Repairable != (level == dockerfw.Broken) {
 						t.Errorf("%s: %+v; want one %s for %s with %q", when, issues, level, row, text)
 					}
@@ -158,9 +158,9 @@ func TestARuleByHandInADenialsPlace(t *testing.T) {
 				is("Darkpanel's denial again", false, true, "", "", "")
 
 				h.byHand(t, "allow "+one)
-				is("an allowance for the denied one", true, true, dockerfw.Degraded, deny, "That rule allows "+denied+".")
+				is("an allowance for the denied one", true, true, dockerfw.Degraded, deny, "That rule allows "+denied+" over IPv6. Delete")
 				anew()
-				is("web made anew beside that allowance", true, true, dockerfw.Degraded, deny, "That rule allows "+denied+".")
+				is("web made anew beside that allowance", true, true, dockerfw.Degraded, deny, "That rule allows "+denied+" over IPv6. Delete")
 				deeConfirm(t, h.engine(t), "firewall.docker.set-sources", `{"privateSources":["10.0.0.0/8"]}`)
 				h.byHand(t, "delete allow "+one)
 				h.passes(t, "without that allowance", rgApply)
@@ -189,7 +189,16 @@ func TestARuleByHandInADenialsPlace(t *testing.T) {
 				h.byHand(t, "delete "+wide)
 
 				h.byHand(t, "deny "+all)
-				is("the port denied", false, false, dockerfw.Degraded, allow, "That rule denies everybody.")
+				is("the port denied", false, false, dockerfw.Degraded, allow, "That rule denies everybody over IPv6. Over IPv4 the container rule still counts.")
+				st, err := h.fw().dockerState(t.Context(), h.env(), h.loaded)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, _, notes := besideOthers(h.config(), realizedRules(st), nil); len(notes) == 0 ||
+					!strings.Contains(notes[0].Text, " is not in UFW over IPv6, ") || !strings.Contains(notes[0].Text, ", and denies everybody over IPv6") ||
+					strings.HasSuffix(notes[0].Text, ". Over IPv4 the container rule still counts") != (name == "iptables") {
+					t.Errorf("the port denied: the plan and the log say %+v", notes)
+				}
 				h.byHand(t, "delete deny "+all)
 				h.passes(t, "without what denies the port", rgApply)
 				is("after all of it", false, true, "", "", "")
@@ -219,7 +228,7 @@ func TestARoutedRuleByHandInAContainersPlace(t *testing.T) {
 	h.byHand(t, "route allow out on docker0 proto tcp from 198.51.100.7"+to)
 	is("the denied one allowed", 0, "")
 	h.byHand(t, "route deny out on docker0 proto tcp from any"+to)
-	is("the port denied", 1, " is not in effect: rule manual-")
+	is("the port denied", 1, " is not in effect over IPv4: rule manual-")
 	if notes := deeRead[ExposureView](t, h.deeHost, "firewall.exposure").Notes; !slices.ContainsFunc(notes, func(n string) bool {
 		return strings.HasSuffix(n, "closes a container's port, whatever Darkpanel allows")
 	}) ||

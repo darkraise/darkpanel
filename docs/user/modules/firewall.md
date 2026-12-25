@@ -564,7 +564,11 @@ the containers. What counts then depends on the two rules:
 | `allow` | an allowance | As before. Whom a container rule denies stays out: Darkpanel puts its deny in front of your rule. |
 | `deny` or `reject` | a deny | As before. Darkpanel puts its allowances of the port behind your rule. |
 | `allow` or `limit` | a deny | Those whom your rule allows, although the container rule denies them. |
-| `deny` or `reject` | an allowance | Your rule keeps out those whom it names. |
+| `deny` or `reject` | an allowance | Your rule keeps out those whom it names, where `docker-proxy` serves the port. |
+
+So `ufw deny 8080/tcp` does not close a container's port: over IPv4 the port is usually
+forwarded, and the allowance still lets everybody in. To close it, remove the allowance.
+The issues, the plans and the log name the family that a rule of yours decides about.
 
 In all cases but the first the health is `degraded` at least, and an issue names the
 container rule that is not in effect and yours. Delete your rule to have Darkpanel's
@@ -1149,6 +1153,7 @@ Then:
 These issues appear where Docker uses nftables, and some of them where its next
 start will. That of a backend which is set twice, and those about a container rule,
 appear on every host. That of a file without the block is for iptables.
+Those about a container rule say whether it is IPv4 or IPv6 that they are about.
 **Repair** settles those marked so. For the others the card shows the command, or
 this table says what to do. On a host with something that Darkpanel cannot judge,
 such as the nftables table of another program, every repair is refused. The card
@@ -1177,9 +1182,9 @@ of `darkpanel firewall docker get`.
 | `DOCKER-USER holds rules that stop working at the next start.` | They are left from iptables. | Turn them into container rules |
 | `Docker's tables have parts that Darkpanel does not know.` | Docker is newer than what this Darkpanel can read. Your container rules still decide, but who reaches a published port is shown as `unknown`. | Update Darkpanel |
 | `Docker's tables could not be read.` | `nft` failed, took too long or listed more than 8 MiB. The rest is as in the row above. | `sudo nft list table ip docker-bridges` shows what is wrong. The issue goes once the agent can read the tables |
-| `Container rule <id> is not in effect: <rule> has its place in UFW.` | You added a rule for the same traffic with `ufw`, and UFW keeps one. The issue says whether yours denies the same, allows whom the container rule denies, or denies whom it allows. | Delete your rule, or remove the container rule if yours is to count. See [Container policy](#container-policy) |
-| `Container rule <id> is not in effect: <rule> has its place in UFW, too far behind.` | Your rule denies the same as the container rule, but a rule in front of it lets the address in. The issue names that one. | Repair. If the rule in front is yours too, delete one of the two |
-| `Container rule <id> is not in effect: <rule> stands in front of it in UFW.` | Your rule allows the port, alone or with others, and the container's deny comes too late. | Repair |
-| `Container rule <id> is not in effect: UFW does not have it.` | Somebody deleted the deny with `ufw`, and an allowance of the port is still there. | Repair, or wait up to 5 minutes |
+| `Container rule <id> is not in effect over IPv6: <rule> has its place in UFW.` | You added a rule for the same traffic with `ufw`, and UFW keeps one. The issue says whether yours denies the same, allows whom the container rule denies, or denies whom it allows, and whether the container rule still counts over the other family. | Delete your rule, or remove the container rule if yours is to count. See [Container policy](#container-policy) |
+| `Container rule <id> is not in effect over IPv6: <rule> has its place in UFW, too far behind.` | Your rule denies the same as the container rule, but a rule in front of it lets the address in. The issue names that one. | Repair. If the rule in front is yours too, delete one of the two |
+| `Container rule <id> is not in effect over IPv6: <rule> stands in front of it in UFW.` | Your rule allows the port, alone or with others, and the container's deny comes too late. | Repair |
+| `Container rule <id> is not in effect over IPv6: UFW does not have it.` | Somebody deleted the deny with `ufw`, and an allowance of the port is still there. | Repair, or wait up to 5 minutes |
 | `IPV6=no in /etc/default/ufw: UFW drops the IPv6 traffic of Docker network <name>` | UFW does not handle IPv6 and drops it. | Set `IPV6=yes` there and run `sudo ufw reload`, or make the network without IPv6 |
 | `UFW is off.` | Darkpanel's rules still filter what is forwarded to containers: with nftables as long as its table is loaded, with iptables until the next start of the host. Published ports that `docker-proxy` serves are open to everyone, and without those rules all of them are. | Turn UFW on |
