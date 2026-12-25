@@ -174,6 +174,21 @@ Neither is right where the rule before yours belongs to a
 [container rule](#container-policy). To close a container's port to some
 addresses, use `firewall.container.deny`.
 
+An incoming rule does not decide about a port that Docker publishes, not even one
+for every port: Docker sends such packets on to the container, and they never
+reach UFW's incoming rules. The plan of a new rule names the published ports it
+fits, with the container, and says what decides about them instead:
+
+- While the [Docker integration](#docker-integration) is off, the port is open to
+  everyone. Turn the integration on to filter it. Where Docker uses nftables,
+  UFW's rules for routed traffic decide.
+- While it is on, the [container rules](#container-policy) and the private
+  sources decide.
+
+A port that `docker-proxy` serves is an exception, for example over IPv6 on a
+network without IPv6: there the rule does decide. A line of the plan then says
+that it means the other family alone.
+
 `firewall.rule.add` adds one rule, `firewall.rule.delete` removes one by its
 id as the status lists it, and `firewall.rules.apply` adds and deletes a batch
 as one change with one label.

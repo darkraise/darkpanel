@@ -116,7 +116,8 @@ const forwardOpens = "traffic that this host forwards for others passes from the
 // change of the logical state (R39) and, on a host out of sync with its
 // configuration, each differing chain, the gate's included; says that a host which
 // forwards does so for everybody once UFW is off, and which ports close or open when
-// UFW or the Docker integration goes on or off; reports the lockout guard; and hashes the input with the state it read. On an out-of-sync host
+// UFW or the Docker integration goes on or off; names the published ports that a new
+// rule does not decide about; reports the lockout guard; and hashes the input with the state it read. On an out-of-sync host
 // the guard fails as a hard refusal, which overrides cannot pass, except for a
 // repair whose difference lies in UFW's and Darkpanel's own chains: its guard
 // runs on the target as usual. Otherwise the guard runs on the predicted loaded
@@ -163,6 +164,11 @@ func (f fw) plan(ctx context.Context, env core.Env, req planReq) (core.PlanOutco
 		}
 		out.Diff = append(out.Diff, ports...)
 	}
+	published, err := f.publishedLines(ctx, env, p)
+	if err != nil {
+		env.Log.Warn("firewall: the plan cannot name the published ports that a rule does not decide about", "error", err)
+	}
+	out.Diff = append(out.Diff, published...)
 	g, err := f.planGuard(ctx, env, req.guarded, p, diffs)
 	if err != nil {
 		return core.PlanOutcome{}, err

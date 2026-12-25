@@ -145,7 +145,7 @@ func (f fw) ruleAdd() core.ActionDef {
 				if err != nil {
 					return change{}, err
 				}
-				return change{ops: []ufwOp{op}, held: orderNotes(next, []string{r.ID})}, nil
+				return change{ops: []ufwOp{op}, held: orderNotes(next, []string{r.ID}), added: []string{r.ID}}, nil
 			}
 		},
 		check: func(_ context.Context, env core.Env, _ RuleAddInput, cfg fwstate.Config) error {
