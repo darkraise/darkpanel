@@ -168,13 +168,20 @@ func TestMutationVerify(t *testing.T) {
 func TestMutationPlanAndFailure(t *testing.T) {
 	ctx := context.Background()
 	h, f, stub := pnHost(t)
+	// The prediction uses the scripted vector too, which fails in the run alone.
+	key := strings.Join(model.AddArgs(pnRule), " ")
+	adds, edit := h.ufw[key], f.d.edit
+	f.d.edit = func(cfg fwstate.Config, vectors ...[]string) (fwstate.Config, error) {
+		h.ufw[key] = adds
+		defer func() { h.ufw[key] = func(*fhState) int { return 1 } }()
+		return edit(cfg, vectors...)
+	}
 	m := hkMutation(f, nil)
 	stub.guard = core.Guard{OK: false, Message: "the change would cut ssh"}
 	out, err := m.Plan(ctx, h.env(), hkInput{Guarded: core.Guarded{Overrides: []string{guard.GuardID}}})
 	if err != nil || !out.Guards[0].Overridden || len(out.Diff) != 1 {
 		t.Errorf("plan %+v (%v), want the change with the guard overridden", out, err)
 	}
-	h.ufw[strings.Join(model.AddArgs(pnRule), " ")] = func(*fhState) int { return 1 }
 	if _, err := m.Snapshot(ctx, h.env(), hkInput{}); err != nil {
 		t.Fatal(err)
 	}

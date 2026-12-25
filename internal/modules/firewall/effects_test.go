@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
@@ -86,8 +87,12 @@ func TestRunUfwAddsARule(t *testing.T) {
 		s.Rules4[0], s.Rules6[0] = v4, v6
 		return 0
 	}
-	if err := efTestRun(t, h, op); err == nil || len(h.journal.effects) != 0 {
+	if err := efTestRun(t, h, op); errcode.From(err).Code != errcode.InvalidInput || len(h.journal.effects) != 0 {
 		t.Errorf("an add that replaces a rule = %v with %d effects", err, len(h.journal.effects))
+	}
+	h.ufw[strings.Join(op.Args, " ")] = func(*fhState) int { return 0 }
+	if err := efTestRun(t, h, op); errcode.From(err).Code != errcode.InvalidInput || len(h.journal.effects) != 0 {
+		t.Errorf("an insert that ufw leaves out = %v with %d effects", err, len(h.journal.effects))
 	}
 }
 
