@@ -8,12 +8,14 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ToggleGroup, ToggleGroupItem } from "darkraise-ui/components/toggle-group"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts } from "@/api/client"
+import { NoHosts } from "@/components/no-hosts"
 import { InfoTip } from "@/components/visual/info-tip"
 import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
 import { StatusPill } from "@/components/visual/status-pill"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
+import { useSeenHosts } from "@/lib/seen-hosts"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { CreateHostDialog } from "./create-host-dialog"
@@ -25,8 +27,9 @@ type View = "cards" | "table"
 const GRID = "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
 
 function HostsBody({ view }: { view: View }) {
-  const admin = isAdmin(useSession().session)
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const { none } = useSeenHosts()
+  if (none) return <NoHosts />
   if (hosts.isPending) return <SkeletonTiles count={4} label="Loading the hosts" />
   if (hosts.isError) {
     return (
@@ -47,11 +50,7 @@ function HostsBody({ view }: { view: View }) {
     return (
       <>
         <h2 className="sr-only">Host list</h2>
-        {admin ? (
-          <EmptyState icon={<Server aria-hidden />} title="No hosts yet" description="Add host enrolls the first server." />
-        ) : (
-          <EmptyState icon={<Server aria-hidden />} title="No hosts yet" description="An admin can give you access to hosts." />
-        )}
+        <EmptyState icon={<Server aria-hidden />} title="No hosts yet" description="Add host enrolls the first server." />
       </>
     )
   }

@@ -8,10 +8,12 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
 import type { Host } from "@/api/types"
+import { NoHosts } from "@/components/no-hosts"
 import { ReadState } from "@/components/section"
 import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
 import { usePageTitle } from "@/lib/page-title"
+import { useSeenHosts } from "@/lib/seen-hosts"
 import { useTabStrip } from "@/lib/tab-strip"
 import { useRecheck } from "@/lib/use-recheck"
 import { HostScope, canOnHost, isAdmin } from "@/session/can"
@@ -141,10 +143,19 @@ export function HostPage() {
   const { session } = useSession()
   const { hostId = "", moduleId } = useParams()
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const { none } = useSeenHosts()
   const host = hosts.data?.hosts.find((h) => h.id === hostId)
   useRecheck(host)
   usePageTitle(hostTitle(hosts.data !== undefined, host?.name, moduleId))
 
+  if (none) {
+    return (
+      <div className="flex flex-col gap-4">
+        <SectionHeader level={1} icon={Server} title="Host" />
+        <NoHosts />
+      </div>
+    )
+  }
   const state = <ReadState what="the host" read={hosts} loading={<HostLoading />} />
   if (hosts.data === undefined) return state
   if (host === undefined) {

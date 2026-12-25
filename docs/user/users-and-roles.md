@@ -40,6 +40,11 @@ later. When several grants cover a host, the highest role applies. On the
 controller's own host a member is never more than a viewer, because that host
 holds the panel's database and keys.
 
+A member whose grants cover no host yet can sign in, but reads "No hosts yet"
+on the pages about hosts, and the command line says "you have access to no host
+yet; an admin can give it". Give such a member the host group it needs, not all
+hosts.
+
 A host that no grant covers does not exist for the member: Darkpanel answers
 "not found", as it does for a host id that is not there, so a member cannot
 learn other hosts' names or ids. Fleet-wide pages, such as Network and the

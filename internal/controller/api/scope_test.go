@@ -366,6 +366,25 @@ func TestOwnTokenActions(t *testing.T) {
 	}
 }
 
+// TestMemberWithoutHosts: a member without a host is refused every read of
+// hosts, and told what is missing, not that it needs the whole fleet, which
+// only a fleet read does.
+func TestMemberWithoutHosts(t *testing.T) {
+	p := core.Principal{Actor: "user:m", UserID: "m"}
+	for data, want := range map[core.HostData]string{
+		core.HostDataNone:     "you have access to no host yet; an admin can give it",
+		core.HostDataInput:    "you have access to no host yet; an admin can give it",
+		core.HostDataFiltered: "you have access to no host yet; an admin can give it",
+		core.HostDataFleet:    "this request needs access to the whole fleet",
+	} {
+		err := authorizeController(p, core.ActionDef{Spec: core.ActionSpec{Name: "demo.item.list", Version: 1,
+			Class: core.ClassRead, Side: core.SideController, HostData: data}})
+		if e := errcode.From(err); err == nil || e.Code != errcode.Forbidden || e.Detail != want {
+			t.Errorf("%s read: %v, want auth.forbidden %q", data, err, want)
+		}
+	}
+}
+
 // TestAnyHostScope: an AnyHostScope read needs its MinScope on one host,
 // where any other MinScope read needs it on every host.
 func TestAnyHostScope(t *testing.T) {

@@ -68,6 +68,12 @@ export function stubFetch(routes: Record<string, StubHandler>): FetchCall[] {
   return calls
 }
 
+// noHostYet is what the controller answers a member without a host.
+export const noHostYet: StubResponse = {
+  status: 403,
+  body: { type: "about:blank", title: "Forbidden", status: 403, detail: "you have access to no host yet; an admin can give it", code: "auth.forbidden" },
+}
+
 export const adminSession: Session = {
   user: { id: "u-admin", username: "admin", role: "admin", allHosts: "admin", state: "active", createdAt: "2026-10-19T08:00:00Z" },
   csrfToken: "csrf-1",

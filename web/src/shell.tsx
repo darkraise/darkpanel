@@ -14,6 +14,7 @@ import type { Status } from "@/components/visual/status"
 import { AdminExposureBanner } from "@/modules/npm/banner"
 import { PanelExposureBanner } from "@/modules/panel/banner"
 import { hostTabs, moduleRegistry } from "@/modules/registry"
+import { useSeenHosts } from "@/lib/seen-hosts"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 
@@ -93,6 +94,7 @@ export function Shell() {
   const [logoutError, setLogoutError] = useState<string | null>(null)
   const client = useQueryClient()
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  const { none } = useSeenHosts()
   const admin = isAdmin(session)
   useEffect(() => connectEvents(client), [client])
 
@@ -107,7 +109,7 @@ export function Shell() {
 
   return (
     <SidebarLayout
-      nav={navigation(hosts.data?.hosts ?? [], admin)}
+      nav={navigation(none ? [] : (hosts.data?.hosts ?? []), admin)}
       showThemeSwitcher
       showLayoutSwitcher={false}
       notificationSlot={null}
@@ -115,7 +117,7 @@ export function Shell() {
       onLogout={() => void logOut()}
       navFooter={
         <>
-          {hosts.isError && (
+          {hosts.isError && !none && (
             <p role="status" className="px-3 py-2 text-xs text-destructive-text">
               {`Host list unavailable: ${errorMessage(hosts.error)}`}
             </p>

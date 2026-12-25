@@ -11,7 +11,7 @@ import { fail2banInstalled } from "@/modules/m11-fixtures"
 import { enabledModules, globalPages, hostCreateExtensions, moduleRegistry, moduleView } from "@/modules/registry"
 import { rebootFixture } from "@/modules/system/fixtures"
 import type { ModuleEntry } from "@/modules/types"
-import { makePlan, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { makePlan, memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { HostPage } from "./host"
 
 // What xterm hands the console for each key, as the surface opened last.
@@ -67,6 +67,23 @@ function renderHost(path: string, modules: ModuleState[]) {
   )
   return calls
 }
+
+test("a member who lost the last host reads how to get one, also with the page open", async () => {
+  let lost = false
+  stubFetch({ [HOSTS]: () => (lost ? noHostYet : { body: { output: { hosts: [{ ...host([]), scope: "read" }] } } }), [SUMMARY]: { body: summary }, [STATUS]: { body: { output: { transactions: [] } } } })
+  const { client } = renderWithProviders(
+    <Routes>
+      <Route path="/hosts/:hostId" element={<HostPage />} />
+    </Routes>,
+    { path: "/hosts/h1", session: memberSession() },
+  )
+  await screen.findByRole("heading", { level: 1, name: "web-1" })
+  lost = true
+  await act(() => client.invalidateQueries({ queryKey: HOSTS_QUERY_KEY }))
+  await screen.findByText("An admin can give you access to hosts.")
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(screen.queryByRole("heading", { name: "web-1" })).toBeNull()
+})
 
 describe("registry", () => {
   // Adding a module must not require editing this test (R14).

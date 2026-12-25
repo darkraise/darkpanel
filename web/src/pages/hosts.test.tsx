@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test, vi } from "vitest"
 import type { Host } from "@/api/types"
-import { makeHost, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
+import { makeHost, memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler } from "@/test/utils"
 import { HostsPage } from "./hosts"
 
 const HOSTS = "POST /api/v1/actions/core.host.list/v1/read"
@@ -73,6 +73,13 @@ test("says so when there are no hosts", async () => {
   stubFetch({ [HOSTS]: { body: { output: { hosts: [] } } } })
   renderWithProviders(<HostsPage />)
   expect((await screen.findByText("No hosts yet")).textContent).toBe("No hosts yet")
+})
+
+test("a member without a host reads how to get one, not an error", async () => {
+  stubFetch({ [HOSTS]: noHostYet })
+  renderWithProviders(<HostsPage />, { session: memberSession() })
+  await screen.findByText("An admin can give you access to hosts.")
+  expect(screen.queryByRole("alert")).toBeNull()
 })
 
 test("UI-3: the table shows the platform, the enrollment state and memory as on the board", async () => {

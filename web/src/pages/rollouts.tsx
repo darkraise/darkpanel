@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { HOSTS_QUERY_KEY, ROLLOUTS_QUERY_KEY, changeError, changeInProgress, listHosts, listRollouts } from "@/api/client"
 import type { Rollout } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { NoHosts } from "@/components/no-hosts"
 import { ReadState } from "@/components/section"
 import { Fact } from "@/components/visual/fact"
 import { StatusDonut } from "@/components/visual/status-donut"
@@ -25,6 +26,7 @@ import { formatTime } from "@/lib/format"
 import { useReturnFocus } from "@/lib/return-focus"
 import { focusableScroller } from "@/lib/table"
 import { usePageTitle } from "@/lib/page-title"
+import { useSeenHosts } from "@/lib/seen-hosts"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 import { StartRolloutFlow, StartRolloutTrigger } from "./start-rollout-dialog"
@@ -208,12 +210,15 @@ function RolloutCard({ rollout, names }: { rollout: Rollout; names: Map<string, 
 }
 
 function RolloutsBody({ startAction }: { startAction: ReactNode }) {
+  const { none, ready } = useSeenHosts()
   const rollouts = useQuery({
     queryKey: ROLLOUTS_QUERY_KEY,
     queryFn: listRollouts,
+    enabled: ready,
     refetchInterval: (query) => (query.state.data?.rollouts.some((r) => ACTIVE.has(r.state)) ? 5000 : false),
   })
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
+  if (none) return <NoHosts />
   const state = <ReadState what="the rollouts" read={rollouts} loading={<Spinner aria-label="Loading the rollouts" />} />
   if (rollouts.data === undefined) return state
   if (rollouts.data.rollouts.length === 0) {

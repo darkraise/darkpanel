@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import type { AuditEntry } from "@/api/types"
-import { makeHost, renderWithProviders, stubFetch, type FetchCall } from "@/test/utils"
+import { makeHost, memberSession, noHostYet, renderWithProviders, stubFetch, type FetchCall } from "@/test/utils"
 import { AuditPage } from "./audit"
 
 const AUDIT = "POST /api/v1/actions/core.audit.list/v1/read"
@@ -66,6 +66,14 @@ test("shows the server's reason when the read fails", async () => {
   })
   renderWithProviders(<AuditPage />)
   expect((await screen.findByText("this request needs the read scope")).textContent).toBe("this request needs the read scope")
+})
+
+test("a member without a host reads how to get one, and the log is not asked for", async () => {
+  const calls = stubFetch({ "POST /api/v1/actions/core.host.list/v1/read": noHostYet, [AUDIT]: noHostYet })
+  renderWithProviders(<AuditPage />, { session: memberSession() })
+  await screen.findByText("An admin can give you access to hosts.")
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(calls.some((c) => c.path.includes("core.audit.list"))).toBe(false)
 })
 
 test("names who did what to which object, with the ids in the titles", async () => {

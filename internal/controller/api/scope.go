@@ -90,6 +90,7 @@ func authorizeController(p core.Principal, def core.ActionDef) error {
 		if access.Fleet || readsAnyHost(access) {
 			return nil
 		}
+		return errcode.New(errcode.Forbidden, "you have access to no host yet; an admin can give it")
 	default:
 		if access.Fleet {
 			return nil

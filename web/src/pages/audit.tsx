@@ -9,11 +9,13 @@ import { Timeline, TimelineConnector, TimelineContent, TimelineIndicator, Timeli
 import { errorMessage, readAction } from "@/api/client"
 import type { AuditEntry, AuditList } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
+import { NoHosts } from "@/components/no-hosts"
 import { Fact } from "@/components/visual/fact"
 import { StatusDot } from "@/components/visual/status-dot"
 import type { Status } from "@/components/visual/status"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
+import { useSeenHosts } from "@/lib/seen-hosts"
 import { useNames, type Names } from "@/lib/use-names"
 
 const PAGE_SIZE = 50
@@ -97,10 +99,12 @@ function Entry({ entry: e, names }: { entry: AuditEntry; names: Names }) {
 
 function AuditBody() {
   const names = useNames()
+  const { none, ready } = useSeenHosts()
   const audit = useInfiniteQuery({
     queryKey: ["audit"],
     queryFn: ({ pageParam }) =>
       readAction<AuditList>("core.audit.list", 1, pageParam === null ? { limit: PAGE_SIZE } : { limit: PAGE_SIZE, before: pageParam }),
+    enabled: ready,
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextBefore,
   })
@@ -114,6 +118,7 @@ function AuditBody() {
     setRefocus(false)
   }, [refocus, audit.hasNextPage])
 
+  if (none) return <NoHosts />
   if (audit.isPending) return <Spinner aria-label="Loading the audit log" />
   if (audit.data === undefined) {
     return (

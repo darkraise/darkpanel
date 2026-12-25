@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
 import type { Rollout } from "@/api/types"
-import { makeChange, makeHost, makePlan, renderWithProviders, stubFetch } from "@/test/utils"
+import { makeChange, makeHost, makePlan, memberSession, noHostYet, renderWithProviders, stubFetch } from "@/test/utils"
 import { RolloutsPage } from "./rollouts"
 
 const ROLLOUTS = "POST /api/v1/actions/core.update.rollouts/v1/read"
@@ -52,6 +52,13 @@ test("UX-8: an empty list offers to start one", async () => {
   stubFetch({ [ROLLOUTS]: { body: { output: { rollouts: [] } } }, [HOSTS]: { body: { output: { hosts: [] } } } })
   renderWithProviders(<RolloutsPage />)
   await screen.findByText("No rollouts yet")
+})
+
+test("a member without a host reads how to get one", async () => {
+  stubFetch({ [ROLLOUTS]: noHostYet, [HOSTS]: noHostYet })
+  renderWithProviders(<RolloutsPage />, { session: memberSession() })
+  await screen.findByText("An admin can give you access to hosts.")
+  expect(screen.queryByRole("alert")).toBeNull()
 })
 
 test("UX-8: the list re-reads every 5 seconds only while a rollout is running", async () => {

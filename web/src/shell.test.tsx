@@ -10,7 +10,7 @@ import { paExposure, paStatus } from "@/modules/panel/fixtures"
 import type { InstancesOutput } from "@/modules/npm/types"
 import { RequireSession, SessionProvider } from "@/session/session"
 import { EvtSource } from "@/test/evt-source"
-import { renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
+import { memberSession, noHostYet, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
 import { Shell } from "./shell"
 
 const session: Session = {
@@ -166,6 +166,15 @@ test("each enabled module's sidebar link carries that module's icon", async () =
 test("the footer reports a failed host list", async () => {
   renderShell({ body: bound }, "/", { status: 204 }, [], problem(503, "unavailable", "the database is busy"))
   expect((await screen.findAllByText("Host list unavailable: the database is busy")).length).toBeGreaterThan(0)
+})
+
+test("the footer reports no failure to a member without a host", async () => {
+  const calls = renderShell({ body: bound }, "/", { status: 204 }, [], noHostYet, { "GET /api/v1/auth/session": { body: memberSession() } })
+  await screen.findByText("Hosts content")
+  await screen.findByText("Tailscale")
+  await waitFor(() => expect(calls.some((c) => c.path.includes("core.host.list"))).toBe(true))
+  await act(async () => undefined)
+  expect(screen.queryByText(/^Host list unavailable/)).toBeNull()
 })
 
 test("the user menu names the user and their role", async () => {
