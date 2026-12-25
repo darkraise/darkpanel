@@ -515,8 +515,9 @@ checks before it plans and again before it applies. It refuses with
   or secret. Keys that start with `x-` are accepted. The `models` key, at
   the top level and in a service, is refused too although the schema lists
   it, because it hands work to a program on the host;
-- a service has a build section and its image is not present locally. `up`
-  always runs with `--no-build`, so Compose never starts a build.
+- a service has a build section and its image is not present locally. Only
+  `docker.compose.up` and `docker.compose.update` refuse this, because they make
+  containers and always run with `--no-build`: Compose never starts a build.
 
 It refuses with `docker.owned` when the project is named `darkpanel` or starts
 with it; when a service, network or volume in its configuration sets the

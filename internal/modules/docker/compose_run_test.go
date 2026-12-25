@@ -212,6 +212,29 @@ func TestCUPlans(t *testing.T) {
 	}
 }
 
+// Only an up makes containers, and so needs the image of a service that is built.
+func TestCUOnlyAnUpNeedsABuiltImage(t *testing.T) {
+	ctx := context.Background()
+	h := newDKHost(t)
+	ccConfig(h, cuProject(t, h), nil, ccBuild)
+	k := h.dk()
+	for _, def := range []core.ActionDef{k.composeDown(), k.composePull(), k.composeRestart()} {
+		h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web"})))
+		if _, err := cuPlan(t, h, def, cuInput); err != nil {
+			t.Errorf("plan %s: %v", def.Spec.Name, err)
+		}
+	}
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web"})))
+	if _, err := k.composeRestart().Handler.Apply(ctx, h.env("c1"), json.RawMessage(cuInput)); err != nil {
+		t.Errorf("restart: %v", err)
+	}
+	for _, def := range []core.ActionDef{k.composeUp(), k.composeUpdate()} {
+		if _, err := cuPlan(t, h, def, cuInput); err == nil || !strings.Contains(errcode.From(err).Detail, "service web builds image shop-web, which is not present locally") {
+			t.Errorf("plan %s: %v, want it refused for the missing image", def.Spec.Name, err)
+		}
+	}
+}
+
 func TestCUPlanRestartWithNothingRunning(t *testing.T) {
 	h := newDKHost(t)
 	cuProject(t, h)

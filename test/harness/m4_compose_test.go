@@ -415,9 +415,10 @@ func m4cLifecycle(ctx context.Context, t *testing.T, f *fleet) {
 	})
 }
 
-// m4cRefuse edits a started project into the fixture kind and requires every
-// Compose action to refuse it at the plan, without applying anything.
-func m4cRefuse(ctx context.Context, t *testing.T, f *fleet, name, kind string) {
+// m4cRefuse edits a started project into the fixture kind and requires each Compose
+// action to refuse it at the plan, but for those in planned, without applying
+// anything.
+func m4cRefuse(ctx context.Context, t *testing.T, f *fleet, name, kind string, planned ...string) {
 	dir, image := m4cProject(ctx, t, f, name, 1), m4cImage(t)
 	// Cleanups run last in, first out, so this restores a file that Compose
 	// can read before the project is taken down.
@@ -440,6 +441,12 @@ func m4cRefuse(ctx context.Context, t *testing.T, f *fleet, name, kind string) {
 	m4cWrite(ctx, t, f.agent, dir+"/compose.yaml", m4cCompose(kind, image, 1))
 	for _, action := range []string{"docker.compose.up", "docker.compose.down", "docker.compose.pull", "docker.compose.restart"} {
 		_, err := f.api.m4cPlan(ctx, f.agentID, action, input)
+		if slices.Contains(planned, action) {
+			if err != nil {
+				t.Errorf("%s of the %s project: %v, want a valid plan", action, kind, err)
+			}
+			continue
+		}
 		if rerr := m4cRefusedWith(err, m4cRefusedCode); rerr != nil {
 			t.Errorf("%s of the %s project: %v", action, kind, rerr)
 			continue
@@ -457,9 +464,10 @@ func m4cRefuseGit(ctx context.Context, t *testing.T, f *fleet) {
 	m4cRefuse(ctx, t, f, "m4c-git", m4cGit)
 }
 
-// m4cRefuseBuild requires the refusal of a Compose file that builds an image.
+// m4cRefuseBuild requires the refusal of an up of a Compose file that builds an
+// image, which the other actions do not need.
 func m4cRefuseBuild(ctx context.Context, t *testing.T, f *fleet) {
-	m4cRefuse(ctx, t, f, "m4c-build", m4cBuild)
+	m4cRefuse(ctx, t, f, "m4c-build", m4cBuild, "docker.compose.down", "docker.compose.pull", "docker.compose.restart")
 }
 
 // m4cNoPrograms requires that no shim ran during the Compose steps and then

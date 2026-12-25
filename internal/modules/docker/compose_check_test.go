@@ -101,7 +101,7 @@ func ccRefused(t *testing.T, err error, code errcode.Code, detail ...string) {
 }
 
 func ccPrepare(h *dkHost, name string, profiles *[]string) (composeRun, error) {
-	return h.dk().prepareCompose(context.Background(), h.env(""), ComposeInput{Project: name, Profiles: profiles})
+	return h.dk().prepareCompose(context.Background(), h.env(""), ComposeInput{Project: name, Profiles: profiles}, true)
 }
 
 func TestCCOwnedPaths(t *testing.T) {
@@ -806,7 +806,7 @@ func TestW12dCancelledCheckIsNotAnOutage(t *testing.T) {
 	cancel()
 	h.docker.fail("InspectImage", fmt.Errorf("dockerapi: GET /images/shop-web/json: %w", &url.Error{Op: "Get", URL: "http://docker/images/shop-web/json", Err: context.Canceled}))
 	cfg := compose.Config{Services: map[string]compose.Service{"web": {Build: true}}}
-	err := h.dk().validateConfig(ctx, "shop", cfg)
+	err := h.dk().validateConfig(ctx, "shop", cfg, true)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("validateConfig = %v, want the caller's context.Canceled", err)
 	}

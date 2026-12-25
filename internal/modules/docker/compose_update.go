@@ -127,7 +127,7 @@ func (r composeRun) declared() string {
 }
 
 func (k dk) prepareRun(ctx context.Context, env core.Env, project string) (updateRun, error) {
-	r, err := k.prepareCompose(ctx, env, ComposeInput{Project: project})
+	r, err := k.prepareCompose(ctx, env, ComposeInput{Project: project}, true)
 	if err != nil {
 		return updateRun{}, err
 	}

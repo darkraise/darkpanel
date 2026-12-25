@@ -29,10 +29,10 @@ func TestProjectStartedAMomentAgoIsKnown(t *testing.T) {
 	}
 
 	icContainer(h, "blog-web-1", "nginx:1.27", icLabels("blog"))
-	if _, err := k.prepareCompose(ctx, h.env(""), ComposeInput{Project: "blog"}); strings.Contains(errcode.From(err).Detail, "not known") {
+	if _, err := k.prepareCompose(ctx, h.env(""), ComposeInput{Project: "blog"}, true); strings.Contains(errcode.From(err).Detail, "not known") {
 		t.Errorf("prepare a Compose run: %v", err)
 	}
-	if _, err := k.prepareCompose(ctx, h.env(""), ComposeInput{Project: "ghost"}); !strings.Contains(errcode.From(err).Detail, "not known") {
+	if _, err := k.prepareCompose(ctx, h.env(""), ComposeInput{Project: "ghost"}, true); !strings.Contains(errcode.From(err).Detail, "not known") {
 		t.Errorf("prepare a Compose run of no project: %v, want it refused as not known", err)
 	}
 }

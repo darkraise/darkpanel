@@ -88,7 +88,7 @@ type composeVerbUndo struct {
 }
 
 func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (core.PlanOutcome, error) {
-	r, err := v.k.prepareCompose(ctx, env, in)
+	r, err := v.k.prepareCompose(ctx, env, in, v.word == "up")
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -325,7 +325,7 @@ func renewed(r composeRun, cs []dockerapi.ContainerJSON) []string {
 }
 
 func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (ComposeResult, error) {
-	r, err := v.k.prepareCompose(ctx, env, in)
+	r, err := v.k.prepareCompose(ctx, env, in, v.word == "up")
 	if err != nil {
 		return ComposeResult{}, err
 	}

@@ -92,9 +92,10 @@ func composeInvalid(path, msg string) error {
 // credHelpers and no cli-plugins entry), the plugin directory and
 // docker-compose root-owned and not group- or other-writable, current
 // containers of the project not owned, `config --format json` run through
-// env.Exec and parsed, and compose.Validate. Failures are
+// env.Exec and parsed, and compose.Validate, with built for what makes containers and
+// so needs the image of a service with a build section. Failures are
 // docker.compose_unavailable or docker.owned with the reason.
-func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (composeRun, error) {
+func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput, built bool) (composeRun, error) {
 	if !composeProjectPattern.MatchString(in.Project) {
 		return composeRun{}, composeInvalid("/project", "project must be lowercase letters, digits, - and _, starting with a letter or digit")
 	}
@@ -159,7 +160,7 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput) (
 			"the resolved configuration of project "+row.Name+" could not be read"))
 	}
 
-	if err := k.validateConfig(ctx, row.Name, cfg); err != nil {
+	if err := k.validateConfig(ctx, row.Name, cfg, built); err != nil {
 		return composeRun{}, err
 	}
 	return composeRun{Project: row, EnvFiles: k.envFiles(row), Profiles: profiles, Hash: hash, Changed: k.filesChanged(row, hash), Config: cfg, Resolved: res.Stdout}, nil
@@ -345,8 +346,9 @@ func (k dk) checkProjectContainers(ctx context.Context, project string) error {
 
 // validateConfig applies compose.Validate with the Engine's answers. An
 // Engine error is answered as absent and returned afterwards in preference to
-// Validate's result, so an outage neither passes nor fails a project.
-func (k dk) validateConfig(ctx context.Context, project string, cfg compose.Config) error {
+// Validate's result, so an outage neither passes nor fails a project. Without built,
+// the image of a service that is built may be missing.
+func (k dk) validateConfig(ctx context.Context, project string, cfg compose.Config, built bool) error {
 	var (
 		engineErr        error
 		errKind, errName string
@@ -358,6 +360,9 @@ func (k dk) validateConfig(ctx context.Context, project string, cfg compose.Conf
 	}
 	facts := compose.Facts{
 		ImagePresent: func(ref string) bool {
+			if !built {
+				return true
+			}
 			_, err := k.d.docker.InspectImage(ctx, ref)
 			if err != nil && !dockerapi.IsNotFound(err) {
 				remember("image", ref, err)
