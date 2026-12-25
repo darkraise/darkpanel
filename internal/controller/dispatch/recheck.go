@@ -69,7 +69,7 @@ func (d *Dispatcher) RecheckModules(ctx context.Context, hostID string, modules 
 	return errors.Join(failed...)
 }
 
-// recheck is the check of one unavailable module on one host.
+// recheck is the check of one module on one host.
 type recheck struct {
 	done    chan struct{} // closed when the check that runs has ended; nil while none runs
 	waitTo  time.Time     // until when a request waits for it
@@ -120,6 +120,27 @@ func (d *Dispatcher) recheckUnavailable(ctx context.Context, hostID, moduleID st
 	defer d.rechecks.mu.Unlock()
 	r := d.rechecks.entries[availabilityKey{hostID, moduleID}]
 	return recorded.String, r.done != nil || r.failed, nil
+}
+
+// recheckGone starts a check of name's module on hostID when err, with which the agent
+// answered for name, says that the module is unavailable although it is recorded as
+// available: what it needs may have been removed by hand. It does not wait for the
+// check, of whose record the event stream tells.
+func (d *Dispatcher) recheckGone(ctx context.Context, hostID, name string, err error) {
+	if coded, ok := errors.AsType[*errcode.Error](err); !ok || coded.Code != errcode.ModuleUnavailable {
+		return
+	}
+	module := moduleOf(name)
+	var stale bool
+	err = d.cfg.DB.Read().QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM core_module_state WHERE host_id = ? AND module_id = ? AND enabled = 1 AND available = 1)",
+		hostID, module).Scan(&stale)
+	if err != nil {
+		d.cfg.Log.Warn("dispatch: read module state", "host", hostID, "module", module, "error", err)
+	}
+	if stale {
+		d.startRecheck(ctx, hostID, module)
+	}
 }
 
 // recent reports whether at is at most UnavailableMaxAge ago.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -304,5 +305,70 @@ func TestUnavailableModuleThatIsOffIsNotAskedFor(t *testing.T) {
 		if _, available, _, _ := moduleRow(t, h, "flaky"); available != 0 {
 			t.Errorf("%s: the host was asked", set)
 		}
+	}
+}
+
+// TestAvailableModuleThatIsGone: the agent answers that a module is unavailable, whose package was removed by hand, so
+// its record follows. An answer that fails for another reason starts no check.
+func TestAvailableModuleThatIsGone(t *testing.T) {
+	ctx := context.Background()
+	requests := map[string]func(*Dispatcher) error{
+		"a resource": func(d *Dispatcher) error { _, err := d.Resource(ctx, alice, testHost, "kv.status"); return err },
+		"a read": func(d *Dispatcher) error {
+			_, err := d.Read(ctx, alice, testHost, refGet, json.RawMessage(`{"name":"a"}`))
+			return err
+		},
+		"a plan": func(d *Dispatcher) error {
+			_, err := d.Plan(ctx, alice, testHost, refSet, json.RawMessage(`{"name":"a","value":"1"}`), core.PlanOptions{})
+			return err
+		},
+	}
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			agent := &recheckAgent{preflight: map[string]core.ModuleStatus{"kv": {ID: "kv", Reason: "it is not installed"}}}
+			answer := errcode.New(errcode.Internal, "something else")
+			h.clients.Add(testHost, &coretest.FakeAgent{
+				HelloFunc: h.rt.Hello, SetModuleEnabledFunc: h.rt.SetModuleEnabled, PreflightFunc: agent.check,
+				AvailabilityFunc: func(_ context.Context, module string) (core.ModuleAvailability, error) {
+					return core.ModuleAvailability{Module: module, Available: true}, nil
+				},
+				ResourceFunc: func(context.Context, core.Principal, string) (json.RawMessage, error) { return nil, answer },
+				ReadFunc: func(context.Context, core.Principal, core.ActionRef, json.RawMessage) (json.RawMessage, error) {
+					return nil, answer
+				},
+				PlanFunc: func(context.Context, core.Principal, core.ActionRef, json.RawMessage, core.PlanOptions) (core.PlanView, error) {
+					return core.PlanView{}, answer
+				},
+			})
+			d, err := New(h.config(&coretest.MemAudit{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = wantCode(t, request(d), errcode.Internal)
+			if n := agent.preflights(); n != 0 {
+				t.Errorf("%d checks after another failure, want none", n)
+			}
+			answer = errcode.New(errcode.ModuleUnavailable, "it is not installed")
+			_ = wantCode(t, request(d), errcode.ModuleUnavailable)
+			for i := 0; ; i++ {
+				if _, available, reason, _ := moduleRow(t, h, "kv"); available == 0 {
+					if reason != "it is not installed" {
+						t.Errorf("reason %q", reason)
+					}
+					break
+				} else if i == 500 {
+					t.Fatal("the module is still recorded as available")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			// The background check ends after its record.
+			d.rechecks.mu.Lock()
+			done := d.rechecks.entries[availabilityKey{testHost, "kv"}].done
+			d.rechecks.mu.Unlock()
+			if done != nil {
+				<-done
+			}
+		})
 	}
 }

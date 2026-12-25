@@ -61,8 +61,8 @@ func (f fw) checkUFW(context.Context, core.Env) error {
 }
 
 // orGone is err, why the host's firewall could not be read, or on a host without UFW
-// that the module is unavailable: the agent checks for UFW again only when it
-// connects or a package changes through Darkpanel.
+// that the module is unavailable: the controller then checks the module again and
+// records the answer.
 func (f fw) orGone(ctx context.Context, env core.Env, err error) error {
 	if gone := f.checkUFW(ctx, env); gone != nil {
 		return errcode.New(errcode.ModuleUnavailable, gone.Error())

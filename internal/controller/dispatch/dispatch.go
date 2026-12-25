@@ -189,12 +189,15 @@ func (d *Dispatcher) Read(ctx context.Context, p core.Principal, hostID string, 
 		return nil, err
 	}
 	if !def.Spec.Refreshes {
-		return c.Read(ctx, p, a, input)
+		out, err := c.Read(ctx, p, a, input)
+		d.recheckGone(ctx, hostID, a.Name, err)
+		return out, err
 	}
 	wait := def.Spec.ApplyTimeout + refreshMargin
 	cut, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	out, err := c.Read(cut, p, a, input)
+	d.recheckGone(ctx, hostID, a.Name, err)
 	return out, noAnswer(ctx, cut, err, hostID, wait)
 }
 
@@ -217,7 +220,9 @@ func (d *Dispatcher) Resource(ctx context.Context, p core.Principal, hostID, nam
 	if err != nil {
 		return nil, err
 	}
-	return c.Resource(ctx, p, name)
+	out, err := c.Resource(ctx, p, name)
+	d.recheckGone(ctx, hostID, name, err)
+	return out, err
 }
 
 // Plan plans a mutating action where Read would run it, and records the
@@ -245,6 +250,7 @@ func (d *Dispatcher) Plan(ctx context.Context, p core.Principal, hostID string, 
 		if c, err = d.agent(ctx, hostID, a.Name); err == nil {
 			if err = d.negotiate(hostID, def, input); err == nil {
 				v, err = c.Plan(ctx, p, a, input, opts)
+				d.recheckGone(ctx, hostID, a.Name, err)
 			}
 		}
 	}

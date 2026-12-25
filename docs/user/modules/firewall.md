@@ -26,7 +26,8 @@ reason:
 
 Without UFW, the Firewall tab says "UFW is not installed" and leads to the
 **Packages** tab of the [System](system.md) page: install the package `ufw`
-there. That does not turn UFW on.
+there. That does not turn UFW on. The tab says the same soon after somebody
+removed UFW on the host.
 
 The Docker integration needs more, which "Docker integration" below lists.
 Commands for a host take `--host <host>`; you can leave it out when you have
