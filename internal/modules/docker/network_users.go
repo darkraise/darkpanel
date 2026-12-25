@@ -98,11 +98,11 @@ func userLines(owners, users []dockerapi.ContainerJSON) []core.DiffLine {
 const untilRestarted = ", and has none from then on until you restart it"
 
 // furtherLines name the running containers that use the network of one of users, or
-// of one that does, and are neither among users nor among others: with users they
-// lose it, and nothing restarts them after these.
-func (k dk) furtherLines(ctx context.Context, users, others []dockerapi.ContainerJSON) ([]core.DiffLine, error) {
+// of one that does, and are not among users: with users they lose it, and nothing
+// restarts them after these.
+func (k dk) furtherLines(ctx context.Context, users []dockerapi.ContainerJSON) ([]core.DiffLine, error) {
 	var lines []core.DiffLine
-	known := slices.Concat(users, others)
+	known := slices.Clone(users)
 	for next := users; len(next) > 0; known = append(known, next...) {
 		all, err := k.networkUsers(ctx, next...)
 		if err != nil {

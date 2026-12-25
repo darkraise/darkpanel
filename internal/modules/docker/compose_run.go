@@ -106,12 +106,7 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	}
 	reconnected := userLines(cs, restarts)
 	if len(restarts) > 0 {
-		// Compose restarts every container of the project itself.
-		var others []dockerapi.ContainerJSON
-		if v.word == "restart" {
-			others = cs
-		}
-		further, err := v.k.furtherLines(ctx, restarts, others)
+		further, err := v.k.furtherLines(ctx, restarts)
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}

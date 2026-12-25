@@ -133,7 +133,7 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(c) + usesGone + ", and does not start again until it is made anew"})
 		}
 	}
-	further, err := h.k.furtherLines(ctx, users, nil)
+	further, err := h.k.furtherLines(ctx, users)
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}

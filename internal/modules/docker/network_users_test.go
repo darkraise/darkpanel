@@ -797,7 +797,11 @@ func TestPlansNameWhoUsesARestartedUser(t *testing.T) {
 		}
 	}
 	check("up", w.h.dk().composeUp(), project, "-container outside"+uses+"shop-side-1"+by)
-	check("restart", w.h.dk().composeRestart(), "+container outside"+uses+"shop-side-1, and is restarted after it")
+	const outside = "+container outside" + uses + "shop-side-1, and is restarted after it"
+	check("restart", w.h.dk().composeRestart(), outside)
+	// Compose restarts this one before the container outside the project is restarted.
+	w.add("late", 1, dkRunning, nuUses("outside"), func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil })
+	check("restart", w.h.dk().composeRestart(), outside, "-container shop-late-1"+uses+"outside"+by)
 }
 
 // A container whose network's owner is gone never starts again, so nothing stops it
