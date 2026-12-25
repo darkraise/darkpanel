@@ -65,10 +65,11 @@ const timeFormat = "2006-01-02T15:04:05.000000000Z"
 func formatTime(t time.Time) string { return t.UTC().Format(timeFormat) }
 
 // target checks that in names a known host and a compiled-in module other
-// than core, and returns the module's enablement on the host.
-func (m module) target(ctx context.Context, q querier, in ModuleInput) (string, error) {
+// than core, and returns the module's enablement on the host and the host's
+// name.
+func (m module) target(ctx context.Context, q querier, in ModuleInput) (state, host string, err error) {
 	if in.ModuleID == core.ModuleIDCore {
-		return "", &errcode.Error{
+		return "", "", &errcode.Error{
 			Code: errcode.InvalidInput, Detail: "the core module is always enabled",
 			Fields: []errcode.FieldError{{Path: "/moduleId", Message: "the core module cannot be enabled or disabled"}},
 		}
@@ -78,23 +79,26 @@ func (m module) target(ctx context.Context, q querier, in ModuleInput) (string, 
 		known = known || info.id == in.ModuleID
 	}
 	if !known {
-		return "", errcode.New(errcode.NotFound, fmt.Sprintf("no module %s in this binary", in.ModuleID))
+		return "", "", errcode.New(errcode.NotFound, fmt.Sprintf("no module %s in this binary", in.ModuleID))
 	}
 	if err := hostExists(ctx, q, in.HostID); err != nil {
-		return "", err
+		return "", "", err
+	}
+	if err := q.QueryRowContext(ctx, `SELECT name FROM core_hosts WHERE id = ?`, in.HostID).Scan(&host); err != nil {
+		return "", "", fmt.Errorf("coreactions: read host: %w", err)
 	}
 	var enabled bool
-	err := q.QueryRowContext(ctx, `SELECT enabled FROM core_module_state WHERE host_id = ? AND module_id = ?`,
+	err = q.QueryRowContext(ctx, `SELECT enabled FROM core_module_state WHERE host_id = ? AND module_id = ?`,
 		in.HostID, in.ModuleID).Scan(&enabled)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return stateNotReported, nil
+		return stateNotReported, host, nil
 	case err != nil:
-		return "", fmt.Errorf("coreactions: read module state: %w", err)
+		return "", "", fmt.Errorf("coreactions: read module state: %w", err)
 	case enabled:
-		return stateEnabled, nil
+		return stateEnabled, host, nil
 	default:
-		return stateDisabled, nil
+		return stateDisabled, host, nil
 	}
 }
 
@@ -164,11 +168,11 @@ func pushEnabled(ctx context.Context, env core.Env, in ModuleInput, enabled bool
 type enableModule struct{ m module }
 
 func (h enableModule) Plan(ctx context.Context, env core.Env, in ModuleInput) (core.PlanOutcome, error) {
-	cur, err := h.m.target(ctx, env.DB.Read(), in)
+	cur, host, err := h.m.target(ctx, env.DB.Read(), in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	subject := fmt.Sprintf("module %s on host %s", in.ModuleID, in.HostID)
+	subject := fmt.Sprintf("module %s on host %s", in.ModuleID, host)
 	var diff []core.DiffLine
 	if cur == stateEnabled {
 		diff = append(diff, core.DiffLine{Op: " ", Text: subject + ": already enabled; its preflight checks run again"})
@@ -219,11 +223,11 @@ func (h enableModule) Verify(ctx context.Context, env core.Env, in ModuleInput, 
 type disableModule struct{ m module }
 
 func (h disableModule) Plan(ctx context.Context, env core.Env, in ModuleInput) (core.PlanOutcome, error) {
-	cur, err := h.m.target(ctx, env.DB.Read(), in)
+	cur, host, err := h.m.target(ctx, env.DB.Read(), in)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	subject := fmt.Sprintf("module %s on host %s", in.ModuleID, in.HostID)
+	subject := fmt.Sprintf("module %s on host %s", in.ModuleID, host)
 	var diff []core.DiffLine
 	if cur == stateDisabled {
 		diff = append(diff, core.DiffLine{Op: " ", Text: subject + ": already disabled; nothing changes"})

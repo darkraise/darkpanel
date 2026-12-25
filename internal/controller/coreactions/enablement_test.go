@@ -85,8 +85,8 @@ func TestModuleEnable(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDiff := []core.DiffLine{
-		{Op: "-", Text: "module demo on host h1: disabled"},
-		{Op: "+", Text: "module demo on host h1: enabled; its preflight checks run again and set its availability"},
+		{Op: "-", Text: "module demo on host alpha: disabled"},
+		{Op: "+", Text: "module demo on host alpha: enabled; its preflight checks run again and set its availability"},
 		{Op: " ", Text: "undone by turning the module off"},
 	}
 	if !reflect.DeepEqual(pv.Diff, wantDiff) || len(pv.Guards) != 0 || pv.Confirmation != "" {
@@ -129,7 +129,7 @@ func TestModuleEnableRecordsFailedPreflight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pv.Diff[0] != (core.DiffLine{Op: "-", Text: "module demo on host h1: not reported"}) {
+	if pv.Diff[0] != (core.DiffLine{Op: "-", Text: "module demo on host alpha: not reported"}) {
 		t.Errorf("diff = %+v, want the module shown as not reported", pv.Diff)
 	}
 	v, err := e.apply(operator, pv.PlanID, "")
@@ -201,8 +201,8 @@ func TestModuleDisable(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDiff := []core.DiffLine{
-		{Op: "-", Text: "module demo on host h1: enabled"},
-		{Op: "+", Text: "module demo on host h1: disabled; its actions and resources answer module.unavailable"},
+		{Op: "-", Text: "module demo on host alpha: enabled"},
+		{Op: "+", Text: "module demo on host alpha: disabled; its actions and resources answer module.unavailable"},
 		{Op: " ", Text: "undone by turning the module on"},
 	}
 	if !reflect.DeepEqual(pv.Diff, wantDiff) {
