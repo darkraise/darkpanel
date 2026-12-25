@@ -12,11 +12,17 @@ const COLUMNS: [label: string, field: keyof Violation][] = [
 // PolicyRefusal lists what the policy for untrusted stacks refused of a plan
 // (UX-7). The refusal names files, services and keys, never a value.
 export function PolicyRefusal({ fields, change, admin }: { fields: { path: string; message: string }[]; change: "deploy" | "update"; admin: boolean }) {
+  const refused = fields.map(violation)
+  const builds = refused.filter((v) => v.service !== "—" && v.key === "build").length
+  const trust = `${admin ? "" : "ask an admin to "}trust the stack to let its containers hold root.`
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <Alert variant="destructive" role="alert">
         <AlertTitle as="h3">{`The policy for untrusted stacks refused this ${change}`}</AlertTitle>
-        <AlertDescription>{`Remove these keys, or ${admin ? "" : "ask an admin to "}trust the stack to let its containers hold root.`}</AlertDescription>
+        <AlertDescription>
+          {builds > 0 && "Darkpanel builds no images, for a trusted stack neither: publish the image to a registry and name it with image: in place of build:. "}
+          {builds === 0 ? `Remove these keys, or ${trust}` : builds < refused.length && `Remove the other keys, or ${trust}`}
+        </AlertDescription>
       </Alert>
       <div className={STACKED_FRAME}>
         <Table aria-label="Refused keys" className={SHEET_TABLE}>
@@ -28,7 +34,7 @@ export function PolicyRefusal({ fields, change, admin }: { fields: { path: strin
             </TableRow>
           </TableHeader>
           <TableBody className={SHEET_BODY}>
-            {fields.map(violation).map((v) => (
+            {refused.map((v) => (
               <TableRow key={`${v.file} ${v.service} ${v.key}`} className={SHEET_ROW}>
                 {COLUMNS.map(([label, field]) => (
                   <TableCell key={label} data-label={label} className={`h-auto py-1 whitespace-normal ${SHEET_CELL}`}>

@@ -63,12 +63,25 @@ var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
 // restricted is the refusal of an untrusted stack whose Compose files the
 // policy refuses: it names each file or service and key, never a value, in
 // its sentence and as one field error each. A file that is no YAML is named
-// alone, since trust does not mend it.
+// alone, since trust does not mend it; neither does it mend a build section.
 func restricted(vs []Violation) error {
 	for _, v := range vs {
 		if strings.HasPrefix(v.Key, errNotYAML.Error()) {
 			return refuse(errcode.DockerComposeUnavailable, "%s is %s; correct it in the repository", v.File, v.Key)
 		}
+	}
+	builds := 0
+	for _, v := range vs {
+		if v.Service != "" && v.Key == "build" {
+			builds++
+		}
+	}
+	advice, lifted := "", "it"
+	if builds > 0 {
+		advice, lifted = "; "+noBuilds+", for a trusted stack neither: publish the image to a registry and name it with image: in place of build:", "the rest"
+	}
+	if builds < len(vs) {
+		advice += "; an admin can trust the stack to lift " + lifted
 	}
 	more := len(vs) - maxNamed
 	vs = vs[:min(len(vs), maxNamed)]
@@ -81,7 +94,7 @@ func restricted(vs []Violation) error {
 		names, fields = append(names, rest), append(fields, errcode.FieldError{Path: "/" + rest, Message: "all files"})
 	}
 	return core.Definite(&errcode.Error{Code: errcode.StacksRestricted, Fields: fields,
-		Detail: "the untrusted stack policy refuses " + strings.Join(names, "; ") + "; an admin can trust the stack to lift it"})
+		Detail: "the untrusted stack policy refuses " + strings.Join(names, "; ") + advice})
 }
 
 var dataSubPattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)

@@ -478,6 +478,11 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 	}
 	if st.trusted {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "stack " + r.Name + " is trusted with root: the untrusted stack policy is not checked"})
+		builds, err := h.m.builds(ctx, r.Name, cfg)
+		if err != nil {
+			return nil, core.Definite(err)
+		}
+		diff = append(diff, firstLines(builds, "lines about images")...)
 	} else {
 		subs, err := dataSubs(cfg, st.dataDir)
 		if err != nil {
@@ -510,6 +515,46 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 			"and the images the services ran are put back; an undo does the same", wait, short(from))})
 	}
 	return diff, nil
+}
+
+// noBuilds is why a service with a build section needs an image from elsewhere:
+// every up runs with --no-build.
+const noBuilds = "Darkpanel builds no images"
+
+// builds refuses the resolved configuration cfg of stack name when a service
+// has a build section, no pull brings its image and the host has none. For a
+// service whose image a registry may have it answers a line for the plan.
+func (m module) builds(ctx context.Context, name string, cfg []byte) ([]core.DiffLine, error) {
+	var doc struct {
+		Services map[string]struct {
+			Image  string    `json:"image"`
+			Build  *struct{} `json:"build"`
+			Policy string    `json:"pull_policy"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(cfg, &doc); err != nil {
+		return nil, fmt.Errorf("stacks: read the images of the configuration: %w", err)
+	}
+	var lines []core.DiffLine
+	for _, service := range slices.Sorted(maps.Keys(doc.Services)) {
+		s := doc.Services[service]
+		if s.Build == nil {
+			continue
+		}
+		_, err := m.d.docker.InspectImage(ctx, cmp.Or(s.Image, name+"-"+service))
+		switch {
+		case err == nil:
+		case !dockerapi.IsNotFound(err) && !dockerapi.IsInvalid(err):
+			return nil, engine.Failed("Docker could not look up the image of service "+cut(service), err)
+		case s.Image != "" && s.Policy != "never" && s.Policy != "build":
+			lines = append(lines, core.DiffLine{Op: " ", Text: "service " + cut(service) + " has a build section, and " + noBuilds +
+				": the deploy fails unless a registry has the image that its image: names"})
+		default:
+			return nil, refuse(errcode.DockerComposeUnavailable, "service %s has a build section and its image is not on the host, but %s; "+
+				"publish the image to a registry and name it with image: in place of build:", cut(service), noBuilds)
+		}
+	}
+	return lines, nil
 }
 
 // running is the services of the deployed commit, read from the checkout and

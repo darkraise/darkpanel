@@ -80,7 +80,11 @@ Creating a stack takes:
   the Compose files; its root when left out.
 - **Compose files:** one to four paths relative to the directory;
   `compose.yaml` unless you name others. Relative paths in these files start
-  from the directory as well, wherever in it the file is.
+  from the directory as well, wherever in it the file is. Darkpanel builds no
+  images, so each service names one with `image:`; a service with a `build:`
+  section is refused, in a trusted stack only while its image is not on the
+  host. Where such a service names an image that is not on the host, the plan
+  says that the deploy fails unless a registry has it.
 - **Sign-in:** "None (public repository)", "HTTPS user and token" or "Deploy
   key (SSH)"; `none`, `token` and `key` in the CLI and the API, which call it
   `auth`. An SSH repository is read with the deploy key, so it takes `key`;
@@ -586,7 +590,8 @@ Uninstall leaves `/var/lib/darkpanel-data` in place and says so.
 An untrusted stack whose configuration breaks the policy answers
 `stacks.restricted`, naming the file, service and key and never a value, in
 one sentence and, for a plan, as one field error each; an admin can trust the
-stack to lift it. Each refusal changes nothing.
+stack to lift it, except for a `build:` section, whose image has to come from a
+registry. Each refusal changes nothing.
 
 | Code | What it means |
 |---|---|
@@ -595,6 +600,6 @@ stack to lift it. Each refusal changes nothing.
 | `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. Or the stack runs another commit than the update that is undone; deploy the commit you want instead. |
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
 | `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. Or a file or a link stands where one of its data directories goes; move it away. |
-| `docker.compose_unavailable` | A Compose file is not valid YAML; the message names the file and about which line. Or `docker compose config`, `pull` or `up` failed, or resolving the Compose files met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why: for a commit that is no longer checked out, in a clone of the repository. For the `up` of such a commit it names a common reason, such as a port that is taken. What Compose printed of any other one can hold env values, so it is not shown: start the commit on another machine to see it. Or somebody other than root could change the host's [Compose plugin](docker.md#the-compose-plugin); the message then ends with the command that puts it right. |
+| `docker.compose_unavailable` | A Compose file is not valid YAML; the message names the file and about which line. Or a service of a trusted stack has a `build:` section and its image is not on the host. Or `docker compose config`, `pull` or `up` failed, or resolving the Compose files met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why: for a commit that is no longer checked out, in a clone of the repository. For the `up` of such a commit it names a common reason, such as a port that is taken. What Compose printed of any other one can hold env values, so it is not shown: start the commit on another machine to see it. Or somebody other than root could change the host's [Compose plugin](docker.md#the-compose-plugin); the message then ends with the command that puts it right. |
 | `docker.registry_refused`, `docker.registry_unreachable` | A registry refused an image of the stack, or gave no answer about it. The message names the registry, the services and what to do; see [Registry sign-ins](docker.md#registry-sign-ins). |
 | `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |

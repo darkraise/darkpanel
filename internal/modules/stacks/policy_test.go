@@ -473,6 +473,19 @@ func TestRefusalOfBrokenYAML(t *testing.T) {
 	}
 }
 
+// Trust does not have Darkpanel build an image, so nobody is told to give it for that.
+func TestRefusalOfABuild(t *testing.T) {
+	build := Violation{File: "compose.yaml", Service: "web", Key: "build"}
+	alone := errcode.From(restricted([]Violation{build})).Detail
+	if !strings.Contains(alone, "service web: build; "+noBuilds) || strings.Contains(alone, "an admin can trust") {
+		t.Errorf("refusal of a build alone %q", alone)
+	}
+	both := errcode.From(restricted([]Violation{build, {File: "compose.yaml", Service: "web", Key: "privileged"}})).Detail
+	if !strings.Contains(both, noBuilds) || !strings.HasSuffix(both, "; an admin can trust the stack to lift the rest") {
+		t.Errorf("refusal of a build and another key %q", both)
+	}
+}
+
 func TestRefusalFields(t *testing.T) {
 	err := restricted([]Violation{
 		{File: "compose.yaml", Service: "web", Key: "network_mode"},

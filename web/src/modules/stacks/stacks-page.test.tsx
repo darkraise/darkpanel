@@ -432,6 +432,20 @@ describe("a deploy", () => {
     expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  test.each<[string, string[], string]>([
+    ["alone", ["build"], ""],
+    ["with others", ["build", "privileged"], " Remove the other keys, or trust the stack to let its containers hold root."],
+  ])("a refused build section, %s, is nothing that trust helps with", async (_, keys, rest) => {
+    const errors = keys.map((key) => ({ path: `/services/web/${key}`, message: "compose.yaml" }))
+    const { user } = setup({ routes: { [PLAN("deploy")]: problem(422, restrictedRefusal.code, "refused", errors) } })
+    await menu(user, "shop", "Deploy")
+    await screen.findByRole("table", { name: "Refused keys" })
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The policy for untrusted stacks refused this deployDarkpanel builds no images, for a trusted stack neither: " +
+        `publish the image to a registry and name it with image: in place of build:.${rest || " "}`,
+    )
+  })
+
   test("another refusal of a plan shows its sentence", async () => {
     const busy = "a fetch or a deploy of stack shop is running; plan again when it ends"
     const { user } = setup({ routes: { [PLAN("deploy")]: problem(409, "core.change_busy", busy) } })

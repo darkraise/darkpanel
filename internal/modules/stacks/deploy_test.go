@@ -1053,6 +1053,30 @@ secrets:
 			t.Errorf("plan = %+v, %v after %d resolved checks; want it previewed unchecked", pv.Diff, err, len(r.w.resolvedSeen))
 		}
 	})
+
+	t.Run("a trusted stack that would have to be built", func(t *testing.T) {
+		r := newDeployRig(t)
+		r.exec("UPDATE stacks_stacks SET trusted = 1 WHERE name = 'shop'")
+		plan := func(service string) (core.PlanOutcome, error) {
+			r.w.commit(c1, map[string]string{"compose.yaml": "services:\n  web:\n    build: {context: .}\n" + service})
+			return r.planDeploy("shop", c1)
+		}
+		for _, service := range []string{"", "    image: S3CRET/web:1\n    pull_policy: never\n", "    image: S3CRET/web:1\n    pull_policy: build\n"} {
+			_, err := plan(service)
+			wantCode(t, err, errcode.DockerComposeUnavailable)
+			if !strings.Contains(err.Error(), "service web has a build section") || !strings.Contains(err.Error(), noBuilds) || strings.Contains(err.Error(), "S3CRET") {
+				t.Errorf("%q is refused with %v", service, err)
+			}
+		}
+		pv, err := plan("    image: example/web:1\n")
+		if err != nil || !says(pv.Diff, "the deploy fails unless a registry has the image") {
+			t.Errorf("an image that a registry may have: %+v, %v", pv.Diff, err)
+		}
+		r.w.known["shop-web"] = true
+		if pv, err = plan(""); err != nil || says(pv.Diff, "build") {
+			t.Errorf("an image that somebody built on the host: %+v, %v", pv.Diff, err)
+		}
+	})
 }
 
 // An apply writes the .env file from the stored values before its up. A plan
