@@ -537,6 +537,12 @@ func held(t *testing.T, f *cfxFixture) (v core.ChangeView, end func()) {
 			f.agentClock.Advance(SyncAnswer)
 		}
 	}
+	// Whoever changes a step now must not meet the look at it that follows the host's answer.
+	for deadline := time.Now().Add(10 * time.Second); f.ctrlClock.Pending() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the composite never waited for step a")
+		}
+	}
 	return v, end
 }
 
