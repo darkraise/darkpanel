@@ -348,21 +348,24 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 	}
 	// A run that failed is not Definite: Compose may have created, stopped or
 	// removed containers before it failed.
-	if err := run(); err != nil {
+	runErr := run()
+	if runErr != nil {
 		// The code says that Compose ended by itself, or never ran. Of one that was
 		// cut off, restart's effects stay for the engine to settle as uncertain.
-		if errcode.From(err).Code == errcode.DockerComposeUnavailable {
-			err = errors.Join(err, v.k.settleRestart(ctx, env, effects, true))
+		if v.word != "restart" || errcode.From(runErr).Code != errcode.DockerComposeUnavailable {
+			return ComposeResult{}, runErr
 		}
-		return ComposeResult{}, err
+		if core.IsDefinite(runErr) {
+			return ComposeResult{}, errors.Join(runErr, v.k.settleRestart(ctx, env, effects, true))
+		}
+		runErr = v.k.finishRestart(ctx, env, r, cs, runErr)
 	}
-	cut, err := v.k.cutOff(ctx, cs, users)
-	if err != nil {
-		return ComposeResult{}, err
+	cutErr := v.k.reconnectCutOff(ctx, "project "+name+" is up", cs, users)
+	if err := v.k.settleRestart(ctx, env, effects, runErr != nil || cutErr != nil); err != nil {
+		return ComposeResult{}, errors.Join(runErr, cutErr, err)
 	}
-	cutErr := notReconnected("project "+name+" is up", cut, v.k.restartAll(ctx, cut))
-	if err := v.k.settleRestart(ctx, env, effects, cutErr != nil); err != nil {
-		return ComposeResult{}, errors.Join(cutErr, err)
+	if runErr != nil {
+		return ComposeResult{}, errors.Join(runErr, cutErr)
 	}
 
 	// Only an up gives the containers what the files declare.

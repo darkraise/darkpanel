@@ -452,7 +452,9 @@ func TestCURestartJournalsEveryRunningContainerBeforeTheRun(t *testing.T) {
 func TestCURestartThatFails(t *testing.T) {
 	h := newDKHost(t)
 	p := cuProject(t, h)
-	cuContainers(h)
+	labels := map[string]string{projectLabelName: "shop", serviceLabel: "web"}
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(labels)))
+	h.docker.put(dkContainer("shop-cache-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "undeclared"})))
 	h.results[cuKey(composeArgs(p, p.Profiles, "restart"))] = core.CmdResult{ExitCode: 1, Stderr: []byte("daemon went away\n")}
 	env := h.env("chg1")
 	env.Exec = cuExec{Runner: h, before: func(c core.Cmd) {

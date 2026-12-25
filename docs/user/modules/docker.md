@@ -327,6 +327,11 @@ again itself, although Docker shows it as running all the time. So:
   An up does so when it starts a stopped container again. One that uses the network
   of a container restarted so loses it in turn: the plan names it, and you restart
   it yourself;
+- Compose does not know which of two services comes first when one names the
+  other's container, as `network_mode: container:vpn` does, and its restart can
+  leave that one stopped. `docker.compose.restart` then restarts what Compose left,
+  the container that gives the network first. When one does not start again, the
+  change fails and names each container that is stopped now;
 - a stop names them. They have no network until both have started again, as a
   start of the stopped container in Darkpanel or the undo of the stop does;
 - Docker knows the other container by its ID. Once it is recreated or removed, a

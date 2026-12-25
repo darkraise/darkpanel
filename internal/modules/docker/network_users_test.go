@@ -292,6 +292,126 @@ func TestComposeReconnectsNetworkUsers(t *testing.T) {
 	}
 }
 
+// nuDocker takes time for a restart and, like Docker, does not start a container
+// without the one whose network it uses. taken is a container whose port another
+// program has.
+type nuDocker struct {
+	*fakeDocker
+	taken string
+}
+
+func (d *nuDocker) RestartContainer(ctx context.Context, id string, timeout time.Duration) error {
+	c, _ := d.container(id)
+	d.clock.Advance(time.Second)
+	var err error
+	if owner, shares := sharedNetwork(c.HostConfig.NetworkMode); shares {
+		if o, _ := d.container(owner); !o.State.Running {
+			err = dkAPIError(500, "Cannot restart container %s: namespace path: lstat /proc/1/ns/net: no such file or directory", c.ID)
+		}
+	}
+	if containerName(c) == d.taken {
+		err = dkAPIError(500, "driver failed programming external connectivity: Bind for 0.0.0.0:8080 failed: port is already allocated")
+	}
+	if err != nil {
+		_, _ = d.StopContainer(ctx, id, timeout)
+		return err
+	}
+	return d.fakeDocker.RestartContainer(ctx, id, timeout)
+}
+
+// Compose restarts a container and one that uses its network by its name side by
+// side, and fails when Docker cannot start the second one.
+func TestComposeRestartThatFailsIsFinished(t *testing.T) {
+	const web, side, chain, alone, outside = "shop-web-1", "shop-side-1", "shop-chain-1", "shop-alone-1", "outside"
+	all := []string{web, side, chain, alone, outside}
+	for _, tc := range []struct {
+		name    string
+		compose []string // what Compose restarts before it fails
+		taken   string
+		held    string
+		want    string // the error, "" for none
+		stopped []string
+		same    []string // run on as before
+	}{
+		{name: "the user of a network is left stopped", compose: []string{web}},
+		{name: "Compose fails on something else", compose: []string{web, side, chain},
+			want: "the containers of project shop were restarted, but the docker compose restart command of project shop failed with exit status 1; to see why, run this on the host: "},
+		{name: "the owner cannot start", taken: web,
+			want:    "project shop was not restarted completely: container shop-web-1 is stopped now, container shop-chain-1 was not restarted, container shop-side-1 is stopped now; container shop-web-1: port 8080 is already in use",
+			stopped: []string{web, side}, same: []string{chain, outside}},
+		{name: "two do not start again", taken: web, held: alone,
+			want:    "project shop was not restarted completely: container shop-alone-1 was not restarted, container shop-web-1 is stopped now, container shop-chain-1 was not restarted, container shop-side-1 is stopped now; a backup holds it; container shop-web-1: port 8080 is already in use",
+			stopped: []string{web, side}, same: []string{alone, chain, outside}},
+		{name: "a backup holds one meanwhile", compose: []string{web, side, chain}, held: alone,
+			want: "project shop was not restarted completely: container shop-alone-1 was not restarted; a backup holds it", same: []string{alone}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			w := newUpWorld(t)
+			w.declare(`{"alone": `+csNginx+`, "chain": {"image": "nginx:1.27", "network_mode": "container:shop-side-1"}, "side": {"image": "nginx:1.27", "network_mode": "container:shop-web-1"}, "web": `+csNginx+`}`, "")
+			unnetworked := func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil }
+			w.add("alone", 1, dkRunning)
+			w.add("side", 1, dkRunning, nuUses(web), unnetworked)
+			w.add("chain", 1, dkRunning, nuUses(side), unnetworked)
+			w.h.docker.put(dkContainer("shop-task-run-1", dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "alone", oneOffLabel: "True"})))
+			w.h.docker.put(dkContainer(outside, dkRunning, nuUses(web)))
+			before := map[string]string{}
+			for _, name := range all {
+				before[name] = nuStarted(t, w.h, name)
+			}
+			w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "restart"))] = core.CmdResult{ExitCode: 1}
+			d := &nuDocker{fakeDocker: w.h.docker, taken: tc.taken}
+			k := w.h.dk()
+			k.d.docker = d
+			ran := false
+			k.d.held = func(_ context.Context, id string, _ ...string) error {
+				if ran && tc.held != "" && id == dkID(tc.held) {
+					return errcode.New(errcode.BackupsBusy, "a backup holds it")
+				}
+				return nil
+			}
+			env := w.h.env("chg1")
+			env.Exec = cuExec{Runner: w.h, before: func(c core.Cmd) {
+				if !slices.Contains(c.Args, "restart") {
+					return
+				}
+				ran = true
+				for _, name := range tc.compose {
+					_ = d.RestartContainer(ctx, name, 0)
+				}
+				if !slices.Contains(tc.compose, side) {
+					_, _ = d.StopContainer(ctx, side, 0)
+				}
+			}}
+			_, err := k.composeRestart().Handler.Apply(ctx, env, json.RawMessage(cuInput))
+			if got := errcode.From(err).Detail; (err != nil) != (tc.want != "") || err != nil && !strings.HasPrefix(got, tc.want) || core.IsDefinite(err) {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+			effects := map[string]core.EffectState{}
+			for _, e := range w.h.journal.effects() {
+				effects[e.Resource] = e.State
+			}
+			for _, name := range all {
+				c, _ := d.container(name)
+				stopped, same := slices.Contains(tc.stopped, name), slices.Contains(tc.same, name)
+				if c.State.Running == stopped || !stopped && (c.State.StartedAt == before[name]) != same {
+					t.Errorf("%s runs: %v, since %s", name, c.State.Running, c.State.StartedAt)
+				}
+				id, shares := sharedNetwork(c.HostConfig.NetworkMode)
+				if owner, _ := d.container(id); shares && owner.State.Running && startedBefore(c, owner) {
+					t.Errorf("%s started before %s and has no network", name, containerName(owner))
+				}
+				if want := map[bool]core.EffectState{true: core.EffectSkipped, false: core.EffectMade}[same]; effects[containerResource(c.ID)] != want {
+					t.Errorf("the effect on %s is %q, want %s", name, effects[containerResource(c.ID)], want)
+				}
+			}
+			if c, _ := d.container("shop-task-run-1"); c.State.Running {
+				t.Error("a container of docker compose run was started")
+			}
+		})
+	}
+}
+
 func TestComposePlansNameWhatLosesItsNetwork(t *testing.T) {
 	w := newUpWorld(t)
 	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "service:web"}, "web": `+csNginx+`}`, "")

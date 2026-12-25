@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -174,6 +175,83 @@ func (k dk) reconnect(ctx context.Context, env core.Env, done string, users []do
 	return notReconnected(done, users, errs)
 }
 
+// finishRestart restarts the containers of r, as they were in was, that Compose
+// did not restart before its restart failed with runErr. Its error is nil when all
+// that Compose failed on was a container that uses the network of another one by
+// its name: Compose knows no order between the two, and Docker does not start the
+// one while the other is stopped.
+func (k dk) finishRestart(ctx context.Context, env core.Env, r composeRun, was []dockerapi.ContainerJSON, runErr error) error {
+	var left, failed []dockerapi.ContainerJSON
+	outran := false
+	for _, c := range was {
+		if s, ok := r.Config.Services[serviceOf(c.Config.Labels)]; !ok || s.Containers() == 0 {
+			continue
+		}
+		now, err := k.d.docker.InspectContainer(ctx, c.ID)
+		if err == nil && now.State.StartedAt != c.State.StartedAt {
+			continue
+		}
+		_, shares := ownerIn(was, c)
+		outran = outran || shares && err == nil && c.State.Running && !now.State.Running
+		left = append(left, c)
+	}
+	if len(left) == 0 {
+		return runErr
+	}
+	// why has a reason for each of failed.
+	var why []*errcode.Error
+	for {
+		waiting := slices.Concat(left, failed)
+		next := slices.DeleteFunc(slices.Clone(left), func(c dockerapi.ContainerJSON) bool {
+			_, waits := ownerIn(waiting, c)
+			return waits
+		})
+		if len(next) == 0 {
+			break
+		}
+		left = notIn(next, left)
+		for i, err := range k.restartAll(ctx, next) {
+			if err == nil {
+				continue
+			}
+			failed = append(failed, next[i])
+			why = append(why, errcode.From(engineError("container", containerName(next[i]), err)))
+		}
+	}
+	name := r.Project.Name
+	switch {
+	case len(why) == 0 && outran:
+		return nil
+	case len(why) == 0:
+		e := errcode.From(runErr)
+		return errcode.Wrap(e.Code, runErr, "the containers of project "+name+" were restarted, but "+e.Detail)
+	}
+	var says []string
+	for _, c := range slices.Concat(failed, left) {
+		what := " was not restarted"
+		if now, err := k.d.docker.InspectContainer(ctx, c.ID); err == nil && !now.State.Running {
+			what = " is stopped now"
+		}
+		says = append(says, "container "+containerName(c)+what)
+	}
+	text := "project " + name + " was not restarted completely: " + strings.Join(says, ", ")
+	code := errcode.From(runErr).Code
+	var errs []error
+	for _, e := range why {
+		errs = append(errs, e)
+		if e.Code == errcode.Internal {
+			env.Log.Error("docker: finish the restart of a project", "project", name, "error", e)
+			continue
+		}
+		text += "; " + e.Detail
+		if !code.AdminDetail() {
+			code = e.Code
+		}
+	}
+	// Around errors without the mark of a Definite one, as in notReconnected.
+	return errcode.Wrap(code, errors.Join(errs...), text)
+}
+
 // intendRestarts journals that the running ones of cs are about to be restarted.
 func (k dk) intendRestarts(ctx context.Context, env core.Env, cs []dockerapi.ContainerJSON) ([]restarted, error) {
 	var effects []restarted
@@ -217,6 +295,21 @@ func (k dk) cutOff(ctx context.Context, owners, users []dockerapi.ContainerJSON)
 		}
 	}
 	return out, nil
+}
+
+// reconnectCutOff restarts what cutOff finds of users, and then what lost its
+// network by that, each container once.
+func (k dk) reconnectCutOff(ctx context.Context, done string, owners, users []dockerapi.ContainerJSON) error {
+	for left := users; ; {
+		cut, err := k.cutOff(ctx, owners, left)
+		if err != nil || len(cut) == 0 {
+			return err
+		}
+		if err := notReconnected(done, cut, k.restartAll(ctx, cut)); err != nil {
+			return err
+		}
+		left = notIn(cut, left)
+	}
 }
 
 func startedBefore(a, b dockerapi.ContainerJSON) bool {
