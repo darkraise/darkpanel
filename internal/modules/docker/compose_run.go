@@ -131,6 +131,16 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 			effect = "no container is recreated"
 		}
 		services = append(services, lines...)
+		for _, c := range cs {
+			// Docker itself refuses to start one again whose network is another's that is stopped.
+			s := serviceOf(c.Config.Labels)
+			if _, _, gone := v.k.networkOf(ctx, c); gone || c.State.Running || anew[s] || r.Config.Services[s].Containers() == 0 {
+				continue
+			}
+			if err := v.k.refuseStart(ctx, c, idsOf(cs)...); err != nil {
+				services = append(services, core.DiffLine{Op: "-", Text: errcode.From(err).Detail})
+			}
+		}
 		diff = append(append(diff, services...), core.DiffLine{Op: " ", Text: effect})
 	case "down":
 		for _, c := range cs {

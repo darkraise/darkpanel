@@ -988,6 +988,32 @@ func TestPlanOfAProjectRestartNamesWhatCannotStart(t *testing.T) {
 	}
 }
 
+// An up starts a stopped container again, which fails while the one outside the
+// project whose network it uses is stopped.
+func TestPlanOfAnUpNamesWhatCannotStart(t *testing.T) {
+	const says = "container shop-side-1 uses the network of container vpn, which is stopped, so it cannot start; start that one first"
+	w := newUpWorld(t)
+	w.declare(`{"chain": {"image": "nginx:1.27", "network_mode": "container:shop-side-1"}, "side": {"image": "nginx:1.27", "network_mode": "container:vpn"}, "web": `+csNginx+`}`, "")
+	w.hashes("chain " + uwHash + "\nside " + uwHash + "\nweb " + uwHash + "\n")
+	noNetwork := func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil }
+	w.h.docker.put(dkContainer("vpn"))
+	w.add("side", 1, nuUses("vpn"), noNetwork)
+	w.add("chain", 1, nuUses("shop-side-1"), noNetwork)
+	warned := func(when string, want bool) {
+		t.Helper()
+		out, err := w.plan(w.h.dk().composeUp())
+		if err != nil || cuHasLine(out.Diff, "-", says) != want || strings.Contains(fmt.Sprint(out.Diff), "container shop-chain-1 uses") {
+			t.Errorf("%s the plan says %v (%v), want %q in it: %v", when, out.Diff, err, says, want)
+		}
+	}
+	warned("while the other one is stopped", true)
+	w.h.docker.put(dkContainer("vpn", dkRunning))
+	warned("while the other one runs", false)
+	w.h.docker.put(dkContainer("vpn"))
+	w.add("side", 1, dkRunning, nuUses("vpn"), noNetwork)
+	warned("for a container that runs, which an up leaves alone,", false)
+}
+
 // Docker takes two containers that name each other, of which neither ever starts.
 func TestContainersThatNameEachOther(t *testing.T) {
 	h, k, _ := crSetup(t, true, func(c *dockerapi.ContainerJSON) { c.HostConfig.NetworkMode = "container:side" })
