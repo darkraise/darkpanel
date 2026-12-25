@@ -49,6 +49,11 @@ on the pages about hosts, and the command line says "you have access to no host
 yet; an admin can give it". Give such a member the host group it needs, not all
 hosts.
 
+In the audit log and on the page of a change a member reads its own name and
+the names of its own API tokens. Another person is "another user", because only
+admins see who the users are. A token that is not in its list, also one of its
+own that expired or was revoked more than 30 days ago, is "an API token".
+
 A host that no grant covers does not exist for the member: Darkpanel answers
 "not found", as it does for a host id that is not there, so a member cannot
 learn other hosts' names or ids. Fleet-wide pages, such as Network and the

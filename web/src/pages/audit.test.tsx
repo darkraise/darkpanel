@@ -107,6 +107,20 @@ test("names who did what to which object, with the ids in the titles", async () 
   expect(screen.getAllByLabelText(/^Object: /)).toHaveLength(2)
 })
 
+test("a member reads the names of its own tokens, and no name of others", async () => {
+  const calls = stubFetch({
+    "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: "h1", name: "web-1", scope: "read" })] } } },
+    "POST /api/v1/actions/core.token.list/v1/read": { body: { output: { tokens: [{ id: "t1", name: "laptop" }] } } },
+    [AUDIT]: { body: { output: { entries: ["user:u-member", "user:u1", "token:t1", "token:t2"].map((actor, i) => entry(`a${i}`, "docker.container.stop", { hostId: "h1", actor })), nextBefore: null } } },
+  })
+  renderWithProviders(<AuditPage />, { session: memberSession() })
+  await screen.findByLabelText("Actor: API token laptop")
+  screen.getByLabelText("Actor: mia")
+  expect(screen.getByLabelText("Actor: another user").getAttribute("title")).toBe("user:u1")
+  expect(screen.getByLabelText("Actor: an API token").getAttribute("title")).toBe("token:t2")
+  expect(calls.some((c) => /core\.(user|group)\./.test(c.path))).toBe(false)
+})
+
 test("names the hosts and the id that only the input holds", async () => {
   stubFetch({
     "POST /api/v1/actions/core.host.list/v1/read": {
