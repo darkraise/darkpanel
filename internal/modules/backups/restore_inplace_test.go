@@ -1659,6 +1659,9 @@ func TestInplaceKeepsDockersWordsForAdmins(t *testing.T) {
 			if e := errcode.From(err); e.Code != errcode.DockerFailed || !strings.Contains(e.Detail, "cannot st") {
 				t.Errorf("the restore answers %v, want what Docker said under %s", err, errcode.DockerFailed)
 			}
+			if want := "the containers of volume pgdata did not start again: container c1: Docker answered: cannot start;"; name == "a container that does not start again" && !strings.HasPrefix(errcode.From(err).Detail, want) {
+				t.Errorf("the restore answers %q, want it to begin with %q", errcode.From(err).Detail, want)
+			}
 		})
 	}
 }
