@@ -200,7 +200,7 @@ func (r inplaceRun) heldKeys(ctx context.Context, want []string, changed string)
 // preDump stores what feed writes as the pre-restore dump file of the
 // instance: a kind:db snapshot tagged as a restore's, with no plan: tag.
 func (r inplaceRun) preDump(ctx context.Context, what, tags, file string, feed func(context.Context, io.Writer) error) (string, error) {
-	s, _ := stdinSnapshot(ctx, r.rc, r.env.HostID, "darkpanel,pre-restore,restore-of:"+r.t.slug+",kind:db"+tags, what, file,
+	s, _ := stdinSnapshot(ctx, r.env.Clock, r.rc, r.env.HostID, "darkpanel,pre-restore,restore-of:"+r.t.slug+",kind:db"+tags, what, file,
 		append(slices.Clone(r.secrets), r.t.inst.SuperPassword), feed)
 	if s.State != RunSucceeded || !snapshotIDPattern.MatchString(s.ID) {
 		return "", errcode.New(shown(errcode.Code(s.ErrorCode)), "the pre-restore dump of "+what+" failed, so nothing was restored: "+s.Cause)

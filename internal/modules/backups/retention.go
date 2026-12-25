@@ -76,6 +76,7 @@ func (r *runner) retain(ctx context.Context) error {
 		Scan(&lastPrune, &lastCheck); err != nil {
 		return fmt.Errorf("backups: read when repository %s was last pruned: %w", r.plan.Repo, err)
 	}
+	r.unlockFailed(ctx)
 	if err := r.settle(ctx); err != nil {
 		return err
 	}

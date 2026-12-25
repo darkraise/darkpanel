@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"slices"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/modules/databases"
+	"github.com/darkraise/darkpanel/internal/platform"
 )
 
 const (
@@ -165,6 +168,69 @@ func TestRestoresUnlockFirst(t *testing.T) {
 			first := slices.IndexFunc(fake.calls, func(c core.Cmd) bool { return c.Args[0] == "backup" || c.Args[0] == "restore" })
 			if at < 0 || first < 0 || at > first || !fake.held[at] {
 				t.Errorf("unlock is call %d and the first call that takes a lock is %d, want it earlier, under the host lock", at, first)
+			}
+		})
+	}
+}
+
+// TestRunUnlocksAfterAKilledRestic: a restic that a run killed for its dump,
+// or that was killed for memory, leaves its lock, and each later call that
+// needs the repository to itself would wait half an hour for it.
+func TestRunUnlocksAfterAKilledRestic(t *testing.T) {
+	killed := &platform.StreamExit{Path: platform.ResticPath(), Code: -1}
+	for name, tt := range map[string]struct {
+		dumpFails bool
+		backup    func(cmd core.Cmd, stdout io.Writer) error
+		forgets   int
+	}{
+		"the dump failed": {dumpFails: true, forgets: 2, backup: func(cmd core.Cmd, stdout io.Writer) error {
+			// restic had stored the cut stream when it was killed.
+			err := summaryOK(cmd, stdout)
+			if values(cmd.Args, "--stdin-filename")[0] == "pg1/logs.pgdump" {
+				err = errors.Join(err, killed)
+			}
+			return err
+		}},
+		"killed for memory": {forgets: 1, backup: func(cmd core.Cmd, stdout io.Writer) error {
+			if values(cmd.Args, "--stdin-filename")[0] == "pg1/logs.pgdump" {
+				return killed
+			}
+			return summaryOK(cmd, stdout)
+		}},
+		"its storage was away": {forgets: 1, backup: func(cmd core.Cmd, stdout io.Writer) error {
+			if values(cmd.Args, "--stdin-filename")[0] == "pg1/logs.pgdump" {
+				return &platform.StreamExit{Path: platform.ResticPath(), Code: 1, Stderr: "Fatal: unable to save snapshot: connection lost"}
+			}
+			return summaryOK(cmd, stdout)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			useProcesses(t, nil)
+			r := newRunRig(t)
+			d := r.useDumps("pg1", databases.EnginePostgres)
+			d.names["darkpanel-db-pg1"] = []string{"logs", "shop"}
+			if tt.dumpFails {
+				d.fail["logs"] = 1
+			}
+			r.apply("create", instancePlan("a", "pg1"))
+			repo, forgets := lockedRepo{}, 0
+			r.pipe.backup = func(cmd core.Cmd, stdout io.Writer) error {
+				if values(cmd.Args, "--stdin-filename")[0] == "pg1/logs.pgdump" {
+					repo[lockA] = lockFile("web-1", 100, agentT0)
+				}
+				return tt.backup(cmd, stdout)
+			}
+			r.pipe.run = func(cmd core.Cmd) (core.CmdResult, error) {
+				if cmd.Args[0] == "forget" {
+					forgets++
+					if len(repo) > 0 {
+						t.Errorf("restic %q met the lock of a restic that is gone", cmd.Args)
+					}
+				}
+				return repo.run(cmd)
+			}
+			if rec := r.mustRun("a"); rec.State != RunPartial || forgets != tt.forgets {
+				t.Errorf("record %+v after %d forgets, want partial after %d", rec, forgets, tt.forgets)
 			}
 		})
 	}

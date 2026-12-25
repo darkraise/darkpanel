@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +73,15 @@ func unlockStale(ctx context.Context, rc resticCtx, now time.Time, secrets []str
 	}(); err != nil {
 		_, cause := failure(err, secrets)
 		slog.Warn("backups: remove the repository's stale locks", "cause", cause)
+	}
+}
+
+// unlockFailed is unlockStale when a snapshot of the run failed: restic may
+// have been killed for its dump or for memory, or have lost the storage before
+// it could remove its lock.
+func (r *runner) unlockFailed(ctx context.Context) {
+	if slices.ContainsFunc(r.snaps, func(s SnapshotRun) bool { return s.State == RunFailed }) {
+		unlockStale(ctx, r.rc, r.d.Clock.Now(), r.secrets())
 	}
 }
 

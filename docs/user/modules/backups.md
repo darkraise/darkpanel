@@ -472,7 +472,9 @@ refused paths, through a link or a bind, fails with
 
 restic locks a repository while it works on it. When a run or restore is
 killed, by a power cut for instance, its lock stays behind, and the next run
-or restore on the host removes it with `restic unlock` before it starts. If
+or restore on the host removes it with `restic unlock` before it starts. So
+does a run that goes on after restic was ended in the middle of a snapshot, as
+it is when a database's dump fails or when the host runs out of memory. If
 the process number in the lock belongs to another program by then, the lock
 is left alone until it is 30 minutes old, because restic would send that
 program a signal; until then a run can end `partial`, and a restore can

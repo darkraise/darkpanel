@@ -307,7 +307,7 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, 
 	if db != "" {
 		tags += ",db:" + db
 	}
-	snap, left := stdinSnapshot(ctx, r.rc, r.d.HostID, tags+","+series, source, file, secrets, feed)
+	snap, left := stdinSnapshot(ctx, r.d.Clock, r.rc, r.d.HostID, tags+","+series, source, file, secrets, feed)
 	if snap.State == RunSucceeded {
 		r.stored(series)
 	}
@@ -326,8 +326,9 @@ func (r *runner) stdinSnapshot(ctx context.Context, source, instance, db, file, 
 // that fails closes restic's input with its error, which the runner answers
 // by killing restic before it can take the cut stream for a whole one; a
 // snapshot restic wrote all the same is forgotten, and left tells that this
-// failed too.
-func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file string, secrets []string,
+// failed too. The lock that a killed restic leaves is removed: forget, here and
+// in the run's retention, would wait for it.
+func stdinSnapshot(ctx context.Context, clock core.Clock, rc resticCtx, hostID, tags, source, file string, secrets []string,
 	feed func(ctx context.Context, w io.Writer) error) (snap SnapshotRun, left bool) {
 	pr, pw := io.Pipe()
 	fctx, stop := context.WithCancel(ctx)
@@ -345,6 +346,9 @@ func stdinSnapshot(ctx context.Context, rc resticCtx, hostID, tags, source, file
 	_ = pr.CloseWithError(errResticEnded)
 	stop()
 	ferr := <-fed
+	if rerr != nil && exitCode(rerr) < 0 {
+		unlockStale(ctx, rc, clock.Now(), secrets)
+	}
 
 	snap = SnapshotRun{Kind: "db", Source: source}
 	sum, ok := out.summary()

@@ -451,6 +451,7 @@ func (r *runner) snapshot(ctx context.Context, kind, tags, source string, from [
 // Incomplete. When that fails, retention does it before its keep rules.
 func (r *runner) markLacking(ctx context.Context, snap *SnapshotRun) {
 	if snap.Incomplete {
+		r.unlockFailed(ctx)
 		if id, err := markIncomplete(ctx, r.rc, snap.ID); err == nil {
 			snap.ID = id
 		}
