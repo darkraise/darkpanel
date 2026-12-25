@@ -222,6 +222,16 @@ func (k dk) finishRestart(ctx context.Context, env core.Env, r composeRun, was [
 			_, waits := ownerIn(waiting, c)
 			return waits
 		})
+		ordered := slices.DeleteFunc(slices.Clone(next), func(c dockerapi.ContainerJSON) bool {
+			return slices.ContainsFunc(waiting, func(on dockerapi.ContainerJSON) bool {
+				return restartsAfter(c.Config.Labels, serviceOf(on.Config.Labels))
+			})
+		})
+		// Nothing keeps files from having each of two wait for the other, one for its
+		// network by a name and one by depends_on. The network counts then.
+		if len(ordered) > 0 || len(failed) > 0 {
+			next = ordered
+		}
 		if len(next) == 0 {
 			break
 		}

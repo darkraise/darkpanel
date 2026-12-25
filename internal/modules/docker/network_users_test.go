@@ -553,6 +553,64 @@ func TestComposeRestartThatFailsIsFinished(t *testing.T) {
 	}
 }
 
+// Where depends_on has restart: true, Compose restarts the one after the other, and
+// so does what finishes its restart.
+func TestComposeRestartIsFinishedInItsOrder(t *testing.T) {
+	const app, db, other, side, web = "shop-app-1", "shop-db-1", "shop-other-1", "shop-side-1", "shop-web-1"
+	for _, tc := range []struct {
+		name  string
+		taken string
+		web   string // what web depends on
+		want  string
+		after [][2]string // the second started after the first
+		same  []string
+	}{
+		{name: "the dependency first", after: [][2]string{{db, app}, {web, side}}},
+		{name: "a dependency that does not start again", taken: db,
+			want: "project shop was not restarted completely: container shop-db-1 is stopped now, container shop-app-1 was not restarted; container shop-db-1: port 8080 is already in use",
+			same: []string{app}, after: [][2]string{{web, side}}},
+		{name: "two that wait for each other", web: "side:service_started:true", after: [][2]string{{db, app}, {web, side}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			w := newUpWorld(t)
+			w.declare(`{"app": `+csNginx+`, "db": `+csNginx+`, "other": `+csNginx+`, "side": {"image": "nginx:1.27", "network_mode": "container:shop-web-1"}, "web": `+csNginx+`}`, "")
+			w.add("app", 1, dkRunning, waits("web:service_started:false,db:service_healthy:true"))
+			w.add("db", 1, dkRunning)
+			w.add("other", 1, dkRunning, waits("db:service_healthy:false"))
+			w.add("side", 1, dkRunning, nuUses(web), func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil })
+			w.add("web", 1, dkRunning, waits(tc.web))
+			w.h.clock.Advance(time.Minute)
+			was := nuStarted(t, w.h, app)
+			w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "restart"))] = core.CmdResult{ExitCode: 1}
+			d := &nuDocker{fakeDocker: w.h.docker, taken: tc.taken}
+			k := w.h.dk()
+			k.d.docker = d
+			env := w.h.env("chg1")
+			env.Exec = cuExec{Runner: w.h, before: func(c core.Cmd) {
+				if slices.Contains(c.Args, "restart") {
+					_, _ = d.StopContainer(ctx, side, 0)
+				}
+			}}
+			_, err := k.composeRestart().Handler.Apply(ctx, env, json.RawMessage(cuInput))
+			if got := errcode.From(err).Detail; (err != nil) != (tc.want != "") || err != nil && !strings.HasPrefix(got, tc.want) {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+			for _, pair := range tc.after {
+				first, _ := d.container(pair[0])
+				if second, _ := d.container(pair[1]); !second.State.Running || !startedBefore(first, second) {
+					t.Errorf("%s started at %s and %s at %s", pair[0], first.State.StartedAt, pair[1], second.State.StartedAt)
+				}
+			}
+			for _, name := range []string{app, other, side, web} {
+				if c, _ := d.container(name); !c.State.Running || (c.State.StartedAt == was) != slices.Contains(tc.same, name) {
+					t.Errorf("%s runs: %v, since %s", name, c.State.Running, c.State.StartedAt)
+				}
+			}
+		})
+	}
+}
+
 func TestComposePlansNameWhatLosesItsNetwork(t *testing.T) {
 	w := newUpWorld(t)
 	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "service:web"}, "web": `+csNginx+`}`, "")

@@ -332,8 +332,11 @@ again itself, although Docker shows it as running all the time. So:
 - Compose does not know which of two services comes first when one names the
   other's container, as `network_mode: container:vpn` does, and its restart can
   leave that one stopped. `docker.compose.restart` then restarts what Compose left,
-  the container that gives the network first. When one does not start again, the
-  change fails and names each container that is stopped now;
+  the container that gives the network first, and one that a `depends_on` with
+  `restart: true` names before the one that depends on it. It does not wait until
+  that one is healthy. When one does not start again, those that wait for it are
+  left as they are, and the change fails and names each container that is stopped
+  now;
 - a stop names them. They have no network until both have started again, as a
   start of the stopped container in Darkpanel or the undo of the stop does. It also
   names one that a backup keeps stopped, which cannot start again meanwhile;

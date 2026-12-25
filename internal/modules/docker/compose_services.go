@@ -44,6 +44,18 @@ func waitsFor(labels map[string]string, condition string) []string {
 	return names
 }
 
+// restartsAfter reports whether Compose restarts a container with labels after those
+// of service: its own depends on that one, with restart: true.
+func restartsAfter(labels map[string]string, service string) bool {
+	for dependency := range strings.SplitSeq(labels[dependsLabel], ",") {
+		name, how, _ := strings.Cut(dependency, ":")
+		if _, restart, _ := strings.Cut(how, ":"); name == service && restart == "true" {
+			return true
+		}
+	}
+	return false
+}
+
 // serviceContainer is what updatedServices reads of a container.
 type serviceContainer struct {
 	labels  map[string]string
