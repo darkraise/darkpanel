@@ -307,7 +307,7 @@ again is shown as `restarting`: **Stop** ends the loop. Opening a container show
 - its details, from `docker.container.inspect`: state, image, command, working
   directory, user, restart policy, environment names, labels, published ports,
   mounts and networks, or the container whose network it uses, and whether it
-  has lost that one;
+  has lost that one or that one is gone;
 - its logs, with a follow option. `docker.container.logs` reads the last
   lines: `tail` from 1 to 5000, 200 by default, `since` as an RFC 3339 time, and
   `timestamps`. Following uses the stream command
@@ -339,7 +339,9 @@ again itself, although Docker shows it as running all the time. So:
   An up or an update does that for the services it acts on, also for one whose
   file names the container and not the service, and when the other container was
   recreated outside Darkpanel before. The plans of an up, a down, an update and a
-  removal name the others, which you make anew yourself.
+  removal name the others, which you make anew yourself. The page of a container
+  that lost its network so says it, its start and restart are refused, and the plan
+  of its stop or of a restart of its project warns of it.
 
 A paused container is not restarted, and its line in the plan says so.
 

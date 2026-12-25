@@ -156,6 +156,11 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 			diff = append(diff, core.DiffLine{Op: " ", Text: "the project has no container"})
 		}
 		services = reconnected
+		for _, c := range cs {
+			if _, _, gone := v.k.networkOf(ctx, c); gone {
+				services = append(services, core.DiffLine{Op: "-", Text: "container " + containerName(c) + usesGone + ", and stays stopped until an up makes it anew"})
+			}
+		}
 		diff = append(diff, services...)
 	}
 	out := core.PlanOutcome{Diff: diff, StateHash: composeStateHash(r, cs, services...)}

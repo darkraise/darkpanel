@@ -20,6 +20,18 @@ import (
 // the new one only when it starts again itself.
 func sharedNetwork(mode string) (id string, ok bool) { return strings.CutPrefix(mode, "container:") }
 
+const usesGone = " uses the network of a container that no longer exists"
+
+// refuseGone refuses to start c when the container whose network it uses is gone.
+// Docker has that one by its ID, so c never starts again, and a restart would only
+// stop it.
+func (k dk) refuseGone(ctx context.Context, c dockerapi.ContainerJSON) error {
+	if _, _, gone := k.networkOf(ctx, c); !gone {
+		return nil
+	}
+	return core.Definite(errcode.New(errcode.DockerNotPossible, "container "+containerName(c)+usesGone+", so it cannot start again; make it anew, with an up when a Compose project declares it"))
+}
+
 // networkUsers are the containers, sorted by name, that use the network of one of
 // owners.
 func (k dk) networkUsers(ctx context.Context, owners ...dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {

@@ -37,7 +37,7 @@ func (h containerInspectHandler) Read(ctx context.Context, env core.Env, in Cont
 	}
 	d, err := containerDetailOf(c)
 	if err == nil {
-		d.NetworkOf, d.NetworkLost = h.k.networkOf(ctx, c)
+		d.NetworkOf, d.NetworkLost, d.NetworkGone = h.k.networkOf(ctx, c)
 		d.Health = h.k.healthDetail(ctx, env, c)
 		if len(d.Unpublished) > 0 && h.k.publishesNothing(ctx, d.Networks) {
 			d.Unpublished = nil
@@ -47,18 +47,19 @@ func (h containerInspectHandler) Read(ctx context.Context, env core.Env, in Cont
 }
 
 // networkOf names the container whose network c uses, "" when it uses none, and
-// tells whether c runs without that network now. One that Docker does not describe
-// is named by its ID.
-func (k dk) networkOf(ctx context.Context, c dockerapi.ContainerJSON) (name string, lost bool) {
+// tells whether c runs without that network now, and whether Docker has that one no
+// more. One that Docker does not describe is named by its ID.
+func (k dk) networkOf(ctx context.Context, c dockerapi.ContainerJSON) (name string, lost, gone bool) {
 	id, ok := sharedNetwork(c.HostConfig.NetworkMode)
 	if !ok {
-		return "", false
+		return "", false, false
 	}
 	owner, err := k.d.docker.InspectContainer(ctx, id)
 	if err != nil {
-		return id[:min(len(id), 12)], c.State.Running && dockerapi.IsNotFound(err)
+		gone = dockerapi.IsNotFound(err)
+		return id[:min(len(id), 12)], c.State.Running && gone, gone
 	}
-	return containerName(owner), c.State.Running && (!owner.State.Running || startedBefore(c, owner))
+	return containerName(owner), c.State.Running && (!owner.State.Running || startedBefore(c, owner)), false
 }
 
 // maxHealthOutput is how many characters inspect shows of a check's output.

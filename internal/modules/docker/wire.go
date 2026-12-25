@@ -216,6 +216,7 @@ type ContainerDetail struct {
 	Networks      []EndpointView    `json:"networks"`
 	NetworkOf     string            `json:"networkOf,omitempty" jsonschema_description:"The container whose network this one uses in place of its own: its name, or its short ID when it no longer exists."`
 	NetworkLost   bool              `json:"networkLost,omitempty" jsonschema_description:"The running container has no network now, because the one in networkOf stopped, started again or was removed since. A restart gives it the network again, unless that one was removed."`
+	NetworkGone   bool              `json:"networkGone,omitempty" jsonschema_description:"The container in networkOf no longer exists. This one, running or not, does not start again until it is made anew."`
 	Project       string            `json:"project,omitempty"`
 	Service       string            `json:"service,omitempty"`
 	Owner         string            `json:"owner,omitempty"`

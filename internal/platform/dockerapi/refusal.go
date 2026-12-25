@@ -62,6 +62,8 @@ var causes = []struct {
 	{lazyregexp.New(`container name \S+ is already in use`), "another container has the name"},
 	{lazyregexp.New(`network with name \S+ already exists`), "another network has the name"},
 	{lazyregexp.New(`no space left on device`), "no space is left on the disk that Docker uses"},
+	{lazyregexp.New(`joining network namespace of container: No such container`), "a container cannot start once the one whose network it uses is gone; it has to be made anew"},
+	{lazyregexp.New(`cannot join network namespace of a non running container|namespace path: lstat /proc/\d+/ns/net`), "a container starts only while the one whose network it uses runs"},
 	{lazyregexp.New(`error gathering device information`), "a device that the container uses is not on this host"},
 	{lazyregexp.New(`unknown or invalid runtime name|could not select device driver`), "a runtime or device driver that the container needs is not installed on this host"},
 	{lazyregexp.New(`bind source path does not exist`), "a file or directory of this host that the container mounts does not exist"},

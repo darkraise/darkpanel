@@ -123,8 +123,9 @@ function Inspect({ detail }: { detail: ContainerDetail }) {
   )
 }
 
-function noNetwork({ networkOf, networkLost }: ContainerDetail): string {
+function noNetwork({ networkOf, networkLost, networkGone }: ContainerDetail): string {
   if (networkOf === undefined) return "Not attached to any network."
+  if (networkGone) return "The container whose network it uses is gone. Recreate this one: it cannot start again."
   if (!networkLost) return `Uses the network of container ${networkOf}.`
   return `Lost the network of container ${networkOf}. Restart this container, or recreate it if that one was.`
 }

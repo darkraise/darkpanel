@@ -177,6 +177,8 @@ export interface ContainerDetail {
   networkOf?: string
   // It runs without that network now.
   networkLost?: boolean
+  // That container no longer exists, so this one cannot start again.
+  networkGone?: boolean
   project?: string
   service?: string
   owner?: string

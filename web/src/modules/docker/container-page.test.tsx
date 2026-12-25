@@ -282,6 +282,7 @@ test("the page has no accessibility violations", async () => {
 test.each([
   { name: "while it has it", over: {}, text: "Uses the network of container vpn." },
   { name: "after it lost it", over: { networkLost: true }, text: "Lost the network of container vpn. Restart this container, or recreate it if that one was." },
+  { name: "once that one is gone", over: { networkLost: true, networkGone: true }, text: "The container whose network it uses is gone. Recreate this one: it cannot start again." },
 ])("a container that uses another one's network says so $name", async ({ over, text }) => {
   cpRender({ detail: { body: { output: cpDetail({ networks: [], networkOf: "vpn", ...over }) } } })
   expect(await screen.findByText(text)).toBeTruthy()

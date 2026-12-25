@@ -502,32 +502,93 @@ func TestPlansNameWhoUsesARestartedUser(t *testing.T) {
 	check("restart", w.h.dk().composeRestart(), "+container outside"+uses+"shop-side-1, and is restarted after it")
 }
 
+// A container whose network's owner is gone never starts again, so nothing stops it
+// without saying so.
+func TestPlansOfAContainerWhoseNetworkIsGone(t *testing.T) {
+	ctx := context.Background()
+	const uses = "container side uses the network of a container that no longer exists"
+	for _, tc := range []struct {
+		action  string
+		running bool
+		refused bool
+		plan    []string
+	}{
+		{"docker.container.restart", true, true, nil},
+		{"docker.container.restart", false, true, nil},
+		{"docker.container.start", false, true, nil},
+		{"docker.container.start", true, false, nil},
+		{"docker.container.stop", true, false, []string{"-" + uses + ", and does not start again until it is made anew"}},
+		{"docker.container.stop", false, false, nil},
+	} {
+		h, k, _ := crSetup(t, true)
+		side := []func(*dockerapi.ContainerJSON){nuUses("gone")}
+		if tc.running {
+			side = append(side, dkRunning)
+		}
+		h.docker.put(dkContainer("side", side...))
+		def := crDef(k, tc.action)
+		out, planErr := def.Handler.Plan(ctx, h.env(""), crIn("side"))
+		_, err := def.Handler.Apply(ctx, h.env("c1"), crIn("side"))
+		if !tc.refused {
+			var lines []string
+			for _, l := range out.Diff {
+				if strings.Contains(l.Text, "no longer exists") {
+					lines = append(lines, l.Op+l.Text)
+				}
+			}
+			if planErr != nil || err != nil || !slices.Equal(lines, tc.plan) {
+				t.Errorf("%s (running: %v): plan %q (%v), apply %v, want %q", tc.action, tc.running, lines, planErr, err, tc.plan)
+			}
+			continue
+		}
+		for _, err := range []error{planErr, err} {
+			if e := errcode.From(err); e.Code != errcode.DockerNotPossible || !strings.HasPrefix(e.Detail, uses+", so it cannot start again") || !core.IsDefinite(err) {
+				t.Errorf("%s (running: %v): %v, want it refused", tc.action, tc.running, err)
+			}
+		}
+		if c, _ := h.docker.container("side"); c.State.Running != tc.running || len(h.journal.effects()) != 0 {
+			t.Errorf("%s (running: %v) was refused and changed side", tc.action, tc.running)
+		}
+	}
+
+	w := newUpWorld(t)
+	w.add("side", 1, dkRunning, nuUses("gone"))
+	out, err := w.plan(w.h.dk().composeRestart())
+	if err != nil || !cuHasLine(out.Diff, "-", "container shop-side-1 uses the network of a container that no longer exists, and stays stopped until an up makes it anew") {
+		t.Errorf("the plan of a project's restart says %v (%v)", out.Diff, err)
+	}
+}
+
 func TestInspectNamesWhoseNetworkIsUsed(t *testing.T) {
 	h, k, _ := crSetup(t, true)
 	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))
-	check := func(when, of string, lost bool) {
+	check := func(when, of string, lost, gone bool) {
 		t.Helper()
 		d, err := containerInspectHandler{k: k}.Read(context.Background(), h.env(""), ContainerInput{Container: "side"})
-		if err != nil || d.NetworkOf != of || d.NetworkLost != lost {
-			t.Errorf("%s: the network of %q, lost: %v (%v); want that of %q, lost: %v", when, d.NetworkOf, d.NetworkLost, err, of, lost)
+		if err != nil || d.NetworkOf != of || d.NetworkLost != lost || d.NetworkGone != gone {
+			t.Errorf("%s: the network of %q, lost: %v, gone: %v (%v); want that of %q, lost: %v, gone: %v", when, d.NetworkOf, d.NetworkLost, d.NetworkGone, err, of, lost, gone)
 		}
 	}
-	check("both run", "web", false)
+	check("both run", "web", false, false)
 	ctx := context.Background()
 	if err := h.docker.RestartContainer(ctx, "web", 0); err != nil {
 		t.Fatal(err)
 	}
-	check("web started again", "web", true)
+	check("web started again", "web", true, false)
 	h.clock.Advance(time.Second)
 	if err := h.docker.RestartContainer(ctx, "side", 0); err != nil {
 		t.Fatal(err)
 	}
-	check("side did too", "web", false)
+	check("side did too", "web", false, false)
 	if err := h.docker.RemoveContainer(ctx, "web", dockerapi.RemoveContainerOptions{Force: true}); err != nil {
 		t.Fatal(err)
 	}
-	check("web is gone", dkID("web")[:12], true)
+	check("web is gone", dkID("web")[:12], true, true)
 	if d, err := (containerInspectHandler{k: k}).Read(ctx, h.env(""), ContainerInput{Container: "side"}); err != nil || len(d.Networks) != 0 {
 		t.Errorf("networks %v (%v)", d.Networks, err)
 	}
+	if _, err := h.docker.StopContainer(ctx, "side", 0); err != nil {
+		t.Fatal(err)
+	}
+	check("web is gone and side is stopped", dkID("web")[:12], false, true)
 }

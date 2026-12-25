@@ -54,7 +54,7 @@ type runHandler struct {
 }
 
 // inspect reads the container in names and refuses one another module owns or
-// a backup holds. Nothing has changed when it fails, so every failure is
+// a backup holds, and to start one that cannot start any more. Nothing has changed when it fails, so every failure is
 // Definite.
 func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.ContainerJSON, error) {
 	if in.Container == "" {
@@ -69,7 +69,13 @@ func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.C
 	if err := refuseOwned("container", containerName(c), c.Config.Labels); err != nil {
 		return dockerapi.ContainerJSON{}, err
 	}
-	return c, h.k.refuseHeld(ctx, c)
+	if err := h.k.refuseHeld(ctx, c); err != nil {
+		return c, err
+	}
+	if h.op == opContainerRestart || h.op == opContainerStart && !c.State.Running {
+		return c, h.k.refuseGone(ctx, c)
+	}
+	return c, nil
 }
 
 // networkUsers are the running containers that lose their network when this change
@@ -117,6 +123,9 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 		lines = nil
 		for _, u := range users {
 			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(c) + ", and has none until both have started again"})
+		}
+		if _, _, gone := h.k.networkOf(ctx, c); gone && c.State.Running {
+			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(c) + usesGone + ", and does not start again until it is made anew"})
 		}
 	}
 	further, err := h.k.furtherLines(ctx, users, nil)
