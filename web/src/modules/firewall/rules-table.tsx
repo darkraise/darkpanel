@@ -6,6 +6,7 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { FirewallChange } from "./firewall-change"
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, Check, Gauge as Limit, X } from "lucide-react"
+import { containerRuleOf, removalTitle } from "./container-rule"
 import type { ContainerRule, Rule } from "./types"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL, WRAPPED } from "@/lib/table"
 import { Can } from "@/session/can"
@@ -84,22 +85,9 @@ function ManualConsent({ rule, onCancel, onConfirm }: { rule: Rule | null; onCan
   )
 }
 
-// containerRuleOf is the container rule that a rule stands for, whose comment is
-// "ctr <id>". Somebody can type the same comment on a manual rule.
-function containerRuleOf(rule: Rule, containers: ContainerRule[]): ContainerRule | undefined {
-  return rule.origin === "manual" ? undefined : containers.find((c) => rule.comment === `ctr ${c.id}`)
-}
-
 function commentText(rule: Rule, containers: ContainerRule[]): string {
   const row = containerRuleOf(rule, containers)
   return row === undefined ? (rule.comment ?? "") : `container ${row.binding.selector}`
-}
-
-// removalTitle names a container rule by what it does. One of them can stand behind
-// several rules of the table, and all of these go with it.
-function removalTitle({ kind, from, binding: b }: ContainerRule): string {
-  const addr = b.hostAddr === undefined ? "" : `${b.hostAddr.includes(":") ? `[${b.hostAddr}]` : b.hostAddr}:`
-  return `Remove container rule: ${kind} ${from ?? "any source"} to ${b.selector} on ${addr}${b.hostPort}/${b.proto}`
 }
 
 // Held keeps a long address or name from pushing the last columns out of the frame.

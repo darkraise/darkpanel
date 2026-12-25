@@ -540,6 +540,11 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
   An empty list realizes the stored rules again against the current
   containers.
 
+**Delete** in the rules table removes the container rule behind a row. The Docker card
+lists the container rules that have no row there, each with **Delete**: a deny whose
+allowance is gone, one whose place a rule of yours has, and those that Darkpanel's own
+table realizes where Docker uses nftables.
+
 The forms **Allow** and **Deny** under **Actions** on a container's page in the
 Docker module are the first two actions. They take a plain address as well, for
 which they write the range. They are disabled, with the reason beside

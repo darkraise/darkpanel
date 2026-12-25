@@ -57,7 +57,7 @@ export function FirewallPage({ hostId }: { hostId: string }) {
           <RulesTable hostId={hostId} rules={s.rules} containers={docker.data?.rules} />
         </CardContent>
       </Card>
-      <DockerPanel hostId={hostId} ufwOn={s.active && s.configured.enabled} />
+      <DockerPanel hostId={hostId} ufwOn={s.active && s.configured.enabled} ufwRules={s.rules} />
     </div>
   )
 }

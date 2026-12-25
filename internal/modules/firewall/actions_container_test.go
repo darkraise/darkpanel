@@ -558,7 +558,7 @@ func TestCtrActions(t *testing.T) {
 	step(f.containerDeny(), `{"binding":`+web+`,"from":"203.0.113.0/24"}`, "+ container rule + web all:8080/tcp deny 203.0.113.0/24")
 	deny := ctrFind(t, h, dockerfw.Deny, "web", "203.0.113.0/24")
 
-	kept := "container rule " + deny.ID + " stays stored and applies again once the port is allowed: web all:8080/tcp deny 203.0.113.0/24. Remove it too with firewall.container.remove"
+	kept := "container rule " + deny.ID + " stays stored and applies again once the port is allowed: web all:8080/tcp deny 203.0.113.0/24. Remove it too on the Docker card, or with firewall.container.remove"
 	for _, reachable := range []bool{true, false} {
 		if d.err = nil; !reachable {
 			d.err = dockerapi.ErrUnavailable

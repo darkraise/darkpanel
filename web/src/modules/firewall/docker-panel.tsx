@@ -15,13 +15,14 @@ import { useReturnFocus } from "@/lib/return-focus"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, WRAPPED } from "@/lib/table"
 import { UpdateNowButton } from "@/pages/update-now-dialog"
 import { Can } from "@/session/can"
+import { containerRuleOf, containerRuleText, removalTitle } from "./container-rule"
 import { awaitsTable, backendLine, guideTo } from "./docker-backend"
 import { DockerBackendDialog } from "./docker-backend-dialog"
 import { DockerSources } from "./docker-sources"
 import { FirewallChange } from "./firewall-change"
 import { InlineCode } from "./inline-code"
 import { KeepIptables } from "./keep-iptables"
-import { FIREWALL_MODULE, dockerQueryKey, type BackendName, type DockerIssue, type DockerNetwork, type DockerStatus } from "./types"
+import { FIREWALL_MODULE, dockerQueryKey, type BackendName, type ContainerRule, type DockerIssue, type DockerNetwork, type DockerStatus, type Rule } from "./types"
 
 // Docker's backend changes by hand and Darkpanel follows, which somebody may be waiting for.
 const WATCH_REFRESH_MS = 5000
@@ -277,6 +278,35 @@ function Findings({ docker }: { docker: DockerStatus }) {
   )
 }
 
+// RulesApart lists the stored container rules that no row of the rules table stands for,
+// so that they can be deleted too: a denial without an allowance, a rule whose place
+// another one has, and what Darkpanel's own table does where Docker uses nftables.
+function RulesApart({ rules, onPlan }: { rules: ContainerRule[]; onPlan: (pending: Pending) => void }) {
+  if (rules.length === 0) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <p>These container rules are stored, and the rules table has no row for them:</p>
+      <ul aria-label="Container rules without a row" className="flex flex-col gap-2">
+        {rules.map((rule) => (
+          <li key={rule.id} className="flex min-w-0 flex-wrap items-center gap-2">
+            <span title={rule.id} className="min-w-0 font-mono text-xs wrap-anywhere">{containerRuleText(rule)}</span>
+            <Can need="operate">
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Delete container rule: ${containerRuleText(rule)}`}
+                onClick={() => onPlan({ action: "firewall.container.remove", title: removalTitle(rule), input: { id: rule.id } })}
+              >
+                Delete
+              </Button>
+            </Can>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function GuideButton({ docker, button, onGuide }: { docker: DockerStatus; button?: RefObject<HTMLButtonElement | null>; onGuide: (target: BackendName) => void }) {
   const target = guideTo(docker)
   if (target === null) return null
@@ -341,6 +371,7 @@ export interface DockerCardProps {
   hostId: string
   docker: DockerStatus
   ufwOn: boolean
+  ufwRules?: Rule[] // the rows of the rules table
   region?: RefObject<HTMLElement | null>
   guideButton?: RefObject<HTMLButtonElement | null>
   onPlan: (pending: Pending) => void
@@ -349,8 +380,9 @@ export interface DockerCardProps {
 }
 
 // DockerCard is what one answer about the Docker integration shows.
-export function DockerCard({ hostId, docker, ufwOn, region, guideButton, onPlan, onGuide, children }: DockerCardProps) {
+export function DockerCard({ hostId, docker, ufwOn, ufwRules, region, guideButton, onPlan, onGuide, children }: DockerCardProps) {
   const opener = <GuideButton docker={docker} button={guideButton} onGuide={onGuide} />
+  const apart = ufwRules === undefined ? [] : docker.rules.filter((c) => !ufwRules.some((r) => containerRuleOf(r, [c]) !== undefined))
   return (
     <Card>
       <CardHeader>
@@ -370,10 +402,14 @@ export function DockerCard({ hostId, docker, ufwOn, region, guideButton, onPlan,
           {docker.available ? (
             <>
               <Findings docker={docker} />
+              <RulesApart rules={apart} onPlan={onPlan} />
               <Actions docker={docker} onPlan={onPlan}>{opener}</Actions>
             </>
           ) : (
-            opener
+            <>
+              <RulesApart rules={apart} onPlan={onPlan} />
+              {opener}
+            </>
           )}
           {children}
         </section>
@@ -386,7 +422,7 @@ export function DockerCard({ hostId, docker, ufwOn, region, guideButton, onPlan,
 // health, enables, disables or repairs it through the change dialog, and
 // tells how Docker's firewall backend is changed. The dialogs stand outside
 // of what an answer shows, since Docker does not answer while it restarts.
-export function DockerPanel({ hostId, ufwOn }: { hostId: string; ufwOn: boolean }) {
+export function DockerPanel({ hostId, ufwOn, ufwRules }: { hostId: string; ufwOn: boolean; ufwRules?: Rule[] }) {
   const [pending, setPending] = useState<Pending | null>(null)
   // The backend the open guide leads to. It stays when Docker has got there.
   const [guide, setGuide] = useState<BackendName | null>(null)
@@ -408,7 +444,7 @@ export function DockerPanel({ hostId, ufwOn }: { hostId: string; ufwOn: boolean 
   return (
     <>
       {state}
-      <DockerCard hostId={hostId} docker={docker} ufwOn={ufwOn} region={region} guideButton={guideButton} onPlan={setPending} onGuide={setGuide}>
+      <DockerCard hostId={hostId} docker={docker} ufwOn={ufwOn} ufwRules={ufwRules} region={region} guideButton={guideButton} onPlan={setPending} onGuide={setGuide}>
         {/* Kept while Docker restarts: a draft in it, or the countdown of its change, would go. */}
         {answered && (
           <div hidden={!docker.available} className="flex flex-col gap-6">

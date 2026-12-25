@@ -7,7 +7,7 @@ import { makeHost, renderWithProviders, stubFetch, type FetchCall, type StubHand
 import { DockerPanel } from "./docker-panel"
 import { backendLine } from "./docker-backend"
 import { dockerStates, fwBackend, fwDocker, type DockerState } from "./fixtures"
-import type { DockerStatus } from "./types"
+import type { ContainerRule, DockerStatus, Rule } from "./types"
 
 vi.mock("./docker-sources", () => ({
   DockerSources: ({ hostId, docker }: { hostId: string; docker: { settings: { privateSources: string[] } } }) => (
@@ -44,7 +44,11 @@ function dpDocker(over: Partial<DockerStatus> = {}): DockerStatus {
   })
 }
 
-function dpRender(docker: DockerStatus, routes: Record<string, StubHandler> = {}, { ufwOn = true, hostScope }: { ufwOn?: boolean; hostScope?: Scope } = {}) {
+function dpRender(
+  docker: DockerStatus,
+  routes: Record<string, StubHandler> = {},
+  { ufwOn = true, ufwRules, hostScope }: { ufwOn?: boolean; ufwRules?: Rule[]; hostScope?: Scope } = {},
+) {
   const plan = (call: FetchCall) => {
     const action = call.path.split("/")[6] ?? ""
     return { body: { planId: "p1", hostId: "h1", action, version: 1, inputHash: "h", diff: [{ op: "~", text: action }], guards: [], expiresAt: "2026-10-24T09:00:00Z", confirmation: null } }
@@ -55,9 +59,10 @@ function dpRender(docker: DockerStatus, routes: Record<string, StubHandler> = {}
     "POST /api/v1/hosts/h1/actions/firewall.docker.enable/v1/plan": plan,
     "POST /api/v1/hosts/h1/actions/firewall.docker.disable/v1/plan": plan,
     "POST /api/v1/hosts/h1/actions/firewall.docker.repair/v1/plan": plan,
+    "POST /api/v1/hosts/h1/actions/firewall.container.remove/v1/plan": plan,
     ...routes,
   })
-  return { calls, ...renderWithProviders(<DockerPanel hostId="h1" ufwOn={ufwOn} />, { hostScope }) }
+  return { calls, ...renderWithProviders(<DockerPanel hostId="h1" ufwOn={ufwOn} ufwRules={ufwRules} />, { hostScope }) }
 }
 
 async function dpPlanned(calls: FetchCall[], title: string): Promise<{ path: string; body: unknown }> {
@@ -324,4 +329,25 @@ test("the Docker panel has no accessibility violations", async () => {
   const { container } = dpRender(dpDocker({ enabled: true, health: "broken", issues: [{ level: "broken", reason: "the block is missing" }], foreignRules: ["-A DOCKER-USER -j DROP"], manualRoutes: ["allow in on docker0 to 172.17.0.2"] }))
   await screen.findByRole("table", { name: "Docker networks" })
   expect(await axe(container)).toHaveNoViolations()
+})
+
+test("container rules without a row in the rules table are listed and can be deleted", async () => {
+  const binding = { selector: "web", hostPort: 8080, proto: "tcp" } as const
+  const allow: ContainerRule = { id: "01JD000000000000000000R001", binding, kind: "allow" }
+  const deny: ContainerRule = { id: "01JD000000000000000000R002", binding: { ...binding, hostAddr: "2001:db8::10" }, kind: "deny", from: "2001:db8:1::7/128" }
+  const row: Rule = { id: "u1", origin: "darkpanel", action: "allow", direction: "route", proto: "tcp", from: "any", to: "172.17.0.2", toPort: "80", family: "v4", comment: `ctr ${allow.id}` }
+  for (const available of [true, false]) {
+    const { calls, unmount } = dpRender(dpDocker({ enabled: true, health: "ok", available, rules: [allow, deny] }), {}, { ufwRules: [row] })
+    const list = within(await screen.findByRole("list", { name: "Container rules without a row" }))
+    expect(list.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["deny 2001:db8:1::7/128 to web on [2001:db8::10]:8080/tcpDelete"])
+    await userEvent.setup().click(list.getByRole("button", { name: "Delete container rule: deny 2001:db8:1::7/128 to web on [2001:db8::10]:8080/tcp" }))
+    expect(await dpPlanned(calls, "Remove container rule: deny 2001:db8:1::7/128 to web on [2001:db8::10]:8080/tcp")).toEqual({
+      path: "/api/v1/hosts/h1/actions/firewall.container.remove/v1/plan",
+      body: { input: { id: deny.id } },
+    })
+    unmount()
+  }
+  dpRender(dpDocker({ rules: [deny] }), {}, { ufwRules: [{ ...row, origin: "manual", comment: `ctr ${deny.id}` }], hostScope: "read" })
+  expect(await screen.findByRole("list", { name: "Container rules without a row" })).toBeTruthy()
+  expect(screen.queryByRole("button", { name: /^Delete container rule/ })).toBeNull()
 })

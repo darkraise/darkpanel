@@ -344,7 +344,7 @@ func keptDenies(cfg fwstate.Config, st dockerState, c change) []core.DiffLine {
 			continue
 		}
 		out = append(out, core.DiffLine{Op: " ", Text: "container rule " + r.ID + " stays stored and applies again once the port is allowed: " + ddfRuleText(r) +
-			". Remove it too with firewall.container.remove"})
+			". Remove it too on the Docker card, or with firewall.container.remove"})
 		for _, o := range all {
 			if row, ok := dockerfw.RuleOf(o.Comment); !ok || row != r.ID || !dockerfw.IsContainerRule(o) {
 				continue
