@@ -314,12 +314,14 @@ func (k dk) intendRestarts(ctx context.Context, env core.Env, cs []dockerapi.Con
 
 // cutOff are those of users, as they and owners were before a run of Compose, that
 // the run left without a network: their owner has started since, and they did not
-// after it.
-func (k dk) cutOff(ctx context.Context, owners, users []dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {
+// after it. A restart also starts the stopped ones of owners, the containers of its
+// project, and one of these may have started before its owner stopped.
+func (k dk) cutOff(ctx context.Context, owners, users []dockerapi.ContainerJSON, restart bool) ([]dockerapi.ContainerJSON, error) {
 	var out []dockerapi.ContainerJSON
 	for _, u := range users {
 		was, ok := ownerIn(owners, u)
-		if !ok || !reconnectable(u) {
+		started := restart && len(notIn(owners, []dockerapi.ContainerJSON{u})) == 0
+		if !ok || !started && !reconnectable(u) {
 			continue
 		}
 		owner, err := k.d.docker.InspectContainer(ctx, was.ID)
@@ -337,11 +339,11 @@ func (k dk) cutOff(ctx context.Context, owners, users []dockerapi.ContainerJSON)
 	return out, nil
 }
 
-// reconnectCutOff restarts what cutOff finds of users and, with chain, then what
+// reconnectCutOff restarts what cutOff finds of users and, after a restart, then what
 // lost its network by that, each container once.
-func (k dk) reconnectCutOff(ctx context.Context, done string, owners, users []dockerapi.ContainerJSON, chain bool) error {
+func (k dk) reconnectCutOff(ctx context.Context, done string, owners, users []dockerapi.ContainerJSON, restart bool) error {
 	for left := users; ; {
-		cut, err := k.cutOff(ctx, owners, left)
+		cut, err := k.cutOff(ctx, owners, left, restart)
 		if err != nil || len(cut) == 0 {
 			return err
 		}
@@ -350,7 +352,7 @@ func (k dk) reconnectCutOff(ctx context.Context, done string, owners, users []do
 			_, waits := ownerIn(cut, c)
 			return waits
 		})
-		if err := notReconnected(done, cut, k.restartAll(ctx, cut, ownTimeout)); err != nil || !chain {
+		if err := notReconnected(done, cut, k.restartAll(ctx, cut, ownTimeout)); err != nil || !restart {
 			return err
 		}
 		left = notIn(cut, left)

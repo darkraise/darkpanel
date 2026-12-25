@@ -319,6 +319,38 @@ func TestComposeReconnectsNetworkUsers(t *testing.T) {
 	}
 }
 
+// Compose starts a stopped container at once, while the one whose network it uses is
+// still stopping: it has the old network then, and none once that one runs again.
+func TestComposeRestartReconnectsAUserThatWasStopped(t *testing.T) {
+	ctx := context.Background()
+	const web, side, outside = "shop-web-1", "shop-side-1", "outside"
+	w := newUpWorld(t)
+	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "container:shop-web-1"}, "web": `+csNginx+`}`, "")
+	w.add("side", 1, nuUses(web), func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil })
+	w.h.docker.put(dkContainer(outside, nuUses(web)))
+	d := &nuDocker{fakeDocker: w.h.docker}
+	k := w.h.dk()
+	k.d.docker = d
+	env := w.h.env("chg1")
+	env.Exec = cuExec{Runner: w.h, before: func(c core.Cmd) {
+		if slices.Contains(c.Args, "restart") {
+			_ = d.RestartContainer(ctx, side, 0)
+			_ = d.RestartContainer(ctx, web, 0)
+		}
+	}}
+	if _, err := k.composeRestart().Handler.Apply(ctx, env, json.RawMessage(cuInput)); err != nil {
+		t.Fatal(err)
+	}
+	owner, _ := d.container(web)
+	user, _ := d.container(side)
+	if !user.State.Running || !startedBefore(owner, user) {
+		t.Errorf("%s started at %s and %s at %s, so it has no network", web, owner.State.StartedAt, side, user.State.StartedAt)
+	}
+	if c, _ := d.container(outside); c.State.Running {
+		t.Error("a stopped container outside the project was started")
+	}
+}
+
 // Of a chain of containers in a project that use the network of the one before, a
 // run of Compose restarts those that its plan says.
 func TestComposeReconnectsAChainAsPlanned(t *testing.T) {
