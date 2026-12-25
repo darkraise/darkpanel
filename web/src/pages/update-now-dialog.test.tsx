@@ -22,6 +22,8 @@ test("a pre-release is refused on Stable, where none is ever published", async (
   screen.getByText("1.0.0-rc.8 is a pre-release: choose Beta.")
   expect(calls).toHaveLength(0)
   await user.click(screen.getByRole("radio", { name: "Beta" }))
+  expect(screen.queryByText("1.0.0-rc.8 is a pre-release: choose Beta.")).toBeNull()
+  expect(screen.getByLabelText("Version").getAttribute("aria-invalid")).toBe("false")
   await user.click(screen.getByRole("button", { name: "Continue" }))
   await waitFor(() => expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { hosts: ["h1"], version: "1.0.0-rc.8", channel: "beta" } }))
 })

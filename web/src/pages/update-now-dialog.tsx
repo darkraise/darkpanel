@@ -37,6 +37,8 @@ export function ReleaseFields({
   onChange: (v: Release) => void
   errors: { version?: string }
 }) {
+  // A value corrected after it was refused is not refused any more.
+  const error = errors.version === undefined ? undefined : releaseError(value)
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -48,12 +50,12 @@ export function ReleaseFields({
           autoFocus
           value={value.version}
           onChange={(e) => onChange({ ...value, version: e.target.value })}
-          aria-invalid={errors.version !== undefined}
-          aria-describedby={errors.version !== undefined ? "release-version-error release-version-hint" : "release-version-hint"}
+          aria-invalid={error !== undefined}
+          aria-describedby={error !== undefined ? "release-version-error release-version-hint" : "release-version-hint"}
         />
-        {errors.version !== undefined && (
+        {error !== undefined && (
           <p id="release-version-error" className="text-sm text-destructive-text">
-            {errors.version}
+            {error}
           </p>
         )}
         <p id="release-version-hint" className="text-xs text-muted-foreground">
