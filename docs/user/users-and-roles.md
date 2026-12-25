@@ -13,7 +13,10 @@ A member's grants each give one of two roles on a target:
   entries, rollouts, alerts and metrics. What some changes recorded is shown to
   admins only: where backups go, what a monitor checks, a DNS record, the users
   and devices of a Headscale server, the hosts and devices of a WireGuard
-  network, and the registry sign-ins of a host.
+  network, and the registry sign-ins of a host. A viewer also reads the
+  logs of the hosts' containers and services, except those of Darkpanel's own
+  services. An application may write passwords or data there, and PostgreSQL
+  logs statements that failed, so make a viewer only of who may read them.
 - `operator` adds the everyday changes on the hosts, such as firewall rules,
   packages, services and containers. It can also:
   - run a [backup plan](modules/backups.md);
