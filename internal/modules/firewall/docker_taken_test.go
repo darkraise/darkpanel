@@ -9,6 +9,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
 )
 
@@ -31,7 +32,7 @@ func TestContainerRuleWhosePlaceIsTaken(t *testing.T) {
 
 // TestARuleByHandInAContainersPlace: "ufw allow 8080/tcp" takes the place of the rule for
 // web's port over IPv6. That stops no change for something else, nor the one that a
-// container with another address needs.
+// container with another address needs, nor the repair of chains that lost their rules.
 func TestARuleByHandInAContainersPlace(t *testing.T) {
 	h := gnOnIPTables(t)
 	h.deePublishV6(t)
@@ -39,10 +40,23 @@ func TestARuleByHandInAContainersPlace(t *testing.T) {
 	h.byHand(t, "allow in proto tcp from any to any port 8080")
 	h.recreate(t, "web", netip.MustParseAddr("172.17.0.77"))
 
+	routedTo := func(addr string) {
+		t.Helper()
+		if rules := deeContainerRules(h.config()); len(rules) != 1 || rules[0].Direction != model.DirRoute || rules[0].To != addr {
+			t.Errorf("UFW's rules for containers are %+v, want the routed one to %s", rules, addr)
+		}
+	}
 	h.passes(t, "once web has another address", rgApply)
-	routed := func(r model.Rule) bool { return r.Direction == model.DirRoute && r.To == "172.17.0.77" }
-	if rules := deeContainerRules(h.config()); len(rules) != 1 || !routed(rules[0]) {
-		t.Errorf("UFW's rules for containers are %+v, want the routed one to the new address", rules)
+	routedTo("172.17.0.77")
+
+	if res := h.restore(fwstate.V4, []byte("*filter\n-F darkpanel-docker-bindings\nCOMMIT\n")); res.ExitCode != 0 {
+		t.Fatal(string(res.Stderr))
+	}
+	h.recreate(t, "web", rgNew)
+	h.passes(t, "once the rules of a chain are gone too", []rcApplied{{pkRepair, `{}`}})
+	routedTo(rgNew.String())
+	if st := deeRead[DockerStatus](t, h.deeHost, "firewall.docker"); st.Health != "ok" || deeBindingLine(h.deeHost, rgNew) == "" {
+		t.Errorf("after the repair: health %s, issues %+v; want ok, with the binding's rule loaded", st.Health, st.Issues)
 	}
 
 	pv, _, err := deePlanApply(t, h.engine(t), "firewall.container.allow", `{"binding":{"selector":"api","hostPort":9090,"proto":"tcp"}}`)

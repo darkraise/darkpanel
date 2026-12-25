@@ -149,11 +149,12 @@ func dockerRepairChange(cfg fwstate.Config, in DockerRepairInput, st dockerState
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: repair the Docker block: %w", err)
 	}
-	ops, err := containerRuleOps(cfg, realizedRules(st), newID)
+	rules, notes := besideOthers(cfg, realizedRules(st), nil)
+	ops, err := containerRuleOps(cfg, rules, newID)
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: repair the container rules: %w", err)
 	}
-	return change{repair: true, reload: true, files: files, ops: ops, discardForeign: in.DiscardForeign && in.Manual}, nil
+	return change{repair: true, reload: true, files: files, ops: ops, notes: notes, discardForeign: in.DiscardForeign && in.Manual}, nil
 }
 
 // ownedChainDiffs reports whether every difference is Darkpanel's alone, so
