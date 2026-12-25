@@ -466,6 +466,30 @@ func TestDumpFailureForgets(t *testing.T) {
 	}
 }
 
+func TestDumpError(t *testing.T) {
+	for name, tt := range map[string]struct{ stderr, want string }{
+		"a table that cannot be read": {`pg_dump: error: Dumping the contents of table "b" failed: PQgetResult() failed.
+pg_dump: detail: Error message from server: ERROR:  could not open file "base/16385/16386": No such file or directory
+HINT:  See the log.
+pg_dump: detail: Command was: COPY public.b (id, t) TO stdout;
+`, `pg_dump: detail: Error message from server: ERROR:  could not open file "base/16385/16386": No such file or directory`},
+		"a statement of many lines": {`pg_dump: error: query failed: ERROR:  permission denied for table b
+pg_dump: detail: Query was: SELECT 'error'
+FROM b
+`, "pg_dump: error: query failed: ERROR:  permission denied for table b"},
+		"PostgreSQL 13": {`pg_dump: error: Error message from server: ERROR:  invalid page in block 0
+pg_dump: error: The command was: COPY public.b (id) TO stdout;
+`, "pg_dump: error: Error message from server: ERROR:  invalid page in block 0"},
+		"mysqldump":        {"mysqldump: [Warning] noise\nmysqldump: Error 2013: Lost connection\n", "mysqldump: Error 2013: Lost connection"},
+		"no error by name": {"noise\nmysqldump: Couldn't execute 'show tables'\n", "mysqldump: Couldn't execute 'show tables'"},
+		"nothing":          {"", ""},
+	} {
+		if got := dumpError([]byte(tt.stderr)); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
+}
+
 // A database that does not say in which encoding to dump it is not dumped,
 // and the others are.
 func TestDumpWithoutAnEncoding(t *testing.T) {

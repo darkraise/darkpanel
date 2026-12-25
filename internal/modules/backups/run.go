@@ -27,6 +27,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -884,10 +885,34 @@ func resticCode(x *resticExit) string {
 // read.
 const filesUnread = "Warning: at least one source file could not be read"
 
+// errorCount is how a restore ends once it has said what went wrong with each
+// file.
+var errorCount = lazyregexp.New(`^Fatal: There were \d+ errors$`)
+
+// fileError begins the line of a restore that says what went wrong with a file.
+const fileError = "ignoring error for "
+
+// neverWritten matches what a restore adds, once it has said why it could not
+// write a file, when it goes on to set that file's owner.
+var neverWritten = lazyregexp.New(`: lchown .*: no such file or directory$`)
+
+// fileReason is the first of a restore's lines that says why it could not
+// restore a file, and "" when none does.
+func fileReason(lines []string) string {
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if reason, ok := strings.CutPrefix(line, fileError); ok && !neverWritten.MatchString(line) {
+			return reason
+		}
+	}
+	return ""
+}
+
 // lastMessage is the last line of restic's stderr that gives a reason: a
 // JSON message's text, or the line itself. For a repository it cannot open
 // restic ends with the location, which gives none, and filesUnread is one only
-// without the lines that name the files.
+// without the lines that name the files, as an errorCount is without a
+// fileReason.
 func lastMessage(stderr, location string) string {
 	last := "restic failed without a message"
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
@@ -915,8 +940,11 @@ func lastMessage(stderr, location string) string {
 				line = m.Error.Message
 			}
 		}
+		if errorCount.MatchString(line) {
+			return cmp.Or(fileReason(lines[:i]), line)
+		}
 		if line != filesUnread {
-			return line
+			return strings.TrimPrefix(line, fileError)
 		}
 		last = line
 	}

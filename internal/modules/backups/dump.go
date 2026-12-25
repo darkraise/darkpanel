@@ -14,6 +14,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/databases"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -186,7 +187,7 @@ func dumpFeed(api databases.Execer, inst databases.Instance, db string) func(ctx
 		case err != nil:
 			return fmt.Errorf("dump %s of instance %s: %w", db, inst.Name, err)
 		case code != 0:
-			return errcode.New(errcode.DatabasesEngineRefused, fmt.Sprintf("the dump of %s in %s exited %d: %s", db, inst.Container, code, lastLine(tail)))
+			return errcode.New(errcode.DatabasesEngineRefused, fmt.Sprintf("the dump of %s in %s exited %d: %s", db, inst.Container, code, dumpError(tail)))
 		}
 		return nil
 	}
@@ -217,9 +218,22 @@ func bytesFeed(b []byte) func(context.Context, io.Writer) error {
 	}
 }
 
-// lastLine is the last line of a command's stderr that says something.
-func lastLine(stderr []byte) string {
+// ranStatement matches where pg_dump, once it has said what went wrong, names
+// the statement it ran, which may take many lines.
+var ranStatement = lazyregexp.New(`(?i)^pg_dump: (?:error|detail): (?:the )?(?:command|query) was: `)
+
+// dumpError is the line of a dump command's stderr that says why it failed: the
+// last one that names an error, or the last one.
+func dumpError(stderr []byte) string {
 	lines := strings.Split(strings.TrimSpace(string(stderr)), "\n")
+	if at := slices.IndexFunc(lines, ranStatement.MatchString); at > 0 {
+		lines = lines[:at]
+	}
+	for _, line := range slices.Backward(lines) {
+		if strings.Contains(strings.ToLower(line), "error") {
+			return strings.TrimSpace(line)
+		}
+	}
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 

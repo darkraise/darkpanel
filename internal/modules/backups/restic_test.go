@@ -290,6 +290,10 @@ func causes(t *testing.T, target controller.Target, said, stderr string) map[str
 func TestCauseHidesTheRepository(t *testing.T) {
 	b2 := controller.Target{Kind: controller.KindB2, Bucket: "panel-backups", Prefix: "fleet", Region: "us-west-004", KeyID: "0012ab"}
 	aws := controller.Target{Kind: controller.KindS3, Endpoint: "https://s3.amazonaws.com", Bucket: "shop-backups", AccessKeyID: "AKIA1"}
+	// How restic 0.20.0 ends a restore that could not write two files.
+	const neverWrote = "ignoring error for /srv/a: lchown /target/srv/a: no such file or directory\n" +
+		"ignoring error for /srv/b: lchown /target/srv/b: no such file or directory\n" +
+		"Summary: Restored 2 / 4 files/dirs (0 B / 15.000 MiB) in 0:00\nFatal: There were 4 errors\n"
 	for _, c := range []struct {
 		name         string
 		target       controller.Target
@@ -325,6 +329,13 @@ func TestCauseHidesTheRepository(t *testing.T) {
 			`{"message_type":"exit_error","code":3,"message":"Warning: at least one source file could not be read"}` + "\n", "failed to save /srv/b: read /srv/b: input/output error"},
 		{"an error of no file", hiddenS3, `{"message_type":"error","error":{"message":"the scan was cut off"},"during":"scan"}`, "the scan was cut off"},
 		{"files it does not name", hiddenS3, "Warning: at least one source file could not be read\n", "Warning: at least one source file could not be read"},
+		{"files a restore could not read", hiddenS3, "ignoring error for /srv/a: ReadFull(<data/1561>): the file does not exist\n" +
+			"ignoring error for /srv/b: ReadFull(<data/27ac>): the file does not exist\n" + neverWrote,
+			"/srv/a: ReadFull(<data/1561>): the file does not exist"},
+		{"files a restore could not give their owner", hiddenS3, "ignoring error for /srv/a: lchown /target/srv/a: operation not permitted\nFatal: There were 1 errors\n",
+			"/srv/a: lchown /target/srv/a: operation not permitted"},
+		{"files a restore did not write, the reason cut off", hiddenS3, neverWrote, "Fatal: There were 4 errors"},
+		{"a count of errors alone", hiddenS3, "Fatal: There were 2 errors\n", "Fatal: There were 2 errors"},
 		{"nothing but the location", hiddenS3, "Is there a repository at the following location?\n" + hiddenS3.Location("web-1"), "restic failed without a message"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
