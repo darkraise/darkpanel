@@ -671,6 +671,10 @@ func TestMySQLGrantedLive(t *testing.T) {
 		granted("shop_eu", true)
 		s.super(t, "", "CREATE USER 'team'@'10.%' IDENTIFIED BY 'Pw0123456789';\nGRANT SELECT ON `stock%`.* TO 'team'@'10.%';\n")
 		granted("stock_2", true)
+		s.super(t, "", "CREATE DATABASE blog;\nCREATE USER 'opt'@'%' IDENTIFIED BY 'Pw0123456789';\nGRANT ALL ON blog.* TO 'opt'@'%' WITH GRANT OPTION;\n")
+		granted("blog", true)
+		s.script(t, dropDatabaseScript(EngineMySQL, "blog", []string{"opt"}, nil))
+		granted("blog", false)
 	})
 }
 

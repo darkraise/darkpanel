@@ -586,12 +586,14 @@ func DatabaseNames(ctx context.Context, api Execer, inst Instance) ([]string, er
 
 // MySQLGranted reports whether an account of the MySQL instance inst has a grant
 // that covers database db, by its name or by a pattern. It need not exist: MySQL
-// keeps the grants on a name.
+// keeps the grants on a name. Grants on all databases do not count, nor does what
+// REVOKE ALL PRIVILEGES leaves of a grant: the option to pass it on.
 func MySQLGranted(ctx context.Context, api Execer, inst Instance, db string) (bool, error) {
 	if !DumpableName(db) {
 		return false, fmt.Errorf("databases: %q cannot stand in a statement", db)
 	}
-	answer, err := execSQL(ctx, api, inst, "", "SELECT COUNT(*) FROM mysql.db WHERE '"+db+"' LIKE db;\n", nil)
+	answer, err := execSQL(ctx, api, inst, "", "SELECT COUNT(*) FROM mysql.db WHERE '"+db+"' LIKE db"+
+		" AND 'Y' IN (Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Execute_priv);\n", nil)
 	if err != nil {
 		return false, err
 	}
