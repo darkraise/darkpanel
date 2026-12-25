@@ -549,8 +549,9 @@ hand. Turn UFW on first.
 
 **Delete** in the rules table removes the container rule behind a row. The Docker card
 lists the container rules that have no row there, each with **Delete**: a deny whose
-allowance is gone, one whose place a rule of yours has, and those that Darkpanel's own
-table realizes where Docker uses nftables.
+allowance is gone, one whose place a rule of yours has, one that waits for a container
+or a port that does not exist yet, those that Darkpanel's own table realizes where
+Docker uses nftables, and all of them while the integration is off.
 
 The forms **Allow** and **Deny** under **Actions** on a container's page in the
 Docker module are the first two actions. They take a plain address as well, for
