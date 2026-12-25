@@ -1,8 +1,10 @@
 package firewall
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -190,6 +192,49 @@ func TestLeftBlockDiscardsForeignRules(t *testing.T) {
 			if got := deeTexts(h, fwstate.V4, "DOCKER-USER"); slices.Contains(got, foreign) {
 				t.Errorf("DOCKER-USER is %q after ufw enable, want the rule gone", got)
 			}
+		}
+	}
+}
+
+// Darkpanel's own rules are none that stop working once Docker uses nftables.
+func TestLeftBlockBesideNFTables(t *testing.T) {
+	h := gnOnIPTables(t)
+	h.byHand(t, "disable")
+	for _, p := range []string{"etc/ufw/after.rules", "etc/ufw/after6.rules"} {
+		h.write("/"+p, deeFile(t, "files/"+p))
+	}
+	h.byHand(t, "--force enable")
+	h.toNFT(t)
+	if len(deeOwnedChains(h.deeHost)) == 0 {
+		t.Fatal("setup: the chains are gone")
+	}
+	stop := func(s string) bool { return strings.Contains(s, "stop working at the next start") }
+	if got := h.issues(t); slices.ContainsFunc(got, stop) {
+		t.Errorf("issues %q; want none about foreign rules", got)
+	}
+	h.addForeign(t, "-I DOCKER-USER -s 203.0.113.9/32 -j RETURN")
+	if got := h.issues(t); !slices.ContainsFunc(got, stop) {
+		t.Errorf("issues %q; want one about the foreign rule", got)
+	}
+}
+
+// The pass that leaves the host alone for foreign rules says so once until they change.
+func TestLeftBlockSkipIsLoggedOnce(t *testing.T) {
+	h := leftHost(t, true)
+	f := h.fw()
+	f.logged = new([]core.DiffLine)
+	var log bytes.Buffer
+	env := h.env()
+	env.Log = slog.New(slog.NewTextHandler(&log, nil))
+	for i, rule := range []string{"-I DOCKER-USER -s 203.0.113.9/32 -j RETURN", "-I DOCKER-USER -s 203.0.113.10/32 -j RETURN"} {
+		h.addForeign(t, rule)
+		for range 2 {
+			if err := f.reconcile(t.Context(), core.TaskContext{Env: env}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := strings.Count(log.String(), "reconcile skipped"); n != i+1 {
+			t.Errorf("%d foreign rules, two passes each: logged %d times, want %d: %s", i+1, n, i+1, log.String())
 		}
 	}
 }
