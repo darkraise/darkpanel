@@ -276,7 +276,7 @@ func (h runHandler) Inverse(ctx context.Context, env core.Env, e core.Effect) (c
 		return core.InverseResult{}, err
 	}
 	if *before.Running {
-		err = h.k.startAgain(ctx, env, id)
+		err = h.k.startAgain(ctx, env, id, stopTimeout)
 	} else {
 		_, err = h.k.d.docker.StopContainer(ctx, id, stopTimeout)
 	}

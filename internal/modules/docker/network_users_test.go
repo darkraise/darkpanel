@@ -550,6 +550,9 @@ func TestUndoOfAComposeRestartWithAUserThatRuns(t *testing.T) {
 		if undone != 2 || !o.State.Running || !u.State.Running || !startedBefore(o, u) {
 			t.Errorf("after the undo of %d effects %s is %+v and %s is %+v, want the user running since after the owner", undone, owner, o.State, user, u.State)
 		}
+		if timeout := d.timeouts[user]; timeout >= 0 {
+			t.Errorf("the undo gave %s %s to stop, want the time that it was made with", user, timeout)
+		}
 	}
 }
 

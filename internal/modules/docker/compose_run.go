@@ -522,7 +522,7 @@ func (v composeVerbUndo) Inverse(ctx context.Context, env core.Env, e core.Effec
 	if err := v.k.refuseHeld(ctx, c); err != nil {
 		return core.InverseResult{}, err
 	}
-	if err := v.k.startAgain(ctx, env, id); err != nil {
+	if err := v.k.startAgain(ctx, env, id, ownTimeout); err != nil {
 		return core.InverseResult{}, v.k.notUndone(ctx, env, e, engineError("container", id, err))
 	}
 	return core.InverseResult{}, nil

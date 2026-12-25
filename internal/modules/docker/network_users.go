@@ -368,9 +368,10 @@ func startedBefore(a, b dockerapi.ContainerJSON) bool {
 }
 
 // startAgain starts container id for an undo, and then restarts the containers that
-// had no network while it was stopped. That one of these fails is in the agent's
-// log alone, because the container that the undo is of is back.
-func (k dk) startAgain(ctx context.Context, env core.Env, id string) error {
+// had no network while it was stopped, each with timeout to stop. That one of these
+// fails is in the agent's log alone, because the container that the undo is of is
+// back.
+func (k dk) startAgain(ctx context.Context, env core.Env, id string, timeout time.Duration) error {
 	started, err := k.d.docker.StartContainer(ctx, id)
 	if err != nil || !started {
 		return err
@@ -380,7 +381,7 @@ func (k dk) startAgain(ctx context.Context, env core.Env, id string) error {
 		return !reconnectable(u) || k.refuseHeld(ctx, u) != nil
 	})
 	if err == nil {
-		err = notReconnected("container "+id+" runs again", users, k.restartAll(ctx, users, stopTimeout))
+		err = notReconnected("container "+id+" runs again", users, k.restartAll(ctx, users, timeout))
 	}
 	if err != nil {
 		env.Log.Error("docker: restart the containers that use the network of one that an undo started", "container", id, "error", err)
