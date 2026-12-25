@@ -120,7 +120,7 @@ func instanceDatabases(ctx context.Context, api databases.Execer, inst databases
 }
 
 // noGrants says how the users of a MySQL instance get into database t.db, "" when
-// one of them has a grant that covers it. A dump holds no grants, and a drop by the
+// one of them has a grant for it. A dump holds no grants, and a drop by the
 // databases module takes them back.
 func noGrants(ctx context.Context, api databases.Execer, t inplaceTarget, snap resticSnapshot, secrets []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, instanceAskTimeout)
@@ -132,10 +132,10 @@ func noGrants(ctx context.Context, api databases.Execer, t inplaceTarget, snap r
 	case granted:
 		return "", nil
 	case t.db != t.source || snap.Unconfirmed:
-		return fmt.Sprintf("no user of instance %s has a grant on database %s; add one with databases.user.create, or give one a grant by hand", t.inst.Name, t.db), nil
+		return fmt.Sprintf("no grant in instance %s is for database %s, so only users with rights on all databases get in; add a user with databases.user.create, or give one a grant by hand", t.inst.Name, t.db), nil
 	}
-	return fmt.Sprintf("no user of instance %s has a grant on database %s: a drop by Darkpanel takes them back, and the dump holds none. "+
-		"To give them back, restore the snapshot %q of the same backup run in place", t.inst.Name, t.db, t.inst.Name+" globals"), nil
+	return fmt.Sprintf("no grant in instance %s is for database %s, so only users with rights on all databases get in. "+
+		"A drop by Darkpanel takes such grants back, and the dump holds none. To give them back, restore the snapshot %q of the same backup run in place", t.inst.Name, t.db, t.inst.Name+" globals"), nil
 }
 
 // notAnswering is the refusal of a restore into an instance that was asked

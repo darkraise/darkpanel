@@ -101,7 +101,7 @@ export interface RestoredInplace {
   preRestoreSnapshot?: string
   // The materialized views that were restored without their rows.
   viewsNotFilled?: string[]
-  // That no user of MySQL has a grant on the database, and how to give one.
+  // That no grant of MySQL is for the database, and how to give one.
   noGrants?: string
 }
 

@@ -331,10 +331,10 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		gone, unnamed bool
 		newName, says string
 	}{
-		"dropped":                   {gone: true, says: `no user of instance my1 has a grant on database shop: a drop by Darkpanel takes them back, and the dump holds none. To give them back, restore the snapshot "my1 globals" of the same backup run in place`},
+		"dropped":                   {gone: true, says: `no grant in instance my1 is for database shop, so only users with rights on all databases get in. A drop by Darkpanel takes such grants back, and the dump holds none. To give them back, restore the snapshot "my1 globals" of the same backup run in place`},
 		"restored before":           {says: `restore the snapshot "my1 globals"`},
-		"new":                       {newName: "shop_copy", says: "no user of instance my1 has a grant on database shop_copy; add one with databases.user.create, or give one a grant by hand"},
-		"new, from a dump unproven": {gone: true, unnamed: true, newName: "shop", says: "on database shop; add one with databases.user.create"},
+		"new":                       {newName: "shop_copy", says: "no grant in instance my1 is for database shop_copy, so only users with rights on all databases get in; add a user with databases.user.create, or give one a grant by hand"},
+		"new, from a dump unproven": {gone: true, unnamed: true, newName: "shop", says: "get in; add a user with databases.user.create"},
 	} {
 		t.Run("the plan and the result name a database without a grant: "+name, func(t *testing.T) {
 			r, in := start(t, func(r *dbRig) {

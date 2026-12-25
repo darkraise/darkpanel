@@ -682,8 +682,8 @@ describe("materialized views without rows", () => {
   }, 20_000)
 })
 
-describe("a MySQL database that no user has a grant on", () => {
-  const noGrants = "no user of instance shop-db has a grant on database shop"
+describe("a MySQL database that no grant is for", () => {
+  const noGrants = "no grant in instance shop-db is for database shop"
   const output = { snapshot: "4f9c2a1b7d55", kind: "database", targets: ["shop-db/shop"], noGrants }
 
   test.each([
