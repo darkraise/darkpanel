@@ -645,9 +645,6 @@ func TestMySQLDefinersLive(t *testing.T) {
 	})
 }
 
-// The commands of the guide's way to a new major version, typed as they stand
-// there, copy a database to a server of the newest series, and load the file
-// of a dump.
 // A drop takes back the grants on the database, and the globals of before give them back.
 func TestMySQLGrantedLive(t *testing.T) {
 	liveMajors(t, EngineMySQL, func(t *testing.T, s liveServer) {
@@ -677,6 +674,9 @@ func TestMySQLGrantedLive(t *testing.T) {
 	})
 }
 
+// The commands of the guide's way to a new major version, typed as they stand
+// there, copy a database to a server of the newest series, and load the file
+// of a dump.
 func TestGuideMovesToANewMajorLive(t *testing.T) {
 	page, err := os.ReadFile("../../../docs/user/modules/databases.md")
 	if err != nil {
