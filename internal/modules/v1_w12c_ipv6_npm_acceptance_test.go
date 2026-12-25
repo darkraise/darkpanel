@@ -67,7 +67,8 @@ func TestA27_GeneratedDeployPublicCommandPlansV2WithFirewallAndIPv6(t *testing.T
 		}
 	}
 
-	root.SetArgs([]string{"npm", "instance", "deploy-public", "--host-id", "h1", "--acme-email", "ops@example.com",
+	const hostID = "01M54VR9SG73GX5E56MBCZC941"
+	root.SetArgs([]string{"npm", "instance", "deploy-public", "--host-id", hostID, "--acme-email", "ops@example.com",
 		"--integration=false", "--firewall=true", "--ipv6=true", "--yes", "--url", srv.URL})
 	_ = root.Execute()
 
@@ -85,7 +86,7 @@ func TestA27_GeneratedDeployPublicCommandPlansV2WithFirewallAndIPv6(t *testing.T
 	if err := json.Unmarshal(bodies[0], &req); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"hostId": "h1", "acmeEmail": "ops@example.com", "integration": false, "firewall": true, "ipv6": true}
+	want := map[string]any{"hostId": hostID, "acmeEmail": "ops@example.com", "integration": false, "firewall": true, "ipv6": true}
 	if !reflect.DeepEqual(req.Input, want) {
 		t.Errorf("plan input %v, want %v", req.Input, want)
 	}
