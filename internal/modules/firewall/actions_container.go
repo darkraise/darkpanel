@@ -236,6 +236,7 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 
 	c := change{rowsAdd: add, rowsDel: del}
 	var desired []model.Rule
+	var held []dockerfw.Held
 	if st.cfg.Enabled {
 		st.rows = rows
 		st.realized = dockerfw.Realize(rows, st.facts, st.cfg.Settings)
@@ -252,9 +253,9 @@ func containerChange(env core.Env, cfg fwstate.Config, st dockerState, ops []Con
 			}
 		}
 		c.reload = len(c.files) > 0 || st.stray()
-		desired, c.notes = besideOthers(cfg, realizedRules(st), add)
+		desired, held, c.notes = besideOthers(cfg, realizedRules(st), add)
 	}
-	ruleOps, err := containerRuleOps(cfg, desired, newID)
+	ruleOps, err := containerRuleOps(cfg, desired, held, newID)
 	if err != nil {
 		return change{}, err
 	}

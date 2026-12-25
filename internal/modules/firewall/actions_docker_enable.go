@@ -174,7 +174,7 @@ func dockerEnableChange(env core.Env, cfg fwstate.Config, cur fwstate.Loaded, st
 	if err != nil {
 		return change{}, err
 	}
-	ops, err := containerRuleOps(cfg, realizedRules(st), newULID(env))
+	ops, err := containerRuleOps(cfg, realizedRules(st), nil, newULID(env))
 	if err != nil {
 		return change{}, err
 	}
@@ -229,7 +229,7 @@ func dockerDisableChange(env core.Env, cfg fwstate.Config, st dockerState) (chan
 	if err != nil {
 		return change{}, err
 	}
-	ops, err := containerRuleOps(cfg, nil, newULID(env))
+	ops, err := containerRuleOps(cfg, nil, nil, newULID(env))
 	if err != nil {
 		return change{}, err
 	}

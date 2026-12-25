@@ -149,8 +149,8 @@ func dockerRepairChange(cfg fwstate.Config, in DockerRepairInput, st dockerState
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: repair the Docker block: %w", err)
 	}
-	rules, notes := besideOthers(cfg, realizedRules(st), nil)
-	ops, err := containerRuleOps(cfg, rules, newID)
+	rules, held, notes := besideOthers(cfg, realizedRules(st), nil)
+	ops, err := containerRuleOps(cfg, rules, held, newID)
 	if err != nil {
 		return change{}, fmt.Errorf("firewall: repair the container rules: %w", err)
 	}

@@ -135,27 +135,11 @@ func (h *rsHost) settle(t *testing.T, nft bool) error {
 			}
 		}
 	}
-	newID := func() string { h.ids++; return roULID(1000 + h.ids) }
-	have := rsHeld(h.cfg)
-	ops, err := RuleOps(have, want, newID)
+	ops, err := RuleOps(rsHeld(h.cfg), want, nil, h.newID)
 	if err != nil {
 		return err
 	}
-	for _, op := range ops {
-		args := []string(nil)
-		switch {
-		case op.Add == nil:
-			at := slices.IndexFunc(have, func(r model.Rule) bool { return r.ID == op.Delete })
-			args = model.DeleteArgs(have[at])
-		case op.Insert > 0:
-			args = model.InsertArgs(op.Insert, *op.Add)
-		default:
-			args = model.AddArgs(*op.Add)
-		}
-		if h.cfg, err = predict.Edit(h.cfg, args); err != nil {
-			t.Fatalf("%s: ufw %q: %v", h, args, err)
-		}
-	}
+	h.run(t, ops)
 	after := rsHeld(h.cfg)
 	for _, family := range []model.Family{model.FamilyV4, model.FamilyV6} {
 		var labels []string
@@ -168,10 +152,40 @@ func (h *rsHost) settle(t *testing.T, nft bool) error {
 			t.Fatalf("%s: UFW holds the rules %q, want %q", h, got, labels)
 		}
 	}
-	if again, err := RuleOps(after, want, newID); err != nil || len(again) > 0 {
+	if again, err := RuleOps(after, want, nil, h.newID); err != nil || len(again) > 0 {
 		t.Fatalf("%s: a second pass wants\n%s (%v)", h, roShow(again), err)
 	}
 	return nil
+}
+
+func (h *rsHost) newID() string { h.ids++; return roULID(1000 + h.ids) }
+
+// run has ufw take ops.
+func (h *rsHost) run(t *testing.T, ops []RuleOp) {
+	t.Helper()
+	have := rsHeld(h.cfg)
+	for _, op := range ops {
+		args := []string(nil)
+		switch {
+		case op.Add == nil:
+			at := slices.IndexFunc(have, func(r model.Rule) bool { return r.ID == op.Delete })
+			args = model.DeleteArgs(have[at])
+		case op.Insert > 0:
+			args = model.InsertArgs(op.Insert, *op.Add)
+		default:
+			args = model.AddArgs(*op.Add)
+		}
+		h.ufw(t, args)
+	}
+}
+
+func (h *rsHost) ufw(t *testing.T, args []string) {
+	t.Helper()
+	next, err := predict.Edit(h.cfg, args)
+	if err != nil {
+		t.Fatalf("%s: ufw %q: %v", h, args, err)
+	}
+	h.cfg = next
 }
 
 // load is what the kernel holds of one family: Docker's and UFW's rules around the block
@@ -362,6 +376,26 @@ func TestEverySmallSetOfContainerRules(t *testing.T) {
 	}
 }
 
+// rsAllowCIFS is cfg after "ufw allow CIFS", an application of two protocols: two lines in
+// each file, which ufw counts as one.
+func rsAllowCIFS(t *testing.T, cfg fwstate.Config) fwstate.Config {
+	t.Helper()
+	for _, ports := range []string{"udp 137,138", "tcp 139,445"} {
+		for v6, dst := range map[bool]string{false: "0.0.0.0/0", true: "::/0"} {
+			tuple, err := model.ParseTuple("### tuple ### allow "+ports+" "+dst+" any "+dst+" CIFS - in", v6)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v6 {
+				cfg.Rules6 = append(slices.Clone(cfg.Rules6), tuple)
+			} else {
+				cfg.Rules4 = append(slices.Clone(cfg.Rules4), tuple)
+			}
+		}
+	}
+	return cfg
+}
+
 // TestSmallSetsBesideARuleOfTheUser: a rule of the user's for the same traffic is named,
 // whether it was there first or took the place of Darkpanel's by hand. Beside any other a
 // second pass changes nothing, and somebody whom the container rules do not name gets in,
@@ -379,21 +413,8 @@ func TestSmallSetsBesideARuleOfTheUser(t *testing.T) {
 		t.Run(user, func(t *testing.T) {
 			t.Parallel()
 			add := func(cfg fwstate.Config) fwstate.Config {
-				if user == "allow CIFS" { // an application of two protocols: two lines in each file, which ufw counts as one
-					for _, ports := range []string{"udp 137,138", "tcp 139,445"} {
-						for v6, dst := range map[bool]string{false: "0.0.0.0/0", true: "::/0"} {
-							tuple, err := model.ParseTuple("### tuple ### allow "+ports+" "+dst+" any "+dst+" CIFS - in", v6)
-							if err != nil {
-								t.Fatal(err)
-							}
-							if v6 {
-								cfg.Rules6 = append(slices.Clone(cfg.Rules6), tuple)
-							} else {
-								cfg.Rules4 = append(slices.Clone(cfg.Rules4), tuple)
-							}
-						}
-					}
-					return cfg
+				if user == "allow CIFS" {
+					return rsAllowCIFS(t, cfg)
 				}
 				next, err := predict.Edit(cfg, strings.Fields(user))
 				if err != nil {

@@ -2,6 +2,7 @@ package dockerfw
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
@@ -24,9 +25,117 @@ func (e *TakenError) Error() string {
 	return "dockerfw: a container rule would take over the rule " + e.Rule.ID + ": ufw keeps one rule per tuple"
 }
 
+// Held is a desired rule that UFW does not hold because By, which is no container rule,
+// has its place.
+type Held struct{ Rule, By model.Rule }
+
+// Beside returns the desired rules that UFW has a place for beside those of current that
+// are no container rules, and the others.
+func Beside(current, desired []model.Rule) (rest []model.Rule, held []Held) {
+	for _, r := range desired {
+		at := slices.IndexFunc(current, func(c model.Rule) bool { return !IsContainerRule(c) && roSameTuple(c, r) })
+		if at < 0 {
+			rest = append(rest, r)
+		} else {
+			held = append(held, Held{Rule: r, By: current[at]})
+		}
+	}
+	return rest, held
+}
+
+func letsIn(r model.Rule) bool { return r.Action == model.ActionAllow || r.Action == model.ActionLimit }
+
+// Replaced reports whether By does with the traffic what the container rule would.
+func (h Held) Replaced() bool { return letsIn(h.Rule) == letsIn(h.By) }
+
+// Passed returns the rules among current, those of both families in the order of their
+// files, that leave a denial without effect: with a denial held, what lets somebody in in
+// front of By, and with an allowance held, the denials of containers behind By. Only UFW's
+// incoming rules decide by their order alone: the chain of a binding refuses its denied
+// sources before a routed rule is asked.
+func (h Held) Passed(current []model.Rule) []model.Rule {
+	if h.Rule.Direction != model.DirIn || !h.Replaced() {
+		return nil
+	}
+	var out []model.Rule
+	inFront := true
+	for _, c := range current {
+		if !IsContainerRule(c) && roSameTuple(c, h.Rule) {
+			inFront = false
+			continue
+		}
+		if c.Direction != model.DirIn || roPort(c) != roPort(h.Rule) || !roOverlap(c.From, h.Rule.From) || !roOverlap(c.To, h.Rule.To) {
+			continue
+		}
+		if letsIn(h.Rule) && !inFront && !letsIn(c) && IsContainerRule(c) || !letsIn(h.Rule) && inFront && letsIn(c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func roOverlap(a, b string) bool {
+	p, okP := roPrefix(a)
+	q, okQ := roPrefix(b)
+	return !okP || !okQ || p.Overlaps(q)
+}
+
+// roPrefix is the range of a rule's address, not ok for any.
+func roPrefix(s string) (netip.Prefix, bool) {
+	if a, err := netip.ParseAddr(s); err == nil {
+		return netip.PrefixFrom(a, a.BitLen()), true
+	}
+	p, err := netip.ParsePrefix(s)
+	return p, err == nil
+}
+
+// roPort is what an incoming rule of a container is for in its family.
+func roPort(r model.Rule) string { return string(r.Family) + " " + string(r.Proto) + " " + r.ToPort }
+
 // roEntry is a rule in the numbering list of one family: des is the index of
-// the desired rule it keeps, or -1 for a rule that is not a desired one.
-type roEntry struct{ des int }
+// the desired rule it keeps, or -1 for a rule that is not a desired one, and cur its
+// number in current then, from 1.
+type roEntry struct{ des, cur int }
+
+// roBounds says where a desired rule may stand among the rules of others: behind the one
+// with the number after in current and in front of the one with the number before, 0 for
+// anywhere. Only the desired rules of one group keep an order among each other.
+type roBounds struct {
+	group         string
+	after, before int
+}
+
+// roBound returns the bounds of each desired rule. A rule of somebody else that has the
+// place of a container rule stands for it: allowances go behind a denial, and denials in
+// front of what lets in. The rules for such a port are a group of their own, so that
+// those of other ports stay where they are.
+func roBound(current, des []model.Rule, held []Held) []roBounds {
+	out := make([]roBounds, len(des))
+	for i, d := range des {
+		out[i].group = string(d.Family)
+	}
+	for _, h := range held {
+		h.Rule = h.Rule.Normalize()
+		if h.Rule.Direction != model.DirIn || !h.Replaced() {
+			continue
+		}
+		at := 1 + slices.IndexFunc(current, func(c model.Rule) bool { return !IsContainerRule(c) && roSameTuple(c, h.Rule) })
+		for i, d := range des {
+			if d.Direction != model.DirIn || roPort(d) != roPort(h.Rule) {
+				continue
+			}
+			b := &out[i]
+			b.group = roPort(d)
+			switch {
+			case letsIn(d) && !letsIn(h.By):
+				b.after = max(b.after, at)
+			case !letsIn(d) && letsIn(h.By) && (b.before == 0 || at < b.before):
+				b.before = at
+			}
+		}
+	}
+	return out
+}
 
 // RuleOps returns the operations that bring the container rules in current,
 // the configured rules of both families, to desired. In current the rules of
@@ -34,15 +143,16 @@ type roEntry struct{ des int }
 // each. A desired rule equal to a current container rule in every field but its
 // ID is kept; every other current container rule is deleted and every missing
 // desired rule is added at the position that makes UFW's order match desired's.
-// Other rules are never deleted or moved. It is pure; newID mints the ID of each
-// added rule.
-func RuleOps(current []model.Rule, desired []model.Rule, newID func() string) ([]RuleOp, error) {
+// Other rules are never deleted or moved. held are the container rules whose place
+// others have, as Beside returns them: a denial stays effective beside those. It is
+// pure; newID mints the ID of each added rule.
+func RuleOps(current, desired []model.Rule, held []Held, newID func() string) ([]RuleOp, error) {
 	des, err := roDesired(current, desired)
 	if err != nil {
 		return nil, err
 	}
 	for _, c := range current {
-		if roIsContainer(c) && c.Raw != "" {
+		if IsContainerRule(c) && c.Raw != "" {
 			return nil, fmt.Errorf("dockerfw: container rule %s is outside the model and cannot be changed", c.ID)
 		}
 	}
@@ -51,32 +161,40 @@ func RuleOps(current []model.Rule, desired []model.Rule, newID func() string) ([
 	for j := range keeps {
 		keeps[j] = -1
 	}
-	last := map[model.Family]int{}
+	bounds := roBound(current, des, held)
+	last := map[string]int{}
 	for i, d := range des {
 		for j, c := range current {
-			if keeps[j] >= 0 || !roIsContainer(c) || roKey(c) != roKey(d) {
+			if keeps[j] >= 0 || !IsContainerRule(c) || roKey(c) != roKey(d) {
 				continue
 			}
-			if j+1 > last[d.Family] {
+			b := bounds[i]
+			if j+1 > max(last[b.group], b.after) && (b.before == 0 || j+1 < b.before) {
 				keeps[j] = i
-				last[d.Family] = j + 1
+				last[b.group] = j + 1
 			}
 			break
 		}
 	}
-	adds, beyond := roPlace(current, des, keeps)
+	front := map[string]bool{}
+	adds, beyond := roPlace(current, des, keeps, bounds, front)
 	for beyond >= 0 {
+		b := bounds[beyond]
+		front[b.group] = b.before > 0
 		for j, k := range keeps {
-			if k > beyond && des[k].Family == des[beyond].Family {
+			if k < 0 || bounds[k].group != b.group {
+				continue
+			}
+			if b.before > 0 && bounds[k].before > 0 || b.before == 0 && k > beyond {
 				keeps[j] = -1
 			}
 		}
-		adds, beyond = roPlace(current, des, keeps)
+		adds, beyond = roPlace(current, des, keeps, bounds, front)
 	}
 
 	var ops []RuleOp
 	for j, c := range current {
-		if roIsContainer(c) && keeps[j] < 0 {
+		if IsContainerRule(c) && keeps[j] < 0 {
 			ops = append(ops, RuleOp{Delete: c.ID})
 		}
 	}
@@ -100,16 +218,18 @@ type roAddition struct{ des, insert int }
 // beyond its own count of a family's rules, which has an application's rule of several
 // protocols once, though its file has a line for each. For a rule that would stand there
 // in front of kept ones beyond is its index in des, and those have to be added again
-// behind it; otherwise beyond is -1.
-func roPlace(current, des []model.Rule, keeps []int) (adds []roAddition, beyond int) {
+// behind it. It is that of a denial, too, that ufw cannot put right in front of a rule of
+// somebody else: the denials of its group have to go to the very front then. Otherwise
+// beyond is -1.
+func roPlace(current, des []model.Rule, keeps []int, bounds []roBounds, front map[string]bool) (adds []roAddition, beyond int) {
 	lists := map[model.Family][]roEntry{}
 	for j, c := range current {
-		if roIsContainer(c) && keeps[j] < 0 {
+		if IsContainerRule(c) && keeps[j] < 0 {
 			continue
 		}
 		for _, f := range []model.Family{model.FamilyV4, model.FamilyV6} {
 			if c.Family == f || c.Family == model.FamilyBoth {
-				lists[f] = append(lists[f], roEntry{des: keeps[j]})
+				lists[f] = append(lists[f], roEntry{des: keeps[j], cur: j + 1})
 			}
 		}
 	}
@@ -118,15 +238,15 @@ func roPlace(current, des []model.Rule, keeps []int) (adds []roAddition, beyond 
 		if slices.Contains(keeps, i) {
 			continue
 		}
-		list := lists[d.Family]
-		p, insert := roPosition(list, des, i), 0
+		list, b := lists[d.Family], bounds[i]
+		p, insert := roPosition(list, bounds, i, front[b.group]), 0
 		switch {
 		case p < len(list)-apart[d.Family]:
 			insert = p + 1
 			if d.Family == model.FamilyV6 {
 				insert += len(lists[model.FamilyV4]) - apart[model.FamilyV4]
 			}
-		case slices.ContainsFunc(list[p:], func(e roEntry) bool { return e.des >= 0 }):
+		case b.before > 0 || slices.ContainsFunc(list[p:], func(e roEntry) bool { return e.des >= 0 && bounds[e.des].group == b.group }):
 			return nil, i
 		default:
 			p = len(list)
@@ -167,7 +287,7 @@ func roDesired(current, desired []model.Rule) ([]model.Rule, error) {
 			continue
 		}
 		for _, c := range current {
-			if !roIsContainer(c) && roSameTuple(c, r) {
+			if !IsContainerRule(c) && roSameTuple(c, r) {
 				return nil, &TakenError{Rule: c}
 			}
 		}
@@ -176,9 +296,9 @@ func roDesired(current, desired []model.Rule) ([]model.Rule, error) {
 	return des, nil
 }
 
-// roIsContainer reports whether r is one of the rules the container rules
+// IsContainerRule reports whether r is one of the rules the container rules
 // own: a Darkpanel rule whose label names a container rule.
-func roIsContainer(r model.Rule) bool {
+func IsContainerRule(r model.Rule) bool {
 	_, ok := RuleOf(r.Comment)
 	return ok && (r.Origin == "" || r.Origin == model.OriginDarkpanel)
 }
@@ -214,24 +334,39 @@ func roKey(r model.Rule) model.Rule {
 }
 
 // roPosition returns the 0-based index at which desired rule i enters list:
-// right after the nearest earlier desired rule of its family the list
-// holds, else at the nearest later one, else at the end.
-func roPosition(list []roEntry, des []model.Rule, i int) int {
-	for k := i - 1; k >= 0; k-- {
-		if des[k].Family != des[i].Family {
-			continue
+// right after the nearest earlier desired rule of its group the list
+// holds, else at the nearest later one, else at the end, or at the start for front, and
+// within its bounds.
+func roPosition(list []roEntry, bounds []roBounds, i int, front bool) int {
+	b, p := bounds[i], len(list)
+	if front {
+		p = 0
+	}
+	near := func(k int) int {
+		if bounds[k].group != b.group {
+			return -1
 		}
-		if at := slices.Index(list, roEntry{des: k}); at >= 0 {
-			return at + 1
+		return slices.IndexFunc(list, func(e roEntry) bool { return e.des == k })
+	}
+	earlier := -1
+	for k := i - 1; k >= 0 && earlier < 0; k-- {
+		earlier = near(k)
+	}
+	if earlier >= 0 {
+		p = earlier + 1
+	}
+	for k := i + 1; k < len(bounds) && earlier < 0 && !front; k++ {
+		if at := near(k); at >= 0 {
+			p = at
+			break
 		}
 	}
-	for k := i + 1; k < len(des); k++ {
-		if des[k].Family != des[i].Family {
-			continue
-		}
-		if at := slices.Index(list, roEntry{des: k}); at >= 0 {
-			return at
-		}
+	number := func(cur int) int { return slices.IndexFunc(list, func(e roEntry) bool { return e.cur == cur }) }
+	if b.after > 0 {
+		p = max(p, number(b.after)+1)
 	}
-	return len(list)
+	if b.before > 0 {
+		p = min(p, number(b.before))
+	}
+	return p
 }

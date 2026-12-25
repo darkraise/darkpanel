@@ -265,7 +265,7 @@ func TestRoRuleOps(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			calls := 0
-			got, err := RuleOps(tt.current, tt.desired, roSeq(500, &calls))
+			got, err := RuleOps(tt.current, tt.desired, nil, roSeq(500, &calls))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -344,7 +344,7 @@ func TestRoRuleOpsRefuses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ops, err := RuleOps(tt.current, tt.desired, tt.newID)
+			ops, err := RuleOps(tt.current, tt.desired, nil, tt.newID)
 			if err == nil {
 				t.Fatalf("no error, operations:\n%s", roShow(ops))
 			}

@@ -235,7 +235,7 @@ func (f fw) forBackend(cfg fwstate.Config, cur fwstate.Loaded, st dockerState, n
 	if files, err = blockFiles(cfg, st, true); err != nil {
 		return nil, cfg, err
 	}
-	ops, err := containerRuleOps(cfg, realizedRules(st), newID)
+	ops, err := containerRuleOps(cfg, realizedRules(st), nil, newID)
 	if err != nil {
 		return nil, cfg, err
 	}

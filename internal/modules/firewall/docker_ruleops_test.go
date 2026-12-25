@@ -141,7 +141,7 @@ func TestDroContainerRuleOps(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := containerRuleOps(tt.cfg, tt.desired, droSeq(500))
+			got, err := containerRuleOps(tt.cfg, tt.desired, nil, droSeq(500))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,7 +159,7 @@ func TestDroContainerRuleOps(t *testing.T) {
 // that is not a ULID, is returned as a firewall error and no operation
 // comes with it.
 func TestDroContainerRuleOpsError(t *testing.T) {
-	ops, err := containerRuleOps(droConfig(t, fhRule3000v4), []model.Rule{droRoute(model.ActionAllow, model.Any, droULID(1))},
+	ops, err := containerRuleOps(droConfig(t, fhRule3000v4), []model.Rule{droRoute(model.ActionAllow, model.Any, droULID(1))}, nil,
 		func() string { return "not-a-ulid" })
 	if err == nil || !strings.HasPrefix(err.Error(), "firewall:") || !strings.Contains(err.Error(), "dockerfw:") {
 		t.Errorf("containerRuleOps = %v, want a firewall error that wraps the dockerfw one", err)
@@ -192,7 +192,7 @@ func TestDroBesideARuleForBothFamilies(t *testing.T) {
 	}
 
 	cfg := config("8080", "### tuple ### allow tcp 8080 ::/0 any ::/0 in comment="+hex.EncodeToString([]byte(model.Tag(droULID(100), allow.Comment))))
-	got, err := containerRuleOps(cfg, []model.Rule{deny, allow}, droSeq(500))
+	got, err := containerRuleOps(cfg, []model.Rule{deny, allow}, nil, droSeq(500))
 	if want := model.InsertArgs(2, droWithID(deny, droULID(500))); err != nil || len(got) != 1 || !reflect.DeepEqual(got[0].Args, want) {
 		t.Errorf("operations %+v, %v; want one of ufw %q", got, err, want)
 	}
@@ -202,7 +202,7 @@ func TestDroBesideARuleForBothFamilies(t *testing.T) {
 		rules[0].Proto = model.ProtoTCP
 	}
 	named := "delete it first: rule " + model.Merge(cfg.Rules4, cfg.Rules6)[0].ID + " (manual): allow in proto tcp from any to any port 8080"
-	if _, err = containerRuleOps(cfg, []model.Rule{allow}, droSeq(500)); err == nil || !strings.HasSuffix(errcode.From(err).Detail, named) {
+	if _, err = containerRuleOps(cfg, []model.Rule{allow}, nil, droSeq(500)); err == nil || !strings.HasSuffix(errcode.From(err).Detail, named) {
 		t.Errorf("the refusal is %v, want it to end with %q", err, named)
 	}
 }

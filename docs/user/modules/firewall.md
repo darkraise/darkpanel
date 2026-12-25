@@ -548,10 +548,27 @@ everyone, with or without a rule and with both of Docker's backends. A plain rul
 of yours for the same port, such as `ufw allow 8080/tcp` or a `deny`, stands in
 the place of that one. Allowing the port is then refused with
 `request.invalid_input`, which names the rule: delete it first. So is turning the
-integration on while an allowance of the port is stored. Such a rule that you add
-later with `ufw` itself takes the place of Darkpanel's and decides about the port
-from then on. The rules for all other ports still follow the containers. Plans and
-the agent's log name your rule, and Darkpanel's comes back once you delete it.
+integration on while an allowance of the port is stored.
+
+Such a rule that you add later with `ufw` itself takes the place of Darkpanel's.
+Darkpanel never deletes or moves it, and the rules for all other ports still follow
+the containers. What counts then depends on the two rules:
+
+| Your rule | In the place of | Who gets in |
+|---|---|---|
+| `allow` | an allowance | As before. Whom a container rule denies stays out: Darkpanel puts its deny in front of your rule. |
+| `deny` or `reject` | a deny | As before. Darkpanel puts its allowances of the port behind your rule. |
+| `allow` or `limit` | a deny | Those whom your rule allows, although the container rule denies them. |
+| `deny` or `reject` | an allowance | Your rule keeps out those whom it names. |
+
+Delete your rule to have Darkpanel's back within 5 minutes, or at once with
+`firewall.containers.apply` and an empty list. After a `ufw` command that adds or
+deletes such a rule, a denied address can get in until the reconcile task has put the
+rules in order, 5 minutes at most.
+
+For what is forwarded to a container only the last row matters: Darkpanel refuses a
+denied address before UFW's routed rules are asked. Plans and the agent's log name
+your rule as well.
 
 A change that adds or removes more than 20 rules for containers, such as after a
 restart of many projects, does not call `ufw` for each. It writes them into

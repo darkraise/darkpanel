@@ -25,10 +25,10 @@ func newULID(env core.Env) func() string {
 }
 
 // containerRuleOps returns the ufw operations that bring cfg's container
-// rules to desired, in the order dockerfw.RuleOps gives them; newID mints
-// the id of each added rule. It reads no host state.
-func containerRuleOps(cfg fwstate.Config, desired []model.Rule, newID func() string) ([]ufwOp, error) {
-	steps, err := dockerfw.RuleOps(slices.Concat(model.Merge(cfg.Rules4, nil), model.Merge(nil, cfg.Rules6)), desired, newID)
+// rules to desired beside those held, in the order dockerfw.RuleOps gives them; newID
+// mints the id of each added rule. It reads no host state.
+func containerRuleOps(cfg fwstate.Config, desired []model.Rule, held []dockerfw.Held, newID func() string) ([]ufwOp, error) {
+	steps, err := dockerfw.RuleOps(familyOrder(cfg), desired, held, newID)
 	if taken, ok := errors.AsType[*dockerfw.TakenError](err); ok {
 		// The rules table has a rule for both families once, with an id of its own.
 		for _, r := range model.Merge(cfg.Rules4, cfg.Rules6) {
@@ -75,25 +75,53 @@ func containerRuleOps(cfg fwstate.Config, desired []model.Rule, newID func() str
 	return ops, nil
 }
 
-// besideOthers is desired without the rules whose place in UFW a rule has that is no
-// container rule, as after a "ufw allow 8080/tcp" by hand, and a line for each of them. A
-// change that is not about them has to go on: what a container with another address needs
-// would be missing otherwise. Those of the container rules added stay in, so that
-// containerRuleOps refuses them.
-func besideOthers(cfg fwstate.Config, desired []model.Rule, added []dockerfw.ContainerRule) ([]model.Rule, []core.DiffLine) {
-	others := slices.DeleteFunc(model.Merge(cfg.Rules4, cfg.Rules6), func(r model.Rule) bool {
-		_, container := dockerfw.RuleOf(r.Comment)
-		return container && r.Origin == model.OriginDarkpanel
+// besideOthers splits desired by whether UFW has a place for the rule or a rule that is no
+// container rule has it, as after a "ufw allow 8080/tcp" by hand, with a line for each of
+// the latter. A change that is not about them has to go on: what a container with another
+// address needs would be missing otherwise. Those of the container rules added stay in, so
+// that containerRuleOps refuses them.
+func besideOthers(cfg fwstate.Config, desired []model.Rule, added []dockerfw.ContainerRule) ([]model.Rule, []dockerfw.Held, []core.DiffLine) {
+	isAdded := func(r model.Rule) bool {
+		row, _ := dockerfw.RuleOf(r.Comment)
+		return slices.ContainsFunc(added, func(a dockerfw.ContainerRule) bool { return a.ID == row })
+	}
+	_, held := dockerfw.Beside(model.Merge(cfg.Rules4, cfg.Rules6), desired)
+	held = slices.DeleteFunc(held, func(h dockerfw.Held) bool { return isAdded(h.Rule) })
+	rest := slices.DeleteFunc(slices.Clone(desired), func(r model.Rule) bool {
+		return slices.ContainsFunc(held, func(h dockerfw.Held) bool { return h.Rule == r })
 	})
 	var notes []core.DiffLine
-	rest := slices.DeleteFunc(slices.Clone(desired), func(r model.Rule) bool {
-		row, _ := dockerfw.RuleOf(r.Comment)
-		at := slices.IndexFunc(others, func(o model.Rule) bool { return dockerfw.SameTraffic(o, r) })
-		if at < 0 || slices.ContainsFunc(added, func(a dockerfw.ContainerRule) bool { return a.ID == row }) {
-			return false
+	for _, h := range held {
+		row, _ := dockerfw.RuleOf(h.Rule.Comment)
+		text := "container rule " + row + " is not in UFW, which keeps one rule for the same traffic: " + ruleText(h.By) + " has its place"
+		if overrules(h) {
+			text += ", and " + doesTo(h.By)
 		}
-		notes = append(notes, core.DiffLine{Op: " ", Text: "container rule " + row + " is not in UFW, which keeps one rule for the same traffic: " + ruleText(others[at]) + " has its place"})
-		return true
-	})
-	return rest, notes
+		notes = append(notes, core.DiffLine{Op: " ", Text: text})
+	}
+	return rest, held, notes
+}
+
+// overrules reports whether somebody else's rule decides otherwise than the container
+// rule whose place it has. For a forwarded packet a binding's own chain has refused its
+// denied sources before.
+func overrules(h dockerfw.Held) bool {
+	return !h.Replaced() && (h.Rule.Direction == model.DirIn || letsIn(h.Rule))
+}
+
+func doesTo(r model.Rule) string {
+	does, who := "denies ", r.From
+	if letsIn(r) {
+		does = "allows "
+	}
+	if who == model.Any {
+		who = "everybody"
+	}
+	return does + who
+}
+
+// familyOrder are UFW's rules in the order of each family's file, one for both families
+// once in each.
+func familyOrder(cfg fwstate.Config) []model.Rule {
+	return slices.Concat(model.Merge(cfg.Rules4, nil), model.Merge(nil, cfg.Rules6))
 }
