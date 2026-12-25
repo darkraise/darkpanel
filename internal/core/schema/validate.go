@@ -199,6 +199,11 @@ func constraint(k jsonschema.ErrorKind, description string) string {
 		return fmt.Sprintf("must have at least %d items", k.Want)
 	case *kind.MaxItems:
 		return fmt.Sprintf("must have at most %d items", k.Want)
+	case *kind.Format:
+		if words, ok := formatWords[k.Want]; ok {
+			return words
+		}
+		return "must have the format " + k.Want
 	case *kind.Enum:
 		want := make([]string, len(k.Want))
 		for i, v := range k.Want {

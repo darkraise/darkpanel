@@ -1,6 +1,11 @@
 package schema
 
-import "testing"
+import (
+	"io/fs"
+	"os"
+	"regexp"
+	"testing"
+)
 
 func TestPatternWords(t *testing.T) {
 	for pattern, want := range map[string]string{
@@ -28,6 +33,27 @@ func TestPatternWords(t *testing.T) {
 		got, ok := patternWords(pattern)
 		if got != want || ok != (want != "") {
 			t.Errorf("%s: %q, %v; want %q", pattern, got, ok, want)
+		}
+	}
+}
+
+// TestEveryFormatHasWords: the refusal of a format that a schema of an action uses says
+// what the value should look like.
+func TestEveryFormatHasWords(t *testing.T) {
+	schemas := os.DirFS("../../../schemas")
+	files, err := fs.Glob(schemas, "*/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no schemas: %v", err)
+	}
+	for _, file := range files {
+		data, err := fs.ReadFile(schemas, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`"format": "([^"]+)"`).FindAllSubmatch(data, -1) {
+			if formatWords[string(m[1])] == "" {
+				t.Errorf("%s: no words for the format %s", file, m[1])
+			}
 		}
 	}
 }

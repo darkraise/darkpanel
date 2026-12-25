@@ -12,6 +12,14 @@ var punctuation = map[rune]string{
 	' ': "space", '.': "dot", '-': "hyphen", '_': "underscore", ':': "colon", '/': "slash", '+': "plus", '~': "tilde",
 }
 
+// formatWords say what a value of each format that Darkpanel's schemas use looks like.
+var formatWords = map[string]string{
+	formatAddr:     "must be an IP address such as 192.0.2.7 or 2001:db8::7",
+	formatAddrPort: "must be an IP address with a port such as 192.0.2.7:443 or [2001:db8::7]:443",
+	formatPrefix:   "must be an address range such as 192.0.2.0/24; a single address is 192.0.2.7/32 or 2001:db8::7/128",
+	"date-time":    "must be a time such as 2026-01-31T12:00:00Z",
+}
+
 // patternWords says in words what a pattern of the form ^[first][rest]{n,m}$,
 // or of one class alone, asks for; most names and ids have one. It reports
 // false for any other pattern.

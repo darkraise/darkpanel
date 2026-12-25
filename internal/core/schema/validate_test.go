@@ -128,8 +128,8 @@ func TestValidateAssertsFormat(t *testing.T) {
 		t.Fatalf("err = %v, want %s", err, errcode.InvalidInput)
 	}
 	want := []errcode.FieldError{
-		{Path: "/addr", Message: `value fails the "format" constraint`},
-		{Path: "/at", Message: `value fails the "format" constraint`},
+		{Path: "/addr", Message: "must have the format ipv4"},
+		{Path: "/at", Message: "must be a time such as 2026-01-31T12:00:00Z"},
 	}
 	for _, w := range want {
 		if !slices.Contains(coded.Fields, w) {
@@ -172,7 +172,6 @@ func TestValidatorChecksAddressFormats(t *testing.T) {
 	v := NewValidator()
 	def := core.DefineRead(core.ActionSpec{Name: "demo.addr.get", Version: 1, Side: core.SideAgent},
 		fixtureHandler[addrFields, fixtureStatus]{})
-	const formatFails = `value fails the "format" constraint`
 	tests := []struct {
 		name, raw     string
 		path, message string // "" when the input is valid
@@ -184,11 +183,12 @@ func TestValidatorChecksAddressFormats(t *testing.T) {
 		{"IPv4 prefix", `{"n":"10.0.0.0/8"}`, "", ""},
 		{"IPv6 prefix", `{"n":"2001:db8::/32"}`, "", ""},
 		{"list of addresses and ports", `{"l":["192.0.2.1:22","[::1]:80"]}`, "", ""},
-		{"address out of range", `{"a":"300.1.1.1"}`, "/a", formatFails},
-		{"address without a port", `{"p":"192.0.2.1"}`, "/p", formatFails},
-		{"prefix too long", `{"n":"10.0.0.0/33"}`, "/n", formatFails},
-		{"empty address", `{"a":""}`, "/a", formatFails},
-		{"bad list element", `{"l":["192.0.2.1:22","x"]}`, "/l/1", formatFails},
+		{"address out of range", `{"a":"300.1.1.1"}`, "/a", formatWords[formatAddr]},
+		{"address without a port", `{"p":"192.0.2.1"}`, "/p", formatWords[formatAddrPort]},
+		{"prefix too long", `{"n":"10.0.0.0/33"}`, "/n", formatWords[formatPrefix]},
+		{"address for a prefix", `{"n":"192.0.2.7"}`, "/n", "must be an address range such as 192.0.2.0/24; a single address is 192.0.2.7/32 or 2001:db8::7/128"},
+		{"empty address", `{"a":""}`, "/a", formatWords[formatAddr]},
+		{"bad list element", `{"l":["192.0.2.1:22","x"]}`, "/l/1", formatWords[formatAddrPort]},
 		{"number for an address", `{"a":7}`, "/a", "got number, want string"},
 	}
 	for _, tt := range tests {

@@ -58,7 +58,7 @@ func TestGuardedSchema(t *testing.T) {
 	}{
 		{"unknown guard member", `{"name":"x","guard":{"client":{"addr":"192.0.2.10","port":1},"extra":1}}`, "/guard/extra", "unknown property"},
 		{"override that is not a string", `{"name":"x","overrides":[1]}`, "/overrides/0", "got number, want string"},
-		{"bad agent peer", `{"name":"x","guard":{"agentPeers":["192.0.2.300"]}}`, "/guard/agentPeers/0", `value fails the "format" constraint`},
+		{"bad agent peer", `{"name":"x","guard":{"agentPeers":["192.0.2.300"]}}`, "/guard/agentPeers/0", formatWords[formatAddr]},
 	}
 	for _, tt := range tests {
 		err := v.ValidateInput(def, json.RawMessage(tt.raw))
