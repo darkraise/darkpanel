@@ -139,15 +139,31 @@ func TestContainerRestartNamesTheUserThatFails(t *testing.T) {
 	}
 }
 
-// nuFailing fails to restart one container.
+func TestContainerRestartNamesAllThatFail(t *testing.T) {
+	h, k, d := crSetup(t, true)
+	for name, of := range map[string]string{"one": "web", "two": "web", "behind": "two"} {
+		h.docker.put(dkContainer(name, dkRunning, nuUses(of)))
+	}
+	k.d.docker = &nuFailing{crDocker: d, id: dkID("one"), also: dkID("two"), err: &dockerapi.APIError{StatusCode: 500, Message: "placeholder"}}
+	h.clock.Advance(time.Minute)
+	_, err := k.containerRestart().Handler.Apply(context.Background(), h.env("c1"), crIn("web"))
+	got := errcode.From(err).Detail
+	for _, name := range []string{"but container one, which", "container two was not restarted either", "container behind runs without a network now"} {
+		if !strings.Contains(got, name) {
+			t.Errorf("err = %v, want %q", err, name)
+		}
+	}
+}
+
+// nuFailing fails to restart one container, or two.
 type nuFailing struct {
 	*crDocker
-	id  string
-	err error
+	id, also string
+	err      error
 }
 
 func (d *nuFailing) RestartContainer(ctx context.Context, id string, timeout time.Duration) error {
-	if id == d.id {
+	if id == d.id || id == d.also {
 		return d.err
 	}
 	return d.crDocker.RestartContainer(ctx, id, timeout)
@@ -351,8 +367,8 @@ func TestComposeRestartReconnectsAUserThatWasStopped(t *testing.T) {
 	}
 }
 
-// Of a chain of containers in a project that use the network of the one before, a
-// run of Compose restarts those that its plan says.
+// After a run of Compose all of a chain of containers in a project that use the network
+// of the one before have it, and the plan says what restarts them.
 func TestComposeReconnectsAChainAsPlanned(t *testing.T) {
 	ctx := context.Background()
 	const web, side, chain = "shop-web-1", "shop-side-1", "shop-chain-1"
@@ -361,11 +377,10 @@ func TestComposeReconnectsAChainAsPlanned(t *testing.T) {
 		def  func(dk) core.ActionDef
 		web  []func(*dockerapi.ContainerJSON)
 		plan []string
-		same bool // chain runs on as before
 	}{
-		{verb: "up", def: dk.composeUp, same: true, plan: []string{
+		{verb: "up", def: dk.composeUp, plan: []string{
 			"+container " + side + " uses the network of container " + web + ", and is restarted after it",
-			"-container " + chain + " uses the network of container " + side + ", and has none from then on until you restart it"}},
+			"+container " + chain + " uses the network of container " + side + ", and is restarted after it"}},
 		{verb: "restart", def: dk.composeRestart, web: []func(*dockerapi.ContainerJSON){dkRunning}},
 	} {
 		w := newUpWorld(t)
@@ -380,7 +395,6 @@ func TestComposeReconnectsAChainAsPlanned(t *testing.T) {
 			t.Errorf("the plan of %s says %q (%v), want %q", tc.verb, nuLines(out), err, tc.plan)
 		}
 		w.h.clock.Advance(time.Hour)
-		was := nuStarted(t, w.h, chain)
 		d := &nuDocker{fakeDocker: w.h.docker}
 		k := w.h.dk()
 		k.d.docker = d
@@ -391,7 +405,6 @@ func TestComposeReconnectsAChainAsPlanned(t *testing.T) {
 				for _, name := range []string{chain, side, web} {
 					_ = d.RestartContainer(ctx, name, 0)
 				}
-				was = nuStarted(t, w.h, chain)
 			case slices.Contains(c.Args, "up"):
 				_, _ = d.StartContainer(ctx, web)
 			}
@@ -402,8 +415,8 @@ func TestComposeReconnectsAChainAsPlanned(t *testing.T) {
 		webNow, _ := d.container(web)
 		sideNow, _ := d.container(side)
 		chainNow, _ := d.container(chain)
-		if !startedBefore(webNow, sideNow) || (chainNow.State.StartedAt == was) != tc.same || !tc.same && !startedBefore(sideNow, chainNow) {
-			t.Errorf("after %s web started at %s, side at %s and chain at %s, before that at %s", tc.verb, webNow.State.StartedAt, sideNow.State.StartedAt, chainNow.State.StartedAt, was)
+		if !startedBefore(webNow, sideNow) || !startedBefore(sideNow, chainNow) {
+			t.Errorf("after %s web started at %s, side at %s and chain at %s", tc.verb, webNow.State.StartedAt, sideNow.State.StartedAt, chainNow.State.StartedAt)
 		}
 	}
 }
@@ -450,6 +463,7 @@ func (d *nuDocker) StartContainer(ctx context.Context, id string) (bool, error) 
 			return false, dkAPIError(409, "cannot join network namespace of a non running container: container %s is exited", o.ID)
 		}
 	}
+	d.clock.Advance(time.Millisecond)
 	return d.fakeDocker.StartContainer(ctx, id)
 }
 
@@ -574,7 +588,8 @@ func TestComposeRestartThatFailsIsFinished(t *testing.T) {
 		{name: "Compose fails on something else", compose: []string{web, side, chain},
 			want: "the containers of project shop were restarted, but the docker compose restart command of project shop failed with exit status 1; to see why, run this on the host: "},
 		{name: "the owner cannot start", taken: web,
-			want:    "project shop was not restarted completely: container shop-web-1 is stopped now, container shop-chain-1 was not restarted, container shop-side-1 is stopped now; container shop-web-1: port 8080 is already in use",
+			want: "project shop was not restarted completely: container shop-web-1 is stopped now, container shop-chain-1 was not restarted, container shop-side-1 is stopped now; container shop-web-1: port 8080 is already in use on this host; stop what uses it, or publish another port; " +
+				"containers outside, shop-chain-1 run without a network now",
 			stopped: []string{web, side}, same: []string{chain, outside}},
 		{name: "two do not start again", taken: web, held: alone,
 			want:    "project shop was not restarted completely: container shop-alone-1 was not restarted, container shop-web-1 is stopped now, container shop-chain-1 was not restarted, container shop-side-1 is stopped now; a backup holds it; container shop-web-1: port 8080 is already in use",
@@ -763,9 +778,9 @@ func TestComposePlansNameWhatLosesItsNetwork(t *testing.T) {
 	check("up while the one that side names runs", k.composeUp(), gone, "-container shop-chain-1 uses the network of container shop-side-1: once that one is recreated, it has none and does not start again until it is made anew too")
 }
 
-// A restart reaches those alone that use the network of the container itself.
 func TestPlansNameWhoUsesARestartedUser(t *testing.T) {
 	const by = ", and has none from then on until you restart it"
+	const after, both = ", and is restarted after it", ", and has none until both have started again"
 	h, k, _ := crSetup(t, true)
 	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))
 	hash := func(def core.ActionDef, want ...string) string {
@@ -781,11 +796,13 @@ func TestPlansNameWhoUsesARestartedUser(t *testing.T) {
 	h.docker.put(dkContainer("chain", dkRunning, nuUses("side")))
 	h.docker.put(dkContainer("down", nuUses("side")))
 	h.docker.put(dkContainer("last", dkRunning, nuUses("chain")))
-	const chain, last = "-container chain uses the network of container side" + by, "-container last uses the network of container chain" + by
-	if hash(k.containerRestart(), side, chain, last) == alone {
+	const chain, last = "container chain uses the network of container side", "container last uses the network of container chain"
+	if hash(k.containerRestart(), side, "+"+chain+after, "+"+last+after) == alone {
 		t.Error("a plan made before another container used the network of side has the same state hash")
 	}
-	hash(k.containerStop(), stopped, chain, last)
+	hash(k.containerStop(), stopped, "-"+chain+both, "-"+last+both)
+	h.docker.put(dkContainer("chain", dkRunning, nuPaused, nuUses("side")))
+	hash(k.containerRestart(), side, "-"+chain+by, "-"+last+by)
 
 	w := newUpWorld(t)
 	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "service:web"}, "web": `+csNginx+`}`, "")
@@ -800,12 +817,12 @@ func TestPlansNameWhoUsesARestartedUser(t *testing.T) {
 			t.Errorf("the plan of %s says %q (%v), want %q", verb, nuLines(out), err, want)
 		}
 	}
-	check("up", w.h.dk().composeUp(), project, "-container outside"+uses+"shop-side-1"+by)
+	check("up", w.h.dk().composeUp(), project, "+container outside"+uses+"shop-side-1"+after)
 	const outside = "+container outside" + uses + "shop-side-1, and is restarted after it"
 	check("restart", w.h.dk().composeRestart(), outside)
 	// Compose restarts this one before the container outside the project is restarted.
 	w.add("late", 1, dkRunning, nuUses("outside"), func(c *dockerapi.ContainerJSON) { c.NetworkSettings.Networks = nil })
-	check("restart", w.h.dk().composeRestart(), outside, "-container shop-late-1"+uses+"outside"+by)
+	check("restart", w.h.dk().composeRestart(), outside, "+container shop-late-1"+uses+"outside"+after)
 }
 
 // A container whose network's owner is gone never starts again, so nothing stops it
@@ -862,6 +879,20 @@ func TestPlansOfAContainerWhoseNetworkIsGone(t *testing.T) {
 	out, err := w.plan(w.h.dk().composeRestart())
 	if err != nil || !cuHasLine(out.Diff, "-", "container shop-side-1 uses the network of a container that no longer exists, and stays stopped until an up makes it anew") {
 		t.Errorf("the plan of a project's restart says %v (%v)", out.Diff, err)
+	}
+}
+
+// Docker takes two containers that name each other, of which neither ever starts.
+func TestContainersThatNameEachOther(t *testing.T) {
+	h, k, _ := crSetup(t, true, func(c *dockerapi.ContainerJSON) { c.HostConfig.NetworkMode = "container:side" })
+	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))
+	web, _ := h.docker.container("web")
+	users, err := k.networkUsers(context.Background(), web)
+	if err != nil || len(users) != 2 || len(usersFirst(users)) != 2 {
+		t.Errorf("users %v (%v), want both once", users, err)
+	}
+	if err := k.reconnect(context.Background(), "web runs", users, users, 0); err != nil {
+		t.Error(err)
 	}
 }
 

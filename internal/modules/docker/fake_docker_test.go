@@ -427,9 +427,8 @@ func (f *fakeDocker) findContainer(ref string) (string, bool) {
 	if _, ok := f.containers[ref]; ok {
 		return ref, true
 	}
-	name := strings.TrimPrefix(ref, "/")
 	for _, id := range slices.Sorted(maps.Keys(f.containers)) {
-		if strings.TrimPrefix(f.containers[id].Name, "/") == name {
+		if f.containers[id].Is(ref) {
 			return id, true
 		}
 	}

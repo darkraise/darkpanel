@@ -1241,6 +1241,33 @@ func TestUpMakesAnew(t *testing.T) {
 	}
 }
 
+// Docker finds the new container by a name, but one that runs has the network of the
+// old one until it starts again.
+func TestUsesOfAContainerThatIsGone(t *testing.T) {
+	at := func(id, started, mode string) dockerapi.ContainerJSON {
+		return dockerapi.ContainerJSON{ID: id, Name: "/shop-web-1", State: dockerapi.ContainerState{Running: started != "", StartedAt: started},
+			HostConfig: dockerapi.HostConfig{NetworkMode: mode}}
+	}
+	const early, late = "2026-10-01T00:00:01Z", "2026-10-01T00:00:03Z"
+	old, now := at("c-old", early, ""), []dockerapi.ContainerJSON{at("c-new", "2026-10-01T00:00:02Z", "")}
+	for name, tc := range map[string]struct {
+		mode, started string
+		want          bool
+	}{
+		"by the ID":                        {"container:c-old", late, true},
+		"by the ID, stopped":               {"container:c-old", "", true},
+		"by the name":                      {"container:shop-web-1", early, true},
+		"by the name, started since":       {"container:shop-web-1", late, false},
+		"by the name, stopped":             {"container:shop-web-1", "", false},
+		"by the name of another one":       {"container:shop-db-1", early, false},
+		"the new one's, or one of its own": {"container:c-new", early, false},
+	} {
+		if got := uses(at("c-user", tc.started, tc.mode), old, now); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // Compose leaves a service that names the container of another one as it is, and
 // Docker does not start it once that one is gone.
 func TestUpJoinsTheNewContainer(t *testing.T) {

@@ -48,16 +48,19 @@ func (h containerInspectHandler) Read(ctx context.Context, env core.Env, in Cont
 
 // networkOf names the container whose network c uses, "" when it uses none, and
 // tells whether c runs without that network now, and whether Docker has that one no
-// more. One that Docker does not describe is named by its ID.
+// more. One that Docker does not describe is named by its ID, or as c has it.
 func (k dk) networkOf(ctx context.Context, c dockerapi.ContainerJSON) (name string, lost, gone bool) {
-	id, ok := sharedNetwork(c.HostConfig.NetworkMode)
+	ref, ok := sharedNetwork(c.HostConfig.NetworkMode)
 	if !ok {
 		return "", false, false
 	}
-	owner, err := k.d.docker.InspectContainer(ctx, id)
+	owner, err := k.d.docker.InspectContainer(ctx, ref)
 	if err != nil {
 		gone = dockerapi.IsNotFound(err)
-		return id[:min(len(id), 12)], c.State.Running && gone, gone
+		if len(ref) == 64 {
+			ref = ref[:12]
+		}
+		return ref, c.State.Running && gone, gone
 	}
 	return containerName(owner), c.State.Running && (!owner.State.Running || startedBefore(c, owner)), false
 }

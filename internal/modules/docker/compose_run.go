@@ -100,17 +100,10 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	restarts, err := v.reconnects(ctx, cs, users)
+	fates := v.fates(r, cs)
+	lines, _, err := v.k.mayReconnect(ctx, cs, users, fates)
 	if err != nil {
 		return core.PlanOutcome{}, err
-	}
-	reconnected := userLines(cs, restarts)
-	if len(restarts) > 0 {
-		further, err := v.k.furtherLines(ctx, restarts)
-		if err != nil {
-			return core.PlanOutcome{}, err
-		}
-		reconnected = append(reconnected, further...)
 	}
 	diff := planCompose(r, strings.Join(v.args, " "))
 	if v.word != "up" {
@@ -120,7 +113,14 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 	switch v.word {
 	case "up":
 		var kept bool
-		services, kept = v.k.upLines(ctx, env, r, cs, users)
+		var anew map[string]bool
+		services, anew, kept = v.k.upLines(ctx, env, r, cs, users)
+		for _, c := range cs {
+			if anew[serviceOf(c.Config.Labels)] {
+				fates[c.ID] = remade
+			}
+		}
+		lines, _ = networkLines(cs, users, fates)
 		effect := "containers are created or recreated; a recreated container loses its writable layer"
 		switch {
 		case kept && len(services) == 0:
@@ -128,13 +128,13 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		case kept:
 			effect = "no container is recreated"
 		}
-		services = append(services, reconnected...)
+		services = append(services, lines...)
 		diff = append(append(diff, services...), core.DiffLine{Op: " ", Text: effect})
 	case "down":
 		for _, c := range cs {
 			diff = append(diff, core.DiffLine{Op: "-", Text: "remove container " + containerName(c) + " and its writable layer"})
 		}
-		services = lostLines(cs, notIn(cs, users), onceRemoved)
+		services = lines
 		diff = append(diff, services...)
 	case "pull":
 		diff = append(diff, core.DiffLine{Op: " ", Text: "images are pulled; a tag that moved is not reverted by an undo"})
@@ -150,7 +150,7 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		if len(cs) == 0 {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "the project has no container"})
 		}
-		services = reconnected
+		services = lines
 		for _, c := range cs {
 			if _, _, gone := v.k.networkOf(ctx, c); gone {
 				services = append(services, core.DiffLine{Op: "-", Text: "container " + containerName(c) + usesGone + ", and stays stopped until an up makes it anew"})
@@ -167,9 +167,9 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 
 // upLines names what an up changes of each service, by the comparisons whose
 // refusal sends an update here: never a value. users are the containers that use
-// the network of one of cs. kept is true when no container is recreated, for which
-// each of the comparisons has to be made.
-func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users []dockerapi.ContainerJSON) (lines []core.DiffLine, kept bool) {
+// the network of one of cs. anew are the services whose containers are recreated. kept
+// is true when there is none, for which each of the comparisons has to be made.
+func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users []dockerapi.ContainerJSON) (lines []core.DiffLine, anew map[string]bool, kept bool) {
 	// The plan does without an answer that takes longer.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -183,7 +183,7 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 	line := func(op, format string, a ...any) {
 		lines = append(lines, core.DiffLine{Op: op, Text: fmt.Sprintf(format, a...)})
 	}
-	anew := map[string]bool{}
+	anew = map[string]bool{}
 	recreated := func(s, format string, a ...any) {
 		line("+", format, a...)
 		anew[s] = true
@@ -240,7 +240,7 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 		}
 	}
 	lines = append(lines, sharedLines(r.Config, cs, users, anew)...)
-	return lines, sure && len(anew) == 0
+	return lines, anew, sure && len(anew) == 0
 }
 
 const becauseGone = " is recreated, because the container whose network, processes or IPC it uses is gone"
@@ -257,8 +257,7 @@ func starts(r composeRun, name string) bool {
 
 // sharedLines name what an up that makes the services in anew so takes along: the
 // services that use the network, processes or IPC of one of them, which it makes
-// anew too, and those of users, which use the network of a container in cs, that
-// it leaves without one. It adds to anew.
+// anew too. users use the network of a container in cs. It adds to anew.
 func sharedLines(cfg compose.Config, cs, users []dockerapi.ContainerJSON, anew map[string]bool) []core.DiffLine {
 	// whose is the service in anew that s shares with, by its name in the files or
 	// by the name of its container.
@@ -277,7 +276,11 @@ func sharedLines(cfg compose.Config, cs, users []dockerapi.ContainerJSON, anew m
 	for more := true; more; {
 		more = false
 		for _, s := range slices.Sorted(maps.Keys(cfg.Services)) {
-			if anew[s] || len(containersOf(cs, s)) == 0 {
+			// One that has the other by its name and does not run is only started.
+			if of := containersOf(cs, s); anew[s] || !slices.ContainsFunc(of, func(c dockerapi.ContainerJSON) bool {
+				owner, ok := ownerIn(cs, c)
+				return c.State.Running || !ok || !byName(owner, c)
+			}) {
 				continue
 			}
 			if of := whose(s); of != "" {
@@ -286,12 +289,7 @@ func sharedLines(cfg compose.Config, cs, users []dockerapi.ContainerJSON, anew m
 			}
 		}
 	}
-	lost := slices.DeleteFunc(slices.Clone(users), func(u dockerapi.ContainerJSON) bool {
-		owner, _ := ownerIn(cs, u)
-		_, declared := cfg.Services[serviceOf(u.Config.Labels)]
-		return !anew[serviceOf(owner.Config.Labels)] || declared && len(notIn(cs, []dockerapi.ContainerJSON{u})) == 0
-	})
-	return append(lines, lostLines(cs, lost, onceRecreated)...)
+	return lines
 }
 
 // renewed are the services with running containers in cs that an up of r has to
@@ -328,14 +326,14 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 			return ComposeResult{}, err
 		}
 	}
-	restarts, err := v.reconnects(ctx, cs, users)
+	// Those that it restarts after the ones that Compose does.
+	_, again, err := v.k.mayReconnect(ctx, cs, users, v.fates(r, cs))
 	if err != nil {
 		return ComposeResult{}, err
 	}
 	var effects []restarted
 	if v.word == "restart" {
-		restarts = slices.DeleteFunc(restarts, func(u dockerapi.ContainerJSON) bool { return !reconnectable(u) })
-		if effects, err = v.k.intendRestarts(ctx, env, slices.Concat(cs, restarts)); err != nil {
+		if effects, err = v.k.intendRestarts(ctx, env, slices.Concat(cs, notIn(cs, again))); err != nil {
 			return ComposeResult{}, err
 		}
 	}
@@ -352,20 +350,24 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 	if runErr != nil {
 		// The code says that Compose ended by itself, or never ran. Of one that was
 		// cut off, restart's effects stay for the engine to settle as uncertain.
-		if v.word != "restart" || errcode.From(runErr).Code != errcode.DockerComposeUnavailable {
+		if errcode.From(runErr).Code != errcode.DockerComposeUnavailable {
 			return ComposeResult{}, runErr
 		}
 		if core.IsDefinite(runErr) {
 			return ComposeResult{}, errors.Join(runErr, v.k.settleRestart(ctx, env, effects, true))
 		}
-		runErr = v.k.finishRestart(ctx, env, r, cs, runErr)
+		if v.word == "restart" {
+			runErr = v.k.finishRestart(ctx, env, r, cs, runErr)
+		}
 	}
-	// The plan of an up says that nothing restarts the rest of a chain.
 	done := "project " + name + " is up"
 	if runErr != nil {
 		done = "other containers of the project run"
 	}
-	cutErr := v.k.reconnectCutOff(ctx, done, cs, users, v.word == "restart")
+	cutErr := v.k.reconnect(ctx, done, cs, users, ownTimeout)
+	if runErr != nil && cutErr == nil {
+		runErr = withDetail(runErr, v.k.withoutNetwork(ctx, users))
+	}
 	if err := v.k.settleRestart(ctx, env, effects, runErr != nil || cutErr != nil); err != nil {
 		return ComposeResult{}, errors.Join(runErr, cutErr, err)
 	}
@@ -399,30 +401,19 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 	return out, nil
 }
 
-// reconnects are those of users, the containers that use the network of ones of the
-// project's containers cs, that this verb starts after a container it starts or
-// restarts, beside those that Compose restarts itself. A backup must not hold one.
-func (v composeVerb) reconnects(ctx context.Context, cs, users []dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {
-	var out []dockerapi.ContainerJSON
-	for _, u := range users {
-		owner, _ := ownerIn(cs, u)
+// fates are what this verb does to the containers cs of r's project itself, but for
+// those that an up makes anew.
+func (v composeVerb) fates(r composeRun, cs []dockerapi.ContainerJSON) map[string]fate {
+	fates := map[string]fate{}
+	for _, c := range cs {
 		switch {
-		case !u.State.Running:
-		case v.word == "up" && !owner.State.Running:
-			out = append(out, u)
-		case v.word == "restart" && len(notIn(cs, []dockerapi.ContainerJSON{u})) > 0:
-			out = append(out, u)
+		case v.word == "down":
+			fates[c.ID] = removed
+		case v.word == "restart", v.word == "up" && !c.State.Running && r.Config.Services[serviceOf(c.Config.Labels)].Containers() > 0:
+			fates[c.ID] = restarts
 		}
 	}
-	for _, u := range out {
-		if !reconnectable(u) {
-			continue
-		}
-		if err := v.k.refuseHeld(ctx, u); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return fates
 }
 
 // notIn are those of list that are not in cs.

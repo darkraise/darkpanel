@@ -59,7 +59,7 @@ func (h containerRemoveHandler) Plan(ctx context.Context, _ core.Env, in Contain
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
-	lost := lostLines([]dockerapi.ContainerJSON{c}, users, onceRemoved)
+	lost, _ := networkLines([]dockerapi.ContainerJSON{c}, users, map[string]fate{c.ID: removed})
 	doc, err := dstate.ContainerRun(c, dstate.Recorded)
 	if err != nil {
 		return core.PlanOutcome{}, fmt.Errorf("docker: render container %s: %w", c.ID, err)

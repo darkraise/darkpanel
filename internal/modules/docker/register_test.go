@@ -25,9 +25,9 @@ type regAction struct {
 }
 
 var regActions = []regAction{
-	{"docker.container.start", core.ClassCompensable, "", false, 0, true},
-	{"docker.container.stop", core.ClassCompensable, "", false, 0, true},
-	{"docker.container.restart", core.ClassCompensable, "", false, 0, true},
+	{"docker.container.start", core.ClassCompensable, "", false, 45 * time.Second, true},
+	{"docker.container.stop", core.ClassCompensable, "", false, 45 * time.Second, true},
+	{"docker.container.restart", core.ClassCompensable, "", false, 45 * time.Second, true},
 	{"docker.container.remove", core.ClassIrreversible, "", false, 0, false},
 	{"docker.container.inspect", core.ClassRead, "", false, 0, false},
 	{"docker.container.logs", core.ClassRead, "", false, 0, false},

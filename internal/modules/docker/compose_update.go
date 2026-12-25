@@ -177,7 +177,7 @@ func (k dk) prepareUpdate(ctx context.Context, env core.Env, project string) (up
 
 // joined is the one of services whose container the container c, of a service
 // that is not among them, uses the network, processes or IPC of, "" when there
-// is none. Docker has it by the ID, so c does not run again once that one is
+// is none. When Docker has it by the ID, c does not run again once that one is
 // recreated.
 func (r updateRun) joined(c dockerapi.ContainerJSON) string {
 	for _, o := range r.Containers {
@@ -460,7 +460,14 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + becauseGone})
 		}
 	}
-	cut := lostLines(updated, notIn(r.Containers, users), onceRecreated)
+	fates := map[string]fate{}
+	for _, c := range updated {
+		fates[c.ID] = remade
+	}
+	users = slices.DeleteFunc(users, func(c dockerapi.ContainerJSON) bool {
+		return r.joined(c) != "" && len(notIn(r.Containers, []dockerapi.ContainerJSON{c})) == 0
+	})
+	cut, _ := networkLines(updated, users, fates)
 	diff = append(diff, cut...)
 	diff = append(diff,
 		core.DiffLine{Op: " ", Text: "a recreated container loses its writable layer and the networks it was connected to by hand"},
@@ -526,6 +533,10 @@ func (h composeUpdateHandler) task(ctx context.Context, env core.Env, in Compose
 	if err != nil {
 		return ComposeUpdated{}, core.Definite(err)
 	}
+	users, err := h.k.networkUsers(ctx, r.Containers...)
+	if err != nil {
+		return ComposeUpdated{}, core.Definite(err)
+	}
 	resource, before := updateEffectPrefix+p.Name, updateState{Record: rec}.doc()
 	before.Version, _ = json.Marshal(updateVersion{Declared: r.declared(), Running: running(r.Containers)})
 	seq, err := env.Effects.Intend(ctx, core.Effect{
@@ -535,13 +546,17 @@ func (h composeUpdateHandler) task(ctx context.Context, env core.Env, in Compose
 		return ComposeUpdated{}, err
 	}
 	if err := update.Update(ctx, d, p, r.Images, composeHealthWait); err != nil {
-		return ComposeUpdated{}, h.failed(ctx, env, p, seq, rec, err)
+		err = h.failed(ctx, env, p, seq, rec, err)
+		return ComposeUpdated{}, notReconnectedEither(err, h.k.reconnect(ctx, "other containers of the project run", r.Containers, users, ownTimeout))
 	}
 	now, err := update.Capture(ctx, d, p)
 	if err != nil {
 		return ComposeUpdated{}, err
 	}
 	if err := env.Effects.Made(ctx, seq, resource, updateState{Record: now}.doc()); err != nil {
+		return ComposeUpdated{}, err
+	}
+	if err := h.k.reconnect(ctx, "project "+p.Name+" is updated", r.Containers, users, ownTimeout); err != nil {
 		return ComposeUpdated{}, err
 	}
 	changed := []string{}
@@ -742,5 +757,15 @@ func (h composeUpdateHandler) Inverse(ctx context.Context, env core.Env, e core.
 	if err != nil {
 		return core.InverseResult{}, err
 	}
-	return core.InverseResult{}, h.putBack(ctx, env, r.project(), rec, nil)
+	users, usersErr := h.k.networkUsers(ctx, r.Containers...)
+	if err := h.putBack(ctx, env, r.project(), rec, nil); err != nil {
+		return core.InverseResult{}, err
+	}
+	if usersErr == nil {
+		usersErr = h.k.reconnect(ctx, "project "+r.Project.Name+" is as it was", r.Containers, users, ownTimeout)
+	}
+	if usersErr != nil {
+		env.Log.Error("docker: restart the containers that use the network of ones that an undo made anew", "project", r.Project.Name, "error", usersErr)
+	}
+	return core.InverseResult{}, nil
 }

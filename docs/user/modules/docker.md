@@ -326,12 +326,12 @@ have no network, and the one that uses it gets the new network only when it star
 again itself, although Docker shows it as running all the time. So:
 
 - a start or restart of a container restarts the running ones that use its network
-  after it, each with 10 seconds to stop, also one that was made with more.
-  `docker.compose.restart` does so for those outside the project, with the time that
-  each was made with.
-  An up does so when it starts a stopped container again. One that uses the network
-  of a container restarted so loses it in turn: the plan names it, and you restart
-  it yourself;
+  after it, and then those that use the network of one of these, each with 10 seconds
+  to stop, also one that was made with more. `docker.compose.restart` does so for
+  those that Compose leaves without a network, also outside the project, with the
+  time that each was made with. An up does so when it starts a stopped container
+  again. The plan names each. When one does not start again, the change fails and
+  names it and those that run without a network now;
 - Compose does not know which of two services comes first when one names the
   other's container, as `network_mode: container:vpn` does, and its restart can
   leave that one stopped. `docker.compose.restart` then restarts what Compose left,
@@ -343,8 +343,12 @@ again itself, although Docker shows it as running all the time. So:
 - a stop names them. They have no network until both have started again, as a
   start of the stopped container in Darkpanel or the undo of the stop does. It also
   names one that a backup keeps stopped, which cannot start again meanwhile;
-- Docker knows the other container by its ID. Once it is recreated or removed, a
-  container that uses its network does not start again until it is made anew.
+- Docker knows the other container by its ID, or by its name when that one did not
+  exist yet as the container was made, as when Compose makes both and no `depends_on`
+  says which comes first. By the name, it finds the new one once the other is
+  recreated: an up or an update makes those of the project anew and restarts those
+  outside. By the ID, a container that uses its network does not start again until it
+  is made anew once the other is recreated or removed.
   An up or an update does that for the services it acts on, also for one whose
   file names the container and not the service, and when the other container was
   recreated outside Darkpanel before. The plans of an up, a down, an update and a
@@ -425,7 +429,8 @@ only stopped containers start again, such as a job that has ended, or nothing
 changes, it says that no container is recreated. It names no value, and says
 "perhaps" when Compose does not answer in time. Containers that use the network,
 processes, IPC or volumes of a service it names are recreated too, also when they
-name its container. Make such a container outside the project anew yourself.
+name its container. Make such a container outside the project anew yourself, unless
+the plan says that it is restarted.
 
 Compose itself never notices when the value of a config or secret changes that the
 files give with `content` or `environment`: a container keeps the one it was made

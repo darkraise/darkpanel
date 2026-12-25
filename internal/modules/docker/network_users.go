@@ -1,9 +1,11 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -15,16 +17,15 @@ import (
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
-// sharedNetwork is the container, by ID, whose network one with this network mode
-// uses. When that one stops, the network is gone for both, and the user of it gets
-// the new one only when it starts again itself.
-func sharedNetwork(mode string) (id string, ok bool) { return strings.CutPrefix(mode, "container:") }
+// sharedNetwork is the container, as ContainerJSON.Is takes it, whose network one
+// with this network mode uses. When that one stops, the network is gone for both, and
+// the user of it gets the new one only when it starts again itself.
+func sharedNetwork(mode string) (ref string, ok bool) { return strings.CutPrefix(mode, "container:") }
 
 const usesGone = " uses the network of a container that no longer exists"
 
-// refuseGone refuses to start c when the container whose network it uses is gone.
-// Docker has that one by its ID, so c never starts again, and a restart would only
-// stop it.
+// refuseGone refuses to start c when the container whose network it uses is gone:
+// Docker refuses it too, and a restart would only stop it.
 func (k dk) refuseGone(ctx context.Context, c dockerapi.ContainerJSON) error {
 	if _, _, gone := k.networkOf(ctx, c); !gone {
 		return nil
@@ -32,8 +33,9 @@ func (k dk) refuseGone(ctx context.Context, c dockerapi.ContainerJSON) error {
 	return core.Definite(errcode.New(errcode.DockerNotPossible, "container "+containerName(c)+usesGone+", so it cannot start again; make it anew, with an up when a Compose project declares it"))
 }
 
-// networkUsers are the containers, sorted by name, that use the network of one of
-// owners.
+// networkUsers are the containers that use the network of one of owners, and those
+// that use the network of one of these: each comes after the one whose network it uses,
+// and otherwise they are sorted by name.
 func (k dk) networkUsers(ctx context.Context, owners ...dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {
 	if len(owners) == 0 {
 		return nil, nil
@@ -43,32 +45,63 @@ func (k dk) networkUsers(ctx context.Context, owners ...dockerapi.ContainerJSON)
 		return nil, engineError("container", "list", err)
 	}
 	var users []dockerapi.ContainerJSON
-	for _, s := range list {
-		id, ok := sharedNetwork(s.HostConfig.NetworkMode)
-		if !ok || !slices.ContainsFunc(owners, func(o dockerapi.ContainerJSON) bool { return o.ID == id }) {
-			continue
+	for next := owners; len(next) > 0; users = append(users, next...) {
+		var found []dockerapi.ContainerJSON
+		var others []dockerapi.ContainerSummary
+		for _, s := range list {
+			ref, ok := sharedNetwork(s.HostConfig.NetworkMode)
+			if !ok || !slices.ContainsFunc(next, func(o dockerapi.ContainerJSON) bool { return o.Is(ref) }) {
+				others = append(others, s)
+				continue
+			}
+			c, err := k.d.docker.InspectContainer(ctx, s.ID)
+			if dockerapi.IsNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return nil, engineError("container", s.ID, err)
+			}
+			found = append(found, c)
 		}
-		c, err := k.d.docker.InspectContainer(ctx, s.ID)
-		if dockerapi.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return nil, engineError("container", s.ID, err)
-		}
-		users = append(users, c)
+		list, next = others, found
 	}
-	slices.SortFunc(users, func(a, b dockerapi.ContainerJSON) int { return strings.Compare(containerName(a), containerName(b)) })
+	depth := depths(slices.Concat(owners, users))
+	slices.SortFunc(users, func(a, b dockerapi.ContainerJSON) int {
+		return cmp.Or(depth[a.ID]-depth[b.ID], strings.Compare(containerName(a), containerName(b)))
+	})
 	return users, nil
+}
+
+// depths is how many of cs stand one behind the other before each, by its ID, since it
+// uses the network of the next one.
+func depths(cs []dockerapi.ContainerJSON) map[string]int {
+	depth := map[string]int{}
+	for _, c := range cs {
+		n := 0
+		// Two may name each other, though neither ever starts.
+		for at, ok := ownerIn(cs, c); ok && n < len(cs); at, ok = ownerIn(cs, at) {
+			n++
+		}
+		depth[c.ID] = n
+	}
+	return depth
 }
 
 // ownerIn is the one of owners whose network user uses.
 func ownerIn(owners []dockerapi.ContainerJSON, user dockerapi.ContainerJSON) (dockerapi.ContainerJSON, bool) {
-	id, _ := sharedNetwork(user.HostConfig.NetworkMode)
-	i := slices.IndexFunc(owners, func(o dockerapi.ContainerJSON) bool { return o.ID == id })
+	ref, ok := sharedNetwork(user.HostConfig.NetworkMode)
+	i := slices.IndexFunc(owners, func(o dockerapi.ContainerJSON) bool { return ok && o.Is(ref) })
 	if i < 0 {
 		return dockerapi.ContainerJSON{}, false
 	}
 	return owners[i], true
+}
+
+// byName reports whether Docker has owner, whose network user uses, by the name, so
+// that another one may take its place.
+func byName(owner, user dockerapi.ContainerJSON) bool {
+	ref, _ := sharedNetwork(user.HostConfig.NetworkMode)
+	return !owner.HasID(ref)
 }
 
 // reconnectable reports whether a restart that nobody asked for leaves c as it was
@@ -78,62 +111,63 @@ func reconnectable(c dockerapi.ContainerJSON) bool {
 	return c.State.Running && !c.State.Paused && !c.State.Restarting && ownerOf(c.Config.Labels) == ""
 }
 
-// userLines say what becomes of those of users that run when the ones of owners
-// whose network they use start again.
-func userLines(owners, users []dockerapi.ContainerJSON) []core.DiffLine {
-	var lines []core.DiffLine
-	for _, u := range users {
-		owner, _ := ownerIn(owners, u)
-		uses := "container " + containerName(u) + " uses the network of container " + containerName(owner)
-		switch {
-		case reconnectable(u):
-			lines = append(lines, core.DiffLine{Op: "+", Text: uses + ", and is restarted after it"})
-		case u.State.Running && !u.State.Restarting:
-			lines = append(lines, core.DiffLine{Op: "-", Text: uses + untilRestarted})
-		}
-	}
-	return lines
-}
-
-const untilRestarted = ", and has none from then on until you restart it"
-
-// furtherLines name the running containers that use the network of one of users, or
-// of one that does, and are not among users: with users they lose it, and nothing
-// restarts them after these.
-func (k dk) furtherLines(ctx context.Context, users []dockerapi.ContainerJSON) ([]core.DiffLine, error) {
-	var lines []core.DiffLine
-	known := slices.Clone(users)
-	for next := users; len(next) > 0; known = append(known, next...) {
-		all, err := k.networkUsers(ctx, next...)
-		if err != nil {
-			return nil, err
-		}
-		further := slices.DeleteFunc(notIn(known, all), func(u dockerapi.ContainerJSON) bool { return !u.State.Running || u.State.Restarting })
-		for _, u := range further {
-			owner, _ := ownerIn(next, u)
-			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(owner) + untilRestarted})
-		}
-		next = further
-	}
-	return lines, nil
-}
-
-// lostLines say of users that the ones of owners whose network they use are made
-// anew or removed: Docker has that one by its ID.
-func lostLines(owners, users []dockerapi.ContainerJSON, when string) []core.DiffLine {
-	var lines []core.DiffLine
-	for _, u := range users {
-		owner, _ := ownerIn(owners, u)
-		lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(owner) +
-			": " + when + ", it has none and does not start again until it is made anew too"})
-	}
-	return lines
-}
+// fate is what a change does to a container, or to the network that it uses.
+type fate int
 
 const (
-	onceRecreated = "once that one is recreated"
-	onceRemoved   = "once that one is removed"
+	stays    fate = iota
+	restarts      // it starts, or starts again
+	remade        // another one takes its name
+	removed
+	stops
+	loses // it runs on without a network
 )
+
+// networkLines say what becomes of users, as networkUsers has them for owners, when a
+// change does to the containers what fates has for them by their ID. again are those
+// that reconnect restarts then.
+func networkLines(owners, users []dockerapi.ContainerJSON, fates map[string]fate) (lines []core.DiffLine, again []dockerapi.ContainerJSON) {
+	all, now := slices.Concat(owners, users), maps.Clone(fates)
+	for _, u := range users {
+		owner, _ := ownerIn(all, u)
+		// The change itself sees to one that it starts or makes after the other.
+		if fates[u.ID] == removed || fates[u.ID] != stays && fates[owner.ID] != stays {
+			continue
+		}
+		op, text, becomes := "-", ", and has none from then on until you restart it", loses
+		switch f := now[owner.ID]; {
+		case f == stays:
+			continue
+		case f == remade && !byName(owner, u):
+			text = ": once that one is recreated, it has none and does not start again until it is made anew too"
+		case f == removed && !byName(owner, u):
+			text = ": once that one is removed, it has none and does not start again until it is made anew too"
+		case f == removed:
+			text = ": once that one is removed, it has none and does not start again until there is another one of that name"
+		case !u.State.Running || u.State.Restarting:
+			continue
+		case f == stops:
+			text, becomes = ", and has none until both have started again", stops
+		case f != loses && reconnectable(u):
+			op, text, becomes = "+", ", and is restarted after it", restarts
+			again = append(again, u)
+		}
+		lines = append(lines, core.DiffLine{Op: op, Text: "container " + containerName(u) + " uses the network of container " + containerName(owner) + text})
+		now[u.ID] = becomes
+	}
+	return lines, again
+}
+
+// mayReconnect is networkLines, and refuses when a backup holds one of again.
+func (k dk) mayReconnect(ctx context.Context, owners, users []dockerapi.ContainerJSON, fates map[string]fate) (lines []core.DiffLine, again []dockerapi.ContainerJSON, err error) {
+	lines, again = networkLines(owners, users, fates)
+	for _, u := range again {
+		if err := k.refuseHeld(ctx, u); err != nil {
+			return nil, nil, err
+		}
+	}
+	return lines, again, nil
+}
 
 // ownTimeout gives a container the time to stop that it was made with, as Compose
 // does.
@@ -156,23 +190,103 @@ func (k dk) restartAll(ctx context.Context, cs []dockerapi.ContainerJSON, timeou
 	return errs
 }
 
-// notReconnected is the first of errs, those of restartAll for users, after done,
-// which says what went well.
-func notReconnected(done string, users []dockerapi.ContainerJSON, errs []error) error {
-	for i, err := range errs {
-		if err == nil {
-			continue
+// unanswered marks the error of a restart that the daemon may still carry out.
+type unanswered struct{ error }
+
+func (u unanswered) Unwrap() error { return u.error }
+
+// reconnect restarts those of users, as they and owners were before a change, that the
+// change left without a network, each once, after the one whose network it uses, and
+// with timeout to stop. done says what went well before.
+func (k dk) reconnect(ctx context.Context, done string, owners, users []dockerapi.ContainerJSON, timeout time.Duration) error {
+	all, left := slices.Concat(owners, users), users
+	var failed []dockerapi.ContainerJSON
+	var first error
+	for {
+		cut, err := k.cutOff(ctx, all, left)
+		if err != nil {
+			return err
 		}
-		name := containerName(users[i])
-		e := errcode.From(engineError("container", name, err))
-		// Around e and not err, whose refusal by a backup is Definite: done is changed.
-		return errcode.Wrap(e.Code, e, fmt.Sprintf("%s, but container %s, which uses the network of another one, was not restarted after it and has none now: %s", done, name, e.Detail))
+		// One whose owner is cut off too would lose its network again.
+		next := slices.DeleteFunc(slices.Clone(cut), func(c dockerapi.ContainerJSON) bool {
+			_, waits := ownerIn(cut, c)
+			return waits
+		})
+		if len(next) == 0 {
+			break
+		}
+		for i, err := range k.restartAll(ctx, next, timeout) {
+			if err == nil {
+				continue
+			}
+			lost := !dockerapi.IsAnswer(err) && !core.IsDefinite(err)
+			if err = engineError("container", containerName(next[i]), err); lost {
+				err = unanswered{err}
+			}
+			if failed = append(failed, next[i]); first == nil || lost {
+				failed[0], failed[len(failed)-1], first = failed[len(failed)-1], failed[0], err
+			}
+		}
+		left = notIn(next, left)
 	}
-	return nil
+	if first == nil {
+		return nil
+	}
+	e := errcode.From(first)
+	text := fmt.Sprintf("%s, but container %s, which uses the network of another one, was not restarted after it and has none now: %s", done, containerName(failed[0]), e.Detail)
+	for _, c := range failed[1:] {
+		text += "; container " + containerName(c) + " was not restarted either"
+	}
+	if also := k.withoutNetwork(ctx, users, failed...); also != "" {
+		text += "; " + also
+	}
+	// Around e and not the refusal by a backup, which is Definite: done is changed.
+	err := error(errcode.Wrap(e.Code, e, text))
+	if lost := (unanswered{}); errors.As(first, &lost) {
+		err = unanswered{err}
+	}
+	return err
 }
 
-// notReconnectedEither is runErr, that of a restart, with what cutErr, the error of
-// reconnectCutOff after it, says too.
+// withoutNetwork names those of users that run without a network now and are not among
+// known, "" for none.
+func (k dk) withoutNetwork(ctx context.Context, users []dockerapi.ContainerJSON, known ...dockerapi.ContainerJSON) string {
+	var names []string
+	cut := map[string]bool{}
+	for _, u := range users {
+		c, err := k.d.docker.InspectContainer(ctx, u.ID)
+		if err != nil || c.State.Restarting {
+			continue
+		}
+		owner, lost, _ := k.networkOf(ctx, c)
+		if lost = lost || c.State.Running && cut[owner]; !lost {
+			continue
+		}
+		cut[containerName(c)] = true
+		if !slices.ContainsFunc(known, func(o dockerapi.ContainerJSON) bool { return o.ID == c.ID }) {
+			names = append(names, containerName(c))
+		}
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return "container " + names[0] + " runs without a network now"
+	}
+	return "containers " + strings.Join(names, ", ") + " run without a network now"
+}
+
+// withDetail is err with text, what else became of the host, after what it says.
+func withDetail(err error, text string) error {
+	if text == "" {
+		return err
+	}
+	e := errcode.From(err)
+	return errcode.Wrap(e.Code, err, e.Detail+"; "+text)
+}
+
+// notReconnectedEither is runErr, that of a change, with what cutErr, the error of
+// reconnect after it, says too.
 func notReconnectedEither(runErr, cutErr error) error {
 	e, cut := errcode.From(runErr), errcode.From(cutErr)
 	if cutErr == nil || cut.Detail == "" {
@@ -183,26 +297,6 @@ func notReconnectedEither(runErr, cutErr error) error {
 		code = cut.Code
 	}
 	return errcode.Wrap(code, errors.Join(runErr, cutErr), e.Detail+"; "+cut.Detail)
-}
-
-// reconnect restarts users, which use the network of a container that has just
-// started, and journals that.
-func (k dk) reconnect(ctx context.Context, env core.Env, done string, users []dockerapi.ContainerJSON) error {
-	effects, err := k.intendRestarts(ctx, env, users)
-	if err != nil {
-		return err
-	}
-	errs := k.restartAll(ctx, users, stopTimeout)
-	for i, err := range errs {
-		// Of a call without an answer the engine settles the effect.
-		if err != nil && !dockerapi.IsAnswer(err) && !core.IsDefinite(err) {
-			continue
-		}
-		if err := k.settleRestart(ctx, env, effects[i:i+1], err != nil); err != nil {
-			return err
-		}
-	}
-	return notReconnected(done, users, errs)
 }
 
 // finishRestart restarts the containers of r, as they were in was, that Compose
@@ -288,20 +382,14 @@ func (k dk) finishRestart(ctx context.Context, env core.Env, r composeRun, was [
 			code = e.Code
 		}
 	}
-	// Around errors without the mark of a Definite one, as in notReconnected.
+	// Around errors without the mark of a Definite one, as in reconnect.
 	return errcode.Wrap(code, errors.Join(errs...), text)
 }
 
 // usersFirst has each of cs that uses the network of another one before that one. An
 // undo goes from the last effect to the first, and so starts the owner first.
 func usersFirst(cs []dockerapi.ContainerJSON) []dockerapi.ContainerJSON {
-	depth := map[string]int{}
-	for _, c := range cs {
-		for at, ok := ownerIn(cs, c); ok; at, ok = ownerIn(cs, at) {
-			depth[c.ID]++
-		}
-	}
-	out := slices.Clone(cs)
+	depth, out := depths(cs), slices.Clone(cs)
 	slices.SortStableFunc(out, func(a, b dockerapi.ContainerJSON) int { return depth[b.ID] - depth[a.ID] })
 	return out
 }
@@ -326,20 +414,19 @@ func (k dk) intendRestarts(ctx context.Context, env core.Env, cs []dockerapi.Con
 	return effects, nil
 }
 
-// cutOff are those of users, as they and owners were before a run of Compose, that
-// the run left without a network: their owner has started since, and they did not
-// after it. A restart also starts the stopped ones of owners, the containers of its
-// project, and one of these may have started before its owner stopped.
-func (k dk) cutOff(ctx context.Context, owners, users []dockerapi.ContainerJSON, restart bool) ([]dockerapi.ContainerJSON, error) {
+// cutOff are those of users, as they and owners were before a change, that it left
+// without a network: the container whose network they use started since, or another one
+// of its name did, and they did not after it.
+func (k dk) cutOff(ctx context.Context, owners, users []dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {
 	var out []dockerapi.ContainerJSON
 	for _, u := range users {
 		was, ok := ownerIn(owners, u)
-		started := restart && len(notIn(owners, []dockerapi.ContainerJSON{u})) == 0
-		if !ok || !started && !reconnectable(u) {
+		if !ok {
 			continue
 		}
-		owner, err := k.d.docker.InspectContainer(ctx, was.ID)
-		if err == nil && owner.State.Running && owner.State.StartedAt != was.State.StartedAt {
+		ref, _ := sharedNetwork(u.HostConfig.NetworkMode)
+		owner, err := k.d.docker.InspectContainer(ctx, ref)
+		if err == nil && owner.State.Running && (!was.State.Running || owner.State.StartedAt != was.State.StartedAt) {
 			var now dockerapi.ContainerJSON
 			now, err = k.d.docker.InspectContainer(ctx, u.ID)
 			if err == nil && reconnectable(now) && (now.State.StartedAt == u.State.StartedAt || startedBefore(now, owner)) {
@@ -351,26 +438,6 @@ func (k dk) cutOff(ctx context.Context, owners, users []dockerapi.ContainerJSON,
 		}
 	}
 	return out, nil
-}
-
-// reconnectCutOff restarts what cutOff finds of users and, after a restart, then what
-// lost its network by that, each container once.
-func (k dk) reconnectCutOff(ctx context.Context, done string, owners, users []dockerapi.ContainerJSON, restart bool) error {
-	for left := users; ; {
-		cut, err := k.cutOff(ctx, owners, left, restart)
-		if err != nil || len(cut) == 0 {
-			return err
-		}
-		// One whose owner is cut off too would lose its network again.
-		cut = slices.DeleteFunc(slices.Clone(cut), func(c dockerapi.ContainerJSON) bool {
-			_, waits := ownerIn(cut, c)
-			return waits
-		})
-		if err := notReconnected(done, cut, k.restartAll(ctx, cut, ownTimeout)); err != nil || !restart {
-			return err
-		}
-		left = notIn(cut, left)
-	}
 }
 
 func startedBefore(a, b dockerapi.ContainerJSON) bool {
@@ -386,19 +453,20 @@ func startedBefore(a, b dockerapi.ContainerJSON) bool {
 // fails is in the agent's log alone, because the container that the undo is of is
 // back.
 func (k dk) startAgain(ctx context.Context, env core.Env, id string, timeout time.Duration) error {
+	was, err := k.d.docker.InspectContainer(ctx, id)
+	if err != nil {
+		return err
+	}
+	users, usersErr := k.networkUsers(ctx, was)
 	started, err := k.d.docker.StartContainer(ctx, id)
 	if err != nil || !started {
 		return err
 	}
-	users, err := k.networkUsers(ctx, dockerapi.ContainerJSON{ID: id})
-	users = slices.DeleteFunc(users, func(u dockerapi.ContainerJSON) bool {
-		return !reconnectable(u) || k.refuseHeld(ctx, u) != nil
-	})
-	if err == nil {
-		err = notReconnected("container "+id+" runs again", users, k.restartAll(ctx, users, timeout))
+	if usersErr == nil {
+		usersErr = k.reconnect(ctx, "container "+containerName(was)+" runs again", []dockerapi.ContainerJSON{was}, users, timeout)
 	}
-	if err != nil {
-		env.Log.Error("docker: restart the containers that use the network of one that an undo started", "container", id, "error", err)
+	if usersErr != nil {
+		env.Log.Error("docker: restart the containers that use the network of one that an undo started", "container", id, "error", usersErr)
 	}
 	return nil
 }

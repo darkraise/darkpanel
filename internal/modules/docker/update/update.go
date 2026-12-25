@@ -151,8 +151,10 @@ func Count(cs []dockerapi.ContainerJSON) int {
 }
 
 // made is when a container was created.
-func made(c dockerapi.ContainerJSON) time.Time {
-	t, _ := time.Parse(time.RFC3339Nano, c.Created)
+func made(c dockerapi.ContainerJSON) time.Time { return instant(c.Created) }
+
+func instant(at string) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, at)
 	return t
 }
 
@@ -350,7 +352,7 @@ func up(ctx context.Context, d Deps, p Project, services []string, flags ...stri
 			return err
 		}
 		users := slices.DeleteFunc(now, func(c dockerapi.ContainerJSON) bool {
-			return !in(c) || !slices.ContainsFunc(gone, func(o dockerapi.ContainerJSON) bool { return uses(c, o) })
+			return !in(c) || !slices.ContainsFunc(gone, func(o dockerapi.ContainerJSON) bool { return uses(c, o, now) })
 		})
 		if len(users) > 0 {
 			all, err := declared()
@@ -414,12 +416,20 @@ func (p Project) upAlone(ctx context.Context, d Deps, services []string, verb ..
 	return Compose(ctx, d, p, slices.Concat(verb, []string{"--"}, services)...)
 }
 
-// uses reports whether c runs with the network, processes, IPC or volumes of o,
-// which Docker has by the ID.
-func uses(c, o dockerapi.ContainerJSON) bool {
+// uses reports whether c has the network, processes, IPC or volumes of o, which is
+// gone, by its ID, or runs with what was o's when it has it by the name: the one of
+// now that has the name started after c.
+func uses(c, o dockerapi.ContainerJSON, now []dockerapi.ContainerJSON) bool {
 	h := c.HostConfig
-	return slices.Contains([]string{h.NetworkMode, h.PidMode, h.IpcMode}, "container:"+o.ID) ||
-		slices.ContainsFunc(h.VolumesFrom, func(v string) bool { id, _, _ := strings.Cut(v, ":"); return id == o.ID })
+	for _, mode := range []string{h.NetworkMode, h.PidMode, h.IpcMode} {
+		ref, ok := strings.CutPrefix(mode, "container:")
+		if ok && o.Is(ref) && (o.HasID(ref) || c.State.Running && slices.ContainsFunc(now, func(n dockerapi.ContainerJSON) bool {
+			return n.Name == o.Name && instant(c.State.StartedAt).Before(instant(n.State.StartedAt))
+		})) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(h.VolumesFrom, func(v string) bool { id, _, _ := strings.Cut(v, ":"); return id == o.ID })
 }
 
 // CutOff are those of cs that use the network, processes or IPC of a container

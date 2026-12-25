@@ -35,7 +35,7 @@ func (k dk) heldUsers(ctx context.Context, c dockerapi.ContainerJSON) ([]core.Di
 	}
 	var lines []core.DiffLine
 	for _, u := range users {
-		if u.State.Running {
+		if _, uses := ownerIn([]dockerapi.ContainerJSON{c}, u); !uses || u.State.Running {
 			continue
 		}
 		// A backup starts what it stopped, and not all that mounts its volume.
@@ -94,20 +94,26 @@ func (k dk) checkUndo(ctx context.Context, env core.Env, effects []core.Effect) 
 	return nil
 }
 
-// refuseGoneUndo is refuseGone for a container that undoing e starts.
+// refuseGoneUndo is refuseGone for a container that undoing e starts, and refuses it
+// for one that a backup holds and that would have to restart after it.
 func (k dk) refuseGoneUndo(ctx context.Context, e core.Effect) error {
 	id, ok := strings.CutPrefix(e.Resource, containerResource(""))
-	if !ok {
-		return nil
-	}
-	if !runs(e.Before.State) {
+	if !ok || !runs(e.Before.State) {
 		return nil
 	}
 	c, err := k.d.docker.InspectContainer(ctx, id)
 	if err != nil || c.State.Running {
 		return nil
 	}
-	return k.refuseGone(ctx, c)
+	if err := k.refuseGone(ctx, c); err != nil {
+		return err
+	}
+	users, err := k.networkUsers(ctx, c)
+	if err != nil {
+		return nil
+	}
+	_, _, err = k.mayReconnect(ctx, []dockerapi.ContainerJSON{c}, users, map[string]fate{c.ID: restarts})
+	return err
 }
 
 // runs reports whether state is that of a running container.

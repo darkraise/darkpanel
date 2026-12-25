@@ -5,9 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -39,7 +40,8 @@ func (k dk) containerRestart() core.ActionDef {
 func (k dk) containerRunAction(name, summary string, op containerOp) core.ActionDef {
 	return core.DefineMutating[ContainerInput, ContainerState](core.ActionSpec{
 		Name: name, Summary: summary, Version: 1, Class: core.ClassCompensable, Side: core.SideAgent,
-		LockKeys: []string{lockKey},
+		// The containers behind it on a network restart one after the other.
+		LockKeys: []string{lockKey}, ApplyTimeout: 45 * time.Second,
 	}, runHandler{k: k, op: op})
 }
 
@@ -54,8 +56,8 @@ type runHandler struct {
 }
 
 // inspect reads the container in names and refuses one another module owns or
-// a backup holds, and to start one that cannot start any more. Nothing has changed when it fails, so every failure is
-// Definite.
+// a backup holds, and to start one that cannot start any more. Nothing has changed when it
+// fails, so every failure is Definite.
 func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.ContainerJSON, error) {
 	if in.Container == "" {
 		msg := "container is required"
@@ -78,26 +80,22 @@ func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.C
 	return c, nil
 }
 
-// networkUsers are the running containers that lose their network when this change
-// stops or starts c. A change of c restarts some of them, which a backup must not
-// hold.
-func (h runHandler) networkUsers(ctx context.Context, c dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {
+// networkUsers are the containers that use the network of c, or of one that does, what
+// the plan says of them, and those that are restarted when this change starts c, which
+// a backup must not hold.
+func (h runHandler) networkUsers(ctx context.Context, c dockerapi.ContainerJSON) (users []dockerapi.ContainerJSON, lines []core.DiffLine, again []dockerapi.ContainerJSON, err error) {
 	if h.op != opContainerRestart && c.State.Running != (h.op == opContainerStop) {
-		return nil, nil
+		return nil, nil, nil, nil
 	}
-	users, err := h.k.networkUsers(ctx, c)
-	if err != nil {
-		return nil, core.Definite(err)
+	if users, err = h.k.networkUsers(ctx, c); err != nil {
+		return nil, nil, nil, core.Definite(err)
 	}
-	users = slices.DeleteFunc(users, func(u dockerapi.ContainerJSON) bool { return !u.State.Running })
-	for _, u := range users {
-		if h.op != opContainerStop && reconnectable(u) {
-			if err := h.k.refuseHeld(ctx, u); err != nil {
-				return nil, err
-			}
-		}
+	becomes := restarts
+	if h.op == opContainerStop {
+		becomes = stops
 	}
-	return users, nil
+	lines, again, err = h.k.mayReconnect(ctx, []dockerapi.ContainerJSON{c}, users, map[string]fate{c.ID: becomes})
+	return users, lines, again, err
 }
 
 // containerName is the container's name without Docker's leading "/".
@@ -108,7 +106,7 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	users, err := h.networkUsers(ctx, c)
+	_, lines, _, err := h.networkUsers(ctx, c)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -118,12 +116,7 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 	}
 	diff := []core.DiffLine{{Op: " ", Text: "container " + containerName(c) + " (" + c.ID[:min(len(c.ID), 12)] + ")"}}
 	diff = append(diff, h.runDiff(c.State.Running)...)
-	lines := userLines([]dockerapi.ContainerJSON{c}, users)
 	if h.op == opContainerStop {
-		lines = nil
-		for _, u := range users {
-			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(c) + ", and has none until both have started again"})
-		}
 		held, err := h.k.heldUsers(ctx, c)
 		if err != nil {
 			return core.PlanOutcome{}, err
@@ -133,11 +126,6 @@ func (h runHandler) Plan(ctx context.Context, _ core.Env, in ContainerInput) (co
 			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(c) + usesGone + ", and does not start again until it is made anew"})
 		}
 	}
-	further, err := h.k.furtherLines(ctx, users)
-	if err != nil {
-		return core.PlanOutcome{}, core.Definite(err)
-	}
-	lines = append(lines, further...)
 	for _, l := range lines {
 		doc = append(doc, "\n"+l.Text...)
 	}
@@ -169,7 +157,7 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in ContainerInput) 
 	if err != nil {
 		return ContainerState{}, err
 	}
-	users, err := h.networkUsers(ctx, c)
+	users, _, again, err := h.networkUsers(ctx, c)
 	if err != nil {
 		return ContainerState{}, err
 	}
@@ -202,7 +190,7 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in ContainerInput) 
 		if h.op == opContainerRestart && c.State.Running && dockerapi.IsAnswer(err) {
 			if after, inspectErr := h.k.d.docker.InspectContainer(ctx, c.ID); inspectErr == nil && !after.State.Running {
 				e := errcode.From(err)
-				err = errcode.Wrap(e.Code, err, "the container is stopped now and did not start again; "+e.Detail)
+				err = withDetail(errcode.Wrap(e.Code, err, "the container is stopped now and did not start again; "+e.Detail), h.k.withoutNetwork(ctx, users))
 			}
 		}
 		return ContainerState{}, err
@@ -213,8 +201,16 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in ContainerInput) 
 	}
 	// One that ended at once has no network to give, and Verify says that it did.
 	if h.op != opContainerStop && after.State.Running {
-		users = slices.DeleteFunc(users, func(u dockerapi.ContainerJSON) bool { return !reconnectable(u) })
-		if err := h.k.reconnect(ctx, env, "container "+containerName(after)+" runs", users); err != nil {
+		effects, err := h.k.intendRestarts(ctx, env, again)
+		if err != nil {
+			return ContainerState{}, err
+		}
+		err = h.k.reconnect(ctx, "container "+containerName(after)+" runs", []dockerapi.ContainerJSON{c}, users, stopTimeout)
+		// The engine settles the effects of a call without an answer.
+		if errors.As(err, &unanswered{}) {
+			return ContainerState{}, err
+		}
+		if err := errors.Join(err, h.k.settleRestart(ctx, env, effects, err != nil)); err != nil {
 			return ContainerState{}, err
 		}
 	}
