@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -63,6 +64,32 @@ func TestValidateRefuses(t *testing.T) {
 				t.Errorf("fields = %+v, want {%s %s}", coded.Fields, tt.path, tt.message)
 			}
 		})
+	}
+}
+
+// TestValidateDescribesAPatternWithoutWords: a refused version says what one
+// looks like, also in a list.
+func TestValidateDescribesAPatternWithoutWords(t *testing.T) {
+	const version = "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+	type release struct {
+		Version string `json:"version" jsonschema:"pattern=^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$" jsonschema_description:"A version, such as 1.3.0."`
+	}
+	type input struct {
+		release
+		Others []release `json:"others,omitempty"`
+	}
+	if len(version) <= maxPattern {
+		t.Fatalf("the pattern has %d characters and would be shown", len(version))
+	}
+	err := NewValidator().ValidateType(reflect.TypeFor[input](), json.RawMessage(`{"version":"v1.0.0","others":[{"version":"1.0"}]}`))
+	var coded *errcode.Error
+	if !errors.As(err, &coded) || len(coded.Fields) != 2 {
+		t.Fatalf("err = %v, want two fields", err)
+	}
+	for _, f := range coded.Fields {
+		if f.Message != "does not have the right form: A version, such as 1.3.0." {
+			t.Errorf("%s: %q", f.Path, f.Message)
+		}
 	}
 }
 

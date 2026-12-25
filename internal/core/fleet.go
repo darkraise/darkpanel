@@ -219,7 +219,7 @@ type UpdatePolicy struct {
 // RolloutInput is the input of core.update.rollout/v1.
 type RolloutInput struct {
 	Hosts   []string `json:"hosts" jsonschema:"minItems=1,uniqueItems=true" jsonschema_description:"Ids of the hosts to update, in order; the controller's own host always goes first."`
-	Version string   `json:"version" jsonschema:"pattern=^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$" jsonschema_description:"Semantic version to roll out."`
+	Version string   `json:"version" jsonschema:"pattern=^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$" jsonschema_description:"Semantic version to roll out, such as 1.3.0 or 1.3.0-beta.1."`
 	Channel string   `json:"channel" jsonschema:"enum=stable,enum=beta" jsonschema_description:"Channel the version must be signed for."`
 }
 

@@ -52,7 +52,7 @@ func (v *Validator) ValidateInput(def core.ActionDef, raw json.RawMessage) error
 	case err == nil:
 		return nil
 	case errors.As(err, &verr):
-		return invalid(leaves(verr, nil)...)
+		return invalid(leaves(sch, verr, nil)...)
 	default:
 		return errcode.Wrap(errcode.Internal, err, "")
 	}
@@ -117,12 +117,12 @@ func stringFormat(parse func(string) error) func(any) error {
 	}
 }
 
-// leaves turns the failing leaves of a validation error tree into field
+// leaves turns the failing leaves of a validation error tree of sch into field
 // errors.
-func leaves(e *jsonschema.ValidationError, out []errcode.FieldError) []errcode.FieldError {
+func leaves(sch *jsonschema.Schema, e *jsonschema.ValidationError, out []errcode.FieldError) []errcode.FieldError {
 	if len(e.Causes) > 0 {
 		for _, c := range e.Causes {
-			out = leaves(c, out)
+			out = leaves(sch, c, out)
 		}
 		return out
 	}
@@ -139,7 +139,7 @@ func leaves(e *jsonschema.ValidationError, out []errcode.FieldError) []errcode.F
 	case *kind.Type:
 		out = append(out, errcode.FieldError{Path: at, Message: fmt.Sprintf("got %s, want %s", k.Got, strings.Join(k.Want, " or "))})
 	default:
-		out = append(out, errcode.FieldError{Path: at, Message: constraint(k)})
+		out = append(out, errcode.FieldError{Path: at, Message: constraint(k, described(sch, e.InstanceLocation))})
 	}
 	return out
 }
@@ -148,9 +148,31 @@ func leaves(e *jsonschema.ValidationError, out []errcode.FieldError) []errcode.F
 // to a reader.
 const maxPattern = 80
 
-// constraint says what the schema asks of a value that fails k. The library's
-// own messages quote the value, so none of them is used.
-func constraint(k jsonschema.ErrorKind) string {
+// described is the description that sch has for the value at tokens, or "".
+func described(sch *jsonschema.Schema, tokens []string) string {
+	for _, tok := range tokens {
+		for sch != nil && sch.Ref != nil {
+			sch = sch.Ref
+		}
+		if sch == nil {
+			return ""
+		}
+		if p := sch.Properties[tok]; p != nil {
+			sch = p
+		} else {
+			sch = sch.Items2020
+		}
+	}
+	if sch == nil {
+		return ""
+	}
+	return sch.Description
+}
+
+// constraint says what the schema, which has description for the value, asks of
+// one that fails k. The library's own messages quote the value, so none of them
+// is used.
+func constraint(k jsonschema.ErrorKind, description string) string {
 	switch k := k.(type) {
 	case *kind.Pattern:
 		if words, ok := patternWords(k.Want); ok {
@@ -158,6 +180,9 @@ func constraint(k jsonschema.ErrorKind) string {
 		}
 		if len(k.Want) <= maxPattern {
 			return "must match the pattern " + k.Want
+		}
+		if description != "" {
+			return "does not have the right form: " + description
 		}
 	case *kind.MinLength:
 		if k.Want == 1 {
