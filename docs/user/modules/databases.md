@@ -331,10 +331,11 @@ These actions need a running instance and `admin` on the host.
   can restore while its snapshots are kept, or "never backed up". On PostgreSQL
   it ends the sessions connected to the database. On MySQL it also takes
   back the grants on the dropped name, which a later database of the same
-  name would otherwise inherit. That includes a grant made by hand with an
-  underscore left unescaped; the plan lists it, because such a grant is a
-  pattern that may also cover other databases. The engine's own databases are refused with
-  `databases.system_database`.
+  name would otherwise inherit. A [restore](backups.md#restoring-in-place) of
+  the database alone does not bring them back. They include a grant made by hand
+  with an underscore left unescaped; the plan lists it, because such a grant is
+  a pattern that may also cover other databases. The engine's own databases are
+  refused with `databases.system_database`.
 - `databases.user.create` adds a user with a generated password and one
   grant: `owner` of a database (read, write and create) or `read-only` on
   it. Both also reach the tables that the database's owners make later. On

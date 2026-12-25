@@ -682,6 +682,27 @@ describe("materialized views without rows", () => {
   }, 20_000)
 })
 
+describe("a MySQL database that no user has a grant on", () => {
+  const noGrants = "no user of instance shop-db has a grant on database shop"
+  const output = { snapshot: "4f9c2a1b7d55", kind: "database", targets: ["shop-db/shop"], noGrants }
+
+  test.each([
+    ["the result", false],
+    ["the toast when the dialog was closed", true],
+  ])("is told by %s", async (_, closed) => {
+    const { user, finish } = setup()
+    await restore(user, SHOP)
+    await user.click(mode("Restore in place"))
+    await review(user)
+    await apply(user, "nightly-files")
+    await screen.findByRole("dialog", { name: "Restoring in place" })
+    if (closed) await user.keyboard("{Escape}")
+    await finish({ output })
+    if (closed) await waitFor(() => expect(toasted()).toContain(noGrants))
+    else expect(within(await screen.findByRole("dialog", { name: "Restored in place" })).getByText(noGrants)).toBeTruthy()
+  }, 20_000)
+})
+
 // An apply plans once more before it answers, so it takes as long.
 describe("while the plan is made", () => {
   const line = () => screen.queryByText("Reading the snapshot. This can take a minute or two.")

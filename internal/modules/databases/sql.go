@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -581,6 +582,24 @@ func DatabaseNames(ctx context.Context, api Execer, inst Instance) ([]string, er
 	}
 	slices.Sort(names)
 	return names, nil
+}
+
+// MySQLGranted reports whether an account of the MySQL instance inst has a grant
+// that covers database db, by its name or by a pattern. It need not exist: MySQL
+// keeps the grants on a name.
+func MySQLGranted(ctx context.Context, api Execer, inst Instance, db string) (bool, error) {
+	if !DumpableName(db) {
+		return false, fmt.Errorf("databases: %q cannot stand in a statement", db)
+	}
+	answer, err := execSQL(ctx, api, inst, "", "SELECT COUNT(*) FROM mysql.db WHERE '"+db+"' LIKE db;\n", nil)
+	if err != nil {
+		return false, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(answer)))
+	if err != nil {
+		return false, fmt.Errorf("databases: count the grants on %s of %s: %w", db, inst.Name, err)
+	}
+	return n > 0, nil
 }
 
 // GlobalsDump answers what a dump of each database leaves out, as

@@ -119,6 +119,25 @@ func instanceDatabases(ctx context.Context, api databases.Execer, inst databases
 	return names, nil
 }
 
+// noGrants says how the users of a MySQL instance get into database t.db, "" when
+// one of them has a grant that covers it. A dump holds no grants, and a drop by the
+// databases module takes them back.
+func noGrants(ctx context.Context, api databases.Execer, t inplaceTarget, snap resticSnapshot, secrets []string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, instanceAskTimeout)
+	defer cancel()
+	granted, err := databases.MySQLGranted(ctx, api, t.inst, t.db)
+	switch {
+	case err != nil:
+		return "", notAnswering(t.inst, "the grants on "+t.db, err, append(slices.Clone(secrets), t.inst.SuperPassword))
+	case granted:
+		return "", nil
+	case t.db != t.source || snap.Unconfirmed:
+		return fmt.Sprintf("no user of instance %s has a grant on database %s; add one with databases.user.create, or give one a grant by hand", t.inst.Name, t.db), nil
+	}
+	return fmt.Sprintf("no user of instance %s has a grant on database %s: a drop by Darkpanel takes them back, and the dump holds none. "+
+		"To give them back, restore the snapshot %q of the same backup run in place", t.inst.Name, t.db, t.inst.Name+" globals"), nil
+}
+
 // notAnswering is the refusal of a restore into an instance that was asked
 // about something and failed with err, before anything was changed.
 func notAnswering(inst databases.Instance, about string, err error, secrets []string) error {
@@ -155,6 +174,10 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 		return diff, true, "globals", nil
 	}
 	line(" ", "the statements of the dump run in instance %s with its superuser's rights", n)
+	without, err := noGrants(ctx, api, t, snap, secrets)
+	if err != nil {
+		return nil, false, "", err
+	}
 	exists := slices.Contains(names, t.db)
 	switch {
 	case in.NewName != "" && exists:
@@ -171,6 +194,9 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 		line("~", "database %s of instance %s is overwritten with its state in %s", t.db, n, from)
 		line(" ", "tables that the dump holds lose what was added to them since, such as indexes and triggers; "+
 			"tables and other objects that it does not hold stay as they are")
+		if without != "" {
+			line("~", "%s", without)
+		}
 		return diff, true, "exists", nil
 	default:
 		if err := databases.CheckDatabaseName(t.inst.Engine, "/snapshot", t.db); err != nil {
@@ -178,7 +204,11 @@ func planDatabase(ctx context.Context, api databases.Execer, t inplaceTarget, in
 		}
 		line("+", "database %s, which instance %s does not have, is created and loaded from %s", t.db, n, from)
 	}
-	line(" ", "MySQL users whose grants name database %s or match its name have access to it at once; check its grants afterwards", t.db)
+	if without != "" {
+		line("~", "%s", without)
+	} else {
+		line(" ", "MySQL users whose grants name database %s or match its name have access to it at once; check its grants afterwards", t.db)
+	}
 	return diff, false, "missing", nil
 }
 
@@ -225,6 +255,9 @@ func (r inplaceRun) database(ctx context.Context, docker *dockerapi.Client, api 
 	}
 	target := t.inst.Name + "/" + t.db
 	out := RestoredInplace{Snapshot: r.snap.ID, Kind: r.in.Kind, Targets: []string{target}}
+	if out.NoGrants, err = noGrants(ctx, api, t, r.snap, r.secrets); err != nil {
+		return RestoredInplace{}, err
+	}
 	pre, begun, err := r.earlier(ctx, target)
 	if err != nil {
 		return RestoredInplace{}, core.Definite(err)

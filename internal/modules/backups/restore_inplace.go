@@ -84,6 +84,8 @@ type RestoredInplace struct {
 	PreRestoreSnapshot string `json:"preRestoreSnapshot,omitempty" jsonschema_description:"The snapshot taken of the targets before they were overwritten, to restore back from; absent when no target existed and for a database loaded into a new name."`
 	// ViewsNotFilled do not fail a restore, since a new try would end alike.
 	ViewsNotFilled []string `json:"viewsNotFilled,omitempty" jsonschema_description:"Kind database, PostgreSQL only: the materialized views that were restored without their rows, because their query failed."`
+	// NoGrants gives none itself: only the instance's globals say whose they were.
+	NoGrants string `json:"noGrants,omitempty" jsonschema_description:"Kind database, MySQL only: that no user has a grant on the database, and how to give one; absent when one has."`
 }
 
 func (m module) restoreInplaceAction() core.ActionDef {

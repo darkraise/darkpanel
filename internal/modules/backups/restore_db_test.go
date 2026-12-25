@@ -327,6 +327,47 @@ func TestRestoreDatabaseInPlace(t *testing.T) {
 		}
 	})
 
+	for name, c := range map[string]struct {
+		gone, unnamed bool
+		newName, says string
+	}{
+		"dropped":                   {gone: true, says: `no user of instance my1 has a grant on database shop: a drop by Darkpanel takes them back, and the dump holds none. To give them back, restore the snapshot "my1 globals" of the same backup run in place`},
+		"restored before":           {says: `restore the snapshot "my1 globals"`},
+		"new":                       {newName: "shop_copy", says: "no user of instance my1 has a grant on database shop_copy; add one with databases.user.create, or give one a grant by hand"},
+		"new, from a dump unproven": {gone: true, unnamed: true, newName: "shop", says: "on database shop; add one with databases.user.create"},
+	} {
+		t.Run("the plan and the result name a database without a grant: "+name, func(t *testing.T) {
+			r, in := start(t, func(r *dbRig) {
+				r.inst.ungranted = true
+				if c.gone {
+					r.inst.names["darkpanel-db-my1"] = []string{"other"}
+				}
+				if c.unnamed {
+					r.exec(`DELETE FROM backups_runs`)
+				}
+			})
+			in.NewName = c.newName
+			pv, err := r.planRestore("inplace", in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, out := r.restored(in)
+			if !strings.Contains(out.NoGrants, c.says) || !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return l.Text == out.NoGrants }) {
+				t.Errorf("the plan %+v and the result %q, want both to say %q", pv.Diff, out.NoGrants, c.says)
+			}
+			if slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "match its name") }) {
+				t.Errorf("the plan %+v speaks of users with grants, and there is none", pv.Diff)
+			}
+		})
+	}
+
+	t.Run("a database with grants is restored without a word of them", func(t *testing.T) {
+		r, in := start(t, nil)
+		if _, out := r.restored(in); out.NoGrants != "" {
+			t.Errorf("the result says %q", out.NoGrants)
+		}
+	})
+
 	t.Run("a later attempt keeps the first pre-restore dump", func(t *testing.T) {
 		r, in := start(t, nil)
 		first := strings.Repeat("cd", 32)

@@ -856,8 +856,18 @@ link, the restore and its pre-restore snapshot go to where that leads.
   name and loads the dump into it, leaving the original untouched and
   taking no pre-restore dump; the name must be one no database of the
   instance has. In MySQL, users whose grants name the new database or match
-  its name have access to it at once, so check its grants afterwards. The
-  restore holds the instance's lock, so no update or other change of the
+  its name have access to it at once, so check its grants afterwards.
+
+  A dump of MySQL holds no grants. When no user has one on the database, the
+  plan and the result say so. That is the case after `databases.database.drop`,
+  which takes the grants on the database back: the data is restored, but the
+  application is refused with `Access denied` or `SELECT command denied`, and a view
+  or procedure that runs with its rights fails. To give the grants back, restore the
+  snapshot `<instance> globals` of the same backup run in place, which gives
+  every user the grants it had then. For a database with a new name, add a user in
+  the **Databases** tab or write the `GRANT` yourself.
+
+  The restore holds the instance's lock, so no update or other change of the
   instance runs meanwhile. It fails when restic cannot read the whole dump or
   the load reports an error. [Restoring a PostgreSQL
   database](#restoring-a-postgresql-database) says whose rights a PostgreSQL

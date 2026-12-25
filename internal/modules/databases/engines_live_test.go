@@ -648,6 +648,35 @@ func TestMySQLDefinersLive(t *testing.T) {
 // The commands of the guide's way to a new major version, typed as they stand
 // there, copy a database to a server of the newest series, and load the file
 // of a dump.
+// A drop takes back the grants on the database, and the globals of before give them back.
+func TestMySQLGrantedLive(t *testing.T) {
+	liveMajors(t, EngineMySQL, func(t *testing.T, s liveServer) {
+		granted := func(db string, want bool) {
+			t.Helper()
+			if got, err := MySQLGranted(t.Context(), s.api, s.inst, db); err != nil || got != want {
+				t.Errorf("an account has a grant on %s: %v (%v), want %v", db, got, err, want)
+			}
+		}
+		s.super(t, "", "CREATE DATABASE shop_eu;\n")
+		s.user(t, "app", "shop_eu", AccessOwner)
+		granted("shop_eu", true)
+		granted("shopxeu", false)
+		granted("Shop_eu", false)
+		before, err := GlobalsDump(t.Context(), s.api, s.inst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.script(t, dropDatabaseScript(EngineMySQL, "shop_eu", []string{"app"}, nil))
+		granted("shop_eu", false)
+		if err := RestoreGlobals(t.Context(), s.api, s.inst, before); err != nil {
+			t.Fatal(err)
+		}
+		granted("shop_eu", true)
+		s.super(t, "", "CREATE USER 'team'@'10.%' IDENTIFIED BY 'Pw0123456789';\nGRANT SELECT ON `stock%`.* TO 'team'@'10.%';\n")
+		granted("stock_2", true)
+	})
+}
+
 func TestGuideMovesToANewMajorLive(t *testing.T) {
 	page, err := os.ReadFile("../../../docs/user/modules/databases.md")
 	if err != nil {

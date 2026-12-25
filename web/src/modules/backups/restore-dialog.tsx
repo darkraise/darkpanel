@@ -407,6 +407,7 @@ function summary(mode: Mode, output: unknown): string | undefined {
 }
 
 const emptyViews = (output: unknown) => (output as Partial<RestoredInplace> | null)?.viewsNotFilled ?? []
+const noGrants = (output: unknown) => (output as Partial<RestoredInplace> | null)?.noGrants
 
 function EmptyViews({ views }: { views: string[] }) {
   return (
@@ -435,6 +436,7 @@ function Result({ mode, output }: { mode: Mode; output: unknown }) {
   }
   const { kind, targets, preRestoreSnapshot: before } = output as RestoredInplace
   const views = emptyViews(output)
+  const grants = noGrants(output)
   return (
     <>
       {before !== undefined ? (
@@ -453,6 +455,11 @@ function Result({ mode, output }: { mode: Mode; output: unknown }) {
           <AlertDescription className="wrap-anywhere">
             <EmptyViews views={views} />
           </AlertDescription>
+        </Alert>
+      )}
+      {grants !== undefined && (
+        <Alert variant="warning" role="status">
+          <AlertDescription className="wrap-anywhere">{grants}</AlertDescription>
         </Alert>
       )}
     </>
@@ -530,9 +537,11 @@ export function Restore({ hostId, of, onClose }: { hostId: string; of: RestoreOf
     }
     const failure = changeError(change)
     const views = emptyViews(change.output)
+    const grants = noGrants(change.output)
     toast.dismiss(TOAST)
     if (failure !== null) toast.error("The restore failed", lasting(failure))
     else if (views.length > 0) toast.warning(WORDS[run.mode].done, lasting(<EmptyViews views={views} />))
+    else if (grants !== undefined) toast.warning(WORDS[run.mode].done, lasting(grants))
     else toast(WORDS[run.mode].done, { description: summary(run.mode, change.output) })
     setRun(null)
   })

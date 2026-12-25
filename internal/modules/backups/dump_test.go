@@ -63,6 +63,8 @@ type dumpFake struct {
 	enough bool
 	// onLoad runs when a load of a MySQL dump begins.
 	onLoad func()
+	// ungranted has MySQL answer that no account has a grant on a database.
+	ungranted bool
 	// pg is what a restore of a PostgreSQL database asks and runs.
 	pg *pgFake
 }
@@ -140,6 +142,14 @@ func (f *dumpFake) ExecAttach(ctx context.Context, container string, ec dockerap
 	switch ec.Cmd[0] {
 	case "psql", "mysql":
 		if strings.Contains(string(in), "mysql.user") {
+			return 0, nil, nil
+		}
+		if strings.Contains(string(in), "mysql.db ") {
+			count := "1\n"
+			if f.ungranted {
+				count = "0\n"
+			}
+			_, _ = io.WriteString(stdout, count)
 			return 0, nil, nil
 		}
 		if strings.Contains(string(in), "getdatabaseencoding()") {
