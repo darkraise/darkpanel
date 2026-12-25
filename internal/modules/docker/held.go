@@ -35,7 +35,11 @@ func (k dk) heldUsers(ctx context.Context, c dockerapi.ContainerJSON) ([]core.Di
 	}
 	var lines []core.DiffLine
 	for _, u := range users {
-		if !u.State.Running && k.refuseHeld(ctx, u) != nil {
+		if u.State.Running {
+			continue
+		}
+		// A backup starts what it stopped, and not all that mounts its volume.
+		if errcode.From(k.d.held(ctx, u.ID)).Code == errcode.BackupsBusy {
 			lines = append(lines, core.DiffLine{Op: "-", Text: "container " + containerName(u) + " uses the network of container " + containerName(c) +
 				": a backup or a restore stopped it, and it does not start again until that one runs"})
 		}

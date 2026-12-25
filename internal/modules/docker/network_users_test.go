@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -196,10 +197,16 @@ func TestContainerRestartLeavesWhatABackupTakesMeanwhile(t *testing.T) {
 func TestContainerStopNamesWhatABackupHolds(t *testing.T) {
 	h, k, _ := crSetup(t, true)
 	h.docker.put(dkContainer("held", nuUses("web")))
-	h.docker.put(dkContainer("down", nuUses("web")))
-	k.d.held = func(_ context.Context, id string, _ ...string) error {
-		if id == dkID("held") {
+	h.docker.put(dkContainer("down", nuUses("web"), func(c *dockerapi.ContainerJSON) {
+		c.Mounts = []dockerapi.MountPoint{{Type: "volume", Name: "data"}}
+	}))
+	h.docker.put(dkContainer("unknown", nuUses("web")))
+	k.d.held = func(_ context.Context, id string, volumes ...string) error {
+		switch {
+		case id == dkID("held") || slices.Contains(volumes, "data"):
 			return errcode.New(errcode.BackupsBusy, "a backup holds it")
+		case id == dkID("unknown"):
+			return errors.New("the stop-state file cannot be read")
 		}
 		return nil
 	}
