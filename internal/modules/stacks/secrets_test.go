@@ -699,7 +699,7 @@ func TestDelete(t *testing.T) {
 			`[{"id":"ab13","kind":"files","source":"`+r.treeDir+`","state":"succeeded"}]`)
 		pv, out := r.deleted(withData)
 		if !slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
-			return l.Text == "last successful backup of "+data+": 2026-12-02 04:30 UTC"
+			return l.Text == "last successful backup of "+data+": 2026-12-02 04:30 UTC; what it holds can be restored on the Backups tab while its snapshot is kept"
 		}) {
 			t.Errorf("the plan does not show the backup of the data directory: %+v", pv.Diff)
 		}

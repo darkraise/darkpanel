@@ -331,7 +331,7 @@ test("edit a stack, then delete it with its volumes, by keyboard", async ({ page
   const remove = page.getByRole("dialog", { name: "Delete stack shop" })
   await tabTo(page, remove.getByRole("checkbox", { name: "Also delete the volumes" }))
   await page.keyboard.press("Space")
-  await expect(remove.getByText("The volumes cannot be restored")).toBeVisible()
+  await expect(remove.getByText("Deleting the volumes cannot be undone")).toBeVisible()
   await press(page, remove.getByRole("button", { name: "Review change" }))
   const phrase = remove.getByLabel("Type shop to confirm")
   await expect(phrase).toBeVisible()

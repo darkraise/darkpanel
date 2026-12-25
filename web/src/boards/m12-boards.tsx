@@ -2228,7 +2228,7 @@ function StacksBoard() {
           <CheckField id="st-rm-volumes" label="Also delete the volumes" note="Everything in the stack's Docker volumes is lost." checked />
           <CheckField id="st-rm-data" label="Also delete the stack's data" note="Left off, its data directory and what containers wrote in its checkout stay on the host." checked={false} />
           <Alert variant="destructive">
-            <AlertTitle>The volumes cannot be restored</AlertTitle>
+            <AlertTitle>Deleting the volumes cannot be undone</AlertTitle>
             <AlertDescription>The review shows when each was last backed up.</AlertDescription>
           </Alert>
           <Phrase id="st-rm-phrase" phrase="shop" value="" />

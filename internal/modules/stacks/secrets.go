@@ -850,6 +850,7 @@ func backupLine(ctx context.Context, env core.Env, what string, paths, volumes [
 		if len(last.Except) > 0 {
 			text += ", without what its plan leaves out: " + strings.Join(last.Except, ", ")
 		}
+		text += "; what it holds can be restored on the Backups tab while its snapshot is kept"
 	}
 	return core.DiffLine{Op: " ", Text: "last successful backup of " + what + ": " + text}, nil
 }
@@ -902,7 +903,7 @@ func (h remove) Plan(ctx context.Context, env core.Env, in DeleteInput) (core.Pl
 			if err != nil {
 				return core.PlanOutcome{}, err
 			}
-			diff = append(diff, core.DiffLine{Op: "-", Text: "volume " + v + " and everything in it; it cannot be restored"}, line)
+			diff = append(diff, core.DiffLine{Op: "-", Text: "volume " + v + " and everything in it; this change cannot be undone"}, line)
 		}
 	default:
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("%d %s kept: %s; the name %s stays taken while they are there",
@@ -920,7 +921,7 @@ func (h remove) Plan(ctx context.Context, env core.Env, in DeleteInput) (core.Pl
 			if err != nil {
 				return core.PlanOutcome{}, err
 			}
-			diff = append(diff, core.DiffLine{Op: "-", Text: plainName(p) + " and everything in it; it cannot be restored"}, line)
+			diff = append(diff, core.DiffLine{Op: "-", Text: plainName(p) + " and everything in it; this change cannot be undone"}, line)
 		}
 	}
 	// What containers write changes while the plan is read, so only whether

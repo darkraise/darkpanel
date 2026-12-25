@@ -327,7 +327,8 @@ These actions need a running instance and `admin` on the host.
   every user it was not granted to. It has no undo.
 - `databases.database.drop` drops a database with everything in it. It
   cannot be undone and asks you to type the database's name; the plan shows
-  the instance's last successful dump, or "never backed up". On PostgreSQL
+  the instance's last successful dump, whose databases the **Backups** tab
+  can restore while its snapshots are kept, or "never backed up". On PostgreSQL
   it ends the sessions connected to the database. On MySQL it also takes
   back the grants on the dropped name, which a later database of the same
   name would otherwise inherit. That includes a grant made by hand with an

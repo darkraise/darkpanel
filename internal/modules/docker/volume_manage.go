@@ -209,7 +209,7 @@ func (h volumeRemoveHandler) Plan(ctx context.Context, env core.Env, in VolumeIn
 	}
 	diff := []core.DiffLine{
 		{Op: "-", Text: "volume " + v.Name},
-		{Op: " ", Text: "the data in the volume is deleted and cannot be restored"},
+		{Op: " ", Text: "the data in the volume is deleted; this change cannot be undone"},
 	}
 	return core.PlanOutcome{Diff: diff, StateHash: hash, Confirmation: v.Name}, nil
 }

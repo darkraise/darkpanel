@@ -485,7 +485,7 @@ func TestRemoveKeepsVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 	pv, err = r.planOf(refRemove, with)
-	if err != nil || !hasLine(pv.Diff, " ", "last successful dump: 2026-12-07 11:00 UTC") {
+	if err != nil || !hasLine(pv.Diff, " ", "last successful dump: 2026-12-07 11:00 UTC", "can be restored on the Backups tab") {
 		t.Errorf("plan after a dump: %v, diff %+v", err, pv.Diff)
 	}
 
@@ -635,7 +635,7 @@ func TestVolumeDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pv.Confirmation != volume || !hasLine(pv.Diff, "-", "volume "+volume) || !hasLine(pv.Diff, " ", "cannot be restored") {
+	if pv.Confirmation != volume || !hasLine(pv.Diff, "-", "volume "+volume) || !hasLine(pv.Diff, " ", "cannot be undone") {
 		t.Errorf("plan: phrase %q, diff %+v", pv.Confirmation, pv.Diff)
 	}
 	if _, err := r.engine.Apply(ctx, rigAdmin, pv.PlanID, core.ApplyOptions{Confirmation: "pg1"}); errcode.From(err).Code != errcode.PlanConfirmationNeeded {

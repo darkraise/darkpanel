@@ -159,7 +159,7 @@ const states: [string, Record<string, StubHandler>, Scope, () => Promise<unknown
   ["delete with the volumes", {}, "admin", async () => {
     await menu("shop", "Delete")
     await userEvent.setup().click(await screen.findByRole("checkbox", { name: "Also delete the volumes" }))
-    await screen.findByText("The volumes cannot be restored")
+    await screen.findByText("Deleting the volumes cannot be undone")
   }],
 ]
 

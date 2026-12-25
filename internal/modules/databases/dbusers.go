@@ -298,7 +298,7 @@ func (h databaseDrop) Plan(ctx context.Context, env core.Env, in DatabaseInput) 
 	if err != nil {
 		return core.PlanOutcome{}, core.Definite(err)
 	}
-	diff := []core.DiffLine{{Op: "-", Text: "database " + in.Database + " of instance " + in.Name + " and everything in it; it cannot be restored"}}
+	diff := []core.DiffLine{{Op: "-", Text: "database " + in.Database + " of instance " + in.Name + " and everything in it; this change cannot be undone"}}
 	if len(t.grantees) > 0 {
 		diff = append(diff, core.DiffLine{Op: "-", Text: "the grants on it of " + strings.Join(t.grantees, ", ")})
 	}

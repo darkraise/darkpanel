@@ -153,7 +153,7 @@ var (
 	rmVolumeDiff = []core.DiffLine{
 		{Op: "-", Text: "volume darkpanel-npm-data"},
 		{Op: "-", Text: "volume darkpanel-npm-letsencrypt"},
-		{Op: " ", Text: "the proxy hosts, access lists, certificates and users in the volumes are deleted and cannot be restored"},
+		{Op: " ", Text: "the proxy hosts, access lists, certificates and users in the volumes are deleted; this change cannot be undone"},
 	}
 	rmTailDiff = []core.DiffLine{
 		{Op: "-", Text: "network darkpanel-npm"},

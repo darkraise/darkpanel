@@ -230,7 +230,7 @@ export function DeleteForm({ stack: { name }, hidden, onCancel, onReview }: Omit
           title: `Delete stack ${name}`,
           input: { name, ...(!containers && { removeContainers: false }), ...(deleteVolumes && { deleteVolumes }), ...(deleteData && { deleteData }) },
           done: `${name} deleted`,
-          note: lost === "" ? undefined : `The ${lost} cannot be restored. The plan shows when each was last backed up.`,
+          note: lost === "" ? undefined : `Deleting the ${lost} cannot be undone. The plan shows when each was last backed up.`,
         })
       }
     >
@@ -259,7 +259,7 @@ export function DeleteForm({ stack: { name }, hidden, onCancel, onReview }: Omit
       />
       {lost !== "" && (
         <Alert variant="destructive">
-          <AlertTitle as="h3">{`The ${lost} cannot be restored`}</AlertTitle>
+          <AlertTitle as="h3">{`Deleting the ${lost} cannot be undone`}</AlertTitle>
           <AlertDescription>The review shows when each was last backed up.</AlertDescription>
         </Alert>
       )}

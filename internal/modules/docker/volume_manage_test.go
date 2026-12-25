@@ -230,7 +230,7 @@ func TestObVolumeRemovePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantDiff := []core.DiffLine{{Op: "-", Text: "volume old"}, {Op: " ", Text: "the data in the volume is deleted and cannot be restored"}}
+	wantDiff := []core.DiffLine{{Op: "-", Text: "volume old"}, {Op: " ", Text: "the data in the volume is deleted; this change cannot be undone"}}
 	if !slices.Equal(out.Diff, wantDiff) || out.Confirmation != "old" || out.StateHash == "" {
 		t.Errorf("plan %+v, want diff %v, confirmation old and a hash", out, wantDiff)
 	}

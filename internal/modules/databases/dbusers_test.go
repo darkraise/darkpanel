@@ -558,7 +558,7 @@ func TestDatabaseCreateNoUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pv, err := r.planOf(refDatabaseDrop, DatabaseInput{Name: "pg1", Database: "reports"}); err != nil ||
-		!hasLine(pv.Diff, " ", "last successful dump: 2026-12-07 12:00 UTC") {
+		!hasLine(pv.Diff, " ", "last successful dump: 2026-12-07 12:00 UTC; what it holds can be restored on the Backups tab while its snapshot is kept") || hasLine(pv.Diff, "-", "cannot be restored") {
 		t.Errorf("drop plan after a dump = %+v, %v", pv.Diff, err)
 	}
 	if _, err := r.do(refDatabaseDrop, DatabaseInput{Name: "pg1", Database: "reports"}, "pg1"); err == nil {

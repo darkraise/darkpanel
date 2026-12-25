@@ -245,7 +245,7 @@ func (h instanceRemoveHandler) Plan(ctx context.Context, env core.Env, _ RemoveI
 		diff = append(diff, core.DiffLine{Op: "-", Text: "volume " + v})
 	}
 	if len(t.volumes) > 0 {
-		diff = append(diff, core.DiffLine{Op: " ", Text: "the proxy hosts, access lists, certificates and users in the volumes are deleted and cannot be restored"})
+		diff = append(diff, core.DiffLine{Op: " ", Text: "the proxy hosts, access lists, certificates and users in the volumes are deleted; this change cannot be undone"})
 	}
 	if t.networkID != "" {
 		diff = append(diff, core.DiffLine{Op: "-", Text: "network " + networkName})

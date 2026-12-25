@@ -349,7 +349,7 @@ func dumpLine(at string) core.DiffLine {
 	if at != "" {
 		text = at
 		if t, err := time.Parse(timeFormat, at); err == nil {
-			text = t.UTC().Format("2006-01-02 15:04 UTC")
+			text = t.UTC().Format("2006-01-02 15:04 UTC") + "; what it holds can be restored on the Backups tab while its snapshot is kept"
 		}
 	}
 	return core.DiffLine{Op: " ", Text: "last successful dump: " + text}
@@ -384,7 +384,7 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in RemoveInput) (
 		if dumped, err = lastDump(ctx, env.DB.Read(), in.Name); err != nil {
 			return core.PlanOutcome{}, core.Definite(err)
 		}
-		diff = append(diff, core.DiffLine{Op: "-", Text: "volume " + volume + " and every database in it; they cannot be restored"}, dumpLine(dumped))
+		diff = append(diff, core.DiffLine{Op: "-", Text: "volume " + volume + " and every database in it; this change cannot be undone"}, dumpLine(dumped))
 	} else {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "the data volume " + volume + " is kept; " + ID + ".volume.delete deletes it later"})
 	}
@@ -532,7 +532,7 @@ func (h volumeDelete) Plan(ctx context.Context, env core.Env, in VolumeInput) (c
 	}
 	diff := []core.DiffLine{
 		{Op: "-", Text: "volume " + in.Volume},
-		{Op: " ", Text: "every database in the volume is deleted and cannot be restored"},
+		{Op: " ", Text: "every database in the volume is deleted; this change cannot be undone"},
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s", in.Volume, v.CreatedAt))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:]), Confirmation: in.Volume}, nil
