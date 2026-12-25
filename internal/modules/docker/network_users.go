@@ -158,7 +158,9 @@ func networkLines(owners, users []dockerapi.ContainerJSON, fates map[string]fate
 			continue
 		case f == stops:
 			text, becomes = ", and has none until both have started again", stops
-		case f != loses && reconnectable(u):
+		case f == loses:
+			text = ", and has none from then on: first give that one its network again, then restart this one, or make it anew when that one was made anew"
+		case reconnectable(u):
 			op, text, becomes = "+", ", and is restarted after it", restarts
 			again = append(again, u)
 		}

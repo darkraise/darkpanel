@@ -306,6 +306,12 @@ func TestNetworkUsersOfEveryForm(t *testing.T) {
 				env := w.h.env("chg1")
 				env.Exec = cuExec{Runner: w.h, before: w.compose}
 				refused := err != nil
+				lines := nuLines(plan)
+				cut := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "-container "+side+" uses the network of container ") })
+				if further := "-container " + chain + " uses the network of container " + side + nuFurther; cut >= 0 && w.now(chain).State.Running &&
+					!strings.HasSuffix(lines[cut], "until both have started again") && !slices.Contains(lines, further) {
+					t.Errorf("the plan says %q, want also %q", lines, further)
+				}
 				if !refused {
 					w.h.clock.Advance(time.Minute)
 					if verb.taken {
@@ -361,7 +367,7 @@ func TestNetworkUsersOfEveryForm(t *testing.T) {
 						continue
 					}
 					planned := slices.ContainsFunc(plan.Diff, func(l core.DiffLine) bool {
-						final := verb.ends || strings.Contains(l.Text, "until it is made anew") || strings.Contains(l.Text, "until you restart it") && (f.held || f.ref(nfWeb) != nfWeb || len(f.state) > 1)
+						final := verb.ends || strings.Contains(l.Text, "until it is made anew") || (strings.Contains(l.Text, "until you restart it") || strings.HasSuffix(l.Text, nuFurther)) && (f.held || f.ref(nfWeb) != nfWeb || len(f.state) > 1)
 						return l.Op == "-" && strings.HasPrefix(l.Text, "container "+name+" ") && final
 					})
 					target := verb.ends && name == cmp.Or(verb.on, nfWeb)

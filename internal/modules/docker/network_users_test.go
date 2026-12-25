@@ -22,6 +22,9 @@ func nuUses(name string) func(*dockerapi.ContainerJSON) {
 	return func(c *dockerapi.ContainerJSON) { c.HostConfig.NetworkMode = "container:" + dkID(name) }
 }
 
+// nuFurther is what a plan says of one that uses the network of one that loses its own.
+const nuFurther = ", and has none from then on: first give that one its network again, then restart this one, or make it anew when that one was made anew"
+
 func nuPaused(c *dockerapi.ContainerJSON) { c.State.Paused = true }
 
 // nuLines are the plan's lines on a shared network.
@@ -829,7 +832,7 @@ func TestPlansNameWhoUsesARestartedUser(t *testing.T) {
 	}
 	hash(k.containerStop(), stopped, "-"+chain+both, "-"+last+both)
 	h.docker.put(dkContainer("chain", dkRunning, nuPaused, nuUses("side")))
-	hash(k.containerRestart(), side, "-"+chain+by, "-"+last+by)
+	hash(k.containerRestart(), side, "-"+chain+by, "-"+last+nuFurther)
 
 	w := newUpWorld(t)
 	w.declare(`{"side": {"image": "nginx:1.27", "network_mode": "service:web"}, "web": `+csNginx+`}`, "")
