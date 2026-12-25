@@ -162,13 +162,7 @@ func heldIssues(cfg fwstate.Config, st dockerState) []dockerfw.Issue {
 	const back = "Delete that rule, and Darkpanel's is back within 5 minutes"
 	all := model.Merge(cfg.Rules4, cfg.Rules6)
 	order := familyOrder(cfg)
-	// The rules table has a rule for both families once, with an id of its own.
-	listed := func(r model.Rule) model.Rule {
-		if at := slices.IndexFunc(all, func(o model.Rule) bool { return dockerfw.SameTraffic(o, r) }); r.Raw == "" && at >= 0 {
-			return all[at]
-		}
-		return r
-	}
+	listed := func(r model.Rule) model.Rule { return listedIn(all, r) }
 	rest, held, _ := besideOthers(cfg, realizedRules(st), nil)
 	// Where Docker uses nftables Darkpanel's table decides about what is forwarded, not UFW.
 	counts := func(comment string, f model.Family) bool {
@@ -219,6 +213,15 @@ func heldIssues(cfg fwstate.Config, st dockerState) []dockerfw.Issue {
 		}
 	}
 	return out
+}
+
+// listedIn is the rule r of one family as the rules table (all) has it: one for both
+// families is there once, with an id of its own.
+func listedIn(all []model.Rule, r model.Rule) model.Rule {
+	if at := slices.IndexFunc(all, func(o model.Rule) bool { return dockerfw.SameTraffic(o, r) }); r.Raw == "" && at >= 0 {
+		return all[at]
+	}
+	return r
 }
 
 // familyOrder are UFW's rules in the order of each family's file, one for both families

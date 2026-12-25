@@ -102,14 +102,14 @@ func ctrMutation[In any](f fw, spec core.ActionSpec, guarded func(In) core.Guard
 				}
 				if st.cfg.Enabled && !st.available && onlyRemoves(ops(in)) {
 					c, err := removeWithoutDocker(cfg, st, ops(in), batch)
-					c.notes = append(c.notes, keptDenies(st, c)...)
+					c.notes = append(c.notes, keptDenies(cfg, st, c)...)
 					return c, err
 				}
 				c, err := containerChange(env, cfg, st, ops(in), batch)
 				if err != nil {
 					return change{}, err
 				}
-				c.notes = slices.Concat(c.notes, idleNotes(st, c.rowsAdd), overruledNotes(st.after(c).rows, st.facts, ops(in)), keptDenies(st, c))
+				c.notes = slices.Concat(c.notes, idleNotes(st, c.rowsAdd), overruledNotes(st.after(c).rows, st.facts, ops(in)), keptDenies(cfg, st, c))
 				if !st.cfg.Enabled {
 					return c, nil
 				}
@@ -327,8 +327,11 @@ func overruledNotes(rows []dockerfw.ContainerRule, facts dockerfw.Facts, ops []C
 
 // keptDenies names the denials of st that c leaves stored without an allowance to
 // narrow: UFW has no rule for them then, and the next allowance brings them back. One
-// whose port another binding opens stays in effect.
-func keptDenies(st dockerState, c change) []core.DiffLine {
+// whose port another binding opens stays in effect. For what docker-proxy serves a rule by
+// hand may let in then whom the denial kept out.
+func keptDenies(cfg fwstate.Config, st dockerState, c change) []core.DiffLine {
+	all := familyOrder(cfg)
+	others := slices.DeleteFunc(slices.Clone(all), dockerfw.IsContainerRule)
 	after := st.after(c)
 	rows := after.rows
 	var out []core.DiffLine
@@ -342,6 +345,15 @@ func keptDenies(st dockerState, c change) []core.DiffLine {
 		}
 		out = append(out, core.DiffLine{Op: " ", Text: "container rule " + r.ID + " stays stored and applies again once the port is allowed: " + ddfRuleText(r) +
 			". Remove it too with firewall.container.remove"})
+		for _, o := range all {
+			if row, ok := dockerfw.RuleOf(o.Comment); !ok || row != r.ID || !dockerfw.IsContainerRule(o) {
+				continue
+			}
+			if lets := (dockerfw.Held{Rule: o, By: o}).Passed(others); len(lets) > 0 {
+				out = append(out, core.DiffLine{Op: " ", Text: r.From.String() + " may get in" + over(o.Family) + " until then: " +
+					ruleText(listedIn(model.Merge(cfg.Rules4, cfg.Rules6), lets[0])) + " stays, and container rule " + r.ID + " no longer denies it"})
+			}
+		}
 	}
 	return out
 }

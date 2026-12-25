@@ -533,7 +533,8 @@ the button **Repair**. Of its inputs `discardForeign`, `pinBackend` and
   follows once Docker runs again. A deny outlives the allowance that it narrows:
   UFW has no rule for it then, so the rules table does not show it, and it applies
   again with the next allowance of the port. The plan names each deny that stays,
-  with the id to remove it by. While another binding opens the same port, such a deny
+  with the id to remove it by, and a rule of your own that lets the denied address in
+  until then, such as `ufw allow 8080/tcp` for a port that `docker-proxy` serves. While another binding opens the same port, such a deny
   goes on to count.
 - `firewall.containers.apply` applies a list of these operations in one change.
   An empty list realizes the stored rules again against the current

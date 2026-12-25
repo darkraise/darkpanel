@@ -166,8 +166,20 @@ func TestARuleByHandInADenialsPlace(t *testing.T) {
 				h.passes(t, "without that allowance", rgApply)
 				is("without the admin's allowance", false, true, "", "", "")
 
+				lets := func() bool {
+					pv, err := h.engine(t).Plan(t.Context(), eeUser, core.ActionRef{Name: "firewall.container.remove", Version: 1}, []byte(`{"id":"`+allow+`"}`), core.PlanOptions{})
+					return err == nil && slices.ContainsFunc(pv.Diff, func(l core.DiffLine) bool {
+						return strings.HasPrefix(l.Text, denied+"/128 may get in over IPv6 until then: rule manual-") && strings.HasSuffix(l.Text, "container rule "+deny+" no longer denies it")
+					})
+				}
+				if lets() {
+					t.Error("without a rule by hand the plan says that somebody may get in once the allowance is gone")
+				}
 				h.byHand(t, "allow "+all)
 				is("the port allowed", false, true, "", "", "")
+				if !lets() {
+					t.Error("the plan does not say that the rule by hand lets in the denied one once the allowance is gone")
+				}
 				h.byHand(t, "delete deny "+one)
 				h.pass(t)
 				is("the denial back in front of what allows the port", false, true, "", "", "")
