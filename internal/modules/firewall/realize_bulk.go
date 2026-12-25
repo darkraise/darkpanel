@@ -149,6 +149,18 @@ func (f fw) undoRealized(ctx context.Context, env core.Env, snap snapshot, e cor
 	if err := json.Unmarshal(e.Post.State, &after); err != nil {
 		return err
 	}
+	return f.editRules(ctx, env, func(next *fwstate.Config) (err error) {
+		if next.Rules4, err = undoTuples(next.Rules4, before.V4, after.V4, snapshotTuples(snap, userRuleFiles[0], false), false); err != nil {
+			return err
+		}
+		next.Rules6, err = undoTuples(next.Rules6, before.V6, after.V6, snapshotTuples(snap, userRuleFiles[1], true), true)
+		return err
+	})
+}
+
+// editRules writes UFW's rules as edit leaves them, without ufw, and loads them. No ufw
+// command runs meanwhile.
+func (f fw) editRules(ctx context.Context, env core.Env, edit func(next *fwstate.Config) error) error {
 	release, err := f.lockUFW(ctx)
 	if err != nil {
 		return err
@@ -159,10 +171,7 @@ func (f fw) undoRealized(ctx context.Context, env core.Env, snap snapshot, e cor
 		return err
 	}
 	next := cfg
-	if next.Rules4, err = undoTuples(cfg.Rules4, before.V4, after.V4, snapshotTuples(snap, userRuleFiles[0], false), false); err != nil {
-		return err
-	}
-	if next.Rules6, err = undoTuples(cfg.Rules6, before.V6, after.V6, snapshotTuples(snap, userRuleFiles[1], true), true); err != nil {
+	if err := edit(&next); err != nil {
 		return err
 	}
 	files, err := f.d.files(next)

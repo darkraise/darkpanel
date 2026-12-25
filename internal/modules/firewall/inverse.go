@@ -13,6 +13,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/model"
+	"github.com/darkraise/darkpanel/internal/modules/firewall/predict"
 )
 
 // inverse undoes one made effect (spec 2.5) from the journal alone, never from
@@ -370,7 +371,9 @@ func deleteAdded(ctx context.Context, env core.Env, e core.Effect) error {
 // snapshot's file that is still there, so rules added or deleted by hand
 // since keep the snapshot's order; the position its Before records is used
 // only when the snapshot does not hold the rule. A place past the end
-// appends, since ufw refuses to insert there.
+// appends, since ufw refuses to insert there. It also refuses one beyond its own
+// count, which has an application's rule of several protocols once, though the
+// file has a line for each: such a rule goes into the file without ufw.
 func reinsert(ctx context.Context, env core.Env, d deps, snap snapshot, e core.Effect) error {
 	_, v4, v6, err := stateTuples(e.Before.State)
 	if err != nil {
@@ -403,17 +406,28 @@ func reinsert(ctx context.Context, env core.Env, d deps, snap snapshot, e core.E
 		}
 		cur, offset, file := cfg.Rules4, 0, "/etc/ufw/user.rules"
 		if half.v6 {
-			cur, offset, file = cfg.Rules6, len(cfg.Rules4), "/etc/ufw/user6.rules"
+			cur, offset, file = cfg.Rules6, predict.RuleCount(cfg.Rules4), "/etc/ufw/user6.rules"
 		}
 		place := half.pos
 		if p, ok := placeAmong(snapshotTuples(snap, file, half.v6), half.tuples[0].Raw, cur); ok {
 			place = p
 		}
-		args := model.AddArgs(r)
-		if place >= 1 && place <= len(cur) {
-			args = model.InsertArgs(offset+place, r)
+		switch count := predict.RuleCount(cur); {
+		case place >= 1 && place <= count:
+			err = ufw(ctx, env, model.InsertArgs(offset+place, r))
+		case place > count && place <= len(cur):
+			err = fw{d: d}.editRules(ctx, env, func(next *fwstate.Config) error {
+				rules := &next.Rules4
+				if half.v6 {
+					rules = &next.Rules6
+				}
+				*rules = slices.Insert(slices.Clone(*rules), min(place, len(*rules)+1)-1, half.tuples...)
+				return nil
+			})
+		default:
+			err = ufw(ctx, env, model.AddArgs(r))
 		}
-		if err := ufw(ctx, env, args); err != nil {
+		if err != nil {
 			return err
 		}
 	}

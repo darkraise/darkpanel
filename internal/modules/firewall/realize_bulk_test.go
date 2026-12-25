@@ -116,6 +116,63 @@ func TestManyRules(t *testing.T) {
 	}
 }
 
+// TestUndoBesideAnApplicationOfTwoProtocols: ufw counts its rule once, though it has two
+// lines in each file, and refuses the last but one place there. The undo puts a deleted
+// rule back into it all the same.
+func TestUndoBesideAnApplicationOfTwoProtocols(t *testing.T) {
+	h := gnOnIPTables(t)
+	for i, all := range []string{"0.0.0.0/0", "::/0"} {
+		p := userRuleFiles[i]
+		lines := "### tuple ### allow udp 137,138 " + all + " any " + all + " CIFS - in\n### tuple ### allow tcp 139,445 " + all + " any " + all + " CIFS - in\n"
+		h.write(p, []byte(strings.Replace(h.read(t, p), "### RULES ###\n", "### RULES ###\n\n"+lines, 1)))
+		files, err := predict.Files(h.config())
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.write(p, files[p])
+		if res := h.restore(preserveFamilies[i], files[p]); res.ExitCode != 0 {
+			t.Fatalf("load %s: %s", p, res.Stderr)
+		}
+	}
+	h.byHand(t, "allow in proto tcp from any to any port 8181")
+	h.byHand(t, "deny in proto tcp from any to any port 8000:8999")
+	ports := func(but string) []string {
+		cfg := h.config()
+		var out []string
+		for _, tuple := range slices.Concat(cfg.Rules4, cfg.Rules6) {
+			if tuple.DPort != but {
+				out = append(out, string(tuple.Family)+" "+tuple.DPort)
+			}
+		}
+		return out
+	}
+	before := ports("")
+	var id string
+	for _, r := range model.Merge(h.config().Rules4, h.config().Rules6) {
+		if r.ToPort == "8181" {
+			id = r.ID
+		}
+	}
+	// With a rule that came meanwhile the snapshot's files do not fit any more. In front of
+	// the others it takes the deleted one's place beyond ufw's count.
+	for _, meanwhile := range []string{"allow in proto tcp from any to any port 8088", "insert 1 allow in proto tcp from any to any port 8089"} {
+		added := meanwhile[len(meanwhile)-4:]
+		h.expire(t, "firewall.rule.delete", `{"id":"`+id+`","manual":true}`, func() {
+			if slices.Contains(ports(""), "v4 8181") {
+				t.Fatal("the rule is still there")
+			}
+			h.byHand(t, meanwhile)
+		})
+		if after := ports(added); !slices.Equal(after, before) {
+			t.Errorf("ufw %s meanwhile: undone, UFW's ports are %q, want %q", meanwhile, after, before)
+		}
+		h.byHand(t, "delete allow in proto tcp from any to any port "+added)
+		if s, err := h.fw().status(t.Context(), h.env()); err != nil || !s.InSync {
+			t.Errorf("ufw %s meanwhile: out of sync %+v, %v", meanwhile, s.OutOfSync, err)
+		}
+	}
+}
+
 // ufwLocked reports whether ufw would wait now: it takes a record lock of its process.
 func ufwLocked(t *testing.T, root string) bool {
 	t.Helper()
