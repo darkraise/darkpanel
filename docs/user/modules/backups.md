@@ -578,12 +578,20 @@ as `ssh: Permission denied (publickey).` while the server lacks the
 destination's public key. A cause that ends in `packet too long` means that the
 server let the host in, but the account there has no shell, or one that prints a
 text at the sign-in. One that ends in `ssh command exited: exit status 255` means
-that the connection broke in the middle of the work; when a server falls silent,
-the host gives it up after 5 minutes. A run that was killed, ran out of memory or lost its host's
-power is `failed` with `backups.interrupted`. After a power cut or a crash of
-the host it is recorded when the host is up again, and that is its end in the
-list. The last 200 runs of each plan are kept. A run refuses to
-start while the module is off on the host.
+that the connection broke in the middle of the work; when an SFTP server falls
+silent, the host gives it up after 5 minutes.
+
+An S3 or B2 server that takes connections and no longer answers can hold a run for
+much longer, at most until the plan's **Timeout**, and the containers that the run
+stopped stay down for as long. `sudo systemctl stop darkpanel-backup-<plan>.service`
+on the host ends the run and starts them again. Give a plan that stops containers a
+timeout no longer than they may be down.
+
+A run that was killed, ran out of memory or lost its host's power is `failed`
+with `backups.interrupted`. After a power cut or a crash of the host it is
+recorded when the host is up again, and that is its end in the list. The last
+200 runs of each plan are kept. A run refuses to start while the module is off
+on the host.
 
 After its snapshots a run applies the plan's retention to the repository.
 It first forgets the database snapshot that a dump cut short left behind, so
