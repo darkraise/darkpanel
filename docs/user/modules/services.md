@@ -156,12 +156,12 @@ stops, reloads, enables or disables the unit you named, through systemd, and
 |---|---|---|
 | `services.unit_failed` | systemd did what was asked and the unit failed, such as a service whose command ended with an error within a second of the start, also when systemd starts it again (`Restart=`). After a reload: the service did not take its new configuration and goes on with the old one. | Open **View logs** of the unit; its last lines say why. |
 | `services.still_running` | systemd needs longer than the 45 seconds that a change waits, such as for a service that takes its time to stop (`TimeoutStopSec` allows 90 seconds by default). systemd goes on with it. | Look at the unit's state again a little later. |
-| `services.not_possible` | systemd refused the change for a reason that the message names, such as a masked unit or one that knows no reload. | Do what the message says, on the host. |
+| `services.not_possible` | systemd refused the change for a reason that the message names, such as a unit that knows no reload, or one that needs a masked unit. | Do what the message says, on the host. |
 | `services.refused` | systemd refused the change for another reason. Admins of the host read its own words; everybody else reads that it refused. | Do what the message says, on the host. |
 | `services.protected` | The unit is one of the refused units above, or it is not a service, socket or timer. The message says why. | Use the System tab to reboot or power off, or change the unit by hand on the host if you must. |
 | `plan.guard_failed` | A guard refused: `services.network_stack`, `services.tailnet_link` or `services.module_change`. | Wait for the other module's change to finish, or reach the host another way first. |
 | `plan.confirmation_required` | The unit needs its name typed, and `--confirmation` was missing or named something else. | Type the unit name exactly. |
-| `request.invalid_input` | The unit name or a filter is invalid, or the name is that of a template, such as `app@.service`. | Correct the input; of a template, name an instance, such as `app@web.service`. |
+| `request.invalid_input` | The unit name or a filter is invalid, the name is that of a template, such as `app@.service`, or the unit is masked, which leaves only **Stop** possible. | Correct the input; of a template, name an instance, such as `app@web.service`. Unmask a masked unit on the host with `systemctl unmask <unit>`. |
 | `auth.forbidden` | The journal query or follow names one of Darkpanel's own services, whose logs need admin scope. | Ask an admin, or read another unit. |
 | `not_found` | No unit of that name is loaded on the host. | Check the name with `services unit list`. |
 | `lock.held` | Another change of a unit on this host has not ended; the message names it. | Try again when it has ended. |
