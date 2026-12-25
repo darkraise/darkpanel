@@ -25,12 +25,13 @@ function MetricsOff({ host }: { host: Host }) {
   const admin = useCanOnHost("admin")
   const client = useQueryClient()
   const [enabling, setEnabling] = useState(false)
-  const present = host.modules.some((m) => m.id === "metrics")
+  // Enabling a module asks the host's agent.
+  const present = host.state === "enrolled" && host.modules.some((m) => m.id === "metrics")
   return (
     <>
       <Alert role="status">
         <AlertDescription className="flex flex-wrap items-center gap-2">
-          Metrics are off on this host
+          {host.state === "pending" ? "Not enrolled yet. Metrics start once the agent has connected." : "Metrics are off on this host"}
           {admin && present && (
             <Button size="sm" onClick={() => setEnabling(true)}>
               Enable

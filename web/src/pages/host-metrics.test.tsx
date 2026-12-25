@@ -71,6 +71,13 @@ describe("states", () => {
     expect(calls.some((c) => c.path.includes("metrics.history.get"))).toBe(false)
   })
 
+  test("a host that never enrolled says so, without Enable, which could only fail", async () => {
+    render(null, { state: "pending", online: false, modules: [metricsOff] })
+    expect(await screen.findByText("Not enrolled yet. Metrics start once the agent has connected.")).toBeTruthy()
+    expect(screen.queryByText("Metrics are off on this host")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Enable" })).toBeNull()
+  })
+
   test("a reader sees the disabled module without Enable", async () => {
     render(null, { modules: [metricsOff] }, "read")
     expect(await screen.findByText("Metrics are off on this host")).toBeTruthy()
