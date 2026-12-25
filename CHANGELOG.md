@@ -2,6 +2,54 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.9 - 2026-12-25
+
+### Features
+
+- **firewall:** name ports a rule cannot decide
+
+### Fixes
+
+- **docker:** end an empty input after the start
+- **docker:** finish a restart that Compose leaves
+- **docker:** say when a shared network is gone
+- **docker:** refuse an undo that would conflict
+- **backups:** name the containers still down
+- **backups:** say in a run's plan what is gone
+- **docker:** undo a restart owners first
+- **docker:** undo a restart past a running user
+- **docker:** keep the time a container has to stop
+- **docker:** finish a restart in Compose's order
+- **docker:** restart a chain as the plan says
+- **docker:** name only what a backup stopped
+- **docker:** say that a new volume is in use
+- **jobs:** end the run of a job when it is deleted
+- **changes:** offer undo only where there is one
+- **services:** refuse to start a masked unit
+- **schema:** say what a refused version looks like
+- **web:** clear a release error once it is solved
+- **web:** offer no metrics before the enrollment
+- **core:** name the host in the plan of a module
+- **cli:** take host names in every host field
+- **cli:** say when a command needs sudo
+- **cli:** ask twice for a new password
+- **cli:** take host names in probe --agents
+- **schema:** say what a refused format asks for
+- **web:** take an address where a range is asked
+- **dispatch:** notice a package removed by hand
+- **firewall:** say a batch cannot replace a rule
+- **firewall:** name the denies a removal leaves
+- **firewall:** name the rule in a container's way
+- **docker:** reconnect what a restart starts
+- **docker:** keep the stop time in an undo
+- **docker:** name a chain through the outside
+- **docker:** name every container still down
+
+### Documentation
+
+- **services:** say how a masked unit is refused
+- **jobs:** say that undoing a create ends a run
+- **docker:** say what ten seconds mean
 ## 1.0.0-rc.8 - 2026-12-25
 
 ### Fixes
