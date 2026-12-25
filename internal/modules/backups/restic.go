@@ -116,6 +116,9 @@ func (e *resticExit) Error() string {
 // error or a log, which every reader of the host may see.
 func (e *resticExit) said() string {
 	text := e.sshReason()
+	if text == "" && e.Code < 0 && strings.TrimSpace(e.Stderr) == "" {
+		return "restic was killed before it ended, as when the host runs out of memory"
+	}
 	if text == "" {
 		text = lastMessage(e.Stderr, e.location)
 	}

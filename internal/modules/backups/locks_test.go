@@ -182,8 +182,9 @@ func TestRunUnlocksAfterAKilledRestic(t *testing.T) {
 		dumpFails bool
 		backup    func(cmd core.Cmd, stdout io.Writer) error
 		forgets   int
+		cause     string
 	}{
-		"the dump failed": {dumpFails: true, forgets: 2, backup: func(cmd core.Cmd, stdout io.Writer) error {
+		"the dump failed": {dumpFails: true, forgets: 2, cause: "exited 1", backup: func(cmd core.Cmd, stdout io.Writer) error {
 			// restic had stored the cut stream when it was killed.
 			err := summaryOK(cmd, stdout)
 			if values(cmd.Args, "--stdin-filename")[0] == "pg1/logs.pgdump" {
@@ -191,13 +192,13 @@ func TestRunUnlocksAfterAKilledRestic(t *testing.T) {
 			}
 			return err
 		}},
-		"killed for memory": {forgets: 1, backup: func(cmd core.Cmd, stdout io.Writer) error {
+		"killed for memory": {forgets: 1, cause: "restic was killed before it ended", backup: func(cmd core.Cmd, stdout io.Writer) error {
 			if values(cmd.Args, "--stdin-filename")[0] == "pg1/logs.pgdump" {
 				return killed
 			}
 			return summaryOK(cmd, stdout)
 		}},
-		"its storage was away": {forgets: 1, backup: func(cmd core.Cmd, stdout io.Writer) error {
+		"its storage was away": {forgets: 1, cause: "connection lost", backup: func(cmd core.Cmd, stdout io.Writer) error {
 			if values(cmd.Args, "--stdin-filename")[0] == "pg1/logs.pgdump" {
 				return &platform.StreamExit{Path: platform.ResticPath(), Code: 1, Stderr: "Fatal: unable to save snapshot: connection lost"}
 			}
@@ -229,8 +230,8 @@ func TestRunUnlocksAfterAKilledRestic(t *testing.T) {
 				}
 				return repo.run(cmd)
 			}
-			if rec := r.mustRun("a"); rec.State != RunPartial || forgets != tt.forgets {
-				t.Errorf("record %+v after %d forgets, want partial after %d", rec, forgets, tt.forgets)
+			if rec := r.mustRun("a"); rec.State != RunPartial || forgets != tt.forgets || !strings.Contains(rec.Snapshots[0].Cause, tt.cause) {
+				t.Errorf("record %+v after %d forgets, want partial after %d, for %q", rec, forgets, tt.forgets, tt.cause)
 			}
 		})
 	}
