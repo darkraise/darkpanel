@@ -126,7 +126,7 @@ func (m module) actions() []core.ActionDef {
 	create.StepUp = true
 	update := spec("update", "Change a job's schedule, user, command or limits.", core.ClassCompensable)
 	update.StepUp = true
-	del := spec("delete", "Delete a job: stop its timer and remove its files.", core.ClassCompensable)
+	del := spec("delete", "Delete a job: stop its timer, end a run in progress and remove its files.", core.ClassCompensable)
 	del.UndoStepUp = true
 	run := spec("run", "Run a job now.", core.ClassCompensable)
 	run.ForwardOnly, run.Converges = true, true
@@ -411,15 +411,24 @@ func (h stateHandler) Plan(ctx context.Context, env core.Env, in SlugInput) (cor
 		return core.PlanOutcome{}, err
 	}
 	var diff []core.DiffLine
+	hash := []string{string(jobDoc(c.now).State), h.verb}
 	switch h.verb {
 	case "delete":
 		diff = []core.DiffLine{{Op: "-", Text: "Stop and delete job " + c.slug + " with its units and script"}}
+		running, err := runs(ctx, env, c.slug)
+		if err != nil {
+			return core.PlanOutcome{}, err
+		}
+		if running {
+			diff = append(diff, core.DiffLine{Op: "-", Text: "End the run of job " + c.slug + " that is in progress; its command is stopped where it is"})
+			hash = append(hash, "running")
+		}
 	case "enable":
 		diff = []core.DiffLine{{Op: "+", Text: "Start the timer of job " + c.slug + " and start it at boot"}}
 	default:
 		diff = []core.DiffLine{{Op: "-", Text: "Stop the timer of job " + c.slug + " and keep it off at boot"}}
 	}
-	return core.PlanOutcome{Diff: diff, StateHash: digest(string(jobDoc(c.now).State), h.verb)}, nil
+	return core.PlanOutcome{Diff: diff, StateHash: digest(hash...)}, nil
 }
 
 func (h stateHandler) Apply(ctx context.Context, env core.Env, in SlugInput) (Changed, error) {
@@ -485,14 +494,20 @@ func (h runHandler) Apply(ctx context.Context, env core.Env, in SlugInput) (Chan
 // idle refuses a job that runs: systemd would answer a start of it as done and
 // start nothing.
 func idle(ctx context.Context, env core.Env, slug string) error {
-	st, err := env.Units.State(ctx, serviceName(slug))
-	if err != nil {
-		return err
-	}
-	if st.PendingJob != "" || slices.Contains([]string{"activating", "active", "deactivating"}, st.ActiveState) {
+	running, err := runs(ctx, env, slug)
+	if err == nil && running {
 		return invalid("/slug", "Job "+slug+" is still running; wait until it ends")
 	}
-	return nil
+	return err
+}
+
+// runs reports whether a run of the job is in progress or about to start.
+func runs(ctx context.Context, env core.Env, slug string) (bool, error) {
+	st, err := env.Units.State(ctx, serviceName(slug))
+	if err != nil {
+		return false, err
+	}
+	return st.PendingJob != "" || slices.Contains([]string{"activating", "active", "deactivating"}, st.ActiveState), nil
 }
 
 func (h runHandler) Verify(context.Context, core.Env, SlugInput, Changed) error { return nil }

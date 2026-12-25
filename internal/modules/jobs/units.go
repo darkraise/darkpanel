@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -179,8 +180,8 @@ func (m module) readJob(ctx context.Context, env core.Env, slug string) (*jobFil
 	return f, nil
 }
 
-// setJob takes the job slug from now to want: nil removes its timer, unit
-// files and script; otherwise the files are written and the timer is
+// setJob takes the job slug from now to want: nil ends its run and removes its
+// timer, unit files and script; otherwise the files are written and the timer is
 // started and enabled, or stopped and disabled, as want says. It reports
 // paused when jobs is off on this host: the files are written and the
 // timer is stopped, disabled and remembered for the on hook to start.
@@ -206,6 +207,9 @@ func (m module) setJob(ctx context.Context, env core.Env, slug string, now, want
 		}
 	}
 	if want == nil {
+		if err := m.endRun(ctx, env, slug); err != nil {
+			return false, err
+		}
 		for _, name := range []string{timer, serviceName(slug)} {
 			if err := w.RemoveUnitInSet(ctx, ID, name); err != nil {
 				return false, err
@@ -252,6 +256,49 @@ func (m module) setJob(ctx context.Context, env core.Env, slug string, now, want
 		return remembered(ctx, env, timer)
 	}
 	return false, nil
+}
+
+// endRun ends a run of the job that is in progress. systemd gives a run 90
+// seconds to end by itself, longer than the action has, so one that ignores
+// the stop is killed. What even that does not end waits in the kernel, and
+// does not keep the job from being deleted.
+func (m module) endRun(ctx context.Context, env core.Env, slug string) error {
+	running, err := runs(ctx, env, slug)
+	if err != nil || !running {
+		return err
+	}
+	service := serviceName(slug)
+	if err := env.Units.Stop(ctx, service); err != nil {
+		return err
+	}
+	if running, err = m.waitRun(ctx, env, slug); err != nil || !running {
+		return err
+	}
+	killErr := env.Units.Kill(ctx, service, syscall.SIGKILL)
+	if running, err = m.waitRun(ctx, env, slug); err != nil {
+		return err
+	}
+	if running {
+		env.Log.Warn("jobs: the run of a deleted job does not end", "job", slug, "err", killErr)
+	}
+	return nil
+}
+
+// waitRun waits a third of m.wait for the job's run to end and reports whether
+// it still goes on.
+func (m module) waitRun(ctx context.Context, env core.Env, slug string) (bool, error) {
+	deadline := time.Now().Add(m.wait / 3)
+	for {
+		running, err := runs(ctx, env, slug)
+		if err != nil || !running || time.Now().After(deadline) {
+			return running, err
+		}
+		select {
+		case <-ctx.Done():
+			return true, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 // startTimer runs start, which starts or restarts timer, and waits until

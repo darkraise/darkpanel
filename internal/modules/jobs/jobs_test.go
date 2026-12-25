@@ -53,6 +53,8 @@ type units struct {
 	stateFails map[string]bool
 	// afterStart runs after a Start that passed.
 	afterStart func(unit string)
+	// stubborn names the units whose run a Stop does not end; a Kill does.
+	stubborn map[string]bool
 	// polls counts the State calls of each unit.
 	polls map[string]int
 }
@@ -109,7 +111,17 @@ func (u *units) Stop(_ context.Context, unit string) error {
 		return errors.New("stop failed")
 	}
 	u.set(unit, false)
+	u.end(unit, !u.stubborn[unit])
 	return nil
+}
+
+// end lets the run that states has for unit end, as a run somebody ended.
+func (u *units) end(unit string, ends bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if _, ok := u.states[unit]; ok && ends {
+		u.states[unit] = core.UnitState{LoadState: "loaded", ActiveState: "failed"}
+	}
 }
 func (u *units) Restart(_ context.Context, unit string) error {
 	if err := u.guard(unit); err != nil {
@@ -119,7 +131,11 @@ func (u *units) Restart(_ context.Context, unit string) error {
 	u.set(unit, true)
 	return nil
 }
-func (u *units) Kill(context.Context, string, syscall.Signal) error { return errors.New("not here") }
+func (u *units) Kill(_ context.Context, unit string, sig syscall.Signal) error {
+	u.record(fmt.Sprintf("Kill %s %d", unit, sig))
+	u.end(unit, true)
+	return nil
+}
 func (u *units) ResetFailed(_ context.Context, unit string) error {
 	u.record("ResetFailed " + unit)
 	return nil

@@ -58,6 +58,11 @@ Each job's actions menu has **Run now**, which starts it and shows
 **Started**, or says that it is still running, **View output**, which opens the journal of its service, **Edit**,
 **Enable** or **Disable**, and **Delete**.
 
+**Delete** also ends a run that is in progress, so it helps with a job that
+hangs: its command is asked to end, and killed after 10 seconds. The plan says
+so when the job runs. **Undo** puts the job back but does not start the run
+again.
+
 **Other scheduled tasks** lists the host's other timers and cron entries, each
 with its **Source**, such as `/etc/cron.d/certbot`. Darkpanel never changes
 them. The timers of its own backup plans are on the
@@ -79,7 +84,7 @@ jobs, while creating and changing them happen in the web UI.
 | `jobs.schedule.check` | `darkpanel jobs schedule check` | Checks a calendar expression and shows its next three runs. | Nothing; it only reads. |
 | `jobs.job.create` | `darkpanel jobs job create` | Creates a job: its script, its service and its timer. | A step-up code. Undo it from the web UI, which deletes it and asks for a code too; the CLI's API token cannot give one. |
 | `jobs.job.update` | `darkpanel jobs job update` | Changes a job's schedule, user, command or limits. | A step-up code. Undo it from the web UI, which puts the previous job back and asks for a code too; the CLI's API token cannot give one. |
-| `jobs.job.delete` | `darkpanel jobs job delete` | Stops a job's timer and removes its files. | Nothing. Undo it from the web UI, which puts the job back and asks for a step-up code; the CLI's API token cannot give one. |
+| `jobs.job.delete` | `darkpanel jobs job delete` | Stops a job's timer, ends a run that is in progress and removes the job's files. The plan says when one runs. | Nothing. Undo it from the web UI, which puts the job back and asks for a step-up code; the CLI's API token cannot give one. |
 | `jobs.job.enable` | `darkpanel jobs job enable` | Starts a job's timer and starts it at boot. | Nothing. Undo with `change undo`. |
 | `jobs.job.disable` | `darkpanel jobs job disable` | Stops a job's timer and keeps it off at boot. | Nothing. Undo with `change undo`. |
 | `jobs.job.run` | `darkpanel jobs job run` | Runs a job now. | Nothing; a run cannot be undone. |
