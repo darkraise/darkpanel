@@ -328,7 +328,7 @@ func TestDumpPipesIntoRestic(t *testing.T) {
 
 	dumps := d.ran("pg_dump")
 	if len(dumps) != 2 || dumps[0].container != "darkpanel-db-pg1" || !slices.Contains(dumps[0].env, "PGCLIENTENCODING=LATIN1") ||
-		!slices.Equal(dumps[0].cmd, []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=My.App-1"}) {
+		!slices.Equal(dumps[0].cmd, []string{"pg_dump", "-Fc", "-U", "postgres", "--lock-wait-timeout=600000", "--dbname=My.App-1"}) {
 		t.Errorf("pg_dump ran as %+v, want it in the encoding that the database named", dumps)
 	}
 	my := d.ran("mysqldump")
@@ -477,6 +477,9 @@ pg_dump: detail: Command was: COPY public.b (id, t) TO stdout;
 pg_dump: detail: Query was: SELECT 'error'
 FROM b
 `, "pg_dump: error: query failed: ERROR:  permission denied for table b"},
+		"a table that stays locked": {`pg_dump: error: query failed: ERROR:  canceling statement due to statement timeout
+pg_dump: detail: Query was: LOCK TABLE public.b IN ACCESS SHARE MODE
+`, "pg_dump: error: query failed: ERROR:  canceling statement due to statement timeout"},
 		"PostgreSQL 13": {`pg_dump: error: Error message from server: ERROR:  invalid page in block 0
 pg_dump: error: The command was: COPY public.b (id) TO stdout;
 `, "pg_dump: error: Error message from server: ERROR:  invalid page in block 0"},

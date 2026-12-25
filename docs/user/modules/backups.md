@@ -553,9 +553,11 @@ it, so no update recreates the container meanwhile; a key a change holds is
 asked for again for 10 minutes, after which the instance fails with
 `backups.busy`. When the container was started a moment ago, as by a run that
 stopped it to read its volume, the dumps wait until its health check has passed,
-for 3 minutes at most. A dump that fails leaves no snapshot of that database,
-and the instance's "last dump" time moves only when every database and the
-globals were stored.
+for 3 minutes at most. While a session holds an exclusive lock on a table, as
+`VACUUM FULL` does, `pg_dump` waits for it for 10 minutes; then the dump of that
+database fails with `databases.engine_refused`, for a "statement timeout". A
+dump that fails leaves no snapshot of that database, and the instance's "last
+dump" time moves only when every database and the globals were stored.
 
 A volume that binds a host directory is read at that directory. A volume
 Docker mounts from a device or a network share is refused with

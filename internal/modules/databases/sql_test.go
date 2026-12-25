@@ -216,7 +216,7 @@ func TestDumpCommands(t *testing.T) {
 		// What the database says of its encoding wins over the pinned one.
 		api := &askedPG{answers: map[string]string{"getdatabaseencoding()": "LATIN1"}}
 		pg, err := DumpCmd(ctx, api, dumpPG, db)
-		if want := []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}; err != nil || !slices.Equal(pg.Cmd, want) ||
+		if want := []string{"pg_dump", "-Fc", "-U", "postgres", "--lock-wait-timeout=600000", "--dbname=" + db}; err != nil || !slices.Equal(pg.Cmd, want) ||
 			pg.User != "postgres" || pg.AttachStdin || !slices.Equal(pg.Env, []string{pinned17, "PGCLIENTENCODING=LATIN1"}) || !slices.Equal(api.databases(), []string{db}) {
 			t.Errorf("PostgreSQL dump of %q is %+v (%v), want %q as postgres without input, in the encoding that the database answers", db, pg, err, want)
 		}

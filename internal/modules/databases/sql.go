@@ -354,6 +354,9 @@ const pgDumpEncoding = `SELECT CASE WHEN getdatabaseencoding() NOT IN ('UTF8', '
   THEN 'UTF8' ELSE getdatabaseencoding() END;
 `
 
+// dumpLockWait is how long pg_dump waits for the locks on a database's tables.
+const dumpLockWait = 10 * time.Minute
+
 // DumpCmd is the command that writes database db of inst to its output:
 // PostgreSQL's custom format, or MySQL statements that name no database, so
 // the dump loads into a database of any name. db must be a DumpableName. The
@@ -364,7 +367,10 @@ func DumpCmd(ctx context.Context, api Execer, inst Instance, db string) (dockera
 		if err != nil {
 			return dockerapi.ExecCreate{}, err
 		}
-		return dockerapi.ExecCreate{Cmd: []string{"pg_dump", "-Fc", "-U", "postgres", "--dbname=" + db}, User: "postgres",
+		// Without a limit it waits for a locked table for as long as the backup
+		// run lasts, which holds up every other backup of the host.
+		wait := fmt.Sprintf("--lock-wait-timeout=%d", dumpLockWait.Milliseconds())
+		return dockerapi.ExecCreate{Cmd: []string{"pg_dump", "-Fc", "-U", "postgres", wait, "--dbname=" + db}, User: "postgres",
 			Env: append(pgSession(inst), "PGCLIENTENCODING="+strings.TrimSpace(string(encoding)))}, nil
 	}
 	return dockerapi.ExecCreate{
