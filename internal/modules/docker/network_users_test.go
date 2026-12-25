@@ -300,8 +300,8 @@ func TestComposeReconnectsNetworkUsers(t *testing.T) {
 		}
 		if tc.verb == "restart" {
 			n -= 2
-			if e := w.h.journal.effects(); len(e) != 3 || e[2].Resource != containerResource(dkID("outside")) || e[2].State != core.EffectMade {
-				t.Errorf("the restart journaled %+v, want the container outside the project too", e)
+			if e := w.h.journal.effects(); len(e) != 3 || e[1].Resource != containerResource(dkID("outside")) || e[1].State != core.EffectMade || e[2].Resource != containerResource(web.ID) {
+				t.Errorf("the restart journaled %+v, want the container outside the project too, and the owner of the network last", e)
 			}
 		}
 		if n != len(tc.again) {
@@ -335,6 +335,61 @@ func (d *nuDocker) RestartContainer(ctx context.Context, id string, timeout time
 		return err
 	}
 	return d.fakeDocker.RestartContainer(ctx, id, timeout)
+}
+
+func (d *nuDocker) StartContainer(ctx context.Context, id string) (bool, error) {
+	c, _ := d.container(id)
+	if owner, shares := sharedNetwork(c.HostConfig.NetworkMode); shares {
+		if o, _ := d.container(owner); !o.State.Running {
+			return false, dkAPIError(409, "cannot join network namespace of a non running container: container %s is exited", o.ID)
+		}
+	}
+	return d.fakeDocker.StartContainer(ctx, id)
+}
+
+// The undo of a restart that left the owner of a network and its users stopped
+// starts the owner first.
+func TestUndoOfAComposeRestartStartsOwnersFirst(t *testing.T) {
+	ctx := context.Background()
+	const names = "shop-alpha-1 shop-beta-1 shop-gamma-1"
+	w := newUpWorld(t)
+	w.declare(`{"gamma": {"image": "nginx:1.27", "network_mode": "container:shop-beta-1"}, "beta": {"image": "nginx:1.27", "network_mode": "container:shop-alpha-1"}, "alpha": `+csNginx+`}`, "")
+	w.add("gamma", 1, dkRunning, nuUses("shop-beta-1"))
+	w.add("beta", 1, dkRunning, nuUses("shop-alpha-1"))
+	w.add("alpha", 1, dkRunning)
+	d := &nuDocker{fakeDocker: w.h.docker, taken: "shop-alpha-1"}
+	k := w.h.dk()
+	k.d.docker = d
+	w.h.results[cuKey(composeArgs(w.p, w.p.Profiles, "restart"))] = core.CmdResult{ExitCode: 1}
+	env := w.h.env("chg1")
+	env.Exec = cuExec{Runner: w.h, before: func(c core.Cmd) {
+		for name := range strings.FieldsSeq(names) {
+			if slices.Contains(c.Args, "restart") {
+				_, _ = d.StopContainer(ctx, name, 0)
+			}
+		}
+	}}
+	handler := k.composeRestart().Handler
+	if _, err := handler.Apply(ctx, env, json.RawMessage(cuInput)); err == nil {
+		t.Fatal("a restart that left all containers stopped did not fail")
+	}
+	effects := w.h.journal.effects()
+	if err := handler.UndoCheck(ctx, env, effects); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range slices.Backward(effects) {
+		if e.State != core.EffectMade {
+			continue
+		}
+		if _, err := handler.Inverse(ctx, env, e); err != nil {
+			t.Errorf("the undo stops at %s: %v", e.Resource, err)
+		}
+	}
+	for name := range strings.FieldsSeq(names) {
+		if c, _ := d.container(name); !c.State.Running {
+			t.Errorf("%s is stopped after the undo", name)
+		}
+	}
 }
 
 // Compose restarts a container and one that uses its network by its name side by

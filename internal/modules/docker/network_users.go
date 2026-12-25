@@ -264,10 +264,24 @@ func (k dk) finishRestart(ctx context.Context, env core.Env, r composeRun, was [
 	return errcode.Wrap(code, errors.Join(errs...), text)
 }
 
+// usersFirst has each of cs that uses the network of another one before that one. An
+// undo goes from the last effect to the first, and so starts the owner first.
+func usersFirst(cs []dockerapi.ContainerJSON) []dockerapi.ContainerJSON {
+	depth := map[string]int{}
+	for _, c := range cs {
+		for at, ok := ownerIn(cs, c); ok; at, ok = ownerIn(cs, at) {
+			depth[c.ID]++
+		}
+	}
+	out := slices.Clone(cs)
+	slices.SortStableFunc(out, func(a, b dockerapi.ContainerJSON) int { return depth[b.ID] - depth[a.ID] })
+	return out
+}
+
 // intendRestarts journals that the running ones of cs are about to be restarted.
 func (k dk) intendRestarts(ctx context.Context, env core.Env, cs []dockerapi.ContainerJSON) ([]restarted, error) {
 	var effects []restarted
-	for _, c := range cs {
+	for _, c := range usersFirst(cs) {
 		if !c.State.Running {
 			continue
 		}
