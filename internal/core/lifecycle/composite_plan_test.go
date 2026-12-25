@@ -24,7 +24,7 @@ func TestCompositePlanPreview(t *testing.T) {
 		v.Diff[0] != (core.DiffLine{Op: "+", Text: "[a] web-a=1"}) ||
 		v.Diff[1] != (core.DiffLine{Op: "+", Text: "[b] web-b=2"}) ||
 		v.Diff[2].Op != " " ||
-		!strings.HasPrefix(v.Diff[2].Text, "planned after step a: cst.item.add/v1 ") ||
+		!strings.HasPrefix(v.Diff[2].Text, "[c] cst.item.add/v1 ") || !strings.HasSuffix(v.Diff[2].Text, " (planned after step a)") ||
 		!strings.Contains(v.Diff[2].Text, "${steps.a.output.name}") ||
 		!strings.Contains(v.Diff[2].Text, "web-c") {
 		t.Errorf("diff = %+v, want the dry-runs of a and b and c planned after step a", v.Diff)
@@ -48,12 +48,12 @@ func TestCompositePlanReadStepLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Diff) < 2 || v.Diff[0] != (core.DiffLine{Op: " ", Text: "read step r: cst.item.get/v1"}) ||
+	if len(v.Diff) < 2 || v.Diff[0] != (core.DiffLine{Op: " ", Text: "[r] cst.item.get/v1"}) ||
 		v.Diff[1] != (core.DiffLine{Op: "+", Text: "[a] web-a=1"}) {
 		t.Errorf("diff = %+v, want the read step line, then a's dry-run", v.Diff)
 	}
 	last := v.Diff[len(v.Diff)-1]
-	if !strings.HasPrefix(last.Text, "planned after step a: cst.gate.set/v1 ") {
+	if !strings.HasPrefix(last.Text, "[g] cst.gate.set/v1 ") {
 		t.Errorf("last line = %+v, want g planned after step a", last)
 	}
 }

@@ -585,6 +585,10 @@ type Step struct {
 	// with ${steps...} references: the composite's plan neither dry-runs it
 	// nor hashes it, for a step whose plan depends on what earlier steps do.
 	DeferPlan bool `json:"deferPlan,omitempty"`
+	// Says is what the step does, for the composite's plan, which has no dry
+	// run to show of a step that is planned only later. It names all that the
+	// input asks for, as what the user typed or as where a step gets it from.
+	Says string `json:"-"`
 }
 
 // Composer is the handler of a composite action. The engine, not the

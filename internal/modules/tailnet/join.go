@@ -69,6 +69,7 @@ func (nodeJoinComposer) Steps(_ context.Context, _ core.Env, in NodeJoinInput) (
 			Action: core.ActionRef{Name: "tailscale.node.login", Version: 1},
 			Input:  json.RawMessage(`{"authKey":"${steps.key.output.key}"}`),
 			After:  loginAfter,
+			Says:   "logs the host in to the tailnet with that key",
 		},
 	), nil
 }

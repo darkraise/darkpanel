@@ -42,6 +42,8 @@ func (connectorDeployComposer) Steps(ctx context.Context, env core.Env, in Conne
 	token := "${steps.token.output.token}" //nolint:gosec // G101: a reference to the token step's output, not a credential
 	tokenRef := core.ActionRef{Name: ID + ".tunnel.token", Version: 1}
 	runRef := core.ActionRef{Name: ID + ".connector.run", Version: 1}
+	says := "hands the token to the host, which keeps it in a file that only root and the connector read, and runs the connector in a container from " +
+		Image + ", which starts again with Docker"
 	if in.Tunnel == "" {
 		create, err := deployStepInput(map[string]any{})
 		if err != nil {
@@ -58,7 +60,7 @@ func (connectorDeployComposer) Steps(ctx context.Context, env core.Env, in Conne
 		return []core.Step{
 			{ID: "tunnel", Action: core.ActionRef{Name: ID + ".tunnel.create", Version: 1}, Input: create},
 			{ID: "token", Action: tokenRef, Input: read, After: []string{"tunnel"}},
-			{ID: "run", Host: in.HostID, Action: runRef, Input: run, After: []string{"token"}},
+			{ID: "run", Host: in.HostID, Action: runRef, Input: run, After: []string{"token"}, Says: says},
 		}, nil
 	}
 	// The templates hold the stored row's id, never what the operator typed, which the engine would read as a
@@ -80,7 +82,7 @@ func (connectorDeployComposer) Steps(ctx context.Context, env core.Env, in Conne
 	}
 	return []core.Step{
 		{ID: "token", Action: tokenRef, Input: read},
-		{ID: "run", Host: in.HostID, Action: runRef, Input: run, After: []string{"token"}},
+		{ID: "run", Host: in.HostID, Action: runRef, Input: run, After: []string{"token"}, Says: says},
 	}, nil
 }
 

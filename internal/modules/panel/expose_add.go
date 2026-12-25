@@ -132,14 +132,16 @@ func (addComposer) Steps(ctx context.Context, env core.Env, in ExposeInput) ([]c
 	type template struct {
 		id, host, action string
 		members          map[string]any
+		says             string
 	}
+	listens := fmt.Sprintf("opens a listener of the panel for %s on port %d of the network's gateway address, which admits the proxy's address alone", in.Hostname, port)
 	var tmpls []template
 	if tunnel {
-		tmpls = append(tmpls, template{"connector", in.HostID, ActionConnCheck, map[string]any{"tunnel": "${input.tunnel}"}})
+		tmpls = append(tmpls, template{"connector", in.HostID, ActionConnCheck, map[string]any{"tunnel": "${input.tunnel}"}, ""})
 	} else {
-		tmpls = append(tmpls, template{"public", "", addPublicCheck, map[string]any{"hostId": "${input.hostId}"}})
+		tmpls = append(tmpls, template{"public", "", addPublicCheck, map[string]any{"hostId": "${input.hostId}"}, ""})
 	}
-	tmpls = append(tmpls, template{"network", in.HostID, ActionNetCreate, map[string]any{}})
+	tmpls = append(tmpls, template{"network", in.HostID, ActionNetCreate, map[string]any{}, ""})
 	attach := map[string]any{"network": NetworkName, "claimant": Claimant, "address": "${steps.network.output.proxy}"}
 	listen := map[string]any{
 		"via": in.Via, "hostname": "${input.hostname}", "hostId": "${input.hostId}",
@@ -150,23 +152,23 @@ func (addComposer) Steps(ctx context.Context, env core.Env, in ExposeInput) ([]c
 		attach["tunnel"] = "${input.tunnel}"
 		listen["tunnel"] = "${input.tunnel}"
 		tmpls = append(tmpls,
-			template{"attach", in.HostID, addTunnelAttach, attach},
-			template{"listen", "", ActionOpen, listen},
+			template{"attach", in.HostID, addTunnelAttach, attach, "connects the connector of tunnel " + in.Tunnel + " to the network " + NetworkName + ", at the network's proxy address"},
+			template{"listen", "", ActionOpen, listen, listens},
 			template{"proxy", "", addTunnelHost, map[string]any{
 				"tunnel": "${input.tunnel}", "hostname": "${input.hostname}",
 				"service": "https://${steps.network.output.gateway}:" + strconv.Itoa(port), "noTLSVerify": true,
-			}},
+			}, "routes " + in.Hostname + " through tunnel " + in.Tunnel + " to that listener, over HTTPS without a check of its certificate, and writes the DNS record of the name"},
 		)
 	} else {
 		tmpls = append(tmpls,
-			template{"attach", in.HostID, addNPMAttach, attach},
-			template{"listen", "", ActionOpen, listen},
-			template{"cert", in.HostID, addCertificate, map[string]any{"domains": []string{"${input.hostname}"}}},
+			template{"attach", in.HostID, addNPMAttach, attach, "connects Nginx Proxy Manager to the network " + NetworkName + ", at the network's proxy address"},
+			template{"listen", "", ActionOpen, listen, listens},
+			template{"cert", in.HostID, addCertificate, map[string]any{"domains": []string{"${input.hostname}"}}, ""},
 			template{"proxy", in.HostID, addProxyHost, map[string]any{
 				"domains": []string{"${input.hostname}"}, "forwardScheme": "https",
 				"forwardHost": "${steps.network.output.gateway}", "forwardPort": port,
 				"certificateId": "${steps.cert.output.id}", "sslForced": true, "hsts": true, "websockets": true,
-			}},
+			}, "adds the proxy host " + in.Hostname + ", which forwards to that listener over HTTPS, with the new certificate, forced SSL, HSTS and WebSockets"},
 		)
 	}
 	tmpls = append(tmpls, template{"ports", in.HostID, addFirewallApply, map[string]any{
@@ -176,7 +178,7 @@ func (addComposer) Steps(ctx context.Context, env core.Env, in ExposeInput) ([]c
 			"from": "${steps.network.output.proxy}", "to": "${steps.network.output.gateway}",
 			"toPort": strconv.Itoa(port), "inIface": BridgeName, "family": "v4",
 		}},
-	}})
+	}, fmt.Sprintf("adds the firewall rule %q: allows the network's proxy address in to port %d/tcp of its gateway address, on %s", exposureLabel(in.Hostname), port, BridgeName)})
 
 	steps := make([]core.Step, 0, len(tmpls))
 	for i, t := range tmpls {
@@ -184,7 +186,7 @@ func (addComposer) Steps(ctx context.Context, env core.Env, in ExposeInput) ([]c
 		if err != nil {
 			return nil, err
 		}
-		s := core.Step{ID: t.id, Host: t.host, Action: core.ActionRef{Name: t.action, Version: 1}, Input: input}
+		s := core.Step{ID: t.id, Host: t.host, Action: core.ActionRef{Name: t.action, Version: 1}, Input: input, Says: t.says}
 		if i > 0 {
 			s.After = []string{tmpls[i-1].id}
 		}

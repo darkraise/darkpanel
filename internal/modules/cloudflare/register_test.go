@@ -599,6 +599,7 @@ func TestRegCompositeSteps(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			coretest.StepsSay(t, steps, "token")
 			ids := map[string]int{}
 			follows := map[string]map[string]bool{}
 			outputs := map[string]any{}

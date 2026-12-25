@@ -468,11 +468,18 @@ func (initComposer) Steps(ctx context.Context, env core.Env, in InitInput) ([]co
 	const password = "${steps.secret.output.password}" //nolint:gosec // G101: a reference to the secret step's output
 	attach["password"], attach["secret"] = password, "${steps.secret.output.secret}"
 	keep["password"], store["password"], store["attachment"] = password, password, "${steps.attach.output.attachment}"
+	take := "takes the password the controller keeps for the repository, or makes one, and reads the credentials of destination " + hr.dest.Name
+	how := "creates an encrypted repository at " + hr.location + " with restic " + platform.ToolPins["restic"].Version
+	if in.Existing {
+		take = "takes the password the controller keeps for the repository, and reads the credentials of destination " + hr.dest.Name
+		how = "opens the repository that is at " + hr.location + " already"
+	}
 	steps := []core.Step{
-		{ID: "secret", Action: refSecret, Input: nil},
-		{ID: "keep", Action: refStore, After: []string{"secret"}},
-		{ID: "attach", Host: in.HostID, Action: refAttach, After: []string{"keep"}},
-		{ID: "store", Action: refStore, After: []string{"attach"}},
+		{ID: "secret", Action: refSecret, Says: take},
+		{ID: "keep", Action: refStore, After: []string{"secret"}, Says: "keeps the password sealed on the controller, also if the setup fails"},
+		{ID: "attach", Host: in.HostID, Action: refAttach, After: []string{"keep"},
+			Says: "hands the password and the credentials to host " + hr.hostName + ", which keeps them sealed and " + how},
+		{ID: "store", Action: refStore, After: []string{"attach"}, Says: "records on the controller that the password is the one of this repository; then the recovery kit is shown"},
 	}
 	for i, m := range []map[string]any{secret, keep, attach, store} {
 		if steps[i].Input, err = json.Marshal(m); err != nil {

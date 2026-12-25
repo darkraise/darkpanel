@@ -467,6 +467,7 @@ func TestRegStepsMatchTheRegistry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			coretest.StepsSay(t, steps, "edits")
 			ids := map[string]int{}
 			revertible := -1
 			var got []string

@@ -358,7 +358,7 @@ const planOf = (action: string, diff: Plan["diff"]): Plan => ({
 })
 
 export const deployPlan = planOf("headscale.server.deploy", [
-  { op: " ", text: "public: npm.public.check" },
+  { op: " ", text: "[public] Read, for the controller's own use, whether a host's Nginx Proxy Manager instance is confirmed public." },
   { op: "+", text: "server: Headscale server hs.example.com" },
   { op: "+", text: "server: container darkpanel-headscale, ghcr.io/juanfont/headscale:0.29.9, reachable at 172.31.254.242:8080 on this host only" },
   { op: " ", text: "server: hs.example.com leads to 203.0.113.7, which is this host" },
@@ -367,7 +367,7 @@ export const deployPlan = planOf("headscale.server.deploy", [
 
 export const joinPlan = planOf("headscale.host.join", [
   { op: "+", text: "key: a key for tag:server that works once, for an hour" },
-  { op: " ", text: 'login: tailscale.node.login {"authKey":"${steps.key.output.key}","loginServer":"https://hs.example.com"}' },
+  { op: " ", text: "[login] logs db-1 in at https://hs.example.com with that key (planned after step key)" },
 ])
 
 export const certificateRefused = "Let's Encrypt did not issue a certificate for hs.example.com; its DNS record must point at this host, and port 80 must be reachable from the internet"

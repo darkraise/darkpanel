@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
@@ -198,6 +199,18 @@ func deployPublicOutput(steps map[string]json.RawMessage, opened bool) (DeployPu
 	return DeployPublicOutput{ContainerID: out.ContainerID, PortsOpened: opened}, nil
 }
 
+// ProxyHostSays is what npm.proxyhost.add does with forced SSL and HSTS, for a step whose plan is made only later.
+func ProxyHostSays(domains []string, target, certificate string, accessList int, websockets bool) string {
+	with := []string{certificate, "forced SSL", "HSTS"}
+	if websockets {
+		with = append(with, "WebSockets")
+	}
+	if accessList != 0 {
+		with = append(with, "access list "+strconv.Itoa(accessList))
+	}
+	return "adds the proxy host " + strings.Join(domains, ", ") + ", which forwards to " + target + ", with " + strings.Join(with, ", ")
+}
+
 // exposeContainerComposer exposes a container: it requires a public instance, attaches the proxy to the container's
 // network and requests a certificate, then adds the proxy host.
 type exposeContainerComposer struct{}
@@ -255,6 +268,7 @@ func (exposeContainerComposer) Steps(_ context.Context, _ core.Env, in ExposeInp
 		{
 			ID: "proxy", Host: in.HostID, Action: core.ActionRef{Name: ID + ".proxyhost.add", Version: 1},
 			Input: proxy, After: []string{"network", "cert"},
+			Says: ProxyHostSays(in.Domains, "http://"+in.Container+":"+strconv.Itoa(in.Port), "the new certificate", in.AccessListID, in.Websockets),
 		},
 	}, nil
 }
@@ -296,6 +310,7 @@ func (exposeRemoveComposer) Steps(_ context.Context, _ core.Env, in ExposeRemove
 		{
 			ID: "network", Host: in.HostID, Action: core.ActionRef{Name: ID + ".network.detach", Version: 1},
 			Input: network, After: []string{"proxy"},
+			Says: "gives up the claim of this exposure on the container's network, which Nginx Proxy Manager leaves unless something else needs it or it was there before",
 		},
 	}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,7 +30,8 @@ const (
 type part struct {
 	id, host, action string
 	input            map[string]any
-	atItsTurn        bool // it depends on what the steps before it make
+	atItsTurn        bool   // it depends on what the steps before it make
+	says             string // for a step that the plan of the change cannot dry-run
 }
 
 func sequence(parts ...part) ([]core.Step, error) {
@@ -40,7 +42,7 @@ func sequence(parts ...part) ([]core.Step, error) {
 		if err != nil {
 			return nil, fmt.Errorf("headscale: %w", err)
 		}
-		steps[i] = core.Step{ID: p.id, Host: p.host, Action: core.ActionRef{Name: p.action, Version: 1}, Input: input, After: after, DeferPlan: p.atItsTurn}
+		steps[i] = core.Step{ID: p.id, Host: p.host, Action: core.ActionRef{Name: p.action, Version: 1}, Input: input, After: after, DeferPlan: p.atItsTurn, Says: p.says}
 		after = []string{p.id}
 	}
 	return steps, nil
@@ -96,7 +98,7 @@ func (deployComposer) Steps(ctx context.Context, env core.Env, in wire.DeployInp
 	if taken != nil {
 		return nil, refuse(errcode.HeadscaleNameTaken, "Nginx Proxy Manager on %s already has a proxy host for %s; remove it there first", h.name, in.Domain)
 	}
-	proxy := publication(h, "${input.domain}", "${steps.server.output.address}", certificate)
+	proxy := publication(h, in.Domain, "${input.domain}", "${steps.server.output.address}", certificate)
 	proxy[0].atItsTurn = true
 	return sequence(append([]part{publicCheck, server}, proxy...)...)
 }
@@ -180,16 +182,19 @@ func certificateEnd(s string) time.Time {
 
 // publication is what publishes a server through the Nginx Proxy Manager of its host. The certificate comes last but
 // one, since only so many are issued for a name in a week: nothing is left to fail after it but the proxy host.
-func publication(h host, domain, address string, certificate int) []part {
-	parts := []part{{id: "network", host: h.id, action: npm.ID + ".network.attach",
+func publication(h host, name, domain, address string, certificate int) []part {
+	parts := []part{{id: "network", host: h.id, action: npm.ID + ".network.attach", says: "connects Nginx Proxy Manager to the server's network, " + known.Container,
 		input: map[string]any{"network": known.Container, "claimant": moduleID, "target": known.Container}}}
 	proxy := map[string]any{"domains": []string{domain}, "forwardScheme": "http", "forwardHost": address, "forwardPort": serverPort,
 		"certificateId": certificate, "sslForced": true, "hsts": true, "websockets": true}
+	with := "the certificate that is there for it"
 	if certificate == 0 {
+		with = "the new certificate"
 		parts = append(parts, part{id: "cert", host: h.id, action: npm.ID + ".certificate.request", input: map[string]any{"domains": []string{domain}}})
 		proxy["certificateId"] = "${steps.cert.output.id}"
 	}
-	return append(parts, part{id: "proxy", host: h.id, action: npm.ID + ".proxyhost.add", input: proxy})
+	return append(parts, part{id: "proxy", host: h.id, action: npm.ID + ".proxyhost.add", input: proxy,
+		says: npm.ProxyHostSays([]string{name}, "the server on port "+strconv.Itoa(serverPort), with, 0, true)})
 }
 
 type publishComposer struct{}
@@ -228,7 +233,7 @@ func (publishComposer) Steps(ctx context.Context, env core.Env, in wire.HostInpu
 	case taken != nil:
 		return nil, refuse(errcode.HeadscaleNameTaken, "Nginx Proxy Manager on %s already has a proxy host for %s; remove it there first", h.name, st.Domain)
 	}
-	return sequence(slices.Concat([]part{publicCheck}, publication(h, st.Domain, address.String(), certificate))...)
+	return sequence(slices.Concat([]part{publicCheck}, publication(h, st.Domain, st.Domain, address.String(), certificate))...)
 }
 
 func (publishComposer) Output(_ context.Context, _ core.Env, _ wire.HostInput, steps map[string]json.RawMessage) (wire.Deployed, error) {

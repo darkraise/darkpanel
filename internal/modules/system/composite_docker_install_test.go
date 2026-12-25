@@ -22,6 +22,7 @@ func TestDockerInstallSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	coretest.StepsSay(t, steps)
 	ids := []string{}
 	for _, s := range steps {
 		ids = append(ids, s.ID+":"+s.Action.String())

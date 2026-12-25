@@ -41,12 +41,19 @@ func (d dp) certRotate() core.ActionDef {
 // keeps their JSON type, an array.
 const regionCompositePatch = `{"edits":"${steps.edits.output.edits}"}`
 
-// regionCompositeRegion is the step that applies the edits step's edits to the tailnet policy file.
-func regionCompositeRegion() core.Step {
+// regionCompositeRegion is the step that applies the edits step's edits to the tailnet policy file, which are what
+// says names.
+func regionCompositeRegion(says string) core.Step {
 	return core.Step{
 		ID: "region", Action: core.ActionRef{Name: "tailnet.policy.patch", Version: 1},
 		Input: json.RawMessage(regionCompositePatch), After: []string{"edits"},
+		Says: "edits the tailnet policy file: " + says,
 	}
+}
+
+// regionWithdrawn is what derp.region.edits takes out of the policy file for region id.
+func regionWithdrawn(id int) string {
+	return fmt.Sprintf("region %d is removed; when it is the last region of your own, the grant for its server is removed too, and Tailscale's own regions are used again", id)
 }
 
 // regionCompositeEdits is the derp.region.edits step with input in, after the steps after.
@@ -113,11 +120,15 @@ func (regionSetComposer) Steps(_ context.Context, _ core.Env, in RegionSetInput)
 	if in.Acknowledge != "" {
 		edits["acknowledge"] = "${input.acknowledge}"
 	}
+	says := fmt.Sprintf("region %d, %s (%s), is the DERP server of this host, and a grant lets every node reach it on tcp:443", in.RegionID, in.RegionCode, in.RegionName)
+	if in.OmitDefaultRegions {
+		says += "; Tailscale's own regions are left out"
+	}
 	step, err := regionCompositeEdits(edits, nil)
 	if err != nil {
 		return nil, err
 	}
-	return []core.Step{step, regionCompositeRegion()}, nil
+	return []core.Step{step, regionCompositeRegion(says)}, nil
 }
 
 // Output is the region step's ETag.
@@ -129,12 +140,12 @@ func (regionSetComposer) Output(_ context.Context, _ core.Env, _ RegionSetInput,
 type regionRemoveComposer struct{}
 
 // Steps returns the edits and region steps for in.
-func (regionRemoveComposer) Steps(_ context.Context, _ core.Env, _ RegionRemoveInput) ([]core.Step, error) {
+func (regionRemoveComposer) Steps(_ context.Context, _ core.Env, in RegionRemoveInput) ([]core.Step, error) {
 	step, err := regionCompositeEdits(map[string]string{"op": "remove", "regionId": "${input.regionId}"}, nil)
 	if err != nil {
 		return nil, err
 	}
-	return []core.Step{step, regionCompositeRegion()}, nil
+	return []core.Step{step, regionCompositeRegion(regionWithdrawn(in.RegionID))}, nil
 }
 
 // Output is the region step's ETag.
@@ -186,7 +197,7 @@ func (certRotateComposer) Steps(ctx context.Context, env core.Env, in CertRotate
 		{ID: "fallback", Action: core.ActionRef{Name: ID + ".fallback.check", Version: 1}, Input: fallback},
 		cert,
 		edits,
-		regionCompositeRegion(),
+		regionCompositeRegion(fmt.Sprintf("region %d gets the new certificate's pin", rec.RegionID)),
 	}, nil
 }
 

@@ -82,6 +82,9 @@ func (removeComposer) Steps(ctx context.Context, env core.Env, _ RemoveInput) ([
 			return nil, err
 		}
 		s := core.Step{ID: t.id, Host: t.host, Action: core.ActionRef{Name: t.action, Version: 1}, Input: input}
+		if t.id == "ports" {
+			s.Says = fmt.Sprintf("removes the firewall rule %q, by which the proxy reached the panel's listener", exposureLabel(e.Hostname))
+		}
 		if i == 0 {
 			s.Retires = e.ID
 		} else {

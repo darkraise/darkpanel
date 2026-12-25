@@ -255,7 +255,9 @@ func read[Out any](e *env, name string, in any) (out Out) {
 
 func (e *env) steps(name string, in any) ([]core.Step, error) {
 	e.Helper()
-	return e.handler(name).Steps(e.Context(), e.core(admin), text(in))
+	steps, err := e.handler(name).Steps(e.Context(), e.core(admin), text(in))
+	coretest.StepsSay(e.T, steps)
+	return steps, err
 }
 
 // wantSteps compares each step with "<id> <host> <action> <input>", which ends in "at its turn" for one that is planned

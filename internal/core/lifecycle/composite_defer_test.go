@@ -89,6 +89,33 @@ func newDeferFixture(t *testing.T, refuse bool) (*cfxFixture, *tdfHost) {
 	return f, h
 }
 
+// A step that no dry run shows is shown in its own words, which stay out of
+// the state hash: the template of its input is in it.
+func TestAPlanSaysWhatALaterStepDoes(t *testing.T) {
+	f, _ := newDeferFixture(t, false)
+	later := core.Step{ID: "b", Host: testHost, Action: refTdfSet, Input: json.RawMessage(`{"after":"dfr-a"}`), After: []string{"a"}, DeferPlan: true}
+	refs := core.Step{ID: "c", Host: testHost, Action: refCstAdd, Input: json.RawMessage(`{"name":"${steps.a.output.name}","value":"1"}`), After: []string{"a"}}
+	read := core.Step{ID: "r", Host: testHost, Action: refCstGet, Input: json.RawMessage(`{"name":"dfr-a"}`), After: []string{"a"}}
+	for _, tt := range []struct {
+		step core.Step
+		want string
+	}{
+		{later, "[b] shuts the gate (planned at its turn)"},
+		{refs, "[c] shuts the gate (planned after step a)"},
+		{read, "[r] shuts the gate"},
+	} {
+		tt.step.Says = "shuts the gate"
+		f.bad.set(cstStep("a", refCstAdd, `{"name":"dfr-a","value":"1"}`), tt.step)
+		v, err := f.planC(refCfxBad, `{"name":"x"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if last := v.Diff[len(v.Diff)-1]; last != (core.DiffLine{Op: " ", Text: tt.want}) {
+			t.Errorf("step %s is shown as %+v, want %q", tt.step.ID, last, tt.want)
+		}
+	}
+}
+
 func TestDeferredStepIsPlannedAfterItsPredecessor(t *testing.T) {
 	f, h := newDeferFixture(t, false)
 	if _, err := f.planC(refCfxBad, `{"name":"x"}`); err != nil {

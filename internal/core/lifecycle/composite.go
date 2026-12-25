@@ -1,6 +1,7 @@
 package lifecycle
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -161,7 +162,8 @@ type plannedStep struct {
 // compositePlan is a composite's plan (1.3 Preview). It checks the Steps
 // result, resolves ${input...}, and dry-runs every step without an output
 // reference as p. The dry-runs' guards join the composite's, prefixed with
-// the step id, and their diff lines carry "[<step id>]". The state hash is
+// the step id, and every diff line carries "[<step id>]". A step without a
+// dry-run is shown by its Says. The state hash is
 // SHA-256 over the input, every step with the template of its input, those
 // planned only later included, and each dry-run's diff and guards, which stand
 // for its state hash because a plan view does not carry one; a guard enters by
@@ -197,7 +199,7 @@ func (e *Engine) compositePlan(ctx context.Context, p core.Principal, def core.A
 		material = append(append(material, 0), whole...)
 		switch {
 		case s.Def.Spec.Class == core.ClassRead:
-			out.Diff = append(out.Diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("read step %s: %s", s.Step.ID, name)})
+			out.Diff = append(out.Diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("[%s] %s", s.Step.ID, cmp.Or(s.Step.Says, s.Def.Spec.Summary, name))})
 		case len(s.Refs) > 0:
 			after := s.Refs[0]
 			for _, r := range s.Refs {
@@ -206,10 +208,10 @@ func (e *Engine) compositePlan(ctx context.Context, p core.Principal, def core.A
 				}
 			}
 			out.Diff = append(out.Diff, core.DiffLine{Op: " ",
-				Text: fmt.Sprintf("planned after step %s: %s %s", after, name, s.Template)})
+				Text: fmt.Sprintf("[%s] %s (planned after step %s)", s.Step.ID, cmp.Or(s.Step.Says, name+" "+string(s.Template)), after)})
 		case s.Step.DeferPlan:
 			out.Diff = append(out.Diff, core.DiffLine{Op: " ",
-				Text: fmt.Sprintf("planned at its turn: %s %s", name, s.Template)})
+				Text: fmt.Sprintf("[%s] %s (planned at its turn)", s.Step.ID, cmp.Or(s.Step.Says, name+" "+string(s.Template)))})
 		default:
 			final, err := resolveStepRefs(s.Template, nil)
 			if err != nil {

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/modules/cloudflare"
@@ -372,6 +373,7 @@ func TestRgStepsMatchTheRegistry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			coretest.StepsSay(t, steps)
 			index := map[string]int{}
 			follows := map[string]map[string]bool{}
 			outputs := map[string]any{}

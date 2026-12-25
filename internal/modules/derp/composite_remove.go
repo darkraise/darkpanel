@@ -66,6 +66,7 @@ func (c serverRemoveComposer) Steps(ctx context.Context, env core.Env, in Server
 				core.Step{
 					ID: "region", Action: core.ActionRef{Name: "tailnet.policy.patch", Version: 1},
 					Input: json.RawMessage(serverRemovePatch), After: []string{"edits"},
+					Says: "edits the tailnet policy file: " + regionWithdrawn(regionID),
 				},
 			)
 			uninstallAfter = []string{"region"}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/modules/tailscale"
@@ -35,7 +36,9 @@ func njSteps(t *testing.T, in NodeJoinInput) ([]core.Step, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return njDef(t).Handler.Steps(context.Background(), core.Env{}, raw)
+	steps, err := njDef(t).Handler.Steps(context.Background(), core.Env{}, raw)
+	coretest.StepsSay(t, steps)
+	return steps, err
 }
 
 func njJSON(t *testing.T, raw json.RawMessage) any {

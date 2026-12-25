@@ -58,9 +58,16 @@ func (dockerInstallComposer) Steps(_ context.Context, _ core.Env, in dockerInsta
 	}
 	if in.FirewallIntegration {
 		// firewall.docker.enable is revertible, and the engine accepts a revertible step only as a composite's last.
+		says := "turns on the firewall's Docker integration, so that the published ports of containers admit only what the firewall allows"
+		if in.PinBackend {
+			says += "; keeps Docker on its iptables backend with a line in /etc/docker/daemon.json, where that can be done"
+		}
+		if in.Manual {
+			says += "; other traffic that the host forwards stops where Docker uses its nftables backend"
+		}
 		steps = append(steps, core.Step{
 			ID: "firewall", Host: in.HostID, Action: core.ActionRef{Name: "firewall.docker.enable", Version: 1},
-			Input: enable, After: []string{"engine"}, DeferPlan: true,
+			Input: enable, After: []string{"engine"}, DeferPlan: true, Says: says,
 		})
 	}
 	return steps, nil

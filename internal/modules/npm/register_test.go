@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
+	"github.com/darkraise/darkpanel/internal/core/coretest"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/schema"
 	"github.com/darkraise/darkpanel/internal/modules/firewall"
@@ -469,6 +470,7 @@ func TestRegStepsMatchTheRegistry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			coretest.StepsSay(t, steps)
 			ids := map[string]int{}
 			outputs := map[string]any{}
 			revertible := -1

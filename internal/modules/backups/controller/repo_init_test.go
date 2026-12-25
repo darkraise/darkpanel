@@ -515,11 +515,8 @@ func TestRepoInitLocation(t *testing.T) {
 	version := platform.ToolPins["restic"].Version
 	pv, cv := r.init(false)
 	diff, _ := json.Marshal(pv.Diff)
-	if !strings.Contains(string(diff), location) || !strings.Contains(string(diff), `\"resticVersion\":\"`+version+`\"`) {
+	if !strings.Contains(string(diff), location) || !strings.Contains(string(diff), "restic "+version) {
 		t.Errorf("plan diff %s: want the location %s and restic %s", diff, location, version)
-	}
-	if !strings.Contains(string(diff), `${steps.secret.output.password}`) || !strings.Contains(string(diff), `${steps.secret.output.secret}`) {
-		t.Errorf("plan diff %s: want the host step's password and secret as references to the secret step", diff)
 	}
 	if cv.State != core.StateCompleted {
 		t.Fatalf("init: %s, error %+v", cv.State, cv.Error)
@@ -527,6 +524,9 @@ func TestRepoInitLocation(t *testing.T) {
 	pw, ok := r.held()
 	if !ok || !base64url43.MatchString(pw) {
 		t.Fatalf("held password %q, %v; want 43 base64url characters", pw, ok)
+	}
+	if strings.Contains(string(diff), pw) || strings.Contains(string(diff), secret) {
+		t.Errorf("plan diff %s holds the password or the destination's secret", diff)
 	}
 	if got := r.run.ran(); !slices.Equal(got, []string{"cat config", "init"}) {
 		t.Errorf("restic ran %v, want cat config then init", got)
@@ -1100,6 +1100,29 @@ func TestSetupPlanCoversTheDestination(t *testing.T) {
 	wantCode(t, "a setup planned before the destination was moved", err, errcode.PlanStateChanged)
 	if r.agentRows() != 0 {
 		t.Error("the host has a repository")
+	}
+}
+
+// Nobody can read the inputs of the steps, so the plan of a setup says what
+// they do.
+func TestSetupPlanInWords(t *testing.T) {
+	r := newRepoRig(t)
+	pv, err := r.plan(admin, "init", controller.InitInput{HostID: repoHost, Destination: r.destination})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text strings.Builder
+	for _, l := range pv.Diff {
+		text.WriteString(l.Text + "\n")
+	}
+	if len(pv.Diff) != 4 || strings.ContainsAny(text.String(), "{}$\"") {
+		t.Errorf("the plan shows what the steps are given:\n%s", text.String())
+	}
+	for _, want := range []string{"[secret] takes the password the controller keeps for the repository, or makes one", "[keep] keeps the password sealed on the controller",
+		"[attach] hands the password and the credentials to host web-1", "creates an encrypted repository at s3:https://minio:9000/b/p/web-1 with restic ", "[store] "} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("the plan does not say %q:\n%s", want, text.String())
+		}
 	}
 }
 

@@ -94,6 +94,7 @@ func (adminExposeComposer) Steps(_ context.Context, _ core.Env, in AdminExposeIn
 		{
 			ID: "proxy", Host: in.HostID, Action: core.ActionRef{Name: ID + ".proxyhost.add", Version: 1},
 			Input: proxy, After: []string{"cert"},
+			Says: ProxyHostSays([]string{in.Hostname}, "Nginx Proxy Manager's own admin page", "the new certificate", in.AccessListID, false),
 		},
 	}, nil
 }

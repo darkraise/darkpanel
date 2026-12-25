@@ -123,7 +123,8 @@ func (joinComposer) Steps(ctx context.Context, env core.Env, in wire.JoinInput) 
 		part{id: "key", host: server.id, action: moduleID + ".key.create",
 			input: map[string]any{"tags": "${input.tags}", "expiresInSeconds": joinKeySeconds, "forHost": "${input.hostId}"}},
 		part{id: "login", host: h.id, action: tailscale.ID + ".node.login",
-			input: map[string]any{"authKey": "${steps.key.output.key}", "loginServer": n.origin}},
+			input: map[string]any{"authKey": "${steps.key.output.key}", "loginServer": n.origin},
+			says:  "logs " + h.name + " in at " + n.origin + " with that key"},
 	)...)
 }
 
