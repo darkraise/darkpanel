@@ -154,6 +154,8 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		for _, c := range cs {
 			if _, _, gone := v.k.networkOf(ctx, c); gone {
 				services = append(services, core.DiffLine{Op: "-", Text: "container " + containerName(c) + usesGone + ", and stays stopped until an up makes it anew"})
+			} else if err := v.k.refuseStart(ctx, c, idsOf(cs)...); err != nil {
+				services = append(services, core.DiffLine{Op: "-", Text: errcode.From(err).Detail})
 			}
 		}
 		diff = append(diff, services...)
@@ -414,6 +416,14 @@ func (v composeVerb) fates(r composeRun, cs []dockerapi.ContainerJSON) map[strin
 		}
 	}
 	return fates
+}
+
+func idsOf(cs []dockerapi.ContainerJSON) []string {
+	out := make([]string, len(cs))
+	for i, c := range cs {
+		out[i] = c.ID
+	}
+	return out
 }
 
 // notIn are those of list that are not in cs.

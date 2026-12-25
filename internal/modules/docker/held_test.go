@@ -212,7 +212,7 @@ func TestUndoOfWhatWasChangedSinceIsRefused(t *testing.T) {
 }
 
 func TestUndoOfAStopOfAContainerThatCannotStartAgain(t *testing.T) {
-	h, k, _ := crSetup(t, false)
+	h, k, _ := crSetup(t, true)
 	h.docker.put(dkContainer("side", dkRunning, nuUses("web")))
 	def := k.containerStop()
 	if _, err := def.Handler.Apply(context.Background(), h.env("c1"), crIn("side")); err != nil {
@@ -221,6 +221,12 @@ func TestUndoOfAStopOfAContainerThatCannotStartAgain(t *testing.T) {
 	check := func() error { return def.Handler.UndoCheck(context.Background(), h.env("c1"), h.journal.effects()) }
 	if err := check(); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := h.docker.StopContainer(context.Background(), "web", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); errcode.From(err).Detail != "container side uses the network of container web, which is stopped, so it cannot start; start that one first" || !core.IsDefinite(err) {
+		t.Errorf("err = %v, want it to name the container to start first", err)
 	}
 	if err := h.docker.RemoveContainer(context.Background(), "web", dockerapi.RemoveContainerOptions{}); err != nil {
 		t.Fatal(err)

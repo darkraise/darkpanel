@@ -343,6 +343,9 @@ again itself, although Docker shows it as running all the time. So:
 - a stop names them. They have no network until both have started again, as a
   start of the stopped container in Darkpanel or the undo of the stop does. It also
   names one that a backup keeps stopped, which cannot start again meanwhile;
+- a container cannot start while the one whose network it uses is stopped. Its start
+  and restart are refused, and so is an undo that would start it: start the other one
+  first. The plan of a restart of its project warns of it;
 - Docker knows the other container by its ID, or by its name when that one did not
   exist yet as the container was made, as when Compose makes both and no `depends_on`
   says which comes first. By the name, it finds the new one once the other is

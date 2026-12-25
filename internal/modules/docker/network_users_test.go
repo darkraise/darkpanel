@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -905,6 +906,24 @@ func TestPlansOfAContainerWhoseNetworkIsGone(t *testing.T) {
 	out, err := w.plan(w.h.dk().composeRestart())
 	if err != nil || !cuHasLine(out.Diff, "-", "container shop-side-1 uses the network of a container that no longer exists, and stays stopped until an up makes it anew") {
 		t.Errorf("the plan of a project's restart says %v (%v)", out.Diff, err)
+	}
+}
+
+// The restart of a project stops a container that uses the network of a stopped one
+// outside it, and cannot start it.
+func TestPlanOfAProjectRestartNamesWhatCannotStart(t *testing.T) {
+	const says = "container shop-side-1 uses the network of container vpn, which is stopped, so it cannot start; start that one first"
+	w := newUpWorld(t)
+	w.h.docker.put(dkContainer("vpn"))
+	w.add("side", 1, dkRunning, nuUses("vpn"))
+	w.add("chain", 1, dkRunning, nuUses("shop-side-1"))
+	out, err := w.plan(w.h.dk().composeRestart())
+	if err != nil || !cuHasLine(out.Diff, "-", says) || strings.Contains(fmt.Sprint(out.Diff), "container shop-chain-1 uses") {
+		t.Errorf("the plan says %v (%v), want %q alone", out.Diff, err, says)
+	}
+	w.h.docker.put(dkContainer("vpn", dkRunning))
+	if out, err := w.plan(w.h.dk().composeRestart()); err != nil || cuHasLine(out.Diff, "-", says) {
+		t.Errorf("the plan says %v (%v) while the other one runs", out.Diff, err)
 	}
 }
 

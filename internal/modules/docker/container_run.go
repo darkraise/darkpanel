@@ -56,7 +56,7 @@ type runHandler struct {
 }
 
 // inspect reads the container in names and refuses one another module owns or
-// a backup holds, and to start one that cannot start any more. Nothing has changed when it
+// a backup holds, and to start one that cannot start. Nothing has changed when it
 // fails, so every failure is Definite.
 func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.ContainerJSON, error) {
 	if in.Container == "" {
@@ -75,7 +75,7 @@ func (h runHandler) inspect(ctx context.Context, in ContainerInput) (dockerapi.C
 		return c, err
 	}
 	if h.op == opContainerRestart || h.op == opContainerStart && !c.State.Running {
-		return c, h.k.refuseGone(ctx, c)
+		return c, h.k.refuseStart(ctx, c)
 	}
 	return c, nil
 }

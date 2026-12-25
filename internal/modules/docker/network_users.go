@@ -24,13 +24,23 @@ func sharedNetwork(mode string) (ref string, ok bool) { return strings.CutPrefix
 
 const usesGone = " uses the network of a container that no longer exists"
 
-// refuseGone refuses to start c when the container whose network it uses is gone:
-// Docker refuses it too, and a restart would only stop it.
-func (k dk) refuseGone(ctx context.Context, c dockerapi.ContainerJSON) error {
-	if _, _, gone := k.networkOf(ctx, c); !gone {
+// refuseStart refuses to start c while the container whose network it uses is gone or
+// stopped, unless that one is among first, which start before c: Docker refuses it
+// too, and a restart would only stop it.
+func (k dk) refuseStart(ctx context.Context, c dockerapi.ContainerJSON, first ...string) error {
+	ref, ok := sharedNetwork(c.HostConfig.NetworkMode)
+	if !ok {
 		return nil
 	}
-	return core.Definite(errcode.New(errcode.DockerNotPossible, "container "+containerName(c)+usesGone+", so it cannot start again; make it anew, with an up when a Compose project declares it"))
+	name := "container " + containerName(c)
+	owner, err := k.d.docker.InspectContainer(ctx, ref)
+	switch {
+	case dockerapi.IsNotFound(err):
+		return core.Definite(errcode.New(errcode.DockerNotPossible, name+usesGone+", so it cannot start again; make it anew, with an up when a Compose project declares it"))
+	case err != nil || owner.State.Running || slices.Contains(first, owner.ID):
+		return nil
+	}
+	return core.Definite(errcode.New(errcode.DockerNotPossible, name+" uses the network of container "+containerName(owner)+", which is stopped, so it cannot start; start that one first"))
 }
 
 // networkUsers are the containers that use the network of one of owners, and those

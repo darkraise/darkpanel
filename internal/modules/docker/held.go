@@ -87,25 +87,36 @@ func (k dk) checkUndo(ctx context.Context, env core.Env, effects []core.Effect) 
 			}
 			return core.Definite(errcode.New(errcode.UndoConflict, k.nameOf(ctx, e.Resource)+what+", so nothing was undone"))
 		}
-		if err := k.refuseGoneUndo(ctx, e); err != nil {
+		if err := k.refuseStartUndo(ctx, e, effects); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// refuseGoneUndo is refuseGone for a container that undoing e starts, and refuses it
-// for one that a backup holds and that would have to restart after it.
-func (k dk) refuseGoneUndo(ctx context.Context, e core.Effect) error {
-	id, ok := strings.CutPrefix(e.Resource, containerResource(""))
-	if !ok || !runs(e.Before.State) {
+// refuseStartUndo is refuseStart for a container that undoing e, one of effects,
+// starts, and for one that a backup holds and that would have to restart after it. The
+// undo starts the one whose network another uses first.
+func (k dk) refuseStartUndo(ctx context.Context, e core.Effect, effects []core.Effect) error {
+	starts := func(e core.Effect) (id string, ok bool) {
+		id, ok = strings.CutPrefix(e.Resource, containerResource(""))
+		return id, ok && e.State == core.EffectMade && runs(e.Before.State)
+	}
+	id, ok := starts(e)
+	if !ok {
 		return nil
+	}
+	var first []string
+	for _, o := range effects {
+		if id, ok := starts(o); ok {
+			first = append(first, id)
+		}
 	}
 	c, err := k.d.docker.InspectContainer(ctx, id)
 	if err != nil || c.State.Running {
 		return nil
 	}
-	if err := k.refuseGone(ctx, c); err != nil {
+	if err := k.refuseStart(ctx, c, first...); err != nil {
 		return err
 	}
 	users, err := k.networkUsers(ctx, c)
