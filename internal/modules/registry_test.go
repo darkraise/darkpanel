@@ -133,6 +133,33 @@ func TestEveryActionHasACLICommand(t *testing.T) {
 	}
 }
 
+// TestHostFieldsTakeNames: a command takes the name of a host in every input
+// field that its action declares to name hosts.
+func TestHostFieldsTakeNames(t *testing.T) {
+	reg := built(t)
+	root, err := cli.NewRoot(cli.Options{Registry: reg, Commands: []*cobra.Command{{Use: "serve"}, {Use: "version"}}})
+	if err != nil {
+		t.Fatalf("cli.NewRoot: %v", err)
+	}
+	checked := 0
+	for _, def := range reg.Actions() {
+		cmd, ok := cli.FindCommand(root, def.Spec.Name)
+		if !ok {
+			continue
+		}
+		for _, pointer := range def.Spec.HostPointers {
+			name := strings.ToLower(regexp.MustCompile(`[A-Z]`).ReplaceAllString(strings.TrimPrefix(pointer, "/"), "-$0"))
+			if f := cmd.Flags().Lookup(name); f == nil || !strings.Contains(f.Usage, "The name of a host works too.") {
+				t.Errorf("%s: --%s does not take the name of a host; add its field to hostFields of internal/cli", def.Ref(), name)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Error("no action declares host pointers")
+	}
+}
+
 // TestDockerChangesRecheckItsModules: a change that can bring Docker to a host or take it away has every module
 // checked again whose preflight asks for Docker, or the module keeps the answer from before the change.
 func TestDockerChangesRecheckItsModules(t *testing.T) {

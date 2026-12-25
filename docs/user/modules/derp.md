@@ -185,8 +185,8 @@ finishes it.
    `tailscaled`, installs derper, and adds three firewall rules. It does not
    publish the region.
 2. Run `derp server probe`. It probes `/derp/probe` and STUN from the
-   controller and from other agents. `--agents` (repeatable, at most 8) names
-   the hosts that probe; without it, the other hosts probe.
+   controller and from other agents. `--agents` (repeatable, at most 8) takes
+   the ids or names of the hosts that probe; without it, the other hosts probe.
 3. Run `derp region set`. It is refused with `derp.not_ready` until the newest
    deploy of that host is completed and the probe passes: the controller's TLS
    and STUN probes pass, and so do those of at least one agent that is not the

@@ -141,7 +141,7 @@ func hostFor(cmd *cobra.Command, c *client, side core.Side) (string, error) {
 
 // hostFields are the fields with which a controller-side action takes the ids of
 // hosts.
-var hostFields = []string{"hostId", "serverHostId", "hostIds", "hosts", "placeId"}
+var hostFields = []string{"hostId", "serverHostId", "hostIds", "hosts", "placeId", "agents"}
 
 // hostIDs is input with the ids of the hosts that its hostFields name. A value
 // that can be an id is left to the controller.
