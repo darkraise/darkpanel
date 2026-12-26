@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -146,6 +147,22 @@ func TestCUActionSpecs(t *testing.T) {
 	}
 	if _, err := core.NewRegistry(cuModule{k}); err != nil {
 		t.Errorf("NewRegistry: %v", err)
+	}
+}
+
+func TestCUDownNamesUnnamedVolumes(t *testing.T) {
+	h := newDKHost(t)
+	cuProject(t, h)
+	id := strings.Repeat("0123456789abcdef", 4)
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{"com.docker.compose.project": "shop"}), func(c *dockerapi.ContainerJSON) {
+		c.Mounts = []dockerapi.MountPoint{{Type: "volume", Name: id, Destination: "/var/www/html"}, {Type: "volume", Name: "shop_db", Destination: "/data"},
+			{Type: "bind", Name: id, Destination: "/etc/app"}}
+	}))
+	want := core.DiffLine{Op: "-", Text: "container shop-web-1 keeps /var/www/html in the unnamed volume " + id +
+		": it stays on the host, but the next up starts with an empty one"}
+	out, err := cuPlan(t, h, h.dk().composeDown(), cuInput)
+	if err != nil || !slices.Contains(out.Diff, want) || strings.Count(fmt.Sprint(out.Diff), "unnamed volume") != 1 {
+		t.Errorf("the plan says %+v (%v), want %+v alone about volumes", out.Diff, err, want)
 	}
 }
 

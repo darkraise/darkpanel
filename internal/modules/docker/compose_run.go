@@ -153,6 +153,12 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		stay := undeclared(r, cs)
 		for _, c := range notIn(stay, cs) {
 			diff = append(diff, core.DiffLine{Op: "-", Text: "remove container " + containerName(c) + " and its writable layer"})
+			for _, m := range c.Mounts {
+				if m.Unnamed() {
+					diff = append(diff, core.DiffLine{Op: "-", Text: "container " + containerName(c) + " keeps " + m.Destination + " in the unnamed volume " +
+						m.Name + ": it stays on the host, but the next up starts with an empty one"})
+				}
+			}
 		}
 		for _, c := range stay {
 			diff = append(diff, core.DiffLine{Op: " ", Text: staysLine(c)})

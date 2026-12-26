@@ -690,6 +690,34 @@ func (m module) projectContainers(ctx context.Context, name string) ([]string, e
 	return ids, nil
 }
 
+// unnamedLines are the plan's lines about the volumes without a name that the
+// containers of stack name use. They carry no label of the project, so a delete
+// leaves them, and once the containers are gone nothing tells whose they were.
+func (m module) unnamedLines(ctx context.Context, name string) ([]core.DiffLine, error) {
+	list, err := m.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true, Filters: projectFilter(name)})
+	if err != nil {
+		return nil, dockerFailure("list", "the containers of project "+name, err)
+	}
+	var lines []core.DiffLine
+	for _, c := range list {
+		if c.Labels[projectLabel] != name {
+			continue
+		}
+		container := c.ID
+		if len(c.Names) > 0 {
+			container = strings.TrimPrefix(c.Names[0], "/")
+		}
+		for _, m := range c.Mounts {
+			if m.Unnamed() {
+				lines = append(lines, core.DiffLine{Op: " ", Text: "the unnamed volume " + m.Name + " stays on the host: container " + container +
+					" keeps " + cut(m.Destination) + " in it"})
+			}
+		}
+	}
+	slices.SortFunc(lines, func(a, b core.DiffLine) int { return strings.Compare(a.Text, b.Text) })
+	return lines, nil
+}
+
 func (m module) projectVolumes(ctx context.Context, name string) ([]string, error) {
 	list, err := m.d.docker.ListVolumes(ctx, projectFilter(name))
 	if err != nil {
@@ -908,6 +936,13 @@ func (h remove) Plan(ctx context.Context, env core.Env, in DeleteInput) (core.Pl
 	default:
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("%d %s kept: %s; the name %s stays taken while they are there",
 			len(volumes), plural(len(volumes), "volume"), strings.Join(volumes, ", "), in.Name)})
+	}
+	if in.removeContainers() {
+		unnamed, err := h.m.unnamedLines(ctx, in.Name)
+		if err != nil {
+			return core.PlanOutcome{}, err
+		}
+		diff = append(diff, unnamed...)
 	}
 	if !in.DeleteData {
 		diff = append(diff, core.DiffLine{Op: " ", Text: data + " is kept unless it is empty; the name " + in.Name +

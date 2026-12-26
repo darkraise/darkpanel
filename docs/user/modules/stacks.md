@@ -494,7 +494,9 @@ and checkout, and takes these options:
   that leaves. Turned off, they keep running and Darkpanel no longer manages
   them.
 - **Delete volumes** (off by default): the volumes of the stack's Compose
-  project are deleted.
+  project are deleted. A volume without a name, which Docker makes for a path that
+  an image declares and the Compose files do not mount, stays on the host in any
+  case; the plan names it with its container and path.
 - **Delete the stack's data** (off by default): the stack's directory is
   deleted with everything in it: the `data` directory, what containers wrote
   in the checkout, and what deploys moved to `replaced`.

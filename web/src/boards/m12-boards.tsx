@@ -2225,7 +2225,7 @@ function StacksBoard() {
       <State id="m12-st-delete" heading="UI-6 Stacks: delete">
         <DialogFrame title="Delete stack shop" description="Its record, deploy key and stored secrets are removed for good.">
           <CheckField id="st-rm-containers" label="Stop and remove the containers" note="Left off, they keep running and the name shop stays taken." checked />
-          <CheckField id="st-rm-volumes" label="Also delete the volumes" note="Everything in the stack's Docker volumes is lost." checked />
+          <CheckField id="st-rm-volumes" label="Also delete the volumes" note="Everything in its named volumes is lost. The review lists unnamed ones, which stay." checked />
           <CheckField id="st-rm-data" label="Also delete the stack's data" note="Left off, its data directory and what containers wrote in its checkout stay on the host." checked={false} />
           <Alert variant="destructive">
             <AlertTitle>Deleting the volumes cannot be undone</AlertTitle>

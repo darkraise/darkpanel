@@ -244,7 +244,7 @@ export function DeleteForm({ stack: { name }, hidden, onCancel, onReview }: Omit
       <CheckField
         id="stack-delete-volumes"
         label="Also delete the volumes"
-        note={containers ? "Everything in the stack's Docker volumes is lost." : "Volumes are deleted only with the containers."}
+        note={containers ? "Everything in its named volumes is lost. The review lists unnamed ones, which stay." : "Volumes are deleted only with the containers."}
         checked={deleteVolumes}
         disabled={!containers}
         onChange={setVolumes}

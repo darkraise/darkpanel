@@ -417,7 +417,11 @@ A Compose project is a directory with Compose files that run several
 containers together. The module runs four Compose commands on a project:
 
 - `docker.compose.up` creates or recreates the containers.
-- `docker.compose.down` stops and removes them.
+- `docker.compose.down` stops and removes them. Volumes stay. Where a container
+  keeps files in a volume without a name, which Docker makes for a path that the
+  image declares and the project's files do not mount, the next `up` starts with
+  an empty one. The plan names each such volume with its container and path: give
+  it a name in the project's files and copy its files over.
 - `docker.compose.pull` pulls the images.
 - `docker.compose.restart` restarts the containers.
 

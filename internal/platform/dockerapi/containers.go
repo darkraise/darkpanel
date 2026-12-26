@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/darkraise/darkpanel/internal/lazyregexp"
 )
 
 // ContainerSummary is one entry of GET /containers/json.
@@ -187,6 +189,14 @@ type MountPoint struct {
 	Source      string
 	Destination string
 	RW          bool
+}
+
+var unnamedVolume = lazyregexp.New(`^[0-9a-f]{64}$`)
+
+// Unnamed reports whether m is a volume that nobody named, as Docker makes one
+// for a path that an image declares: its name is 64 hexadecimal digits.
+func (m MountPoint) Unnamed() bool {
+	return m.Type == "volume" && unnamedVolume.MatchString(m.Name)
 }
 
 // NetworkSettings is a container's published ports and network endpoints.

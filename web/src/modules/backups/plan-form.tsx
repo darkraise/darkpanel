@@ -61,10 +61,15 @@ function stopNote(usedBy: UsedBy[] | undefined): string {
   return `Stops ${running === undefined ? "the running containers that use it," : `${listed(running)} for the read,`} then starts ${running?.length === 1 ? "it" : "them"} again. The review says when that is not possible.`
 }
 
+// Docker names a volume that nobody named by 64 hexadecimal digits.
+const UNNAMED = /^[0-9a-f]{64}$/
+
 interface VolumeRowProps {
   index: number
   name: string
   usedBy: UsedBy[] | undefined
+  // The containers that mount the volume, running or not.
+  mountedBy: string[]
   gone: boolean
   picked: boolean
   stop: boolean
@@ -72,14 +77,16 @@ interface VolumeRowProps {
   onStop: (on: boolean) => void
 }
 
-function VolumeRow({ index, name, usedBy, gone, picked, stop, onPick, onStop }: VolumeRowProps) {
+function VolumeRow({ index, name, usedBy, mountedBy, gone, picked, stop, onPick, onStop }: VolumeRowProps) {
   const id = `plan-volume-${index}`
+  const whose = !gone && UNNAMED.test(name) ? (mountedBy.length > 0 ? `An unnamed volume of ${listed(mountedBy)}.` : "An unnamed volume that no container uses now.") : null
+  const described = [whose !== null && `${id}-whose`, gone && `${id}-note`].filter((d) => d !== false).join(" ")
   const note = gone ? "Not on this host now." : stop ? stopNote(usedBy) : null
   return (
     <li className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Checkbox id={id} checked={picked} onCheckedChange={(on) => onPick(on === true)} aria-describedby={gone ? `${id}-note` : undefined} />
+          <Checkbox id={id} checked={picked} onCheckedChange={(on) => onPick(on === true)} aria-describedby={described || undefined} />
           <Label id={`${id}-name`} htmlFor={id} className="min-w-0 font-mono text-xs wrap-anywhere">
             {name}
           </Label>
@@ -93,6 +100,7 @@ function VolumeRow({ index, name, usedBy, gone, picked, stop, onPick, onStop }: 
           </div>
         )}
       </div>
+      {whose !== null && <Note id={`${id}-whose`}>{whose}</Note>}
       {note !== null && (gone || picked) && <Note id={`${id}-note`}>{note}</Note>}
     </li>
   )
@@ -260,6 +268,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
                       key={name}
                       index={i}
                       name={name}
+                      mountedBy={found?.containers ?? []}
                       usedBy={running && found?.containers.map((c) => ({ name: c, running: running.has(c) }))}
                       gone={onHost.data !== undefined && found === undefined}
                       picked={name in volumes}

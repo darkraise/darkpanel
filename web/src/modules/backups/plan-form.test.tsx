@@ -126,6 +126,19 @@ describe("a new plan", () => {
     }
   })
 
+  test("a volume without a name says whose it is", async () => {
+    const [used, spare] = ["0a".repeat(32), "0b".repeat(32)]
+    render({ [VOLUMES]: { body: { volumes: [volume(used, ["blog-web-1"]), volume(spare, []), volume("named", ["blog-db-1"])] } } })
+    await add(userEvent.setup())
+    const said = async (name: string) => {
+      const box = await screen.findByRole("checkbox", { name })
+      return document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent
+    }
+    expect(await said(used)).toBe("An unnamed volume of blog-web-1.")
+    expect(await said(spare)).toBe("An unnamed volume that no container uses now.")
+    expect(await said("named")).toBeUndefined()
+  })
+
   test.each([["volumes", VOLUMES], ["containers", CONTAINERS]])("without the host's %s a stop switch still says what it does", async (_, route) => {
     render({
       [`${HOST}/backups.plan.list/v1/read`]: ok({ plans: [{ ...plansDefault[0], sources: { paths: [], volumes: [{ name: "shop_uploads", stopContainers: true }], instances: [] } }] }),

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -638,6 +639,30 @@ func TestDelete(t *testing.T) {
 		// Nothing of the stack is left, so its name is free again.
 		if _, err := r.plan(refCreate, shopSSH); err != nil {
 			t.Errorf("create after the delete: %v", err)
+		}
+	})
+
+	t.Run("a volume without a name is named and stays", func(t *testing.T) {
+		r := deleteRig(t)
+		id := strings.Repeat("0a", 32)
+		mounts := []dockerapi.MountPoint{{Type: "volume", Name: id, Destination: "/var/www/html"}, {Type: "volume", Name: "shop_db", Destination: "/data"}}
+		for i, c := range r.docker.conts {
+			if c.ID != "c-other" {
+				mounts[0].Name = strings.Repeat(strconv.Itoa(i)+"a", 32)
+			}
+			r.docker.conts[i].Names, r.docker.conts[i].Mounts = []string{"/" + c.ID + "-name"}, slices.Clone(mounts)
+		}
+		first := r.docker.conts[slices.IndexFunc(r.docker.conts, func(c dockerapi.ContainerSummary) bool { return c.ID != "c-other" })]
+		want := "the unnamed volume " + first.Mounts[0].Name + " stays on the host: container " + first.ID + "-name keeps /var/www/html in it"
+		for _, in := range []DeleteInput{{Name: "shop"}, {Name: "shop", DeleteVolumes: true}} {
+			pv, err := r.plan(refDelete, in)
+			if err != nil || !says(pv.Diff, want) || says(pv.Diff, "c-other-name") || says(pv.Diff, "/data in it") {
+				t.Errorf("the plan of %+v says %+v (%v), want %q", in, pv.Diff, err, want)
+			}
+		}
+		keep := false
+		if pv, err := r.plan(refDelete, DeleteInput{Name: "shop", RemoveContainers: &keep}); err != nil || says(pv.Diff, "unnamed volume") {
+			t.Errorf("the plan of a delete that keeps the containers says %+v (%v)", pv.Diff, err)
 		}
 	})
 

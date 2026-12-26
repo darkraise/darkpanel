@@ -387,7 +387,9 @@ random delay but does not set it; the API and the CLI do. Its settings:
 
 - **Sources:** absolute paths, Docker volumes by name (each with "Stop
   containers while reading", off by default) and managed database
-  instances. A path equal to or below `/proc`, `/sys`, `/dev`, `/run`,
+  instances. A volume without a name is listed by 64 digits, with the containers
+  that use it; `docker.compose.down` followed by an up gives the container another
+  one, so name the volume in the project's files before you back it up. A path equal to or below `/proc`, `/sys`, `/dev`, `/run`,
   `/etc/darkpanel` or `/var/lib/darkpanel` is refused with
   `backups.source_refused`, and so is one equal to or below
   `/var/cache/darkpanel-restic` or `/var/lib/darkpanel-data/restores`, which
