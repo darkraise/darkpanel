@@ -364,6 +364,18 @@ func usIPTables(t *testing.T) *gnHost {
 	return h
 }
 
+// usReset is that host after "ufw reset": UFW is off and has its own files again, and the
+// kernel still holds the chains of the Docker block.
+func usReset(t *testing.T) *gnHost {
+	t.Helper()
+	h := usIPTables(t)
+	h.byHand(t, "disable")
+	for _, p := range []string{"etc/ufw/after.rules", "etc/ufw/after6.rules", "etc/ufw/user.rules", "etc/ufw/user6.rules"} {
+		h.write("/"+p, deeFile(t, "files/"+p))
+	}
+	return h
+}
+
 // usSwitched is that host with its Docker on nftables, before Darkpanel has done
 // anything about it.
 func usSwitched(t *testing.T) *gnHost {
@@ -418,8 +430,14 @@ func usCases() []usCase {
 		return h
 	}
 	logging := func(t *testing.T) *gnHost { return after(usIPTables, "firewall.logging.set", `{"level":"high"}`)(t) }
+	enabled := func(t *testing.T) *gnHost { h := usReset(t); h.byHand(t, "--force enable"); return h }
 	const old = `{"manual":true,"id":"%s"}`
 	return []usCase{
+		{"iptables, disable after ufw disable", stopped(usIPTables), rdOff, `{}`, false},
+		{"iptables, disable after ufw reset", usReset, rdOff, `{}`, false},
+		{"iptables, UFW on after ufw reset", usReset, gsOn, `{}`, false},
+		{"iptables, disable after ufw reset and enable", enabled, rdOff, `{}`, false},
+		{"iptables, UFW off after ufw reset and enable", enabled, gsOff, `{}`, false},
 		{"iptables, enable", func(t *testing.T) *gnHost {
 			h := &gnHost{nbHost: &nbHost{deeHost: deeNewHost(t)}}
 			h.write(nftPath, nil)
@@ -586,6 +604,67 @@ func TestAgentStops(t *testing.T) {
 						run(mode, i, i == len(names)-1, len(a.names))
 					}
 				}
+			}
+		})
+	}
+}
+
+// TestUndoBesideAPersonsRules: UFW does not load a block that the kernel alone held, or
+// that stayed when UFW went off by hand. An undo that ends at any write brings all of it
+// back, for both families, and keeps a rule that somebody has added to DOCKER-USER.
+func TestUndoBesideAPersonsRules(t *testing.T) {
+	const late = "-A DOCKER-USER -s 203.0.113.77/32 -j RETURN"
+	off := func(t *testing.T) *gnHost { h := usIPTables(t); h.byHand(t, "disable"); return h }
+	for _, c := range []usCase{
+		{"disable after ufw disable", off, rdOff, `{}`, false},
+		{"disable after ufw reset", usReset, rdOff, `{}`, false},
+		{"repair after ufw reset", usReset, pkRepair, `{}`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			host := c.host(t)
+			chains, passed := deeOwnedChains(host.deeHost), host.lets(t)
+			run := func(at int) (writes int) {
+				h, away := host.clone(t)
+				defer away()
+				a := usStart(h, -1, false)
+				eng := a.engine(t)
+				defer eng.Close()
+				if err := a.change(eng, c.action, c.input); err != nil {
+					t.Fatal(err)
+				}
+				made := len(a.names)
+				if at >= 0 {
+					a.at, a.after = made+at, true
+				}
+				h.byHand(t, "allow in proto tcp from any to any port 8099")
+				h.addForeign(t, "-I"+late[2:])
+				h.clock.Advance(11 * time.Second)
+				eng.Close()
+				if a.ended {
+					h.restart(t)
+				} else {
+					h.ended(t)
+				}
+				when := "whole"
+				if at >= 0 {
+					when = a.names[len(a.names)-1]
+				}
+				if got := deeTexts(h.deeHost, fwstate.V4, "DOCKER-USER"); !slices.Contains(got, late) {
+					t.Errorf("the undo that ends at %d, %s: DOCKER-USER is %q, want the added rule kept", at, when, got)
+				}
+				if got := deeOwnedChains(h.deeHost); !slices.Equal(got, chains) {
+					t.Errorf("the undo that ends at %d, %s: the chains are %q, want %q", at, when, got, chains)
+				}
+				for what, passes := range h.lets(t) {
+					if passes != passed[what] {
+						t.Errorf("the undo that ends at %d, %s: %s passes: %t, before: %t", at, when, what, passes, passed[what])
+					}
+				}
+				return len(a.names) - made
+			}
+			for at := range run(-1) {
+				run(at)
 			}
 		})
 	}

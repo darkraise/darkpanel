@@ -143,9 +143,9 @@ func beforeValue(e core.Effect, v any) error {
 // id, whether or not snap has an image: the cleanup keeps a foreign
 // DOCKER-USER rule, which an image load would flush. Chains that were
 // loaded come back from snap's before-image when it has one, with no UFW
-// restart; without one they come back with a ufw reload, which only an active
-// UFW runs, so with UFW inactive nothing runs and the caller's observation
-// reports them absent. A load of the block's chains is undone the same way.
+// restart; without one they come back with a ufw reload, or from the snapshot
+// itself where UFW was off or its files had lost the block. A load of the block's
+// chains is undone the same way.
 // An identity outside these resources is refused before anything is written.
 func undoDocker(ctx context.Context, env core.Env, d deps, snap snapshot, noun, ident string, e core.Effect) error {
 	switch {
@@ -201,6 +201,12 @@ func undoDocker(ctx context.Context, env core.Env, d deps, snap snapshot, noun, 
 			cfg, err := d.readConfig(d.root)
 			if err != nil {
 				return err
+			}
+			// No reload brings back what only the kernel held.
+			if snap.loadsBlock() && (!cfg.Enabled || len(snap.State.LeftBlock) > 0) {
+				if err := (fw{d: d}).settleKeptBlock(ctx, env, snap); err != nil {
+					return err
+				}
 			}
 			if !cfg.Enabled {
 				return nil

@@ -414,6 +414,8 @@ func kfwUndoOrder(made []core.Effect) []core.Effect {
 // been in the middle of a ufw command, UFW is reloaded unless it is in step.
 func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot, made []core.Effect, conflicts map[int]core.EffectOutcome, back map[int]bool) error {
 	cut := len(back) > 0 || snap.PostHashes == nil
+	// The kernel held a block that UFW does not load.
+	stays := snap.loadsBlock() && (!snap.State.Enabled || len(snap.State.LeftBlock) > 0)
 	var undone []core.Effect
 	for _, e := range made {
 		if _, ok := conflicts[e.Seq]; !ok {
@@ -425,10 +427,17 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 			return err
 		}
 		if snap.State.Image == nil || snap.State.Live {
-			if cut {
-				return f.reloadUnlessInSync(ctx, env)
+			if !cut {
+				return nil
 			}
-			return nil
+			// A cleanup that was cut off between the families has no effect to undo, and
+			// no reload loads what UFW does not have.
+			if stays {
+				if err := f.settleKeptBlock(ctx, env, snap); err != nil {
+					return err
+				}
+			}
+			return f.reloadUnlessInSync(ctx, env)
 		}
 		switch changed, err := imageFilesChanged(f.d, snap); {
 		case err != nil:
@@ -477,6 +486,12 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 			flush = true
 		}
 	}
+	for path := range snap.State.LeftBlock {
+		if _, ok := kfwBlockRules(after[path].Data); !ok {
+			after[path] = snap.withBlock(after[path])
+		}
+	}
+	enabled = enabled || stays
 	p := kfwPlanOf(cfg.Files, after, known, enabled, cfg.IPv6, flush, cur)
 	if slices.ContainsFunc(undone, func(e core.Effect) bool { return e.Resource == blockChainsResource }) {
 		p.dropNextWithoutChains(snap.State.Image)
