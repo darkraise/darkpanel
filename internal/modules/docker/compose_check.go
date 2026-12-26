@@ -225,7 +225,7 @@ func (k dk) checkProjectPaths(p projectRow) error {
 	}
 	for _, path := range append([]string{p.Directory}, p.Files...) {
 		if _, gone := k.d.lstat(path); err != nil && errors.Is(gone, fs.ErrNotExist) {
-			return composeUnavailable("%s; when the project was moved or this file was taken away, run docker compose up -d --force-recreate once in the project's directory", errcode.From(err).Detail)
+			return composeUnavailable("%s; when the project was moved or this file was taken away, run docker compose -p %s up -d --force-recreate once in the project's directory, with each -f it was started with", errcode.From(err).Detail, update.ShellWords([]string{p.Name}))
 		}
 	}
 	var first writableError

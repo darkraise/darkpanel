@@ -499,8 +499,10 @@ container that was made with other files than the plan uses, such as one that no
 override changed, and an override file that lies beside the Compose file and that the
 plan does not use. Compose writes the directory and files on a container only when
 it makes one. So after you moved a project, or took one of its files away, run
-`docker compose up -d --force-recreate` in its directory once: a plain `up -d` leaves
-a container that did not change with the old ones. A tool that recreates containers by
+`docker compose -p <name> up -d --force-recreate` in its directory once, with each `-f`
+that you start it with. Without `-p`, Compose takes the name of the directory: in a
+renamed one it starts a second project, whose volumes are empty. A plain `up -d` leaves
+a container that did not change with the old directory and files. A tool that recreates containers by
 itself, such as Watchtower, gives them the labels they had, which can bring an older list
 of files back. When a container was made with more files than the plan uses, the plan says
 so; the same command brings them back. The labels of an image do not count, so
@@ -522,7 +524,7 @@ of the old ones are gone.
 Darkpanel records each project, so it stays in the list after `down` has removed
 its containers, with the directory and files it had last. When you moved a project
 while it was down, start it once in its new directory with
-`docker compose up -d --force-recreate` yourself.
+`docker compose -p <name> up -d --force-recreate` yourself.
 
 A project leaves the list once its Compose files are deleted too, and
 comes back with them; a new stack can have its name then. The project of a stack

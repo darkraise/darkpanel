@@ -109,7 +109,7 @@ func TestPjProjectsResourceListsDiscoveredProjects(t *testing.T) {
 	// An unreadable file has no hash and is not reported as a change.
 	delete(h.files, "/srv/blog/compose.yaml")
 	got, _ = pjRead(t, h, k)
-	if p := got.Projects[0]; p.HashChanged || p.ConfigHash != "" || p.FilesIssue != "/srv/blog/compose.yaml does not exist; when the project was moved or this file was taken away, run docker compose up -d --force-recreate once in the project's directory" {
+	if p := got.Projects[0]; p.HashChanged || p.ConfigHash != "" || p.FilesIssue != "/srv/blog/compose.yaml does not exist; when the project was moved or this file was taken away, run docker compose -p blog up -d --force-recreate once in the project's directory, with each -f it was started with" {
 		t.Errorf("with a missing file: %+v, want an empty hash, no change and the reason", p)
 	}
 
