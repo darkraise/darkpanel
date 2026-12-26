@@ -124,7 +124,7 @@ function ProjectCard({ hostId, project, updates, updating, noCompose, onChange, 
         <CardContent className="flex flex-col gap-4">
           {project.hashChanged && (
             <Alert variant="warning" role="status">
-              <AlertDescription>The project's files changed since the last Up, which applies them.</AlertDescription>
+              <AlertDescription>The project's files changed since the last Up in Darkpanel. Its plan says what differs.</AlertDescription>
             </Alert>
           )}
           {/* An agent of 1.0.0-rc.6 gives no reason. */}

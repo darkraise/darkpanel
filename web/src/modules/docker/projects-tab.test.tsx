@@ -80,11 +80,11 @@ test("shows each project's files, containers and last run", async () => {
 test("a changed hash and unreadable files are called out", async () => {
   ptRender()
   const blog = await ptProject("blog")
-  expect(within(blog).getByText("The project's files changed since the last Up, which applies them.").textContent).toBe("The project's files changed since the last Up, which applies them.")
+  expect(within(blog).getByText("The project's files changed since the last Up in Darkpanel. Its plan says what differs.").textContent).toBe("The project's files changed since the last Up in Darkpanel. Its plan says what differs.")
   expect(within(blog).queryByText("The project's files cannot be read.")).toBeNull()
   const mail = await ptProject("mail")
   expect(within(mail).getByText("The project's files cannot be read.").textContent).toBe("The project's files cannot be read.")
-  expect(within(mail).queryByText("The project's files changed since the last Up, which applies them.")).toBeNull()
+  expect(within(mail).queryByText("The project's files changed since the last Up in Darkpanel. Its plan says what differs.")).toBeNull()
 })
 
 test("says why the files of a project are refused, and how many containers fail their health check", async () => {

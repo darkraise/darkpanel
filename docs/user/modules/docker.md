@@ -503,8 +503,9 @@ Compose profiles are not stored in the labels. Each project has a `profile`
 list of its own that you set, empty by default. Every run passes it as
 `--profile`, and the plan shows it. The projects tab has a Profiles field. The
 list `projects` also shows the config hash, and whether the project's files, its
-environment files included, changed since the last `up`, which the plan shows
-too. The other commands do not give the containers what the files say now, so
+environment files included, changed since the last `up` in Darkpanel, which the plan
+shows too. That stays so when you applied them on the host yourself, until the next `up`
+here, whose plan then says that no service changes. The other commands do not give the containers what the files say now, so
 after a `restart` or a `pull` the files stay marked as changed. A file that one
 of them names in `include` is not compared. Versions up to
 1.0.0-rc.5 kept no record of a `.env` that no label names, so a change of that
