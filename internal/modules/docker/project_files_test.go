@@ -35,6 +35,14 @@ func TestPjFollowsWhatWasStartedLast(t *testing.T) {
 	)
 	old := pfMade("web", "shop", dir, base, 10)
 	db := pfMade("db", "shop", dir, base, 10)
+	const jobs, prod = "/srv/shop/backup.yml", "/srv/shop/compose.prod.yaml"
+	stopped := pfEdit(pfMade("web", "shop", dir, base, 10), "exited", nil)
+	job := func(state string) dockerapi.ContainerSummary {
+		return pfEdit(pfMade("backup", "shop", dir, jobs, 20), state, nil)
+	}
+	swapped := func(state string) dockerapi.ContainerSummary {
+		return pfEdit(pfMade("web", "shop", dir, prod, 20), state, map[string]string{replaceLabel: "shop-web-1"})
+	}
 	type look = []dockerapi.ContainerSummary
 	for name, tc := range map[string]struct {
 		looks      []look
@@ -51,12 +59,29 @@ func TestPjFollowsWhatWasStartedLast(t *testing.T) {
 		"with fewer files again":     {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {db, pfMade("web", "shop", dir, base, 30)}}, dir, base},
 		"back after a second start":  {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {pfMade("db", "shop", dir, base, 30), pfMade("web", "shop", dir, both, 40)}, {pfMade("db", "shop", dir, base, 30)}}, dir, both},
 		"one of docker compose run":  {[]look{{old}, {old, pfEdit(pfMade("job", "shop", moved, there, 20), "running", map[string]string{oneOffLabel: "True"})}}, dir, base},
+		"one of those is the newest": {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {db, pfEdit(pfMade("job", "shop", moved, there, 30), "exited", map[string]string{oneOffLabel: "True"})}}, dir, both},
 		"no more than created":       {[]look{{old}, {old, pfEdit(pfMade("web", "shop", moved, there, 20), "created", nil)}}, dir, base},
 		"no labels of a file at all": {[]look{{old}, {old, pfMade("extra", "shop", "", "", 20)}}, dir, base},
 		"a file from the stdin":      {[]look{{old}, {pfMade("web", "shop", dir, "-", 20)}}, dir, base},
+
+		"a job of another file runs":             {[]look{{old}, {old, job("running")}}, dir, base},
+		"such a job has ended":                   {[]look{{old}, {old, job("exited")}}, dir, base},
+		"such a job is all that a down left":     {[]look{{old}, {old, job("exited")}, {job("exited")}}, dir, base},
+		"such a job ran while the rest stopped":  {[]look{{old}, {stopped, job("running")}, {stopped, job("exited")}}, dir, base},
+		"such a job at the first look":           {[]look{{old, job("exited")}}, dir, base},
+		"such a job alone ran at the first look": {[]look{{stopped, job("running")}, {stopped, job("exited")}}, dir, base},
+		"such a job ran at the first look":       {[]look{{old, job("running")}, {old, job("exited")}}, dir, base},
+		"such a job was recorded and is gone":    {[]look{{old, job("running")}, {old}}, dir, base},
+		"back after such a job was recorded":     {[]look{{old}, {job("running")}, {job("exited")}, {job("exited"), pfMade("web", "shop", dir, base, 30)}}, dir, base},
+		"other files in the same place":          {[]look{{old, db}, {db, swapped("running")}}, dir, prod},
+		"and then stopped":                       {[]look{{old, db}, {db, swapped("running")}, {db, swapped("exited")}}, dir, prod},
+		"stopped at the first look":              {[]look{{db, swapped("exited")}}, dir, prod},
+		"a down that leaves one of the old":      {[]look{{old, db}, {db, swapped("running")}, {db}}, dir, prod},
+		"other files after a down":               {[]look{{old, db}, {}, {pfMade("web", "shop", dir, prod, 20)}}, dir, prod},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, store := newDKHost(t), pjDB(t)
+			h.files[base], h.files[jobs], h.files[prod] = dkFile{}, dkFile{}, dkFile{}
 			for i, cs := range tc.looks {
 				if err := h.dk().recordProjects(context.Background(), store, pjNow.Add(time.Duration(i)*time.Hour), cs); err != nil {
 					t.Fatal(err)

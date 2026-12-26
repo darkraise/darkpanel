@@ -22,6 +22,10 @@ import (
 // from. No image can hold its own ID.
 const imageLabel = "com.docker.compose.image"
 
+// replaceLabel is what Compose writes on a container that it made in the place of
+// another one of the service.
+const replaceLabel = "com.docker.compose.replace"
+
 // projectPaths are the directory and files that a project was started with.
 type projectPaths struct {
 	Directory string   `json:"directory"`
@@ -43,6 +47,22 @@ func (p projectPaths) sameFiles(o projectPaths) bool {
 // Of a file that Compose read from its stdin they have "-".
 func (p projectPaths) named() bool {
 	return filepath.IsAbs(p.Directory) && len(p.Files) > 0 && !slices.ContainsFunc(p.Files, func(f string) bool { return !filepath.IsAbs(f) })
+}
+
+// shares reports whether p and o have a directory and one of their files in common.
+func (p projectPaths) shares(o projectPaths) bool {
+	return p.Directory == o.Directory && slices.ContainsFunc(p.Files, func(f string) bool { return slices.Contains(o.Files, f) })
+}
+
+// beside reports whether p are other files in the directory of o, and none of o's.
+func (p projectPaths) beside(o projectPaths) bool {
+	return p.named() && p.Directory == o.Directory && !p.shares(o)
+}
+
+// byDefault reports whether the first file of p is one that docker compose reads when
+// it is given none.
+func (p projectPaths) byDefault() bool {
+	return len(p.Files) > 0 && filepath.Dir(p.Files[0]) == p.Directory && slices.Contains(defaults, filepath.Base(p.Files[0]))
 }
 
 func (p projectPaths) String() string {
@@ -167,10 +187,7 @@ func (k dk) startedWith(ctx context.Context, was projectRow, found bool, cs []do
 		return row, nil
 	}
 	for _, c := range cs {
-		if found && (oneOff(c) == 1 || c.Created < was.Made) {
-			break
-		}
-		if replacement(c, cs) {
+		if replacement(c, cs) || found && !k.leads(c, was, cs) || !found && job(c, cs) {
 			continue
 		}
 		p, ok, err := k.pathsByCompose(ctx, c, found)
@@ -222,6 +239,47 @@ func replacement(c dockerapi.ContainerSummary, cs []dockerapi.ContainerSummary) 
 		return o.State == "running" && o.Labels[serviceLabel] == c.Labels[serviceLabel] && o.Labels[update.NumberLabel] == c.Labels[update.NumberLabel]
 	})
 }
+
+// leads reports whether the directory and files of c, one of the containers cs, may
+// take the place of those of was. Other files in the same directory have to be of a
+// container that has not ended, and that was made in the place of another one, or of
+// the file that Compose reads by itself, or has none of the recorded files beside it:
+// a job with a file of its own has the project's name too, and an up of that file
+// would run the job again and leave the project.
+func (k dk) leads(c dockerapi.ContainerSummary, was projectRow, cs []dockerapi.ContainerSummary) bool {
+	its, had := k.real(labelPaths(c.Labels)), k.real(was.paths())
+	switch {
+	case oneOff(c) == 1 || c.Created < was.Made:
+		return false
+	case !its.beside(had) || filesGone(k.d.lstat, was):
+		return true
+	case ended(c):
+		return false
+	case c.Labels[replaceLabel] != "" || its.byDefault():
+		return true
+	}
+	return !slices.ContainsFunc(cs, func(o dockerapi.ContainerSummary) bool {
+		return oneOff(o) == 0 && k.real(labelPaths(o.Labels)).shares(had)
+	})
+}
+
+// job is leads for a project that is not recorded: whether c is more likely such a
+// job than one of cs with other files in its directory. It never holds for each of two.
+func job(c dockerapi.ContainerSummary, cs []dockerapi.ContainerSummary) bool {
+	its := labelPaths(c.Labels)
+	return c.Labels[replaceLabel] == "" && slices.ContainsFunc(cs, func(o dockerapi.ContainerSummary) bool {
+		p := labelPaths(o.Labels)
+		if oneOff(o) == 1 || !p.beside(its) {
+			return false
+		}
+		if p.byDefault() != its.byDefault() {
+			return p.byDefault()
+		}
+		return ended(c) && !ended(o)
+	})
+}
+
+func ended(c dockerapi.ContainerSummary) bool { return c.State == "exited" || c.State == "dead" }
 
 // pathsByCompose are the directory and files that Compose wrote on c. An image can
 // carry these labels too, and Docker gives them to a container that somebody runs
@@ -328,7 +386,7 @@ func (k dk) pathNotes(ctx context.Context, p projectRow, cs []dockerapi.Containe
 		}
 		lines = append(lines, line)
 	}
-	if len(p.Files) == 1 && filepath.Dir(p.Files[0]) == p.Directory && slices.Contains(defaults, filepath.Base(p.Files[0])) {
+	if len(p.Files) == 1 && p.paths().byDefault() {
 		for _, name := range overrides {
 			path := filepath.Join(p.Directory, name)
 			if _, err := k.d.lstat(path); err == nil {

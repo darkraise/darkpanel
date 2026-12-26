@@ -486,11 +486,27 @@ Darkpanel follows you: start the project on the host in another directory, with 
 override file, or with more or fewer `-f`, and the next plan uses what you used. When
 Darkpanel's own last `up` had others, the plan says which. It also names each
 container that was made with other files than the plan uses, such as one that no
-override changed, and an override file that lies beside the Compose file and that no
-container was started with. Compose writes the directory and files on a container only when
-it makes one. After a move that changes no container, run
-`docker compose up -d --force-recreate` in the new directory once. The labels of an
-image do not count, so nobody who makes an image can lead Darkpanel to other files.
+override changed, and an override file that lies beside the Compose file and that the
+plan does not use. Compose writes the directory and files on a container only when
+it makes one. So after you moved a project, or took one of its files away, run
+`docker compose up -d --force-recreate` in its directory once: a plain `up -d` leaves
+a container that did not change with the old ones. A tool that recreates containers by
+itself, such as Watchtower, gives them the labels they had, which can bring an older list
+of files back. When a container was made with more files than the plan uses, the plan says
+so; the same command brings them back. The labels of an image do not count, so
+nobody who makes an image can lead Darkpanel to other files.
+
+A job that you run from a second file in the project's directory, such as
+`docker compose -f backup.yml up`, has the name of the project too. Give it a project
+name of its own with `-p`. Without one, Darkpanel stays with the project's own file only
+while a container of it is there. When there is none while the job runs, or when Compose
+recreates the container of an earlier run because you changed the job, it can take the
+job's file for the project's, and the next `up` would run the job again. The plan names
+the file, and `docker compose up -d --force-recreate` with the project's own puts it right.
+
+When you change to other files in the same directory altogether, Darkpanel follows once
+Compose has recreated a container with them, or once the containers of the old ones are
+gone.
 
 Darkpanel records each project, so it stays in the list after `down` has removed
 its containers, with the directory and files it had last. When you moved a project
