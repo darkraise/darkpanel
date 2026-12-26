@@ -636,6 +636,31 @@ func TestRollbackStartsOnTheDataOfBefore(t *testing.T) {
 		}
 	}
 
+	t.Run("no automatic update takes the other data", func(t *testing.T) {
+		for _, file := range []string{inDirs, inVolumes, inPaths} {
+			r, _ := ran(t, strings.Replace(file, "db:${V}", "db:7", 1), "7", "8")
+			env := r.planEnv()
+			env.Principal = core.Principal{Actor: core.ActorAutoUpdate, Scope: core.ScopeOperate, Source: "service"}
+			_, err := r.updater().Plan(context.Background(), env, UpdateInput{Name: "shop", AutoDigest: "sha256:d"})
+			wantCode(t, err, errcode.DockerComposeConfigChanged)
+			set(r.deployRig, "7")
+			if _, err := r.updater().Plan(context.Background(), env, UpdateInput{Name: "shop", AutoDigest: "sha256:d"}); err != nil {
+				t.Errorf("with the old value back: %v", err)
+			}
+		}
+	})
+	t.Run("the plans say that the data is another", func(t *testing.T) {
+		const line = "service web gets another directory or volume in the place of one that it writes to now; the data stays where it is"
+		r, _ := ran(t, inVolumes, "7", "8")
+		out, err := r.planUpdate("shop")
+		if err != nil || !slices.Contains(out.Diff, core.DiffLine{Op: "-", Text: line}) {
+			t.Errorf("update: %+v (%v), want %q", out.Diff, err, line)
+		}
+		out, err = r.planDeploy("shop", c1)
+		if err != nil || !slices.Contains(out.Diff, core.DiffLine{Op: "-", Text: line}) {
+			t.Errorf("deploy: %+v (%v), want %q", out.Diff, err, line)
+		}
+	})
 	t.Run("the directory is gone", func(t *testing.T) {
 		r, was := ran(t, inDirs, "7", "8")
 		id := r.person(c1).ID

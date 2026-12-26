@@ -392,7 +392,8 @@ images. While that module is off, no window is used, and the **Stacks** tab
 says so. Deploys of new commits go on.
 
 An automatic update brings a newer image of the name that a service runs, never
-another name. When the configuration names another one, as after an undo or a
+another name, and leaves the service on its directories and volumes. When the
+configuration names another image, directory or volume, as after an undo or a
 changed env value, it is refused with `docker.compose_config_changed`: deploy or
 update the stack yourself.
 
@@ -675,6 +676,6 @@ registry. Each refusal changes nothing.
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
 | `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. Or a file or a link stands where one of its data directories goes; move it away. |
 | `docker.compose_unavailable` | A Compose file is not valid YAML; the message names the file and about which line. Or a service of a trusted stack has a `build:` section and its image is not on the host. Or `docker compose config`, `pull` or `up` failed, or resolving the Compose files met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why: for a commit that is no longer checked out, in a clone of the repository. For the `up` of such a commit it names a common reason, such as a port that is taken. What Compose printed of any other one can hold env values, so it is not shown: start the commit on another machine to see it. Or somebody other than root could change the host's [Compose plugin](docker.md#the-compose-plugin); the message then ends with the command that puts it right. |
-| `docker.compose_config_changed` | An automatic update found that the stack's configuration names another image than a service runs. Deploy or update the stack yourself; see [Updating](#updating). |
+| `docker.compose_config_changed` | An automatic update found that the stack's configuration names another image than a service runs, or another directory or volume than it writes to. Deploy or update the stack yourself; see [Updating](#updating). |
 | `docker.registry_refused`, `docker.registry_unreachable` | A registry refused an image of the stack, or gave no answer about it. The message names the registry, the services and what to do; see [Registry sign-ins](docker.md#registry-sign-ins). |
 | `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |

@@ -512,6 +512,7 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 		return nil, core.Definite(err)
 	}
 	var without map[string]bool
+	var moved []string
 	if known {
 		runs, err := update.Capture(ctx, h.m.updateDeps(env), st.project)
 		if err != nil {
@@ -521,9 +522,13 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 			if other, without = asRun(r.Name, from, old, runs); len(other) > 0 {
 				diff = append(diff, firstLines(other, "lines about images")...)
 			}
+			if moved, err = onOtherData(st, cfg, runs); err != nil {
+				return nil, core.Definite(err)
+			}
 		}
 	}
 	diff = append(diff, firstLines(serviceDiff(old, next, without), "lines about services")...)
+	diff = append(diff, otherDataLines(moved)...)
 	diff = append(diff, unset.lines()...)
 	wait := h.m.healthWait(r)
 	if from == "" {

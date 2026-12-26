@@ -200,3 +200,37 @@ func movedMounts(st stackCtx, service string, list any, declared map[string]any,
 	}
 	return moved, nil
 }
+
+// onOtherData are the services that cfg, the configuration of st, starts on another
+// directory or volume than their containers in runs write to.
+func onOtherData(st stackCtx, cfg []byte, runs update.Record) ([]string, error) {
+	var doc struct {
+		Services map[string]struct {
+			Volumes any `json:"volumes"`
+		} `json:"services"`
+		Volumes map[string]any `json:"volumes"`
+	}
+	if err := json.Unmarshal(cfg, &doc); err != nil {
+		return nil, fmt.Errorf("stacks: read the volumes of %s: %w", st.name, err)
+	}
+	var names []string
+	ran := writableMounts(runs)
+	for _, name := range slices.Sorted(maps.Keys(doc.Services)) {
+		// What cannot be put back is elsewhere too.
+		if moved, err := movedMounts(st, name, doc.Services[name].Volumes, doc.Volumes, ran[name], map[string]any{}); err != nil || len(moved) > 0 {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// otherDataLines are the plan's lines about services that onOtherData names. They
+// name no path, which can hold an env value.
+func otherDataLines(names []string) []core.DiffLine {
+	var lines []core.DiffLine
+	for _, name := range names {
+		lines = append(lines, core.DiffLine{Op: "-", Text: "service " + cut(name) + " gets another directory or volume in the place of one that it writes to now; " +
+			"the data stays where it is"})
+	}
+	return firstLines(lines, "lines about data")
+}
