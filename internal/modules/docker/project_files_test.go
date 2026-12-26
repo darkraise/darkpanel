@@ -89,8 +89,13 @@ func TestPjFollowsWhatWasStartedLast(t *testing.T) {
 		"such a job at the first look too":       {[]look{{over, with("exited")}}, dir, both},
 		"such a job ran at the first look too":   {[]look{{over, with("running")}, {over, with("exited")}}, dir, both},
 		"such a job between a down and an up":    {[]look{{over}, {}, {with("exited")}}, dir, both},
+		"such a job runs after a down":           {[]look{{over}, {}, {with("running")}}, dir, both},
+		"such a job outlives a down":             {[]look{{over, with("running")}, {with("running")}}, dir, both},
+		"such a job with a service it needs":     {[]look{{over}, {}, {pfMade("db", "shop", dir, base+","+jobs, 20), with("running")}}, dir, both},
+		"such a job beside the first file alone": {[]look{{old, db}, {old, db, with("running")}, {with("running")}}, dir, base},
+		"a job of its own file outlives a down":  {[]look{{old, db, job("running")}, {job("running")}, {job("exited")}}, dir, base},
 		"another second file":                    {[]look{{over}, {pfEdit(pfMade("web", "shop", dir, base+","+prod, 20), "running", map[string]string{replaceLabel: "shop-web-1"})}}, dir, base + "," + prod},
-		"another second file after a down":       {[]look{{over}, {}, {pfMade("web", "shop", dir, base+","+prod, 20)}}, dir, base + "," + prod},
+		"another second file after a down":       {[]look{{over}, {}, {pfMade("db", "shop", dir, base+","+prod, 20), pfMade("web", "shop", dir, base+","+prod, 20)}}, dir, base + "," + prod},
 		"an override that was renamed":           {[]look{{pfMade("web", "shop", dir, base+",/srv/shop/gone.yaml", 10)}, {pfMade("web", "shop", dir, base+",/srv/shop/gone.yaml", 10), pfMade("db", "shop", dir, both, 20)}}, dir, both},
 		"moved, and a job ended there":           {[]look{{old}, {pfMade("web", "shop", moved, there, 20), pfEdit(pfMade("backup", "shop", moved, moved+"/backup.yml", 30), "exited", nil)}}, moved, there},
 		"the file renamed, and a job ended":      {[]look{{pfMade("web", "shop", dir, "/srv/shop/docker-compose.yml", 10)}, {pfMade("web", "shop", dir, base, 20), pfEdit(pfMade("backup", "shop", dir, jobs, 30), "exited", nil)}}, dir, base},
@@ -99,8 +104,9 @@ func TestPjFollowsWhatWasStartedLast(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, store := newDKHost(t), pjDB(t)
-			for _, path := range []string{base, jobs, prod, "/srv/shop/compose.override.yaml"} {
-				h.files[path] = dkFile{Data: []byte("services: {web: {}, db: {}}\n")}
+			for path, services := range map[string]string{base: "{web: {}, db: {}}", prod: "{web: {}}", "/srv/shop/compose.override.yaml": "{web: {}}",
+				jobs: "{backup: {}}"} {
+				h.files[path] = dkFile{Data: []byte("services: " + services + "\n")}
 			}
 			for i, cs := range tc.looks {
 				if err := h.dk().recordProjects(context.Background(), store, pjNow.Add(time.Duration(i)*time.Hour), cs); err != nil {

@@ -119,12 +119,13 @@ func Includes(file []byte) bool {
 	}
 }
 
-// Declares reports whether one of files, the Compose files of a project, has service,
-// or may have it: one that includes others or is no YAML does not tell.
-func Declares(service string, files ...[]byte) bool {
+// Declared are the services that files, the Compose files of a project, have. It is not
+// ok for one that includes others or is no YAML, which does not tell.
+func Declared(files ...[]byte) (services map[string]bool, ok bool) {
+	services = map[string]bool{}
 	for _, file := range files {
 		if Includes(file) {
-			return true
+			return nil, false
 		}
 		dec := yaml.NewDecoder(bytes.NewReader(file))
 		for {
@@ -134,14 +135,14 @@ func Declares(service string, files ...[]byte) bool {
 			if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
 				break
 			} else if err != nil {
-				return true
+				return nil, false
 			}
-			if _, ok := doc.Services[service]; ok {
-				return true
+			for name := range doc.Services {
+				services[name] = true
 			}
 		}
 	}
-	return false
+	return services, true
 }
 
 // NeverPulled are the services that files, the Compose files of a project in

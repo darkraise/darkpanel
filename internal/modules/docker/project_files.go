@@ -272,12 +272,13 @@ func replacement(c dockerapi.ContainerSummary, cs []dockerapi.ContainerSummary) 
 }
 
 // leads reports whether the directory and files of c, one of the containers cs, may
-// take the place of those of was. Other files in the same directory have to be of a
-// container that has not ended, and that was made in the place of another one of a
-// recorded service, or of the files that Compose reads by itself, or has none of the
-// recorded files beside it: a job with a file of its own has the project's name too,
-// also when it is given after the project's first file, and an up of these would run
-// the job again and leave the project, or make it anew without its override.
+// take the place of those of was. A job with a file of its own has the project's name
+// too, also when that is given after the project's files, and an up of these would run
+// the job again and leave the project, or make it anew without its override. So other
+// files in the same directory have to be those that Compose reads by itself, or of a
+// container of a recorded service: one that took the place of another, one made with
+// more files than the recorded, or one beside which every recorded service that these
+// files have too has a container of theirs.
 func (k dk) leads(c dockerapi.ContainerSummary, was projectRow, cs []dockerapi.ContainerSummary) bool {
 	its, had := k.real(labelPaths(c.Labels)), k.real(was.paths())
 	switch {
@@ -291,25 +292,42 @@ func (k dk) leads(c dockerapi.ContainerSummary, was projectRow, cs []dockerapi.C
 		_, err := k.d.lstat(path)
 		return errors.Is(err, fs.ErrNotExist)
 	})
-	switch {
-	case its.Directory != had.Directory || len(had.Files) == 0:
+	if its.Directory != had.Directory || len(had.Files) == 0 {
 		return !job(c, cs)
-	case !its.beside(had):
+	}
+	services, told := k.declared(had)
+	switch more := !its.beside(had); {
+	case had.has(its), more && its.byDefault() == 2:
 		return true
+	case more:
+		return !told || services[c.Labels[serviceLabel]]
 	case ended(c):
 		return false
 	case its.byDefault() > had.byDefault():
 		return true
-	case c.Labels[replaceLabel] != "":
-		// Compose replaces the container of a job too, which changed since its last run.
-		if files, all := k.composeFiles(strings.Join(had.Files, ",")); !all || compose.Declares(c.Labels[serviceLabel], files...) {
-			return true
+	case c.Labels[replaceLabel] != "" && (!told || services[c.Labels[serviceLabel]]):
+		return true
+	case !told:
+		return false
+	}
+	theirs, told := k.declared(its)
+	maps.DeleteFunc(services, func(name string, _ bool) bool { return !theirs[name] })
+	if !told || len(services) == 0 {
+		return false
+	}
+	for _, o := range cs {
+		if oneOff(o) == 0 && k.real(labelPaths(o.Labels)).sameFiles(its) {
+			delete(services, o.Labels[serviceLabel])
 		}
 	}
-	return !slices.ContainsFunc(cs, func(o dockerapi.ContainerSummary) bool {
-		p := k.real(labelPaths(o.Labels))
-		return oneOff(o) == 0 && p.named() && p.Directory == had.Directory && !p.beside(had)
-	})
+	return len(services) == 0
+}
+
+// declared are the services of the files of p, not ok when these do not tell.
+func (k dk) declared(p projectPaths) (map[string]bool, bool) {
+	files, all := k.composeFiles(strings.Join(p.Files, ","))
+	services, ok := compose.Declared(files...)
+	return services, ok && all
 }
 
 // job is leads for a project that is not recorded, or whose recorded files are gone or
