@@ -74,6 +74,20 @@ func (p projectPaths) String() string {
 	}, "directory "+p.Directory+", "+strings.Join(slices.Concat(p.Files, p.EnvFiles), ", "))
 }
 
+// in is p with dir for its directory.
+func (p projectPaths) in(dir string) projectPaths {
+	from := func(paths []string) []string {
+		out := slices.Clone(paths)
+		for i := range out {
+			if rest, ok := strings.CutPrefix(out[i], p.Directory+"/"); ok {
+				out[i] = filepath.Join(dir, rest)
+			}
+		}
+		return out
+	}
+	return projectPaths{dir, from(p.Files), from(p.EnvFiles)}
+}
+
 func labelPaths(labels map[string]string) projectPaths {
 	return projectPaths{labels[projectLabelDir], projectSplit(labels[projectLabelFiles]), projectSplit(labels[projectLabelEnvFiles])}
 }
@@ -202,6 +216,10 @@ func (k dk) startedWith(ctx context.Context, was projectRow, found bool, cs []do
 		}
 		if found && k.real(p).equal(was.paths()) {
 			return row, nil
+		}
+		// No action runs a path with a symlink, and the recorded one is as good.
+		if found && k.real(p).Directory == was.Directory {
+			p = p.in(was.Directory)
 		}
 		row.Directory, row.Files, row.EnvFiles = p.Directory, p.Files, p.EnvFiles
 		switch {

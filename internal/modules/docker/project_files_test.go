@@ -166,6 +166,14 @@ func TestPjKeepsAPathThatASymlinkLeadsTo(t *testing.T) {
 	if p, _, err := loadProject(context.Background(), db, "shop"); err != nil || p.Directory != "/srv/shop" {
 		t.Errorf("project %+v (%v), want the directory that the symlink leads to", p, err)
 	}
+	with := pfMade("web", "shop", "/root/shop", "/root/shop/compose.yaml,/root/shop/compose.override.yaml", 30)
+	if err := h.dk().recordProjects(context.Background(), db, pjNow, []dockerapi.ContainerSummary{with}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _, err := loadProject(context.Background(), db, "shop"); err != nil || p.Directory != "/srv/shop" ||
+		!slices.Equal(p.Files, []string{"/srv/shop/compose.yaml", "/srv/shop/compose.override.yaml"}) {
+		t.Errorf("with an override: project %+v (%v), want both files in the directory that the symlink leads to", p, err)
+	}
 }
 
 // A stack's record is that of the stacks module, until the stack is gone and the
