@@ -253,9 +253,12 @@ refused with `core.change_busy`.
 A variable that the Compose files use without a default and that has no value is
 an empty text for the containers. Compose only warns of it, and a database may set
 itself up without the password for good. The plan names each such variable, never a
-value: cancel, enter it under **Edit secrets** and plan again. A `$` that stands in
-the middle of a word, as in a password, is not named: Compose takes it for a
-variable too, so write `$$` for it.
+value: cancel, enter it under **Edit secrets** and plan again. It names those that
+the stack's Compose files write as `${NAME}`, or as a whole value, `$NAME`. A `$`
+inside a word, as in a password, is not named: Compose takes it for a variable too,
+so write `$$` for it. Nor is one in a file that the Compose files read, as by
+`include`, `extends` or `env_file`: the plan says that there is one, and
+`docker compose config` in a clone of the repository names it.
 
 The plan compares with what the containers run. It says so when a service runs
 another image than the deployed commit names, as after a changed env value, and

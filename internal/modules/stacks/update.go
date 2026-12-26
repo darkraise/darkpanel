@@ -114,7 +114,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
-	var unset []string
+	var unset unsetVariables
 	looked := st
 	looked.unset = &unset
 	cfg, err := composeConfig(ctx, looked)
@@ -168,7 +168,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 		}
 	}
 	diff = append(diff, firstLines(lines, "lines about services")...)
-	diff = append(diff, unsetLines(unset)...)
+	diff = append(diff, unset.lines()...)
 	if st.trusted {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "stack " + r.Name + " is trusted with root: the untrusted stack policy is not checked"})
 	}

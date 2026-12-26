@@ -233,7 +233,7 @@ func (w *world) archive(cmd core.Cmd, out io.Writer) error {
 }
 
 // noValue is a variable that no env file of the call has.
-var noValue = regexp.MustCompile(`\$\{?([A-Z_]+)`)
+var noValue = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
 
 // composeCall is a docker compose vector read back.
 type composeCall struct {
@@ -314,8 +314,15 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 		if err != nil {
 			return core.CmdResult{ExitCode: 1, Stderr: []byte(err.Error())}, nil
 		}
+		// Stands for the files that the Compose files include.
+		text := slices.Clone(cfg)
+		included, _ := filepath.Glob(filepath.Join(c.dir, "included", "*.yaml"))
+		for _, f := range included {
+			b, _ := os.ReadFile(f) //nolint:gosec // G304: a test's own file
+			text = append(text, b...)
+		}
 		var warned bytes.Buffer
-		for _, m := range noValue.FindAllSubmatch(cfg, -1) {
+		for _, m := range noValue.FindAllSubmatch(text, -1) {
 			fmt.Fprintf(&warned, `time="2026-12-01T10:00:00Z" level=warning msg="The \"%s\" variable is not set. Defaulting to a blank string."`+"\n", m[1])
 		}
 		return core.CmdResult{Stdout: cfg, Stderr: warned.Bytes()}, nil
@@ -1358,10 +1365,29 @@ func TestPlansNameVariablesWithoutAValue(t *testing.T) {
 	r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"DB_PASWORD": "S3CRET", "DB_USER": "S3CRET"}})
 	check()
 
-	r.w.commit(c2, map[string]string{"compose.yaml": "services:\n  db:\n    image: db:1\n    environment:\n      A: pa$FRAGMENT\n      B: $PLAIN\n"})
-	pv, err := r.planDeploy("shop", c2)
-	if err != nil || !slices.Equal(named(pv.Diff), []string{"PLAIN"}) || !says(pv.Diff, "write $$ for a $") {
-		t.Errorf("the plan says %+v (%v), want PLAIN named and a $ to be doubled", pv.Diff, err)
+	const (
+		inWord  = "write $$ for a $"
+		further = "a file that the Compose files read"
+	)
+	for value, want := range map[string]struct {
+		names []string
+		says  string
+	}{
+		"A: $PLAIN": {[]string{"PLAIN"}, ""}, `A: "$PLAIN"`: {[]string{"PLAIN"}, ""}, "- A=$PLAIN": {[]string{"PLAIN"}, ""},
+		"A: x${PLAIN}y": {[]string{"PLAIN"}, ""}, "A: pa$FRAGMENT": {nil, inWord}, `A: "ab-$FRAGMENT"`: {nil, inWord},
+		"A: db://shop:$FRAGMENT@db/shop": {nil, inWord}, `A: "$FRAGMENT@x"`: {nil, inWord}, "- A=x?password=$FRAGMENT": {nil, inWord},
+	} {
+		r.w.commit(c2, map[string]string{"compose.yaml": "services:\n  db:\n    image: db:1\n    environment:\n      " + value + "\n"})
+		pv, err := r.planDeploy("shop", c2)
+		if err != nil || !slices.Equal(named(pv.Diff), want.names) || says(pv.Diff, inWord) != (want.says != "") || says(pv.Diff, further) {
+			t.Errorf("%s: the plan says %+v (%v), want %q named and %q", value, pv.Diff, err, want.names, want.says)
+		}
+		r.leaks([]string{"FRAGMENT"}, pv)
+	}
+	r.w.commit(c3, map[string]string{"compose.yaml": "services:\n  db:\n    image: db:1\n", "included/db.yaml": "A: ${FRAGMENT}\n"})
+	pv, err := r.planDeploy("shop", c3)
+	if err != nil || len(named(pv.Diff)) != 0 || !says(pv.Diff, further) || says(pv.Diff, inWord) {
+		t.Errorf("the plan says %+v (%v), want that another file uses a variable", pv.Diff, err)
 	}
 	r.leaks([]string{"FRAGMENT"}, pv)
 }
