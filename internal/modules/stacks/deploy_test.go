@@ -1645,6 +1645,9 @@ func TestDeployRollback(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "keeping its volumes and data") {
 			t.Fatalf("error = %v, want the failure and the down", err)
 		}
+		if s := err.Error(); strings.Contains(s, "its log says why") || !strings.Contains(s, "to read its log, deploy again and run docker logs ") {
+			t.Errorf("error = %v, want no advice to read the log of a container that is gone", err)
+		}
 		got := r.w.since(at)
 		if got[len(got)-1] != "down" || hasEvent(got, "tag ") {
 			t.Errorf("events = %q, want down at the end and no tag", got)
@@ -2164,5 +2167,38 @@ func TestPlansWaitForAFetch(t *testing.T) {
 				t.Errorf("a plan whose caller went away while it waited: %v, want its cancellation", err)
 			}
 		})
+	}
+}
+
+// rootFiles are the files below dir as a tree of which a test only reads.
+type rootFiles struct {
+	core.TreeFiles
+	dir string
+}
+
+func (f rootFiles) ReadFile(name string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(f.dir, name))
+}
+
+func TestAMissingEnvFileIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "shop", "repo", "db"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := "services:\n  web: {image: nginx, env_file: .env}\n  db: {image: mysql, env_file: [db/my.env, \"${KIND}.env\"]}\n"
+	if err := os.WriteFile(filepath.Join(dir, "shop", "repo", "compose.yaml"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := stackCtx{name: "shop", dir: filepath.Join(dir, "shop", "repo"), files: []string{"compose.yaml"}, tree: rootFiles{dir: dir}}
+	for stderr, want := range map[string]string{
+		"env file " + st.dir + "/.env not found: stat " + st.dir + "/.env: no such file or directory\n": ".env",
+		"env file " + st.dir + "/db/my.env not found: stat x":                                           "db/my.env",
+		"env file " + st.dir + "/hidden.env not found: stat x":                                          "",
+		"env file /etc/other.env not found: stat x":                                                     "",
+		"services.web.image must be a string":                                                           "",
+	} {
+		if got := missingEnvFile(st, []byte(stderr)); got != want {
+			t.Errorf("%q names %q, want %q", stderr, got, want)
+		}
 	}
 }

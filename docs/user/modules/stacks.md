@@ -163,7 +163,11 @@ saved one, and a name you remove goes when you save.
   value as it is written, with no interpolation: `$`, `#`, `"` and spaces
   are kept. A value that holds a single quote, a newline or a NUL byte, or
   ends in a backslash, cannot be written that way and is refused with
-  `stacks.env_unencodable`. Containers see new values at the next deploy or
+  `stacks.env_unencodable`. They take the place of `${NAME}` in the Compose
+  files and reach a container only through its environment there, as in
+  `environment: DB_PASSWORD: ${DB_PASSWORD}`. A service with `env_file: .env` reads
+  a file of the repository instead, and a deploy without that file is refused.
+  Containers see new values at the next deploy or
   update, an automatic one included unless they change [the name of an
   image](#updating). That goes for a config or secret with
   `environment` or `content` too, whose value Compose itself does not compare:

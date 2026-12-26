@@ -595,6 +595,36 @@ type unsetVariables struct {
 	inWord, further bool
 }
 
+// composeText is what the Compose files of st say, one after the other.
+func composeText(st stackCtx) (text []byte) {
+	for _, f := range st.files {
+		b, _ := st.tree.ReadFile(path.Join(st.name, path.Base(st.dir), f))
+		text = append(append(text, '\n'), b...)
+	}
+	return text
+}
+
+// noEnvFile is what Compose says of an env_file that is not there.
+var noEnvFile = regexp.MustCompile(`(?m)\benv file (/\S+) not found\b`)
+
+// missingEnvFile is the env_file that a docker compose config of st, which ended with
+// stderr, did not find, by its path in the repository. It is "" for one that the
+// Compose files do not write as it is, whose path can hold an env value.
+func missingEnvFile(st stackCtx, stderr []byte) string {
+	m := noEnvFile.FindSubmatch(stderr)
+	if m == nil {
+		return ""
+	}
+	file, err := filepath.Rel(st.dir, string(m[1]))
+	if err != nil || strings.HasPrefix(file, "..") || !bytes.Contains(composeText(st), []byte(path.Base(file))) {
+		return ""
+	}
+	return file
+}
+
+// itsLog is the advice to read the log of a container that a down then removes.
+var itsLog = regexp.MustCompile(`; its log says why: docker logs (\S+)`)
+
 // unsetIn reads them from what Compose wrote on stderr about st. A password with a
 // $ in it is a word with a variable to Compose, so the name of such a one is not
 // for everybody who may see a plan.
@@ -603,12 +633,7 @@ func unsetIn(st stackCtx, stderr []byte) (out unsetVariables) {
 	if len(found) == 0 {
 		return out
 	}
-	var text []byte
-	for _, f := range st.files {
-		b, _ := st.tree.ReadFile(path.Join(st.name, path.Base(st.dir), f))
-		text = append(append(text, '\n'), b...)
-	}
-	text = bytes.ReplaceAll(text, []byte("$$"), nil)
+	text := bytes.ReplaceAll(composeText(st), []byte("$$"), nil)
 	for _, m := range found {
 		name := string(m[1])
 		switch {
@@ -909,6 +934,10 @@ func runConfig(ctx context.Context, st stackCtx, format ...string) ([]byte, erro
 		return nil, fmt.Errorf("stacks: docker compose config for %s: %w", st.name, err)
 	}
 	if res.ExitCode != 0 {
+		if file := missingEnvFile(st, res.Stderr); file != "" {
+			return nil, errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf("a service of stack %s has %s as its env_file, which is not in the "+
+				"repository; the values under Edit secrets reach a container only through its environment, as in environment: NAME: ${NAME}", st.name, file))
+		}
 		look := "run this on the host: " + update.HostCommand(st.project.Args(verb...))
 		if st.commit != "" {
 			look = "run docker compose config in a clone of the repository at commit " + short(st.commit)
@@ -1488,6 +1517,7 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 		return fmt.Errorf("stacks: journal the rolled back deploy of %s: %w", r.Name, err)
 	}
 	if before.Commit == "" {
+		detail = itsLog.ReplaceAllString(detail, "; to read its log, deploy again and run docker logs $1 meanwhile")
 		return errcode.New(code, detail+"; docker compose down removed the stack's containers again, keeping its volumes and data"+
 			st.replacedNote(env.ChangeID))
 	}
