@@ -335,7 +335,14 @@ export function UsersPage() {
       </Alert>
     )
   } else {
-    body = <UsersTable users={users.data.users} groups={groups.data?.groups} onPick={setDialogue} />
+    body = (
+      <>
+        <UsersTable users={users.data.users} groups={groups.data?.groups} onPick={setDialogue} />
+        <p className="mt-3 text-xs text-muted-foreground">
+          Only root on the controller's host deletes a user: <code className="font-mono">{"darkpanel user delete --username <name>"}</code>
+        </p>
+      </>
+    )
   }
 
   const close = () => setDialogue(null)

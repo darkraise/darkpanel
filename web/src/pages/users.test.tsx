@@ -43,6 +43,7 @@ test("UX-1 invite flow: the form plans core.user.invite, the link shows once, fo
   renderWithProviders(<UsersPage />)
   const user = userEvent.setup()
   await screen.findByText("admin")
+  expect(screen.getByText("darkpanel user delete --username <name>")).toBeTruthy()
   await user.click(screen.getByRole("button", { name: "Invite user" }))
   const form = await screen.findByRole("dialog", { name: "Invite user" })
   await user.type(within(form).getByLabelText("Username"), "noor")

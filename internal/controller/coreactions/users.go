@@ -94,6 +94,14 @@ func (m module) userState(ctx context.Context, username string) (*auth.Service, 
 	return svc, u, last, nil
 }
 
+// standing is u's state as a plan shows it: a disabled user keeps its state.
+func standing(u auth.User) string {
+	if u.Disabled {
+		return "disabled"
+	}
+	return u.State
+}
+
 type userList struct{ m module }
 
 func (h userList) Read(ctx context.Context, _ core.Env, _ NoInput) (UserList, error) {
@@ -116,7 +124,7 @@ func (h userResetTOTP) Plan(ctx context.Context, _ core.Env, in UsernameInput) (
 		return core.PlanOutcome{}, err
 	}
 	diff := []core.DiffLine{
-		{Op: "-", Text: fmt.Sprintf("user %s: %s, with its enrolled authenticator", u.Username, u.State)},
+		{Op: "-", Text: fmt.Sprintf("user %s: %s, with its enrolled authenticator", u.Username, standing(u))},
 		{Op: "+", Text: fmt.Sprintf("user %s: pending, with a new TOTP secret shown once; its sessions end and its API tokens stay", u.Username)},
 		{Op: " ", Text: "core.user.activate with a code from the new secret makes the user active again"},
 	}
@@ -213,7 +221,7 @@ func (h userDelete) Plan(ctx context.Context, _ core.Env, in UsernameInput) (cor
 	guard := core.Guard{ID: "not-last-admin", OK: true, Message: u.Username + " is not the last active admin"}
 	return core.PlanOutcome{
 		Diff: []core.DiffLine{
-			{Op: "-", Text: fmt.Sprintf("user %s (%s, role %s), with its sessions and API tokens", u.Username, u.State, u.Role)},
+			{Op: "-", Text: fmt.Sprintf("user %s (%s, role %s), with its sessions and API tokens", u.Username, standing(u), u.Role)},
 		},
 		Guards:       []core.Guard{guard},
 		StateHash:    stateHash(u.ID, u.State, strconv.FormatBool(last)),

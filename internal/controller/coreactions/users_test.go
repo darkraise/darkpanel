@@ -198,6 +198,11 @@ func TestUserDelete(t *testing.T) {
 	if !reflect.DeepEqual(pv.Diff, wantDiff) || !reflect.DeepEqual(pv.Guards, wantGuards) || pv.Confirmation != "bob" {
 		t.Errorf("plan = %+v, want diff %+v, guards %+v, phrase bob", pv, wantDiff, wantGuards)
 	}
+	e.run(root, "core.user.disable", UsernameInput{Username: "bob"}, nil)
+	pv, err = e.plan(root, "core.user.delete", UsernameInput{Username: "bob"})
+	if want := "user bob (disabled, role admin), with its sessions and API tokens"; err != nil || pv.Diff[0].Text != want {
+		t.Errorf("the plan for a disabled user = %+v, %v; want %q", pv.Diff, err, want)
+	}
 	var out Empty
 	v := e.run(root, "core.user.delete", UsernameInput{Username: "bob"}, &out)
 	if string(v.Output) != "{}" {
