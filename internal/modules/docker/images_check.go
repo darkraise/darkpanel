@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -402,6 +403,22 @@ func (k dk) neverPulled(label string) map[string]bool {
 	return compose.NeverPulled(files...)
 }
 
+// withoutProfile are the services of p that a run by Darkpanel leaves out: each of
+// their profiles is written in the files as it is, and p has none of them.
+func (k dk) withoutProfile(p projectRow) map[string]bool {
+	for _, path := range k.envFiles(p) {
+		if env, err := k.d.readRegular(path, compose.MaxConfigBytes); err != nil || bytes.Contains(env, []byte("COMPOSE_PROFILES")) {
+			return nil
+		}
+	}
+	files, _ := k.composeFiles(strings.Join(p.Files, ","))
+	out := map[string]bool{}
+	for service, profiles := range compose.Profiles(files...) {
+		out[service] = !slices.ContainsFunc(profiles, func(name string) bool { return strings.Contains(name, "$") || slices.Contains(p.Profiles, name) })
+	}
+	return out
+}
+
 // composeFiles are the files that a container's label names, without those that
 // cannot be read; all is false when there is one.
 func (k dk) composeFiles(label string) (files [][]byte, all bool) {
@@ -487,6 +504,12 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 	for _, c := range containers {
 		made[c.Labels[projectLabelName]] = append(made[c.Labels[projectLabelName]], serviceContainer{c.Labels, c.State == "running" || c.State == "restarting"})
 	}
+	left := map[string]map[string]bool{}
+	for _, row := range rows {
+		if projectOwnerOf(row.Name, row.Directory) == ownerDocker {
+			left[row.Name] = k.withoutProfile(row)
+		}
+	}
 	acts, never := map[string]map[string]bool{}, map[string]map[string]bool{}
 	for project, cs := range made {
 		acts[project] = updatedServices(cs)
@@ -499,10 +522,11 @@ func (k dk) updates(ctx context.Context, env core.Env) (ImageUpdates, error) {
 			never[files] = k.neverPulled(files)
 		}
 		// No update recreates a container of docker compose run or pulls the image
-		// of a service whose files say so, and only the owner of a stack or a
+		// of a service whose files say so or whose profile the project does not have in
+		// Darkpanel, and only the owner of a stack or a
 		// database recreates one of a service that does not run.
 		service := serviceOf(c.Labels)
-		updated := project != "" && !strings.EqualFold(c.Labels[oneOffLabel], "true") && !never[files][service] &&
+		updated := project != "" && !strings.EqualFold(c.Labels[oneOffLabel], "true") && !never[files][service] && !left[project][service] &&
 			(acts[project][service] || projectOwnerOf(project, c.Labels[projectLabelDir]) != ownerDocker)
 		ref, err := k.containerRef(ctx, c)
 		switch {

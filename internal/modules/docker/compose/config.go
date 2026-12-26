@@ -146,6 +146,31 @@ func NeverPulled(files ...[]byte) map[string]bool {
 	return never
 }
 
+// Profiles are the profiles that files, the Compose files of a project, give each
+// service that has any. It resolves nothing, and leaves out a file that is no YAML.
+func Profiles(files ...[]byte) map[string][]string {
+	out := map[string][]string{}
+	for _, file := range files {
+		dec := yaml.NewDecoder(bytes.NewReader(file))
+		for {
+			var doc struct {
+				Services map[string]struct {
+					Profiles []string `yaml:"profiles"`
+				} `yaml:"services"`
+			}
+			if dec.Decode(&doc) != nil {
+				break
+			}
+			for name, s := range doc.Services {
+				if len(s.Profiles) > 0 {
+					out[name] = append(out[name], s.Profiles...)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // BuiltHere are the services that files, the Compose files of a project in
 // their order, give a build and no image: Compose names what it builds for them
 // itself, and no registry has it. It resolves nothing, so a service that

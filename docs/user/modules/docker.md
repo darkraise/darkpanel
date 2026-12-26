@@ -640,8 +640,9 @@ whatever image the host's tag names. So a container that still runs an older
 image shows an update available after another project's update or a
 `docker pull` moved the tag, and an update or its undo shows at once, without
 a new check. A container that `docker compose run` left behind, and one of a
-service that does not run, shows its state but does not count for its project,
-because an update does not recreate it.
+service that does not run, or that has a profile which the project does not have in
+Darkpanel, shows its state but does not count for its project, because an update does
+not recreate it.
 
 An image the host built itself is `local`, and no registry is asked for it. So is
 that of a service with a `build` section and no `image`, by the project's Compose
