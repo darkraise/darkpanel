@@ -364,11 +364,17 @@ func TestCUStateHashFollowsWhatTheRunActsOn(t *testing.T) {
 }
 
 func TestCUUpSaysWhatDidNotGoOnRunning(t *testing.T) {
-	made := func(name string, opts ...func(*dockerapi.ContainerJSON)) dockerapi.ContainerJSON { return dkContainer(name, opts...) }
-	ended := func(code int) func(*dockerapi.ContainerJSON) {
-		return func(c *dockerapi.ContainerJSON) { c.State.Status, c.State.Running, c.State.ExitCode = "exited", false, code }
+	made := func(name string, opts ...func(*dockerapi.ContainerJSON)) dockerapi.ContainerJSON {
+		return dkContainer(name, opts...)
 	}
-	again := func(n int) func(*dockerapi.ContainerJSON) { return func(c *dockerapi.ContainerJSON) { c.RestartCount = n } }
+	ended := func(code int) func(*dockerapi.ContainerJSON) {
+		return func(c *dockerapi.ContainerJSON) {
+			c.State.Status, c.State.Running, c.State.ExitCode = "exited", false, code
+		}
+	}
+	again := func(n int) func(*dockerapi.ContainerJSON) {
+		return func(c *dockerapi.ContainerJSON) { c.RestartCount = n }
+	}
 	got := endedLines(
 		[]dockerapi.ContainerJSON{made("db", dkRunning), made("app", dkRunning), made("old", dkRunning, again(3))},
 		[]dockerapi.ContainerJSON{

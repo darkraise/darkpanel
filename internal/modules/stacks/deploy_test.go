@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -2177,12 +2178,12 @@ type rootFiles struct {
 }
 
 func (f rootFiles) ReadFile(name string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(f.dir, name))
+	return fs.ReadFile(os.DirFS(f.dir), name)
 }
 
 func TestAMissingEnvFileIsNamed(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "shop", "repo", "db"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "shop", "repo", "db"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	text := "services:\n  web: {image: nginx, env_file: .env}\n  db: {image: mysql, env_file: [db/my.env, \"${KIND}.env\"]}\n"
