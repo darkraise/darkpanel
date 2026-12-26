@@ -1306,15 +1306,15 @@ func TestPlansNameWhatRuns(t *testing.T) {
 	}
 	tag("8-S3CRET")
 	r.w.commit(c1, map[string]string{"compose.yaml": file})
-	plan("of a first deploy", nil, []string{dataStays, "no container"})
+	plan("of a first deploy", nil, []string{pullsMoved, dataStays, "no container"})
 	r.mustDeploy("shop", c1)
-	plan("after a deploy", []string{"service web is unchanged", "service db is unchanged"}, []string{dataStays, moved, another})
+	plan("after a deploy", []string{"service web is unchanged", "service db is unchanged", pullsMoved, dataStays}, []string{moved, another})
 	tag("9-S3CRET")
 	plan("with a new tag", []string{moved, another, dataStays}, nil)
 
 	tag("8-S3CRET")
 	delete(r.w.containers, "shop-web")
-	plan("without a container", []string{"service web has no container and gets one", "service db is unchanged"}, []string{"service web is unchanged", dataStays})
+	plan("without a container", []string{"service web has no container and gets one", "service db is unchanged"}, []string{"service web is unchanged"})
 	scaled := file + "  job:\n    image: job:1\n    scale: 0\n  off:\n    image: off:1\n    deploy:\n      replicas: 0\n"
 	r.w.archives[c1] = map[string]string{"compose.yaml": scaled}
 	r.mustDeploy("shop", c1)

@@ -532,30 +532,17 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 	} else {
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, commit %s "+
 			"and the images the services ran are put back; an undo does the same", wait, short(from))})
-		if imagesChange(old, next) {
-			diff = append(diff, core.DiffLine{Op: " ", Text: dataStays})
-		}
+		diff = append(diff, core.DiffLine{Op: " ", Text: pullsMoved}, core.DiffLine{Op: " ", Text: dataStays})
 	}
 	return diff, nil
 }
 
-// dataStays is what the plan of a deploy or an update says when images change.
+// pullsMoved is why the plan of a deploy cannot tell that no image changes.
+const pullsMoved = "the deploy pulls the images, so one whose tag moved in its registry changes too"
+
+// dataStays is what the plan of a deploy or an update says of the data.
 const dataStays = "an undo puts the images back, not the data: a database that a newer version converted may not start with the old image, " +
 	"so take a backup first"
-
-// imagesChange reports whether a service of old, the services that run, gets
-// another image in next. When old is not known one may.
-func imagesChange(old, next map[string]map[string]json.RawMessage) bool {
-	if old == nil {
-		return true
-	}
-	for name, was := range old {
-		if now, ok := next[name]; ok && !sameValue(was["image"], now["image"]) {
-			return true
-		}
-	}
-	return false
-}
 
 // asRun gives the services of old, those of the deployed commit from of stack
 // name, the image names that their containers in runs have, with a line for each

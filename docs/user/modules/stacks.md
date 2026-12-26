@@ -258,9 +258,10 @@ the middle of a word, as in a password, is not named: Compose takes it for a
 variable too, so write `$$` for it.
 
 The plan compares with what the containers run. It says so when a service runs
-another image than the deployed commit names, as after an undo that failed, and
-when one has no container. When an image changes, take a [backup](backups.md#plans)
-first: a rollback and an undo put the images back, not the data, and a database
+another image than the deployed commit names, as after a changed env value, and
+when one has no container. The deploy pulls the images, so a service that the plan
+calls unchanged gets a new one when its tag moved in the registry. Before an image
+of a database changes, take a [backup](backups.md#plans): a rollback and an undo put the images back, not the data, and a database
 that a newer version converted may not start with the old image. Then restore the
 backup after the undo.
 
