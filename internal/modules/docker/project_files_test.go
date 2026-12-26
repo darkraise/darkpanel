@@ -40,8 +40,15 @@ func TestPjFollowsWhatWasStartedLast(t *testing.T) {
 	job := func(state string) dockerapi.ContainerSummary {
 		return pfEdit(pfMade("backup", "shop", dir, jobs, 20), state, nil)
 	}
+	again := func(state string) dockerapi.ContainerSummary {
+		return pfEdit(job(state), state, map[string]string{replaceLabel: "shop-backup-1"})
+	}
 	swapped := func(state string) dockerapi.ContainerSummary {
 		return pfEdit(pfMade("web", "shop", dir, prod, 20), state, map[string]string{replaceLabel: "shop-web-1"})
+	}
+	over := pfMade("web", "shop", dir, both, 10)
+	with := func(state string) dockerapi.ContainerSummary {
+		return pfEdit(pfMade("backup", "shop", dir, base+","+jobs, 20), state, nil)
 	}
 	type look = []dockerapi.ContainerSummary
 	for name, tc := range map[string]struct {
@@ -76,12 +83,26 @@ func TestPjFollowsWhatWasStartedLast(t *testing.T) {
 		"other files in the same place":          {[]look{{old, db}, {db, swapped("running")}}, dir, prod},
 		"and then stopped":                       {[]look{{old, db}, {db, swapped("running")}, {db, swapped("exited")}}, dir, prod},
 		"stopped at the first look":              {[]look{{db, swapped("exited")}}, dir, prod},
+		"a container of the default file beside": {[]look{{swapped("running")}, {old, swapped("running")}}, dir, prod},
+		"and moved with it":                      {[]look{{pfMade("web", "shop", moved, moved+"/compose.prod.yaml", 5)}, {old, swapped("running")}}, dir, prod},
+		"such a job was made anew":               {[]look{{old}, {old, again("running")}, {old, again("exited")}}, dir, base},
+		"a job with the project's file too":      {[]look{{over}, {over, with("running")}, {over, with("exited")}}, dir, both},
+		"such a job at the first look too":       {[]look{{over, with("exited")}}, dir, both},
+		"such a job ran at the first look too":   {[]look{{over, with("running")}, {over, with("exited")}}, dir, both},
+		"such a job between a down and an up":    {[]look{{over}, {}, {with("exited")}}, dir, both},
+		"another second file":                    {[]look{{over}, {pfEdit(pfMade("web", "shop", dir, base+","+prod, 20), "running", map[string]string{replaceLabel: "shop-web-1"})}}, dir, base + "," + prod},
+		"another second file after a down":       {[]look{{over}, {}, {pfMade("web", "shop", dir, base+","+prod, 20)}}, dir, base + "," + prod},
+		"an override that was renamed":           {[]look{{pfMade("web", "shop", dir, base+",/srv/shop/gone.yaml", 10)}, {pfMade("web", "shop", dir, base+",/srv/shop/gone.yaml", 10), pfMade("db", "shop", dir, both, 20)}}, dir, both},
+		"moved, and a job ended there":           {[]look{{old}, {pfMade("web", "shop", moved, there, 20), pfEdit(pfMade("backup", "shop", moved, moved+"/backup.yml", 30), "exited", nil)}}, moved, there},
+		"the file renamed, and a job ended":      {[]look{{pfMade("web", "shop", dir, "/srv/shop/docker-compose.yml", 10)}, {pfMade("web", "shop", dir, base, 20), pfEdit(pfMade("backup", "shop", dir, jobs, 30), "exited", nil)}}, dir, base},
 		"a down that leaves one of the old":      {[]look{{old, db}, {db, swapped("running")}, {db}}, dir, prod},
 		"other files after a down":               {[]look{{old, db}, {}, {pfMade("web", "shop", dir, prod, 20)}}, dir, prod},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, store := newDKHost(t), pjDB(t)
-			h.files[base], h.files[jobs], h.files[prod] = dkFile{}, dkFile{}, dkFile{}
+			for _, path := range []string{base, jobs, prod, "/srv/shop/compose.override.yaml"} {
+				h.files[path] = dkFile{Data: []byte("services: {web: {}, db: {}}\n")}
+			}
 			for i, cs := range tc.looks {
 				if err := h.dk().recordProjects(context.Background(), store, pjNow.Add(time.Duration(i)*time.Hour), cs); err != nil {
 					t.Fatal(err)

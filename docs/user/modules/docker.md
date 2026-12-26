@@ -508,15 +508,16 @@ nobody who makes an image can lead Darkpanel to other files.
 
 A job that you run from a second file in the project's directory, such as
 `docker compose -f backup.yml up`, has the name of the project too. Give it a project
-name of its own with `-p`. Without one, Darkpanel stays with the project's own file only
-while a container of it is there. When there is none while the job runs, or when Compose
-recreates the container of an earlier run because you changed the job, it can take the
-job's file for the project's, and the next `up` would run the job again. The plan names
-the file, and `docker compose up -d --force-recreate` with the project's own puts it right.
+name of its own with `-p`. Without one, Darkpanel stays with the project's own files only
+while a container of them is there, also when you give the job's file after the
+project's first one, as in `-f compose.yaml -f backup.yml`, and the project has an
+override. When there is none while the job runs, it can take the job's file for the
+project's, and the next `up` would run the job again. The plan names the file, and
+`docker compose up -d --force-recreate` with the project's own puts it right.
 
 When you change to other files in the same directory altogether, Darkpanel follows once
-Compose has recreated a container with them, or once the containers of the old ones are
-gone.
+Compose has recreated a container of a service that both have, or once the containers
+of the old ones are gone.
 
 Darkpanel records each project, so it stays in the list after `down` has removed
 its containers, with the directory and files it had last. When you moved a project

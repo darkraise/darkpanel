@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
+	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -49,20 +52,30 @@ func (p projectPaths) named() bool {
 	return filepath.IsAbs(p.Directory) && len(p.Files) > 0 && !slices.ContainsFunc(p.Files, func(f string) bool { return !filepath.IsAbs(f) })
 }
 
-// shares reports whether p and o have a directory and one of their files in common.
-func (p projectPaths) shares(o projectPaths) bool {
-	return p.Directory == o.Directory && slices.ContainsFunc(p.Files, func(f string) bool { return slices.Contains(o.Files, f) })
+// has reports whether p has every file of o.
+func (p projectPaths) has(o projectPaths) bool {
+	return !slices.ContainsFunc(o.Files, func(f string) bool { return !slices.Contains(p.Files, f) })
 }
 
-// beside reports whether p are other files in the directory of o, and none of o's.
+// beside reports whether p are other files in the directory of o: each has one that
+// the other lacks. An override that came or went alone is none.
 func (p projectPaths) beside(o projectPaths) bool {
-	return p.named() && p.Directory == o.Directory && !p.shares(o)
+	return p.named() && p.Directory == o.Directory && !p.has(o) && !o.has(p)
 }
 
-// byDefault reports whether the first file of p is one that docker compose reads when
-// it is given none.
-func (p projectPaths) byDefault() bool {
-	return len(p.Files) > 0 && filepath.Dir(p.Files[0]) == p.Directory && slices.Contains(defaults, filepath.Base(p.Files[0]))
+// byDefault is 2 when p has nothing but what docker compose reads when it is given no
+// file, 1 when it has one of those first, and 0 for any other.
+func (p projectPaths) byDefault() int {
+	among := func(i int, names []string) bool {
+		return i < len(p.Files) && filepath.Dir(p.Files[i]) == p.Directory && slices.Contains(names, filepath.Base(p.Files[i]))
+	}
+	switch {
+	case !among(0, defaults):
+		return 0
+	case len(p.Files) == 1 || len(p.Files) == 2 && among(1, overrides):
+		return 2
+	}
+	return 1
 }
 
 func (p projectPaths) String() string {
@@ -260,29 +273,48 @@ func replacement(c dockerapi.ContainerSummary, cs []dockerapi.ContainerSummary) 
 
 // leads reports whether the directory and files of c, one of the containers cs, may
 // take the place of those of was. Other files in the same directory have to be of a
-// container that has not ended, and that was made in the place of another one, or of
-// the file that Compose reads by itself, or has none of the recorded files beside it:
-// a job with a file of its own has the project's name too, and an up of that file
-// would run the job again and leave the project.
+// container that has not ended, and that was made in the place of another one of a
+// recorded service, or of the files that Compose reads by itself, or has none of the
+// recorded files beside it: a job with a file of its own has the project's name too,
+// also when it is given after the project's first file, and an up of these would run
+// the job again and leave the project, or make it anew without its override.
 func (k dk) leads(c dockerapi.ContainerSummary, was projectRow, cs []dockerapi.ContainerSummary) bool {
 	its, had := k.real(labelPaths(c.Labels)), k.real(was.paths())
 	switch {
 	case oneOff(c) == 1 || c.Created < was.Made:
 		return false
-	case !its.beside(had) || filesGone(k.d.lstat, was):
+	case its.in(had.Directory).sameFiles(had):
+		return true
+	}
+	// No up can read those that are gone.
+	had.Files = slices.DeleteFunc(had.Files, func(path string) bool {
+		_, err := k.d.lstat(path)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+	switch {
+	case its.Directory != had.Directory || len(had.Files) == 0:
+		return !job(c, cs)
+	case !its.beside(had):
 		return true
 	case ended(c):
 		return false
-	case c.Labels[replaceLabel] != "" || its.byDefault():
+	case its.byDefault() > had.byDefault():
 		return true
+	case c.Labels[replaceLabel] != "":
+		// Compose replaces the container of a job too, which changed since its last run.
+		if files, all := k.composeFiles(strings.Join(had.Files, ",")); !all || compose.Declares(c.Labels[serviceLabel], files...) {
+			return true
+		}
 	}
 	return !slices.ContainsFunc(cs, func(o dockerapi.ContainerSummary) bool {
-		return oneOff(o) == 0 && k.real(labelPaths(o.Labels)).shares(had)
+		p := k.real(labelPaths(o.Labels))
+		return oneOff(o) == 0 && p.named() && p.Directory == had.Directory && !p.beside(had)
 	})
 }
 
-// job is leads for a project that is not recorded: whether c is more likely such a
-// job than one of cs with other files in its directory. It never holds for each of two.
+// job is leads for a project that is not recorded, or whose recorded files are gone or
+// in another directory: whether c is more likely such a job than one of cs with other
+// files in its directory. It never holds for each of two.
 func job(c dockerapi.ContainerSummary, cs []dockerapi.ContainerSummary) bool {
 	its := labelPaths(c.Labels)
 	return c.Labels[replaceLabel] == "" && slices.ContainsFunc(cs, func(o dockerapi.ContainerSummary) bool {
@@ -291,7 +323,7 @@ func job(c dockerapi.ContainerSummary, cs []dockerapi.ContainerSummary) bool {
 			return false
 		}
 		if p.byDefault() != its.byDefault() {
-			return p.byDefault()
+			return p.byDefault() > its.byDefault()
 		}
 		return ended(c) && !ended(o)
 	})
@@ -404,7 +436,7 @@ func (k dk) pathNotes(ctx context.Context, p projectRow, cs []dockerapi.Containe
 		}
 		lines = append(lines, line)
 	}
-	if len(p.Files) == 1 && p.paths().byDefault() {
+	if len(p.Files) == 1 && p.paths().byDefault() > 0 {
 		for _, name := range overrides {
 			path := filepath.Join(p.Directory, name)
 			if _, err := k.d.lstat(path); err == nil {

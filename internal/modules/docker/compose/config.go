@@ -119,6 +119,31 @@ func Includes(file []byte) bool {
 	}
 }
 
+// Declares reports whether one of files, the Compose files of a project, has service,
+// or may have it: one that includes others or is no YAML does not tell.
+func Declares(service string, files ...[]byte) bool {
+	for _, file := range files {
+		if Includes(file) {
+			return true
+		}
+		dec := yaml.NewDecoder(bytes.NewReader(file))
+		for {
+			var doc struct {
+				Services map[string]yaml.Node `yaml:"services"`
+			}
+			if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				return true
+			}
+			if _, ok := doc.Services[service]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // NeverPulled are the services that files, the Compose files of a project in
 // their order, give a pull policy with which no image is pulled for them. It
 // resolves nothing: a policy from a variable or from another file is not seen,
