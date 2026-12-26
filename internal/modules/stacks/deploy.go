@@ -1017,8 +1017,50 @@ func (m module) ready(ctx context.Context, env core.Env, st stackCtx) ([]byte, e
 	return cfg, err
 }
 
-// rollback runs the images of rec again with the configuration that is checked
-// out, and waits for the containers.
+// recordedImages is a Compose file that gives the services of cfg, the
+// configuration of stack name, the image names of rec, nil when they have them.
+// They differ when a name comes from an env value that changed since, and when an
+// undo before this one failed: Compose would start the image that cfg names.
+func recordedImages(name string, cfg []byte, rec update.Record) ([]byte, error) {
+	names, err := imageNames(name, cfg)
+	if err != nil {
+		return nil, err
+	}
+	type image struct {
+		Image string `json:"image"`
+	}
+	other := map[string]image{}
+	for service, now := range names {
+		if ran, ok := rec.Services[service]; ok && ran.Ref != now {
+			other[service] = image{cmp.Or(ran.Ref, ran.ID)}
+		}
+	}
+	if len(other) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(map[string]any{"services": other})
+}
+
+// imageNames is the image that Compose runs for each service of cfg, the
+// configuration of stack name.
+func imageNames(name string, cfg []byte) (map[string]string, error) {
+	var doc struct {
+		Services map[string]struct {
+			Image string `json:"image"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(cfg, &doc); err != nil {
+		return nil, fmt.Errorf("stacks: read the images of the configuration: %w", err)
+	}
+	names := map[string]string{}
+	for service, s := range doc.Services {
+		names[service] = cmp.Or(s.Image, name+"-"+service)
+	}
+	return names, nil
+}
+
+// rollback runs the images of rec again, under the names they had, with the
+// configuration that is checked out, and waits for the containers.
 func (m module) rollback(ctx context.Context, env core.Env, st stackCtx, r row, rec update.Record) error {
 	cfg, err := m.ready(ctx, env, st)
 	if err != nil {
@@ -1030,6 +1072,25 @@ func (m module) rollback(ctx context.Context, env core.Env, st stackCtx, r row, 
 	}
 	p := st.project
 	p.Anew = again.Anew
+	images, err := recordedImages(r.Name, cfg, rec)
+	if err != nil {
+		return err
+	}
+	if images != nil {
+		dir, err := st.callDir("images")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		file := filepath.Join(dir, "images.json")
+		if err := os.WriteFile(file, images, 0o600); err != nil {
+			return fmt.Errorf("stacks: write the images that %s ran: %w", st.name, err)
+		}
+		p.Files = append(slices.Clone(p.Files), file)
+		// A failure of a commit names no command to run on the host: the file is
+		// gone by then.
+		p.Commit = "that ran before"
+	}
 	if err := update.Rollback(ctx, m.updateDeps(env), p, rec); err != nil {
 		return err
 	}

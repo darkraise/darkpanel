@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -422,4 +423,152 @@ func TestUndoCheckLeavesTheCheckoutAlone(t *testing.T) {
 	if got := check(r.handler(), e, next); len(got) != 1 || !strings.HasPrefix(got[0], r.treeDir+"/shop/"+planDirPrefix) {
 		t.Errorf("the check of a deploy's undo had Compose read %q, want an extract of its own", got)
 	}
+}
+
+// What an undo and the rollback of a failed deploy or update start is what ran,
+// also when the configuration that they put back names another image by then.
+func TestRollbackStartsTheRecordedImages(t *testing.T) {
+	const byEnv = "services:\n  web:\n    image: ${IMG}\n    volumes:\n      - ${DARKPANEL_STACK_DATA}/db:/var/lib/db\n  db:\n    image: ${DB}\n"
+	set := func(r *deployRig, values map[string]string) {
+		t.Helper()
+		r.done(refSecrets, SecretsInput{Name: "shop", Env: values})
+	}
+	same := func(t *testing.T, r *deployRig, want map[string]string, refs map[string]string) {
+		t.Helper()
+		if got := r.w.running("shop"); !maps.Equal(got, want) {
+			t.Errorf("the stack runs %v, want what ran before: %v", got, want)
+		}
+		for service, ref := range refs {
+			if got := r.w.containers["shop-"+service].Config.Image; got != ref {
+				t.Errorf("%s was made from %s, want %s", service, got, ref)
+			}
+		}
+		if left, _ := filepath.Glob(filepath.Join(r.m.d.runtime, "stacks-images-*")); len(left) != 0 {
+			t.Errorf("the rollback left %q", left)
+		}
+	}
+	first := map[string]string{"IMG": "shop:7", "DB": "db:8.0"}
+	refs := map[string]string{"web": "shop:7", "db": "db:8.0"}
+	// onEnv is a stack that runs first, whose value then became shop:8.
+	onEnv := func(t *testing.T) (*deployRig, map[string]string) {
+		t.Helper()
+		r := newDeployRig(t)
+		set(r, first)
+		r.w.commit(c1, map[string]string{"compose.yaml": byEnv})
+		r.mustDeploy("shop", c1)
+		was := r.w.running("shop")
+		set(r, map[string]string{"IMG": "shop:8"})
+		return r, was
+	}
+
+	t.Run("the undo of a deploy", func(t *testing.T) {
+		r, was := onEnv(t)
+		e := r.mustDeploy("shop", c1)
+		if err := r.undo(e, rigAdmin); err != nil {
+			t.Fatal(err)
+		}
+		same(t, r, was, refs)
+		if got := r.w.tags["shop:8"]; got == was["web"] {
+			t.Error("the undo gave the new image's name to the old one")
+		}
+	})
+
+	t.Run("a deploy that fails", func(t *testing.T) {
+		r, was := onEnv(t)
+		r.w.unhealthy["sha256:shop-8-1"] = true
+		_, e, err := r.deploy("shop", c1)
+		if err == nil || e.State != core.EffectSkipped || !strings.Contains(err.Error(), "were put back") {
+			t.Errorf("effect %s, error %v; want a deploy that was rolled back", e.State, err)
+		}
+		same(t, r, was, refs)
+	})
+
+	t.Run("the undo of an update", func(t *testing.T) {
+		r, was := onEnv(t)
+		_, e, err := r.update("shop")
+		if err != nil || maps.Equal(r.w.running("shop"), was) {
+			t.Fatalf("the update answered %v and left %v", err, was)
+		}
+		env, _ := r.changeEnv(rigAdmin)
+		if _, err := r.updater().Inverse(context.Background(), env, e); err != nil {
+			t.Fatal(err)
+		}
+		same(t, r, was, refs)
+	})
+
+	t.Run("an update that fails", func(t *testing.T) {
+		r, was := onEnv(t)
+		r.w.unhealthy["sha256:shop-8-1"] = true
+		if _, e, err := r.update("shop"); err == nil || e.State != core.EffectSkipped {
+			t.Errorf("effect %s, error %v; want an update that was rolled back", e.State, err)
+		}
+		same(t, r, was, refs)
+	})
+
+	// Both the name's image in the registry and the name moved.
+	t.Run("a tag that was moved too", func(t *testing.T) {
+		r, was := onEnv(t)
+		r.w.next["db:8.0"] = "sha256:moved"
+		e := r.mustDeploy("shop", c1)
+		if r.w.running("shop")["db"] != "sha256:moved" {
+			t.Fatal("the deploy did not take the moved tag")
+		}
+		if err := r.undo(e, rigAdmin); err != nil {
+			t.Fatal(err)
+		}
+		same(t, r, was, refs)
+	})
+
+	// The deployed commit names db:8.4, and the containers run db:8.0 since an undo
+	// that failed.
+	t.Run("a failed undo before", func(t *testing.T) {
+		r := newDeployRig(t)
+		at := func(db string) map[string]string {
+			return map[string]string{"compose.yaml": strings.NewReplacer("${IMG}", "shop:7", "${DB}", db).Replace(byEnv)}
+		}
+		r.w.commit(c1, at("db:8.0"))
+		r.mustDeploy("shop", c1)
+		was := r.w.running("shop")
+		r.w.commit(c2, at("db:8.4"))
+		r.mustDeploy("shop", c2)
+		old := r.w.containers["shop-db"]
+		old.Image, old.Config.Image = was["db"], "db:8.0"
+		r.w.containers["shop-db"] = old
+		r.w.commit(c3, at("db:8.0"))
+		e := r.mustDeploy("shop", c3)
+		if err := r.undo(e, rigAdmin); err != nil {
+			t.Fatal(err)
+		}
+		same(t, r, was, refs)
+		if got := r.deployedNow("shop"); got != c2 {
+			t.Errorf("deployed %s after the undo, want c2", got)
+		}
+	})
+
+	t.Run("an old image that is gone", func(t *testing.T) {
+		r, was := onEnv(t)
+		e := r.mustDeploy("shop", c1)
+		now := r.w.running("shop")
+		r.prune(was["web"], true)
+		at := r.w.mark()
+		wantCode(t, r.undo(e, rigAdmin), errcode.DockerImageGone)
+		if got := r.w.since(at); len(got) != 0 || !maps.Equal(r.w.running("shop"), now) {
+			t.Errorf("the refused undo did %q", got)
+		}
+	})
+
+	t.Run("no automatic update takes the new name", func(t *testing.T) {
+		r, _ := onEnv(t)
+		env := r.planEnv()
+		env.Principal = core.Principal{Actor: core.ActorAutoUpdate, Scope: core.ScopeOperate, Source: "service"}
+		_, err := r.updater().Plan(context.Background(), env, UpdateInput{Name: "shop", AutoDigest: "sha256:d"})
+		wantCode(t, err, errcode.DockerComposeConfigChanged)
+		if strings.Contains(err.Error(), "shop:") {
+			t.Errorf("the refusal names an image: %v", err)
+		}
+		set(r, first)
+		if _, err := r.updater().Plan(context.Background(), env, UpdateInput{Name: "shop", AutoDigest: "sha256:d"}); err != nil {
+			t.Errorf("with the old value back: %v", err)
+		}
+	})
 }

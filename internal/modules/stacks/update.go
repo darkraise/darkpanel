@@ -135,6 +135,19 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 	if err != nil {
 		env.Log.Debug("stacks: the images a stack runs are unknown", "stack", r.Name, "error", err)
 	}
+	if env.Principal.Actor == core.ActorAutoUpdate {
+		names, err := imageNames(r.Name, cfg)
+		if err != nil {
+			return core.PlanOutcome{}, core.Definite(err)
+		}
+		for _, s := range slices.Sorted(maps.Keys(names)) {
+			if ran, ok := runs.Services[s]; ok && ran.Ref != names[s] {
+				return core.PlanOutcome{}, refuse(errcode.DockerComposeConfigChanged, "service %s of stack %s runs another image than its "+
+					"configuration names now, as after an undo or a changed env value; an automatic update only brings a newer image of the same "+
+					"name, so deploy or update the stack yourself", cut(s), r.Name)
+			}
+		}
+	}
 	stale := make(map[string]map[string]json.RawMessage, len(svcs))
 	for name := range svcs {
 		stale[name] = map[string]json.RawMessage{}

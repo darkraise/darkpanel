@@ -164,7 +164,8 @@ saved one, and a name you remove goes when you save.
   are kept. A value that holds a single quote, a newline or a NUL byte, or
   ends in a backslash, cannot be written that way and is refused with
   `stacks.env_unencodable`. Containers see new values at the next deploy or
-  update, an automatic one included. That goes for a config or secret with
+  update, an automatic one included unless they change [the name of an
+  image](#updating). That goes for a config or secret with
   `environment` or `content` too, whose value Compose itself does not compare:
   Darkpanel makes the running containers of such a service anew when the value changed,
   after the other services are up, and the plan says so. It keeps a keyed fingerprint of the values for this. A
@@ -280,7 +281,11 @@ It is not limited to one stack: whoever can write to a stack's repository can ru
 every image that the host's sign-ins can read, also when the stack is untrusted.
 
 When the containers do not get there, the deploy puts the previous commit and
-the images the services ran back before it reports the failure. A first
+the images the services ran back before it reports the failure. These are the
+recorded images also where a tag has moved since, or where the image name comes
+from an env value that you changed, such as `image: shop:${TAG}`. The value itself
+stays as you saved it, so put the old one back under **Edit secrets**: the next
+deploy, or update by a person, starts the image it names. A first
 deploy that fails runs `docker compose down`, which keeps volumes and the
 data directory. No step cleans the checkout or the data directory.
 
@@ -363,6 +368,11 @@ project. An automatic update needs a window, set for the project in the
 **Docker** tab, and the docker module on: its daily check finds the new
 images. While that module is off, no window is used, and the **Stacks** tab
 says so. Deploys of new commits go on.
+
+An automatic update brings a newer image of the name that a service runs, never
+another name. When the configuration names another one, as after an undo or a
+changed env value, it is refused with `docker.compose_config_changed`: deploy or
+update the stack yourself.
 
 The plan names the deployed commit and each service, and for an untrusted
 stack previews the policy on the checkout, with the stored env values as the
@@ -545,7 +555,8 @@ untrusted stack,
 puts the images the services ran back and starts them, or for a first deploy
 removes the containers as a delete does. The undo of an update puts the
 images the services ran back at the same commit, after the policy check for
-an untrusted stack. Both are refused before they start, and leave the stack as
+an untrusted stack. Both start exactly the images that ran before, whatever the
+files and the env values name now. Both are refused before they start, and leave the stack as
 it is, when an image the services ran is no longer on the host, for example
 after an image prune (`docker.image_gone`), when the policy refuses what they
 would run, or when a data directory it mounts is a file or a link
@@ -609,5 +620,6 @@ registry. Each refusal changes nothing.
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
 | `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. Or a file or a link stands where one of its data directories goes; move it away. |
 | `docker.compose_unavailable` | A Compose file is not valid YAML; the message names the file and about which line. Or a service of a trusted stack has a `build:` section and its image is not on the host. Or `docker compose config`, `pull` or `up` failed, or resolving the Compose files met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why: for a commit that is no longer checked out, in a clone of the repository. For the `up` of such a commit it names a common reason, such as a port that is taken. What Compose printed of any other one can hold env values, so it is not shown: start the commit on another machine to see it. Or somebody other than root could change the host's [Compose plugin](docker.md#the-compose-plugin); the message then ends with the command that puts it right. |
+| `docker.compose_config_changed` | An automatic update found that the stack's configuration names another image than a service runs. Deploy or update the stack yourself; see [Updating](#updating). |
 | `docker.registry_refused`, `docker.registry_unreachable` | A registry refused an image of the stack, or gave no answer about it. The message names the registry, the services and what to do; see [Registry sign-ins](docker.md#registry-sign-ins). |
 | `stacks.env_unencodable` | An env value holds a single quote, a newline or a NUL byte, or ends in a backslash, so the `.env` file cannot carry it. The refusal names the key, never the value. |

@@ -1828,7 +1828,10 @@ func TestDeployVectorsPassTheExecRule(t *testing.T) {
 	resolved := extract
 	resolved.Files = []string{agentRuntimeDir + "/stacks-config-1234567890/compose.json"}
 	repo := TreeDir + "/shop/" + repoDir
+	back := p
+	back.Files = append(slices.Clone(p.Files), agentRuntimeDir+"/stacks-images-1234567890/images.json")
 	cmds := []core.Cmd{
+		{Path: update.DockerPath, Args: back.Args("up", "-d", "--no-build", "--pull", "missing", "--remove-orphans")},
 		{Path: update.DockerPath, Args: p.Args("config", "--format", "json")},
 		{Path: update.DockerPath, Args: extract.Args("config", "--format", "json")},
 		{Path: update.DockerPath, Args: resolved.Args("config", "--hash", "*")},
