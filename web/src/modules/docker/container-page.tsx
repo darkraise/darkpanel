@@ -6,6 +6,7 @@ import { Badge } from "darkraise-ui/components/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction, readResource } from "@/api/client"
+import { CommandBlock } from "@/components/command-block"
 import { Fact } from "@/components/visual/fact"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { ModuleState } from "@/api/types"
@@ -86,6 +87,23 @@ function ListSection({ title, items, empty }: { title: string; items: string[]; 
   )
 }
 
+// StaysDown is for a running container that Docker does not start again with
+// the machine. Darkpanel keeps the containers of its own modules running.
+function StaysDown({ detail }: { detail: ContainerDetail }) {
+  if (!detail.running || !["", "no"].includes(detail.restartPolicy ?? "") || (detail.owner ?? "") !== "") return null
+  const composed = (detail.project ?? "") !== ""
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <p className="text-sm">After a restart of the host this container stays down.</p>
+      {composed ? (
+        <p className="text-sm">Give its service restart: unless-stopped in the Compose file, then run Up.</p>
+      ) : (
+        <CommandBlock label="To have Docker start it again, run on the host" text={`docker update --restart unless-stopped ${plainName(detail.name)}`} />
+      )}
+    </div>
+  )
+}
+
 function Inspect({ detail }: { detail: ContainerDetail }) {
   const state = detail.running ? (detail.health === undefined ? "running" : `running, ${detail.health.status}`) : `${detail.state} (exit code ${detail.exitCode})`
   return (
@@ -106,6 +124,7 @@ function Inspect({ detail }: { detail: ContainerDetail }) {
               ["Owner", detail.owner],
             ]}
           />
+          <StaysDown detail={detail} />
           <ListSection title="Environment" items={detail.env.map((v) => `${v.name}=${v.value}`)} empty="No environment variables." />
           <ListSection
             title="Mounts"

@@ -127,6 +127,26 @@ test("a failing health check is named with what it printed", async () => {
   expect(within(screen.getByRole("region", { name: "Inspect" })).getByText("running, unhealthy")).toBeTruthy()
 })
 
+test("a running container that a restart of the host leaves down says so, with what to do", async () => {
+  const down = "After a restart of the host this container stays down."
+  const command = "docker update --restart unless-stopped web"
+  for (const [over, note, run] of [
+    [{ restartPolicy: "no" }, true, true],
+    [{ restartPolicy: undefined }, true, true],
+    [{ restartPolicy: "no", project: "shop" }, true, false],
+    [{ restartPolicy: "unless-stopped" }, false, false],
+    [{ restartPolicy: "no", owner: "databases" }, false, false],
+    [{ restartPolicy: "no", running: false, state: "exited" }, false, false],
+  ] as const) {
+    cpRender({ detail: { body: { output: cpDetail({ project: undefined, owner: undefined, ...over }) } } })
+    await screen.findByRole("region", { name: "Inspect" })
+    expect(screen.queryByText(down) !== null).toBe(note)
+    expect(screen.queryByText(command) !== null).toBe(run)
+    expect(screen.queryByText(/in the Compose file, then run Up/) !== null).toBe(note && !run)
+    cleanup()
+  }
+})
+
 test("ports that are configured and not published are named, with what to do", async () => {
   const unpublishedPorts = [{ privatePort: 9000, publicPort: 9000, proto: "tcp" }, { privatePort: 9001, publicPort: 9001, proto: "tcp" }]
   cpRender({ detail: { body: { output: cpDetail({ ports: [], unpublishedPorts }) } } })

@@ -311,7 +311,10 @@ again is shown as `restarting`: **Stop** ends the loop. Opening a container show
 - its details, from `docker.container.inspect`: state, image, command, working
   directory, user, restart policy, environment names, labels, published ports,
   mounts and networks, or the container whose network it uses, and whether it
-  has lost that one or that one is gone;
+  has lost that one or that one is gone. One that runs with the restart policy
+  `no`, as `docker run` sets without `--restart`, stays down after a restart of
+  the host. The page says so; `docker update --restart unless-stopped <name>` on
+  the host changes it, or `restart: unless-stopped` in the Compose file;
 - its logs, with a follow option. `docker.container.logs` reads the last
   lines: `tail` from 1 to 5000, 200 by default, `since` as an RFC 3339 time, and
   `timestamps`. Following uses the stream command
@@ -651,7 +654,8 @@ keeps those with an update, or those whose state is unknown.
   **Projects** such a state begins with the registry's name instead of "Unknown".
 - **Update** needs `operate` and is in **Projects**, on a project with an update.
   Above the plan, the dialog names each service that gets a new image. A
-  container outside Compose has no **Update**: recreate it yourself.
+  container outside Compose has no **Update**: pull the image, remove the
+  container and start it again with the options of your `docker run`.
 - **Automatic updates** shows a project's daily window, whether it is open now,
   and how the last automatic update went, with its error code and a link to its
   change. **Change** needs `admin` and sets a window of at least one hour, or
