@@ -17,11 +17,12 @@ function held<T>() {
   return {
     waiting,
     read: () => new Promise<T>((resolve, reject) => waiting.push({ resolve, reject })),
-    // The query tells the page a tick after its answer.
+    // The query tells the page some ticks after its answer. They are counted, as a
+    // time passes before them on a busy machine.
     end: (how: (w: (typeof waiting)[number]) => void) =>
       act(async () => {
         how(waiting.pop()!)
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setTimeout(resolve, 0))
       }),
   }
 }
