@@ -522,12 +522,15 @@ A stack's commits are in its repository. Its data is not: [back
 up](backups.md#plans) its data directory,
 `/var/lib/darkpanel-data/stacks/<name>/data`, and its volumes. Darkpanel keeps
 its settings, env values and deploy key on the host alone, and so it does the
-host's [registry sign-ins](docker.md#registry-sign-ins). On a host that you
+host's [registry sign-ins](docker.md#registry-sign-ins). No backup holds the env
+values, and Darkpanel never shows them again: keep the passwords in a password
+manager as well. On a host that you
 rebuilt, or after you deleted the stack, go in this order:
 
 1. [Create](#creating-a-stack) the stack again under its old name, with its env
    values and its HTTPS user and token, and add its new deploy key to the
-   repository. Do not deploy it yet: leave the dialog with **Later**.
+   repository. Use the same passwords as before: a restored database keeps its
+   own. Do not deploy it yet: leave the dialog with **Later**.
 2. [Restore the snapshot](backups.md#restoring-in-place) of its data directory
    in place.
 3. On a rebuilt host, [sign in](docker.md#signing-in) again to the registries of

@@ -237,6 +237,7 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
         <h3 id="stack-env-title" className="text-sm font-semibold">
           Env values
         </h3>
+        {onNext !== undefined && <p className="text-xs text-muted-foreground">{"Values for each ${NAME} in the Compose files. One with neither value nor default is empty."}</p>}
         <div aria-hidden className={`${ROW} text-xs text-muted-foreground`}>
           <span>Name</span>
           <span>Value</span>
@@ -310,6 +311,7 @@ function Secrets({ hostId, stack: { name, auth }, saved, title, onNext, hidden, 
           </Button>
         </div>
       </section>
+      <p className="text-xs text-muted-foreground">No backup holds these values. Keep passwords in a password manager as well.</p>
       {onNext === undefined && <p className="text-xs text-muted-foreground">The containers see new values at the next deploy or update.</p>}
       <p className="text-xs text-muted-foreground">Saving secrets asks for your authenticator code first.</p>
     </FormDialog>
