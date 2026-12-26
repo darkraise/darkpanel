@@ -3,6 +3,8 @@ package registryauth
 import (
 	"slices"
 	"testing"
+
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // FuzzReference feeds an arbitrary string to Normalize and Of: neither
@@ -38,7 +40,7 @@ func FuzzRefusedServices(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, stderr string) {
-		services, sure := refusedServices(composeImages, []byte(stderr))
+		services, sure := refusedServices(composeImages, []byte(stderr), dockerapi.RegistryDenied)
 		if len(services) == 0 || !slices.IsSorted(services) {
 			t.Fatalf("services %q (%t), want some, sorted", services, sure)
 		}

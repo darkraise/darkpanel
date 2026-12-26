@@ -82,6 +82,7 @@ var (
 	registryBusy       = lazyregexp.New(`(?:status:|request to)\s+(5\d\d)\b`)
 	registryStatus     = lazyregexp.New(`failed with status: (4\d\d)\b`)
 	registryOrigin     = lazyregexp.New(`/v2/|registry|pull access|requested access|resolve reference|docker login|basic auth`)
+	registryMissing    = lazyregexp.New(`resolve reference|manifest unknown|name unknown|^manifest for `)
 	composeErrorHead   = lazyregexp.New(`^.*?(?: Error (?:Error response from daemon: )?|daemon: )`)
 )
 
@@ -165,6 +166,14 @@ func classifyRegistry(status int, message string) (answer RegistryAnswer, httpSt
 		return AnswerNotFound, 0
 	}
 	return AnswerOther, 0
+}
+
+// RegistryMissing reports whether line, one that Compose wrote to stderr, says that
+// a registry has no such image.
+func RegistryMissing(line string) bool {
+	text := strings.TrimPrefix(line, composeErrorHead.FindString(line))
+	answer, _ := classifyRegistry(0, text)
+	return answer == AnswerNotFound && registryMissing.MatchString(text)
 }
 
 // RegistryDenied reports whether line, one that Compose wrote to stderr, says

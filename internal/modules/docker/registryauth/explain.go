@@ -60,7 +60,7 @@ func (h *Host) Explain(ctx context.Context, what string, images map[string]strin
 		return false, fmt.Errorf("registryauth: ask about the images of %s: %w", what, ctx.Err())
 	}
 
-	services, sure := refusedServices(images, stderr)
+	services, sure := refusedServices(images, stderr, dockerapi.RegistryDenied)
 	var refused, open, names []string
 	for i, r := range registries {
 		of := slices.DeleteFunc(slices.Clone(services), func(s string) bool { return Of(images[s]) != r })
@@ -100,15 +100,26 @@ var (
 	inAddress = lazyregexp.New(`^https?://([^/]+)/v2/(.+)/(?:manifests|blobs)/`)
 )
 
+// Missing says of which services the registry does not have the image, by what
+// Compose wrote. images are as for Explain. It names no image, since its name may
+// hold a secret.
+func Missing(images map[string]string, stderr []byte) string {
+	of := "an image of the project"
+	if services, sure := refusedServices(images, stderr, dockerapi.RegistryMissing); sure || len(services) == 1 {
+		of = imageOf(services, images)
+	}
+	return "the registry does not have " + of + "; check its name and its tag, the part after the colon"
+}
+
 // refusedServices are the services, sorted, whose image a registry refused by
-// what Compose wrote. A refusal that names an image is sure. Without one, sure is
+// what Compose wrote, in the lines that says is true of. A refusal that names an image is sure. Without one, sure is
 // false and they are those whose pull failed: release 2 writes the first failure
 // for each service whose pull it then cancelled. Without those they are all.
-func refusedServices(images map[string]string, stderr []byte) (services []string, sure bool) {
+func refusedServices(images map[string]string, stderr []byte, says func(line string) bool) (services []string, sure bool) {
 	named, failed := map[string]bool{}, map[string]bool{}
 	for line := range strings.Lines(string(stderr)) {
 		line = strings.TrimRight(line, "\r\n")
-		denied, mark := dockerapi.RegistryDenied(line), failedLine.FindStringSubmatch(line)
+		denied, mark := says(line), failedLine.FindStringSubmatch(line)
 		if mark != nil {
 			failed[mark[2]] = true
 		}

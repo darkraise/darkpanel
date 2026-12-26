@@ -507,7 +507,6 @@ func TestRegistryComposeText(t *testing.T) {
 		"a permission of the host": "Error response from daemon: error while creating mount source path '/srv/hunter2': mkdir /srv/hunter2: permission denied\n",
 		"a proxy":                  ` web Error Get "https://registry-1.docker.io/v2/": Forbidden` + "\n" + `Error response from daemon: Get "https://registry-1.docker.io/v2/": Forbidden` + "\n",
 		"an invalid file":          "yaml: line 3: mapping values are not allowed in this context: hunter2\n",
-		"no such image":            ` Image nginx:1.27 Error failed to resolve reference "nginx:1.27": nginx:1.27: not found` + "\n",
 		"nothing":                  "",
 	} {
 		for want, p := range map[string]Project{onHost: shop, general("; to see why, run docker compose pull in a clone of the repository at commit 0123abc"): stack} {
@@ -523,6 +522,26 @@ func TestRegistryComposeText(t *testing.T) {
 			if got := r.verbs(); got != "pull" || r.registries.Asked() != 0 {
 				t.Errorf("%s: commands %q and %d questions, want the one run and none", name, got, r.registries.Asked())
 			}
+		}
+	}
+
+	// Of an image that the registry does not have, the service is named and never
+	// the image, whose name may hold a secret.
+	for stderr, of := range map[string]string{
+		` Image nginx:1.27 Error failed to resolve reference "docker.io/library/nginx:1.27": docker.io/library/nginx:1.27: not found` + "\n Image " + shopDB + " Interrupted \n": "the image of service web",
+		` Image ` + shopDB + ` Error manifest for ` + shopDB + ` not found: manifest unknown: manifest unknown` + "\n":                                                           "the image of service db",
+		"Error response from daemon: manifest unknown\n": "an image of the project",
+	} {
+		r, deps := newSignInRig(t)
+		r.run.answer = func(_ context.Context, _ core.Cmd, verb string) *core.CmdResult {
+			if verb == "config" {
+				return &core.CmdResult{Stdout: []byte(shopImages)}
+			}
+			return &core.CmdResult{ExitCode: 18, Stderr: []byte(secret + stderr)}
+		}
+		want := "the docker compose pull command of project shop failed: the registry does not have " + of + "; check its name and its tag, the part after the colon"
+		if e := errcode.From(PullUp(t.Context(), deps(), stack, time.Second)); e.Code != errcode.DockerComposeUnavailable || e.Detail != want {
+			t.Errorf("%q: %s %q\nwant %q", stderr, e.Code, e.Detail, want)
 		}
 	}
 

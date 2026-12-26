@@ -23,6 +23,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/lazyregexp"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/imagecheck"
+	"github.com/darkraise/darkpanel/internal/modules/docker/registryauth"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -601,7 +602,12 @@ func Compose(ctx context.Context, d Deps, p Project, verb ...string) error {
 		if res.ExitCode == 0 {
 			return nil
 		}
-		if !pulls || !refused(res.Stderr) {
+		if !pulls || !says(res.Stderr, dockerapi.RegistryDenied) {
+			if pulls && says(res.Stderr, dockerapi.RegistryMissing) {
+				if images := p.images(ctx, d.Exec, named(verb)); len(images) > 0 {
+					return errcode.New(errcode.DockerComposeUnavailable, "the docker compose "+verb[0]+" command of "+p.label()+" failed: "+registryauth.Missing(images, res.Stderr))
+				}
+			}
 			return failure(p, args, verb[0], res)
 		}
 		images := p.images(ctx, d.Exec, named(verb))
@@ -630,11 +636,10 @@ func (d Deps) ready(ctx context.Context, pulls bool) error {
 	return d.Registries.Sync(ctx)
 }
 
-// refused reports whether a line that Compose wrote says that a registry refused
-// an image.
-func refused(stderr []byte) bool {
+// says reports whether what is true of a line that Compose wrote.
+func says(stderr []byte, what func(line string) bool) bool {
 	for line := range strings.Lines(string(stderr)) {
-		if dockerapi.RegistryDenied(strings.TrimRight(line, "\r\n")) {
+		if what(strings.TrimRight(line, "\r\n")) {
 			return true
 		}
 	}

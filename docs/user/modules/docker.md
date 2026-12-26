@@ -574,7 +574,9 @@ the services and what to do. A sign-in that its registry no longer takes keeps n
 public image away: Darkpanel puts it aside and runs Compose once more without it.
 
 When a run fails because a port is taken, a container that another one waits for
-is not healthy, or Docker has no subnet left for a network, the message says so.
+is not healthy, or Docker has no subnet left for a network, the message says so. When
+the registry does not have an image, which a typing error in its tag can cause, the
+message names the service.
 For any other reason, it ends with a command that shows why. Run it on the host as root, with what stands before `docker` in it:
 `HOME= DOCKER_CONFIG=/var/lib/darkpanel/agent/docker-config` gives Compose the
 host's sign-ins and no home directory, as Darkpanel does. With root's own it could

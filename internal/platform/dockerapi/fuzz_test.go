@@ -98,5 +98,6 @@ func FuzzRegistryAnswer(f *testing.F) {
 			}
 		}
 		RegistryDenied(text)
+		RegistryMissing(text)
 	})
 }

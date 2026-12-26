@@ -39,6 +39,7 @@ A cell never contains a pipe character. Several rows may name one `(Package, Tar
 | `dockerapi.compareVersions` | two Docker Engine API version strings | `./internal/platform/dockerapi` | `FuzzCompareVersions` | - |
 | `dockerapi.ClassifyRegistry` | the Docker Engine's words for what a registry answered | `./internal/platform/dockerapi` | `FuzzRegistryAnswer` | - |
 | `dockerapi.RegistryDenied` | a line that Compose writes to stderr | `./internal/platform/dockerapi` | `FuzzRegistryAnswer` | - |
+| `dockerapi.RegistryMissing` | a line that Compose writes to stderr | `./internal/platform/dockerapi` | `FuzzRegistryAnswer` | - |
 | `tslocal.(*Prefs).UnmarshalJSON` | the preferences JSON of the Tailscale local API | `./internal/platform/tslocal` | `FuzzPrefsJSON` | - |
 | `tslocal.(*Prefs).MarshalJSON` | the preferences JSON of the Tailscale local API | `./internal/platform/tslocal` | `FuzzPrefsJSON` | - |
 | `compose.Parse` | `docker compose config --format json` output | `./internal/modules/docker/compose` | `FuzzParse` | - |
