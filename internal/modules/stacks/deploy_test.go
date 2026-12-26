@@ -357,7 +357,7 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.event(c.verb)
-		w.up(c.project, images, serviceHashes(cfg))
+		w.up(c.project, images, serviceHashes(cfg), mountsOf(cfg))
 		w.listsSinceUp = 0
 	case c.verb == "down":
 		w.mu.Lock()
@@ -383,9 +383,35 @@ func serviceHashes(cfg []byte) map[string]string {
 	return out
 }
 
+// mountsOf are what Docker says that the containers of each service of cfg mount.
+func mountsOf(cfg []byte) map[string][]dockerapi.MountPoint {
+	var doc struct {
+		Services map[string]struct {
+			Volumes []struct {
+				Type, Source, Target string
+				ReadOnly             bool `json:"read_only"`
+			}
+		}
+		Volumes map[string]struct{ Name string }
+	}
+	_ = json.Unmarshal(cfg, &doc)
+	out := map[string][]dockerapi.MountPoint{}
+	for name, s := range doc.Services {
+		for _, v := range s.Volumes {
+			m := dockerapi.MountPoint{Type: v.Type, Source: v.Source, Destination: v.Target, RW: !v.ReadOnly}
+			if v.Type == "volume" {
+				m.Name = doc.Volumes[v.Source].Name
+				m.Source = "/var/lib/docker/volumes/" + m.Name + "/_data"
+			}
+			out[name] = append(out[name], m)
+		}
+	}
+	return out
+}
+
 // up makes one running container per service from the image its reference
 // is tagged as, and removes the project's other containers.
-func (w *world) up(project string, images, hashes map[string]string) {
+func (w *world) up(project string, images, hashes map[string]string, mounts map[string][]dockerapi.MountPoint) {
 	for id, ct := range w.containers {
 		if ct.Config.Labels[projectLabel] == project {
 			if _, ok := images[ct.Config.Labels["com.docker.compose.service"]]; !ok {
@@ -405,6 +431,7 @@ func (w *world) up(project string, images, hashes map[string]string) {
 			ID: cid, Name: "/" + cid + "-1", Image: id,
 			Config: dockerapi.ContainerConfig{Image: ref, Labels: map[string]string{projectLabel: project, "com.docker.compose.service": svc,
 				"com.docker.compose.config-hash": hashes[svc]}},
+			Mounts:     mounts[svc],
 			State:      dockerapi.ContainerState{Status: "running", Running: true},
 			HostConfig: dockerapi.HostConfig{RestartPolicy: dockerapi.RestartPolicy{Name: "unless-stopped"}},
 		}
@@ -471,6 +498,9 @@ func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
 					if services[name] == nil {
 						services[name] = map[string]any{}
 					}
+					if was, ok := services[name]["volumes"].([]any); ok {
+						sv["volumes"] = mergeVolumes(was, sv["volumes"])
+					}
 					maps.Copy(services[name], sv)
 					continue
 				}
@@ -483,7 +513,9 @@ func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
 	}
 	images := map[string]string{}
 	for name, sv := range services {
-		images[name], _ = sv["image"].(string)
+		if fmt.Sprint(sv["scale"]) != "0" {
+			images[name], _ = sv["image"].(string)
+		}
 		if vols, ok := sv["volumes"].([]any); ok {
 			for i, v := range vols {
 				s, ok := v.(string)
@@ -506,6 +538,16 @@ func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
 			sv["env_file"] = []any{map[string]any{"path": abs(ef), "required": true}}
 		}
 	}
+	for name, e := range tops["volumes"] {
+		m, _ := asMap(e)
+		if m == nil {
+			m = map[string]any{}
+		}
+		if m["name"] == nil {
+			m["name"] = c.project + "_" + name
+		}
+		tops["volumes"][name] = m
+	}
 	for _, kind := range []string{"secrets", "configs"} {
 		for name, e := range tops[kind] {
 			m, _ := asMap(e)
@@ -522,6 +564,24 @@ func (w *world) resolve(c composeCall) ([]byte, map[string]string, error) {
 	}
 	cfg, err := json.MarshalIndent(doc, "", "  ")
 	return cfg, images, err
+}
+
+// mergeVolumes is was, the volumes of a service, with those of a file after it: an
+// entry takes the place of the one with its path in the container.
+func mergeVolumes(was []any, more any) []any {
+	target := func(v any) string {
+		if s, ok := v.(string); ok {
+			return strings.Split(s, ":")[1]
+		}
+		m, _ := asMap(v)
+		s, _ := m["target"].(string)
+		return s
+	}
+	next, _ := more.([]any)
+	out := slices.DeleteFunc(slices.Clone(was), func(v any) bool {
+		return slices.ContainsFunc(next, func(n any) bool { return target(n) == target(v) })
+	})
+	return append(out, next...)
 }
 
 func (w *world) container(id string) (dockerapi.ContainerJSON, bool) {

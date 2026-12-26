@@ -195,14 +195,14 @@ func imageLine(runs string, next json.RawMessage, says string) string {
 	return runs + " " + says
 }
 
-// putBack runs the images of rec again: the policy check before the up, the
+// putBack runs the services of was again: the policy check before the up, the
 // re-tag and up, and the wait. After an update that failed with cause before its
 // up it is the re-tag alone.
-func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, rec update.Record, cause error) error {
+func (m module) putBack(ctx context.Context, env core.Env, st stackCtx, r row, was deployState, cause error) error {
 	if update.OnlyPulled(cause) {
-		return update.Retag(ctx, m.updateDeps(env), st.project, rec)
+		return update.Retag(ctx, m.updateDeps(env), st.project, was.Images)
 	}
-	return m.rollback(ctx, env, st, r, rec)
+	return m.rollback(ctx, env, st, r, was)
 }
 
 // Task records the images, checks the checkout before the up, pulls, runs
@@ -257,9 +257,10 @@ func (h stackUpdate) task(ctx context.Context, env core.Env, in UpdateInput) (Up
 	if err != nil {
 		return Updated{}, core.Definite(err)
 	}
+	before := deployState{Commit: commit, Images: rec, Mounts: writableMounts(rec)}
 	resource := updateEffectPrefix + r.Name
 	seq, err := env.Effects.Intend(ctx, core.Effect{
-		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true, Before: deployState{Commit: commit, Images: rec}.doc(),
+		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true, Before: before.doc(),
 	}, nil)
 	if err != nil {
 		return Updated{}, err
@@ -271,7 +272,7 @@ func (h stackUpdate) task(ctx context.Context, env core.Env, in UpdateInput) (Up
 	p := st.project
 	p.Anew = again.Anew
 	if err := update.Update(ctx, d, p, images, h.m.healthWait(r)); err != nil {
-		return Updated{}, h.failed(ctx, env, st, r, seq, rec, err)
+		return Updated{}, h.failed(ctx, env, st, r, seq, before, err)
 	}
 	if err := again.done(ctx, env, st); err != nil {
 		return Updated{}, err
@@ -326,11 +327,11 @@ func (h stackUpdate) refused(ctx context.Context, env core.Env, r row, seq int, 
 // failed puts the recorded images back after a failed pull, up or wait,
 // and returns the task's error, built from the causes' codes and details:
 // the update changed the host.
-func (h stackUpdate) failed(ctx context.Context, env core.Env, st stackCtx, r row, seq int, rec update.Record, cause error) error {
+func (h stackUpdate) failed(ctx context.Context, env core.Env, st stackCtx, r row, seq int, before deployState, cause error) error {
 	code, detail := updateDetail(r.Name, cause)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.m.healthWait(r)+rollbackBudget)
 	defer cancel()
-	if rerr := h.m.putBack(rctx, env, st, r, rec, cause); rerr != nil {
+	if rerr := h.m.putBack(rctx, env, st, r, before, cause); rerr != nil {
 		its, why := updateDetail(r.Name, rerr)
 		env.Log.Error("stacks: an update failed and putting its images back failed", "stack", r.Name, "update", cause, "rollback", rerr)
 		return errcode.New(code, detail+"; putting the images back failed too: "+engine.Beside(code, its, why)+"; repair this change on its page, or check the stack on the host")
@@ -377,7 +378,7 @@ func (h stackUpdate) Observe(ctx context.Context, env core.Env, e core.Effect) (
 	if err != nil {
 		return core.Observation{}, err
 	}
-	return core.Observation{Current: deployState{Commit: commit, Images: rec}.doc(), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
+	return core.Observation{Current: deployState{Commit: commit, Images: rec}.asRecorded(e), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 
 // undoTarget is the stack effect e updated and the state its undo puts back.
@@ -459,7 +460,11 @@ func (h stackUpdate) undoCheck(ctx context.Context, env core.Env, e core.Effect)
 	case err != nil:
 		return err
 	}
-	return dataDirs(st, cfg, false)
+	if err := dataDirs(st, cfg, false); err != nil {
+		return err
+	}
+	_, err = asItRan(st, cfg, back)
+	return err
 }
 
 // asChecked is the module's tree for the check before an undo, which may not
@@ -497,5 +502,5 @@ func (h stackUpdate) Inverse(ctx context.Context, env core.Env, e core.Effect) (
 	if err := sameCommit(ctx, env, st, back.Commit); err != nil {
 		return core.InverseResult{}, err
 	}
-	return core.InverseResult{}, h.m.putBack(ctx, env, st, r, back.Images, nil)
+	return core.InverseResult{}, h.m.putBack(ctx, env, st, r, back, nil)
 }

@@ -297,9 +297,13 @@ every image that the host's sign-ins can read, also when the stack is untrusted.
 When the containers do not get there, the deploy puts the previous commit and
 the images the services ran back before it reports the failure. These are the
 recorded images also where a tag has moved since, or where the image name comes
-from an env value that you changed, such as `image: shop:${TAG}`. The value itself
+from an env value that you changed, such as `image: shop:${TAG}`. They start on the
+directories and volumes that the services wrote to before, also where the same value
+names those, as `./v${TAG}:/data` does. A service that had no container gets none. All
+else that the files take from an env value, such as a variable of the container, has
+the value of now. The value itself
 stays as you saved it, so put the old one back under **Edit secrets**: the next
-deploy, or update by a person, starts the image it names. A first
+deploy, or update by a person, starts what it names. A first
 deploy that fails runs `docker compose down`, which keeps volumes and the
 data directory. No step cleans the checkout or the data directory.
 
@@ -575,12 +579,20 @@ untrusted stack,
 puts the images the services ran back and starts them, or for a first deploy
 removes the containers as a delete does. The undo of an update puts the
 images the services ran back at the same commit, after the policy check for
-an untrusted stack. Both start exactly the images that ran before, whatever the
-files and the env values name now, on the data as it is now. Both are refused before they start, and leave the stack as
-it is, when an image the services ran is no longer on the host, for example
+an untrusted stack. Both start the images that ran before on the directories and
+volumes that they wrote to, whatever the files and the env values name now, as [a
+failed deploy](#deploying) does. What is in them stays as it is now: restore the
+backup from before the change after the undo. A change made with 1.0.0-rc.11 or
+older holds no directories, so its undo takes those that the env values name now.
+
+Both are refused when an image the services ran is no longer on the host, for example
 after an image prune (`docker.image_gone`), when the policy refuses what they
-would run, or when a data directory it mounts is a file or a link
-(`stacks.restricted`). The undo of a trust checks the policy again, and the
+would run, when a data directory it mounts is a file or a link
+(`stacks.restricted`), or when a changed value names another directory and the one
+of before is gone, or another path in the container (`stacks.undo_refused`). For an
+untrusted stack this comes before anything starts and leaves the stack as it is. For
+a trusted one only a missing image does; the rest stops the undo, which then needs
+[repair](#when-an-undo-fails). The undo of a trust checks the policy again, and the
 undo of an untrust trusts the stack again and needs a step-up. A change is
 undone only while no later change of the same stack followed it.
 
@@ -655,7 +667,7 @@ registry. Each refusal changes nothing.
 |---|---|
 | `stacks.name_taken` | Another stack, a Compose project recorded on the host, or a container, volume or network with that Compose project label already has the name. A stack's first deploy would remove that project's containers and reuse its volumes, so choose another name. The same answer comes when `/var/lib/darkpanel-data/stacks/<name>` already exists, for example after an uninstall: a new stack never takes over a directory, so move or remove it first ([Bringing a stack back](#bringing-a-stack-back) says how to keep its data). |
 | `stacks.url_refused` | The repository is not an `https://` or SSH URL, it carries credentials, or its host is neither a host name nor an IP address in its usual form. |
-| `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. Or the stack runs another commit than the update that is undone; deploy the commit you want instead. |
+| `stacks.undo_refused` | The stack was deployed, or its data directory holds files, so its creation is not undone; delete the stack instead. Or the stack reads its repository with the deploy key the change made; rotate the key again instead. Or the stack runs another commit than the update that is undone; deploy the commit you want instead. Or an env value or a setting that changed since moved the path of a service's data, or names another directory while the one of before is gone; see [Undo](#undo). |
 | `stacks.ssh_missing` | The stack's repository is an SSH URL and the host has no `/usr/bin/ssh`. Install the distribution's `openssh-client` package. |
 | `stacks.restricted` | The stack is untrusted and its Compose files use a key the untrusted stack policy refuses. The refusal names each file or service and key, never a value. Or a file or a link stands where one of its data directories goes; move it away. |
 | `docker.compose_unavailable` | A Compose file is not valid YAML; the message names the file and about which line. Or a service of a trusted stack has a `build:` section and its image is not on the host. Or `docker compose config`, `pull` or `up` failed, or resolving the Compose files met one of the [limits](#limits) or was killed, as happens on a host that runs out of memory. The message says which, or how to see why: for a commit that is no longer checked out, in a clone of the repository. For the `up` of such a commit it names a common reason, such as a port that is taken. What Compose printed of any other one can hold env values, so it is not shown: start the commit on another machine to see it. Or somebody other than root could change the host's [Compose plugin](docker.md#the-compose-plugin); the message then ends with the command that puts it right. |

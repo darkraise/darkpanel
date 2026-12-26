@@ -120,9 +120,12 @@ type Image struct {
 	Ref string `json:"ref"`
 }
 
-// Record is the image of each service of a project, by service name.
+// Record is the image of each service of a project, by service name. Mounts, which
+// a Capture answers beside them, are those of the container that it took the image
+// from; they are no part of the state that a caller journals.
 type Record struct {
-	Services map[string]Image `json:"services"`
+	Services map[string]Image                  `json:"services"`
+	Mounts   map[string][]dockerapi.MountPoint `json:"-"`
 }
 
 // Args is the docker compose argument vector of verb on p, as the exec
@@ -851,14 +854,14 @@ func Capture(ctx context.Context, d Deps, p Project) (Record, error) {
 		return Record{}, err
 	}
 	slices.SortStableFunc(cs, func(a, b dockerapi.ContainerJSON) int { return made(b).Compare(made(a)) })
-	rec := Record{Services: map[string]Image{}}
+	rec := Record{Services: map[string]Image{}, Mounts: map[string][]dockerapi.MountPoint{}}
 	running := map[string]bool{}
 	for _, c := range cs {
 		service := c.Config.Labels[serviceLabel]
 		if _, seen := rec.Services[service]; seen && (running[service] || !c.State.Running) {
 			continue
 		}
-		rec.Services[service], running[service] = Image{ID: c.Image, Ref: c.Config.Image}, c.State.Running
+		rec.Services[service], rec.Mounts[service], running[service] = Image{ID: c.Image, Ref: c.Config.Image}, c.Mounts, c.State.Running
 	}
 	return rec, nil
 }

@@ -1,10 +1,13 @@
 package stacks
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +18,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
 	"github.com/darkraise/darkpanel/internal/platform"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 const rootCompose = "services:\n  web:\n    image: nginx:1\n    privileged: true\n"
@@ -571,4 +575,135 @@ func TestRollbackStartsTheRecordedImages(t *testing.T) {
 			t.Errorf("with the old value back: %v", err)
 		}
 	})
+}
+
+// An env value that names the image can name the data too. An old image that
+// starts on the directory or volume of the newer one can convert or spoil it.
+func TestRollbackStartsOnTheDataOfBefore(t *testing.T) {
+	const (
+		inDirs    = "services:\n  web:\n    image: db:${V}\n    volumes:\n      - ${DARKPANEL_STACK_DATA}/v${V}:/data\n"
+		inVolumes = "services:\n  web:\n    image: db:${V}\n    volumes:\n      - data${V}:/data\nvolumes:\n  data7: {}\n  data8: {}\n"
+		inPaths   = "services:\n  web:\n    image: db:${V}\n    volumes:\n      - ${DARKPANEL_STACK_DATA}/db:/data/${V}\n"
+	)
+	set := func(r *deployRig, v string) {
+		t.Helper()
+		r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"V": v}})
+	}
+	// ran is a stack of file that runs with V of was, whose value then became now.
+	ran := func(t *testing.T, file, was, now string) (*autoRig, dockerapi.ContainerJSON) {
+		t.Helper()
+		r := newFreshRig(t)
+		set(r.deployRig, was)
+		r.push(c1)
+		r.w.commit(c1, map[string]string{"compose.yaml": file})
+		r.person(c1)
+		c := r.w.containers["shop-web"]
+		set(r.deployRig, now)
+		return r, c
+	}
+	same := func(t *testing.T, r *autoRig, was dockerapi.ContainerJSON) {
+		t.Helper()
+		got := r.w.containers["shop-web"]
+		if got.Image != was.Image || len(got.Mounts) != 1 || got.Mounts[0].Destination != "/data" ||
+			path.Base(got.Mounts[0].Source) != path.Base(was.Mounts[0].Source) || !strings.HasSuffix(got.Mounts[0].Name, was.Mounts[0].Name) {
+			t.Errorf("web runs %s on %+v, want %s on %+v", got.Image, got.Mounts, was.Image, was.Mounts)
+		}
+	}
+	for name, file := range map[string]string{"directories": inDirs, "volumes": inVolumes} {
+		for _, v := range [][2]string{{"7", "8"}, {"8", "7"}} {
+			t.Run(name+" from "+v[0]+" to "+v[1], func(t *testing.T) {
+				r, was := ran(t, file, v[0], v[1])
+				id := r.person(c1).ID
+				if got := r.w.containers["shop-web"]; got.Image == was.Image || got.Mounts[0] == was.Mounts[0] {
+					t.Fatalf("the deploy left web on %s and %+v", got.Image, got.Mounts)
+				}
+				r.undone(id, was.Image)
+				same(t, r, was)
+
+				r.undone(r.updated("sha256:next").ID, was.Image)
+				same(t, r, was)
+
+				r.w.unhealthy["sha256:db-"+v[1]+"-1"] = true
+				if _, e, err := r.deploy("shop", c1); err == nil || e.State != core.EffectSkipped {
+					t.Errorf("effect %s, error %v; want a deploy that was rolled back", e.State, err)
+				}
+				same(t, r, was)
+				if _, e, err := r.update("shop"); err == nil || e.State != core.EffectSkipped {
+					t.Errorf("effect %s, error %v; want an update that was rolled back", e.State, err)
+				}
+				same(t, r, was)
+			})
+		}
+	}
+
+	t.Run("the directory is gone", func(t *testing.T) {
+		r, was := ran(t, inDirs, "7", "8")
+		id := r.person(c1).ID
+		if err := os.RemoveAll(was.Mounts[0].Source); err != nil {
+			t.Fatal(err)
+		}
+		r.refusesUndo(id, errcode.StacksUndoRefused)
+	})
+	t.Run("the path in the container moved", func(t *testing.T) {
+		r, _ := ran(t, inPaths, "7", "8")
+		r.refusesUndo(r.person(c1).ID, errcode.StacksUndoRefused)
+	})
+	t.Run("the containers are from when the stack was trusted", func(t *testing.T) {
+		for _, m := range []dockerapi.MountPoint{{Type: "bind", Source: "/etc", Destination: "/data", RW: true},
+			{Type: "volume", Name: "other_data", Destination: "/data", RW: true}} {
+			r, was := ran(t, inDirs, "7", "8")
+			was.Mounts = []dockerapi.MountPoint{m}
+			r.w.containers["shop-web"] = was
+			r.refusesUndo(r.person(c1).ID, errcode.StacksRestricted)
+		}
+	})
+	// Agents up to 1.0.0-rc.11 recorded the images alone.
+	t.Run("an effect without the data", func(t *testing.T) {
+		r, was := ran(t, inDirs, "7", "8")
+		_, e, err := r.deploy("shop", c1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var before deployState
+		if err := json.Unmarshal(e.Before.State, &before); err != nil || len(before.Mounts) != 1 {
+			t.Fatalf("the effect holds %s (%v), want the mounts of web", e.Before.State, err)
+		}
+		before.Mounts = nil
+		e.Before = before.doc()
+		if err := r.undo(e, rigAdmin); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.w.containers["shop-web"]; got.Image != was.Image {
+			t.Errorf("web runs %s, want %s", got.Image, was.Image)
+		}
+		e.State, e.UndoTo = core.EffectUndoing, &e.Before
+		env, _ := r.changeEnv(rigAdmin)
+		if obs, err := r.handler().Observe(context.Background(), env, e); err != nil || !bytes.Equal(obs.Current.State, e.Before.State) {
+			t.Errorf("after the undo the state is %s (%v), want %s", obs.Current.State, err, e.Before.State)
+		}
+	})
+}
+
+// A service that had no container before a deploy has none after its rollback: its
+// image may be the one that made the deploy fail.
+func TestRollbackMakesNoContainerThatWasNotThere(t *testing.T) {
+	const file = "services:\n  app:\n    image: shop:${V}\n  worker:\n    image: shop:${V}\n"
+	for name, gone := range map[string][]string{"one service": {"shop-worker"}, "all of them": {"shop-app", "shop-worker"}} {
+		t.Run(name, func(t *testing.T) {
+			r := newDeployRig(t)
+			r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"V": "7"}})
+			r.w.commit(c1, map[string]string{"compose.yaml": file})
+			r.mustDeploy("shop", c1)
+			for _, c := range gone {
+				delete(r.w.containers, c)
+			}
+			was := r.w.running("shop")
+			r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"V": "99"}})
+			r.w.unhealthy["sha256:shop-99-1"] = true
+			_, e, err := r.deploy("shop", c1)
+			if err == nil || e.State != core.EffectSkipped || !maps.Equal(r.w.running("shop"), was) {
+				t.Errorf("effect %s, error %v, the stack runs %v; want what ran before: %v", e.State, err, r.w.running("shop"), was)
+			}
+		})
+	}
 }

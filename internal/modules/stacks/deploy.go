@@ -112,6 +112,9 @@ type deploy struct{ m module }
 type deployState struct {
 	Commit string        `json:"commit"`
 	Images update.Record `json:"images"`
+	// Mounts are what an undo starts the services on again, by service and path.
+	// Only the state before a change has them.
+	Mounts map[string]map[string]mount `json:"mounts,omitempty"`
 	// CheckoutChanged says that a deploy that did not get to its end left the
 	// checkout otherwise than it found it.
 	CheckoutChanged bool `json:"checkoutChanged,omitempty"`
@@ -1140,30 +1143,6 @@ func (m module) ready(ctx context.Context, env core.Env, st stackCtx) ([]byte, e
 	return cfg, err
 }
 
-// recordedImages is a Compose file that gives the services of cfg, the
-// configuration of stack name, the image names of rec, nil when they have them.
-// They differ when a name comes from an env value that changed since, and when an
-// undo before this one failed: Compose would start the image that cfg names.
-func recordedImages(name string, cfg []byte, rec update.Record) ([]byte, error) {
-	names, err := imageNames(name, cfg)
-	if err != nil {
-		return nil, err
-	}
-	type image struct {
-		Image string `json:"image"`
-	}
-	other := map[string]image{}
-	for service, now := range names {
-		if ran, ok := rec.Services[service]; ok && ran.Ref != now {
-			other[service] = image{cmp.Or(ran.Ref, ran.ID)}
-		}
-	}
-	if len(other) == 0 {
-		return nil, nil
-	}
-	return json.Marshal(map[string]any{"services": other})
-}
-
 // imageNames is the image that Compose runs for each service of cfg, the
 // configuration of stack name.
 func imageNames(name string, cfg []byte) (map[string]string, error) {
@@ -1182,10 +1161,14 @@ func imageNames(name string, cfg []byte) (map[string]string, error) {
 	return names, nil
 }
 
-// rollback runs the images of rec again, under the names they had, with the
+// rollback runs the services of was again as asItRan has them, with the
 // configuration that is checked out, and waits for the containers.
-func (m module) rollback(ctx context.Context, env core.Env, st stackCtx, r row, rec update.Record) error {
+func (m module) rollback(ctx context.Context, env core.Env, st stackCtx, r row, was deployState) error {
 	cfg, err := m.ready(ctx, env, st)
+	if err != nil {
+		return err
+	}
+	other, err := asItRan(st, cfg, was)
 	if err != nil {
 		return err
 	}
@@ -1195,30 +1178,29 @@ func (m module) rollback(ctx context.Context, env core.Env, st stackCtx, r row, 
 	}
 	p := st.project
 	p.Anew = again.Anew
-	images, err := recordedImages(r.Name, cfg, rec)
-	if err != nil {
-		return err
-	}
-	if images != nil {
+	if other != nil {
 		dir, err := st.callDir("images")
 		if err != nil {
 			return err
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		file := filepath.Join(dir, "images.json")
-		if err := os.WriteFile(file, images, 0o600); err != nil {
-			return fmt.Errorf("stacks: write the images that %s ran: %w", st.name, err)
+		if err := os.WriteFile(file, other, 0o600); err != nil {
+			return fmt.Errorf("stacks: write what %s ran: %w", st.name, err)
 		}
 		p.Files = append(slices.Clone(p.Files), file)
 		// A failure of a commit names no command to run on the host: the file is
 		// gone by then.
 		p.Commit = "that ran before"
 	}
-	if err := update.Rollback(ctx, m.updateDeps(env), p, rec); err != nil {
+	if err := update.Rollback(ctx, m.updateDeps(env), p, was.Images); err != nil {
 		return err
 	}
 	if err := again.done(ctx, env, st); err != nil {
 		return err
+	}
+	if len(was.Images.Services) == 0 {
+		return nil
 	}
 	return update.WaitHealthy(ctx, m.d.docker, r.Name, m.healthWait(r))
 }
@@ -1247,7 +1229,7 @@ func (m module) restore(ctx context.Context, env core.Env, st stackCtx, r row, s
 	if update.OnlyPulled(cause) {
 		return update.Retag(ctx, m.updateDeps(env), st.project, s.Images)
 	}
-	return m.rollback(ctx, env, st, r, s.Images)
+	return m.rollback(ctx, env, st, r, s)
 }
 
 // recordDeploy writes one row of stack name's deploy history and keeps the
@@ -1389,7 +1371,7 @@ func (h deploy) task(ctx context.Context, env core.Env, in DeployInput) (Deploye
 	if err != nil {
 		return Deployed{}, core.Definite(err)
 	}
-	before := deployState{Commit: from, Images: rec}
+	before := deployState{Commit: from, Images: rec, Mounts: writableMounts(rec)}
 	resource := deployEffectPrefix + r.Name
 	seq, err := env.Effects.Intend(ctx, core.Effect{
 		Kind: core.EffectModify, Resource: resource, Local: true, InverseLocal: true, Before: before.doc(),
@@ -1570,7 +1552,7 @@ func (h deploy) Observe(ctx context.Context, env core.Env, e core.Effect) (core.
 			return core.Observation{}, err
 		}
 	}
-	return core.Observation{Current: now.doc(), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
+	return core.Observation{Current: now.asRecorded(e), Resource: e.Resource, Matches: 1, Exclusive: true}, nil
 }
 
 // undoTarget is the stack effect e deployed, the state its undo puts back
@@ -1644,7 +1626,11 @@ func (h deploy) undoCheck(ctx context.Context, env core.Env, e core.Effect) erro
 	case err != nil:
 		return err
 	}
-	return dataDirs(st, cfg, false)
+	if err := dataDirs(st, cfg, false); err != nil {
+		return err
+	}
+	_, err = asItRan(st, cfg, back)
+	return err
 }
 
 // Inverse undoes a deploy as its rollback does: the previous commit, its
