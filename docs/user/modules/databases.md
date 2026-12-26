@@ -101,8 +101,25 @@ waits up to 3 minutes for it to report healthy, then creates the first
 database and its owner. The whole change may take up to 15 minutes.
 
 A container on the `darkpanel-data` network reaches the instance at
-`darkpanel-db-app`, port 5432 for PostgreSQL or 3306 for MySQL. PostgreSQL
-is set up with `scram-sha-256` passwords, and a user connects only to the
+`darkpanel-db-app`, port 5432 for PostgreSQL or 3306 for MySQL. On any other
+network the name is unknown. In the application's Compose file, or in that of a
+[stack](stacks.md), have its service join the network; the instance's panel and
+the dialog with the connection string give the same lines to copy:
+
+```text
+services:
+  app:  # the name of your service
+    networks: [default, darkpanel-data]
+
+networks:
+  darkpanel-data:
+    external: true
+```
+
+`default` keeps the service in reach of the others of its project. For
+`docker run`, the option is `--network darkpanel-data`.
+
+PostgreSQL is set up with `scram-sha-256` passwords, and a user connects only to the
 databases it owns or was granted. A tool that opens the database `postgres` at
 its start needs one of these named instead. The MySQL `root` user signs in only
 inside the container.

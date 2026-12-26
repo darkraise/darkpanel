@@ -88,6 +88,7 @@ test("create an instance by keyboard and see its password once", async ({ page }
   const password = page.getByRole("dialog", { name: /^Password for app_owner on / })
   await expect(password.getByLabel("Password", { exact: true })).toHaveValue(m12.instanceCreated.password)
   await expect(password.getByLabel("Connection string", { exact: true })).toHaveValue(m12.instanceCreated.connectionString)
+  await expect(password.getByRole("group", { name: "Add to its Compose file" })).toContainText("networks: [default, darkpanel-data]")
   await press(page, password.getByRole("button", { name: "Done" }))
   await expect(page.getByRole("dialog")).toHaveCount(0)
   await expect(add, "the focus is back on the button that opened the form").toBeFocused()

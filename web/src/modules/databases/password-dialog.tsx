@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { BusyButton } from "@/components/busy-button"
 import { CopyField } from "@/components/secret-clipboard"
 import type { NewSecret, SuperuserSecret } from "./databases"
+import { JoinNetwork } from "./join-network"
 
 // NewPassword is what the change that made a password left of it. The page
 // keeps it in its own state only and drops it when the dialog closes.
@@ -39,7 +40,12 @@ export function PasswordDialog({ made, onRetry, onReset, onClose }: { made: NewP
         {secret !== null ? (
           <div className="flex min-w-0 flex-col gap-4">
             <CopyField id="db-password" label="Password" value={secret.password} />
-            {secret.connectionString !== undefined && <CopyField id="db-connection" label="Connection string" value={secret.connectionString} />}
+            {secret.connectionString !== undefined && (
+              <>
+                <CopyField id="db-connection" label="Connection string" value={secret.connectionString} />
+                <JoinNetwork />
+              </>
+            )}
           </div>
         ) : error !== undefined ? (
           <Alert variant="destructive" role="alert">

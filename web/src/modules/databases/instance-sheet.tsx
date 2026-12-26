@@ -16,6 +16,7 @@ import { FALLBACK_FOCUS } from "@/lib/return-focus"
 import { SHEET_BODY, SHEET_CELL, SHEET_HEAD, SHEET_ROW, SHEET_TABLE, STACKED_FRAME } from "@/lib/table"
 import { windowText } from "@/lib/update-window"
 import { databasesKey, engineText, inContainers, isUp, manageable, onHost, removeNeedsCompose, revealSuperuser, ROLE_STATUS, startNeedsCompose, stateText, type Instance, type InstanceDetail, type Review, type SuperuserSecret } from "./databases"
+import { JoinNetwork } from "./join-network"
 import { startOf } from "./reviews"
 
 function ActionsHead() {
@@ -246,6 +247,7 @@ export function InstanceSheet({ hostId, host, instance, composeIssue, operator, 
               <dt className="text-muted-foreground">From the host</dt>
               <dd className={onHost(instance) === null ? undefined : "font-mono text-xs leading-5"}>{onHost(instance) ?? "Not published"}</dd>
             </dl>
+            <JoinNetwork />
             {admin && (
               <>
                 <div>

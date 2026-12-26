@@ -234,7 +234,7 @@ describe("roles", () => {
     const sheet = await openSheet(user, "shop-db")
     expect(await within(sheet).findByRole("table", { name: "Users" })).toBeTruthy()
     expect(within(sheet).getByText("shop (read-only), shop_staging (read-only)")).toBeTruthy()
-    expect(within(sheet).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close"])
+    expect(within(sheet).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Copy: Add to its Compose file", "Close"])
     expect(calls.some((c) => c.path.includes("reveal"))).toBe(false)
   })
 
@@ -242,7 +242,7 @@ describe("roles", () => {
     const { user } = setup({ scope: "read", routes: { [LIST]: ok({ ...instancesDefault, instances: instancesUnhealthy }) } })
     const sheet = await openSheet(user, "analytics")
     expect(within(sheet).getByText("The instance is not running, so its databases and users cannot be read.")).toBeTruthy()
-    expect(within(sheet).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close"])
+    expect(within(sheet).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Copy: Add to its Compose file", "Close"])
   })
 
   test("an operator starts, stops, restarts and updates, and no more", async () => {
@@ -364,6 +364,7 @@ describe("a new instance", () => {
     expect(planned[0]!.input).toEqual({ name: "app", engine: "postgres", major: "19", database: "app", owner: "app_owner", loopbackPort: 15500, memoryMiB: 1024 })
     expect(valueOf(dialog, "Password")).toBe(instanceCreated.password)
     expect(valueOf(dialog, "Connection string")).toBe(instanceCreated.connectionString)
+    expect(within(dialog).getByRole("group", { name: "Add to its Compose file" }).textContent).toContain("networks: [default, darkpanel-data]")
     expect(within(dialog).getByText("This is the only time Darkpanel shows this password. Copy it now.")).toBeTruthy()
     expect(within(dialog).getByRole("button", { name: "Copy password" })).toBeTruthy()
     await user.click(within(dialog).getByRole("button", { name: "Done" }))
@@ -476,6 +477,8 @@ describe("the instance sheet", () => {
     expect(within(sheet).getByText("PostgreSQL 17.2, running and healthy")).toBeTruthy()
     expect(within(sheet).getByText("darkpanel-db-shop-db:5432")).toBeTruthy()
     expect(within(sheet).getByText("127.0.0.1:15432")).toBeTruthy()
+    expect(within(sheet).getByText("A container reaches the instance only on the network darkpanel-data.")).toBeTruthy()
+    expect(within(sheet).getByRole("group", { name: "Add to its Compose file" }).textContent).toContain("external: true")
     expect(within(await within(sheet).findByRole("table", { name: "Databases" })).getByText("753 MiB")).toBeTruthy()
     expect(within(sheet).getByText("shop (owner)")).toBeTruthy()
     expect(within(sheet).getByText("Daily from 03:00 to 05:00 on the host's clock")).toBeTruthy()
@@ -601,6 +604,7 @@ describe("the instance sheet", () => {
     const dialog = await passwordOf("billing")
     expect(valueOf(dialog, "Password")).toBe(userPassword.password)
     expect(within(dialog).queryByLabelText("Connection string")).toBeNull()
+    expect(within(dialog).queryByRole("group", { name: "Add to its Compose file" })).toBeNull()
     expect(planned).toEqual([{ action: "databases.user.create", input: { name: "shop-db", user: "billing", database: "shop_staging", access: "owner" } }])
     expect(taken(calls)).toBe(1)
   })
