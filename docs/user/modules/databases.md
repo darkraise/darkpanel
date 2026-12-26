@@ -287,6 +287,11 @@ superuser password.
   every database in it are deleted. The plan shows when a backup run last
   dumped the whole instance, or "never backed up".
 
+The plans to stop or remove an instance and to drop a database name the running
+containers on the `darkpanel-data` network, since one of them may be the
+application that uses it. They do not know of an application that comes in by the
+loopback port, nor which of several instances a container uses.
+
 The plan names the backup plans that dump the instance. Take it out of them:
 their runs end `partial`, or `failed` when they back up nothing else, as long as
 they look for it.

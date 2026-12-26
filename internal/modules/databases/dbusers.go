@@ -306,7 +306,7 @@ func (h databaseDrop) Plan(ctx context.Context, env core.Env, in DatabaseInput) 
 		diff = append(diff, core.DiffLine{Op: "-", Text: "the grants on the pattern " + in.Database + " of " + strings.Join(t.wildcards, ", ") +
 			"; MySQL reads each _ in it as any character, so they also cover other databases"})
 	}
-	diff = append(diff, dumpLine(dumped))
+	diff = append(append(diff, dumpLine(dumped)), h.m.neighborLines(ctx)...)
 	return core.PlanOutcome{Diff: diff, StateHash: stateHash(in.Name, in.Database, dumped, t.grantees, t.wildcards), Confirmation: in.Database}, nil
 }
 

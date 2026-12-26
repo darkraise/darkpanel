@@ -9,11 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -225,6 +229,7 @@ func (h runHandler) Plan(ctx context.Context, env core.Env, in NameInput) (core.
 			{Op: "+", Text: "state: running"}}
 	case h.op == opStop:
 		diff = append(diff, core.DiffLine{Op: "-", Text: "state: running"}, core.DiffLine{Op: "+", Text: "state: stopped"})
+		diff = append(diff, h.m.neighborLines(ctx)...)
 	case !t.running:
 		diff = append(diff, core.DiffLine{Op: "-", Text: "state: stopped"}, core.DiffLine{Op: "+", Text: "state: running"})
 	default:
@@ -355,6 +360,31 @@ func dumpLine(at string) core.DiffLine {
 	return core.DiffLine{Op: " ", Text: "last successful dump: " + text}
 }
 
+// neighborLines name the running containers but the instances on their shared
+// network, one of which may be the application that uses what a change takes
+// away. One that comes in by the loopback port is not among them.
+func (m module) neighborLines(ctx context.Context) []core.DiffLine {
+	n, err := m.d.docker.InspectNetwork(ctx, compose.DataNetwork)
+	switch {
+	case dockerapi.IsNotFound(err):
+		return nil
+	case err != nil:
+		slog.Warn("databases: look for the containers on the instances' network", "error", err)
+		return []core.DiffLine{{Op: " ", Text: "Docker did not say which containers are on network " + compose.DataNetwork + ": " + engine.ForEveryone(err)}}
+	}
+	var names []string
+	for _, c := range n.Containers {
+		if !strings.HasPrefix(c.Name, projectName("")) {
+			names = append(names, c.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	return []core.DiffLine{{Op: " ", Text: "running containers on network " + compose.DataNetwork + ", which may use this instance: " + strings.Join(names, ", ")}}
+}
+
 // removeHandler removes an instance. It cannot be undone: the record holds
 // the only copy of the superuser password.
 type removeHandler struct{ m module }
@@ -395,6 +425,7 @@ func (h removeHandler) Plan(ctx context.Context, env core.Env, in RemoveInput) (
 	for _, plan := range plans {
 		diff = append(diff, core.DiffLine{Op: " ", Text: "backup plan " + plan + " dumps this instance: its runs do not succeed until you take the instance out of the plan"})
 	}
+	diff = append(diff, h.m.neighborLines(ctx)...)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%t\x00%s\x00%s", in.Name, in.DeleteVolume, r.CreatedAt, dumped))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:]), Confirmation: in.Name}, nil
 }

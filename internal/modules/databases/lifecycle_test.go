@@ -15,6 +15,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
+	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -718,6 +719,36 @@ func TestDockerFailureKeepsItsWordsForAdmins(t *testing.T) {
 		e := errcode.From(dockerFailure("start", "container", "c1", tt.err))
 		if e.Code != tt.code || strings.Contains(e.Detail, words) != tt.shown || tt.shown && !e.Code.AdminDetail() {
 			t.Errorf("%v gives %s, %q", tt.err, e.Code, e.Detail)
+		}
+	}
+}
+
+// A container on the instances' network may be the application that a stop, a
+// removal or a drop breaks, so those plans name it.
+func TestPlansNameWhatIsOnTheNetwork(t *testing.T) {
+	r := newRig(t)
+	r.create(CreateInput{Name: "pg1", Engine: EnginePostgres, Major: "17", Database: "app", Owner: "app"})
+	r.answer(facts{Database: 1})
+	const line = "running containers on network darkpanel-data, which may use this instance: "
+	plans := map[core.ActionRef]any{refStop: NameInput{Name: "pg1"}, refRemove: RemoveInput{Name: "pg1"}, refDatabaseDrop: DatabaseInput{Name: "pg1", Database: "reports"}}
+	on := func(names ...string) {
+		r.docker.edit(func() {
+			n := r.docker.networks[compose.DataNetwork]
+			n.Containers = map[string]dockerapi.NetworkContainer{}
+			for _, name := range names {
+				n.Containers["id-"+name] = dockerapi.NetworkContainer{Name: name}
+			}
+			r.docker.networks[compose.DataNetwork] = n
+		})
+	}
+	for ref, in := range plans {
+		on("darkpanel-db-pg1", "darkpanel-db-pg2")
+		if pv, err := r.planOf(ref, in); err != nil || hasLine(pv.Diff, " ", line) {
+			t.Errorf("%s with nothing but instances on the network: %+v, %v", ref.Name, pv.Diff, err)
+		}
+		on("shop-web", "darkpanel-db-pg1", "shop-api")
+		if pv, err := r.planOf(ref, in); err != nil || !hasLine(pv.Diff, " ", line+"shop-api, shop-web") {
+			t.Errorf("%s does not name the containers on the network: %+v, %v", ref.Name, pv.Diff, err)
 		}
 	}
 }
