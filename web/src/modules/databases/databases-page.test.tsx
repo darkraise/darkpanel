@@ -286,6 +286,7 @@ describe("a new instance", () => {
     await user.click(within(form).getByRole("combobox", { name: "Engine" }))
     await user.click(await screen.findByRole("option", { name: "MySQL" }))
     expect(within(form).getByRole("combobox", { name: "Version" }).textContent).toContain("9.7")
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull())
     await user.click(within(form).getByRole("combobox", { name: "Version" }))
     expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["8.4", "9.7"])
     await user.click(screen.getByRole("option", { name: "8.4" }))
