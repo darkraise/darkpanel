@@ -42,15 +42,7 @@ func ccDiscover(t *testing.T, h *dkHost, name, dir string, files, envFiles []str
 		// The host database of newDKHost holds only the core tables.
 		h.db = pjDB(t)
 	}
-	sum := dockerapi.ContainerSummary{
-		ID: dkID(name + "-seed"), Names: []string{"/" + name + "-web-1"},
-		Labels: map[string]string{
-			"com.docker.compose.project":                  name,
-			"com.docker.compose.project.working_dir":      dir,
-			"com.docker.compose.project.config_files":     strings.Join(files, ","),
-			"com.docker.compose.project.environment_file": strings.Join(envFiles, ","),
-		},
-	}
+	sum := pjSummary(name+"-web-1", name, dir, strings.Join(files, ","), strings.Join(envFiles, ","))
 	if err := h.dk().recordProjects(ctx, h.db, h.clock.Now(), []dockerapi.ContainerSummary{sum}); err != nil {
 		t.Fatal(err)
 	}

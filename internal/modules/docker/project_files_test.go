@@ -16,8 +16,7 @@ import (
 // pfMade is a container that Compose made at the given second.
 func pfMade(name, project, dir, files string, at int64) dockerapi.ContainerSummary {
 	c := pjSummary(name, project, dir, files, "")
-	c.Created, c.ImageID = at, "sha256:"+dkID("image:"+name)
-	c.Labels[serviceLabel], c.Labels[imageLabel] = name, c.ImageID
+	c.Created, c.Labels[serviceLabel] = at, name
 	return c
 }
 
@@ -142,6 +141,11 @@ func TestPjTakesNoPathsOfAnImage(t *testing.T) {
 	}
 	if p := look(fake); p.Directory != "" || len(p.Files) != 0 {
 		t.Errorf("first seen by a container of the image alone: %+v, want no directory and no file", p)
+	}
+	early := pfEdit(pfMade("removed", "shop", evil, evil+"/compose.yaml", 5), "running", nil)
+	delete(early.Labels, imageLabel)
+	if p := look(early); p.Directory != "" || len(p.Files) != 0 {
+		t.Errorf("first seen by a container whose image was removed: %+v, want no directory and no file", p)
 	}
 	if p := look(own, fake); p.Directory != "/srv/shop" || !slices.Equal(p.Files, []string{"/srv/shop/compose.yaml"}) {
 		t.Errorf("beside the project's own container: %+v, want its directory and files", p)

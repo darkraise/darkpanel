@@ -56,7 +56,10 @@ var pjNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 // pjSummary is a container of a Compose project as the Engine lists it; an empty
 // label value leaves the label out.
 func pjSummary(name, project, dir, files, envFiles string) dockerapi.ContainerSummary {
-	labels := map[string]string{}
+	labels, image := map[string]string{}, "sha256:"+dkID("image:"+name)
+	if project != "" {
+		labels[imageLabel] = image
+	}
 	for k, v := range map[string]string{
 		"com.docker.compose.project":                  project,
 		"com.docker.compose.project.working_dir":      dir,
@@ -67,7 +70,7 @@ func pjSummary(name, project, dir, files, envFiles string) dockerapi.ContainerSu
 			labels[k] = v
 		}
 	}
-	return dockerapi.ContainerSummary{ID: dkID(name), Names: []string{"/" + name}, State: "running", Labels: labels}
+	return dockerapi.ContainerSummary{ID: dkID(name), Names: []string{"/" + name}, ImageID: image, State: "running", Labels: labels}
 }
 
 func TestPjMigrationCreatesTheTable(t *testing.T) {
