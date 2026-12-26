@@ -448,6 +448,8 @@ func usCases() []usCase {
 		{"iptables, UFW on after ufw disable", stopped(usIPTables), gsOn, `{}`, false},
 		{"iptables, UFW on", after(usIPTables, gsOff, `{}`), gsOn, `{}`, false},
 		{"iptables, an old snapshot", logging, gsRestore, old, false},
+		{"iptables, an old snapshot with other sources", after(usIPTables, "firewall.docker.set-sources", `{"privateSources":["198.51.100.0/24"]}`), gsRestore, old, false},
+		{"iptables, other sources", usIPTables, "firewall.docker.set-sources", `{"privateSources":["198.51.100.0/24"]}`, false},
 		{"iptables, many rules", many, gnApply, gnNoOps, false},
 		{"enable, allow before", rdAllow, pkOn, `{}`, false},
 		{"disable, allow before", after(rdAllow, pkOn, `{}`), rdOff, `{}`, false},

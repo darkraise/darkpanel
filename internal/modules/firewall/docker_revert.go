@@ -373,6 +373,31 @@ func knownBlocks(ctx context.Context, env core.Env) ([][]byte, error) {
 	return rec.Known, err
 }
 
+// recordBlocks adds the after files on disk to knownBlocks before the undo writes them:
+// the next attempt after one that was cut off finds others there, and their lines still
+// in the kernel.
+func (f fw) recordBlocks(ctx context.Context, env core.Env) error {
+	cfg, err := f.d.readConfig(f.d.root)
+	if err != nil || env.ChangeID == "" {
+		return nil //nolint:nilerr // the undo itself says what it cannot read
+	}
+	rec, _, err := foreignOf(ctx, env.DB, env.ChangeID)
+	if err != nil {
+		return err
+	}
+	have := len(rec.Known)
+	for _, path := range cleanupFiles {
+		data := cfg.Files[path].Data
+		if _, ok := kfwBlockRules(data); ok && !slices.ContainsFunc(rec.Known, func(k []byte) bool { return bytes.Equal(k, data) }) {
+			rec.Known = append(rec.Known, data)
+		}
+	}
+	if len(rec.Known) == have {
+		return nil
+	}
+	return putForeign(ctx, env.DB, env.ChangeID, rec, env.Clock.Now())
+}
+
 // kfwUndoOrder returns made with each Docker chains effect that found the
 // chains loaded moved ahead of the after-file effects directly before it.
 //

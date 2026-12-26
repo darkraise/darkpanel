@@ -123,6 +123,9 @@ func revertChange(ctx context.Context, env core.Env, d deps, snapBytes []byte) (
 	if cleanupErr != nil {
 		cleanupErr = fmt.Errorf("firewall: revert: %w", cleanupErr)
 	}
+	if err := f.recordBlocks(ctx, env); err != nil {
+		return core.RevertOutcome{}, fmt.Errorf("firewall: revert: %w", err)
+	}
 	effects, err := env.Effects.List(ctx)
 	if err != nil {
 		return core.RevertOutcome{}, fmt.Errorf("firewall: revert: read the effects: %w", err)
