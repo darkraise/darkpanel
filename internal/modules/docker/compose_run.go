@@ -314,6 +314,9 @@ func staysLine(c dockerapi.ContainerJSON) string {
 		return line + "docker compose run made it"
 	}
 	if s := c.Config.Labels[serviceLabel]; s != "" {
+		if c.Config.Labels[configHashLabel] == "" {
+			return line + "Compose did not make it"
+		}
 		return line + "the project's files declare no service " + s + " with its profiles"
 	}
 	return line + "it is of no service of the project's files"

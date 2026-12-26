@@ -154,7 +154,7 @@ func TestCUDownNamesUnnamedVolumes(t *testing.T) {
 	h := newDKHost(t)
 	cuProject(t, h)
 	id := strings.Repeat("0123456789abcdef", 4)
-	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{"com.docker.compose.project": "shop"}), func(c *dockerapi.ContainerJSON) {
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web", configHashLabel: "x"}), func(c *dockerapi.ContainerJSON) {
 		c.Mounts = []dockerapi.MountPoint{{Type: "volume", Name: id, Destination: "/var/www/html"}, {Type: "volume", Name: "shop_db", Destination: "/data"},
 			{Type: "bind", Name: id, Destination: "/etc/app"}}
 	}))
@@ -163,6 +163,16 @@ func TestCUDownNamesUnnamedVolumes(t *testing.T) {
 	out, err := cuPlan(t, h, h.dk().composeDown(), cuInput)
 	if err != nil || !slices.Contains(out.Diff, want) || strings.Count(fmt.Sprint(out.Diff), "unnamed volume") != 1 {
 		t.Errorf("the plan says %+v (%v), want %+v alone about volumes", out.Diff, err, want)
+	}
+
+	// One that Compose did not make stays, and its files with it.
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web"}), func(c *dockerapi.ContainerJSON) {
+		c.Mounts = []dockerapi.MountPoint{{Type: "volume", Name: id, Destination: "/var/www/html"}}
+	}))
+	stays := core.DiffLine{Op: " ", Text: "container shop-web-1 stays as it is: Compose did not make it"}
+	out, err = cuPlan(t, h, h.dk().composeDown(), cuInput)
+	if err != nil || !slices.Contains(out.Diff, stays) || strings.Contains(fmt.Sprint(out.Diff), "unnamed volume") {
+		t.Errorf("the plan says %+v (%v), want %+v and nothing about volumes", out.Diff, err, stays)
 	}
 }
 
