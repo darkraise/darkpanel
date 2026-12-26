@@ -474,15 +474,69 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 		return ComposeResult{}, cutErr
 	}
 
+	before := cs
 	cs, err = v.k.composeContainersOf(ctx, name)
 	if err != nil {
 		return ComposeResult{}, err
 	}
-	out := ComposeResult{Project: name, Containers: make([]ContainerState, 0, len(cs))}
+	var ended []string
+	if v.word == "up" || v.word == "restart" {
+		if cs, err = v.k.onceStarted(ctx, name, cs); err != nil {
+			return ComposeResult{}, err
+		}
+		ended = endedLines(before, notIn(undeclared(r, cs), cs))
+	}
+	out := ComposeResult{Project: name, Containers: make([]ContainerState, 0, len(cs)), Ended: ended}
 	for _, c := range cs {
 		out.Containers = append(out.Containers, ContainerState{ID: c.ID, Name: containerName(c), Running: c.State.Running})
 	}
 	return out, nil
+}
+
+// onceStarted are the containers cs of project name once the last one started has had
+// startGap to end: Compose is done as soon as it has started them.
+func (k dk) onceStarted(ctx context.Context, name string, cs []dockerapi.ContainerJSON) ([]dockerapi.ContainerJSON, error) {
+	var wait time.Duration
+	for _, c := range cs {
+		at, err := time.Parse(time.RFC3339Nano, c.State.StartedAt)
+		// A start in the future is a clock set back, which says nothing.
+		if ago := time.Since(at); err == nil && ago >= 0 {
+			wait = max(wait, k.d.startGap-ago)
+		}
+	}
+	if wait <= 0 {
+		return cs, nil
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+	}
+	return k.composeContainersOf(ctx, name)
+}
+
+// endedLines say which of the containers cs did not go on running after they were
+// started. One that ends without an error is a job that is done, unless it ran before.
+func endedLines(before, cs []dockerapi.ContainerJSON) []string {
+	var lines []string
+	for _, c := range cs {
+		var was dockerapi.ContainerJSON
+		if i := slices.IndexFunc(before, func(o dockerapi.ContainerJSON) bool { return o.ID == c.ID }); i >= 0 {
+			was = before[i]
+		}
+		switch line := "container " + containerName(c); {
+		case c.State.Restarting || c.RestartCount > 0 && c.RestartCount != was.RestartCount:
+			lines = append(lines, line+" keeps restarting")
+		case c.State.Running || c.State.Status == "created":
+		case c.State.ExitCode != 0:
+			lines = append(lines, line+" has ended with exit status "+strconv.Itoa(c.State.ExitCode))
+		case was.State.Running:
+			lines = append(lines, line+" ran before and has ended")
+		}
+	}
+	return lines
 }
 
 // fates are what this verb does to the containers cs of r's project itself, but for

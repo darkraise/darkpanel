@@ -347,6 +347,8 @@ type ComposeInput struct {
 type ComposeResult struct {
 	Project    string           `json:"project"`
 	Containers []ContainerState `json:"containers"`
+	// Ended has a sentence for each container that did not go on running.
+	Ended []string `json:"ended,omitempty" jsonschema_description:"Up and restart: a sentence for each container that keeps restarting or has ended within seconds of its start; absent when there is none."`
 }
 
 // LogsParams are the parameters of the logs stream.

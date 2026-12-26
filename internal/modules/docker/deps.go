@@ -42,6 +42,7 @@ type deps struct {
 	readRegular func(name string, limit int64) ([]byte, error)                                // readRegular
 	secrets     func(ctx context.Context, env core.Env, containerID string) ([][]byte, error) // production: the source registered for the container's module
 	statsGap    time.Duration                                                                 // between the two samples that a CPU use is worked out from
+	startGap    time.Duration                                                                 // how long a started container has to run before an up or a restart takes it for running
 	held        func(ctx context.Context, containerID string, volumes ...string) error        // backups.Held
 }
 
@@ -236,6 +237,7 @@ func productionDK() dk {
 		readRegular: readRegular,
 		secrets:     logSecretRegistry.secretsVia(client),
 		statsGap:    time.Second,
+		startGap:    5 * time.Second,
 		held:        backups.Held,
 	}}
 }

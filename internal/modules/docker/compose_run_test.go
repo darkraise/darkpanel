@@ -363,6 +363,41 @@ func TestCUStateHashFollowsWhatTheRunActsOn(t *testing.T) {
 	}
 }
 
+func TestCUUpSaysWhatDidNotGoOnRunning(t *testing.T) {
+	made := func(name string, opts ...func(*dockerapi.ContainerJSON)) dockerapi.ContainerJSON { return dkContainer(name, opts...) }
+	ended := func(code int) func(*dockerapi.ContainerJSON) {
+		return func(c *dockerapi.ContainerJSON) { c.State.Status, c.State.Running, c.State.ExitCode = "exited", false, code }
+	}
+	again := func(n int) func(*dockerapi.ContainerJSON) { return func(c *dockerapi.ContainerJSON) { c.RestartCount = n } }
+	got := endedLines(
+		[]dockerapi.ContainerJSON{made("db", dkRunning), made("app", dkRunning), made("old", dkRunning, again(3))},
+		[]dockerapi.ContainerJSON{
+			made("db", dkRunning), made("app", ended(0)), made("old", dkRunning, again(3)), made("job", ended(0)), made("web", ended(1)), made("loop", dkRunning, again(2)),
+			made("back", func(c *dockerapi.ContainerJSON) { c.State.Status, c.State.Restarting = "restarting", true }),
+			made("made", func(c *dockerapi.ContainerJSON) { c.State.Status = "created" }),
+		})
+	want := []string{"container app ran before and has ended", "container web has ended with exit status 1", "container loop keeps restarting", "container back keeps restarting"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the lines are %q, want %q", got, want)
+	}
+
+	h := newDKHost(t)
+	k := h.dk()
+	k.d.startGap = 50 * time.Millisecond
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop"}), func(c *dockerapi.ContainerJSON) {
+		c.State.StartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}))
+	first, err := k.composeContainersOf(context.Background(), "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.docker.put(dkContainer("shop-web-1", ended(1), dkLabels(map[string]string{projectLabelName: "shop"})))
+	cs, err := k.onceStarted(context.Background(), "shop", first)
+	if err != nil || len(cs) != 1 || cs[0].State.Running {
+		t.Errorf("the containers are %+v (%v), want the one that has ended meanwhile", cs, err)
+	}
+}
+
 func TestCUUpChecksTheConfigThenRuns(t *testing.T) {
 	h := newDKHost(t)
 	p := cuProject(t, h)

@@ -166,3 +166,22 @@ test("a host on which Compose cannot run says why and disables what needs it", a
   for (const verb of ["Up", "Down", "Pull", "Restart"]) expect((within(blog).getByRole("button", { name: `${verb} blog` }) as HTMLButtonElement).disabled).toBe(true)
   expect(await axe(command.parentElement!)).toHaveNoViolations()
 })
+
+test.each([
+  ["says what did not go on running", ["container blog-web-1 keeps restarting"]],
+  ["says nothing of what runs", undefined],
+])("an up that completed %s", async (_name, ended) => {
+  const change = { id: "c1", hostId: "h1", action: "docker.compose.up", version: 1, class: "irreversible", state: "completed", error: null, revertDeadline: null, output: { project: "blog", containers: [], ended } }
+  ptRender(ptProjects(), {
+    "POST /api/v1/hosts/h1/actions/docker.compose.up/v1/apply": { body: change },
+    "GET /api/v1/changes/c1": { body: change },
+  })
+  await ptProject("blog")
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Up blog" }))
+  const dialog = await screen.findByRole("dialog", { name: "Start project blog" })
+  await user.click(await within(dialog).findByRole("button", { name: "Apply" }))
+  await within(dialog).findByText("Change completed.")
+  if (ended === undefined) expect(within(dialog).queryByText("Not everything goes on running")).toBeNull()
+  else expect(await within(dialog).findByText("container blog-web-1 keeps restarting")).toBeTruthy()
+})
