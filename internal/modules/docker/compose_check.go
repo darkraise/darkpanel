@@ -165,7 +165,11 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput, b
 	if err := k.validateConfig(ctx, row.Name, cfg, built); err != nil {
 		return composeRun{}, err
 	}
-	return composeRun{Project: row, EnvFiles: k.envFiles(row), Profiles: profiles, Hash: hash, Changed: k.filesChanged(row, hash), Config: cfg, Resolved: res.Stdout, Notes: k.pathNotes(row, containers)}, nil
+	notes, err := k.pathNotes(ctx, row, containers)
+	if err != nil {
+		return composeRun{}, err
+	}
+	return composeRun{Project: row, EnvFiles: k.envFiles(row), Profiles: profiles, Hash: hash, Changed: k.filesChanged(row, hash), Config: cfg, Resolved: res.Stdout, Notes: notes}, nil
 }
 
 // checkServiceEnvFiles names an env_file that a failed `config` needs for a

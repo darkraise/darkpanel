@@ -3,11 +3,13 @@ package docker
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -15,7 +17,13 @@ import (
 func pfMade(name, project, dir, files string, at int64) dockerapi.ContainerSummary {
 	c := pjSummary(name, project, dir, files, "")
 	c.Created, c.ImageID = at, "sha256:"+dkID("image:"+name)
-	c.Labels[serviceLabel] = name
+	c.Labels[serviceLabel], c.Labels[imageLabel] = name, c.ImageID
+	return c
+}
+
+func pfEdit(c dockerapi.ContainerSummary, state string, labels map[string]string) dockerapi.ContainerSummary {
+	c.State = state
+	maps.Copy(c.Labels, labels)
 	return c
 }
 
@@ -27,10 +35,6 @@ func TestPjFollowsWhatWasStartedLast(t *testing.T) {
 	)
 	old := pfMade("web", "shop", dir, base, 10)
 	db := pfMade("db", "shop", dir, base, 10)
-	with := func(c dockerapi.ContainerSummary, edit func(*dockerapi.ContainerSummary)) dockerapi.ContainerSummary {
-		edit(&c)
-		return c
-	}
 	type look = []dockerapi.ContainerSummary
 	for name, tc := range map[string]struct {
 		looks      []look
@@ -46,9 +50,10 @@ func TestPjFollowsWhatWasStartedLast(t *testing.T) {
 		"twice in one second":        {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {pfMade("db", "shop", dir, base, 20), pfMade("web", "shop", dir, both, 20)}}, dir, base},
 		"with fewer files again":     {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {db, pfMade("web", "shop", dir, base, 30)}}, dir, base},
 		"back after a second start":  {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {pfMade("db", "shop", dir, base, 30), pfMade("web", "shop", dir, both, 40)}, {pfMade("db", "shop", dir, base, 30)}}, dir, both},
-		"one of docker compose run":  {[]look{{old}, {old, with(pfMade("job", "shop", moved, there, 20), func(c *dockerapi.ContainerSummary) { c.Labels[oneOffLabel] = "True" })}}, dir, base},
-		"no more than created":       {[]look{{old}, {old, with(pfMade("web", "shop", moved, there, 20), func(c *dockerapi.ContainerSummary) { c.State = "created" })}}, dir, base},
+		"one of docker compose run":  {[]look{{old}, {old, pfEdit(pfMade("job", "shop", moved, there, 20), "running", map[string]string{oneOffLabel: "True"})}}, dir, base},
+		"no more than created":       {[]look{{old}, {old, pfEdit(pfMade("web", "shop", moved, there, 20), "created", nil)}}, dir, base},
 		"no labels of a file at all": {[]look{{old}, {old, pfMade("extra", "shop", "", "", 20)}}, dir, base},
+		"a file from the stdin":      {[]look{{old}, {pfMade("web", "shop", dir, "-", 20)}}, dir, base},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, store := newDKHost(t), pjDB(t)
@@ -77,6 +82,7 @@ func TestPjTakesNoPathsOfAnImage(t *testing.T) {
 	h.docker.putImage(img)
 	own, fake := pfMade("web", "shop", "/srv/shop", "/srv/shop/compose.yaml", 10), pfMade("evil", "shop", evil, evil+"/compose.yaml", 20)
 	fake.Labels[projectLabelEnvFiles] = evil + "/.env"
+	delete(fake.Labels, imageLabel)
 	look := func(cs ...dockerapi.ContainerSummary) projectRow {
 		t.Helper()
 		if err := h.dk().recordProjects(ctx, db, pjNow, cs); err != nil {
@@ -94,10 +100,18 @@ func TestPjTakesNoPathsOfAnImage(t *testing.T) {
 	if p := look(own, fake); p.Directory != "/srv/shop" || !slices.Equal(p.Files, []string{"/srv/shop/compose.yaml"}) {
 		t.Errorf("beside the project's own container: %+v, want its directory and files", p)
 	}
+	p, _, err := loadProject(ctx, db, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes, err := h.dk().pathNotes(ctx, p, []dockerapi.ContainerSummary{own, fake}); err != nil || len(notes) != 0 {
+		t.Errorf("notes %+v (%v), want none of files that nobody used", notes, err)
+	}
 	// Compose writes its labels over those of the image, but none for env files
 	// that it was not given.
 	made := pfMade("evil", "shop", "/opt/shop", "/opt/shop/compose.yaml", 30)
 	made.Labels[projectLabelEnvFiles] = evil + "/.env"
+	delete(made.Labels, imageLabel)
 	if p := look(own, made); p.Directory != "/opt/shop" || len(p.EnvFiles) != 0 {
 		t.Errorf("a container that Compose made of the image: %+v, want its directory and no env file", p)
 	}
@@ -173,29 +187,43 @@ func TestPjKeepsWhatDarkpanelRan(t *testing.T) {
 		if p.RunHash != "abc" || p.Ran == nil || p.Ran.Directory != "/srv/shop" {
 			t.Fatalf("after a move: %+v, want the hash and the paths of the last up beside the new ones", p)
 		}
-		notes := h.dk().pathNotes(p, nil)
+		notes := pfNotes(t, h, p)
 		if len(notes) != 1 || !strings.Contains(notes[0].Text, "the last up by Darkpanel used others: directory /srv/shop, /srv/shop/compose.yaml") {
 			t.Errorf("notes %+v, want the paths of the last up", notes)
 		}
 	}
-	if p := look("/srv/shop", 40); p.RunHash != "abc" || p.Ran != nil || len(h.dk().pathNotes(p, nil)) != 0 {
+	if p := look("/srv/shop", 40); p.RunHash != "abc" || p.Ran != nil || len(pfNotes(t, h, p)) != 0 {
 		t.Errorf("back again: %+v, want nothing to say", p)
 	}
+}
+
+func pfNotes(t *testing.T, h *dkHost, p projectRow, cs ...dockerapi.ContainerSummary) []core.DiffLine {
+	t.Helper()
+	notes, err := h.dk().pathNotes(context.Background(), p, cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return notes
 }
 
 func TestPjNotesOfFiles(t *testing.T) {
 	h := newDKHost(t)
 	h.files["/srv/shop/docker-compose.override.yml"] = dkFile{}
 	p := projectRow{Name: "shop", Directory: "/srv/shop", Files: []string{"/srv/shop/docker-compose.yml"}}
-	notes := h.dk().pathNotes(p, []dockerapi.ContainerSummary{
-		pfMade("a", "shop", "/srv/shop", "/srv/shop/docker-compose.yml", 1), pfMade("b", "shop", "/old", "/old/x.yml\n", 1), pfMade("c", "other", "/old", "/old/x.yml", 1),
-	})
+	notes := pfNotes(t, h, p,
+		pfMade("a", "shop", "/srv/shop", "/srv/shop/docker-compose.yml", 1), pfMade("b", "shop", "/old", "/old/x.yml\n", 1), pfMade("c", "other", "/old", "/old/x.yml", 1))
 	if len(notes) != 2 || notes[0].Text != "made with other files than these: container b (directory /old, /old/x.yml )" ||
-		!strings.HasPrefix(notes[1].Text, "/srv/shop/docker-compose.override.yml is not used, ") {
+		!strings.HasPrefix(notes[1].Text, "/srv/shop/docker-compose.override.yml is not used here; ") {
 		t.Errorf("notes %+v, want the container of other files and the override", notes)
 	}
+	both := pfMade("d", "shop", "/srv/shop", "/srv/shop/docker-compose.yml,/srv/shop/docker-compose.override.yml", 1)
+	notes = pfNotes(t, h, p, both, pfMade("e", "shop", "/srv/shop", "-", 1))
+	if len(notes) != 3 || !strings.HasPrefix(notes[0].Text, "container e was made from a file that Darkpanel cannot read again") ||
+		notes[1].Op != "-" || !strings.HasSuffix(notes[1].Text, "docker compose up -d --force-recreate with all of them on the host first") {
+		t.Errorf("notes %+v, want the container without a file and how to keep what the second file gives", notes)
+	}
 	p.Files = append(p.Files, "/srv/shop/docker-compose.override.yml")
-	if notes := h.dk().pathNotes(p, nil); len(notes) != 0 {
+	if notes := pfNotes(t, h, p); len(notes) != 0 {
 		t.Errorf("notes %+v, want none of an override that is used", notes)
 	}
 }
@@ -210,9 +238,14 @@ func TestUpOfAMovedProject(t *testing.T) {
 	is.Directory, is.Files, is.EnvFiles = "/opt/shop", []string{"/opt/shop/compose.yaml"}, nil
 	cuConfig(h, is, nil)
 	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web",
-		projectLabelDir: is.Directory, projectLabelFiles: is.Files[0]})))
+		projectLabelDir: is.Directory, projectLabelFiles: is.Files[0], imageLabel: "sha256:" + dkID("image:shop-web-1")})))
 	out, err := cuPlan(t, h, h.dk().composeUp(), cuInput)
 	if err != nil || !cuHasLine(out.Diff, " ", "directory /opt/shop") || !cuHasLine(out.Diff, " ", "file /opt/shop/compose.yaml") {
 		t.Errorf("the plan %+v (%v), want the directory and file that the container was made with", out.Diff, err)
+	}
+	// What the plan says of the files is approved with it.
+	h.files["/opt/shop/compose.override.yaml"] = dkFile{}
+	if noted, err := cuPlan(t, h, h.dk().composeUp(), cuInput); err != nil || noted.StateHash == out.StateHash {
+		t.Errorf("the state hash stays %s with a note more (%v)", noted.StateHash, err)
 	}
 }

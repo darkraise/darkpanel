@@ -40,7 +40,10 @@ func (p projectPaths) sameFiles(o projectPaths) bool {
 }
 
 // named reports whether the labels that p was read from name a directory and files.
-func (p projectPaths) named() bool { return p.Directory != "" && len(p.Files) > 0 }
+// Of a file that Compose read from its stdin they have "-".
+func (p projectPaths) named() bool {
+	return filepath.IsAbs(p.Directory) && len(p.Files) > 0 && !slices.ContainsFunc(p.Files, func(f string) bool { return !filepath.IsAbs(f) })
+}
 
 func (p projectPaths) String() string {
 	return strings.Map(func(r rune) rune {
@@ -146,6 +149,7 @@ func (k dk) startedWith(ctx context.Context, was projectRow, found bool, cs []do
 		}
 		cs = slices.DeleteFunc(slices.Clone(cs), inStacks)
 	}
+	// Docker lists the last one first, also of those made in one second.
 	cs = slices.SortedStableFunc(slices.Values(cs), func(a, b dockerapi.ContainerSummary) int {
 		return cmp.Or(cmp.Compare(oneOff(a), oneOff(b)), cmp.Compare(b.Created, a.Created))
 	})
@@ -163,7 +167,6 @@ func (k dk) startedWith(ctx context.Context, was projectRow, found bool, cs []do
 		return row, nil
 	}
 	for _, c := range cs {
-		// Docker lists the last one first, also of those made in one second.
 		if found && (oneOff(c) == 1 || c.Created < was.Made) {
 			break
 		}
@@ -206,7 +209,7 @@ func inStacks(c dockerapi.ContainerSummary) bool {
 
 // oneOff is 1 for a container of docker compose run and 0 for any other.
 func oneOff(c dockerapi.ContainerSummary) int {
-	if strings.EqualFold(c.Labels[oneOffLabel], "true") {
+	if isOneOff(c.Labels) {
 		return 1
 	}
 	return 0
@@ -228,6 +231,7 @@ func (k dk) pathsByCompose(ctx context.Context, c dockerapi.ContainerSummary) (p
 	if p = labelPaths(c.Labels); !p.named() {
 		return p, false, nil
 	}
+	itsID := c.Labels[imageLabel] != "" && c.Labels[imageLabel] == c.ImageID
 	img, err := k.d.docker.InspectImage(ctx, c.ImageID)
 	switch {
 	case dockerapi.IsNotFound(err):
@@ -246,7 +250,7 @@ func (k dk) pathsByCompose(ctx context.Context, c dockerapi.ContainerSummary) (p
 		p.EnvFiles = []string{}
 	}
 	theImages := c.Labels[projectLabelDir] == its[projectLabelDir] && c.Labels[projectLabelFiles] == its[projectLabelFiles]
-	return p, !theImages || c.Labels[imageLabel] != "" && c.Labels[imageLabel] == c.ImageID, nil
+	return p, !theImages || itsID, nil
 }
 
 // real is p with the paths that its symlinks lead to: Compose names the directory as
@@ -291,32 +295,48 @@ var (
 // pathNotes say where the directory and files of p are not all there is to it: the
 // last up by Darkpanel had others, a container of the project in cs was made with
 // others, or there is an override file that p does not have.
-func (k dk) pathNotes(p projectRow, cs []dockerapi.ContainerSummary) []core.DiffLine {
+func (k dk) pathNotes(ctx context.Context, p projectRow, cs []dockerapi.ContainerSummary) ([]core.DiffLine, error) {
 	var lines []core.DiffLine
 	if p.Ran != nil {
 		lines = append(lines, core.DiffLine{Op: "-", Text: "the last up by Darkpanel used others: " + p.Ran.String() +
 			"; the project was started with the directory and files above since"})
 	}
-	others := map[string][]string{}
+	others, more := map[string][]string{}, map[string]bool{}
 	for _, c := range cs {
-		if o := labelPaths(c.Labels); c.Labels[projectLabelName] == p.Name && o.named() && !o.sameFiles(p.paths()) && !k.real(o).sameFiles(p.paths()) {
+		o := labelPaths(c.Labels)
+		if c.Labels[projectLabelName] != p.Name || o.sameFiles(p.paths()) {
+			continue
+		}
+		if o.Directory != "" && len(o.Files) > 0 && !o.named() {
+			lines = append(lines, core.DiffLine{Op: " ", Text: "container " + projectContainerName(c.Names) +
+				" was made from a file that Darkpanel cannot read again, such as the standard input of docker compose -f -"})
+			continue
+		}
+		if o, ok, err := k.pathsByCompose(ctx, c); err != nil {
+			return nil, err
+		} else if at := k.real(o); ok && !at.sameFiles(p.paths()) {
 			o.EnvFiles = nil
 			others[o.String()] = append(others[o.String()], projectContainerName(c.Names))
+			more[o.String()] = len(at.Files) > len(p.Files) && !slices.ContainsFunc(p.Files, func(f string) bool { return !slices.Contains(at.Files, f) })
 		}
 	}
 	for _, o := range slices.Sorted(maps.Keys(others)) {
 		slices.Sort(others[o])
-		lines = append(lines, core.DiffLine{Op: " ", Text: "made with other files than these: container " + strings.Join(others[o], ", ") + " (" + o + ")"})
+		line := core.DiffLine{Op: " ", Text: "made with other files than these: container " + strings.Join(others[o], ", ") + " (" + o + ")"}
+		if more[o] {
+			line.Op, line.Text = "-", line.Text+"; to keep what the additional ones give, run docker compose up -d --force-recreate with all of them on the host first"
+		}
+		lines = append(lines, line)
 	}
 	if len(p.Files) == 1 && filepath.Dir(p.Files[0]) == p.Directory && slices.Contains(defaults, filepath.Base(p.Files[0])) {
 		for _, name := range overrides {
 			path := filepath.Join(p.Directory, name)
 			if _, err := k.d.lstat(path); err == nil {
-				lines = append(lines, core.DiffLine{Op: "-", Text: path + " is not used, because no container was started with it; " +
-					"docker compose up -d in that directory reads it, and Darkpanel then does too"})
+				lines = append(lines, core.DiffLine{Op: "-", Text: path + " is not used here; docker compose up -d in that directory reads it, " +
+					"and Darkpanel does too once a container was made with it"})
 				break
 			}
 		}
 	}
-	return lines
+	return lines, nil
 }

@@ -396,7 +396,14 @@ func TestCCPrepareChecksTheDefaultEnvFile(t *testing.T) {
 func TestCCPrepareRefusesRelativePaths(t *testing.T) {
 	h := newDKHost(t)
 	ccProject(t, h, "shop")
-	ccDiscover(t, h, "rel", "srv/rel", []string{"srv/rel/compose.yaml"}, nil)
+	ccDiscover(t, h, "rel", "/srv/rel", []string{"/srv/rel/compose.yaml"}, nil)
+	// An earlier release recorded what the labels had, whatever it was.
+	if err := h.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE docker_projects SET directory = 'srv/rel', files_json = '["srv/rel/compose.yaml"]' WHERE name = 'rel'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	_, err := ccPrepare(h, "rel", nil)
 	ccRefused(t, err, errcode.DockerComposeUnavailable, "srv/rel", "not absolute")
 }
