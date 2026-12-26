@@ -451,7 +451,7 @@ func TestAnswersStayShort(t *testing.T) {
 	for i := range keys {
 		changed[fmt.Sprintf("x-%d%s", i, strings.Repeat("x", 500))] = json.RawMessage("1")
 	}
-	diff := serviceDiff(map[string]map[string]json.RawMessage{"web": {}}, map[string]map[string]json.RawMessage{"web": changed})
+	diff := serviceDiff(map[string]map[string]json.RawMessage{"web": {}}, map[string]map[string]json.RawMessage{"web": changed}, nil)
 	if n := size(diff); n > 32<<10 || !says(diff, fmt.Sprintf("and %d more)", keys-maxNamed)) {
 		t.Errorf("a service with %d new keys takes %d bytes, want at most 32 KiB and the rest counted: %.300v", keys, n, diff)
 	}

@@ -1205,6 +1205,61 @@ func TestDeployPlanNamesServicesWithAnotherEnv(t *testing.T) {
 	plan("without an answer of Docker", c3, "service web"+perhaps, same)
 }
 
+// A deploy's plan compares with what the containers run, which is not what the
+// deployed commit names after an undo or with a new env value, and says what an
+// undo does not put back.
+func TestPlansNameWhatRuns(t *testing.T) {
+	const file = "services:\n  web:\n    image: nginx:1\n  db:\n    image: db:${TAG}\n"
+	const (
+		moved   = "service db: image changed"
+		another = "service db runs another image than commit "
+	)
+	r := newDeployRig(t)
+	tag := func(v string) {
+		r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"TAG": v}})
+	}
+	plan := func(when string, want, not []string) {
+		t.Helper()
+		pv, err := r.planDeploy("shop", c1)
+		if err != nil {
+			t.Fatal(when, err)
+		}
+		for _, text := range want {
+			if !says(pv.Diff, text) {
+				t.Errorf("%s the plan says %+v, want %q", when, pv.Diff, text)
+			}
+		}
+		for _, text := range not {
+			if says(pv.Diff, text) {
+				t.Errorf("%s the plan says %+v, not wanted: %q", when, pv.Diff, text)
+			}
+		}
+		r.leaks([]string{"8-S3CRET", "9-S3CRET"}, pv)
+	}
+	tag("8-S3CRET")
+	r.w.commit(c1, map[string]string{"compose.yaml": file})
+	plan("of a first deploy", nil, []string{dataStays, "no container"})
+	r.mustDeploy("shop", c1)
+	plan("after a deploy", []string{"service web is unchanged", "service db is unchanged"}, []string{dataStays, moved, another})
+	tag("9-S3CRET")
+	plan("with a new tag", []string{moved, another, dataStays}, nil)
+
+	tag("8-S3CRET")
+	delete(r.w.containers, "shop-web")
+	plan("without a container", []string{"service web has no container and gets one", "service db is unchanged"}, []string{"service web is unchanged", dataStays})
+	scaled := file + "  job:\n    image: job:1\n    scale: 0\n  off:\n    image: off:1\n    deploy:\n      replicas: 0\n"
+	r.w.archives[c1] = map[string]string{"compose.yaml": scaled}
+	r.mustDeploy("shop", c1)
+	delete(r.w.containers, "shop-job")
+	delete(r.w.containers, "shop-off")
+	plan("of services that want none", []string{"service job is unchanged", "service off is unchanged"}, []string{"no container"})
+
+	pv, err := r.planUpdate("shop")
+	if err != nil || !says(pv.Diff, dataStays) {
+		t.Errorf("the plan of an update says %+v (%v), want %q", pv.Diff, err, dataStays)
+	}
+}
+
 // The hash Compose writes on a container covers what the service's env_file
 // holds, as if the Compose file did.
 func TestConfigHashesCoverAnEnvFile(t *testing.T) {

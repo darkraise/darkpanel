@@ -505,7 +505,19 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 	if err := markGiven(ctx, env, r.Name, cfg, old); err != nil {
 		return nil, core.Definite(err)
 	}
-	diff = append(diff, firstLines(serviceDiff(old, next), "lines about services")...)
+	var without map[string]bool
+	if known {
+		runs, err := update.Capture(ctx, h.m.updateDeps(env), st.project)
+		if err != nil {
+			env.Log.Debug("stacks: the images a stack runs are unknown", "stack", r.Name, "error", err)
+		} else {
+			var other []core.DiffLine
+			if other, without = asRun(r.Name, from, old, runs); len(other) > 0 {
+				diff = append(diff, firstLines(other, "lines about images")...)
+			}
+		}
+	}
+	diff = append(diff, firstLines(serviceDiff(old, next, without), "lines about services")...)
 	wait := h.m.healthWait(r)
 	if from == "" {
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, "+
@@ -513,8 +525,63 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 	} else {
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, commit %s "+
 			"and the images the services ran are put back; an undo does the same", wait, short(from))})
+		if imagesChange(old, next) {
+			diff = append(diff, core.DiffLine{Op: " ", Text: dataStays})
+		}
 	}
 	return diff, nil
+}
+
+// dataStays is what the plan of a deploy or an update says when images change.
+const dataStays = "an undo puts the images back, not the data: a database that a newer version converted may not start with the old image, " +
+	"so take a backup first"
+
+// imagesChange reports whether a service of old, the services that run, gets
+// another image in next. When old is not known one may.
+func imagesChange(old, next map[string]map[string]json.RawMessage) bool {
+	if old == nil {
+		return true
+	}
+	for name, was := range old {
+		if now, ok := next[name]; ok && !sameValue(was["image"], now["image"]) {
+			return true
+		}
+	}
+	return false
+}
+
+// asRun gives the services of old, those of the deployed commit from of stack
+// name, the image names that their containers in runs have, with a line for each
+// that had another one. without are the services that should have a container and
+// have none.
+func asRun(name, from string, old map[string]map[string]json.RawMessage, runs update.Record) (lines []core.DiffLine, without map[string]bool) {
+	without = map[string]bool{}
+	for _, service := range slices.Sorted(maps.Keys(old)) {
+		s := old[service]
+		ran, ok := runs.Services[service]
+		if !ok {
+			without[service] = !scaledToNone(s)
+			continue
+		}
+		var image string
+		_ = json.Unmarshal(s["image"], &image)
+		if cmp.Or(image, name+"-"+service) == ran.Ref {
+			continue
+		}
+		s["image"], _ = json.Marshal(ran.Ref)
+		lines = append(lines, core.DiffLine{Op: " ", Text: "service " + cut(service) + " runs another image than commit " + short(from) +
+			" names now, as after an undo or a changed env value"})
+	}
+	return lines, without
+}
+
+// scaledToNone reports whether the files ask for no container of service s.
+func scaledToNone(s map[string]json.RawMessage) bool {
+	var deploy struct {
+		Replicas *int `json:"replicas"`
+	}
+	_ = json.Unmarshal(s["deploy"], &deploy)
+	return string(s["scale"]) == "0" || deploy.Replicas != nil && *deploy.Replicas == 0
 }
 
 // noBuilds is why a service with a build section needs an image from elsewhere:
@@ -849,8 +916,9 @@ func sameValue(a, b json.RawMessage) bool {
 }
 
 // serviceDiff names the services added, removed and changed between old
-// and next, and the keys that changed: never a value.
-func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLine {
+// and next, and the keys that changed: never a value. without are those of old
+// that lack a container.
+func serviceDiff(old, next map[string]map[string]json.RawMessage, without map[string]bool) []core.DiffLine {
 	var diff []core.DiffLine
 	for _, name := range slices.Sorted(maps.Keys(next)) {
 		was, ok := old[name]
@@ -877,7 +945,11 @@ func serviceDiff(old, next map[string]map[string]json.RawMessage) []core.DiffLin
 			slices.Sort(changed)
 			diff = append(diff, changedLine(name, changed))
 		}
-		if sameValue(was["image"], now["image"]) && len(changed) == 0 {
+		switch {
+		case !sameValue(was["image"], now["image"]) || len(changed) > 0:
+		case without[name] && !scaledToNone(now):
+			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + cut(name) + " has no container and gets one"})
+		default:
 			diff = append(diff, core.DiffLine{Op: " ", Text: "service " + cut(name) + " is unchanged"})
 		}
 	}

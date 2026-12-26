@@ -36,6 +36,8 @@ const MAX_RELEASE_REASON = 500
 // OPEN_EFFECT is the id of the button that resolves a change's first open effect.
 export const OPEN_EFFECT = "open-effect"
 
+// The actions whose undo starts the images of before on the data as it is now.
+const PUTS_IMAGES_BACK = new Set(["stacks.stack.deploy", "stacks.stack.update", "docker.compose.update", "databases.instance.update"])
 
 function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () => void; onDone: (message: string) => void }) {
   const client = useQueryClient()
@@ -67,6 +69,13 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
             Darkpanel runs the change's inverse. It refuses when something since then stands in the way.
           </DialogDescription>
         </DialogHeader>
+        {PUTS_IMAGES_BACK.has(change.action) && (
+          <Alert variant="warning">
+            <AlertDescription>
+              An undo puts images back, not data. A database that a newer version converted may not start with the old image: take a backup first.
+            </AlertDescription>
+          </Alert>
+        )}
         {error !== null && (
           <Alert variant="destructive" role="alert">
             <AlertDescription className="wrap-anywhere">

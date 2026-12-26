@@ -250,6 +250,13 @@ as a plain file that holds its target. A plan made while a fetch or a deploy
 of the same stack is running waits up to 10 seconds for it to end, and is then
 refused with `core.change_busy`.
 
+The plan compares with what the containers run. It says so when a service runs
+another image than the deployed commit names, as after an undo that failed, and
+when one has no container. When an image changes, take a [backup](backups.md#plans)
+first: a rollback and an undo put the images back, not the data, and a database
+that a newer version converted may not start with the old image. Then restore the
+backup after the undo.
+
 The plan compares what the files declare, so it does not follow a shared network,
 such as that of a VPN. Compose makes each service of the stack that uses the network
 of another one anew along with that one, though the plan may call it unchanged.
@@ -386,7 +393,8 @@ policy on the checkout of an untrusted stack, pulls the images that
 each service, and runs
 `docker compose up -d --no-build --remove-orphans`, then waits as a deploy
 does. When the containers do not run healthy, it tags the recorded images
-again and starts them before it reports the failure. A stack never deployed
+again and starts them before it reports the failure. That puts no data back, as
+[after a deploy](#deploying). A stack never deployed
 is refused, and so is one whose checkout holds another commit than the
 deployed one, as a failed rollback can leave it: deploy a commit to set it
 again. An update adds no row to the deploy history.
@@ -556,7 +564,7 @@ puts the images the services ran back and starts them, or for a first deploy
 removes the containers as a delete does. The undo of an update puts the
 images the services ran back at the same commit, after the policy check for
 an untrusted stack. Both start exactly the images that ran before, whatever the
-files and the env values name now. Both are refused before they start, and leave the stack as
+files and the env values name now, on the data as it is now. Both are refused before they start, and leave the stack as
 it is, when an image the services ran is no longer on the host, for example
 after an image prune (`docker.image_gone`), when the policy refuses what they
 would run, or when a data directory it mounts is a file or a link

@@ -66,6 +66,16 @@ test("undo asks first and stores the answered change", async () => {
   expect(screen.queryByRole("dialog")).toBeNull()
 })
 
+test.each([
+  ["stacks.stack.deploy", true],
+  ["docker.compose.update", true],
+  ["cdx.rule.set", false],
+])("the undo of %s says whether data stays converted", async (action, said) => {
+  cacRender(cacChange({ action }))
+  await userEvent.setup().click(screen.getByRole("button", { name: "Undo" }))
+  expect(within(screen.getByRole("dialog", { name: "Undo this change?" })).queryByText(/puts images back, not data/) !== null).toBe(said)
+})
+
 const soon = () => new Date(Date.now() + 90_000).toISOString()
 
 test("a change that waits for a word is confirmed on its page", async () => {

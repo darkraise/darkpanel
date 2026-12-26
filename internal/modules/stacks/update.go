@@ -169,7 +169,7 @@ func (h stackUpdate) plan(ctx context.Context, env core.Env, in UpdateInput) (co
 		diff = append(diff, core.DiffLine{Op: " ", Text: "stack " + r.Name + " is trusted with root: the untrusted stack policy is not checked"})
 	}
 	diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, the images they ran "+
-		"are put back; an undo does the same", h.m.healthWait(r))})
+		"are put back; an undo does the same", h.m.healthWait(r))}, core.DiffLine{Op: " ", Text: dataStays})
 	fields, _ := json.Marshal(r.fields)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%t\x00%s\x00%s", r.Name, commit, r.Trusted, fields, r.SecretsTag))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:])}, nil
