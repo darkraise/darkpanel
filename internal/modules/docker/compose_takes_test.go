@@ -30,7 +30,7 @@ func takesContainer(c *dockerapi.ContainerJSON) {
 		{Type: "bind", Source: "/srv/shop/key", Destination: "/run/secrets/key"},
 		{Type: "volume", Name: "shop_kept", Destination: "/of/the/image"},
 	}
-	c.Config.Volumes = map[string]struct{}{"/of/the/image": {}}
+	c.Config.Volumes = map[string]struct{}{"/of/the/image": {}, "/other": {}}
 	c.NetworkSettings.Networks = map[string]*dockerapi.EndpointSettings{"shop_default": {}}
 }
 
@@ -60,7 +60,7 @@ func TestTakenLines(t *testing.T) {
 
 	c.NetworkSettings.Networks["elsewhere"] = &dockerapi.EndpointSettings{}
 	want := `-service web loses what the project's files do not declare: published port of Docker's choice (53/udp), published port 8080 (80/tcp), ` +
-		`published port 9000-9010 on 127.0.0.1 (90/tcp), mount of /srv/shop/data at /data, mount of shop_files at /files, mount of /srv/shop/key at /run/secrets/key, ` +
+		`published port 9000-9010 on 127.0.0.1 (90/tcp), mount of /srv/shop/data at /data, mount of shop_files at /files, the unnamed volume at /cache with its data, mount of /srv/shop/key at /run/secrets/key, ` +
 		`memory limit of 64 MiB, CPU limit of 0.333, process limit of 50
 -service web loses network elsewhere, which the project's files do not declare; add it to them to keep it
 -service web loses network shop_default, which the project's files do not declare; add it to them to keep it`
@@ -95,7 +95,7 @@ func TestUpNamesWhatItTakesAway(t *testing.T) {
 	}
 	for _, want := range []core.DiffLine{
 		{Op: "-", Text: "service web loses what the project's files do not declare: published port of Docker's choice (53/udp), published port 9000-9010 on 127.0.0.1 (90/tcp), " +
-			"mount of /srv/shop/data at /data, mount of shop_files at /files, mount of /srv/shop/key at /run/secrets/key, memory limit of 64 MiB, CPU limit of 0.333, process limit of 50"},
+			"mount of /srv/shop/data at /data, mount of shop_files at /files, the unnamed volume at /cache with its data, mount of /srv/shop/key at /run/secrets/key, memory limit of 64 MiB, CPU limit of 0.333, process limit of 50"},
 		{Op: " ", Text: "container shop-debug-1 stays as it is: the project's files declare no service debug with its profiles"},
 		{Op: " ", Text: "containers are created or recreated; a recreated container loses its writable layer and the networks it was connected to by hand"},
 	} {

@@ -54,7 +54,11 @@ func takenLines(service string, given compose.Given, cs []dockerapi.ContainerJSO
 				continue
 			}
 			switch {
-			case m.Type != "bind" && m.Type != "volume", m.Type == "volume" && len(m.Name) == 64:
+			case m.Type != "bind" && m.Type != "volume":
+			case m.Type == "volume" && len(m.Name) == 64:
+				if !ok && !given.Inherits {
+					add(&gone, "the unnamed volume at %s with its data", m.Destination)
+				}
 			case !ok && !given.Inherits:
 				add(&gone, "mount of %s at %s", has, m.Destination)
 			case ok && declared != "" && path.Clean(declared) != path.Clean(has):
