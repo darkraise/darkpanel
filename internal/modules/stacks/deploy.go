@@ -455,7 +455,10 @@ func (h deploy) resolve(ctx context.Context, st stackCtx, r row, commit string) 
 // its archive lacks, the policy preview of an untrusted stack, the data
 // directories and the service diff.
 func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, from, commit, last string) ([]core.DiffLine, error) {
-	cfg, missing, err := h.resolve(ctx, st, r, commit)
+	var unset []string
+	looked := st
+	looked.unset = &unset
+	cfg, missing, err := h.resolve(ctx, looked, r, commit)
 	if err != nil {
 		return nil, err
 	}
@@ -518,6 +521,7 @@ func (h deploy) preview(ctx context.Context, env core.Env, st stackCtx, r row, f
 		}
 	}
 	diff = append(diff, firstLines(serviceDiff(old, next, without), "lines about services")...)
+	diff = append(diff, unsetLines(unset)...)
 	wait := h.m.healthWait(r)
 	if from == "" {
 		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("when the containers do not run healthy within %s, "+
@@ -582,6 +586,50 @@ func scaledToNone(s map[string]json.RawMessage) bool {
 	}
 	_ = json.Unmarshal(s["deploy"], &deploy)
 	return string(s["scale"]) == "0" || deploy.Replicas != nil && *deploy.Replicas == 0
+}
+
+// unsetVariable is Compose's warning about a variable without a value, whose
+// quotes its log format escapes.
+var unsetVariable = regexp.MustCompile(`The \\?"([A-Za-z_][A-Za-z0-9_]{0,99})\\?" variable is not set`)
+
+// unsetNames are the variables without a value that Compose named on stderr. One
+// that st's files write as a part of a word is "": a password with a $ in it looks
+// like that, and what follows the $ is not for everybody who may see a plan.
+func unsetNames(st stackCtx, stderr []byte) []string {
+	found := unsetVariable.FindAllSubmatch(stderr, -1)
+	if len(found) == 0 {
+		return nil
+	}
+	var text []byte
+	for _, f := range st.files {
+		b, _ := st.tree.ReadFile(path.Join(st.name, path.Base(st.dir), f))
+		text = append(append(text, '\n'), b...)
+	}
+	var names []string
+	for _, m := range found {
+		name := string(m[1])
+		if !regexp.MustCompile(`\$\{` + name + `\b|[\s"'=:/@,-]\$` + name + `\b`).Match(text) {
+			name = ""
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// unsetLines are the plan's lines about the variables that have no value.
+func unsetLines(names []string) []core.DiffLine {
+	var lines []core.DiffLine
+	for _, name := range names {
+		if name == "" {
+			lines = append(lines, core.DiffLine{Op: "~", Text: "a Compose file has a $ that Compose takes for a variable without a value, and leaves out with " +
+				"the name after it; write $$ for a $ in a text such as a password"})
+			continue
+		}
+		lines = append(lines, core.DiffLine{Op: "~", Text: "variable " + name + " has no value, so the containers get an empty text where the Compose files " +
+			"use it without a default; set it with Edit secrets first"})
+	}
+	return firstLines(lines, "variables without a value")
 }
 
 // noBuilds is why a service with a build section needs an image from elsewhere:
@@ -856,6 +904,9 @@ func runConfig(ctx context.Context, st stackCtx, format ...string) ([]byte, erro
 		}
 		return nil, errcode.New(errcode.DockerComposeUnavailable, fmt.Sprintf(
 			"docker compose config of stack %s failed with exit status %d; to see why, %s", st.name, res.ExitCode, look))
+	}
+	if st.unset != nil {
+		*st.unset = unsetNames(st, res.Stderr)
 	}
 	return res.Stdout, nil
 }

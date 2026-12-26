@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -231,6 +232,9 @@ func (w *world) archive(cmd core.Cmd, out io.Writer) error {
 	return tw.Close()
 }
 
+// noValue is a variable that no env file of the call has.
+var noValue = regexp.MustCompile(`\$\{?([A-Z_]+)`)
+
 // composeCall is a docker compose vector read back.
 type composeCall struct {
 	dir, project    string
@@ -310,7 +314,11 @@ func (w *world) compose(cmd core.Cmd) (core.CmdResult, error) {
 		if err != nil {
 			return core.CmdResult{ExitCode: 1, Stderr: []byte(err.Error())}, nil
 		}
-		return core.CmdResult{Stdout: cfg}, nil
+		var warned bytes.Buffer
+		for _, m := range noValue.FindAllSubmatch(cfg, -1) {
+			fmt.Fprintf(&warned, `time="2026-12-01T10:00:00Z" level=warning msg="The \"%s\" variable is not set. Defaulting to a blank string."`+"\n", m[1])
+		}
+		return core.CmdResult{Stdout: cfg, Stderr: warned.Bytes()}, nil
 	case c.verb == "config --hash *":
 		cfg, _, err := w.resolve(c)
 		if err != nil {
@@ -1258,6 +1266,44 @@ func TestPlansNameWhatRuns(t *testing.T) {
 	if err != nil || !says(pv.Diff, dataStays) {
 		t.Errorf("the plan of an update says %+v (%v), want %q", pv.Diff, err, dataStays)
 	}
+}
+
+// Compose fills a variable without a value with an empty text and only warns.
+func TestPlansNameVariablesWithoutAValue(t *testing.T) {
+	r := newDeployRig(t)
+	r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"DB_NAME": "S3CRET"}})
+	r.w.commit(c1, map[string]string{"compose.yaml": "services:\n  db:\n    image: db:1\n    environment:\n" +
+		"      A: ${DB_PASWORD}\n      B: ${DB_NAME}\n      C: ${DB_USER}\n      D: x${DB_USER}\n"})
+	named := func(diff []core.DiffLine) (names []string) {
+		for _, l := range diff {
+			if rest, ok := strings.CutPrefix(l.Text, "variable "); ok {
+				names = append(names, strings.Fields(rest)[0])
+			}
+		}
+		return names
+	}
+	check := func(want ...string) {
+		t.Helper()
+		pv, err := r.planDeploy("shop", c1)
+		if err != nil || !slices.Equal(named(pv.Diff), want) {
+			t.Errorf("the plan of a deploy says %+v (%v), want the variables %q", pv.Diff, err, want)
+		}
+		r.leaks([]string{"S3CRET"}, pv)
+	}
+	check("DB_PASWORD", "DB_USER")
+	r.mustDeploy("shop", c1)
+	if pv, err := r.planUpdate("shop"); err != nil || !slices.Equal(named(pv.Diff), []string{"DB_PASWORD", "DB_USER"}) {
+		t.Errorf("the plan of an update says %+v (%v), want both variables", pv.Diff, err)
+	}
+	r.done(refSecrets, SecretsInput{Name: "shop", Env: map[string]string{"DB_PASWORD": "S3CRET", "DB_USER": "S3CRET"}})
+	check()
+
+	r.w.commit(c2, map[string]string{"compose.yaml": "services:\n  db:\n    image: db:1\n    environment:\n      A: pa$FRAGMENT\n      B: $PLAIN\n"})
+	pv, err := r.planDeploy("shop", c2)
+	if err != nil || !slices.Equal(named(pv.Diff), []string{"PLAIN"}) || !says(pv.Diff, "write $$ for a $") {
+		t.Errorf("the plan says %+v (%v), want PLAIN named and a $ to be doubled", pv.Diff, err)
+	}
+	r.leaks([]string{"FRAGMENT"}, pv)
 }
 
 // The hash Compose writes on a container covers what the service's env_file

@@ -250,6 +250,13 @@ as a plain file that holds its target. A plan made while a fetch or a deploy
 of the same stack is running waits up to 10 seconds for it to end, and is then
 refused with `core.change_busy`.
 
+A variable that the Compose files use without a default and that has no value is
+an empty text for the containers. Compose only warns of it, and a database may set
+itself up without the password for good. The plan names each such variable, never a
+value: cancel, enter it under **Edit secrets** and plan again. A `$` that stands in
+the middle of a word, as in a password, is not named: Compose takes it for a
+variable too, so write `$$` for it.
+
 The plan compares with what the containers run. It says so when a service runs
 another image than the deployed commit names, as after an undo that failed, and
 when one has no container. When an image changes, take a [backup](backups.md#plans)

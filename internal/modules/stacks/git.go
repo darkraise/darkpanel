@@ -104,6 +104,9 @@ type stackCtx struct {
 	env []byte
 	// configTimeout, when set, replaces the constant.
 	configTimeout time.Duration
+	// unset, when set, gets the names of the variables that a config used and
+	// found neither a value nor a default for.
+	unset *[]string
 }
 
 func (st stackCtx) checkResolved(cfg []byte, repoDir, dataDir string) []Violation {
