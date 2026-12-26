@@ -96,9 +96,15 @@ function StaysDown({ detail }: { detail: ContainerDetail }) {
     <div className="flex min-w-0 flex-col gap-2">
       <p className="text-sm">After a restart of the host this container stays down.</p>
       {composed ? (
-        <p className="text-sm">Give its service restart: unless-stopped in the Compose file, then run Up.</p>
+        <>
+          <p className="text-sm">Give its service restart: unless-stopped in the Compose file, then run Up.</p>
+          <p className="text-sm">When the project is a stack, commit that to its repository and deploy it instead.</p>
+        </>
       ) : (
-        <CommandBlock label="To have Docker start it again, run on the host" text={`docker update --restart unless-stopped ${plainName(detail.name)}`} />
+        <>
+          <CommandBlock label="To have Docker start it again, run on the host" text={`docker update --restart unless-stopped ${plainName(detail.name)}`} />
+          <p className="text-sm">Docker refuses this for a container made with --rm: start it anew without that option.</p>
+        </>
       )}
     </div>
   )

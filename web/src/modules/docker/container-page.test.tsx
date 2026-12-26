@@ -142,7 +142,9 @@ test("a running container that a restart of the host leaves down says so, with w
     await screen.findByRole("region", { name: "Inspect" })
     expect(screen.queryByText(down) !== null).toBe(note)
     expect(screen.queryByText(command) !== null).toBe(run)
+    expect(screen.queryByText(/^Docker refuses this for a container made with --rm/) !== null).toBe(run)
     expect(screen.queryByText(/in the Compose file, then run Up/) !== null).toBe(note && !run)
+    expect(screen.queryByText(/^When the project is a stack, commit that/) !== null).toBe(note && !run)
     cleanup()
   }
 })

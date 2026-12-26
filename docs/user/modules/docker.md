@@ -314,7 +314,10 @@ again is shown as `restarting`: **Stop** ends the loop. Opening a container show
   has lost that one or that one is gone. One that runs with the restart policy
   `no`, as `docker run` sets without `--restart`, stays down after a restart of
   the host. The page says so; `docker update --restart unless-stopped <name>` on
-  the host changes it, or `restart: unless-stopped` in the Compose file;
+  the host changes it. Docker refuses this for a container made with `--rm`:
+  start it anew without that option. For a service of a Compose project, set
+  `restart: unless-stopped` in the Compose file and run `up`; for a
+  [stack](stacks.md), commit that to its repository and deploy it;
 - its logs, with a follow option. `docker.container.logs` reads the last
   lines: `tail` from 1 to 5000, 200 by default, `since` as an RFC 3339 time, and
   `timestamps`. Following uses the stream command
