@@ -1,4 +1,4 @@
-import type { ChannelKind, HostGroup, NotifyChannel, Severity } from "@/api/types"
+import type { AlertRule, ChannelKind, HostGroup, NotifyChannel, Severity } from "@/api/types"
 
 export const CHANNELS_QUERY_KEY = ["notify-channels"] as const
 
@@ -27,6 +27,16 @@ export function routingText(c: Pick<NotifyChannel, "minSeverity" | "kinds" | "gr
   const names = c.groupIds.map((id) => groups?.find((g) => g.id === id)?.name ?? id)
   const hosts = names.length === 0 ? "all hosts" : `${names.length === 1 ? "group" : "groups"} ${names.join(", ")}`
   return `${SEVERITY_TEXT[c.minSeverity]}, ${events}, ${hosts}`
+}
+
+const RANK: Record<Severity, number> = { info: 0, warning: 1, critical: 2 }
+
+// untold are the rules that are on and whose alerts surely reach no channel. A
+// channel for some host groups counts as one that takes them: only the
+// controller knows which hosts are in both.
+export function untold(rules: AlertRule[], channels: NotifyChannel[]): AlertRule[] {
+  const takes = (c: NotifyChannel, r: AlertRule) => c.enabled && RANK[r.severity] >= RANK[c.minSeverity] && (c.kinds.length === 0 || c.kinds.includes("alert.firing"))
+  return rules.filter((r) => r.enabled && !channels.some((c) => takes(c, r)))
 }
 
 export function lastDeliveryText(c: NotifyChannel, format: (at: string) => string): string {

@@ -94,6 +94,24 @@ test("no firing alert says so, and no rule shows the empty state", async () => {
   expect(screen.queryByRole("heading", { name: "Resolved in the last 24 hours" })).toBeNull()
 })
 
+test("rules whose alerts no channel takes are counted, with the way to the channels", async () => {
+  const channel = { id: "c1", kind: "ntfy", name: "phone", minSeverity: "warning", kinds: [], groupIds: [], enabled: true, createdAt: "2026-11-20T08:00:00Z", lastDelivery: null }
+  for (const [channels, text] of [
+    [[], "No channel takes the alerts of 3 rules; this page alone shows them. Notifications"],
+    [[{ ...channel, enabled: false }, { ...channel, kinds: ["change.failed"] }], "No channel takes the alerts of 3 rules; this page alone shows them. Notifications"],
+    [[{ ...channel, minSeverity: "critical", groupIds: ["g1"] }], "No channel takes the alerts of 2 rules; this page alone shows them. Notifications"],
+    [[channel], null],
+  ] as const) {
+    stub({ [route("notify.channel.list", "read")]: { body: { output: { channels } } } })
+    const { unmount } = renderWithProviders(<AlertsPage />)
+    await screen.findByRole("table", { name: "Alert rules" })
+    const link = screen.queryByRole("link", { name: "Notifications" })
+    expect(link?.parentElement?.textContent ?? null).toBe(text)
+    if (text !== null) expect(link?.getAttribute("href")).toBe("/settings/notifications")
+    unmount()
+  }
+})
+
 test("a read that fails says so and keeps the alerts, the rules and the focus", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   let down = false

@@ -54,6 +54,7 @@ async function boot(page: Page, { vp, theme }: Here, { who = "admin", hosts = wh
   await mockApi(page, { signedIn: true, m12: who === "admin" ? undefined : who })
   await page.route(/\/api\/v1\/events$/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 200\n\n" }))
   await answer(page, "core.host.list", ok({ hosts }))
+  await answer(page, "notify.channel.list", ok({ channels: [] }))
 }
 
 // snap audits and saves the settled view. The shell scrolls inside its own

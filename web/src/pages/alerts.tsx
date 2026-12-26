@@ -3,6 +3,7 @@ import { Link } from "react-router"
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
 import { AlertTriangle, BellRing, MoreHorizontal, OctagonAlert } from "lucide-react"
 import { PageHeader } from "darkraise-ui/layout"
+import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
@@ -11,7 +12,7 @@ import { Skeleton } from "darkraise-ui/components/skeleton"
 import { Switch } from "darkraise-ui/components/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
-import type { AlertList, AlertRule, AlertRuleList, AlertSeverity } from "@/api/types"
+import type { AlertList, AlertRule, AlertRuleList, AlertSeverity, ChannelList } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { NoHosts } from "@/components/no-hosts"
 import { ReadState } from "@/components/section"
@@ -21,6 +22,7 @@ import {
   ALERTS_QUERY_KEY, ALERT_RULES_QUERY_KEY, MONITOR_ALERTS_QUERY_KEY, SEVERITY_LABELS, conditionText, hostPath, minutesText, monitorRow, newestFirst, ruleRow, targetText, type AlertRow,
 } from "@/lib/alerts"
 import { formatTime } from "@/lib/format"
+import { CHANNELS_QUERY_KEY, untold } from "@/lib/notify"
 import { usePageTitle } from "@/lib/page-title"
 import { useSeenHosts } from "@/lib/seen-hosts"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, WRAPPED } from "@/lib/table"
@@ -202,9 +204,13 @@ function ruleInput(rule: AlertRule, enabled: boolean): Record<string, unknown> {
 // a drawn skeleton down (a layout shift).
 function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: boolean }) {
   const rules = useQuery({ queryKey: ALERT_RULES_QUERY_KEY, queryFn: listRules })
+  const channels = useQuery({ queryKey: CHANNELS_QUERY_KEY, queryFn: () => readAction<ChannelList>("notify.channel.list", 1), retry: false })
   if (hold) return null
+  const silent = untold(rules.data?.rules ?? [], channels.data?.channels ?? []).length
   let body
   if (rules.data?.rules.length === 0) body = <EmptyState icon={<BellRing aria-hidden />} title="No alert rules" description="Add one to hear about busy or full hosts." />
+  // The note about the channels stands above the table, which it would push down.
+  else if (rules.data !== undefined && !channels.isFetched) body = <Loading label="Loading the alert rules" />
   else if (rules.data !== undefined)
     body = (
       <div className={STACKED_FRAME}>
@@ -259,6 +265,16 @@ function RulesSection({ onPick, hold }: { onPick: (d: Dialogue) => void; hold: b
         Rules
       </h2>
       <ReadState what="alert rules" read={rules} loading={<Loading label="Loading the alert rules" />} />
+      {channels.isSuccess && silent > 0 && (
+        <Alert variant="warning">
+          <AlertDescription>
+            {`No channel takes the alerts of ${silent} ${silent === 1 ? "rule" : "rules"}; this page alone shows them. `}
+            <Link to="/settings/notifications" className="underline underline-offset-4">
+              Notifications
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
       {body}
     </section>
   )
