@@ -331,12 +331,16 @@ func (f *fleet) compose(name string, in any) core.ChangeView {
 // settled waits until a change of the controller is no longer under way.
 func (f *fleet) settled(c core.ChangeView) core.ChangeView {
 	f.t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); c.State == core.StateApplying || c.State == core.StateUndoing; time.Sleep(time.Millisecond) {
+	// Slower each time, or on a busy machine the clock passes the deadline of the steps
+	// before the step that runs has ended.
+	wait := time.Millisecond
+	for deadline := time.Now().Add(30 * time.Second); c.State == core.StateApplying || c.State == core.StateUndoing; time.Sleep(wait) {
 		if time.Now().After(deadline) {
 			f.t.Fatalf("%s is still %s", c.Action, c.State)
 		}
 		if f.clock.Pending() > 0 {
 			f.clock.Advance(lifecycle.ChildPoll)
+			wait = min(wait+wait/10+10*time.Microsecond, 50*time.Millisecond)
 		}
 		var err error
 		if c, err = f.kids[""].Change(f.t.Context(), c.ID); err != nil {
