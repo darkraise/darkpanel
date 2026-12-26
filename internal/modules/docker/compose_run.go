@@ -155,8 +155,8 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 			diff = append(diff, core.DiffLine{Op: "-", Text: "remove container " + containerName(c) + " and its writable layer"})
 			for _, m := range c.Mounts {
 				if m.Unnamed() {
-					diff = append(diff, core.DiffLine{Op: "-", Text: "container " + containerName(c) + " keeps " + m.Destination + " in the unnamed volume " +
-						m.Name + ": it stays on the host, but the next up starts with an empty one"})
+					diff = append(diff, core.DiffLine{Op: " ", Text: "container " + containerName(c) + " keeps " + m.Destination + " in the unnamed volume " +
+						m.Name + ": it stays on the host, but the next up starts with a new one, without these files"})
 				}
 			}
 		}

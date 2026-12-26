@@ -158,8 +158,8 @@ func TestCUDownNamesUnnamedVolumes(t *testing.T) {
 		c.Mounts = []dockerapi.MountPoint{{Type: "volume", Name: id, Destination: "/var/www/html"}, {Type: "volume", Name: "shop_db", Destination: "/data"},
 			{Type: "bind", Name: id, Destination: "/etc/app"}}
 	}))
-	want := core.DiffLine{Op: "-", Text: "container shop-web-1 keeps /var/www/html in the unnamed volume " + id +
-		": it stays on the host, but the next up starts with an empty one"}
+	want := core.DiffLine{Op: " ", Text: "container shop-web-1 keeps /var/www/html in the unnamed volume " + id +
+		": it stays on the host, but the next up starts with a new one, without these files"}
 	out, err := cuPlan(t, h, h.dk().composeDown(), cuInput)
 	if err != nil || !slices.Contains(out.Diff, want) || strings.Count(fmt.Sprint(out.Diff), "unnamed volume") != 1 {
 		t.Errorf("the plan says %+v (%v), want %+v alone about volumes", out.Diff, err, want)
