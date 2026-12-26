@@ -216,9 +216,12 @@ func (k dk) checkServiceEnvFiles(ctx context.Context, env core.Env, p projectRow
 // or by the project directory's owner, whose files are trusted already.
 func (k dk) checkProjectPaths(p projectRow) error {
 	err := k.checkPaths(p)
+	if len(p.Files) == 0 {
+		return err
+	}
 	for _, path := range append([]string{p.Directory}, p.Files...) {
 		if _, gone := k.d.lstat(path); err != nil && errors.Is(gone, fs.ErrNotExist) {
-			return composeUnavailable("%s; when the project was moved, start it once in its new directory with docker compose up -d", errcode.From(err).Detail)
+			return composeUnavailable("%s; when the project was moved or this file was taken away, run docker compose up -d --force-recreate once in the project's directory", errcode.From(err).Detail)
 		}
 	}
 	var first writableError
@@ -261,7 +264,7 @@ func pathsTo(path string) []string {
 
 func (k dk) checkPaths(p projectRow) error {
 	if len(p.Files) == 0 {
-		return composeUnavailable("project %s records no Compose file", p.Name)
+		return composeUnavailable("project %s records no Compose file; start it on the host once with docker compose up -d in the directory of its file", p.Name)
 	}
 	dir, ancestors, err := k.composeLstatPath(p.Directory)
 	if err != nil {

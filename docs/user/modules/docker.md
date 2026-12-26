@@ -494,7 +494,10 @@ image do not count, so nobody who makes an image can lead Darkpanel to other fil
 
 Darkpanel records each project, so it stays in the list after `down` has removed
 its containers, with the directory and files it had last. When you moved a project
-while it was down, start it once in its new directory with Compose yourself. It leaves the list once its Compose files are deleted too, and
+while it was down, start it once in its new directory with
+`docker compose up -d --force-recreate` yourself.
+
+A project leaves the list once its Compose files are deleted too, and
 comes back with them; a new stack can have its name then. The project of a stack
 leaves the list when the stack is deleted. A project that Darkpanel has never
 seen, and that has no container on the host now, cannot be run: start it once
