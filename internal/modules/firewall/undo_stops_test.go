@@ -625,6 +625,7 @@ func TestUndoBesideAPersonsRules(t *testing.T) {
 		{"enable after a disable through Darkpanel", func(t *testing.T) *gnHost {
 			h := usIPTables(t)
 			deeConfirm(t, h.engine(t), gsOff, `{}`)
+			h.clock.Advance(time.Second) // ended takes the newest change by its id
 			return h
 		}, gsOn, `{}`, false},
 	} {
