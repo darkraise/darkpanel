@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/core/lifecycle"
@@ -608,18 +610,43 @@ func composeText(st stackCtx) (text []byte) {
 var noEnvFile = regexp.MustCompile(`(?m)\benv file (/\S+) not found\b`)
 
 // missingEnvFile is the env_file that a docker compose config of st, which ended with
-// stderr, did not find, by its path in the repository. It is "" for one that the
-// Compose files do not write as it is, whose path can hold an env value.
+// stderr, did not find, by its path in the repository. It is "" for one that no
+// service has in just these words, whose path can hold an env value.
 func missingEnvFile(st stackCtx, stderr []byte) string {
 	m := noEnvFile.FindSubmatch(stderr)
 	if m == nil {
 		return ""
 	}
 	file, err := filepath.Rel(st.dir, string(m[1]))
-	if err != nil || strings.HasPrefix(file, "..") || !bytes.Contains(composeText(st), []byte(path.Base(file))) {
+	if err != nil {
 		return ""
 	}
-	return file
+	for _, f := range st.files {
+		b, _ := st.tree.ReadFile(path.Join(st.name, path.Base(st.dir), f))
+		var doc struct {
+			Services map[string]struct {
+				EnvFile any `yaml:"env_file"`
+			} `yaml:"services"`
+		}
+		if yaml.Unmarshal(b, &doc) != nil {
+			continue
+		}
+		for _, s := range doc.Services {
+			list, ok := s.EnvFile.([]any)
+			if !ok {
+				list = []any{s.EnvFile}
+			}
+			for _, e := range list {
+				if m, ok := e.(map[string]any); ok {
+					e = m["path"]
+				}
+				if p, ok := e.(string); ok && !strings.Contains(p, "$") && path.Clean(p) == file {
+					return file
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // itsLog is the advice to read the log of a container that a down then removes.

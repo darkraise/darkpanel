@@ -2186,7 +2186,7 @@ func TestAMissingEnvFileIsNamed(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "shop", "repo", "db"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	text := "services:\n  web: {image: nginx, env_file: .env}\n  db: {image: mysql, env_file: [db/my.env, \"${KIND}.env\"]}\n"
+	text := "services:\n  web: {image: nginx, env_file: .env}\n  db: {image: mysql, env_file: [db/my.env, \"${KIND}.env\", \"${DIR}/my.env\", \"${NAME}\", {path: ./long.env}]}\n"
 	if err := os.WriteFile(filepath.Join(dir, "shop", "repo", "compose.yaml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -2195,6 +2195,9 @@ func TestAMissingEnvFileIsNamed(t *testing.T) {
 		"env file " + st.dir + "/.env not found: stat " + st.dir + "/.env: no such file or directory\n": ".env",
 		"env file " + st.dir + "/db/my.env not found: stat x":                                           "db/my.env",
 		"env file " + st.dir + "/hidden.env not found: stat x":                                          "",
+		"env file " + st.dir + "/s3cret/my.env not found: stat x":                                       "",
+		"env file " + st.dir + "/nginx not found: stat x":                                               "",
+		"env file " + st.dir + "/long.env not found: stat x":                                            "long.env",
 		"env file /etc/other.env not found: stat x":                                                     "",
 		"services.web.image must be a string":                                                           "",
 	} {
