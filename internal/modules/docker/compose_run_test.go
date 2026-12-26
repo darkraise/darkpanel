@@ -68,6 +68,11 @@ func cuProject(t *testing.T, h *dkHost) projectRow {
 	return p
 }
 
+// cuCacheToo makes the project's files declare the service cache beside web.
+func cuCacheToo(h *dkHost, p projectRow) {
+	ccConfig(h, p, p.Profiles, strings.Replace(cuConfigJSON, `"services": {`, `"services": {"cache": {"image": "redis:8", "networks": {"default": null}},`, 1))
+}
+
 // cuContainers puts the containers of project shop into the fake daemon: web
 // and cache running, db stopped, and a running container of another project.
 func cuContainers(h *dkHost) {
@@ -162,7 +167,9 @@ func TestCUPlans(t *testing.T) {
 			{Op: "-", Text: "remove container shop-web-1 and its writable layer"},
 			{Op: " ", Text: "container shop-cache-1 stays as it is: the project's files declare no service cache with its profiles"},
 			{Op: " ", Text: "container shop-db-1 stays as it is: it is of no service of the project's files"},
+			{Op: " ", Text: "container shop-web-run-1 stays as it is: docker compose run made it"},
 		}, []core.DiffLine{
+			{Op: "-", Text: "remove container shop-web-run-1 and its writable layer"},
 			{Op: "-", Text: "remove container other-web-1 and its writable layer"},
 			{Op: "-", Text: "remove container shop-cache-1 and its writable layer"},
 		}},
@@ -171,9 +178,11 @@ func TestCUPlans(t *testing.T) {
 		}, nil},
 		{"restart", dk.composeRestart, "", []core.DiffLine{
 			{Op: " ", Text: "restart container shop-web-1"},
-			{Op: " ", Text: "restart container shop-cache-1"},
-			{Op: " ", Text: "start container shop-db-1, which is stopped; an undo does not stop it again"},
+			{Op: " ", Text: "container shop-cache-1 stays as it is: the project's files declare no service cache with its profiles"},
+			{Op: " ", Text: "container shop-db-1 stays as it is: it is of no service of the project's files"},
+			{Op: " ", Text: "container shop-web-run-1 stays as it is: docker compose run made it"},
 		}, []core.DiffLine{
+			{Op: " ", Text: "restart container shop-cache-1"},
 			{Op: " ", Text: "restart container shop-db-1"},
 			{Op: " ", Text: "restart container other-web-1"},
 			{Op: " ", Text: "start container other-web-1, which is stopped; an undo does not stop it again"},
@@ -184,6 +193,7 @@ func TestCUPlans(t *testing.T) {
 			h := newDKHost(t)
 			cuProject(t, h)
 			cuContainers(h)
+			h.docker.put(dkContainer("shop-web-run-1", dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web", configHashLabel: "x", oneOffLabel: "True"})))
 			out, err := cuPlan(t, h, tc.def(h.dk()), cuInput)
 			if err != nil {
 				t.Fatalf("Plan: %v", err)
@@ -242,12 +252,12 @@ func TestCUOnlyAnUpNeedsABuiltImage(t *testing.T) {
 func TestCUPlanRestartWithNothingRunning(t *testing.T) {
 	h := newDKHost(t)
 	cuProject(t, h)
-	h.docker.put(dkContainer("shop-db-1", dkLabels(map[string]string{"com.docker.compose.project": "shop"})))
+	h.docker.put(dkContainer("shop-web-1", dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web", configHashLabel: "x"})))
 	out, err := cuPlan(t, h, h.dk().composeRestart(), cuInput)
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
-	if !cuHasLine(out.Diff, " ", "start container shop-db-1, which is stopped; an undo does not stop it again") {
+	if !cuHasLine(out.Diff, " ", "start container shop-web-1, which is stopped; an undo does not stop it again") {
 		t.Errorf("diff %+v lacks the line saying the stopped container is started", out.Diff)
 	}
 	if slices.ContainsFunc(out.Diff, func(l core.DiffLine) bool { return strings.Contains(l.Text, "no container") }) {
@@ -424,6 +434,7 @@ func TestCURestartJournalsEveryRunningContainerBeforeTheRun(t *testing.T) {
 	ctx := context.Background()
 	h := newDKHost(t)
 	p := cuProject(t, h)
+	cuCacheToo(h, p)
 	cuContainers(h)
 	restartKey := cuKey(composeArgs(p, p.Profiles, "restart"))
 	intended := -1
@@ -479,9 +490,11 @@ func TestCURestartJournalsEveryRunningContainerBeforeTheRun(t *testing.T) {
 func TestCURestartThatFails(t *testing.T) {
 	h := newDKHost(t)
 	p := cuProject(t, h)
-	labels := map[string]string{projectLabelName: "shop", serviceLabel: "web"}
+	// An up gives cache no container, so Darkpanel does not finish its restart either.
+	ccConfig(h, p, p.Profiles, strings.Replace(cuConfigJSON, `"services": {`, `"services": {"cache": {"image": "redis:8", "scale": 0},`, 1))
+	labels := map[string]string{projectLabelName: "shop", serviceLabel: "web", configHashLabel: "x"}
 	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(labels)))
-	h.docker.put(dkContainer("shop-cache-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "undeclared"})))
+	h.docker.put(dkContainer("shop-cache-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "cache", configHashLabel: "x"})))
 	h.results[cuKey(composeArgs(p, p.Profiles, "restart"))] = core.CmdResult{ExitCode: 1, Stderr: []byte("daemon went away\n")}
 	env := h.env("chg1")
 	env.Exec = cuExec{Runner: h, before: func(c core.Cmd) {
@@ -507,7 +520,7 @@ func TestCURestartThatFails(t *testing.T) {
 func TestCURestartInverseStartsWhatIsStopped(t *testing.T) {
 	ctx := context.Background()
 	h := newDKHost(t)
-	cuProject(t, h)
+	cuCacheToo(h, cuProject(t, h))
 	cuContainers(h)
 	def := h.dk().composeRestart()
 	env := h.env("chg1")
@@ -547,7 +560,7 @@ func TestCURestartInverseFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			h := newDKHost(t)
-			cuProject(t, h)
+			cuCacheToo(h, cuProject(t, h))
 			cuContainers(h)
 			def := h.dk().composeRestart()
 			env := h.env("chg1")
@@ -605,13 +618,16 @@ func TestCUVerifyChecksTheContainersThatShouldExist(t *testing.T) {
 		{"down with containers left", dk.composeDown, "web", "docker compose down left container shop-web-1 of project shop"},
 		{"down without containers", dk.composeDown, "", ""},
 		{"down with a container that Compose leaves", dk.composeDown, "debug", ""},
+		{"down with one of docker compose run", dk.composeDown, "run", ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newDKHost(t)
 			cuProject(t, h)
 			h.docker.put(dkContainer("other-web-1", dkRunning, dkLabels(map[string]string{"com.docker.compose.project": "other"})))
-			if s := tc.present; s != "" {
+			if s := tc.present; s == "run" {
+				h.docker.put(dkContainer("shop-web-run-1", dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web", configHashLabel: "x", oneOffLabel: "True"})))
+			} else if s != "" {
 				h.docker.put(dkContainer("shop-"+s+"-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: s, configHashLabel: "x"})))
 			}
 			err := tc.def(h.dk()).Handler.Verify(ctx, h.env("chg1"), input, empty)

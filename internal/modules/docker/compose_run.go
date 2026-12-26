@@ -101,7 +101,7 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		return core.PlanOutcome{}, err
 	}
 	fates := v.fates(r, cs)
-	lines, _, err := v.k.mayReconnect(ctx, cs, users, fates)
+	lines, again, err := v.k.mayReconnect(ctx, cs, users, fates)
 	if err != nil {
 		return core.PlanOutcome{}, err
 	}
@@ -167,18 +167,23 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		diff = append(diff, core.DiffLine{Op: " ", Text: "images are pulled; a tag that moved is not reverted by an undo"})
 	case "restart":
 		// Compose restart also starts stopped containers, which the undo leaves running.
-		for _, c := range cs {
+		stay := undeclared(r, cs)
+		its := notIn(stay, cs)
+		for _, c := range its {
 			if c.State.Running {
 				diff = append(diff, core.DiffLine{Op: " ", Text: "restart container " + containerName(c)})
 			} else {
 				diff = append(diff, core.DiffLine{Op: " ", Text: "start container " + containerName(c) + ", which is stopped; an undo does not stop it again"})
 			}
 		}
+		for _, c := range notIn(again, stay) {
+			diff = append(diff, core.DiffLine{Op: " ", Text: staysLine(c)})
+		}
 		if len(cs) == 0 {
 			diff = append(diff, core.DiffLine{Op: " ", Text: "the project has no container"})
 		}
 		services = lines
-		for _, c := range cs {
+		for _, c := range its {
 			if _, _, gone := v.k.networkOf(ctx, c); gone {
 				services = append(services, core.DiffLine{Op: "-", Text: "container " + containerName(c) + usesGone + ", and stays stopped until an up makes it anew"})
 			} else if err := v.k.refuseStart(ctx, c, idsOf(cs)...); err != nil {
@@ -288,17 +293,20 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 	return lines, anew, sure && len(anew) == 0
 }
 
-// undeclared are the containers of cs that no service of r is for. Compose leaves
-// them alone, a down included.
+// undeclared are the containers of cs that no service of r is for, and those of
+// docker compose run. Compose leaves them alone, a down included.
 func undeclared(r composeRun, cs []dockerapi.ContainerJSON) []dockerapi.ContainerJSON {
 	return slices.DeleteFunc(slices.Clone(cs), func(c dockerapi.ContainerJSON) bool {
 		_, ok := r.Config.Services[c.Config.Labels[serviceLabel]]
-		return ok && c.Config.Labels[configHashLabel] != ""
+		return ok && c.Config.Labels[configHashLabel] != "" && !isOneOff(c.Config.Labels)
 	})
 }
 
 func staysLine(c dockerapi.ContainerJSON) string {
 	line := "container " + containerName(c) + " stays as it is: "
+	if isOneOff(c.Config.Labels) {
+		return line + "docker compose run made it"
+	}
 	if s := c.Config.Labels[serviceLabel]; s != "" {
 		return line + "the project's files declare no service " + s + " with its profiles"
 	}
@@ -395,7 +403,8 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 	}
 	var effects []restarted
 	if v.word == "restart" {
-		if effects, err = v.k.intendRestarts(ctx, env, slices.Concat(cs, notIn(cs, again))); err != nil {
+		its := notIn(undeclared(r, cs), cs)
+		if effects, err = v.k.intendRestarts(ctx, env, slices.Concat(its, notIn(its, again))); err != nil {
 			return ComposeResult{}, err
 		}
 	}
@@ -471,10 +480,7 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 // those that an up makes anew.
 func (v composeVerb) fates(r composeRun, cs []dockerapi.ContainerJSON) map[string]fate {
 	fates := map[string]fate{}
-	if v.word == "down" {
-		cs = notIn(undeclared(r, cs), cs)
-	}
-	for _, c := range cs {
+	for _, c := range notIn(undeclared(r, cs), cs) {
 		switch {
 		case v.word == "down":
 			fates[c.ID] = removed

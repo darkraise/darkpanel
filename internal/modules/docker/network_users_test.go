@@ -963,6 +963,7 @@ func TestPlansOfAContainerWhoseNetworkIsGone(t *testing.T) {
 	}
 
 	w := newUpWorld(t)
+	w.declare(`{"side": `+csNginx+`, "web": `+csNginx+`}`, "")
 	w.add("side", 1, dkRunning, nuUses("gone"))
 	out, err := w.plan(w.h.dk().composeRestart())
 	if err != nil || !cuHasLine(out.Diff, "-", "container shop-side-1 uses the network of a container that no longer exists, and stays stopped until an up makes it anew") {
@@ -975,6 +976,7 @@ func TestPlansOfAContainerWhoseNetworkIsGone(t *testing.T) {
 func TestPlanOfAProjectRestartNamesWhatCannotStart(t *testing.T) {
 	const says = "container shop-side-1 uses the network of container vpn, which is stopped, so it cannot start; start that one first"
 	w := newUpWorld(t)
+	w.declare(`{"chain": `+csNginx+`, "side": `+csNginx+`, "web": `+csNginx+`}`, "")
 	w.h.docker.put(dkContainer("vpn"))
 	w.add("side", 1, dkRunning, nuUses("vpn"))
 	w.add("chain", 1, dkRunning, nuUses("shop-side-1"))

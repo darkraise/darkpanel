@@ -21,11 +21,14 @@ const (
 // serviceOf is the service of a container with labels, "" for a container of
 // docker compose run, which no up touches.
 func serviceOf(labels map[string]string) string {
-	if strings.EqualFold(labels[oneOffLabel], "true") {
+	if isOneOff(labels) {
 		return ""
 	}
 	return labels[serviceLabel]
 }
+
+// isOneOff reports whether labels are of a container that docker compose run made.
+func isOneOff(labels map[string]string) bool { return strings.EqualFold(labels[oneOffLabel], "true") }
 
 func containersOf(cs []dockerapi.ContainerJSON, service string) []dockerapi.ContainerJSON {
 	return slices.DeleteFunc(slices.Clone(cs), func(c dockerapi.ContainerJSON) bool { return serviceOf(c.Config.Labels) != service })
