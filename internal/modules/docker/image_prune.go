@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -26,6 +27,20 @@ func imagePruneSize(i dockerapi.ImageSummary) int64 {
 		return i.Size - i.SharedSize
 	}
 	return i.Size
+}
+
+// prunedImage is an image without a tag as a person may know it: the repository that
+// it came from, if Docker still has that, its short ID and its day.
+func prunedImage(i dockerapi.ImageSummary) string {
+	text := "image "
+	for _, d := range i.RepoDigests {
+		if repo, _, _ := strings.Cut(d, "@"); repo != "" && repo != "<none>" {
+			text += repo + " "
+			break
+		}
+	}
+	id := strings.TrimPrefix(i.ID, "sha256:")
+	return text + id[:min(12, len(id))] + " of " + time.Unix(i.Created, 0).UTC().Format(time.DateOnly)
 }
 
 // imagePruneHandler removes the dangling images no container uses, one by
@@ -74,13 +89,13 @@ func (h imagePruneHandler) Plan(ctx context.Context, _ core.Env, _ ImagePruneInp
 	for _, i := range images {
 		size := imagePruneSize(i)
 		total += size
-		diff = append(diff, core.DiffLine{Op: "-", Text: fmt.Sprintf("image %s (%d bytes)", i.ID, size)})
+		diff = append(diff, core.DiffLine{Op: "-", Text: prunedImage(i) + " (" + sizeText(size) + ")"})
 		fmt.Fprintf(&state, "%s %d\n", i.ID, size)
 	}
 	if len(images) == 0 {
 		diff = []core.DiffLine{{Op: " ", Text: "no unused dangling images to remove"}}
 	} else {
-		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("reclaims %d bytes from %d images", total, len(images))})
+		diff = append(diff, core.DiffLine{Op: " ", Text: fmt.Sprintf("reclaims %s from %d images", sizeText(total), len(images))})
 	}
 	sum := sha256.Sum256([]byte(state.String()))
 	return core.PlanOutcome{Diff: diff, StateHash: hex.EncodeToString(sum[:]), Confirmation: "prune"}, nil

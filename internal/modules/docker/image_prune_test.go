@@ -52,7 +52,7 @@ func TestImPrunePlan(t *testing.T) {
 	}
 	var want []core.DiffLine
 	for _, i := range h.dangling {
-		want = append(want, core.DiffLine{Op: "-", Text: fmt.Sprintf("image %s (%d bytes)", i.ID, imSize(i))})
+		want = append(want, core.DiffLine{Op: "-", Text: fmt.Sprintf("image %s of 2026-10-01 (%d bytes)", i.ID[7:19], imSize(i))})
 	}
 	want = append(want, core.DiffLine{Op: " ", Text: "reclaims 250 bytes from 2 images"})
 	if !slices.Equal(out.Diff, want) {
@@ -225,4 +225,17 @@ func TestImPruneDefinition(t *testing.T) {
 		t.Errorf("the registry refuses the actions: %v", err)
 	}
 	imCheckInputs(t, def, map[string]string{`{}`: "", `{"x":1}`: "/x"})
+}
+
+func TestPrunedImage(t *testing.T) {
+	i := dkImage("<none>", 1)
+	i.RepoDigests = []string{"registry.example/team/app@sha256:0"}
+	if got, want := prunedImage(i), "image registry.example/team/app "+i.ID[7:19]+" of 2026-10-01"; got != want {
+		t.Errorf("prunedImage = %q, want %q", got, want)
+	}
+	for n, want := range map[int64]string{0: "0 bytes", 1023: "1023 bytes", 1 << 20: "1 MiB", 618900411: "590.2 MiB", 4017084513: "3.7 GiB"} {
+		if got := sizeText(n); got != want {
+			t.Errorf("sizeText(%d) = %q, want %q", n, got, want)
+		}
+	}
 }

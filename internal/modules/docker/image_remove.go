@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/darkraise/darkpanel/internal/core"
@@ -102,6 +101,21 @@ func (h imageRemoveHandler) target(ctx context.Context, in ImageRemoveInput) (do
 	return img, users, nil
 }
 
+// imageSize is what removing img frees, as the plan of a prune counts it: under
+// Docker's containerd image store, what an inspect gives is the size of the download.
+func (k dk) imageSize(ctx context.Context, img dockerapi.ImageInspect) (int64, error) {
+	images, err := k.d.docker.ListImages(ctx, dockerapi.ListImagesOptions{SharedSize: true})
+	if err != nil {
+		return 0, engineError("images", "", err)
+	}
+	for _, i := range images {
+		if i.ID == img.ID {
+			return imagePruneSize(i), nil
+		}
+	}
+	return img.Size, nil
+}
+
 func (h imageRemoveHandler) Plan(ctx context.Context, _ core.Env, in ImageRemoveInput) (core.PlanOutcome, error) {
 	img, users, err := h.target(ctx, in)
 	if err != nil {
@@ -115,11 +129,15 @@ func (h imageRemoveHandler) Plan(ctx context.Context, _ core.Env, in ImageRemove
 	if err != nil {
 		return core.PlanOutcome{}, fmt.Errorf("docker: render image %s: %w", img.ID, err)
 	}
+	size, err := h.k.imageSize(ctx, img)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
 	sum := sha256.Sum256(doc)
 	diff := []core.DiffLine{
 		{Op: "-", Text: "image " + in.Image},
 		{Op: " ", Text: "id " + img.ID},
-		{Op: " ", Text: "size " + strconv.FormatInt(img.Size, 10) + " bytes"},
+		{Op: " ", Text: "size " + sizeText(size)},
 	}
 	if len(users.stopped) > 0 {
 		diff = append(diff, core.DiffLine{Op: " ",
