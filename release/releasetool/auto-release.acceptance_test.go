@@ -267,8 +267,8 @@ func TestA7_GateReleasesOnlyWhenCIAndHarnessSucceeded(t *testing.T) {
 	okHarness := harnessRun("push", "completed", "success", "main", gateTip)
 
 	t.Run("CI push and Harness push succeeded", func(t *testing.T) { exit(t, gateInput(okCI, okHarness), 0) })
-	t.Run("Harness schedule counts", func(t *testing.T) {
-		exit(t, gateInput(okCI, harnessRun("schedule", "completed", "success", "main", gateTip)), 0)
+	t.Run("Harness schedule does not count", func(t *testing.T) {
+		exit(t, gateInput(okCI, harnessRun("schedule", "completed", "success", "main", gateTip)), 3)
 	})
 	t.Run("Harness workflow_dispatch counts", func(t *testing.T) {
 		exit(t, gateInput(okCI, harnessRun("workflow_dispatch", "completed", "success", "main", gateTip)), 0)
@@ -313,7 +313,7 @@ func TestA7_GateReleasesOnlyWhenCIAndHarnessSucceeded(t *testing.T) {
 			exit(t, gateInput(okCI, harnessRun("push", "completed", conclusion, "main", gateTip)), 3)
 		})
 		t.Run("both "+conclusion, func(t *testing.T) {
-			exit(t, gateInput(ciRun("push", "completed", conclusion, "main", gateTip), harnessRun("schedule", "completed", conclusion, "main", gateTip)), 3)
+			exit(t, gateInput(ciRun("push", "completed", conclusion, "main", gateTip), harnessRun("workflow_dispatch", "completed", conclusion, "main", gateTip)), 3)
 		})
 	}
 

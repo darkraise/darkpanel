@@ -17,7 +17,7 @@ with no approval step.
 
 - **The automatic path.** `.github/workflows/auto-release.yml` runs when CI
   or Harness completes on `main`, or by hand. Once CI from the push and
-  Harness (from the push, the nightly or a manual run) have both passed on
+  Harness (from the push or a manual run) have both passed on
   the tip of `main`, and a commit since the current release ships (`feat`,
   `fix`, `perf`, `refactor`, `revert`, or any breaking commit), its
   `prepare` job, which holds no secret, picks the next version, runs

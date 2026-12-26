@@ -17,7 +17,7 @@ permissions:
 # Admitted runs share one group; every other run gets a group of its own, so a
 # run that does nothing never cancels a pending run that releases.
 concurrency:
-  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || (github.event.workflow_run.name == 'Harness' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'))))) && 'auto-release' || format('auto-release-ignored-{0}', github.run_id) }}
+  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || (github.event.workflow_run.name == 'Harness' && github.event.workflow_run.event == 'workflow_dispatch')))) && 'auto-release' || format('auto-release-ignored-{0}', github.run_id) }}
   cancel-in-progress: false
 
 env:
@@ -31,7 +31,7 @@ defaults:
 
 jobs:
   prepare:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || (github.event.workflow_run.name == 'Harness' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))) }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'push' || (github.event.workflow_run.name == 'Harness' && github.event.workflow_run.event == 'workflow_dispatch'))) }}
     timeout-minutes: 40
     runs-on: ubuntu-24.04
     outputs:

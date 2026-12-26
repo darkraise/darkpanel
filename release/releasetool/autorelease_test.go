@@ -36,11 +36,11 @@ func TestGate(t *testing.T) {
 	}
 	cases := []gateCase{
 		{"both succeeded", gateInput(ciOK, hOK), 0, ""},
-		{"nightly harness", gateInput(ciOK, gateRun("harness.yml", gateTip, "main", "schedule", "completed", "success")), 0, ""},
+		{"scheduled harness", gateInput(ciOK, gateRun("harness.yml", gateTip, "main", "schedule", "completed", "success")), 3, "::notice::"},
 		{"manual harness", gateInput(ciOK, gateRun("harness.yml", gateTip, "main", "workflow_dispatch", "completed", "success")), 0, ""},
-		{"failed push then passing nightly", gateInput(ciOK,
+		{"failed push then passing manual run", gateInput(ciOK,
 			gateRun("harness.yml", gateTip, "main", "push", "completed", "failure"),
-			gateRun("harness.yml", gateTip, "main", "schedule", "completed", "success")), 0, ""},
+			gateRun("harness.yml", gateTip, "main", "workflow_dispatch", "completed", "success")), 0, ""},
 		{"no harness run", gateInput(ciOK), 3, "::notice::"},
 		{"no runs", gateInput(), 3, "::notice::"},
 		{"harness running", gateInput(ciOK, gateRun("harness.yml", gateTip, "main", "push", "in_progress", "")), 3, "::notice::"},

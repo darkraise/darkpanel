@@ -36,9 +36,9 @@ type workflowRun struct {
 }
 
 // gate decides whether tip, the head of main, may be released: CI from the
-// push and the harness from the push, the nightly or a manual run must both
-// have succeeded on it. A pull-request CI run tests a merge commit, and a run
-// on another branch tests other code, so neither counts.
+// push and the harness from the push or a manual run must both have succeeded
+// on it. A pull-request CI run tests a merge commit, and a run on another
+// branch tests other code, so neither counts.
 func gate(tip string, stdin io.Reader, stdout io.Writer) error {
 	var page struct {
 		Runs []workflowRun `json:"workflow_runs"`
@@ -51,7 +51,7 @@ func gate(tip string, stdin io.Reader, stdout io.Writer) error {
 		events     []string
 	}{
 		{"CI", ".github/workflows/ci.yml", []string{"push"}},
-		{"Harness", ".github/workflows/harness.yml", []string{"push", "schedule", "workflow_dispatch"}},
+		{"Harness", ".github/workflows/harness.yml", []string{"push", "workflow_dispatch"}},
 	} {
 		var runs []workflowRun
 		for _, r := range page.Runs {

@@ -68,7 +68,7 @@ func arCheck(yml string) error {
 
 // arAdmission checks that the concurrency group and the prepare job admit the
 // same runs: only a successful run of this repository's main, from a push or a
-// nightly or manual Harness, or a manual dispatch.
+// manual Harness, or a manual dispatch.
 func arAdmission(yml string) error {
 	group := regexp.MustCompile(`group: \$\{\{ \((.+)\) && 'auto-release' \|\|`).FindStringSubmatch(yml)
 	gate := regexp.MustCompile(`\n  prepare:\n    if: \$\{\{ (.+) \}\}\n`).FindStringSubmatch(yml)
