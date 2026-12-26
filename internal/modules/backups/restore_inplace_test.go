@@ -1868,6 +1868,14 @@ func TestInplaceGuards(t *testing.T) {
 		if err != nil || pv.Confirmation != "nightly" {
 			t.Errorf("the plan of a pre-restore snapshot: phrase %q, %v; want nightly", pv.Confirmation, err)
 		}
+		const line = " is a pre-restore one: it holds the state just before an earlier restore, and is no backup of plan nightly"
+		if !strings.Contains(planText(pv), line) {
+			t.Errorf("the plan does not say what the snapshot is:%s", planText(pv))
+		}
+		r.volumeSnapshot(pgdataPath)
+		if pv, err := r.planRestore("inplace", in); err != nil || strings.Contains(planText(pv), line) {
+			t.Errorf("the plan of a backup, %v:%s", err, planText(pv))
+		}
 	})
 
 	t.Run("outside a task unit a volume is not touched", func(t *testing.T) {

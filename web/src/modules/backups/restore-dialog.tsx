@@ -75,6 +75,7 @@ function SnapshotSummary({ snapshot }: { snapshot: RestoreOf["snapshot"] }) {
   if (known(snapshot)) {
     rows.push(["Taken", formatTime(snapshot.time), false], ["Source", `${KIND_TEXT[snapshot.kind]} ${sourceName(snapshot)}`, true], ["Size", formatBytes(snapshot.size), false])
   }
+  if (snapshot.preRestoreOf !== undefined) rows.push(["Pre-restore", `The state just before a restore, not a backup of plan ${snapshot.preRestoreOf}`, false])
   if (snapshot.otherHost === true) rows.push(["Host", "Another one, or this one before it was enrolled anew", false])
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded-md border border-border p-3 text-sm">

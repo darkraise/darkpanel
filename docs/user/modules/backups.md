@@ -766,8 +766,11 @@ A restore in place overwrites what a snapshot was taken of. It cannot be
 undone, so it asks for a fresh authenticator code before it shows its plan and
 for the backup plan's name as its confirmation phrase, and it first takes a
 pre-restore snapshot of what it is about to overwrite. The result names that snapshot; restore it
-in place to go back. A run forgets pre-restore snapshots after 30 days. When
-the pre-restore snapshot fails or misses files, nothing is restored.
+in place to go back. It is then the newest one of its source in the list, marked
+**Pre-restore**, and holds what you replaced: to restore a backup, pick one that
+names a plan. The dialog and the plan of a restore say when the chosen one is a
+pre-restore snapshot. A run forgets these after 30 days. When the pre-restore
+snapshot fails or misses files, nothing is restored.
 
 Before that, and before it stops a container, a restore of files or of a volume
 works out the room it needs on each file system, in blocks of 4 KiB: what every

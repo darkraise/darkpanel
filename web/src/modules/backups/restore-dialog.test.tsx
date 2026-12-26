@@ -285,6 +285,15 @@ test("a snapshot of another host is told as such", async () => {
   expect(within(form).getByText("Host").nextElementSibling?.textContent).toBe("Another one, or this one before it was enrolled anew")
 })
 
+test("a snapshot from before a restore is told from a backup", async () => {
+  const { user } = setup()
+  let form = await restore(user, "9e7b1c04")
+  expect(within(form).getByText("Pre-restore").nextElementSibling?.textContent).toBe("The state just before a restore, not a backup of plan nightly-files")
+  await user.keyboard("{Escape}")
+  form = await restore(user, "a81d33e0")
+  expect(within(form).queryByText("Pre-restore")).toBeNull()
+})
+
 test("a snapshot that lacks files says so, and what a volume loses by it", async () => {
   const { user } = setup({ [`${HOST}/backups.snapshot.list/v1/read`]: ok({ snapshots: snapshotsIncomplete }) })
   let form = await restore(user, "5c0d7e21")

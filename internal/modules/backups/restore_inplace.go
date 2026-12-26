@@ -388,6 +388,10 @@ func (h restoreInplace) Plan(ctx context.Context, env core.Env, in RestoreInplac
 		whose = append(whose, core.DiffLine{Op: "~", Text: "snapshot " + shortID(snap.ID) +
 			" is of another host, or of this one before it was enrolled anew: its host id is " + snap.Host})
 	}
+	if slices.Contains(snap.Tags, "pre-restore") {
+		whose = append(whose, core.DiffLine{Op: "~", Text: "snapshot " + shortID(snap.ID) +
+			" is a pre-restore one: it holds the state just before an earlier restore, and is no backup of plan " + t.slug})
+	}
 	var keys []string
 	pre, state := true, ""
 	switch in.Kind {
