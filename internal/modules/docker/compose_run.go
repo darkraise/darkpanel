@@ -150,8 +150,16 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		}
 		diff = append(append(diff, services...), core.DiffLine{Op: " ", Text: effect})
 	case "down":
-		for _, c := range cs {
+		stay := undeclared(r, cs)
+		for _, c := range notIn(stay, cs) {
 			diff = append(diff, core.DiffLine{Op: "-", Text: "remove container " + containerName(c) + " and its writable layer"})
+		}
+		for _, c := range stay {
+			diff = append(diff, core.DiffLine{Op: " ", Text: staysLine(c)})
+		}
+		if len(stay) > 0 {
+			diff = append(diff, core.DiffLine{Op: " ", Text: "a network that one of them uses stays too; for one of a profile, " +
+				"give the profile to take it down as well, and remove any other by itself"})
 		}
 		services = lines
 		diff = append(diff, services...)
@@ -463,6 +471,9 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 // those that an up makes anew.
 func (v composeVerb) fates(r composeRun, cs []dockerapi.ContainerJSON) map[string]fate {
 	fates := map[string]fate{}
+	if v.word == "down" {
+		cs = notIn(undeclared(r, cs), cs)
+	}
 	for _, c := range cs {
 		switch {
 		case v.word == "down":
@@ -522,7 +533,7 @@ func (k dk) settleRestart(ctx context.Context, env core.Env, effects []restarted
 
 // Verify checks the project from in alone, because recovery passes the zero
 // output.
-func (v composeVerb) Verify(ctx context.Context, _ core.Env, in ComposeInput, _ ComposeResult) error {
+func (v composeVerb) Verify(ctx context.Context, env core.Env, in ComposeInput, _ ComposeResult) error {
 	if v.word != "up" && v.word != "down" {
 		return nil
 	}
@@ -533,8 +544,19 @@ func (v composeVerb) Verify(ctx context.Context, _ core.Env, in ComposeInput, _ 
 	switch {
 	case v.word == "up" && len(cs) == 0:
 		return fmt.Errorf("docker: project %s has no container after up", in.Project)
-	case v.word == "down" && len(cs) > 0:
-		return fmt.Errorf("docker: project %s still has %d containers after down", in.Project, len(cs))
+	case v.word == "up" || len(cs) == 0:
+		return nil
+	}
+	r, err := v.k.prepareCompose(ctx, env, in, false)
+	if err != nil {
+		return err
+	}
+	if left := notIn(undeclared(r, cs), cs); len(left) > 0 {
+		names := make([]string, len(left))
+		for i, c := range left {
+			names[i] = containerName(c)
+		}
+		return errcode.New(errcode.DockerComposeUnavailable, "docker compose down left container "+strings.Join(names, ", ")+" of project "+in.Project)
 	}
 	return nil
 }

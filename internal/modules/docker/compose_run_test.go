@@ -160,9 +160,12 @@ func TestCUPlans(t *testing.T) {
 		}, nil},
 		{"down", dk.composeDown, "shop", []core.DiffLine{
 			{Op: "-", Text: "remove container shop-web-1 and its writable layer"},
+			{Op: " ", Text: "container shop-cache-1 stays as it is: the project's files declare no service cache with its profiles"},
+			{Op: " ", Text: "container shop-db-1 stays as it is: it is of no service of the project's files"},
+		}, []core.DiffLine{
+			{Op: "-", Text: "remove container other-web-1 and its writable layer"},
 			{Op: "-", Text: "remove container shop-cache-1 and its writable layer"},
-			{Op: "-", Text: "remove container shop-db-1 and its writable layer"},
-		}, []core.DiffLine{{Op: "-", Text: "remove container other-web-1 and its writable layer"}}},
+		}},
 		{"pull", dk.composePull, "", []core.DiffLine{
 			{Op: " ", Text: "images are pulled; a tag that moved is not reverted by an undo"},
 		}, nil},
@@ -594,26 +597,26 @@ func TestCUVerifyChecksTheContainersThatShouldExist(t *testing.T) {
 	tests := []struct {
 		name    string
 		def     func(dk) core.ActionDef
-		present bool
-		wantErr bool
+		present string
+		wantErr string
 	}{
-		{"up with containers", dk.composeUp, true, false},
-		{"up without containers", dk.composeUp, false, true},
-		{"down with containers left", dk.composeDown, true, true},
-		{"down without containers", dk.composeDown, false, false},
+		{"up with containers", dk.composeUp, "web", ""},
+		{"up without containers", dk.composeUp, "", "docker: project shop has no container after up"},
+		{"down with containers left", dk.composeDown, "web", "docker compose down left container shop-web-1 of project shop"},
+		{"down without containers", dk.composeDown, "", ""},
+		{"down with a container that Compose leaves", dk.composeDown, "debug", ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newDKHost(t)
 			cuProject(t, h)
-			if tc.present {
-				cuContainers(h)
-			} else {
-				h.docker.put(dkContainer("other-web-1", dkRunning, dkLabels(map[string]string{"com.docker.compose.project": "other"})))
+			h.docker.put(dkContainer("other-web-1", dkRunning, dkLabels(map[string]string{"com.docker.compose.project": "other"})))
+			if s := tc.present; s != "" {
+				h.docker.put(dkContainer("shop-"+s+"-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: s, configHashLabel: "x"})))
 			}
 			err := tc.def(h.dk()).Handler.Verify(ctx, h.env("chg1"), input, empty)
-			if (err != nil) != tc.wantErr {
-				t.Errorf("Verify = %v, want error %v", err, tc.wantErr)
+			if (err == nil) != (tc.wantErr == "") || err != nil && !strings.HasSuffix(err.Error(), tc.wantErr) {
+				t.Errorf("Verify = %v, want error %q", err, tc.wantErr)
 			}
 		})
 	}

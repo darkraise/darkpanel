@@ -448,6 +448,12 @@ host. A network that somebody connected a container to by hand, also with
 `docker.network.connect`, is among them; add it to the Compose file as an external
 network to keep it. A container that no service of the files is for stays as it is.
 
+The plan of `down` names the containers it removes and those that stay. Compose
+leaves a container of a service that has a profile, unless you give that profile, and
+one of a service that the files no longer declare, together with the networks they use.
+The change completes all the same. Run `down` again with the profile, or remove the
+container by itself.
+
 Compose itself never notices when the value of a config or secret changes that the
 files give with `content` or `environment`: a container keeps the one it was made
 with. So once one of the project's files changed since the last `up` that
