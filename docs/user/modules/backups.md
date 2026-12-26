@@ -585,6 +585,11 @@ text at the sign-in. One that ends in `ssh command exited: exit status 255` mean
 that the connection broke in the middle of the work; when an SFTP server falls
 silent, the host gives it up after 5 minutes.
 
+A run first opens the repository. When that does not work within 3 minutes, as with a
+key that the server refuses, the run is `failed` with what the server said, and the
+sources are not tried. A destination that is full is noticed only when a source is
+written: restic tries again for 15 minutes with each.
+
 An S3 or B2 server that takes connections and no longer answers can hold a run for
 much longer, at most until the plan's **Timeout**, and the containers that the run
 stopped stay down for as long. `sudo systemctl stop darkpanel-backup-<plan>.service`

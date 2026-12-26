@@ -47,6 +47,8 @@ const (
 // answers systemd-analyze through elapse, the next 03:00 UTC when nil, and
 // restic through run, which succeeds when nil.
 type pipeFake struct {
+	// open answers the opening of the repository, which is not among calls.
+	open   func(context.Context) (core.CmdResult, error)
 	mu     sync.Mutex
 	calls  []core.Cmd
 	backup func(cmd core.Cmd, stdout io.Writer) error
@@ -77,6 +79,12 @@ func notStarted(ctx context.Context, cmd core.Cmd) error {
 func (f *pipeFake) Run(ctx context.Context, cmd core.Cmd) (core.CmdResult, error) {
 	if err := notStarted(ctx, cmd); err != nil {
 		return core.CmdResult{}, err
+	}
+	if slices.Contains(cmd.Args, "cat") && slices.Contains(cmd.Args, "config") && slices.Contains(cmd.Args, "--no-lock") {
+		if f.open != nil {
+			return f.open(ctx)
+		}
+		return core.CmdResult{}, nil
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
@@ -803,6 +811,35 @@ func TestRunThatFailsBeforeItsSnapshots(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"snapshots":[]`) {
 		t.Errorf("run.list answers %s, want an empty list of snapshots", raw)
+	}
+}
+
+// restic would repeat it for 15 minutes in each of the run's calls.
+func TestRunEndsWhenTheRepositoryDoesNotOpen(t *testing.T) {
+	old := runOpenTimeout
+	runOpenTimeout = 10 * time.Millisecond
+	t.Cleanup(func() { runOpenTimeout = old })
+	r := newRunRig(t)
+	r.apply("create", validPlan("a"))
+	r.pipe.open = func(ctx context.Context) (core.CmdResult, error) {
+		<-ctx.Done()
+		return core.CmdResult{Stderr: []byte("Load(<config/0>, 0, 0) returned error, retrying after 1.1s: The access key ID you provided does not exist\n")}, ctx.Err()
+	}
+	before := len(r.pipe.calls)
+	rec, err := Run(context.Background(), r.deps, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != RunFailed || !strings.Contains(rec.Cause, "The access key ID you provided does not exist") {
+		t.Errorf("record %+v, want failed with what the server said", rec)
+	}
+	for _, c := range r.pipe.calls[before:] {
+		if c.Path == platform.ResticPath() {
+			t.Errorf("restic %q ran after the repository did not open", c.Args)
+		}
+	}
+	if rows := r.lockRows(); len(rows) != 0 {
+		t.Errorf("lock rows after the run %q, want none", rows)
 	}
 }
 

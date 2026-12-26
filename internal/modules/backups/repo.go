@@ -303,8 +303,8 @@ var retried = lazyregexp.New(`(?m)^.* returned error, retrying after [^:\n]*: `)
 
 // openRepo reads the repository's config, and with it whether the destination
 // takes the credentials and the password opens the repository.
-func openRepo(ctx context.Context, rc resticCtx) error {
-	octx, cancel := context.WithTimeout(ctx, openTimeout)
+func openRepo(ctx context.Context, rc resticCtx, within time.Duration) error {
+	octx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	_, err := resticRun(octx, rc, "cat", "config", "--no-lock")
 	if err == nil || ctx.Err() != nil || octx.Err() == nil {
@@ -314,7 +314,7 @@ func openRepo(ctx context.Context, rc resticCtx) error {
 	if errors.As(err, &cut) {
 		return rc.exit(-1, retried.ReplaceAllString(cut.Stderr, ""))
 	}
-	return errcode.New(errcode.BackupsResticFailed, "it gave no answer within "+openTimeout.String())
+	return errcode.New(errcode.BackupsResticFailed, "it gave no answer within "+within.String())
 }
 
 func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo, error) {
@@ -333,7 +333,7 @@ func (repoAttach) Apply(ctx context.Context, env core.Env, in AttachInput) (Repo
 		return Repo{}, err
 	}
 	secrets := []string{in.Password, in.Secret, rc.env["AWS_ACCESS_KEY_ID"]}
-	err = openRepo(ctx, rc)
+	err = openRepo(ctx, rc, openTimeout)
 	switch {
 	case in.Existing && err == nil:
 	case in.Existing && wrongPassword(err):
@@ -482,7 +482,7 @@ func repoCheck(ctx context.Context, env core.Env, in CheckInput) (core.Revealed[
 	if err != nil {
 		return core.Revealed[CheckResult]{}, err
 	}
-	err = openRepo(ctx, rc)
+	err = openRepo(ctx, rc, openTimeout)
 	switch {
 	case err == nil:
 	case wrongPassword(err):

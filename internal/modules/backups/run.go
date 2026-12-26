@@ -299,6 +299,10 @@ func (r *runner) fail(ctx context.Context, err error) {
 	r.code, r.cause = failureIn(ctx, err, r.secrets())
 }
 
+// runOpenTimeout is longer than that of a setup: at night nobody is there to try again
+// when a storage server has just restarted. Tests shorten it.
+var runOpenTimeout = 3 * time.Minute
+
 // errPlanTimeout is why a run's context ends at its plan's timeout.
 var errPlanTimeout = errcode.Wrap(errcode.DeadlineExceeded, context.DeadlineExceeded, "the run took longer than its plan's timeout")
 
@@ -338,6 +342,12 @@ func (r *runner) run(ctx context.Context) {
 			r.fail(ctx, errcode.New(errcode.Internal, "this run has no runtime directory for its SFTP key, since it does not run in its unit "+serviceName(r.plan.Slug)))
 			return
 		}
+	}
+	// Each call below repeats a refused key for 15 minutes, while the run holds up the
+	// other backups and restores of the host.
+	if err := openRepo(ctx, r.rc, runOpenTimeout); err != nil {
+		r.fail(ctx, err)
+		return
 	}
 	unlockStale(ctx, r.rc, r.d.Clock.Now(), r.secrets())
 	r.files(ctx)
