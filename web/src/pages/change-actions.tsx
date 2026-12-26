@@ -321,9 +321,11 @@ export function ChangeActions({ change }: { change: Change }) {
           <AlertDescription className="wrap-anywhere">
             <Refusal text={error} />
             {leads && (
-              <Button size="sm" variant="outline" className="mt-2" onClick={() => document.getElementById(OPEN_EFFECT)?.click()}>
-                Preview the open effect
-              </Button>
+              <div className="mt-2">
+                <Button size="sm" variant="outline" onClick={() => document.getElementById(OPEN_EFFECT)?.click()}>
+                  Preview the open effect
+                </Button>
+              </div>
             )}
           </AlertDescription>
         </Alert>
