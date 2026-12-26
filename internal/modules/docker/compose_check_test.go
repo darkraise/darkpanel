@@ -811,3 +811,13 @@ func TestW12dCancelledCheckIsNotAnOutage(t *testing.T) {
 		t.Errorf("validateConfig = %v, want the caller's context.Canceled", err)
 	}
 }
+
+// A project made with umask 002 needs one command, not one for each path.
+func TestPathsThatOthersCanWriteAreNamedAtOnce(t *testing.T) {
+	h := newDKHost(t)
+	p := ccProject(t, h, "shop")
+	h.files["/srv/shop"] = dkFile{Mode: ccDirMode | 0o020}
+	h.files["/srv/shop/compose.yaml"] = dkFile{Mode: 0o664}
+	want := "/srv/shop is writable by its group or others; run chmod go-w /srv/shop /srv/shop/compose.yaml to take that away"
+	ccRefused(t, h.dk().checkProjectPaths(p), errcode.DockerComposeUnavailable, want)
+}

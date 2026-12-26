@@ -561,11 +561,16 @@ const SeeWhy = "; to see why, run this on the host: "
 // what one expands, and comes last in a message with no surrounding ", so neither
 // pasting it nor pasting the whole message expands them.
 func HostCommand(args []string) string {
+	return "HOME= DOCKER_CONFIG=" + engine.DockerConfigDir + " docker " + ShellWords(args)
+}
+
+// ShellWords is args as the words of one POSIX shell command.
+func ShellWords(args []string) string {
 	words := make([]string, len(args))
 	for i, a := range args {
 		words[i] = shellWord(a)
 	}
-	return "HOME= DOCKER_CONFIG=" + engine.DockerConfigDir + " docker " + strings.Join(words, " ")
+	return strings.Join(words, " ")
 }
 
 // shellWord is s as one POSIX shell word: unchanged when it is non-empty and

@@ -215,6 +215,51 @@ func (k dk) checkServiceEnvFiles(ctx context.Context, env core.Env, p projectRow
 // holds and put their own in its place, so every ancestor is owned by root
 // or by the project directory's owner, whose files are trusted already.
 func (k dk) checkProjectPaths(p projectRow) error {
+	err := k.checkPaths(p)
+	for _, path := range append([]string{p.Directory}, p.Files...) {
+		if _, gone := k.d.lstat(path); err != nil && errors.Is(gone, fs.ErrNotExist) {
+			return composeUnavailable("%s; when the project was moved, start it once in its new directory with docker compose up -d", errcode.From(err).Detail)
+		}
+	}
+	var first writableError
+	if !errors.As(err, &first) {
+		return err
+	}
+	var all []string
+	for _, path := range slices.Concat([]string{p.Directory}, p.Files, k.envFiles(p)) {
+		for _, at := range pathsTo(path) {
+			if info, err := k.d.lstat(at); err == nil && info.Mode()&fs.ModeSymlink == 0 && othersWrite(at, info, at == path) && !slices.Contains(all, at) {
+				all = append(all, at)
+			}
+		}
+	}
+	return composeUnavailable("%s is writable by its group or others; run chmod go-w %s to take that away", first.path, update.ShellWords(all))
+}
+
+// writableError is of a path that its group or others can write.
+type writableError struct{ path string }
+
+func (e writableError) Error() string { return e.path + " is writable by its group or others" }
+
+// othersWrite reports whether the group or others can write path, or, when it is
+// not the last of a checked one, can put another in the place of what it holds.
+func othersWrite(path string, info fs.FileInfo, last bool) bool {
+	uid, err := engine.FileOwner(path, info)
+	return info.Mode().Perm()&0o022 != 0 && (last || info.Mode()&fs.ModeSticky == 0 || err != nil || uid != 0)
+}
+
+// pathsTo are the paths on the way to path, itself the last, without the root.
+func pathsTo(path string) []string {
+	var paths []string
+	for i := 1; i <= len(path); i++ {
+		if i == len(path) || path[i] == '/' {
+			paths = append(paths, path[:i])
+		}
+	}
+	return paths
+}
+
+func (k dk) checkPaths(p projectRow) error {
 	if len(p.Files) == 0 {
 		return composeUnavailable("project %s records no Compose file", p.Name)
 	}
@@ -281,15 +326,7 @@ func (k dk) composeLstatPath(path string) (fs.FileInfo, []composeAncestor, error
 	if filepath.Clean(path) != path {
 		return nil, nil, composeUnavailable("%s is not a clean path", path)
 	}
-	prefixes := []string{"/"}
-	if path != "/" {
-		prefixes = nil
-		for i := 1; i <= len(path); i++ {
-			if i == len(path) || path[i] == '/' {
-				prefixes = append(prefixes, path[:i])
-			}
-		}
-	}
+	prefixes := pathsTo(path)
 	var info fs.FileInfo
 	var ancestors []composeAncestor
 	for i, prefix := range prefixes {
@@ -305,17 +342,16 @@ func (k dk) composeLstatPath(path string) (fs.FileInfo, []composeAncestor, error
 			return nil, nil, composeUnavailable("%s is a symlink; put what it leads to in its place", prefix)
 		}
 		last := i == len(prefixes)-1
-		var uid uint32
 		if !last {
-			if uid, err = engine.FileOwner(prefix, info); err != nil {
+			uid, err := engine.FileOwner(prefix, info)
+			if err != nil {
 				return nil, nil, err
 			}
 			ancestors = append(ancestors, composeAncestor{path: prefix, uid: uid})
 		}
-		if info.Mode().Perm()&0o022 == 0 || !last && info.Mode()&fs.ModeSticky != 0 && uid == 0 {
-			continue
+		if othersWrite(prefix, info, last) {
+			return nil, nil, writableError{prefix}
 		}
-		return nil, nil, composeUnavailable("%s is writable by its group or others; take that away with chmod go-w", prefix)
 	}
 	return info, ancestors, nil
 }

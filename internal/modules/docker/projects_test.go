@@ -109,14 +109,14 @@ func TestPjProjectsResourceListsDiscoveredProjects(t *testing.T) {
 	// An unreadable file has no hash and is not reported as a change.
 	delete(h.files, "/srv/blog/compose.yaml")
 	got, _ = pjRead(t, h, k)
-	if p := got.Projects[0]; p.HashChanged || p.ConfigHash != "" || p.FilesIssue != "/srv/blog/compose.yaml does not exist" {
+	if p := got.Projects[0]; p.HashChanged || p.ConfigHash != "" || p.FilesIssue != "/srv/blog/compose.yaml does not exist; when the project was moved, start it once in its new directory with docker compose up -d" {
 		t.Errorf("with a missing file: %+v, want an empty hash, no change and the reason", p)
 	}
 
 	// A file that can be read and that no action takes has its reason too.
 	h.files["/srv/blog/compose.yaml"] = dkFile{Mode: 0o664, Data: []byte("services: {}\n")}
 	got, _ = pjRead(t, h, k)
-	if p := got.Projects[0]; p.ConfigHash == "" || p.FilesIssue != "/srv/blog/compose.yaml is writable by its group or others; take that away with chmod go-w" {
+	if p := got.Projects[0]; p.ConfigHash == "" || p.FilesIssue != "/srv/blog/compose.yaml is writable by its group or others; run chmod go-w /srv/blog/compose.yaml to take that away" {
 		t.Errorf("with a file others can write: %+v, want a hash and the reason", p)
 	}
 
