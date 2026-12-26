@@ -564,6 +564,13 @@ would run, or when a data directory it mounts is a file or a link
 undo of an untrust trusts the stack again and needs a step-up. A change is
 undone only while no later change of the same stack followed it.
 
+When a rollback or an undo itself fails, as when a database does not start with
+the old image, the change ends in `needs_repair` and holds the stack. On the
+change's page, under **Effects**, an admin settles what is open: **Preview effect
+1**, then **Accept as it is** to keep what runs now, or **Reconcile** to have the
+undo tried once more. **Repair** then ends the change and frees the stack. After
+**Accept as it is**, deploy the commit that you want.
+
 ## Use it from the CLI
 
 Commands reach the controller with an API token, which [Create the first

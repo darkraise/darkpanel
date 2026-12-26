@@ -252,6 +252,23 @@ test("a refused resolution keeps the dialog open with the reason", async () => {
   expect((await within(dialog).findByRole("alert")).textContent).toBe("resolve after 08:10")
 })
 
+test("a repair that an open effect stands in the way of leads to it", async () => {
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange() },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [cpgEffect({ seq: 1, state: "made" }), cpgEffect({ seq: 2 })] } },
+    "GET /api/v1/changes/c1/effects/2/observe": { body: cpgObserve() },
+    "POST /api/v1/changes/c1/repair": {
+      status: 409,
+      body: { type: "about:blank", title: "Needs repair", status: 409, detail: "change c1 has an unresolved effect: resolve its effects first", code: "core.needs_repair" },
+    },
+  })
+  const user = userEvent.setup()
+  await screen.findByText(/^How effect 2 ended is open/)
+  await user.click(screen.getByRole("button", { name: "Repair" }))
+  await user.click(await screen.findByRole("button", { name: "Preview the open effect" }))
+  expect(await screen.findByRole("dialog", { name: "Resolve effect 2" })).toBeTruthy()
+})
+
 test("an unknown change shows the API's error", async () => {
   cpgRender({
     "GET /api/v1/changes/zz": {

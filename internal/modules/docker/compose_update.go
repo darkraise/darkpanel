@@ -625,7 +625,7 @@ func (h composeUpdateHandler) failed(ctx context.Context, env core.Env, p update
 	if rerr := h.putBack(rctx, env, p, rec, cause); rerr != nil {
 		its, why := composeUpdateDetail(p.Name, rerr)
 		env.Log.Error("docker: an update failed and putting its images back failed", "project", p.Name, "update", cause, "rollback", rerr)
-		return errcode.New(code, detail+"; putting the images back failed too: "+engine.Beside(code, its, why)+"; undo this change, or check the project on the host")
+		return errcode.New(code, detail+"; putting the images back failed too: "+engine.Beside(code, its, why)+"; repair this change on its page, or check the project on the host")
 	}
 	env.Log.Warn("docker: an update failed and was rolled back", "project", p.Name, "update", cause)
 	if err := env.Effects.Skipped(rctx, seq); err != nil {

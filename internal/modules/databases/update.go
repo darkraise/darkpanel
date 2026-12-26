@@ -269,7 +269,7 @@ func (h updateHandler) failed(ctx context.Context, env core.Env, name string, se
 		its, why := updateDetail(name, rerr)
 		env.Log.Error("databases: an update failed and its rollback failed", "instance", name, "update", cause, "rollback", rerr)
 		return errcode.New(code, detail+"; the rollback failed too, so the instance may still run the new image: "+engine.Beside(code, its, why)+
-			"; undo this change, or check the instance on the host")
+			"; repair this change on its page, or check the instance on the host")
 	}
 	env.Log.Warn("databases: an update failed and was rolled back", "instance", name, "update", cause)
 	if serr := env.Effects.Skipped(context.WithoutCancel(ctx), seq); serr != nil {

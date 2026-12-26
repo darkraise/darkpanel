@@ -33,6 +33,10 @@ import { useSession } from "@/session/use-session"
 
 const MAX_RELEASE_REASON = 500
 
+// OPEN_EFFECT is the id of the button that resolves a change's first open effect.
+export const OPEN_EFFECT = "open-effect"
+
+
 function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () => void; onDone: (message: string) => void }) {
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
@@ -224,6 +228,7 @@ export function ChangeActions({ change }: { change: Change }) {
   const [repairing, setRepairing] = useState(false)
   const [refused, setRefused] = useState<string | null>(null) // a repair that needs the operator's consent
   const [error, setError] = useState<string | null>(null)
+  const [leads, setLeads] = useState(false) // whether the error is about an open effect that this page can resolve
   const [notice, setNotice] = useState<string | null>(null)
   const [repaired, setRepaired] = useState(false)
   const noticeRef = useRef<HTMLParagraphElement>(null)
@@ -246,6 +251,7 @@ export function ChangeActions({ change }: { change: Change }) {
     setRepaired(false)
     setRepairing(true)
     setError(null)
+    setLeads(false)
     setNotice(null)
     try {
       const res = await repairChange(change.id, manual ? { input: { manual } } : {})
@@ -254,7 +260,10 @@ export function ChangeActions({ change }: { change: Change }) {
       void client.invalidateQueries({ queryKey: changeQueryKey(change.id) })
     } catch (err) {
       if (!manual && err instanceof ApiError && err.code === "firewall.manual_required") setRefused(err.message)
-      else setError(errorMessage(await inWordsFor(change.action, err)))
+      else {
+        setLeads(err instanceof ApiError && err.code === "core.needs_repair" && document.getElementById(OPEN_EFFECT) !== null)
+        setError(errorMessage(await inWordsFor(change.action, err)))
+      }
     } finally {
       setRepairing(false)
     }
@@ -301,6 +310,11 @@ export function ChangeActions({ change }: { change: Change }) {
         <Alert variant="destructive" role="alert">
           <AlertDescription className="wrap-anywhere">
             <Refusal text={error} />
+            {leads && (
+              <Button size="sm" variant="outline" className="mt-2" onClick={() => document.getElementById(OPEN_EFFECT)?.click()}>
+                Preview the open effect
+              </Button>
+            )}
           </AlertDescription>
         </Alert>
       )}

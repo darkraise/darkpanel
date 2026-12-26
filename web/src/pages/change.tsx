@@ -38,7 +38,7 @@ import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_H
 import { visible } from "@/lib/visible"
 import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
-import { ChangeActions } from "./change-actions"
+import { ChangeActions, OPEN_EFFECT } from "./change-actions"
 
 function StateText({ state, text = stateLabel(state) }: { state: string; text?: string }) {
   return (
@@ -362,9 +362,17 @@ function Effects({ change }: { change: Change }) {
       </Alert>
     )
   }
+  const open = effects.data.find((e) => e.state === "unresolved")
   return (
     <section aria-label="Effects" className="flex flex-col gap-2">
       <h2 className="text-lg font-semibold">Effects</h2>
+      {change.state === "needs_repair" && open !== undefined && (
+        <div className="text-sm">
+          <p>{`How effect ${open.seq} ended is open, and what it is about stays locked until an admin settles it.`}</p>
+          <p>Preview it, then accept what is there now, or reconcile it to have it undone again.</p>
+          <p>Then press Repair, which finishes this change and frees the lock.</p>
+        </div>
+      )}
       {effects.data.length === 0 ? (
         <p className="text-sm text-muted-foreground">This change recorded no effects.</p>
       ) : (
@@ -396,7 +404,7 @@ function Effects({ change }: { change: Change }) {
                   </TableCell>
                   <TableCell data-label="Resolution" className={STACKED_CELL}>
                     {e.state === "unresolved" && admin ? (
-                      <Button size="sm" variant="outline" onClick={() => setResolving(e)}>
+                      <Button id={e === open ? OPEN_EFFECT : undefined} size="sm" variant="outline" onClick={() => setResolving(e)}>
                         {`Preview effect ${e.seq}`}
                       </Button>
                     ) : e.resolution === "" ? (

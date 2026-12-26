@@ -329,7 +329,7 @@ func (h stackUpdate) failed(ctx context.Context, env core.Env, st stackCtx, r ro
 	if rerr := h.m.putBack(rctx, env, st, r, rec, cause); rerr != nil {
 		its, why := updateDetail(r.Name, rerr)
 		env.Log.Error("stacks: an update failed and putting its images back failed", "stack", r.Name, "update", cause, "rollback", rerr)
-		return errcode.New(code, detail+"; putting the images back failed too: "+engine.Beside(code, its, why)+"; undo this change, or check the stack on the host")
+		return errcode.New(code, detail+"; putting the images back failed too: "+engine.Beside(code, its, why)+"; repair this change on its page, or check the stack on the host")
 	}
 	env.Log.Warn("stacks: an update failed and was rolled back", "stack", r.Name, "update", cause)
 	if err := env.Effects.Skipped(rctx, seq); err != nil {

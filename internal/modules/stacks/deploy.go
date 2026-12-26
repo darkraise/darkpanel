@@ -1361,7 +1361,7 @@ func (h deploy) failed(ctx context.Context, env core.Env, st stackCtx, r row, se
 		// effect, is what records that.
 		its, why := deployDetail(r.Name, rerr)
 		env.Log.Error("stacks: a deploy failed and its rollback failed", "stack", r.Name, "deploy", cause, "rollback", rerr)
-		return errcode.New(code, detail+"; the rollback failed too: "+engine.Beside(code, its, why)+"; undo this change, or check the stack on the host"+
+		return errcode.New(code, detail+"; the rollback failed too: "+engine.Beside(code, its, why)+"; repair this change on its page, or check the stack on the host"+
 			st.replacedNote(env.ChangeID))
 	}
 	if err := recordDeploy(ctx, env, r.Name, env.Principal.Actor, before.Commit, to, deployFailed); err != nil {
