@@ -605,6 +605,12 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 	if err != nil {
 		return err
 	}
+	if p.cleanup && (snap.State.Image == nil || snap.State.Live) {
+		// So does taking the block away, for a UFW that goes off again.
+		for _, fam := range preserveFamilies {
+			p.keep = p.keep || len(dockerfw.Foreign(cleanupUserChain(cur, fam), p.block[fam], fam)) > 0
+		}
+	}
 	if !p.keep && !held {
 		return undo()
 	}

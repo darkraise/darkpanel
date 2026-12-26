@@ -621,6 +621,12 @@ func TestUndoBesideAPersonsRules(t *testing.T) {
 		{"disable after ufw disable", off, rdOff, `{}`, false},
 		{"disable after ufw reset", usReset, rdOff, `{}`, false},
 		{"repair after ufw reset", usReset, pkRepair, `{}`, false},
+		{"enable after ufw disable", off, gsOn, `{}`, false},
+		{"enable after a disable through Darkpanel", func(t *testing.T) *gnHost {
+			h := usIPTables(t)
+			deeConfirm(t, h.engine(t), gsOff, `{}`)
+			return h
+		}, gsOn, `{}`, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
