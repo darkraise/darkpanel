@@ -107,6 +107,11 @@ func TestPjTakesNoPathsOfAnImage(t *testing.T) {
 	if notes, err := h.dk().pathNotes(ctx, p, []dockerapi.ContainerSummary{own, fake}); err != nil || len(notes) != 0 {
 		t.Errorf("notes %+v (%v), want none of files that nobody used", notes, err)
 	}
+	gone := pfEdit(pfMade("removed", "shop", evil, evil+"/compose.yaml", 25), "running", nil)
+	delete(gone.Labels, imageLabel)
+	if p := look(own, gone); p.Directory != "/srv/shop" {
+		t.Errorf("beside a container whose image was removed: %+v, want the project's own directory", p)
+	}
 	// Compose writes its labels over those of the image, but none for env files
 	// that it was not given.
 	made := pfMade("evil", "shop", "/opt/shop", "/opt/shop/compose.yaml", 30)

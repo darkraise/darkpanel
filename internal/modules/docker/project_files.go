@@ -173,7 +173,7 @@ func (k dk) startedWith(ctx context.Context, was projectRow, found bool, cs []do
 		if replacement(c, cs) {
 			continue
 		}
-		p, ok, err := k.pathsByCompose(ctx, c)
+		p, ok, err := k.pathsByCompose(ctx, c, found)
 		if err != nil {
 			return row, err
 		}
@@ -226,8 +226,9 @@ func replacement(c dockerapi.ContainerSummary, cs []dockerapi.ContainerSummary) 
 // pathsByCompose are the directory and files that Compose wrote on c. An image can
 // carry these labels too, and Docker gives them to a container that somebody runs
 // from it: ok is false then, or whoever made the image would choose what an admin's
-// next up runs as root.
-func (k dk) pathsByCompose(ctx context.Context, c dockerapi.ContainerSummary) (p projectPaths, ok bool, err error) {
+// next up runs as root. When Docker no longer has the image, nothing tells whose they
+// are, and they count for a project that is not recorded alone.
+func (k dk) pathsByCompose(ctx context.Context, c dockerapi.ContainerSummary, recorded bool) (p projectPaths, ok bool, err error) {
 	if p = labelPaths(c.Labels); !p.named() {
 		return p, false, nil
 	}
@@ -235,8 +236,7 @@ func (k dk) pathsByCompose(ctx context.Context, c dockerapi.ContainerSummary) (p
 	img, err := k.d.docker.InspectImage(ctx, c.ImageID)
 	switch {
 	case dockerapi.IsNotFound(err):
-		// Only root can remove the image of a container.
-		return p, true, nil
+		return p, itsID || !recorded, nil
 	case unreadable(err):
 		return p, false, nil
 	case err != nil:
@@ -312,7 +312,7 @@ func (k dk) pathNotes(ctx context.Context, p projectRow, cs []dockerapi.Containe
 				" was made from a file that Darkpanel cannot read again, such as the standard input of docker compose -f -"})
 			continue
 		}
-		if o, ok, err := k.pathsByCompose(ctx, c); err != nil {
+		if o, ok, err := k.pathsByCompose(ctx, c, false); err != nil {
 			return nil, err
 		} else if at := k.real(o); ok && !at.sameFiles(p.paths()) {
 			o.EnvFiles = nil
