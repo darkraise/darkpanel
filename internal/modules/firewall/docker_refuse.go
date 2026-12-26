@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"strconv"
@@ -60,6 +61,36 @@ func dockerUserInUse(cur fwstate.Loaded, cfg fwstate.Config, flag bool) error {
 		"DOCKER-USER holds "+strconv.Itoa(len(listed))+" rule(s) the Docker integration does not own: "+
 			strings.Join(listed, "; ")+
 			"; remove them, or run firewall.docker.repair with discardForeign: true and manual: true")
+}
+
+// refuseStaleBlock refuses a change that writes a block with other DOCKER-USER lines than
+// the kernel holds and leaves UFW off: nothing loads them then, and the loaded ones would
+// count as somebody else's, which refuses every later change, turning UFW on included.
+// The repair of another change goes on: its lock refuses whatever else could be done first.
+func refuseStaleBlock(ctx context.Context, env core.Env, cfg0 fwstate.Config, c change, tg target) error {
+	if tg.final.Enabled || c.discardForeign || c.repair && c.restore != nil || len(c.files) == 0 && c.restore == nil || dockerOnNFT(tg.pred) || !blockChainsLeft(tg.pred) {
+		return nil
+	}
+	dc, err := readDockerConfig(ctx, env.DB)
+	if err != nil {
+		return err
+	}
+	if c.sources != nil {
+		dc.Settings = *c.sources
+	}
+	if dockerUserInUse(tg.pred, withLeftBlock(tg.final, tg.pred, dc.Settings), true) == nil {
+		return nil
+	}
+	// Turning UFW on loads the lines of today, and turning it off in Darkpanel takes them away.
+	first := "on"
+	switch {
+	case cfg0.Enabled:
+		first = "off"
+	case c.restore != nil:
+		first = "on and off again"
+	}
+	return errcode.New(errcode.FirewallUnsupportedIntegration,
+		"this leaves UFW off, and the kernel would keep Darkpanel's present rules for Docker, which have other networks or sources. Turn UFW "+first+" in Darkpanel first, then do this again")
 }
 
 // withLeftBlock is cfg with nothing but the block that the kernel still holds

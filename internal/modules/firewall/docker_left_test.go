@@ -8,11 +8,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/dockerfw"
 	"github.com/darkraise/darkpanel/internal/modules/firewall/fwstate"
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 // leftHost is a host with the integration on, on which "ufw reset" has put back UFW's
@@ -304,4 +306,56 @@ func TestLeftBlockKeepsForeignRules(t *testing.T) {
 	if got := withLeftBlock(fwstate.Config{}, bare, dockerfw.DefaultSettings()); len(got.Files) != 0 {
 		t.Errorf("a chain without Darkpanel's jumps gives %d files, want none", len(got.Files))
 	}
+}
+
+// With UFW off nothing loads a block whose lines have changed, so writing one waits for
+// UFW, or for the chains to go.
+func TestLeftBlockWaitsForUFW(t *testing.T) {
+	const custom, source = `{"privateSources":["198.51.100.0/24"]}`, "-A DOCKER-USER -s 198.51.100.0/24 -j RETURN"
+	refused := func(t *testing.T, h *deeHost, action, input, want string) {
+		t.Helper()
+		_, _, err := deePlanApply(t, deeEngine(t, h), action, input)
+		if e := errcode.From(err); e == nil || e.Code != errcode.FirewallUnsupportedIntegration || !strings.Contains(e.Detail, want) {
+			t.Fatalf("%s = %v; want it refused with %q", action, err, want)
+		}
+	}
+	t.Run("a network has gone", func(t *testing.T) {
+		h := leftHost(t, false)
+		h.docker.networks = slices.DeleteFunc(slices.Clone(h.docker.networks), func(n dockerapi.Network) bool { return deeBridge(n) == "dpcustom" })
+		refused(t, h, "firewall.docker.repair", `{}`, "Turn UFW on in Darkpanel first")
+		eng := deeEngine(t, h)
+		deeConfirm(t, eng, "firewall.state.enable", `{}`)
+		deeConfirm(t, eng, "firewall.docker.repair", `{}`)
+	})
+	t.Run("a snapshot with UFW off", func(t *testing.T) {
+		h := deeNewHost(t)
+		eng := deeEngine(t, h)
+		deeConfirm(t, eng, "firewall.docker.enable", `{}`)
+		deeConfirm(t, eng, "firewall.state.disable", `{}`)
+		h.clock.Advance(time.Minute)
+		deeConfirm(t, eng, "firewall.state.enable", `{}`)
+		id := deeRead[SnapshotList](t, h, "firewall.snapshots").Snapshots[0].ID
+		old := `{"manual":true,"id":"` + id + `"}`
+		h.clock.Advance(time.Minute)
+		deeConfirm(t, eng, "firewall.docker.set-sources", custom)
+		if !slices.Contains(deeTexts(h, fwstate.V4, "DOCKER-USER"), source) {
+			t.Fatal("setup: the source is not loaded")
+		}
+		refused(t, h, "firewall.snapshot.restore", old, "Turn UFW off in Darkpanel first")
+		s, err := getSnapshot(t.Context(), h.db, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.fw().prepare(t.Context(), h.env(), func(cfg fwstate.Config, cur fwstate.Loaded) (change, error) {
+			return h.fw().repairRestoreChange(t.Context(), h.env(), s, cfg, cur)
+		}); err != nil {
+			t.Errorf("the repair of another change = %v; want it to go on", err)
+		}
+		h.ufw([]string{"disable"})
+		refused(t, h, "firewall.snapshot.restore", old, "Turn UFW on and off again in Darkpanel first")
+		deeConfirm(t, eng, "firewall.state.enable", `{}`)
+		deeConfirm(t, eng, "firewall.state.disable", `{}`)
+		deeConfirm(t, eng, "firewall.snapshot.restore", old)
+		deeConfirm(t, eng, "firewall.state.enable", `{}`)
+	})
 }

@@ -522,6 +522,12 @@ With the same code it refuses both while UFW is off and the kernel still has
 Darkpanel's rules for Docker with iptables, as after `ufw reset` or `ufw disable` by
 hand. Turn UFW on first.
 
+For the same reason Darkpanel refuses every other change that leaves UFW off beside
+those rules and needs others: a repair or a container rule after a network with a bridge
+name of its own came or went, and a snapshot with other sources or networks that was
+taken while UFW was off. The refusal says what to do first in Darkpanel: turn UFW on, or
+off, or on and off again.
+
 ### Container policy
 
 - `firewall.container.allow` allows a binding, optionally only for the source

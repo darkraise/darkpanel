@@ -98,6 +98,9 @@ func (f fw) prepare(ctx context.Context, env core.Env, build buildFunc) (prepare
 	if err != nil {
 		return prepared{}, err
 	}
+	if err := refuseStaleBlock(ctx, env, cfg0, c, tg); err != nil {
+		return prepared{}, err
+	}
 	if reasons := append(slices.Clone(tg.cfgN.Unsupported), unmodelledRules(tg.pred)...); len(reasons) > 0 {
 		return prepared{}, errcode.New(errcode.FirewallUnsupportedConfiguration,
 			"the configuration the change leads to is unsupported: "+strings.Join(reasons, "; "))
