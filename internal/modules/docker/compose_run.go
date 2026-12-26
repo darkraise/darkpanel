@@ -394,12 +394,16 @@ func (v composeVerb) Apply(ctx context.Context, env core.Env, in ComposeInput) (
 	}
 
 	// Only an up gives the containers what the files declare.
-	hash := r.Project.RunHash
+	ran := r.Project
 	if v.word == "up" {
-		hash = r.Hash
+		ran.RunHash, ran.Ran = r.Hash, nil
+	}
+	record, err := ran.run()
+	if err != nil {
+		return ComposeResult{}, err
 	}
 	err = env.DB.Write(ctx, func(tx *sql.Tx) error {
-		return setProjectRun(ctx, tx, name, r.Profiles, hash, env.Clock.Now())
+		return setProjectRun(ctx, tx, name, r.Profiles, record, env.Clock.Now())
 	})
 	if err != nil {
 		return ComposeResult{}, fmt.Errorf("docker: compose %s: %w", v.word, err)
@@ -572,15 +576,15 @@ func (k dk) composeContainersOf(ctx context.Context, name string) ([]dockerapi.C
 	return cs, nil
 }
 
-// composeStateHash is the hex SHA-256 of what a run acts on: the project, the
-// hash of its files, its profiles, the running flag of each container and what
+// composeStateHash is the hex SHA-256 of what a run acts on: the project, its
+// directory, the hash of its files, its profiles, the running flag of each container and what
 // the plan says of its services.
 func composeStateHash(r composeRun, cs []dockerapi.ContainerJSON, services ...core.DiffLine) string {
-	lines := []string{"project=" + r.Project.Name, "hash=" + r.Hash, "profiles=" + strings.Join(r.Profiles, ",")}
+	lines := []string{"project=" + r.Project.Name, "directory=" + r.Project.Directory, "hash=" + r.Hash, "profiles=" + strings.Join(r.Profiles, ",")}
 	for _, c := range cs {
 		lines = append(lines, "container="+c.ID+":"+strconv.FormatBool(c.State.Running))
 	}
-	for _, l := range services {
+	for _, l := range slices.Concat(r.Notes, services) {
 		lines = append(lines, l.Text)
 	}
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))

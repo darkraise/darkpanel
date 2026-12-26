@@ -89,7 +89,11 @@ func (h projectAutoUpdateHandler) check(ctx context.Context, env core.Env, in Pr
 	if err := autoupdate.Check(want); errors.As(err, &fe) {
 		return row, now, want, composeInvalid("/"+fe.Field, fe.Message)
 	}
-	row, ok, err := h.k.findProject(ctx, env, in.Project)
+	// A window needs the name alone, so it can be set while Docker does not run.
+	row, ok, err := loadProject(ctx, env.DB, in.Project)
+	if err == nil && !ok {
+		row, ok, err = h.k.findProject(ctx, env, in.Project)
+	}
 	if err != nil {
 		return row, now, want, core.Definite(err)
 	}

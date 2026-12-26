@@ -152,7 +152,7 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 		return ImageUpdates{}, engineError("containers", "", err)
 	}
 	now := env.Clock.Now()
-	if err := discoverProjects(ctx, env.DB, now, containers); err != nil {
+	if err := k.recordProjects(ctx, env.DB, now, containers); err != nil {
 		return ImageUpdates{}, err
 	}
 	users, err := k.referenceUsers(ctx, env, containers)

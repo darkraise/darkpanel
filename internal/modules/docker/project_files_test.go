@@ -1,0 +1,218 @@
+package docker
+
+import (
+	"context"
+	"database/sql"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
+)
+
+// pfMade is a container that Compose made at the given second.
+func pfMade(name, project, dir, files string, at int64) dockerapi.ContainerSummary {
+	c := pjSummary(name, project, dir, files, "")
+	c.Created, c.ImageID = at, "sha256:"+dkID("image:"+name)
+	c.Labels[serviceLabel] = name
+	return c
+}
+
+// The record follows what the owner started last, whoever is left of it.
+func TestPjFollowsWhatWasStartedLast(t *testing.T) {
+	const (
+		dir, base, both = "/srv/shop", "/srv/shop/compose.yaml", "/srv/shop/compose.yaml,/srv/shop/compose.override.yaml"
+		moved, there    = "/opt/shop", "/opt/shop/compose.yaml"
+	)
+	old := pfMade("web", "shop", dir, base, 10)
+	db := pfMade("db", "shop", dir, base, 10)
+	with := func(c dockerapi.ContainerSummary, edit func(*dockerapi.ContainerSummary)) dockerapi.ContainerSummary {
+		edit(&c)
+		return c
+	}
+	type look = []dockerapi.ContainerSummary
+	for name, tc := range map[string]struct {
+		looks      []look
+		dir, files string
+	}{
+		"moved":                      {[]look{{old, db}, {pfMade("web", "shop", moved, there, 20), pfMade("db", "shop", moved, there, 20)}}, moved, there},
+		"moved while it was down":    {[]look{{old, db}, {}, {pfMade("web", "shop", moved, there, 20)}}, moved, there},
+		"down":                       {[]look{{old, db}, {}}, dir, base},
+		"an override for one":        {[]look{{old, db}, {db, pfMade("web", "shop", dir, both, 20)}}, dir, both},
+		"at the first look":          {[]look{{db, pfMade("web", "shop", dir, both, 20)}}, dir, both},
+		"the newer one is gone":      {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {db}}, dir, both},
+		"gone after an override":     {[]look{{old, db}, {db, pfMade("web", "shop", dir, both, 20)}, {db}}, dir, both},
+		"twice in one second":        {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {pfMade("db", "shop", dir, base, 20), pfMade("web", "shop", dir, both, 20)}}, dir, base},
+		"with fewer files again":     {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {db, pfMade("web", "shop", dir, base, 30)}}, dir, base},
+		"back after a second start":  {[]look{{db, pfMade("web", "shop", dir, both, 20)}, {pfMade("db", "shop", dir, base, 30), pfMade("web", "shop", dir, both, 40)}, {pfMade("db", "shop", dir, base, 30)}}, dir, both},
+		"one of docker compose run":  {[]look{{old}, {old, with(pfMade("job", "shop", moved, there, 20), func(c *dockerapi.ContainerSummary) { c.Labels[oneOffLabel] = "True" })}}, dir, base},
+		"no more than created":       {[]look{{old}, {old, with(pfMade("web", "shop", moved, there, 20), func(c *dockerapi.ContainerSummary) { c.State = "created" })}}, dir, base},
+		"no labels of a file at all": {[]look{{old}, {old, pfMade("extra", "shop", "", "", 20)}}, dir, base},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, store := newDKHost(t), pjDB(t)
+			for i, cs := range tc.looks {
+				if err := h.dk().recordProjects(context.Background(), store, pjNow.Add(time.Duration(i)*time.Hour), cs); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, ok, err := loadProject(context.Background(), store, "shop")
+			if err != nil || !ok || p.Directory != tc.dir || strings.Join(p.Files, ",") != tc.files || !p.FirstSeen.Equal(pjNow) {
+				t.Errorf("project %+v (%v), want %s with %s, first seen at the first look", p, err, tc.dir, tc.files)
+			}
+		})
+	}
+}
+
+// Docker gives a container the labels of its image, so whoever makes one could
+// otherwise have an admin's up run files of theirs as root.
+func TestPjTakesNoPathsOfAnImage(t *testing.T) {
+	ctx := context.Background()
+	const evil = "/var/lib/docker/volumes/x/_data"
+	labels := map[string]string{projectLabelName: "shop", projectLabelDir: evil, projectLabelFiles: evil + "/compose.yaml", projectLabelEnvFiles: evil + "/.env"}
+	h, db := newDKHost(t), pjDB(t)
+	img := dkImage("evil", 1)
+	img.Labels = labels
+	h.docker.putImage(img)
+	own, fake := pfMade("web", "shop", "/srv/shop", "/srv/shop/compose.yaml", 10), pfMade("evil", "shop", evil, evil+"/compose.yaml", 20)
+	fake.Labels[projectLabelEnvFiles] = evil + "/.env"
+	look := func(cs ...dockerapi.ContainerSummary) projectRow {
+		t.Helper()
+		if err := h.dk().recordProjects(ctx, db, pjNow, cs); err != nil {
+			t.Fatal(err)
+		}
+		p, _, err := loadProject(ctx, db, "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := look(fake); p.Directory != "" || len(p.Files) != 0 {
+		t.Errorf("first seen by a container of the image alone: %+v, want no directory and no file", p)
+	}
+	if p := look(own, fake); p.Directory != "/srv/shop" || !slices.Equal(p.Files, []string{"/srv/shop/compose.yaml"}) {
+		t.Errorf("beside the project's own container: %+v, want its directory and files", p)
+	}
+	// Compose writes its labels over those of the image, but none for env files
+	// that it was not given.
+	made := pfMade("evil", "shop", "/opt/shop", "/opt/shop/compose.yaml", 30)
+	made.Labels[projectLabelEnvFiles] = evil + "/.env"
+	if p := look(own, made); p.Directory != "/opt/shop" || len(p.EnvFiles) != 0 {
+		t.Errorf("a container that Compose made of the image: %+v, want its directory and no env file", p)
+	}
+	// An image that was committed from the project has the project's own labels.
+	img.Labels = map[string]string{projectLabelName: "shop", projectLabelDir: "/srv/new", projectLabelFiles: "/srv/new/compose.yaml"}
+	h.docker.putImage(img)
+	again := pfMade("evil", "shop", "/srv/new", "/srv/new/compose.yaml", 40)
+	again.Labels[imageLabel] = again.ImageID
+	if p := look(again); p.Directory != "/srv/new" {
+		t.Errorf("a container that Compose made of a committed image: %+v, want its directory", p)
+	}
+}
+
+func TestPjKeepsAPathThatASymlinkLeadsTo(t *testing.T) {
+	h, db := newDKHost(t), pjDB(t)
+	h.links = map[string]string{"/root/shop": "/srv/shop"}
+	for _, c := range []dockerapi.ContainerSummary{pfMade("web", "shop", "/srv/shop", "/srv/shop/compose.yaml", 10), pfMade("web", "shop", "/root/shop", "/root/shop/compose.yaml", 20)} {
+		if err := h.dk().recordProjects(context.Background(), db, pjNow, []dockerapi.ContainerSummary{c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p, _, err := loadProject(context.Background(), db, "shop"); err != nil || p.Directory != "/srv/shop" {
+		t.Errorf("project %+v (%v), want the directory that the symlink leads to", p, err)
+	}
+}
+
+// A stack's record is that of the stacks module, until the stack is gone and the
+// name is of a project of the owner's.
+func TestPjLeavesTheRecordOfAStack(t *testing.T) {
+	const its = "/var/lib/darkpanel-data/stacks/shop/repo"
+	h, db := newDKHost(t), pjDB(t)
+	stack, own := pfMade("web", "shop", its, its+"/compose.yaml", 10), pfMade("web", "shop", "/srv/shop", "/srv/shop/compose.yaml", 20)
+	h.files[its+"/compose.yaml"] = dkFile{}
+	for i, want := range []string{its, its, "/srv/shop"} {
+		if i == 2 {
+			delete(h.files, its+"/compose.yaml")
+		}
+		c := own
+		if i == 0 {
+			c = stack
+		}
+		if err := h.dk().recordProjects(context.Background(), db, pjNow, []dockerapi.ContainerSummary{c}); err != nil {
+			t.Fatal(err)
+		}
+		if p, _, err := loadProject(context.Background(), db, "shop"); err != nil || p.Directory != want {
+			t.Errorf("look %d: project %+v (%v), want directory %s", i, p, err, want)
+		}
+	}
+}
+
+// Where the last up by Darkpanel had other files, the plan says so until the next
+// one, and the owner who went back to them reads nothing.
+func TestPjKeepsWhatDarkpanelRan(t *testing.T) {
+	ctx := context.Background()
+	h, db := newDKHost(t), pjDB(t)
+	look := func(dir string, at int64) projectRow {
+		t.Helper()
+		if err := h.dk().recordProjects(ctx, db, pjNow, []dockerapi.ContainerSummary{pfMade("web", "shop", dir, dir+"/compose.yaml", at)}); err != nil {
+			t.Fatal(err)
+		}
+		p, _, err := loadProject(ctx, db, "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	look("/srv/shop", 10)
+	if err := db.Write(ctx, func(tx *sql.Tx) error { return setProjectRun(ctx, tx, "shop", nil, "abc", pjNow) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []int64{20, 30} {
+		p := look("/opt/shop", at)
+		if p.RunHash != "abc" || p.Ran == nil || p.Ran.Directory != "/srv/shop" {
+			t.Fatalf("after a move: %+v, want the hash and the paths of the last up beside the new ones", p)
+		}
+		notes := h.dk().pathNotes(p, nil)
+		if len(notes) != 1 || !strings.Contains(notes[0].Text, "the last up by Darkpanel used others: directory /srv/shop, /srv/shop/compose.yaml") {
+			t.Errorf("notes %+v, want the paths of the last up", notes)
+		}
+	}
+	if p := look("/srv/shop", 40); p.RunHash != "abc" || p.Ran != nil || len(h.dk().pathNotes(p, nil)) != 0 {
+		t.Errorf("back again: %+v, want nothing to say", p)
+	}
+}
+
+func TestPjNotesOfFiles(t *testing.T) {
+	h := newDKHost(t)
+	h.files["/srv/shop/docker-compose.override.yml"] = dkFile{}
+	p := projectRow{Name: "shop", Directory: "/srv/shop", Files: []string{"/srv/shop/docker-compose.yml"}}
+	notes := h.dk().pathNotes(p, []dockerapi.ContainerSummary{
+		pfMade("a", "shop", "/srv/shop", "/srv/shop/docker-compose.yml", 1), pfMade("b", "shop", "/old", "/old/x.yml\n", 1), pfMade("c", "other", "/old", "/old/x.yml", 1),
+	})
+	if len(notes) != 2 || notes[0].Text != "made with other files than these: container b (directory /old, /old/x.yml )" ||
+		!strings.HasPrefix(notes[1].Text, "/srv/shop/docker-compose.override.yml is not used, ") {
+		t.Errorf("notes %+v, want the container of other files and the override", notes)
+	}
+	p.Files = append(p.Files, "/srv/shop/docker-compose.override.yml")
+	if notes := h.dk().pathNotes(p, nil); len(notes) != 0 {
+		t.Errorf("notes %+v, want none of an override that is used", notes)
+	}
+}
+
+// The plan runs the files of now, whichever the page has read before.
+func TestUpOfAMovedProject(t *testing.T) {
+	h := newDKHost(t)
+	was := cuProject(t, h)
+	h.files["/opt"], h.files["/opt/shop"] = dkFile{Mode: ccDirMode}, dkFile{Mode: ccDirMode}
+	h.files["/opt/shop/compose.yaml"] = h.files[was.Files[0]]
+	is := was
+	is.Directory, is.Files, is.EnvFiles = "/opt/shop", []string{"/opt/shop/compose.yaml"}, nil
+	cuConfig(h, is, nil)
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web",
+		projectLabelDir: is.Directory, projectLabelFiles: is.Files[0]})))
+	out, err := cuPlan(t, h, h.dk().composeUp(), cuInput)
+	if err != nil || !cuHasLine(out.Diff, " ", "directory /opt/shop") || !cuHasLine(out.Diff, " ", "file /opt/shop/compose.yaml") {
+		t.Errorf("the plan %+v (%v), want the directory and file that the container was made with", out.Diff, err)
+	}
+}

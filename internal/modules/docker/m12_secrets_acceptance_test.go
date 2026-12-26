@@ -151,7 +151,7 @@ func TestM12NoSecretsAnywhere(t *testing.T) {
 	keep(pv, nil)
 	v, err := eng.Apply(ctx, admin, pv.PlanID, core.ApplyOptions{})
 	if err != nil || v.State != core.StateCompleted {
-		t.Fatalf("docker.project.autoupdate = %+v, %v", v, err)
+		t.Fatalf("docker.project.autoupdate = %+v, %+v, %v", v, v.Error, err)
 	}
 	keep(v, nil)
 	pv, err = eng.Plan(ctx, admin, ref("compose.update"), json.RawMessage(cuInput), core.PlanOptions{})

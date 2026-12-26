@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ type dk struct{ d deps }
 type deps struct {
 	docker      dockerAPI
 	lstat       func(name string) (fs.FileInfo, error)                                        // os.Lstat; Sys() is *syscall.Stat_t in production
+	resolve     func(name string) (string, error)                                             // filepath.EvalSymlinks
 	readFile    func(name string) ([]byte, error)                                             // os.ReadFile
 	tryOpen     func(name string) error                                                       // tryOpen
 	readRegular func(name string, limit int64) ([]byte, error)                                // readRegular
@@ -228,6 +230,7 @@ func productionDK() dk {
 	return dk{d: deps{
 		docker:      client,
 		lstat:       os.Lstat,
+		resolve:     filepath.EvalSymlinks,
 		readFile:    os.ReadFile,
 		tryOpen:     tryOpen,
 		readRegular: readRegular,

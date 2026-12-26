@@ -719,6 +719,7 @@ func (f *fakeDocker) inspectImage(method, ref string) (dockerapi.ImageInspect, e
 		RepoDigests: slices.Clone(i.RepoDigests),
 		Created:     time.Unix(i.Created, 0).UTC().Format(time.RFC3339Nano),
 		Size:        i.Size,
+		Config:      &dockerapi.ContainerConfig{Labels: maps.Clone(i.Labels)},
 	}, nil
 }
 

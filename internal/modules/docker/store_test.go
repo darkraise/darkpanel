@@ -105,7 +105,7 @@ func TestPjDiscoverProjects(t *testing.T) {
 		pjSummary("loner", "", "", "", ""),
 		pjSummary("half", "half", "", "", ""),
 	}
-	if err := discoverProjects(ctx, db, pjNow, cs); err != nil {
+	if err := newDKHost(t).dk().recordProjects(ctx, db, pjNow, cs); err != nil {
 		t.Fatal(err)
 	}
 	got, err := listProjects(ctx, db)
@@ -123,30 +123,10 @@ func TestPjDiscoverProjects(t *testing.T) {
 	}
 }
 
-func TestPjDiscoverNeverUpdatesARow(t *testing.T) {
-	ctx := context.Background()
-	db := pjDB(t)
-	if err := discoverProjects(ctx, db, pjNow, []dockerapi.ContainerSummary{pjSummary("blog-web", "blog", "/srv/blog", "/srv/blog/compose.yaml", "")}); err != nil {
-		t.Fatal(err)
-	}
-	before, _, _ := loadProject(ctx, db, "blog")
-	moved := []dockerapi.ContainerSummary{pjSummary("blog-web", "blog", "/srv/moved", "/srv/moved/other.yaml", "/srv/moved/.env")}
-	if err := discoverProjects(ctx, db, pjNow.Add(time.Hour), moved); err != nil {
-		t.Fatal(err)
-	}
-	if err := discoverProjects(ctx, db, pjNow.Add(2*time.Hour), nil); err != nil {
-		t.Fatal(err)
-	}
-	after, ok, err := loadProject(ctx, db, "blog")
-	if err != nil || !ok || !reflect.DeepEqual(after, before) {
-		t.Errorf("row after rediscovery %+v (%v), want it unchanged: %+v", after, err, before)
-	}
-}
-
 func TestPjLoadProject(t *testing.T) {
 	ctx := context.Background()
 	db := pjDB(t)
-	if err := discoverProjects(ctx, db, pjNow, []dockerapi.ContainerSummary{pjSummary("a", "blog", "/srv/blog", "/srv/blog/compose.yaml", "")}); err != nil {
+	if err := newDKHost(t).dk().recordProjects(ctx, db, pjNow, []dockerapi.ContainerSummary{pjSummary("a", "blog", "/srv/blog", "/srv/blog/compose.yaml", "")}); err != nil {
 		t.Fatal(err)
 	}
 	if p, ok, err := loadProject(ctx, db, "blog"); err != nil || !ok || p.Name != "blog" || p.Directory != "/srv/blog" {
@@ -160,7 +140,7 @@ func TestPjLoadProject(t *testing.T) {
 func TestPjSetProjectRun(t *testing.T) {
 	ctx := context.Background()
 	db := pjDB(t)
-	if err := discoverProjects(ctx, db, pjNow, []dockerapi.ContainerSummary{pjSummary("a", "blog", "/srv/blog", "/srv/blog/compose.yaml", "")}); err != nil {
+	if err := newDKHost(t).dk().recordProjects(ctx, db, pjNow, []dockerapi.ContainerSummary{pjSummary("a", "blog", "/srv/blog", "/srv/blog/compose.yaml", "")}); err != nil {
 		t.Fatal(err)
 	}
 	at := pjNow.Add(time.Minute)
@@ -349,7 +329,7 @@ func TestPjForgetProject(t *testing.T) {
 		pjSummary("blog-web", "blog", blog, blog+"/compose.yaml", ""),
 		pjSummary("shop-web", "shop", shop, shop+"/compose.yaml", ""),
 	}
-	if err := discoverProjects(ctx, db, pjNow, cs); err != nil {
+	if err := newDKHost(t).dk().recordProjects(ctx, db, pjNow, cs); err != nil {
 		t.Fatal(err)
 	}
 	dir := func(name, want string) {
@@ -366,7 +346,7 @@ func TestPjForgetProject(t *testing.T) {
 		dir("shop", "")
 	}
 	dir("blog", blog)
-	if err := discoverProjects(ctx, db, pjNow, cs); err != nil {
+	if err := newDKHost(t).dk().recordProjects(ctx, db, pjNow, cs); err != nil {
 		t.Fatal(err)
 	}
 	dir("shop", shop)

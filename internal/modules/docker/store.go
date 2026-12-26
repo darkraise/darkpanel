@@ -17,11 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
 	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
-	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
 //go:embed migrations/agent/*.sql
@@ -58,39 +56,31 @@ type projectRow struct {
 	RunHash                   string
 	FirstSeen                 time.Time
 	LastRun                   time.Time // zero before the first run
+	// Made is when the container was made that the directory and files were read
+	// from, in Unix seconds, 0 while all containers of the project agree on them.
+	Made int64
+	// Ran are the directory and files of the up that RunHash is of, nil when they
+	// are the row's.
+	Ran *projectPaths
 }
 
-// discoverProjects records every project the containers' compose labels name
-// that has no row yet; it never deletes or updates a row.
-func discoverProjects(ctx context.Context, db *store.DB, now time.Time, cs []dockerapi.ContainerSummary) error {
-	err := db.Write(ctx, func(tx *sql.Tx) error {
-		seen := map[string]bool{}
-		for _, c := range cs {
-			name := c.Labels[projectLabelName]
-			if name == "" || seen[name] {
-				continue
-			}
-			seen[name] = true
-			files, err := projectJSON(projectSplit(c.Labels[projectLabelFiles]))
-			if err != nil {
-				return err
-			}
-			envFiles, err := projectJSON(projectSplit(c.Labels[projectLabelEnvFiles]))
-			if err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx,
-				"INSERT OR IGNORE INTO docker_projects (name, directory, files_json, env_files_json, profiles_json, run_hash, first_seen) VALUES (?, ?, ?, ?, '[]', '', ?)",
-				name, c.Labels[projectLabelDir], files, envFiles, now.UTC().Format(projectTimeFormat)); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("docker: record projects: %w", err)
+// projectRun is what run_hash holds after the hash and a space, for the few rows
+// that have it. A release that does not know it reads the whole as another hash,
+// so to it the files changed since the last run, which holds.
+type projectRun struct {
+	Made int64         `json:"made,omitempty"`
+	Ran  *projectPaths `json:"ran,omitempty"`
+}
+
+func (p projectRow) run() (string, error) {
+	if p.Made == 0 && p.Ran == nil {
+		return p.RunHash, nil
 	}
-	return nil
+	data, err := json.Marshal(projectRun{Made: p.Made, Ran: p.Ran})
+	if err != nil {
+		return "", fmt.Errorf("docker: encode the run of project %s: %w", p.Name, err)
+	}
+	return p.RunHash + " " + string(data), nil
 }
 
 // loadProject returns the row of project name; ok is false when there is none.
@@ -103,23 +93,6 @@ func loadProject(ctx context.Context, db *store.DB, name string) (projectRow, bo
 		return projectRow{}, false, fmt.Errorf("docker: read project %s: %w", name, err)
 	}
 	return p, true, nil
-}
-
-// findProject is loadProject for an action on project name. One that was started
-// since the containers were last listed has no row yet, so they are listed now.
-func (k dk) findProject(ctx context.Context, env core.Env, name string) (projectRow, bool, error) {
-	p, ok, err := loadProject(ctx, env.DB, name)
-	if err != nil || ok {
-		return p, ok, err
-	}
-	containers, err := k.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{All: true})
-	if err != nil {
-		return projectRow{}, false, engineError("containers", "", err)
-	}
-	if err := discoverProjects(ctx, env.DB, env.Clock.Now(), containers); err != nil {
-		return projectRow{}, false, err
-	}
-	return loadProject(ctx, env.DB, name)
 }
 
 // ProjectDir returns the directory project name is recorded in; ok is false
@@ -153,9 +126,9 @@ func listProjects(ctx context.Context, db *store.DB) ([]projectRow, error) {
 	return out, nil
 }
 
-// setProjectRun records a run of project name: its profiles, the hash of the
+// setProjectRun records a run of project name: its profiles, projectRow.run of the
 // files that its containers were given last, and the time of the run.
-func setProjectRun(ctx context.Context, tx *sql.Tx, name string, profiles []string, runHash string, at time.Time) error {
+func setProjectRun(ctx context.Context, tx *sql.Tx, name string, profiles []string, run string, at time.Time) error {
 	if profiles == nil {
 		profiles = []string{}
 	}
@@ -164,7 +137,7 @@ func setProjectRun(ctx context.Context, tx *sql.Tx, name string, profiles []stri
 		return err
 	}
 	res, err := tx.ExecContext(ctx, "UPDATE docker_projects SET profiles_json = ?, run_hash = ?, last_run = ? WHERE name = ?",
-		stored, runHash, at.UTC().Format(projectTimeFormat), name)
+		stored, run, at.UTC().Format(projectTimeFormat), name)
 	if err != nil {
 		return fmt.Errorf("docker: record run of project %s: %w", name, err)
 	}
@@ -256,6 +229,14 @@ func projectScan(row interface{ Scan(dest ...any) error }) (projectRow, error) {
 		return p, err
 	}
 	var err error
+	hash, run, ok := strings.Cut(p.RunHash, " ")
+	if ok {
+		var r projectRun
+		if err := json.Unmarshal([]byte(run), &r); err != nil {
+			return p, fmt.Errorf("project %s: last run: %w", p.Name, err)
+		}
+		p.RunHash, p.Made, p.Ran = hash, r.Made, r.Ran
+	}
 	if p.Files, err = projectStrings(files); err != nil {
 		return p, fmt.Errorf("project %s: files: %w", p.Name, err)
 	}

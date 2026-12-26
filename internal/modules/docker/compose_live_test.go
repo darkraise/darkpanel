@@ -148,7 +148,7 @@ func (l *live) start(file string, up ...string) *live {
 	cs, err := l.k.d.docker.ListContainers(context.Background(), dockerapi.ListContainersOptions{All: true,
 		Filters: dockerapi.Filters{"label": {projectLabelName + "=" + l.name}}})
 	if err == nil {
-		err = discoverProjects(context.Background(), l.h.db, time.Now(), cs)
+		err = l.k.recordProjects(context.Background(), l.h.db, time.Now(), cs)
 	}
 	if err != nil {
 		l.t.Fatal(err)

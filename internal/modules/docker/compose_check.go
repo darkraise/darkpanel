@@ -50,7 +50,8 @@ type composeRun struct {
 	Hash     string   // configHash now
 	Changed  bool     // filesChanged now
 	Config   compose.Config
-	Resolved []byte // what Config was read from, with the values of env files
+	Resolved []byte          // what Config was read from, with the values of env files
+	Notes    []core.DiffLine // pathNotes now
 }
 
 // composeArgs builds the allowlisted argument vector: compose
@@ -85,7 +86,7 @@ func composeInvalid(path, msg string) error {
 }
 
 // prepareCompose runs every check of spec 3 "Validation" for a plan and again
-// at apply: the stored project, absolute existing paths owned by root or the
+// at apply: the project as its containers have it now, absolute existing paths owned by root or the
 // directory's owner with no symlink in any component and, except for
 // root-owned sticky ancestors, none writable by group or others, the docker-config
 // directory (absent, or holding at most a config.json without credsStore or
@@ -131,7 +132,8 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput, b
 	if err := engine.CheckComposeRun(k.d.lstat, k.d.readFile); err != nil {
 		return composeRun{}, err
 	}
-	if err := k.checkProjectContainers(ctx, row.Name); err != nil {
+	containers, err := k.checkProjectContainers(ctx, row.Name)
+	if err != nil {
 		return composeRun{}, err
 	}
 
@@ -163,7 +165,7 @@ func (k dk) prepareCompose(ctx context.Context, env core.Env, in ComposeInput, b
 	if err := k.validateConfig(ctx, row.Name, cfg, built); err != nil {
 		return composeRun{}, err
 	}
-	return composeRun{Project: row, EnvFiles: k.envFiles(row), Profiles: profiles, Hash: hash, Changed: k.filesChanged(row, hash), Config: cfg, Resolved: res.Stdout}, nil
+	return composeRun{Project: row, EnvFiles: k.envFiles(row), Profiles: profiles, Hash: hash, Changed: k.filesChanged(row, hash), Config: cfg, Resolved: res.Stdout, Notes: k.pathNotes(row, containers)}, nil
 }
 
 // checkServiceEnvFiles names an env_file that a failed `config` needs for a
@@ -319,14 +321,14 @@ func (k dk) composeLstatPath(path string) (fs.FileInfo, []composeAncestor, error
 }
 
 // checkProjectContainers refuses a project one of whose current containers
-// another module manages.
-func (k dk) checkProjectContainers(ctx context.Context, project string) error {
+// another module manages, and returns them.
+func (k dk) checkProjectContainers(ctx context.Context, project string) ([]dockerapi.ContainerSummary, error) {
 	cs, err := k.d.docker.ListContainers(ctx, dockerapi.ListContainersOptions{
 		All:     true,
 		Filters: dockerapi.Filters{"label": {projectLabelName + "=" + project}},
 	})
 	if err != nil {
-		return engineError("project", project, err)
+		return nil, engineError("project", project, err)
 	}
 	for _, c := range cs {
 		// The daemon's filter is not relied on.
@@ -338,10 +340,10 @@ func (k dk) checkProjectContainers(ctx context.Context, project string) error {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
 		if err := refuseOwned("container", name, c.Labels); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return cs, nil
 }
 
 // validateConfig applies compose.Validate with the Engine's answers. An
@@ -549,6 +551,7 @@ func planFiles(r composeRun, verb string) []core.DiffLine {
 	for _, f := range r.EnvFiles {
 		lines = append(lines, core.DiffLine{Op: " ", Text: "env file " + f})
 	}
+	lines = append(lines, r.Notes...)
 	for _, name := range r.Profiles {
 		lines = append(lines, core.DiffLine{Op: " ", Text: "profile " + name})
 	}

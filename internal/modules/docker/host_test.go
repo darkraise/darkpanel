@@ -68,6 +68,7 @@ type dkHost struct {
 	files   map[string]dkFile
 	managed map[string][]byte // the files that WriteManaged wrote, which files has too
 	owned   map[string]bool   // the managed directories
+	links   map[string]string // symlinks as resolve follows them
 	cmds    []core.Cmd
 	results map[string]core.CmdResult
 	secrets [][]byte
@@ -195,6 +196,14 @@ func (h *dkHost) dk() dk {
 				return nil, &fs.PathError{Op: "lstat", Path: name, Err: fs.ErrNotExist}
 			}
 			return dkInfo{name: path.Base(name), f: f}, nil
+		},
+		resolve: func(name string) (string, error) {
+			for from, to := range h.links {
+				if rest, ok := strings.CutPrefix(name, from); ok && (rest == "" || rest[0] == '/') {
+					return to + rest, nil
+				}
+			}
+			return name, nil
 		},
 		readFile: func(name string) ([]byte, error) {
 			f, ok := h.files[name]

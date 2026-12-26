@@ -28,7 +28,7 @@ func a7Kinds() []a7Kind {
 	return []a7Kind{
 		{name: "image", key: "web", method: "InspectImage",
 			config: `{"name":"shop","services":{"web":{"build":{"context":"/srv/shop"},"image":"reg.example/` + a7Marker + `/web"}}}`},
-		{name: "container", key: "web", method: "ListContainers", skip: 1,
+		{name: "container", key: "web", method: "ListContainers", skip: 2,
 			config: `{"name":"shop","services":{"web":{"image":"nginx:1.27","container_name":"cn-` + a7Marker + `"}}}`},
 		{name: "volume", key: "data", method: "InspectVolume",
 			config: `{"name":"shop","volumes":{"data":{"name":"vol-` + a7Marker + `"}},"services":{"web":{"image":"nginx:1.27","volumes":[{"type":"volume","source":"data","target":"/d"}]}}}`},

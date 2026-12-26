@@ -463,9 +463,22 @@ Darkpanel finds projects from the labels Compose puts on containers, such as
 `com.docker.compose.project`, and from the directory, files and environment
 files those labels name. When you start a project without `--env-file`, Compose
 reads the file `.env` in the project's directory and no label says so. Darkpanel
-counts that file as one of the project's files too. It records each project the
-first time it sees it, so a project stays in the list after `down` has removed
-its containers. It leaves the list once its Compose files are deleted too, and
+counts that file as one of the project's files too.
+
+The directory and files are those of the container that Compose made last, so
+Darkpanel follows you: start the project on the host in another directory, with an
+override file, or with more or fewer `-f`, and the next plan uses what you used. When
+Darkpanel's own last `up` had others, the plan says which. It also names each
+container that was made with other files than the plan uses, such as one that no
+override changed, and an override file that lies beside the Compose file and that no
+container was started with. Compose writes the directory and files on a container only when
+it makes one. After a move that changes no container, run
+`docker compose up -d --force-recreate` in the new directory once. The labels of an
+image do not count, so nobody who makes an image can lead Darkpanel to other files.
+
+Darkpanel records each project, so it stays in the list after `down` has removed
+its containers, with the directory and files it had last. When you moved a project
+while it was down, start it once in its new directory with Compose yourself. It leaves the list once its Compose files are deleted too, and
 comes back with them; a new stack can have its name then. The project of a stack
 leaves the list when the stack is deleted. A project that Darkpanel has never
 seen, and that has no container on the host now, cannot be run: start it once

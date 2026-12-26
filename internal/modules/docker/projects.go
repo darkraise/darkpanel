@@ -25,7 +25,7 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 	if err != nil {
 		return ProjectList{}, engineError("containers", "", err)
 	}
-	if err := discoverProjects(ctx, env.DB, env.Clock.Now(), containers); err != nil {
+	if err := k.recordProjects(ctx, env.DB, env.Clock.Now(), containers); err != nil {
 		return ProjectList{}, err
 	}
 	rows, err := listProjects(ctx, env.DB)

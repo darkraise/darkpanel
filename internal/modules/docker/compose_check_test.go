@@ -51,7 +51,7 @@ func ccDiscover(t *testing.T, h *dkHost, name, dir string, files, envFiles []str
 			"com.docker.compose.project.environment_file": strings.Join(envFiles, ","),
 		},
 	}
-	if err := discoverProjects(ctx, h.db, h.clock.Now(), []dockerapi.ContainerSummary{sum}); err != nil {
+	if err := h.dk().recordProjects(ctx, h.db, h.clock.Now(), []dockerapi.ContainerSummary{sum}); err != nil {
 		t.Fatal(err)
 	}
 	row, ok, err := loadProject(ctx, h.db, name)
