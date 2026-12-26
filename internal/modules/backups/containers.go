@@ -387,7 +387,7 @@ func (m module) containerLines(ctx context.Context, env core.Env, src Sources) [
 		}
 		return []core.DiffLine{{Op: " ", Text: "Docker is stopped, and a run starts it, because it asks Docker for the volumes and databases"}}
 	}
-	out := m.stopLines(ctx, src.Volumes)
+	out := append(m.stopLines(ctx, src.Volumes), m.writeLines(ctx, src.Volumes)...)
 	if len(src.Paths) == 0 {
 		return out
 	}
@@ -426,6 +426,37 @@ func (m module) stopLines(ctx context.Context, volumes []VolumeSource) []core.Di
 			out = append(out, core.DiffLine{Op: " ", Text: "a run now would stop these running containers while it reads volume " + v.Name +
 				", then start them again: " + named(use.stop)})
 		}
+	}
+	return out
+}
+
+// writeLines name the running containers that go on writing to a volume while a
+// run reads it, for each volume without the stop setting.
+func (m module) writeLines(ctx context.Context, volumes []VolumeSource) []core.DiffLine {
+	ctx, cancel := context.WithTimeout(ctx, planLookLimit)
+	defer cancel()
+	var out []core.DiffLine
+	written := false
+	for _, v := range volumes {
+		if v.StopContainers {
+			continue
+		}
+		at, ok, err := m.d.volume(ctx, v.Name)
+		var list []container
+		if err == nil && ok && at.real != "" {
+			list, err = m.d.writers(ctx, []string{at.real})
+		}
+		switch {
+		case err != nil:
+			out = append(out, core.DiffLine{Op: " ", Text: silent("Docker did not say which running containers can write to volume "+v.Name, err)})
+		case len(list) > 0:
+			written = true
+			out = append(out, core.DiffLine{Op: " ", Text: "running containers can write to volume " + v.Name + " while a run reads it: " + named(list)})
+		}
+	}
+	if written {
+		out = append(out, core.DiffLine{Op: " ", Text: "a copy of the files of a running database may not start: " +
+			"for its volume, turn on Stop containers while reading, or back up a dump of it instead"})
 	}
 	return out
 }

@@ -907,6 +907,48 @@ func TestPlanNamesTheContainersThatWriteToPaths(t *testing.T) {
 	}
 }
 
+// A volume without the stop setting is read while its containers write to it, as
+// a path is, and a plan says so.
+func TestPlanNamesTheContainersThatWriteToVolumes(t *testing.T) {
+	const line, advice = "running containers can write to volume ", "turn on Stop containers while reading"
+	r := newPlansOnDocker(t)
+	r.m.d.writers = pathWriters
+	r.engine = r.newEngine()
+	for _, v := range []string{"cache", "idle"} {
+		rigVolumes[v] = true
+		defer delete(rigVolumes, v)
+	}
+	text := func(verb string, in any) string {
+		t.Helper()
+		pv, err := r.planAs(agentAdmin, verb, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return planText(pv)
+	}
+	in := validPlan("a")
+	in.Sources = Sources{Volumes: []VolumeSource{{Name: "pgdata"}, {Name: "cache", StopContainers: true}, {Name: "idle"}}}
+	readonly := dockerContainer("report", "shop", "pgdata")
+	readonly.Mounts[0].RW = false
+	r.docker.has(dockerContainer("web", "shop", "cache"), readonly)
+	if got := text("create", in); strings.Contains(got, line) || strings.Contains(got, advice) {
+		t.Errorf("the plan names a container that writes to no volume read meanwhile:%s", got)
+	}
+	r.apply("create", in)
+	r.docker.has(dockerContainer("db", "shop", "pgdata"), binding("agent", "/var/lib/docker/volumes/pgdata", true), dockerContainer("web", "shop", "cache"), readonly)
+	in.Excludes = []string{"*.tmp"}
+	for verb, in := range map[string]any{"update": PlanUpdateInput{Slug: "a", Excludes: &in.Excludes}, "run": SlugInput{Slug: "a"}} {
+		got := text(verb, in)
+		if !strings.Contains(got, line+"pgdata while a run reads it: db, agent\n") || strings.Count(got, line) != 1 || strings.Count(got, advice) != 1 {
+			t.Errorf("the plan to %s does not name the containers of pgdata alone:%s", verb, got)
+		}
+	}
+	r.docker.silent = true
+	if got := text("run", SlugInput{Slug: "a"}); !strings.Contains(got, "Docker did not say which running containers can write to volume pgdata") {
+		t.Errorf("the plan does not say that Docker is silent:%s", got)
+	}
+}
+
 // A connection would start a Docker that somebody has stopped, for a quiet copy
 // of its files perhaps, so a plan leaves it alone.
 func TestPlanLeavesAStoppedDockerAlone(t *testing.T) {
@@ -958,14 +1000,17 @@ func TestPlansKeepDockersWordsOut(t *testing.T) {
 		writers: func(ctx context.Context, paths []string) ([]container, error) {
 			return writers(ctx, docker, paths, nil)
 		},
-		users:  func(ctx context.Context, name string) (volumeUse, error) { return usersOf(ctx, docker, name) },
-		volume: func(context.Context, string) (place, bool, error) { return place{}, false, errors.New("no answer") },
+		users: func(ctx context.Context, name string) (volumeUse, error) { return usersOf(ctx, docker, name) },
+		volume: func(ctx context.Context, name string) (place, bool, error) {
+			_, err := docker.InspectVolume(ctx, name)
+			return place{}, false, err
+		},
 	}}
 	env := core.Env{Units: &stateUnits{}}
-	lines := m.containerLines(t.Context(), env, Sources{Paths: []string{"/srv"}, Volumes: []VolumeSource{{Name: "pgdata", StopContainers: true}}})
+	lines := m.containerLines(t.Context(), env, Sources{Paths: []string{"/srv"}, Volumes: []VolumeSource{{Name: "pgdata", StopContainers: true}, {Name: "cache"}}})
 	more, _ := goingOn(t.Context(), env, docker, []string{"/srv"}, nil)
-	if lines = append(lines, more...); len(lines) != 3 {
-		t.Errorf("the lines are %+v, want three", lines)
+	if lines = append(lines, more...); len(lines) != 4 {
+		t.Errorf("the lines are %+v, want four", lines)
 	}
 	for _, l := range lines {
 		if strings.Contains(l.Text, "hunter2") || !strings.Contains(l.Text, "did not say which") || !strings.Contains(l.Text, "the agent's log on the host says why") {

@@ -402,9 +402,11 @@ random delay but does not set it; the API and the CLI do. Its settings:
   A path that holds the files of a running database, as a container's bind mount
   does, is read while the database writes there: the run reads `succeeded`, and
   the copy may still not start. Have the database write a dump into a file and
-  back that up, or stop its container for the time of the run. The review names
-  the running containers that can write to the paths. It asks nothing of a
-  Docker that you have stopped, and does not start it; only a run that saves a
+  back that up, or stop its container for the time of the run. The same holds
+  for a volume whose "Stop containers while reading" is off: turn it on for the
+  volume of a database. The review, and that of **Run now**, names the running
+  containers that can write to the paths and to such a volume. It asks nothing of
+  a Docker that you have stopped, and does not start it; only a run that saves a
   volume or a database does.
 - **Excludes:** up to 50 restic exclude patterns. One that begins with `/`
   names something in a source, by the path the plan gives the source or by
