@@ -46,6 +46,8 @@ no job yet it shows **No Darkpanel jobs yet** and **Add job**.
 
 A run that fails or times out shows only here, in **Last result**; Darkpanel
 sends no message about it. Let the command report by itself where that matters.
+A command of several lines needs `set -e` to fail with any of them (see
+[Fields](#fields)).
 
 **Add job** opens the form: **Name**, **Description**, **Schedule**, **User**,
 **Command**, **Timeout (seconds)**, **Catch up a run missed while the host was
@@ -106,7 +108,20 @@ darkpanel services journal query --host web-1 --unit darkpanel-job-db-backup.ser
   host's time zone; for another one, add its name at the end, such as
   `*-*-* 03:00:00 UTC` or `*-*-* 03:00:00 Europe/Berlin`.
 - **User**: root or a login user, as above.
-- **Command**: 1 byte to 16 KiB of shell, run by `/bin/sh`.
+- **Command**: 1 byte to 16 KiB of shell, run by `/bin/sh`. The job's result
+  is that of the last command: a job whose dump fails and whose last line works
+  reads "Succeeded". Begin with `set -e` to end it at the first command that
+  fails:
+
+  ```sh
+  set -e
+  docker exec shop-db pg_dump -U shop shop > /srv/dumps/shop.new
+  mv /srv/dumps/shop.new /srv/dumps/shop.sql
+  ```
+
+  `set -e` does not see a failure on the left of a pipe, as in
+  `pg_dump | gzip > file`: write the dump to a file first and compress it on a
+  line of its own.
 - **Timeout**: 1 minute to 24 hours, 1 hour by default; a run that takes
   longer is stopped.
 - **Catch up**: run once at boot when a scheduled run was missed while the

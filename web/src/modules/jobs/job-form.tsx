@@ -188,8 +188,11 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
               className="font-mono text-xs"
               spellCheck={false}
               aria-invalid={commandError !== null}
-              aria-describedby={described("job-command", commandError)}
+              aria-describedby={described("job-command", commandError, "job-command-note")}
             />
+            <p id="job-command-note" className="text-xs text-muted-foreground">
+              The last command decides the result. With set -e first, a failing one ends the job.
+            </p>
             {commandError !== null && <FieldError id="job-command-error">{commandError}</FieldError>}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
