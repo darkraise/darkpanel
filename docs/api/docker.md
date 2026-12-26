@@ -32,6 +32,7 @@ Returned in the `output` field of the change that apply returns.
 | `containers[].id` | string | yes |  |
 | `containers[].name` | string | yes |  |
 | `containers[].running` | boolean | yes |  |
+| `ended` | array of string | no | Up and restart: a sentence for each container that keeps restarting or has ended within seconds of its start; absent when there is none. |
 | `project` | string | yes |  |
 
 ## docker.compose.pull v1
@@ -64,6 +65,7 @@ Returned in the `output` field of the change that apply returns.
 | `containers[].id` | string | yes |  |
 | `containers[].name` | string | yes |  |
 | `containers[].running` | boolean | yes |  |
+| `ended` | array of string | no | Up and restart: a sentence for each container that keeps restarting or has ended within seconds of its start; absent when there is none. |
 | `project` | string | yes |  |
 
 ## docker.compose.restart v1
@@ -96,6 +98,7 @@ Returned in the `output` field of the change that apply returns.
 | `containers[].id` | string | yes |  |
 | `containers[].name` | string | yes |  |
 | `containers[].running` | boolean | yes |  |
+| `ended` | array of string | no | Up and restart: a sentence for each container that keeps restarting or has ended within seconds of its start; absent when there is none. |
 | `project` | string | yes |  |
 
 ## docker.compose.up v1
@@ -128,6 +131,7 @@ Returned in the `output` field of the change that apply returns.
 | `containers[].id` | string | yes |  |
 | `containers[].name` | string | yes |  |
 | `containers[].running` | boolean | yes |  |
+| `ended` | array of string | no | Up and restart: a sentence for each container that keeps restarting or has ended within seconds of its start; absent when there is none. |
 | `project` | string | yes |  |
 
 ## docker.compose.update v1
