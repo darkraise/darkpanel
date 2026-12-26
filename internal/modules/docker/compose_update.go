@@ -470,7 +470,10 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 		if err != nil {
 			return core.PlanOutcome{}, err
 		}
-		diff = append(diff, lost...)
+		for _, l := range lost {
+			l.Text = "when its container is made anew, " + l.Text
+			diff = append(diff, l)
+		}
 	}
 	fates := map[string]fate{}
 	for _, c := range updated {

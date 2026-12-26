@@ -104,3 +104,14 @@ func TestUpNamesWhatItTakesAway(t *testing.T) {
 		}
 	}
 }
+
+// An update makes a container anew only when its image changed.
+func TestUpdateNamesANetworkItMayTakeAway(t *testing.T) {
+	w := newUpWorld(t)
+	w.h.docker.putNetwork(dkNetwork("extra"))
+	w.add("web", 1, dkRunning, dkOnNetwork(dkID("network:extra")))
+	const want = "when its container is made anew, service web loses network extra, which the project's files do not declare; add it to them to keep it"
+	if out, err := w.plan(w.h.dk().composeUpdate()); err != nil || !cuHasLine(out.Diff, "-", want) {
+		t.Errorf("the plan says %v (%v), want %q", out.Diff, err, want)
+	}
+}
