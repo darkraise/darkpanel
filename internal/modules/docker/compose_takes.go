@@ -101,9 +101,13 @@ func publishes(p compose.Port, key string, b dockerapi.PortBinding) bool {
 	if p.Target+"/"+p.Protocol != key || p.HostIP != b.HostIP && (!everyAddress(p.HostIP) || !everyAddress(b.HostIP)) {
 		return false
 	}
+	// Docker keeps a range that it chooses from as it was given.
+	if p.Published == b.HostPort {
+		return true
+	}
 	from, to, ranged := strings.Cut(p.Published, "-")
 	if !ranged {
-		return p.Published == b.HostPort || p.Published == "" && b.HostPort == "0"
+		return p.Published == "" && b.HostPort == "0"
 	}
 	first, err1 := strconv.Atoi(from)
 	last, err2 := strconv.Atoi(to)
