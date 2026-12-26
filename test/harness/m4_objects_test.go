@@ -374,7 +374,8 @@ func m4dPrune(ctx context.Context, t *testing.T, f *fleet, ref string) {
 	if p.Confirmation != "prune" {
 		t.Errorf("prune asks for the confirmation %q, want prune", p.Confirmation)
 	}
-	if !slices.ContainsFunc(p.Diff, func(d core.DiffLine) bool { return d.Op == "-" && strings.Contains(d.Text, id) }) {
+	short := strings.TrimPrefix(id, "sha256:")[:12]
+	if !slices.ContainsFunc(p.Diff, func(d core.DiffLine) bool { return d.Op == "-" && strings.Contains(d.Text, short) }) {
 		t.Errorf("the prune plan's diff %v does not remove the dangling image %s", p.Diff, id)
 	}
 	ch := m4ApplyAsync(ctx, t, f.api, f.agentID, "docker.image.prune", map[string]any{})
