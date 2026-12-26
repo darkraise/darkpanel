@@ -2,6 +2,66 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.12 - 2026-12-26
+
+### Features
+
+- **stacks:** say in a plan what an undo leaves
+- **stacks:** name variables without a value
+- **docker:** name volumes without a name
+- **docker:** say what did not go on running
+
+### Fixes
+
+- **docker:** follow a project to its files
+- **docker:** name what an up takes away
+- **docker:** say what a down leaves
+- **docker:** name a service without its image
+- **docker:** offer no update that cannot come
+- **docker:** say whose last up is meant
+- **docker:** say how to put all paths right
+- **docker:** show image sizes as a person reads
+- **docker:** know a port range as declared
+- **docker:** name an unnamed volume that is lost
+- **docker:** lose a network only when made anew
+- **docker:** leave out what Compose leaves
+- **docker:** say how a moved project is found
+- **docker:** say more of files that differ
+- **docker:** trust no labels of a removed image
+- **docker:** keep a project from a job beside it
+- **stacks:** put back the very images that ran
+- **web:** lead from Repair to the open effect
+- **web:** say how a failed undo is settled
+- **web:** name the backup that an undo needs
+- **web:** give the open effect a line of its own
+- **stacks:** undo on the data of before
+- **stacks:** warn of the data in every plan
+- **stacks:** name no piece of a password in a plan
+- **docker:** call the next unnamed volume new
+- **backups:** warn of writers to a live volume
+- **web:** name the network of a database
+- **web:** say that no channel takes an alert
+- **backups:** say when a snapshot is pre-restore
+- **databases:** name who is on the network
+- **users:** say how an account is deleted
+- **docker:** say when a container stays down
+- **docker:** say what a stack and --rm need
+- **docker:** say when Compose made no container
+- **docker:** know a project behind a symlink
+- **docker:** keep an override beside a job
+- **docker:** name the project of a moved one
+- **stacks:** update no stack onto other data
+- **docker:** take no paths without Compose's mark
+- **docker:** keep a project's files after a down
+- **backups:** end a run whose store does not open
+- **stacks:** name an env_file that is not there
+- **firewall:** keep a person's rule when UFW stops
+- **stacks:** name no env_file path with a value
+
+### Documentation
+
+- **stacks:** say that no backup holds the secrets
+- **jobs:** say which command decides a result
 ## 1.0.0-rc.11 - 2026-12-26
 
 ### Fixes
