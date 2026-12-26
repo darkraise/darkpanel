@@ -266,6 +266,10 @@ func (h connectHandler) Plan(ctx context.Context, env core.Env, in ConnectInput)
 		}
 		diff = append(diff, endpointStaticLines("+", settings.IPAMConfig)...)
 	}
+	if project := t.container.Config.Labels[projectLabelName]; project != "" {
+		diff = append(diff, core.DiffLine{Op: " ", Text: "the connection ends when the container is made anew, as an up or an update does; " +
+			"to keep it, add the network to the files of project " + project})
+	}
 	return endpointPlan(t, diff)
 }
 

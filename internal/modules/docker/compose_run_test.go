@@ -74,8 +74,8 @@ func cuContainers(h *dkHost) {
 	label := func(project string) func(*dockerapi.ContainerJSON) {
 		return dkLabels(map[string]string{"com.docker.compose.project": project})
 	}
-	h.docker.put(dkContainer("shop-web-1", dkRunning, label("shop")))
-	h.docker.put(dkContainer("shop-cache-1", dkRunning, label("shop")))
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "web", configHashLabel: "x"})))
+	h.docker.put(dkContainer("shop-cache-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop", serviceLabel: "cache", configHashLabel: "x"})))
 	h.docker.put(dkContainer("shop-db-1", label("shop")))
 	h.docker.put(dkContainer("other-web-1", dkRunning, label("other")))
 }
@@ -154,8 +154,9 @@ func TestCUPlans(t *testing.T) {
 		absent  []core.DiffLine
 	}{
 		{"up", dk.composeUp, "shop", []core.DiffLine{
-			{Op: "+", Text: "service web has no container"},
-			{Op: " ", Text: "no container is recreated"},
+			{Op: "+", Text: "service web runs with another network default than the project's files declare now"},
+			{Op: "+", Text: "service web runs shop-web-1:latest, and the project's files name another image now"},
+			{Op: " ", Text: "containers are created or recreated; a recreated container loses its writable layer and the networks it was connected to by hand"},
 		}, nil},
 		{"down", dk.composeDown, "shop", []core.DiffLine{
 			{Op: "-", Text: "remove container shop-web-1 and its writable layer"},

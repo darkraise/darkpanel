@@ -120,6 +120,7 @@ type ContainerConfig struct {
 	WorkingDir   string              `json:",omitempty"`
 	Labels       map[string]string   `json:",omitempty"`
 	ExposedPorts map[string]struct{} `json:",omitempty"`
+	Volumes      map[string]struct{} `json:",omitempty"` // paths, those of the image included
 	Tty          bool                `json:",omitempty"`
 }
 
@@ -145,6 +146,9 @@ type HostConfig struct {
 	CapDrop        []string                 `json:",omitempty"`
 	SecurityOpt    []string                 `json:",omitempty"`
 	LogConfig      *LogConfig               `json:",omitempty"` // nil takes the daemon's own settings
+	Memory         int64                    `json:",omitempty"` // bytes, 0 without a limit
+	NanoCpus       int64                    `json:",omitempty"` // billionths of a CPU, 0 without a limit
+	PidsLimit      *int64                   `json:",omitempty"` // nil, 0 and -1 without a limit
 }
 
 // LogConfig is where a container's log goes: the driver and its options, such

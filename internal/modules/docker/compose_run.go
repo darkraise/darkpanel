@@ -123,7 +123,7 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 		if lines, _, err = v.k.mayReconnect(ctx, cs, users, fates); err != nil {
 			return core.PlanOutcome{}, err
 		}
-		effect := "containers are created or recreated; a recreated container loses its writable layer"
+		effect := "containers are created or recreated; a recreated container loses its writable layer and the networks it was connected to by hand"
 		switch {
 		case kept && len(services) == 0:
 			effect = "no service changes, so no container is recreated"
@@ -131,6 +131,9 @@ func (v composeVerb) Plan(ctx context.Context, env core.Env, in ComposeInput) (c
 			effect = "no container is recreated"
 		}
 		services = append(services, lines...)
+		for _, c := range undeclared(r, cs) {
+			services = append(services, core.DiffLine{Op: " ", Text: staysLine(c)})
+		}
 		for _, c := range cs {
 			// Docker itself refuses to start one again whose network is another's that is stopped.
 			s := serviceOf(c.Config.Labels)
@@ -191,6 +194,7 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 	// The plan does without an answer that takes longer.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	cs = notIn(undeclared(r, cs), cs)
 	stale, hashErr := staleServices(ctx, env, r, cs)
 	included := k.includes(r.Project)
 	why := "env values or files of the project"
@@ -258,7 +262,39 @@ func (k dk) upLines(ctx context.Context, env core.Env, r composeRun, cs, users [
 		}
 	}
 	lines = append(lines, sharedLines(r.Config, cs, users, anew)...)
+	given, err := compose.GivenOf(r.Resolved)
+	sure = sure && err == nil
+	for _, s := range slices.Sorted(maps.Keys(anew)) {
+		if err != nil {
+			break
+		}
+		of := containersOf(cs, s)
+		if ref := of[0].Config.Image; compose.ImageName(r.Project.Name, s, r.Config.Services[s]) != ref {
+			line("+", "service %s runs %s, and the project's files name another image now", s, ref)
+		}
+		lines = append(lines, takenLines(s, given[s], of)...)
+		lost, err := k.lostNetworks(ctx, s, given[s], of)
+		sure = sure && err == nil
+		lines = append(lines, lost...)
+	}
 	return lines, anew, sure && len(anew) == 0
+}
+
+// undeclared are the containers of cs that no service of r is for. Compose leaves
+// them alone, a down included.
+func undeclared(r composeRun, cs []dockerapi.ContainerJSON) []dockerapi.ContainerJSON {
+	return slices.DeleteFunc(slices.Clone(cs), func(c dockerapi.ContainerJSON) bool {
+		_, ok := r.Config.Services[c.Config.Labels[serviceLabel]]
+		return ok && c.Config.Labels[configHashLabel] != ""
+	})
+}
+
+func staysLine(c dockerapi.ContainerJSON) string {
+	line := "container " + containerName(c) + " stays as it is: "
+	if s := c.Config.Labels[serviceLabel]; s != "" {
+		return line + "the project's files declare no service " + s + " with its profiles"
+	}
+	return line + "it is of no service of the project's files"
 }
 
 const becauseGone = " is recreated, because the container whose network, processes or IPC it uses is gone"

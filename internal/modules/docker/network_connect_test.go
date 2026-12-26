@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -658,4 +659,15 @@ func TestConnectDataNetwork(t *testing.T) {
 	h.docker.putNetwork(data)
 	_, err = h.dk().networkRemove().Handler.Plan(context.Background(), h.env(""), json.RawMessage(`{"network":"`+data.ID+`"}`))
 	epWantRefusal(t, err, errcode.DockerOwned, "", "network darkpanel-data belongs to module databases")
+}
+
+func TestConnectPlanSaysHowLongItLasts(t *testing.T) {
+	h := newDKHost(t)
+	h.docker.putNetwork(dkNetwork("backend"))
+	h.docker.put(dkContainer("shop-web-1", dkRunning, dkLabels(map[string]string{projectLabelName: "shop"})))
+	out, err := h.dk().networkConnect().Handler.Plan(context.Background(), h.env(""), json.RawMessage(`{"container":"shop-web-1","network":"backend"}`))
+	want := core.DiffLine{Op: " ", Text: "the connection ends when the container is made anew, as an up or an update does; to keep it, add the network to the files of project shop"}
+	if err != nil || !slices.Contains(out.Diff, want) {
+		t.Errorf("plan %+v, %v; want %q", out.Diff, err, want.Text)
+	}
 }

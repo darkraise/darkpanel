@@ -17,6 +17,7 @@ import (
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/modules/docker/autoupdate"
+	"github.com/darkraise/darkpanel/internal/modules/docker/compose"
 	"github.com/darkraise/darkpanel/internal/modules/docker/engine"
 	"github.com/darkraise/darkpanel/internal/modules/docker/update"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
@@ -448,7 +449,7 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 			continue
 		}
 		if _, ok := r.Config.Services[s]; !ok {
-			diff = append(diff, core.DiffLine{Op: " ", Text: "container " + containerName(c) + " stays as it is: the project's files declare no service " + s + " with its profiles"})
+			diff = append(diff, core.DiffLine{Op: " ", Text: staysLine(c)})
 		}
 		if other := r.joined(c); other != "" {
 			diff = append(diff, core.DiffLine{Op: "-", Text: "container " + containerName(c) + " uses the network, processes or IPC of service " + other +
@@ -459,6 +460,17 @@ func (h composeUpdateHandler) plan(ctx context.Context, env core.Env, in Compose
 		if len(containersOf(lost, s)) > 0 {
 			diff = append(diff, core.DiffLine{Op: "+", Text: "service " + s + becauseGone})
 		}
+	}
+	given, err := compose.GivenOf(r.Resolved)
+	if err != nil {
+		return core.PlanOutcome{}, core.Definite(err)
+	}
+	for _, s := range r.Services {
+		lost, err := h.k.lostNetworks(ctx, s, given[s], containersOf(r.Containers, s))
+		if err != nil {
+			return core.PlanOutcome{}, err
+		}
+		diff = append(diff, lost...)
 	}
 	fates := map[string]fate{}
 	for _, c := range updated {

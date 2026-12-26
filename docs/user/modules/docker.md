@@ -439,6 +439,15 @@ processes, IPC or volumes of a service it names are recreated too, also when the
 name its container. Make such a container outside the project anew yourself, unless
 the plan says that it is restarted.
 
+A new container has what the project's files declare and nothing else. So for each
+service whose containers are recreated, the plan names what they have now and the
+files do not give them: published ports, mounts, networks, and limits of memory, CPU
+and processes. Read these lines before you type the name: a directory that is no
+longer mounted leaves the application without its data, although the data stays on the
+host. A network that somebody connected a container to by hand, also with
+`docker.network.connect`, is among them; add it to the Compose file as an external
+network to keep it. A container that no service of the files is for stays as it is.
+
 Compose itself never notices when the value of a config or secret changes that the
 files give with `content` or `environment`: a container keeps the one it was made
 with. So once one of the project's files changed since the last `up` that
