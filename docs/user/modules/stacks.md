@@ -584,12 +584,24 @@ would run, or when a data directory it mounts is a file or a link
 undo of an untrust trusts the stack again and needs a step-up. A change is
 undone only while no later change of the same stack followed it.
 
+### When an undo fails
+
 When a rollback or an undo itself fails, as when a database does not start with
 the old image, the change ends in `needs_repair` and holds the stack. On the
-change's page, under **Effects**, an admin settles what is open: **Preview effect
-1**, then **Accept as it is** to keep what runs now, or **Reconcile** to have the
-undo tried once more. **Repair** then ends the change and frees the stack. After
-**Accept as it is**, deploy the commit that you want.
+change's page, under **Effects**, an admin settles what is open:
+
+1. **Preview effect 1**, then **Accept as it is**, which keeps what is there now.
+2. **Repair**, which ends the change and frees the stack.
+3. Deploy the commit that you want.
+
+Take **Reconcile** in place of **Accept as it is** only after you removed the cause,
+such as by restoring the data. It compares the commit and the images with those from
+before. When they are not back, **Repair** runs the undo again. When they are,
+**Repair** starts nothing: start a container that stopped on the **Docker** tab.
+
+An undo that fails again, or that was refused after it began, leaves nothing to
+settle: remove the cause and press **Repair**, or press **Release**, which frees the
+stack as it is.
 
 ## Use it from the CLI
 

@@ -269,6 +269,18 @@ test("a repair that an open effect stands in the way of leads to it", async () =
   expect(await screen.findByRole("dialog", { name: "Resolve effect 2" })).toBeTruthy()
 })
 
+test.each([
+  ["unresolved", "Reconcile only after you removed the cause: Repair then undoes what is not back yet."],
+  ["made", "Or an admin presses Release, which frees the lock and leaves everything as it is."],
+  ["accepted", "Press Repair, which finishes this change and frees the lock."],
+] as const)("a change that needs repair says what to do when its effect is %s", async (state, said) => {
+  cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange() },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [cpgEffect({ seq: 1, state })] } },
+  })
+  expect(await screen.findByText(said)).toBeTruthy()
+})
+
 test("an unknown change shows the API's error", async () => {
   cpgRender({
     "GET /api/v1/changes/zz": {

@@ -369,8 +369,21 @@ function Effects({ change }: { change: Change }) {
       {change.state === "needs_repair" && open !== undefined && (
         <div className="text-sm">
           <p>{`How effect ${open.seq} ended is open, and what it is about stays locked until an admin settles it.`}</p>
-          <p>Preview it, then accept what is there now, or reconcile it to have it undone again.</p>
+          <p>Preview it and press Accept as it is, which keeps what is there now.</p>
+          <p>Reconcile only after you removed the cause: Repair then undoes what is not back yet.</p>
           <p>Then press Repair, which finishes this change and frees the lock.</p>
+        </div>
+      )}
+      {change.state === "needs_repair" && change.class !== "composite" && open === undefined && (
+        <div className="text-sm">
+          {effects.data.some((e) => e.state === "made") ? (
+            <>
+              <p>The undo did not get through. Remove the cause and press Repair, which runs it again.</p>
+              <p>Or an admin presses Release, which frees the lock and leaves everything as it is.</p>
+            </>
+          ) : (
+            <p>Press Repair, which finishes this change and frees the lock.</p>
+          )}
         </div>
       )}
       {effects.data.length === 0 ? (
