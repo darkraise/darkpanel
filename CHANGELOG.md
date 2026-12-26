@@ -2,6 +2,44 @@
 
 All notable changes to Darkpanel. Versions follow docs/versioning.md.
 
+## 1.0.0-rc.11 - 2026-12-26
+
+### Fixes
+
+- **firewall:** let an empty chain of UFW's stay
+- **firewall:** know own rules after ufw reset
+- **firewall:** name the family of a taken place
+- **firewall:** say who gets in past a kept denial
+- **web:** list container rules without a row
+- **firewall:** undo a restore after ufw reset
+- **firewall:** keep the sources while UFW is off
+- **firewall:** say that discarded rules stay
+- **firewall:** name the repair for a lost block
+- **backups:** tell of a restore without grants
+- **docker:** name who shares a network in a window
+- **docker:** name a stopped network owner in an up
+- **docker:** need a built image for an up alone
+- **docker:** warn only of starts an up makes
+- **databases:** skip a grant of the option alone
+- **backups:** leave room for global MySQL rights
+- **web:** greet a member who has no host yet
+- **web:** tell members they only look on this host
+- **changes:** offer no undo that needs an admin
+- **auth:** name the missing role, not the scope
+- **users:** give the reason alone without sshd
+- **web:** name who changed something to members
+- **web:** say who can install Docker
+- **firewall:** refuse a block that nothing loads
+- **firewall:** undo what only the kernel held
+- **firewall:** finish an undo that was cut off
+- **firewall:** keep a person's rules in an undo
+
+### Documentation
+
+- **firewall:** name all rules that the card lists
+- **backups:** bound the 5 minutes to SFTP
+- **stacks:** say what a shared network does
+- **user:** say that a viewer reads the logs
 ## 1.0.0-rc.10 - 2026-12-25
 
 ### Fixes
