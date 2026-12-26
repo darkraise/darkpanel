@@ -1072,3 +1072,56 @@ func TestKfwRestoreBranches(t *testing.T) {
 		}
 	})
 }
+
+// TestUndoneRepairKeepsForeignRules: the undo of a repair brings back the rule that the
+// repair has discarded, beside one that somebody added in the meantime, also where the
+// host had no Docker block at all, as after "ufw reset" and a start of the host.
+func TestUndoneRepairKeepsForeignRules(t *testing.T) {
+	const discarded, added = "-A DOCKER-USER -s 203.0.113.9/32 -j RETURN", "-A DOCKER-USER -s 203.0.113.77/32 -j RETURN"
+	for name, host := range map[string]func(t *testing.T) *deeHost{
+		"the integration off": deeNewHost,
+		"the integration on": func(t *testing.T) *deeHost {
+			h := deeNewHost(t)
+			deeConfirm(t, deeEngine(t, h), "firewall.docker.enable", `{}`)
+			return h
+		},
+		"the block lost": func(t *testing.T) *deeHost {
+			h := leftHost(t, false)
+			for _, family := range preserveFamilies {
+				if res := h.restore(family, dockerfw.CleanupInput(familyRules(h.loaded, family))); res.ExitCode != 0 {
+					t.Fatal(string(res.Stderr))
+				}
+			}
+			h.ufw([]string{"--force", "enable"})
+			return h
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := host(t)
+			action, input, want := "firewall.docker.repair", `{"discardForeign":true,"manual":true}`, []string{discarded, added}
+			if name == "the integration off" {
+				action, input, want = "firewall.state.repair", `{}`, []string{added}
+			} else {
+				h.addForeign(t, "-I"+discarded[2:])
+			}
+			eng := deeEngine(t, h)
+			_, cv, err := deePlanApply(t, eng, action, input)
+			if err != nil || cv.State != core.StatePending {
+				t.Fatalf("%s = %+v, %v; want it pending", action, cv, err)
+			}
+			if name != "the integration off" && slices.Contains(deeTexts(h, fwstate.V4, "DOCKER-USER"), discarded) {
+				t.Fatal("setup: the repair has not discarded the rule")
+			}
+			h.addForeign(t, "-I"+added[2:])
+			if cv, err = eng.Revert(context.Background(), eeUser, cv.ID); err != nil || cv.State != core.StateReverted {
+				t.Fatalf("revert of %s = %+v (%+v), %v; want it reverted", action, cv, cv.Error, err)
+			}
+			got := slices.DeleteFunc(deeTexts(h, fwstate.V4, "DOCKER-USER"), func(line string) bool { return !slices.Contains([]string{discarded, added}, line) })
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("DOCKER-USER has %q after the undo of %s, want %q", got, action, want)
+			}
+		})
+	}
+}

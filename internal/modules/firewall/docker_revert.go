@@ -230,22 +230,63 @@ func (p kfwPlan) withoutImage(img *beforeImage) *beforeImage {
 	return &beforeImage{V4: p.withoutImageIn(img.V4, fwstate.V4), V6: p.withoutImageIn(img.V6, fwstate.V6)}
 }
 
-// imageWithoutDockerUser returns a copy of img with DOCKER-USER left out of
-// the filter table of both families; img itself is left unchanged.
-func imageWithoutDockerUser(img *beforeImage) *beforeImage {
+// withLoadedRules returns img for a host on which no block is loaded afterwards, so that
+// nothing else brings back the foreign rules that loading a DOCKER-USER flushes. Where the
+// kernel still holds those of img and leave allows it, that chain is left out and stays as
+// it is. Otherwise it gets the ones added since, each on the side of Docker's -j RETURN on
+// which it stands. img is left as it is; nil stays nil.
+func (p kfwPlan) withLoadedRules(img *beforeImage, leave bool) *beforeImage {
 	if img == nil {
 		return nil
 	}
-	strip := func(tables []imageTable) []imageTable {
-		out := slices.Clone(tables)
-		for i := range out {
-			if out[i].Name == "filter" {
-				out[i].Chains = slices.DeleteFunc(slices.Clone(out[i].Chains), func(c imageChain) bool { return c.Name == dockerfw.ChainDockerUser })
+	user := func(tables []imageTable) (table, chain int) {
+		for i, t := range tables {
+			for j, c := range t.Chains {
+				if t.Name == "filter" && c.Name == dockerfw.ChainDockerUser {
+					return i, j
+				}
 			}
 		}
+		return -1, -1
+	}
+	in := func(tables []imageTable, fam fwstate.Family) []imageTable {
+		i, j := user(tables)
+		if i < 0 {
+			return tables
+		}
+		out := slices.Clone(tables)
+		out[i].Chains = slices.Clone(out[i].Chains)
+		own := map[string]bool{"-j RETURN": true}
+		for _, r := range p.block[fam] {
+			own[netfilter.Key(r, fam == fwstate.V6)] = true
+		}
+		missing := func(rules, from []imageRule) []imageRule {
+			return slices.DeleteFunc(slices.Clone(rules), func(r imageRule) bool {
+				return own[r.Key] || slices.ContainsFunc(from, func(o imageRule) bool { return o.Key == r.Key })
+			})
+		}
+		var now []imageRule
+		loaded := imageTables(familyRules(p.before, fam), fam == fwstate.V6)
+		if k, l := user(loaded); k >= 0 {
+			now = loaded[k].Chains[l].Rules
+		}
+		was := out[i].Chains[j].Rules
+		if leave && len(missing(was, now)) == 0 {
+			out[i].Chains = slices.Delete(out[i].Chains, j, j+1)
+			return out
+		}
+		ends := slices.IndexFunc(now, func(r imageRule) bool { return r.Key == "-j RETURN" })
+		if ends < 0 {
+			ends = len(now)
+		}
+		behind := missing(now[ends:], was)
+		if len(behind) > 0 && !slices.ContainsFunc(was, func(r imageRule) bool { return r.Key == "-j RETURN" }) {
+			behind = append([]imageRule{now[ends]}, behind...)
+		}
+		out[i].Chains[j].Rules = slices.Concat(missing(now[:ends], was), was, behind)
 		return out
 	}
-	return &beforeImage{V4: strip(img.V4), V6: strip(img.V6)}
+	return &beforeImage{V4: in(img.V4, fwstate.V4), V6: in(img.V6, fwstate.V6)}
 }
 
 func (p kfwPlan) withoutImageIn(tables []imageTable, fam fwstate.Family) []imageTable {
@@ -263,6 +304,32 @@ func (p kfwPlan) withoutImageIn(tables []imageTable, fam fwstate.Family) []image
 		for j := range out[i].Chains {
 			if c := &out[i].Chains[j]; c.Name == dockerfw.ChainDockerUser {
 				c.Rules = slices.DeleteFunc(slices.Clone(c.Rules), func(r imageRule) bool { return !known[r.Key] })
+			}
+		}
+	}
+	return out
+}
+
+// recordImageRules records for owner, before keepForeign, the foreign rules that a
+// repair has discarded, so that they come back beside those added since.
+func (f fw) recordImageRules(ctx context.Context, env core.Env, owner string, p kfwPlan, snap snapshot) error {
+	if snap.State.Image == nil || !p.loads {
+		return nil
+	}
+	return putForeign(ctx, env.DB, owner, foreignRecord{Layouts: p.imageLayouts(snap.State.Image), Block: p.next, Known: p.known}, env.Clock.Now())
+}
+
+// imageLayouts are the foreign rules of each family's DOCKER-USER in img.
+func (p kfwPlan) imageLayouts(img *beforeImage) map[fwstate.Family]dockerfw.Layout {
+	out := map[fwstate.Family]dockerfw.Layout{}
+	for _, fam := range preserveFamilies {
+		block, ok := imageBlock(img, fam)
+		if !ok {
+			continue
+		}
+		if rs, err := dockerfw.BlockRules(block); err == nil {
+			if c := chainOf(rs, "filter", dockerfw.ChainDockerUser); c != nil {
+				out[fam] = dockerfw.LayoutOf(c, p.block[fam], fam)
 			}
 		}
 	}
@@ -521,6 +588,10 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 	if slices.ContainsFunc(undone, func(e core.Effect) bool { return e.Resource == blockChainsResource }) {
 		p.dropNextWithoutChains(snap.State.Image)
 	}
+	if !p.loads {
+		// The inverse of a cleanup loads that chain with the block's.
+		snap.State.Image = p.withLoadedRules(snap.State.Image, !snap.State.Live)
+	}
 	undo := func() error {
 		if err := body(); err != nil {
 			return err
@@ -536,6 +607,11 @@ func (f fw) undoKeepingForeign(ctx context.Context, env core.Env, snap snapshot,
 	}
 	if !p.keep && !held {
 		return undo()
+	}
+	if !held {
+		if err := f.recordImageRules(ctx, env, owner, p, snap); err != nil {
+			return err
+		}
 	}
 	interleaved, err := f.keepForeign(ctx, env, owner, p.known, p.next, undo)
 	if err != nil {

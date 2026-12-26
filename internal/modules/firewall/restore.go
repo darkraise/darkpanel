@@ -208,10 +208,8 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 	}
 	cfgS, startErr := snapshotStart(snap)
 	kp := kfwPlanOf(onDisk, restored, known, snap.loadsBlock(), startErr == nil && cfgS.IPv6, true, before)
-	// A declaration of DOCKER-USER flushes the chain, and with no block loaded
-	// afterwards nothing would load its foreign rules back.
-	if snap.State.Live && !kp.loads {
-		snap.State.Image = imageWithoutDockerUser(snap.State.Image)
+	if !kp.loads {
+		snap.State.Image = kp.withLoadedRules(snap.State.Image, true)
 	}
 	kp.dropNextWithoutChains(snap.State.Image)
 	if kp.cleanup {
@@ -267,6 +265,11 @@ func restoreOver(ctx context.Context, env core.Env, d deps, snap snapshot, emerg
 			}
 		}
 		return nil
+	}
+	if kp.keep && !held {
+		if err := f.recordImageRules(ctx, env, owner, kp, snap); err != nil {
+			return rep, err
+		}
 	}
 	if kp.keep || held {
 		interleaved, err := f.keepForeign(ctx, env, owner, kp.known, kp.next, transition)
