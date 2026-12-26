@@ -846,7 +846,15 @@ func (r *m11Run) jobs(t *testing.T) {
 		t.Error(err)
 	}
 	r.enable(t, "jobs")
-	if _, err := f.api.Apply(r.ctx, f.agentID, "jobs.job.delete/v1", jobs.SlugInput{Slug: m11JobSlug}, nil); err != nil {
+	// A run that starts or ends after the plan makes it untrue, and the API then
+	// asks for another.
+	for range 3 {
+		_, err = f.api.Apply(r.ctx, f.agentID, "jobs.job.delete/v1", jobs.SlugInput{Slug: m11JobSlug}, nil)
+		if refused := (*APIError)(nil); !errors.As(err, &refused) || refused.Code != string(errcode.PlanStateChanged) {
+			break
+		}
+	}
+	if err != nil {
 		t.Error(err)
 	}
 }
