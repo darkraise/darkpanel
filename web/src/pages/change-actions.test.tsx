@@ -73,7 +73,7 @@ test.each([
 ])("the undo of %s says whether data stays converted", async (action, said) => {
   cacRender(cacChange({ action }))
   await userEvent.setup().click(screen.getByRole("button", { name: "Undo" }))
-  expect(within(screen.getByRole("dialog", { name: "Undo this change?" })).queryByText(/puts images back, not data/) !== null).toBe(said)
+  expect(within(screen.getByRole("dialog", { name: "Undo this change?" })).queryByText(/needs its backup from before this change/) !== null).toBe(said)
 })
 
 const soon = () => new Date(Date.now() + 90_000).toISOString()

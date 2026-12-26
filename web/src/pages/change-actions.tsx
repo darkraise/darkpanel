@@ -72,7 +72,8 @@ function UndoDialog({ change, onClose, onDone }: { change: Change; onClose: () =
         {PUTS_IMAGES_BACK.has(change.action) && (
           <Alert variant="warning">
             <AlertDescription>
-              An undo puts images back, not data. A database that a newer version converted may not start with the old image: take a backup first.
+              An undo puts no data back. A database that a newer version converted needs its backup from before this change: restore it after the
+              undo.
             </AlertDescription>
           </Alert>
         )}
