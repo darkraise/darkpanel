@@ -59,10 +59,10 @@ afterEach(() => {
 })
 
 describe("who may do what", () => {
-  test("a viewer has no button", async () => {
+  test("a viewer has no button for a monitor", async () => {
     show({ list: fx.lists.viewer, session: memberSession("read"), hosts: fx.memberHosts("read") })
     expect(await names()).toEqual(["blog", "wiki", "api", "database", "docs", "shop", "legacy"])
-    expect(screen.queryAllByRole("button")).toEqual([])
+    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Filter"])
     expect(screen.getByText("Websites and services of the hosts you can see.")).toBeTruthy()
     const [monitor, , , , , place] = [...(await rowOf("shop")).cells].map((c) => c.textContent)
     expect([monitor, place]).toEqual(["shopWebsite · https://shop.example.com", "Another host"])
@@ -71,7 +71,7 @@ describe("who may do what", () => {
   test("an operator can check, but not what is paused", async () => {
     show({ list: fx.lists.operator, session: memberSession("operate"), hosts: fx.memberHosts("operate") })
     expect(await itemsOf("shop")).toEqual(["Check now"])
-    const buttons = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
+    const buttons = screen.getAllByRole("button", { name: /^Actions/ }).map((b) => b.getAttribute("aria-label"))
     expect(buttons.sort()).toEqual(["api", "blog", "database", "docs", "shop", "wiki"].map((n) => `Actions for ${n}`))
   })
 
@@ -159,6 +159,17 @@ describe("Check now", () => {
 })
 
 describe("the filters", () => {
+  test("fold on a phone behind a button that counts the chosen ones", async () => {
+    show({ search: "?state=up&host=none" })
+    const button = await screen.findByRole("button", { name: "Filter (2)" })
+    expect(button.getAttribute("aria-expanded")).toBe("false")
+    const choices = document.getElementById(button.getAttribute("aria-controls")!)!
+    expect(within(choices).getByRole("combobox", { name: "State" })).toBeTruthy()
+    expect(choices.className).toContain("max-sm:hidden")
+    await userEvent.setup().click(button)
+    expect([button.getAttribute("aria-expanded"), choices.className]).toEqual(["true", "contents"])
+  })
+
   test("follow each tile and notice, and each other", async () => {
     show()
     expect(await names()).toEqual(["blog", "portal", "wiki", "backup-nas", "intranet", "status", "api", "database", "docs", "mail", "router", "shop", "legacy", "printer"])

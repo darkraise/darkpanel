@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type RefObject } from "react"
 import { Link, useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Activity, CircleCheck, CircleX, FileBadge, SearchX, TriangleAlert } from "lucide-react"
+import { Activity, CircleCheck, CircleX, FileBadge, ListFilter, SearchX, TriangleAlert } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
@@ -107,20 +107,31 @@ function Filters({ monitors, hosts, filter, find, onFilter }: FiltersProps) {
   const picker = (name: "state" | "host" | "place", label: string, choices: Choice[]) => (
     <Picker id={`${id}-${name}`} label={label} value={filter[name] || ALL} options={choices} onChange={(v) => onFilter({ [name]: v === ALL ? "" : v })} />
   )
+  // On a phone the choices would push the first monitor out of sight.
+  const [open, setOpen] = useState(false)
+  const chosen = [filter.state, filter.host, filter.place].filter((v) => v !== "").length
   const states = Object.entries(STATES).map(([state, { label }]): Choice => [state, label])
   return (
     <div role="search" aria-label="Monitors" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <div className="flex min-w-0 flex-col gap-2">
-        <Label htmlFor={`${id}-q`}>Find a monitor</Label>
-        <Input ref={find} id={`${id}-q`} autoComplete="off" spellCheck={false} value={filter.q} onChange={(e) => onFilter({ q: e.target.value })} />
+      <div className="flex min-w-0 items-end gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <Label htmlFor={`${id}-q`}>Find a monitor</Label>
+          <Input ref={find} id={`${id}-q`} autoComplete="off" spellCheck={false} value={filter.q} onChange={(e) => onFilter({ q: e.target.value })} />
+        </div>
+        <Button variant="outline" className="sm:hidden" aria-expanded={open} aria-controls={`${id}-choices`} onClick={() => setOpen(!open)}>
+          <ListFilter aria-hidden />
+          {chosen === 0 ? "Filter" : `Filter (${chosen})`}
+        </Button>
       </div>
-      {picker("state", "State", [[ALL, "All states"], ...states, [DUE, "Certificate due"]])}
-      {picker("host", "Belongs to", [[ALL, "All hosts"], [NO_HOST, "No host"], ...named(monitors, (m) => [m.hostId, m.hostName], filter.host, hosts)])}
-      {picker("place", "Checked from", [
-        [ALL, "All hosts"],
-        ...(monitors.some((m) => m.placeGone) ? [[DELETED_HOST, "Deleted host"] as Choice] : []),
-        ...named(monitors, (m) => [m.placeId, m.placeName], filter.place, hosts),
-      ])}
+      <div id={`${id}-choices`} className={open ? "contents" : "contents max-sm:hidden"}>
+        {picker("state", "State", [[ALL, "All states"], ...states, [DUE, "Certificate due"]])}
+        {picker("host", "Belongs to", [[ALL, "All hosts"], [NO_HOST, "No host"], ...named(monitors, (m) => [m.hostId, m.hostName], filter.host, hosts)])}
+        {picker("place", "Checked from", [
+          [ALL, "All hosts"],
+          ...(monitors.some((m) => m.placeGone) ? [[DELETED_HOST, "Deleted host"] as Choice] : []),
+          ...named(monitors, (m) => [m.placeId, m.placeName], filter.place, hosts),
+        ])}
+      </div>
     </div>
   )
 }
