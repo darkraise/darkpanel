@@ -33,7 +33,7 @@ ended, and so does its exit status:
 | Status | Meaning |
 |---|---|
 | 0 | The change is completed or confirmed, or it waits for you to confirm it. |
-| 1 | The change ended in any other way, such as `failed` or `needs_repair`, or its end is not known. That is so when nobody has answered for 10 minutes: the change may still run, and the command says how to look at it. It is so too when the answer to the apply was lost, as by a controller that stops: the command says that it does not know whether the plan was applied. Look at `darkpanel change list` before you run it again, or the change can run twice. |
+| 1 | The request was refused, such as for a wrong value, a name that is taken, or a lock that another change holds: nothing was applied, and the message has the reason and its code. Or the change ended in any other way, such as `failed` or `needs_repair`, or its end is not known. That is so when nobody has answered for 10 minutes: the change may still run, and the command says how to look at it. It is so too when the answer to the apply was lost, as by a controller that stops: the command says that it does not know whether the plan was applied. Look at `darkpanel change list` before you run it again, or the change can run twice. |
 | 2 | The command line is wrong. |
 | 3 | Nothing was applied: a guard failed, or you did not agree. |
 | 4 | The sign-in or the token was refused. |
