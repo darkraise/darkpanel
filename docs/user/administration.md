@@ -221,15 +221,14 @@ host.
 
 In the web, the Hosts page lists every host with its status, platform, memory
 and what needs attention: security updates, critical and high findings of the
-security check, unhealthy containers, failed backups and jobs, and firing
-alerts, and a security check that never ran or a Docker that does not run. Each
-leads to the page that deals with it. What could not be asked is named, with
-**Retry**, and only a host without either says "Nothing needs attention". It
-also marks pending, revoked and unsupported hosts. A host's Overview tab begins
-with the same list, shows the version of its agent and holds its removal
-actions: "New enrollment token" and "Delete host" on a pending or revoked host,
-and "Revoke host" on any host not yet revoked. The local host shows none of
-them.
+security check, unhealthy containers, failed backups and jobs, firing alerts, a
+security check that never ran and a Docker that does not run. Each leads to the
+page that deals with it. What could not be asked is named, with **Retry**, and
+only a host without either says "Nothing needs attention". It also marks
+pending, revoked and unsupported hosts. A host's Overview tab begins with the
+same list, shows the version of its agent and holds its removal actions: "New
+enrollment token" and "Delete host" on a pending or revoked host, and "Revoke
+host" on any host not yet revoked. The local host shows none of them.
 
 ## Modules on a host
 

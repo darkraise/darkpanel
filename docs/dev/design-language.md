@@ -94,8 +94,8 @@ monospace face, so columns of numbers line up.
 - A form in a dialog is a `FormDialog` (`web/src/components/form-frame.tsx`). Its
   title and its buttons stay in sight while the fields scroll. Its buttons are
   Cancel and "Review change", and it asks "Discard your changes?" before it
-  throws away what was typed, during the review too. Keep it mounted and `hidden` while its change is
-  reviewed.
+  throws away what was typed, during the review too. Keep it mounted and `hidden`
+  while its change is reviewed.
 - A button that sends a form is never grey for want of a value. The field says
   what is missing, or `missing` of `FormDialog` does: "Enter a name" for an empty
   name, the rule only for a wrong one. A limit stands under its field beforehand,
