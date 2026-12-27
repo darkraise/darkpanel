@@ -9,8 +9,11 @@
   --primary-fill: 217 91% 48% !important;
 }
 
+/* --border frames tables and facts, which have no fill of their own on the
+   coloured ground of light mode. */
 [data-mode="light"][data-surface="zinc"] {
   --input: 240 4% 46% !important;
+  --border: 230 10% 76% !important;
 }
 
 [data-mode="dark"][data-surface="zinc"] {

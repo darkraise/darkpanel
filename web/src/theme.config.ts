@@ -27,11 +27,12 @@ const switcherAxes = {
   sidebarSelection: false,
 } satisfies Record<AxisKey, boolean>
 
-// darkpanel is the kit's Glass "Mica Desk" preset (7.2.3) with four changes:
+// darkpanel is the kit's Glass "Mica Desk" preset (7.2.3) with five changes:
 // a violet signal colour, so marks that must not read as the blue accent are
 // not mistaken for the info status; the kit's Hanken Grotesk body face in place
-// of Inter; compact density; and boxed fields, because Mica Desk's underline
-// leaves a field's boundary under the 3:1 that WCAG 1.4.11 asks for. Status colours come from the kit's colour
+// of Inter; compact density; boxed fields, because Mica Desk's underline
+// leaves a field's boundary under the 3:1 that WCAG 1.4.11 asks for; and a
+// nearly opaque dialog in light mode. Status colours come from the kit's colour
 // engine, which solves their lightness for contrast in both modes.
 export const themeConfig: ThemeConfig = {
   defaults: {
@@ -98,6 +99,8 @@ export const themeConfig: ThemeConfig = {
         },
         light: {
           selectedViewFill: "rgb(255 255 255 / 0.75)",
+          // The scrim makes the kit's 0.4 a flat grey that looks disabled.
+          dialogFill: "hsl(var(--popover) / 0.9)",
           selectedViewShadow: "0 0 0 1px hsl(var(--border-strong))",
           surfaceFillAlpha: "0.6",
           shellGroundGradient: "radial-gradient(80% 70% at 10% 0%, hsl(var(--primary) / 0.34), transparent 60%)",
