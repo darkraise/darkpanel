@@ -85,6 +85,9 @@ monospace face, so columns of numbers line up.
 
 ## Forms and changes
 
+- What a row menu takes away is its last item, a `DeleteItem`
+  (`web/src/components/delete-item.tsx`): after a separator and in the destructive
+  colour.
 - A form in a dialog is a `FormDialog` (`web/src/components/form-frame.tsx`). Its
   title and its buttons stay in sight while the fields scroll. Its buttons are
   Cancel and "Review change", and it asks "Discard your changes?" before it
