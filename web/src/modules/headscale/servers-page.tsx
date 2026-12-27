@@ -162,7 +162,7 @@ export function ServersPage() {
             reviews.open({
               ...review,
               next: () => {
-                toast(review.done)
+                toast.success(review.done)
                 void navigate(serverPath(review.hostId))
               },
             })

@@ -268,7 +268,7 @@ export function ServicesPage({ hostId }: { hostId: string }) {
           input={{ unit: change.unit.name }}
           onApplied={(c: Change) => {
             if (!applied(c)) return
-            toast(`${change.unit.name} ${DONE[change.op]}`)
+            toast.success(`${change.unit.name} ${DONE[change.op]}`)
             void client.invalidateQueries({ queryKey: key })
           }}
         />

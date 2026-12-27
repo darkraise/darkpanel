@@ -120,7 +120,7 @@ export function NetworksPage() {
             reviews.open({
               ...review,
               next: () => {
-                toast(review.done)
+                toast.success(review.done)
                 void navigate(networkPath(String(review.input.name)))
               },
             })

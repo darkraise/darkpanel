@@ -422,7 +422,7 @@ export function Fail2banPage({ hostId }: { hostId: string }) {
           onApplied={(c: Change) => {
             void client.invalidateQueries({ queryKey: key })
             void client.invalidateQueries({ queryKey: ["resource", hostId, "fail2ban.ban.list"] })
-            if (applied(c)) toast(pending.done)
+            if (applied(c)) toast.success(pending.done)
           }}
         />
       )}

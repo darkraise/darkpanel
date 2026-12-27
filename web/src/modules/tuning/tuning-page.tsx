@@ -297,7 +297,7 @@ export function TuningPage({ hostId }: { hostId: string }) {
             void client.invalidateQueries({ queryKey: swapKey })
             void client.invalidateQueries({ queryKey: sysctlKey })
             if (pending.action === "tuning.sysctl.apply") setDrafts({})
-            if (applied(c)) toast(pending.done)
+            if (applied(c)) toast.success(pending.done)
           }}
         />
       )}

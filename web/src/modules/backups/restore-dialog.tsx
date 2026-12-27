@@ -543,7 +543,7 @@ export function Restore({ hostId, of, onClose }: { hostId: string; of: RestoreOf
     if (failure !== null) toast.error("The restore failed", lasting(failure))
     else if (views.length > 0) toast.warning(WORDS[run.mode].done, lasting(<EmptyViews views={views} />))
     else if (grants !== undefined) toast.warning(WORDS[run.mode].done, lasting(grants))
-    else toast(WORDS[run.mode].done, { description: summary(run.mode, change.output) })
+    else toast.success(WORDS[run.mode].done, { description: summary(run.mode, change.output) })
     setRun(null)
   })
 

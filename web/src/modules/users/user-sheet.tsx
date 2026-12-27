@@ -158,7 +158,7 @@ export function UserSheet({ hostId, account, admin, onClose }: { hostId: string;
           onApplied={(c: Change) => {
             if (!applied(c)) return
             if (change.kind === "add") setDraft("")
-            toast(change.kind === "add" ? `Key added for ${account.name}` : `Key removed from ${account.name}`)
+            toast.success(change.kind === "add" ? `Key added for ${account.name}` : `Key removed from ${account.name}`)
             refresh()
           }}
         />

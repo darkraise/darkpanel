@@ -296,7 +296,7 @@ function RunningServer({ server, ours, docker, page }: RunningServerProps) {
               ...review,
               next: ({ output }) => {
                 close()
-                toast(inNetwork(output as Registered | null))
+                toast.success(inNetwork(output as Registered | null))
               },
             })
           }
@@ -314,7 +314,7 @@ function RunningServer({ server, ours, docker, page }: RunningServerProps) {
               ...review,
               next: () => {
                 setDraft(null)
-                toast(review.done)
+                toast.success(review.done)
                 void navigate("/headscale")
               },
             })

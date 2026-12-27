@@ -86,7 +86,7 @@ export function useReviews<R extends Review>({ queryKey, onLeave, onCompleted, o
       return
     }
     if (onCompleted?.(change.id, of) !== true) {
-      toast(of.done)
+      toast.success(of.done)
       return
     }
     if (shown === change.id) {

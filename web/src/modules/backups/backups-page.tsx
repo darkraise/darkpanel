@@ -691,7 +691,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
             if (pending.action === DELETE_COPY) setDeleting(c.id)
             if (applied(c)) {
               saved.current = true
-              toast(pending.done)
+              toast.success(pending.done)
             }
           }}
         />

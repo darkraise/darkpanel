@@ -308,7 +308,7 @@ function NamedNetwork({ name }: { name: string }) {
   const removed: Review = {
     ...removal,
     next: () => {
-      toast(removal.done)
+      toast.success(removal.done)
       client.removeQueries({ queryKey })
       void navigate("/wireguard")
     },

@@ -96,7 +96,7 @@ function FinishStack({ hostId, stack, hidden, onClose, onReview, onFetched }: St
   const first = useFirstFetch(hostId, name, (head) => onFetched({ ...stack, head }))
 
   function leave() {
-    toast(`${name} added`, { description: "Open it to finish its key, secrets and first deploy." })
+    toast.success(`${name} added`, { description: "Open it to finish its key, secrets and first deploy." })
     onClose()
   }
 

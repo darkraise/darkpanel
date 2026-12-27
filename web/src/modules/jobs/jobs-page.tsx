@@ -275,7 +275,7 @@ export function JobsPage({ hostId }: { hostId: string }) {
             void client.invalidateQueries({ queryKey: jobList(hostId).queryKey })
             if (applied(c)) {
               done.current = true
-              toast(pending.done)
+              toast.success(pending.done)
             }
           }}
         />

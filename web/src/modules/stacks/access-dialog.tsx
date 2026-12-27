@@ -88,7 +88,7 @@ export function AccessDialog({ hostId, stack, title, description, first, onBack,
 export function RotatedKey({ hostId, stack, onClose }: { hostId: string; stack: Stack; onClose: () => void }) {
   const { name, auth } = stack
   const first = useFirstFetch(hostId, name, () => {
-    toast(`${name} fetched with the new key`)
+    toast.success(`${name} fetched with the new key`)
     onClose()
   })
   if (auth === "key") {

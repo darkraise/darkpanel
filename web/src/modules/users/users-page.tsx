@@ -385,7 +385,7 @@ export function UsersPage({ hostId }: { hostId: string }) {
             void client.invalidateQueries({ queryKey: key })
             if (applied(c)) {
               done.current = true
-              toast(pending.done)
+              toast.success(pending.done)
             }
           }}
         />

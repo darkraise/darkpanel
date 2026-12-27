@@ -46,7 +46,7 @@ export function useAsk({ leave = false }: { leave?: boolean } = {}) {
   function remove(monitor: Monitor) {
     const review = deleteOf(monitor)
     const next = () => {
-      toast(review.done)
+      toast.success(review.done)
       void navigate("/monitors")
     }
     reviews.open(leave ? { ...review, next } : review)

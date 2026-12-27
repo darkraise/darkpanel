@@ -60,7 +60,7 @@ export function DockerPage({ hostId }: { hostId: string }) {
     },
     onCompleted: (id, of) => {
       if (of.action !== SIGN_IN) return false
-      void signedIn(id, of).then((told) => toast(told))
+      void signedIn(id, of).then((told) => toast.success(told))
       return true
     },
   })

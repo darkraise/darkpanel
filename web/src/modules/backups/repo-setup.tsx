@@ -367,7 +367,7 @@ export function RepoSetup({ hostId, hostName, taken, again, onClose, onKit }: Re
       void client.invalidateQueries({ queryKey: DESTINATIONS_QUERY_KEY })
       if (again === undefined) onKit({ destination: destination.id, ...(await takeKit(change.id)) })
       else {
-        toast(`${destination.name} set up again`)
+        toast.success(`${destination.name} set up again`)
         onClose()
       }
       return
