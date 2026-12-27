@@ -45,7 +45,7 @@ function caRender(kind: "allow" | "deny", read: () => DockerStatus, container: C
 
 async function caPlan(user: ReturnType<typeof userEvent.setup>, kind: "Allow" | "Deny") {
   const form = await screen.findByRole("form", { name: kind })
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog")
   await within(dialog).findByLabelText("Planned changes")
   return dialog
@@ -83,18 +83,18 @@ test("the plan dialog and the pending change dialog have no axe violations", asy
   await expectNoAxeViolations(dialog)
 })
 
-test("Tab goes from the binding to the source to Plan, each with a visible name", async () => {
+test("Tab goes from the binding to the source to its button, each with a visible name", async () => {
   caRender("allow", () => caAllowedWeb(false))
   await screen.findByRole("form", { name: "Allow" })
-  expect(await tabSequence(userEvent.setup(), 3)).toEqual(["all:8080/tcp", "From", "Plan"])
+  expect(await tabSequence(userEvent.setup(), 3)).toEqual(["all:8080/tcp", "From", "Review change"])
 })
 
-test.each(["allow", "deny"] as const)("the %s dialog keeps Tab inside it and Escape gives focus back to Plan after the form re-renders", async (kind) => {
+test.each(["allow", "deny"] as const)("the %s dialog keeps Tab inside it and Escape gives focus back to its button after the form re-renders", async (kind) => {
   const { dockerReads } = caRender(kind, () => caAllowedWeb(true))
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: kind === "allow" ? "Allow" : "Deny" })
   if (kind === "deny") await user.type(within(form).getByLabelText("From"), "203.0.113.0/24")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog")
   await within(dialog).findByLabelText("Planned changes")
   expect(dialog.contains(document.activeElement)).toBe(true)
@@ -106,7 +106,7 @@ test.each(["allow", "deny"] as const)("the %s dialog keeps Tab inside it and Esc
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   await waitFor(() => expect(dockerReads()).toBeGreaterThan(before))
-  expect(document.activeElement).toBe(within(screen.getByRole("form", { name: kind === "allow" ? "Allow" : "Deny" })).getByRole("button", { name: "Plan" }))
+  expect(document.activeElement).toBe(within(screen.getByRole("form", { name: kind === "allow" ? "Allow" : "Deny" })).getByRole("button", { name: "Review change" }))
 })
 
 test("a read that lands after the close's read failed leaves focus where the user put it", async () => {
@@ -135,13 +135,13 @@ test("a read that lands after the close's read failed leaves focus where the use
   }
 })
 
-test("when a confirmed Deny leaves nothing to deny, the Plan button is disabled and focus moves to the form", async () => {
+test("when a confirmed Deny leaves nothing to deny, the button is disabled and focus moves to the form", async () => {
   let allowed = true
   caRender("deny", () => caAllowedWeb(allowed))
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: "Deny" })
   await user.type(within(form).getByLabelText("From"), "203.0.113.0/24")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog")
   const apply = await within(dialog).findByRole("button", { name: "Apply" })
   await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
@@ -152,12 +152,12 @@ test("when a confirmed Deny leaves nothing to deny, the Plan button is disabled 
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect((await screen.findByText("web has no allowed binding. Allow one first.")).textContent).toBe("web has no allowed binding. Allow one first.")
-  expect(within(screen.getByRole("form", { name: "Deny" })).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  expect(within(screen.getByRole("form", { name: "Deny" })).getByRole("button", { name: "Review change" }).hasAttribute("disabled")).toBe(true)
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("form", { name: "Deny" })))
   expect(focusedName()).toBe("Deny")
 })
 
-test("when the read after a Deny has already disabled Plan, focus is on the form as soon as the dialog closes", async () => {
+test("when the read after a Deny has already disabled the button, focus is on the form as soon as the dialog closes", async () => {
   let allowed = true
   let hold: Promise<void> | null = null
   let release = () => {}
@@ -170,7 +170,7 @@ test("when the read after a Deny has already disabled Plan, focus is on the form
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: "Deny" })
   await user.type(within(form).getByLabelText("From"), "203.0.113.0/24")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog")
   const apply = await within(dialog).findByRole("button", { name: "Apply" })
   await waitFor(() => expect(apply.hasAttribute("disabled")).toBe(false))
@@ -179,7 +179,7 @@ test("when the read after a Deny has already disabled Plan, focus is on the form
   await user.click(await within(dialog).findByRole("button", { name: "Confirm" }))
   await within(dialog).findByText("Completed")
   await screen.findByText("web has no allowed binding. Allow one first.")
-  expect(within(form).getByRole("button", { name: "Plan", hidden: true }).hasAttribute("disabled")).toBe(true)
+  expect(within(form).getByRole("button", { name: "Review change", hidden: true }).hasAttribute("disabled")).toBe(true)
   hold = new Promise((resolve) => {
     release = resolve
   })

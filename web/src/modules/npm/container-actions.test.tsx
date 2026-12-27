@@ -140,10 +140,10 @@ test("offers only the user-defined bridge networks, selects the first in name or
   expect(within(form).getByRole("radio", { name: "backend", checked: false })).toBeTruthy()
   for (const hidden of ["bridge", "mesh", "host"]) expect(within(form).queryByRole("radio", { name: hidden })).toBeNull()
   expect((within(form).getByLabelText("Port") as HTMLInputElement).value).toBe("80")
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  await user.click(plan)
+  expect(within(form).getByRole("alert").textContent).toBe("Enter a domain")
   await user.type(within(form).getByLabelText("Domains"), "App.Example.com, www.example.com")
-  expect(plan.hasAttribute("disabled")).toBe(false)
   await user.click(plan)
   const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com, www.example.com" })
   await within(dialog).findByLabelText("Planned changes")
@@ -164,7 +164,7 @@ test("another network, websockets and an access list reach the input", async () 
   await user.type(within(form).getByLabelText("Domains"), "api.example.com")
   await user.click(within(form).getByRole("checkbox", { name: "Websockets" }))
   await user.type(within(form).getByLabelText("Access list ID (optional)"), "3")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Expose web at api.example.com" })
   await waitFor(() => expect(caPlanBodies(calls)).toHaveLength(1))
   expect(caPlanBodies(calls)).toEqual([
@@ -177,28 +177,31 @@ test("the container name is sent without Docker's leading slash", async () => {
   const user = userEvent.setup()
   const form = await caForm()
   await user.type(within(form).getByLabelText("Domains"), "app.example.com")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
   expect((caPlanBodies(calls)[0] as { input: { container: string } }).input.container).toBe("web")
 })
 
+const PORT = "Enter a port from 1 to 65535"
+const LIST = "An access list ID is a number"
 test.each([
-  ["Port", "0"],
-  ["Port", "65536"],
-  ["Port", ""],
-  ["Port", "http"],
-  ["Access list ID (optional)", "abc"],
-  ["Access list ID (optional)", "0"],
-])("%s %j keeps Plan off", async (label, typed) => {
-  caRender()
+  ["Port", "0", PORT],
+  ["Port", "65536", PORT],
+  ["Port", "", PORT],
+  ["Port", "http", PORT],
+  ["Access list ID (optional)", "abc", LIST],
+  ["Access list ID (optional)", "0", LIST],
+])("%s %j plans nothing and says why", async (label, typed, why) => {
+  const { calls } = caRender()
   const user = userEvent.setup()
   const form = await caForm()
   await user.type(within(form).getByLabelText("Domains"), "app.example.com")
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(false)
   const field = within(form).getByLabelText(label)
   await user.clear(field)
   if (typed !== "") await user.type(field, typed)
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  expect(within(form).getByRole("alert").textContent).toBe(why)
+  expect(caPlanBodies(calls)).toEqual([])
 })
 
 test("a container with no user-defined network is warned about and its refusal in the preview is shown", async () => {
@@ -217,7 +220,7 @@ test("a container with no user-defined network is warned about and its refusal i
   expect(within(form).getByText(CA_UNSUPPORTED)).toBeTruthy()
   expect(within(form).queryAllByRole("radio")).toHaveLength(0)
   await user.type(within(form).getByLabelText("Domains"), "app.example.com")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
   expect((await within(dialog).findByRole("alert")).textContent).toBe(
     "web is not on a user-defined bridge network: connect the container to a user-defined network",
@@ -231,7 +234,7 @@ test("closing the change dialog calls onDone", async () => {
   const user = userEvent.setup()
   const form = await caForm()
   await user.type(within(form).getByLabelText("Domains"), "app.example.com")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
   await within(dialog).findByLabelText("Planned changes")
   expect(onDone).not.toHaveBeenCalled()

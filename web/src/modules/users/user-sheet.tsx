@@ -93,7 +93,8 @@ export function UserSheet({ hostId, account, admin, onClose }: { hostId: string;
   const client = useQueryClient()
   const [draft, setDraft] = useState("")
   const [change, setChange] = useState<KeyChange | null>(null)
-  const problem = draft.trim() === "" ? null : keyError(draft)
+  const [tried, setTried] = useState(false)
+  const problem = draft.trim() !== "" ? keyError(draft) : tried ? "Paste a public key" : null
 
   function refresh() {
     void client.invalidateQueries({ queryKey: ["resource", hostId, "users.key.list", account.name] })
@@ -119,6 +120,7 @@ export function UserSheet({ hostId, account, admin, onClose }: { hostId: string;
               className="flex flex-col gap-2"
               onSubmit={(e) => {
                 e.preventDefault()
+                setTried(true)
                 if (draft.trim() !== "" && problem === null) setChange({ kind: "add", key: draft.trim() })
               }}
             >
@@ -140,9 +142,7 @@ export function UserSheet({ hostId, account, admin, onClose }: { hostId: string;
                 </p>
               )}
               <div>
-                <Button type="submit" disabled={draft.trim() === "" || problem !== null}>
-                  Add key
-                </Button>
+                <Button type="submit">Add key</Button>
               </div>
             </form>
           )}
@@ -157,7 +157,10 @@ export function UserSheet({ hostId, account, admin, onClose }: { hostId: string;
           input={change.kind === "add" ? { name: account.name, key: change.key } : { name: account.name, fingerprint: change.key.fingerprint }}
           onApplied={(c: Change) => {
             if (!applied(c)) return
-            if (change.kind === "add") setDraft("")
+            if (change.kind === "add") {
+              setDraft("")
+              setTried(false)
+            }
             toast.success(change.kind === "add" ? `Key added for ${account.name}` : `Key removed from ${account.name}`)
             refresh()
           }}

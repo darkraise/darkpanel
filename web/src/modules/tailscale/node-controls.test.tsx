@@ -45,12 +45,13 @@ async function ncPlanned(calls: FetchCall[], title: string): Promise<{ path: str
   return { path: call?.path ?? "", body: call?.body }
 }
 
-test("a logged-out node offers a login with an auth key and no logout", () => {
+test("a logged-out node offers a login with an auth key and no logout", async () => {
   ncRender(ncLoggedOut)
   const form = screen.getByRole("form", { name: "Log in" })
   const key = within(form).getByLabelText("Auth key")
   expect(key.getAttribute("type")).toBe("password")
-  expect(within(form).getByRole("button", { name: "Log in" }).hasAttribute("disabled")).toBe(true)
+  await userEvent.click(within(form).getByRole("button", { name: "Log in" }))
+  within(form).getByText("Enter an auth key")
   expect(screen.queryByRole("button", { name: "Log out" })).toBeNull()
 })
 

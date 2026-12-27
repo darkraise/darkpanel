@@ -94,6 +94,8 @@ monospace face, so columns of numbers line up.
   what is missing, or `missing` of `FormDialog` does: "Enter a name" for an empty
   name, the rule only for a wrong one. A limit stands under its field beforehand,
   as `note`.
+- A form that stands in a page says it with `Missing`
+  (`web/src/components/missing.tsx`) above its button, once that was pressed.
 - Fields come from `web/src/components/form-dialog.tsx`: `TextField`, `Picker`,
   `Segments` for two to four short choices in sight, `Ticks` and `CheckField`. No
   page uses the browser's own `select`.

@@ -61,7 +61,8 @@ test("the controller's host with no exposure offers the form, and the route defa
   expect(within(form).getByRole("radio", { name: "Cloudflare tunnel", checked: false })).toBeTruthy()
   expect(within(form).getByLabelText("Public hostname")).toBeTruthy()
   expect(within(form).queryByLabelText("Tunnel id")).toBeNull()
-  expect(within(form).getByRole("button", { name: "Review" }).hasAttribute("disabled")).toBe(true)
+  await userEvent.setup().click(within(form).getByRole("button", { name: "Review change" }))
+  expect(within(form).getByText("Enter a public hostname")).toBeTruthy()
 })
 
 test("an NPM exposure plans panel.exposure.add with the trimmed lower-case hostname and the host, and nothing else", async () => {
@@ -69,7 +70,7 @@ test("an NPM exposure plans panel.exposure.add with the trimmed lower-case hostn
   const { calls } = ppRender("h1", paStatus())
   const form = await ppForm()
   await user.type(within(form).getByLabelText("Public hostname"), "  Panel.Example.org ")
-  await user.click(within(form).getByRole("button", { name: "Review" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Expose the panel at panel.example.org" })
   expect(await within(dialog).findByLabelText("Planned changes")).toBeTruthy()
   expect(ppPlanBodies(calls, "/panel.exposure.add/v1/plan")).toEqual([{ input: { via: "npm", hostname: "panel.example.org", hostId: "h1" } }])
@@ -81,10 +82,11 @@ test("a tunnel exposure asks for the tunnel and sends it with the port when one 
   const form = await ppForm()
   await user.click(within(form).getByRole("radio", { name: "Cloudflare tunnel" }))
   await user.type(within(form).getByLabelText("Public hostname"), "panel.example.org")
-  expect(within(form).getByRole("button", { name: "Review" }).hasAttribute("disabled")).toBe(true)
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  expect(within(form).getByText("Enter the id of the tunnel")).toBeTruthy()
   await user.type(within(form).getByLabelText("Tunnel id"), PP_TUNNEL.toUpperCase())
   await user.type(within(form).getByLabelText("Port (optional)"), "9500")
-  await user.click(within(form).getByRole("button", { name: "Review" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog", { name: "Expose the panel at panel.example.org" })
   await waitFor(() => expect(ppPlanBodies(calls, "/panel.exposure.add/v1/plan")).toHaveLength(1))
   expect(ppPlanBodies(calls, "/panel.exposure.add/v1/plan")[0]).toEqual({
@@ -101,7 +103,7 @@ test("switching back to NPM drops the tunnel from the request", async () => {
   await user.click(within(form).getByRole("radio", { name: "Nginx Proxy Manager" }))
   expect(within(form).queryByLabelText("Tunnel id")).toBeNull()
   await user.type(within(form).getByLabelText("Public hostname"), "panel.example.org")
-  await user.click(within(form).getByRole("button", { name: "Review" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await screen.findByRole("dialog")
   await waitFor(() => expect(ppPlanBodies(calls, "/panel.exposure.add/v1/plan")).toHaveLength(1))
   expect(ppPlanBodies(calls, "/panel.exposure.add/v1/plan")[0]).toEqual({ input: { via: "npm", hostname: "panel.example.org", hostId: "h1" } })
@@ -113,7 +115,7 @@ test.each(["80", "1023", "65536", "99999", "9443x", "-1", "1e3"])("the port %s i
   const form = await ppForm()
   await user.type(within(form).getByLabelText("Public hostname"), "panel.example.org")
   await user.type(within(form).getByLabelText("Port (optional)"), port)
-  expect(within(form).getByRole("button", { name: "Review" }).hasAttribute("disabled")).toBe(true)
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   expect(within(form).getByLabelText("Port (optional)").getAttribute("aria-invalid")).toBe("true")
   expect(within(form).getByText("Enter a whole number from 1024 to 65535.")).toBeTruthy()
   expect(ppPlanBodies(calls, "/plan")).toEqual([])
@@ -121,11 +123,12 @@ test.each(["80", "1023", "65536", "99999", "9443x", "-1", "1e3"])("the port %s i
 
 test.each(["1024", "65535"])("the port %s is accepted", async (port) => {
   const user = userEvent.setup()
-  ppRender("h1", paStatus())
+  const { calls } = ppRender("h1", paStatus())
   const form = await ppForm()
   await user.type(within(form).getByLabelText("Public hostname"), "panel.example.org")
   await user.type(within(form).getByLabelText("Port (optional)"), port)
-  expect(within(form).getByRole("button", { name: "Review" }).hasAttribute("disabled")).toBe(false)
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
+  await waitFor(() => expect(ppPlanBodies(calls, "/panel.exposure.add/v1/plan")).toHaveLength(1))
 })
 
 test("a host that is not the controller's gets no form and no plan", async () => {

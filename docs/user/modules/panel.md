@@ -55,7 +55,7 @@ panel can be exposed only from the controller's own host. The form asks for the
 **Route**, which is **Nginx Proxy Manager** or **Cloudflare tunnel**, the
 **Public hostname**, the **Tunnel id** when the route is a tunnel, and an
 optional **Port**. It tells you that an empty port means 9443, and it accepts a
-whole number from 1024 to 65535. **Review** shows the plan.
+whole number from 1024 to 65535. **Review change** shows the plan.
 
 While an exposure exists, every host's page shows its route, hostname, tunnel,
 network, gateway, proxy, port and state, and a **Remove exposure** button. The

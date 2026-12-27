@@ -32,14 +32,18 @@ export function NodeControls({ hostId, status }: { hostId: string; status: Tails
   // The one that the node goes on to name, also once it is logged out there.
   const stored = otherControl(status.controlServer)
   const [authKey, setAuthKey] = useState("")
+  // Whether the button was pressed without a key.
+  const [tried, setTried] = useState(false)
   const [hostname, setHostname] = useState("")
   const [tags, setTags] = useState("")
   const [loginServer, setLoginServer] = useState("")
   const [pending, setPending] = useState<Pending | null>(null)
+  const missing = tried && authKey.trim() === ""
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const key = authKey.trim()
+    setTried(key === "")
     if (key === "") return
     const input: Record<string, unknown> = { authKey: key }
     if (hostname.trim() !== "") input.hostname = hostname.trim()
@@ -69,8 +73,15 @@ export function NodeControls({ hostId, status }: { hostId: string; status: Tails
               type="password"
               autoComplete="off"
               value={authKey}
+              aria-invalid={missing}
+              aria-describedby={missing ? "tailscale-auth-key-error" : undefined}
               onChange={(e) => setAuthKey(e.target.value)}
             />
+            {missing && (
+              <p id="tailscale-auth-key-error" className="text-sm text-destructive-text">
+                Enter an auth key
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="tailscale-hostname">Hostname (optional)</Label>
@@ -97,7 +108,7 @@ export function NodeControls({ hostId, status }: { hostId: string; status: Tails
             </div>
           )}
           <div>
-            <Button type="submit" disabled={authKey.trim() === ""}>
+            <Button type="submit">
               {loggedIn ? "Log in again" : "Log in"}
             </Button>
           </div>

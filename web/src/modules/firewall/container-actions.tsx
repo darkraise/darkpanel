@@ -69,6 +69,7 @@ function ContainerRuleForm({ kind, container, onDone }: { kind: Kind; container:
   const name = container.name.replace(/^\//, "")
   const [picked, setPicked] = useState("")
   const [from, setFrom] = useState("")
+  const [tried, setTried] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const planRef = useRef<HTMLButtonElement>(null)
@@ -110,12 +111,15 @@ function ContainerRuleForm({ kind, container, onDone }: { kind: Kind; container:
   const selected = offered.find((c) => c.key === picked) ?? offered[0]
   const reason = disabledReason(docker.data, kind, name, offered)
   const source = addressRange(from.trim())
+  // A deny without a source would close the port for everybody.
+  const open = kind === "deny" && source === ""
   const verb = kind === "allow" ? "Allow" : "Deny"
   const fieldId = `ctr-${kind}-from`
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (reason !== null || selected === undefined) return
+    setTried(true)
+    if (reason !== null || selected === undefined || open) return
     const who = source === "" ? "any source" : source
     setPending({
       title: `${verb} ${who} to ${name} on ${selected.label}`,
@@ -149,13 +153,20 @@ function ContainerRuleForm({ kind, container, onDone }: { kind: Kind; container:
             value={from}
             autoComplete="off"
             disabled={reason !== null}
+            aria-invalid={tried && open}
+            aria-describedby={tried && open ? `${fieldId}-error` : undefined}
             placeholder={kind === "allow" ? "an address or a range, empty for any source" : "203.0.113.7 or 203.0.113.0/24"}
             onChange={(e) => setFrom(e.target.value)}
           />
+          {tried && open && (
+            <p id={`${fieldId}-error`} className="text-sm text-destructive-text">
+              Enter an address or a range
+            </p>
+          )}
         </div>
         <div>
-          <Button ref={planRef} type="submit" disabled={reason !== null || selected === undefined || (kind === "deny" && source === "")}>
-            Plan
+          <Button ref={planRef} type="submit" disabled={reason !== null || selected === undefined}>
+            Review change
           </Button>
         </div>
       </form>

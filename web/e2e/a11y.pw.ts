@@ -127,7 +127,7 @@ const VIEWS: View[] = [
     open: async (page) => {
       await openContainerPage(page)
       await page.getByLabel("Domains").fill("app.example.com")
-      await page.getByRole("form", { name: "Expose container" }).getByRole("button", { name: "Plan" }).click()
+      await page.getByRole("form", { name: "Expose container" }).getByRole("button", { name: "Review change" }).click()
       await expect(page.getByRole("dialog", { name: "Expose web at app.example.com" })).toBeVisible()
       await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled()
     },

@@ -61,7 +61,7 @@ test("Allow lists the container's own bindings and plans an allowance from any s
   const form = await screen.findByRole("form", { name: "Allow" })
   expect(within(form).getAllByRole("radio").map((r) => r.getAttribute("id") && form.querySelector(`label[for="${r.id}"]`)?.textContent)).toEqual(["all:8080/tcp", "127.0.0.1:8081/tcp"])
   expect(within(form).getByRole("radio", { name: "all:8080/tcp", checked: true })).toBeTruthy()
-  await userEvent.setup().click(within(form).getByRole("button", { name: "Plan" }))
+  await userEvent.setup().click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Allow any source to web on all:8080/tcp" })
   await within(dialog).findByLabelText("Planned changes")
   expect(caPlanCall(calls)).toEqual({
@@ -76,7 +76,7 @@ test("Allow with a source plans the chosen binding and the source", async () => 
   const form = await screen.findByRole("form", { name: "Allow" })
   await user.click(within(form).getByRole("radio", { name: "127.0.0.1:8081/tcp" }))
   await user.type(within(form).getByLabelText("From"), " 203.0.113.0/24 ")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: "Allow 203.0.113.0/24 to web on 127.0.0.1:8081/tcp" })).findByLabelText("Planned changes")
   expect(caPlanCall(calls).body).toEqual({
     input: { binding: { selector: "web", hostAddr: "127.0.0.1", hostPort: 8081, proto: "tcp" }, from: "203.0.113.0/24" },
@@ -89,7 +89,7 @@ test.each([["Allow", "203.0.113.7", "203.0.113.7/32"], ["Deny", "2001:db8::7", "
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: verb })
   await user.type(within(form).getByLabelText("From"), typed)
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: `${verb} ${range} to web on all:8080/tcp` })).findByLabelText("Planned changes")
   expect(caPlanCall(calls).body).toEqual({ input: { binding: { selector: "web", hostPort: 8080, proto: "tcp" }, from: range } })
 })
@@ -108,7 +108,7 @@ test("a published port the integration has no binding for yet is offered, once, 
   expect(within(form).getAllByRole("radio")).toHaveLength(2)
   expect(within(form).getByRole("radio", { name: "all:9090/tcp" })).toBeTruthy()
   await user.click(within(form).getByRole("radio", { name: "[::1]:5353/udp" }))
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog", { name: "Allow any source to web on [::1]:5353/udp" })).findByLabelText("Planned changes")
   expect(caPlanCall(calls).body).toEqual({ input: { binding: { selector: "web", hostAddr: "::1", hostPort: 5353, proto: "udp" } } })
 })
@@ -118,7 +118,7 @@ test("a binding the integration already knows keeps its stored selector", async 
   const { calls } = caRender("allow", caDocker({ bindings: [shop] }))
   const form = await screen.findByRole("form", { name: "Allow" })
   expect(within(form).getAllByRole("radio")).toHaveLength(1)
-  await userEvent.setup().click(within(form).getByRole("button", { name: "Plan" }))
+  await userEvent.setup().click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog")).findByLabelText("Planned changes")
   expect(caPlanCall(calls).body).toEqual({ input: { binding: { selector: "shop/web", hostPort: 8080, proto: "tcp" } } })
 })
@@ -130,7 +130,7 @@ test("a container name with Docker's leading slash still matches stored bindings
   const form = await screen.findByRole("form", { name: "Allow" })
   expect(within(form).getAllByRole("radio").map((r) => form.querySelector(`label[for="${r.id}"]`)?.textContent)).toEqual(["all:8080/tcp", "all:9090/tcp"])
   await user.click(within(form).getByRole("radio", { name: "all:9090/tcp" }))
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog")).findByLabelText("Planned changes")
   expect(caPlanCall(calls).body).toEqual({ input: { binding: { selector: "web", hostPort: 9090, proto: "tcp" } } })
 })
@@ -141,10 +141,11 @@ test("Deny offers only allowed bindings and needs a source", async () => {
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: "Deny" })
   expect(within(form).getAllByRole("radio")).toHaveLength(1)
-  const plan = within(form).getByRole("button", { name: "Plan" })
-  expect(plan.hasAttribute("disabled")).toBe(true)
+  const plan = within(form).getByRole("button", { name: "Review change" })
+  await user.click(plan)
+  expect(within(form).getByText("Enter an address or a range")).toBeTruthy()
+  expect(calls.some((c) => c.path.endsWith("/plan"))).toBe(false)
   await user.type(within(form).getByLabelText("From"), "203.0.113.0/24")
-  expect(plan.hasAttribute("disabled")).toBe(false)
   await user.click(plan)
   await within(await screen.findByRole("dialog", { name: "Deny 203.0.113.0/24 to web on all:8080/tcp" })).findByLabelText("Planned changes")
   expect(caPlanCall(calls)).toEqual({
@@ -157,14 +158,14 @@ test("Deny with no allowed binding says to allow one first", async () => {
   caRender("deny", caDocker({ bindings: [caWeb.all] }))
   const form = await screen.findByRole("form", { name: "Deny" })
   expect(within(form).getByRole("status").textContent).toBe("web has no allowed binding. Allow one first.")
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  expect(within(form).getByRole("button", { name: "Review change" }).hasAttribute("disabled")).toBe(true)
 })
 
 test("an unavailable Docker disables the action with Docker's reason", async () => {
   const { calls } = caRender("allow", caDocker({ available: false, reason: "the Docker socket is not reachable", bindings: [] }))
   const form = await screen.findByRole("form", { name: "Allow" })
   expect(within(form).getByRole("status").textContent).toBe("the Docker socket is not reachable")
-  const plan = within(form).getByRole("button", { name: "Plan" })
+  const plan = within(form).getByRole("button", { name: "Review change" })
   expect(plan.hasAttribute("disabled")).toBe(true)
   await userEvent.setup().click(plan)
   expect(calls.some((c) => c.method === "POST")).toBe(false)
@@ -176,7 +177,7 @@ test("an unsupported integration disables the action with every reason", async (
   expect(within(form).getByRole("status").textContent).toBe(
     "The Docker integration is not supported: Docker 27.5 is older than 28.0; FirewallBackend.Driver is nftables",
   )
-  expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+  expect(within(form).getByRole("button", { name: "Review change" }).hasAttribute("disabled")).toBe(true)
 })
 
 test("a container that publishes nothing has nothing to allow", async () => {
@@ -189,7 +190,7 @@ test("a container that publishes nothing has nothing to allow", async () => {
 test("onDone runs when the change dialog closes", async () => {
   const { onDone } = caRender("allow", caDocker({ bindings: [caWeb.all] }))
   const user = userEvent.setup()
-  await user.click(within(await screen.findByRole("form", { name: "Allow" })).getByRole("button", { name: "Plan" }))
+  await user.click(within(await screen.findByRole("form", { name: "Allow" })).getByRole("button", { name: "Review change" }))
   await within(await screen.findByRole("dialog")).findByLabelText("Planned changes")
   expect(onDone).not.toHaveBeenCalled()
   await user.keyboard("{Escape}")

@@ -69,7 +69,7 @@ test("the plan and applied dialogs of the exposure have no axe violations", asyn
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: "Expose container" })
   await user.type(within(form).getByLabelText("Domains"), "app.example.com")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog")
   await within(dialog).findByLabelText("Planned changes")
   await expectNoAxeViolations(dialog)
@@ -86,12 +86,12 @@ test("Tab goes through every field of the form in reading order with its label a
   expect(await tabSequence(userEvent.setup(), 4)).toEqual(["backend", "Port", "Domains", "Websockets"])
 })
 
-test("the exposure dialog keeps Tab inside it and Escape gives focus back to Plan after the form re-renders", async () => {
+test("the exposure dialog keeps Tab inside it and Escape gives focus back to its button after the form re-renders", async () => {
   const { statusReads } = caRender()
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: "Expose container" })
   await user.type(within(form).getByLabelText("Domains"), "app.example.com")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog")
   await within(dialog).findByLabelText("Planned changes")
   expect(dialog.contains(document.activeElement)).toBe(true)
@@ -103,5 +103,5 @@ test("the exposure dialog keeps Tab inside it and Escape gives focus back to Pla
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   await waitFor(() => expect(statusReads()).toBeGreaterThan(before))
-  expect(document.activeElement).toBe(within(screen.getByRole("form", { name: "Expose container" })).getByRole("button", { name: "Plan" }))
+  expect(document.activeElement).toBe(within(screen.getByRole("form", { name: "Expose container" })).getByRole("button", { name: "Review change" }))
 })

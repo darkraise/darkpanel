@@ -7,6 +7,7 @@ import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { readAction, readResource } from "@/api/client"
+import { Missing } from "@/components/missing"
 import { DOCKER_ACTION_VERSION, DOCKER_MODULE, dockerKey, type ContainerDetail, type DockerNetwork } from "@/modules/docker/types"
 import type { ContainerRef } from "@/modules/types"
 import { Field, ReadFailure } from "./list-parts"
@@ -85,6 +86,7 @@ function ExposeForm({ container, endpoints, networks, ports, onDone }: ExposeFor
   const [domainsText, setDomainsText] = useState("")
   const [websockets, setWebsockets] = useState(false)
   const [accessListText, setAccessListText] = useState("")
+  const [tried, setTried] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
   // A pick that leaves the supported set is forgotten, so a later read that
   // brings the network back does not select it again by itself.
@@ -96,11 +98,12 @@ function ExposeForm({ container, endpoints, networks, ports, onDone }: ExposeFor
   const port = parsePort(portText)
   const domains = parseDomains(domainsText)
   const accessListId = parseOptionalId(accessListText)
-  const ready = port !== null && domains.length > 0 && accessListId !== null
+  const missing = port === null ? "Enter a port from 1 to 65535" : domains.length === 0 ? "Enter a domain" : accessListId === null ? "An access list ID is a number" : undefined
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!ready) return
+    setTried(true)
+    if (missing !== undefined) return
     const input: Record<string, unknown> = { hostId: container.hostId, container: name, port, network, domains }
     if (websockets) input.websockets = true
     if (accessListId !== 0) input.accessListId = accessListId
@@ -134,10 +137,9 @@ function ExposeForm({ container, endpoints, networks, ports, onDone }: ExposeFor
           <Label htmlFor="expose-websockets">Websockets</Label>
         </div>
         <Field id="expose-acl" label="Access list ID (optional)" value={accessListText} invalid={accessListId === null} onChange={setAccessListText} />
+        <Missing>{tried ? missing : undefined}</Missing>
         <div>
-          <Button type="submit" disabled={!ready}>
-            Plan
-          </Button>
+          <Button type="submit">Review change</Button>
         </div>
       </form>
       <NpmControllerChange

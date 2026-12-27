@@ -6,8 +6,9 @@ import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
 import { Spinner } from "darkraise-ui/components/spinner"
-import { Cloud, Globe, Plug, Trash2 } from "lucide-react"
+import { Cloud, ExternalLink, Globe, Plug, Trash2 } from "lucide-react"
 import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
+import { Missing } from "@/components/missing"
 import { Fact } from "@/components/visual/fact"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatTile } from "@/components/visual/stat-tile"
@@ -85,11 +86,13 @@ function ExposeForm({ hostId, onPlan }: { hostId: string; onPlan: (pending: NonN
   const [portText, setPortText] = useState("")
   const port = listenPort(portText)
   const portInvalid = portText !== "" && port === null
-  const ready = hostname.trim() !== "" && (via !== "tunnel" || tunnel.trim() !== "") && !portInvalid
+  const [tried, setTried] = useState(false)
+  const missing = hostname.trim() === "" ? "Enter a public hostname" : via === "tunnel" && tunnel.trim() === "" ? "Enter the id of the tunnel" : undefined
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!ready) return
+    setTried(true)
+    if (missing !== undefined || portInvalid) return
     const host = hostname.trim().toLowerCase()
     onPlan({
       action: "panel.exposure.add",
@@ -105,7 +108,7 @@ function ExposeForm({ hostId, onPlan }: { hostId: string; onPlan: (pending: NonN
   }
 
   return (
-    <form aria-label="Expose the panel" className="flex flex-col gap-4" onSubmit={submit}>
+    <form aria-label="Expose the panel" className="flex max-w-xl flex-col gap-4" onSubmit={submit}>
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm font-medium">Route</legend>
         <RadioGroup value={via} onValueChange={(value) => setVia(value as ExposureVia)} aria-label="Route">
@@ -147,10 +150,9 @@ function ExposeForm({ hostId, onPlan }: { hostId: string; onPlan: (pending: NonN
           </span>
         )}
       </div>
+      <Missing>{tried ? missing : undefined}</Missing>
       <div>
-        <Button type="submit" disabled={!ready}>
-          Review
-        </Button>
+        <Button type="submit">Review change</Button>
       </div>
     </form>
   )
@@ -204,7 +206,13 @@ export function PanelPage({ hostId }: { hostId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        icon={ExternalLink}
+        title="Panel exposure"
+        status={status.data?.exposed === false ? { status: "off", label: "Not exposed" } : undefined}
+        description="Publishes this panel at a hostname of yours."
+      />
       {body()}
       <PanelChange
         hostId={hostId}
