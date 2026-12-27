@@ -1,3 +1,5 @@
+import { queryOptions } from "@tanstack/react-query"
+import { readAction } from "@/api/client"
 import type { Status } from "@/components/visual/status"
 
 // Job is one Darkpanel job as jobs.job.list answers it; command is only in an
@@ -39,6 +41,15 @@ export interface JobList {
   timers: OtherTimer[]
   cron: CronEntry[]
   timeZone?: string
+}
+
+export const jobList = (hostId: string) =>
+  queryOptions({ queryKey: ["resource", hostId, "jobs.job.list"], queryFn: () => readAction<JobList>("jobs.job.list", 1, {}, hostId) })
+
+// sameDefinition says that two reads of a job have the same fields to edit.
+export function sameDefinition(a: Job, b: Job): boolean {
+  const fields = (j: Job) => [j.description ?? "", j.schedule, j.user, j.command, j.timeoutSeconds, j.catchUp, j.randomDelaySeconds]
+  return JSON.stringify(fields(a)) === JSON.stringify(fields(b))
 }
 
 // jobUnit is the service a job's runs log under.

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
@@ -13,7 +14,7 @@ import { useSettled, whole } from "@/lib/form"
 import { formatTime, zoneNote } from "@/lib/format"
 import { useReopenFocus } from "@/lib/return-focus"
 import type { Account } from "@/modules/users/keys"
-import { SLUG_PATTERN, type Job } from "./jobs"
+import { jobList, sameDefinition, SLUG_PATTERN, type Job } from "./jobs"
 
 // JobInput is the input of jobs.job.create and jobs.job.update.
 export interface JobInput {
@@ -44,6 +45,8 @@ export interface JobFormProps {
   hidden?: boolean
   onCancel: () => void
   onReview: (input: JobInput) => void
+  // onReload opens the form anew with job as it is now.
+  onReload: (job: Job) => void
 }
 
 // scheduleCheck asks the host for a schedule's next runs; an answer serves the field and
@@ -58,7 +61,7 @@ const scheduleCheck = (hostId: string, schedule: string) =>
 
 // JobForm asks a job's fields (UI-7, UX-10); the schedule shows the agent's
 // next three runs, or its error, as it is typed.
-export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onReview }: JobFormProps) {
+export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onReview, onReload }: JobFormProps) {
   const reviewButton = useReopenFocus(hidden)
   const [slug, setSlug] = useState(job?.slug ?? "")
   const [description, setDescription] = useState(job?.description ?? "")
@@ -70,6 +73,8 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
   const [catchUp, setCatchUp] = useState(job?.catchUp ?? false)
   const [submitted, setSubmitted] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The job as another change left it since the form was opened.
+  const [changed, setChanged] = useState<Job | null>(null)
   const client = useQueryClient()
 
   const settled = useSettled(schedule.trim(), 400)
@@ -100,6 +105,15 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
     setBusy(true)
     try {
       await client.fetchQuery(scheduleCheck(hostId, schedule.trim()))
+      if (job !== undefined) {
+        // Without an answer the plan still says each field that the change replaces.
+        const list = await client.fetchQuery(jobList(hostId)).catch(() => undefined)
+        const now = list?.jobs.find((j) => j.slug === job.slug)
+        if (now !== undefined && !sameDefinition(now, job)) {
+          setChanged(now)
+          return
+        }
+      }
     } catch {
       return // The field shows the host's error.
     } finally {
@@ -240,6 +254,17 @@ export function JobForm({ hostId, hostName, job, hidden = false, onCancel, onRev
             <Checkbox id="job-catch-up" checked={catchUp} onCheckedChange={(v) => setCatchUp(v === true)} />
             <Label htmlFor="job-catch-up">Catch up a run missed while the host was off</Label>
           </div>
+          {changed !== null && (
+            <Alert variant="warning" role="alert">
+              <AlertTitle as="h3">This job was changed since you opened it</AlertTitle>
+              <AlertDescription className="flex flex-col items-start gap-2">
+                Load it again to edit the new state. What you typed here is lost then.
+                <Button type="button" size="sm" variant="outline" onClick={() => onReload(changed)}>
+                  Load again
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onCancel}>
               Cancel

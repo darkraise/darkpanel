@@ -132,6 +132,28 @@ describe("jobs flows", () => {
     await screen.findByRole("button", { name: "Apply" })
   })
 
+  test("a job that somebody else changed since the form was opened is not planned", async () => {
+    let list = jobsDefault
+    const plans: unknown[] = []
+    render("admin", {
+      [`${BASE}/jobs.job.list/v1/read`]: () => ok(list),
+      [`${BASE}/jobs.schedule.check/v1/read`]: ok(scheduleNext),
+      [`${BASE}/jobs.job.update/v1/plan`]: (c) => {
+        plans.push(c.body)
+        return { body: makePlan("jobs.job.update", { hostId: "h1" }) }
+      },
+    })
+    const user = await pick("db-backup", "Edit")
+    list = { ...jobsDefault, jobs: jobsDefault.jobs.map((j) => (j.slug === "db-backup" ? { ...j, description: "Changed by a colleague" } : j)) }
+    await user.click(screen.getByRole("button", { name: "Review change" }))
+    await user.click(await screen.findByRole("button", { name: "Load again" }))
+    expect(screen.getByLabelText<HTMLInputElement>("Description").value).toBe("Changed by a colleague")
+    expect(plans).toEqual([])
+    await user.click(screen.getByRole("button", { name: "Review change" }))
+    await screen.findByRole("button", { name: "Apply" })
+    expect(plans).toHaveLength(1)
+  })
+
   test("Run now applies jobs.job.run and gives the toast Started", async () => {
     const plans: unknown[] = []
     render("admin", {

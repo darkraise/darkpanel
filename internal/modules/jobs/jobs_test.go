@@ -599,6 +599,34 @@ func TestUpdateUndo(t *testing.T) {
 	}
 }
 
+// A form that was opened before somebody else's change holds the old fields, so
+// the plan of an update says each field that it changes.
+func TestUpdatePlanNamesFields(t *testing.T) {
+	r := newRig(t)
+	r.apply("jobs.job.create", backupInput)
+	pv, err := r.engine.Plan(context.Background(), adminP, core.ActionRef{Name: "jobs.job.update", Version: 1}, json.RawMessage(
+		`{"slug":"backup","schedule":"daily","user":"alice","command":"tar czf /tmp/token.tgz /etc","timeoutSeconds":60,"randomDelaySeconds":300}`), core.PlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range pv.Diff {
+		if d.Op != " " {
+			got = append(got, d.Op+" "+d.Text)
+		}
+	}
+	want := []string{
+		"- description: Nightly 100% backup", "+ description: none",
+		"- schedule: *-*-* 03:00:00", "+ schedule: daily",
+		"- command: 23 bytes", "+ command: another one, of 27 bytes",
+		"- timeout: 3600 seconds", "+ timeout: 60 seconds",
+		"- catch up a missed run: yes", "+ catch up a missed run: no",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the plan says %q, want %q", got, want)
+	}
+}
+
 func TestScriptDelivery(t *testing.T) {
 	r := newRig(t)
 	pv, err := r.engine.Plan(context.Background(), adminP, core.ActionRef{Name: "jobs.job.create", Version: 1}, json.RawMessage(backupInput), core.PlanOptions{})

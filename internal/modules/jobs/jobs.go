@@ -4,6 +4,7 @@ package jobs
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -330,6 +331,37 @@ func (h writeHandler) plan(ctx context.Context, env core.Env, in JobInput) (chan
 	return change{slug: j.Slug, now: now, want: want}, nil
 }
 
+// changedFields says each field that c changes, as it is and as it will be. A command can
+// hold secrets and a plan is kept, so of a command it says only its length.
+func changedFields(c change) []core.DiffLine {
+	now, want := parse(c.slug, c.now), parse(c.slug, c.want)
+	var out []core.DiffLine
+	line := func(label, from, to string) {
+		if from != to {
+			out = append(out, core.DiffLine{Op: "-", Text: label + ": " + cmp.Or(from, "none")}, core.DiffLine{Op: "+", Text: label + ": " + cmp.Or(to, "none")})
+		}
+	}
+	line("description", now.Description, want.Description)
+	line("schedule", now.Schedule, want.Schedule)
+	line("user", now.User, want.User)
+	if c.now.Script != c.want.Script {
+		size := func(script string) int { return len(strings.TrimSuffix(script, "\n")) }
+		out = append(out, core.DiffLine{Op: "-", Text: fmt.Sprintf("command: %d bytes", size(c.now.Script))},
+			core.DiffLine{Op: "+", Text: fmt.Sprintf("command: another one, of %d bytes", size(c.want.Script))})
+	}
+	line("timeout", fmt.Sprintf("%d seconds", now.TimeoutSeconds), fmt.Sprintf("%d seconds", want.TimeoutSeconds))
+	line("random delay", fmt.Sprintf("%d seconds", now.RandomDelaySeconds), fmt.Sprintf("%d seconds", want.RandomDelaySeconds))
+	line("catch up a missed run", yesNo(now.CatchUp), yesNo(want.CatchUp))
+	return out
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
 func (h writeHandler) Plan(ctx context.Context, env core.Env, in JobInput) (core.PlanOutcome, error) {
 	c, err := h.plan(ctx, env, in)
 	if err != nil {
@@ -344,6 +376,9 @@ func (h writeHandler) Plan(ctx context.Context, env core.Env, in JobInput) (core
 		{Op: op, Text: filepath.Join(h.m.unitDir, serviceName(c.slug))},
 		{Op: op, Text: filepath.Join(h.m.unitDir, timerName(c.slug))},
 		{Op: op, Text: filepath.Join(scriptDir, scriptName(c.slug)) + " (mode 0700, root only; systemd hands it to the job)"},
+	}
+	if c.now != nil {
+		diff = slices.Insert(diff, 1, changedFields(c)...)
 	}
 	return core.PlanOutcome{Diff: diff, StateHash: digest(string(jobDoc(c.now).State), string(jobDoc(c.want).State))}, nil
 }

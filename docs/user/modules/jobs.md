@@ -54,7 +54,10 @@ A command of several lines needs `set -e` to fail with any of them (see
 off** and **Random delay (seconds)**. As you type a schedule, the form shows
 its **Next runs**, or the error systemd gives for it. Dates on the page are in
 your browser's time zone; where the host has another one, the page names both. **Review change** shows
-the plan.
+the plan, which says each field that an edit changes, before and after; of the
+command, which can hold secrets, it says only the length. When the job was changed
+since you opened the form, the form says so and does not go on until you load it
+again.
 
 Each job's actions menu has **Run now**, which starts it and shows
 **Started**, or says that it is still running, **View output**, which opens the journal of its service, **Edit**,

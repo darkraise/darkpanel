@@ -8,7 +8,7 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Skeleton } from "darkraise-ui/components/skeleton"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
-import { errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
+import { errorMessage, HOSTS_QUERY_KEY, listHosts } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -18,7 +18,7 @@ import { applied } from "@/lib/users"
 import { JournalPanel } from "@/modules/services/journal-panel"
 import { useCanOnHost } from "@/session/can"
 import { JobForm, type JobInput } from "./job-form"
-import { jobUnit, lastResult, scheduleText, type Job, type JobList } from "./jobs"
+import { jobList, jobUnit, lastResult, scheduleText, type Job, type JobList } from "./jobs"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE, STACKED_WIDE_CELL } from "@/lib/table"
 
 // Pending is one change a menu or the form asks for, planned in ChangeDialog.
@@ -171,12 +171,11 @@ function Loading() {
 export function JobsPage({ hostId }: { hostId: string }) {
   const admin = useCanOnHost("admin")
   const client = useQueryClient()
-  const key = ["resource", hostId, "jobs.job.list"]
-  const list = useQuery({ queryKey: key, queryFn: () => readAction<JobList>("jobs.job.list", 1, {}, hostId) })
+  const list = useQuery(jobList(hostId))
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const zone = zoneNote(list.data?.timeZone)
   const hostName = hosts.data?.hosts.find((h) => h.id === hostId)?.name ?? hostId
-  const [form, setForm] = useState<{ job?: Job } | null>(null)
+  const [form, setForm] = useState<{ job?: Job; round?: number } | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const [output, setOutput] = useState<string | null>(null)
   const outputRef = useRef<HTMLElement>(null)
@@ -251,12 +250,14 @@ export function JobsPage({ hostId }: { hostId: string }) {
       )}
       {form !== null && (
         <JobForm
+          key={form.round}
           hostId={hostId}
           hostName={hostName}
           job={form.job}
           hidden={pending !== null}
           onCancel={() => setForm(null)}
           onReview={(input) => review(input, form.job)}
+          onReload={(job) => setForm({ job, round: (form.round ?? 0) + 1 })}
         />
       )}
       {pending !== null && (
@@ -271,7 +272,7 @@ export function JobsPage({ hostId }: { hostId: string }) {
           target={{ name: pending.action, version: 1, hostId, module: "jobs" }}
           input={pending.input}
           onApplied={(c: Change) => {
-            void client.invalidateQueries({ queryKey: key })
+            void client.invalidateQueries({ queryKey: jobList(hostId).queryKey })
             if (applied(c)) {
               done.current = true
               toast(pending.done)
