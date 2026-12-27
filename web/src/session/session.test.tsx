@@ -111,7 +111,7 @@ test("a session that ended under an open page is told on the sign-in page, and a
   show()
   await screen.findByText("Signed in")
   await user.click(screen.getByRole("button", { name: "Log out here" }))
-  await screen.findByRole("heading", { name: "Sign in" })
+  await screen.findByRole("heading", { name: "Sign in to Darkpanel" })
   expect(screen.queryByText(told)).toBeNull()
 })
 

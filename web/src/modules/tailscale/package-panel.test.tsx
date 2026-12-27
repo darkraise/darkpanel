@@ -34,6 +34,7 @@ async function ppPlanned(calls: FetchCall[], title: string): Promise<{ path: str
 
 test("Install Tailscale plans the install", async () => {
   const { calls } = ppRender(<InstallTailscale hostId="h1" />)
+  expect(screen.queryByRole("button", { name: "Update Tailscale" })).toBeNull()
   await userEvent.setup().click(screen.getByRole("button", { name: "Install Tailscale" }))
   expect(await ppPlanned(calls, "Install Tailscale")).toEqual({
     path: "/api/v1/hosts/h1/actions/tailscale.package.install/v1/plan",
@@ -43,6 +44,7 @@ test("Install Tailscale plans the install", async () => {
 
 test("the package panel plans the update", async () => {
   const { calls } = ppRender(<PackagePanel hostId="h1" />)
+  expect(screen.queryByRole("button", { name: "Install Tailscale" })).toBeNull()
   await userEvent.setup().click(screen.getByRole("button", { name: "Update Tailscale" }))
   expect(await ppPlanned(calls, "Update Tailscale")).toEqual({
     path: "/api/v1/hosts/h1/actions/tailscale.package.update/v1/plan",

@@ -37,7 +37,7 @@ const STATES: Record<string, Record<string, string[]>> = {
     "Tab: a later read failed": [...FAILED_READ, "Docker Hub"],
     "Tab: an agent that is too old": ["Agent too old", "Update the agent on this host to use registry sign-ins."],
     "Tab: the worst case": [LONG_REGISTRY, LONG_USER],
-    "Tab: a viewer, who has no such tab": ["Unknown: needs registry sign-in", "Unknown: registry sign-in refused", "Unknown: registry sign-in lacks accessor there is no such image"],
+    "Tab: a viewer, who has no such tab": ["Not found, or private", "Unknown: registry sign-in refused", "Unknown: registry sign-in lacks accessor there is no such image"],
   },
   form: {
     "Form: empty": ["Sign in to a registry", "Every pull and update check on this host uses it.", "What stands before the image's first slash; docker.io for Docker Hub", "Never shown again after you save.", ...WARNING, OWN_CODE],
@@ -71,12 +71,12 @@ const STATES: Record<string, Record<string, string[]>> = {
   offer: {
     "Offer: containers": ["Unknown: registry sign-in lacks accessor there is no such imageReplace the sign-in to Docker Hub", "Asked again at"],
     "Offer: projects": ["Docker Hub: registry sign-in lacks accessor there is no such imageReplace the sign-in to Docker Hub", "Asked again at"],
-    "Offer: containers, right after a sign-in to ghcr.io": ["Unknown: needs registry sign-inChecking again", "CurrentChecking again", "Asked again at"],
-    "Offer: projects, right after a sign-in to ghcr.io": ["ghcr.io: needs registry sign-inChecking again", "Asked again at"],
+    "Offer: containers, right after a sign-in to ghcr.io": ["Not found, or privateChecking again", "CurrentChecking again", "Asked again at"],
+    "Offer: projects, right after a sign-in to ghcr.io": ["ghcr.io: not found, or privateChecking again", "Asked again at"],
     "Offer: containers, an operator": ["Unknown: registry sign-in lacks accessor there is no such image"],
     "Offer: projects, an operator": ["Docker Hub: registry sign-in lacks accessor there is no such image"],
     "Offer: 200 containers": [fx.imagesRefusedWorst.containers[199]!.name],
-    "Offer: projects with the longest names": [`${LONG_REGISTRY}: needs registry sign-in`],
+    "Offer: projects with the longest names": [`${LONG_REGISTRY}: not found, or private`],
   },
   help: {
     "Help: a failed deploy, an admin": ["Registry sign-ins"],
@@ -140,12 +140,13 @@ describe("the boards of the registry sign-ins", () => {
 
   test("an admin is offered the sign-in to a registry that keeps an image back, and an operator is not", async () => {
     const offers = await open("offer")
-    const refused = ["Replace the sign-in to Docker Hub", "Sign in again to registry.gitlab.com", "Sign in to ghcr.io"]
+    // An image that is not found may be built here, so its tip and not a button offers the sign-in.
+    const refused = ["Replace the sign-in to Docker Hub", "Sign in again to registry.gitlab.com"]
     for (const [list, waiting] of [["containers", 3], ["projects", 1]] as const) {
       const of = (state: string) => [...new Set(names(offers[`Offer: ${list}${state}`]!, "button", OFFER))].sort()
       expect(of(""), list).toEqual(refused)
       // The images of ghcr.io wait for the check that the sign-in has made due.
-      expect(of(", right after a sign-in to ghcr.io"), list).toEqual(refused.slice(0, 2))
+      expect(of(", right after a sign-in to ghcr.io"), list).toEqual(refused)
       const again = (state: string) => within(offers[`Offer: ${list}${state}`]!).queryAllByText("Checking again").length
       expect([again(""), again(", right after a sign-in to ghcr.io")], list).toEqual([0, waiting])
       expect(of(", an operator"), list).toEqual([])
@@ -156,7 +157,7 @@ describe("the boards of the registry sign-ins", () => {
   test("a project says which registry keeps its images back, once for each", async () => {
     const { "Offer: projects": projects } = await open("offer")
     const pills = (name: string) => [...within(projects!).getByRole("status", { name: `Image updates of ${name}` }).querySelectorAll(".dr-badge")].map((b) => b.textContent)
-    expect(pills("shop")).toEqual(["ghcr.io: needs registry sign-in", "registry.gitlab.com: registry sign-in refused"])
+    expect(pills("shop")).toEqual(["ghcr.io: not found, or private", "registry.gitlab.com: registry sign-in refused"])
     expect(pills("billing")).toEqual(["Docker Hub: registry sign-in lacks access"])
     expect(pills("monitoring")).toEqual(["Unknown: rate limited"])
   }, 20_000)

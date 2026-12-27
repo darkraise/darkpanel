@@ -256,7 +256,6 @@ function Project({ updates, project }: { updates: fx.M12ImageUpdates; project: f
             <Fact label="Compose files" value={`${directory}/compose.yaml`} mono />
             <Fact label="Env files" value="none" mono />
             <Fact label="Containers" value={containers.join(", ")} mono />
-            <Fact label="Last run" value="never" />
           </div>
           <ProjectUpdates updates={updates} name={name} updating={false} {...offers} />
           <AutomaticUpdates hostId="" update={project} onChange={nothing} />
