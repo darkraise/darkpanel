@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react"
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react"
 
 let behind = 0
 const told = new Set<() => void>()
@@ -27,3 +27,22 @@ export function useStandsBehind(hidden: boolean) {
 
 // useFormBehind tells whether such a form is there.
 export const useFormBehind = () => useSyncExternalStore(listen, () => behind > 0)
+
+let back: (() => void) | null = null
+
+// useWayBack has the review that stands in front of a form say how to return to it, while
+// there is something to return for: a change that was sent takes nothing back.
+export function useWayBack(active: boolean, go: () => void) {
+  const goes = useEffectEvent(go)
+  useEffect(() => {
+    if (!active) return
+    const own = () => goes()
+    back = own
+    return () => {
+      if (back === own) back = null
+    }
+  }, [active])
+}
+
+// wayBack returns from the review to the form behind it, or is null without one.
+export const wayBack = () => back

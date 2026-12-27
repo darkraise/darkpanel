@@ -54,15 +54,12 @@ export function useFormPlan({ action, hostId, fields, onPlanned, explain }: Form
     mutationFn: ({ input, stop }: { input: Record<string, unknown>; stop: AbortController }) => planAction(action, 1, input, hostId, stop.signal),
   })
 
-  // submit plans input, or, when the form found a problem and gives none, moves
-  // the focus to the first field with one.
+  // submit plans input, or nothing when the form found a problem and gives none.
+  // FormDialog then leads to the first field with one.
   function submit(form: HTMLFormElement, input: Record<string, unknown> | null) {
     if (plan.isPending) return
     setRefused({})
-    if (input === null) {
-      focusFirstInvalid(form)
-      return
-    }
+    if (input === null) return
     plan.mutate({ input, stop: new AbortController() }, {
       onSuccess: (made) => onPlanned(made, input),
       onError: (err) => {

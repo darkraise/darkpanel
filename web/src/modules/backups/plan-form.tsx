@@ -11,7 +11,6 @@ import { Textarea } from "darkraise-ui/components/textarea"
 import { FormDialog } from "@/components/form-frame"
 import { ApiError, errorMessage, readAction, readResource } from "@/api/client"
 import { ReadState } from "@/components/section"
-import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { lines, useSettled, whole } from "@/lib/form"
 import { formatTime, zoneNote } from "@/lib/format"
 import { durationText, PERIODS, type BackupPlan, type Period, type Repo } from "./backups"
@@ -205,12 +204,9 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   const keepsLess = plan !== undefined && errors.keep === undefined && PERIODS.some((p) => Number(keep[p]) < (plan.retention[p] ?? 0))
   const delay = plan?.randomDelaySeconds ?? DEFAULT_DELAY
 
-  function submit(form: HTMLFormElement) {
+  function submit() {
     setSubmitted(true)
-    if (Object.values(errors).some((e) => e !== undefined)) {
-      focusFirstInvalid(form)
-      return
-    }
+    if (Object.values(errors).some((e) => e !== undefined)) return
     onReview({
       slug,
       repo,

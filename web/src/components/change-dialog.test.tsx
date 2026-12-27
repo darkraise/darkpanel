@@ -117,13 +117,29 @@ test("the warnings of a plan stand first, and each is named one", async () => {
 test("a change that runs says so, unless it waits for somebody's word", async () => {
   const waiting = cdxChange({ state: "pending", revertDeadline: new Date(Date.now() + 60_000).toISOString() })
   let now = cdxChange({ state: "applying" })
-  const { client } = cdxRender({ [PLAN]: { body: cdxPlan() }, [APPLY]: { status: 202, body: now }, "GET /api/v1/changes/c1": () => ({ body: now }) })
+  const { client } = cdxRender(
+    { [PLAN]: { body: cdxPlan() }, [APPLY]: { status: 202, body: now }, "GET /api/v1/changes/c1": () => ({ body: now }) },
+    { target: { name: "cdx.rule.set", version: 1, hostId: "h1", module: "cdx", revertible: true, confirmLabel: "Keep" } },
+  )
   await userEvent.setup().click(await screen.findByRole("button", { name: "Apply" }))
-  expect(await screen.findByText("Working. You can close this.")).toBeTruthy()
+  expect(await screen.findByText("Working. Keep this open: press Keep at the end, or the change is taken back.")).toBeTruthy()
   now = waiting
   await act(() => client.invalidateQueries({ queryKey: ["change", "c1"] }))
-  await screen.findByRole("button", { name: "Confirm" })
-  expect(screen.queryByText("Working. You can close this.")).toBeNull()
+  await screen.findByRole("button", { name: "Keep" })
+  expect(screen.queryByText(/Working/)).toBeNull()
+})
+
+test("a change that needs no word at its end can be left alone", async () => {
+  const change = cdxChange({ state: "applying" })
+  cdxRender({ [PLAN]: { body: cdxPlan() }, [APPLY]: { status: 202, body: change }, "GET /api/v1/changes/c1": { body: change } })
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Apply" }))
+  expect(await screen.findByText("Working. You can close this.")).toBeTruthy()
+})
+
+test("a review begins on its first button, with a plan that is there already as with none", async () => {
+  cdxRender({}, { plan: cdxPlan() })
+  await screen.findByLabelText("Planned changes")
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" })))
 })
 
 test("a failed overridable guard can be overridden, which plans again with overrides", async () => {

@@ -241,10 +241,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
     if (plan.isPending) return
     setSubmitted(true)
     setRefused({})
-    if (pathsProblem !== undefined || nameProblem !== undefined) {
-      focusFirstInvalid(form)
-      return
-    }
+    if (pathsProblem !== undefined || nameProblem !== undefined) return
     plan.mutate(undefined, {
       onSuccess: (made) => onPlanned({ mode, plan: made }),
       onError: (err) => {

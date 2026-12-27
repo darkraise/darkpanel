@@ -1,9 +1,10 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { isBlank } from "@/lib/blank"
-import { useStandsBehind } from "@/lib/form-behind"
+import { focusFirstInvalid } from "@/lib/focus-invalid"
+import { useStandsBehind, wayBack } from "@/lib/form-behind"
 import { useLeaveQuestion } from "@/lib/leave-question"
 import { useReopenFocus } from "@/lib/return-focus"
 import { BusyButton } from "./busy-button"
@@ -55,6 +56,10 @@ function useUnsaved(filled: boolean) {
   const form = useRef<HTMLFormElement>(null)
   const before = useRef<string | null>(null)
   const [touched, setTouched] = useState(false)
+  // Whether something was changed at the last press or send: the fields are gone while the
+  // change is reviewed.
+  const sent = useRef(false)
+  const changed = () => form.current !== null && (filled || (touched && before.current !== null && stateOf(form.current) !== before.current))
   function look() {
     if (!touched && form.current !== null) before.current = stateOf(form.current)
   }
@@ -65,7 +70,8 @@ function useUnsaved(filled: boolean) {
   return {
     form,
     touched: touched || filled,
-    changed: () => form.current !== null && (filled || (touched && before.current !== null && stateOf(form.current) !== before.current)),
+    changed,
+    changedWhenSent: () => sent.current,
     handlers: {
       onPointerDownCapture: touch,
       onKeyDownCapture: (e: KeyboardEvent) => {
@@ -75,6 +81,12 @@ function useUnsaved(filled: boolean) {
       // what the form held when the field got the focus counts.
       onFocusCapture: look,
       onInputCapture: () => setTouched(true),
+      onClickCapture: () => {
+        sent.current = changed()
+      },
+      onSubmitCapture: () => {
+        sent.current = changed()
+      },
     },
   }
 }
@@ -85,11 +97,20 @@ function useUnsaved(filled: boolean) {
 export function FormDialog({ title, description, hidden, busy = false, waiting = false, doing, refused, missing, filled = false, submit = "Review change", other, wide = false, onCancel, onSubmit, children }: FormDialogProps) {
   const review = useReopenFocus(hidden)
   useStandsBehind(hidden)
-  const { form, touched, changed, handlers } = useUnsaved(filled)
+  const { form, touched, changed, changedWhenSent, handlers } = useUnsaved(filled)
   // What throws the form away, while it waits for a yes, and what had the focus before.
   const [asking, setAsking] = useState<(() => void) | null>(null)
   const from = useRef<Element | null>(null)
-  if (hidden && asking !== null) setAsking(null)
+  const keeping = useRef<HTMLButtonElement>(null)
+  const [wasHidden, setWasHidden] = useState(hidden)
+  if (hidden !== wasHidden) {
+    setWasHidden(hidden)
+    if (hidden) setAsking(null)
+  }
+  // After a review the dialog gives the focus to its first field.
+  useEffect(() => {
+    if (!hidden && asking !== null) keeping.current?.focus()
+  }, [hidden, asking])
   const [pressed, setPressed] = useState(false)
   const told = pressed && missing !== undefined ? missing : refused
 
@@ -105,17 +126,27 @@ export function FormDialog({ title, description, hidden, busy = false, waiting =
     setAsking(null)
     // The buttons are there again only once this is drawn.
     requestAnimationFrame(() => {
-      if (from.current instanceof HTMLElement) from.current.focus()
+      if (from.current instanceof HTMLElement && from.current !== document.body) from.current.focus()
+      else review.current?.focus()
     })
   }
   useLeaveQuestion(
-    touched && !hidden,
-    (leave) =>
-      unlessChanged(() => {
+    touched,
+    (leave) => {
+      const go = () => {
         onCancel()
         leave()
-      }),
-    changed,
+      }
+      if (!hidden) {
+        unlessChanged(go)
+        return
+      }
+      // The form comes back with the question.
+      from.current = null
+      setAsking(() => go)
+      wayBack()?.()
+    },
+    () => (hidden ? changedWhenSent() && wayBack() !== null : changed()),
   )
 
   function close() {
@@ -141,7 +172,10 @@ export function FormDialog({ title, description, hidden, busy = false, waiting =
             const leftOut = e.currentTarget.querySelector<HTMLElement>("[data-left-out]")
             setPressed(true)
             if (leftOut !== null) leftOut.focus()
-            else if (missing === undefined) onSubmit(e.currentTarget)
+            else if (missing === undefined) {
+              onSubmit(e.currentTarget)
+              focusFirstInvalid(e.currentTarget)
+            }
           }}
         >
           <DialogHeader className="pe-7">
@@ -168,7 +202,7 @@ export function FormDialog({ title, description, hidden, busy = false, waiting =
                 <AlertTitle as="h3">Discard your changes?</AlertTitle>
               </Alert>
               <DialogFooter>
-                <Button type="button" variant="outline" autoFocus onClick={keep}>
+                <Button ref={keeping} type="button" variant="outline" onClick={keep}>
                   Keep editing
                 </Button>
                 <Button type="button" variant="destructive" onClick={asking}>

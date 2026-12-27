@@ -3,7 +3,7 @@ import { createEvent, fireEvent, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
 import { expectNoAxeViolations } from "@/test/a11y"
-import { makePlan, renderWithProviders } from "@/test/utils"
+import { makeChange, makePlan, renderWithProviders, stubFetch } from "@/test/utils"
 import { ChangeDialog } from "./change-dialog"
 import { CheckField, FormDialog, Picker, TextField, type CheckFieldProps, type FormDialogProps } from "./form-dialog"
 
@@ -131,6 +131,47 @@ describe("a filled FormDialog", () => {
     fireEvent.click(screen.getByText("Alerts"))
     expect(asked()).toBe("Discard your changes?")
     expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  test("asks during the review as well, in the form, which comes back for it", async () => {
+    stubFetch({ "POST /api/v1/actions/jobs.job.create/v1/apply": { body: makeChange("jobs.job.create", null) } })
+    const onCancel = vi.fn()
+    renderWithProviders(
+      <>
+        <a href="/alerts">Alerts</a>
+        <Form onCancel={onCancel} />
+      </>,
+    )
+    const reload = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+    await userEvent.type(screen.getByLabelText("Name"), "x")
+    await press("Review change")
+    await screen.findByLabelText("Planned changes")
+    expect(reload()).toBe(true)
+    fireEvent.click(screen.getByText("Alerts"))
+    await waitFor(() => expect(asked()).toBe("Discard your changes?"))
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Keep editing"))
+    await press("Keep editing")
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("x")
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Review change"))
+    expect(onCancel).not.toHaveBeenCalled()
+    await press("Review change")
+    await userEvent.click(await screen.findByRole("button", { name: "Apply" }))
+    await screen.findByTestId("change-done")
+    expect(reload()).toBe(false)
+  })
+
+  test("a wrong field gets the focus from the button that was pressed", async () => {
+    function Wrong() {
+      const [error, setError] = useState<string>()
+      return (
+        <FormDialog title="Add job" description="Runs a command." hidden={false} onCancel={() => {}} onSubmit={() => setError("Enter a name")}>
+          <TextField id="name" label="Name" value="" error={error} onChange={() => {}} />
+        </FormDialog>
+      )
+    }
+    renderWithProviders(<Wrong />)
+    await press("Review change")
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")))
   })
 
   test("says what is missing in place of sending, and stands behind its review", async () => {

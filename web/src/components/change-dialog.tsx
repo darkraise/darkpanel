@@ -32,7 +32,7 @@ import { isBlank } from "@/lib/blank"
 import { failureOf, useChangeFailure, type Failure } from "@/lib/change-failure"
 import { awaitsWord, lastStepDeadline, stateLabel, stateStatus } from "@/lib/change-state"
 import { verbOf } from "@/lib/change-verb"
-import { useFormBehind } from "@/lib/form-behind"
+import { useFormBehind, useWayBack } from "@/lib/form-behind"
 import { useSlow } from "@/lib/use-slow"
 
 export interface ChangeTarget {
@@ -199,8 +199,9 @@ type Outcome = "running" | "done" | "failed"
 const DONE_STATES = new Set(["completed", "confirmed", "kept", "repaired"])
 const FAILED_STATES = new Set(["failed", "reverted", "needs_repair", "interrupted", "abandoned"])
 
-function Applied({ applied, confirmLabel, doing, refusal, closeButton, close, onError, onProgress, onOutcome }: {
+function Applied({ applied, revertible, confirmLabel, doing, refusal, closeButton, close, onError, onProgress, onOutcome }: {
   applied: Change
+  revertible: boolean
   confirmLabel: string
   doing?: string
   refusal: ChangeDialogProps["refusal"]
@@ -293,7 +294,7 @@ function Applied({ applied, confirmLabel, doing, refusal, closeButton, close, on
       {outcome === "running" && (doing !== undefined || !waits) && (
         <p className="flex items-center gap-2 text-sm">
           <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-info-text" />
-          {doing ?? "Working. You can close this."}
+          {doing ?? (revertible ? `Working. Keep this open: press ${confirmLabel} at the end, or the change is taken back.` : "Working. You can close this.")}
         </p>
       )}
       {failure !== null && failure !== undefined && (
@@ -330,7 +331,7 @@ const DIFF_ICON: Partial<Record<string, { icon: LucideIcon; label: string; class
   [WARNING]: { icon: TriangleAlert, label: "Warning", className: "font-semibold text-warning-text" },
   "+": { icon: Plus, label: "Add", className: "text-success-text" },
   "-": { icon: Minus, label: "Remove", className: "text-destructive-text" },
-  "~": { icon: Pencil, label: "Change", className: "text-warning-text" },
+  "~": { icon: Pencil, label: "Change", className: "text-info-text" },
 }
 
 // DiffLineView names its op by an icon; the op character stays in the text
@@ -383,6 +384,10 @@ export function ChangeDialogBody({ target, note, choices, input, plan: given, ap
   const [progress, setProgress] = useState("")
   const [outcome, setOutcome] = useState<Outcome>("running")
   const closeButton = useRef<HTMLButtonElement>(null)
+  const firstButton = useRef<HTMLButtonElement>(null)
+  // The kit gives the focus to the first thing that takes it, which is the plan where it is
+  // there at once. Its effect comes after this one.
+  useEffect(() => queueMicrotask(() => firstButton.current?.focus()), [])
   const failed = useRef<HTMLDivElement>(null)
   const formBehind = useFormBehind()
   // The overrides are part of the plan's query key, so a toggle starts a
@@ -502,7 +507,7 @@ export function ChangeDialogBody({ target, note, choices, input, plan: given, ap
           {applied !== null && outcome === "done" && after}
           {applied === null && !isBlank(choices) && <fieldset disabled={busy}>{choices}</fieldset>}
           {applied !== null ? (
-            <Applied applied={applied} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} close={close} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
+            <Applied applied={applied} revertible={revertible} confirmLabel={target.confirmLabel ?? "Confirm"} doing={doing} refusal={refusal} closeButton={closeButton} close={close} onError={setError} onProgress={setProgress} onOutcome={setOutcome} />
           ) : plan === null ? (
             shownError === null && <Spinner aria-label="Planning the change" />
           ) : (
@@ -579,7 +584,7 @@ export function ChangeDialogBody({ target, note, choices, input, plan: given, ap
       )}
       <DialogFooter>
         {applied === null && (
-          <Button type="button" variant="outline" disabled={busy} onClick={onBack ?? close}>
+          <Button ref={firstButton} type="button" variant="outline" disabled={busy} onClick={onBack ?? close}>
             {onBack !== undefined || formBehind ? "Back" : "Cancel"}
           </Button>
         )}
@@ -620,6 +625,8 @@ export function ChangeDialog({ open, onOpenChange, title, ...body }: ChangeDialo
     if (!next && !sent && formBehind && body.onBack !== undefined) body.onBack()
     else onOpenChange(next)
   }
+
+  useWayBack(open && formBehind && !busy && !sent, () => changeOpen(false))
 
   const { hostId } = body.target
   // Only what the page has read already: the name is not worth a request.

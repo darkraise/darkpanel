@@ -8,7 +8,6 @@ import { Switch } from "darkraise-ui/components/switch"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { GROUPS_QUERY_KEY, listGroups } from "@/api/client"
 import { FormDialog, Segments, Ticks } from "@/components/form-dialog"
-import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { ChannelKind, NotifyChannel, Severity } from "@/api/types"
 import { EVENT_GROUPS, KIND_LABELS } from "@/lib/notify"
 
@@ -126,16 +125,13 @@ export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }:
     return out
   }
 
-  function submit(form: HTMLFormElement) {
+  function submit() {
     const found: Errors = {}
     if (name.trim() === "") found.name = "Enter a name"
     else if (!NAME.test(name.trim())) found.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens."
     const kindSettings = settings(found)
     setErrors(found)
-    if (Object.keys(found).length > 0) {
-      focusFirstInvalid(form)
-      return
-    }
+    if (Object.keys(found).length > 0) return
     const kinds = EVENT_GROUPS.filter((g) => events.has(g.id)).flatMap((g) => g.kinds)
     const common = { name: name.trim(), minSeverity: severity, kinds, groupIds: [...hostGroups].sort(), [kind]: kindSettings }
     onPlan(editing ? { id: channel.id, ...common, enabled } : { kind, ...common })

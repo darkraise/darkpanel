@@ -9,7 +9,6 @@ import { HOSTS_QUERY_KEY, changeError, changeInProgress, listHosts } from "@/api
 import type { Change, EnrollmentGrant } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { FieldProblem } from "@/components/field-problem"
-import { focusFirstInvalid } from "@/lib/focus-invalid"
 import { CONTROLLER_ADDRESS, WRONG_ADDRESS } from "@/lib/form"
 import { isGrant } from "@/lib/grant"
 import { hostCreateExtensions, moduleRegistry } from "@/modules/registry"
@@ -55,10 +54,7 @@ export function CreateHostDialog({ entries = moduleRegistry }: { entries?: Modul
       ...(controllerAddress !== "" && !CONTROLLER_ADDRESS.test(controllerAddress) && { address: WRONG_ADDRESS }),
     }
     setProblems(wrong)
-    if (Object.keys(wrong).length > 0) {
-      focusFirstInvalid(form)
-      return
-    }
+    if (Object.keys(wrong).length > 0) return
     const merged = extensions.reduce<Record<string, unknown>>((acc, e) => ({ ...acc, ...(values[e.id] ?? {}) }), {})
     merged.name = name
     if (controllerAddress !== "") merged.controllerAddress = controllerAddress

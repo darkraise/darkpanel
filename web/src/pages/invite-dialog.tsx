@@ -11,7 +11,6 @@ import { Label } from "darkraise-ui/components/label"
 import { SegmentGroup, SegmentGroupIndicator, SegmentGroupItem } from "darkraise-ui/components/segment-group"
 import { FormDialog } from "@/components/form-frame"
 import { GROUPS_QUERY_KEY, USERS_QUERY_KEY, errorMessage, listGroups } from "@/api/client"
-import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { GrantRole, HostGroup, Invitation, Role } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
 import { FieldProblem } from "@/components/field-problem"
@@ -154,15 +153,12 @@ export function InviteUser({ onDone }: { onDone: (username: string) => void }) {
     setMissing(false)
   }
 
-  function submit(form: HTMLFormElement) {
+  function submit() {
     const named = USERNAME.test(username.trim())
     const reachable = email.trim() === "" || EMAIL.test(email.trim())
     setProblem(named ? null : username.trim() === "" ? "Enter a username" : "A username is 1 to 64 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.")
     setEmailProblem(reachable ? undefined : WRONG_EMAIL)
-    if (!named || !reachable) {
-      focusFirstInvalid(form)
-      return
-    }
+    if (!named || !reachable) return
     setPhase("plan")
   }
 

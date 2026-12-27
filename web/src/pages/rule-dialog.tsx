@@ -7,7 +7,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "d
 import { FormDialog } from "@/components/form-frame"
 import { Segments } from "@/components/segments"
 import { GROUPS_QUERY_KEY, listGroups } from "@/api/client"
-import { focusFirstInvalid } from "@/lib/focus-invalid"
 import type { AlertMetric, AlertRule, AlertSeverity } from "@/api/types"
 import { METRICS, METRIC_LABELS, thresholdMax, thresholdUnit } from "@/lib/alerts"
 
@@ -47,7 +46,7 @@ export function RuleForm({ rule, hidden, onCancel, onPlan }: { rule: AlertRule |
   const [target, setTarget] = useState(rule?.target ?? "*")
   const [errors, setErrors] = useState<Errors>({})
 
-  function submit(form: HTMLFormElement) {
+  function submit() {
     const next: Errors = {}
     if (name.trim() === "") next.name = "Enter a name"
     else if (!RULE_NAME.test(name.trim())) next.name = "A name is 1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit."
@@ -57,10 +56,7 @@ export function RuleForm({ rule, hidden, onCancel, onPlan }: { rule: AlertRule |
     const minutes = Number(duration)
     if (!/^\d+$/.test(duration.trim()) || minutes < 1 || minutes > 1440) next.duration = "Enter whole minutes from 1 to 1440."
     setErrors(next)
-    if (Object.keys(next).length > 0) {
-      focusFirstInvalid(form)
-      return
-    }
+    if (Object.keys(next).length > 0) return
     const input: Record<string, unknown> = { name: name.trim(), metric, durationMin: minutes, severity, target }
     if (metric !== "offline") {
       input.comparator = comparator
