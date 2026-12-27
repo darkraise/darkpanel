@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react"
+import { cleanup, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
-import { expect, test } from "vitest"
+import { afterEach, expect, test } from "vitest"
 import type { Session } from "@/api/types"
 import { App } from "@/app"
 import { adminSession, renderWithProviders, stubFetch, type FetchCall, type StubHandler } from "@/test/utils"
@@ -89,11 +89,30 @@ test("a wrong code says so and keeps the form", async () => {
   expect(screen.getByLabelText("Password")).toBeTruthy()
 })
 
-test.each([
-  ["an expired or used link", "/enroll#tok-old"],
-  ["a link without a token", "/enroll"],
-])("UX-2: %s shows the expired message and no form", async (_, path) => {
-  renderEnroll(path, { "POST /api/v1/enroll/begin": problem(410, "auth.enrollment_expired", "Enrollment link expired") })
+afterEach(() => sessionStorage.clear())
+
+test("a reload before the setup has ended opens the link again, and one after it does not", async () => {
+  const routes = { "POST /api/v1/enroll/begin": begin, "POST /api/v1/enroll/finish": { body: noorSession } }
+  renderEnroll("/enroll#tok-123", routes)
+  await screen.findByLabelText("Password")
+  expect(screen.queryByText(/^This code is new/)).toBeNull()
+  cleanup()
+  const calls = renderEnroll("/enroll", routes)
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText("Password"), "a long password")
+  expect(screen.getByText(/^This code is new/)).toBeTruthy()
+  expect(calls.find((c) => c.path === "/api/v1/enroll/begin")?.body).toEqual({ token: "tok-123" })
+  await user.type(screen.getByLabelText("Confirm password"), "a long password")
+  await user.type(screen.getByLabelText("Authentication code"), "123456")
+  await user.click(screen.getByRole("button", { name: "Finish setup" }))
+  await screen.findByRole("heading", { level: 1, name: "Hosts" })
+  cleanup()
+  renderEnroll("/enroll", routes)
+  expect(await screen.findByText("Open the link that you were sent again.")).toBeTruthy()
+})
+
+test("UX-2: an expired or used link shows the expired message and no form", async () => {
+  renderEnroll("/enroll#tok-old", { "POST /api/v1/enroll/begin": problem(410, "auth.enrollment_expired", "Enrollment link expired") })
   expect(await screen.findByText("This link has expired. Ask an admin for a new one.")).toBeTruthy()
   expect(screen.queryByLabelText("Password")).toBeNull()
   expect(screen.queryByRole("button", { name: "Finish setup" })).toBeNull()

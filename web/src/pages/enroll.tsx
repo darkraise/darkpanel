@@ -16,6 +16,8 @@ import { useSession } from "@/session/use-session"
 
 const MIN_PASSWORD = 12
 const EXPIRED = "This link has expired. Ask an admin for a new one."
+const NO_TOKEN = "Open the link that you were sent again."
+const TOKEN = "darkpanel.enroll"
 
 function expired(err: unknown): boolean {
   return err instanceof ApiError && (err.code === "auth.enrollment_expired" || err.code === "request.not_found")
@@ -45,20 +47,28 @@ function groupKey(secret: string): string {
 }
 
 // useFragmentToken takes the token from the fragment once and drops it from
-// the address bar, so it stays out of the history and of any copied address.
-function useFragmentToken(): string {
+// the address bar, so it stays out of the history and of any copied address. The tab
+// keeps it until the setup has ended, as a phone may load the page anew when somebody
+// comes back from their authenticator app.
+function useFragmentToken(): { token: string; again: boolean } {
   const location = useLocation()
   const navigate = useNavigate()
-  const [token] = useState(() => location.hash.replace(/^#/, ""))
+  const [opened] = useState(() => {
+    const token = location.hash.replace(/^#/, "")
+    const kept = sessionStorage.getItem(TOKEN) ?? ""
+    return { token: token || kept, again: kept !== "" && (token === "" || token === kept) }
+  })
+  const { token } = opened
+  useEffect(() => sessionStorage.setItem(TOKEN, token), [token])
   useEffect(() => {
     if (location.hash !== "") void navigate({ pathname: location.pathname, search: location.search }, { replace: true })
   }, [location, navigate])
-  return token
+  return opened
 }
 
 export function EnrollPage() {
   usePageTitle("Set up your account")
-  const token = useFragmentToken()
+  const { token, again } = useFragmentToken()
   const navigate = useNavigate()
   const { setSession } = useSession()
   const start = useQuery({
@@ -78,11 +88,16 @@ export function EnrollPage() {
   const [busy, setBusy] = useState(false)
   const [gone, setGone] = useState(false)
 
-  if (token === "" || gone || (start.isError && expired(start.error))) {
+  const over = gone || (start.isError && expired(start.error))
+  useEffect(() => {
+    if (over) sessionStorage.removeItem(TOKEN)
+  }, [over])
+
+  if (token === "" || over) {
     return (
       <EnrollFrame>
         <Alert variant="destructive" role="alert">
-          <AlertDescription>{EXPIRED}</AlertDescription>
+          <AlertDescription>{over ? EXPIRED : NO_TOKEN}</AlertDescription>
         </Alert>
       </EnrollFrame>
     )
@@ -124,6 +139,7 @@ export function EnrollPage() {
     setBusy(true)
     try {
       setSession(await finishEnrollment(token, password, code))
+      sessionStorage.removeItem(TOKEN)
       void navigate("/", { replace: true })
     } catch (err) {
       if (expired(err)) setGone(true)
@@ -175,6 +191,11 @@ export function EnrollPage() {
         <p className="text-sm">
           Or enter this key: <code className="font-mono break-all">{groupKey(data.secret)}</code>
         </p>
+        {again && (
+          <p role="status" className="text-sm">
+            This code is new. Delete an entry that you made in your app before.
+          </p>
+        )}
         <div className="flex flex-col gap-2">
           <Label htmlFor="enroll-code">Authentication code</Label>
           <Input

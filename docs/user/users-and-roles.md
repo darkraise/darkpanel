@@ -93,7 +93,9 @@ each one.
 
 The user opens the link, sets a password, scans the authenticator QR code and
 enters a code, and is then signed in. A used or expired link says "This link
-has expired. Ask an admin for a new one." Use New enrollment link on the user's
+has expired. Ask an admin for a new one." When the page is loaded again before the
+setup has ended, it shows a new QR code, and an entry made from the earlier one no
+longer works. Use New enrollment link on the user's
 row menu for a new one; the old link stops working. The row menu also offers
 New enrollment link for an active user without a password of its own, such as
 one that only Tailscale sign-in activated before remembered devices.
