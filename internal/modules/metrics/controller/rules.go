@@ -133,7 +133,7 @@ func invalid(msg string) error { return errcode.New(errcode.InvalidInput, msg) }
 // returns it as stored: an offline rule stores '>' and 0.
 func normalize(ctx context.Context, q querier, id string, in RuleInput) (RuleInput, error) {
 	if !ruleNamePattern().MatchString(in.Name) {
-		return in, invalid("the name must be 1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit")
+		return in, invalid("the name must be 1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit")
 	}
 	if !slices.Contains(ruleMetrics, in.Metric) {
 		return in, invalid("metric must be cpu, memory, swap, disk, load or offline")

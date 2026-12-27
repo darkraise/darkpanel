@@ -95,7 +95,7 @@ func (d Definition) invalid() []errcode.FieldError {
 		}
 	}
 	require(namePattern.MatchString(d.Name), "/name",
-		"1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit")
+		"1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit")
 	require(d.IntervalSeconds >= minInterval && d.IntervalSeconds <= maxInterval, "/intervalSeconds",
 		fmt.Sprintf("%d to %d", minInterval, maxInterval))
 	// A timeout above the shortest interval is refused above, so the two can only be equal.

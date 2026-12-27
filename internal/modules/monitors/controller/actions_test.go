@@ -1041,7 +1041,7 @@ func TestDefinitionRules(t *testing.T) {
 		"tls":  {Name: "m", Kind: "tls", Target: "mail.example.com:993"},
 		"ping": {Name: "m", Kind: "ping", Target: "192.0.2.1"},
 	}
-	const name = "/name: 1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit"
+	const name = "/name: 1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit"
 	const timeout = "/timeoutSeconds: 1 to 30, and shorter than the interval"
 	tests := []struct {
 		kind string

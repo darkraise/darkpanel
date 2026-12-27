@@ -218,7 +218,7 @@ export function DestinationForm({ destination, hidden, onCancel, onReview }: { d
 
   function submit(form: HTMLFormElement) {
     const wrong: Errors = {}
-    if (!NAME.test(name.trim())) wrong.name = "A name is 1 to 48 letters, digits, spaces, dots, underscores or hyphens."
+    if (!NAME.test(name.trim())) wrong.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens."
     const input = { ...(editing && { id: destination.id }), name: name.trim(), kind, [kind]: settings(wrong), ...(publicKey !== "" && newKeyPair && { newKeyPair }), ...(withhold.length > 0 && { withhold }) }
     setFound(wrong)
     plan.submit(form, Object.keys(wrong).length > 0 ? null : input)

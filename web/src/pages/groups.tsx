@@ -68,7 +68,7 @@ function NameForm({ title, initial, submit, hidden, onCancel, onPlan }: { title:
       onCancel={onCancel}
       onSubmit={() => {
         if (!GROUP_NAME.test(name.trim())) {
-          setProblem("A name is 1 to 48 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit.")
+          setProblem("A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit.")
           return
         }
         onPlan(name.trim())

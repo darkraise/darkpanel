@@ -286,7 +286,7 @@ of the others are monitored.
 
 | Setting | Default | Allowed |
 |---|---|---|
-| `name` | none; it is required | 1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; unique without regard to case |
+| `name` | none; it is required | 1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit; unique without regard to case |
 | `kind` | none; it is required | `http`, `tcp`, `tls` or `ping`; a monitor keeps its kind |
 | `target` | none; it is required | `http`: an `http` or `https` URL without a user name and without `#`. `tcp` and `tls`: `host:port`. `ping`: a host. At most 2,048 characters |
 | `serverName` | the target's host | `tls` only: the name to ask for and to verify |

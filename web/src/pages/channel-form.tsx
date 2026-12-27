@@ -130,7 +130,7 @@ export function ChannelForm({ kind, channel, hidden, onCancel, onBack, onPlan }:
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const found: Errors = {}
-    if (!NAME.test(name.trim())) found.name = "A name is 1 to 48 letters, digits, spaces, dots, underscores or hyphens."
+    if (!NAME.test(name.trim())) found.name = "A name is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens."
     const kindSettings = settings(found)
     setErrors(found)
     if (Object.keys(found).length > 0) {

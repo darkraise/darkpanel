@@ -369,7 +369,7 @@ func checkDefinition(ctx context.Context, q querier, id, kind string, d definiti
 	var fields []errcode.FieldError
 	add := func(path, msg string) { fields = append(fields, errcode.FieldError{Path: path, Message: msg}) }
 	if !channelNamePattern().MatchString(d.Name) {
-		add("/name", "is 1 to 48 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit")
+		add("/name", "is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit")
 	} else {
 		var n int
 		if err := q.QueryRowContext(ctx, `SELECT count(*) FROM notify_channels WHERE name = ? COLLATE NOCASE AND id <> ?`,

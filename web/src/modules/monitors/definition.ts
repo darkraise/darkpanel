@@ -6,7 +6,7 @@ import { firstPlace } from "./places"
 import type { Definition, Kind, Severity, TestResult } from "./types"
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/
-const NAME_RULE = "1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit"
+const NAME_RULE = "1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit"
 
 // What an address of each kind looks like.
 export const EXAMPLES: Record<Kind, string> = {

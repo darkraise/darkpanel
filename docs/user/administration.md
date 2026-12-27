@@ -110,7 +110,7 @@ notification routes target. A host may sit in several groups. These actions
 need an admin; each one is undone by the action named after it.
 
 - `core.group.create`: `darkpanel group create --name <name>` creates an empty
-  group. Names are 1 to 48 letters, digits, spaces, dots, underscores or
+  group. Names are 1 to 48 letters from A to Z, digits, spaces, dots, underscores or
   hyphens and are unique without regard to case. Undo it with
   `core.group.delete`.
 - `core.group.rename`: renames a group. Undo it with `core.group.rename`.

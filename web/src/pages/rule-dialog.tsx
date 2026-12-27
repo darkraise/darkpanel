@@ -50,7 +50,7 @@ export function RuleForm({ rule, hidden, onCancel, onPlan }: { rule: AlertRule |
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const next: Errors = {}
-    if (!RULE_NAME.test(name.trim())) next.name = "A name is 1 to 64 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit."
+    if (!RULE_NAME.test(name.trim())) next.name = "A name is 1 to 64 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit."
     const limit = thresholdMax(metric)
     const level = Number(threshold)
     if (metric !== "offline" && (threshold.trim() === "" || !Number.isFinite(level) || level < 0 || level > limit)) next.threshold = `Enter 0 to ${limit}.`

@@ -247,7 +247,7 @@ func loadGroup(ctx context.Context, q GroupQuerier, id string) (Group, error) {
 // already has in any case.
 func checkGroupName(ctx context.Context, q GroupQuerier, id, name string) error {
 	if !groupNamePattern.MatchString(name) {
-		return fieldRefusal("/name", "must be 1 to 48 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit")
+		return fieldRefusal("/name", "must be 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit")
 	}
 	var n int
 	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM core_host_groups WHERE name = ? COLLATE NOCASE AND id <> ?`,

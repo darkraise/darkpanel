@@ -334,7 +334,7 @@ func build(d definition, prev map[string]string) (fields, map[string]string, []e
 func checkName(ctx context.Context, q querier, id, name string) ([]errcode.FieldError, error) {
 	if !namePattern().MatchString(name) {
 		return []errcode.FieldError{{Path: "/name",
-			Message: "is 1 to 48 letters, digits, spaces, dots, underscores or hyphens, starting with a letter or digit"}}, nil
+			Message: "is 1 to 48 letters from A to Z, digits, spaces, dots, underscores or hyphens, starting with a letter or digit"}}, nil
 	}
 	var n int
 	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM backups_destinations WHERE name = ? COLLATE NOCASE AND id <> ?`,
