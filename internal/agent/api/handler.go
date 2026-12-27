@@ -936,12 +936,16 @@ type problem struct {
 func (h *handler) writeProblem(w http.ResponseWriter, err error) {
 	e := errcode.From(err)
 	code := e.Code
-	if !errcode.Known(code) {
+	switch {
+	case !errcode.Known(code):
 		code = errcode.Internal
+	case code == errcode.Internal && errors.Is(err, context.Canceled):
+		// The caller went away, or the agent ends: no failure.
+		code = errcode.Unavailable
 	}
 	status := code.Status()
 	p := problem{Type: "about:blank", Title: code.Title(), Status: status, Detail: e.Detail, Code: code, Errors: e.Fields}
-	if code == errcode.Internal {
+	if code == errcode.Internal || code != e.Code {
 		p.Detail, p.Errors = "", nil
 	}
 	if status >= http.StatusInternalServerError {

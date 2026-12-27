@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
@@ -39,6 +41,18 @@ func TestProblemLogsAnAbsenceOnce(t *testing.T) {
 		if out := logged(errors.New("disk full")); !strings.Contains(out, "level=ERROR") || !strings.Contains(out, "disk full") {
 			t.Errorf("a failure of the agent logged %q, want an error each time", out)
 		}
+	}
+}
+
+// TestProblemOfACallerThatWentIsNoError: a browser that leaves a page while it
+// reads is no fault of the agent.
+func TestProblemOfACallerThatWentIsNoError(t *testing.T) {
+	var buf bytes.Buffer
+	h := &handler{cfg: Config{Log: slog.New(slog.NewTextHandler(&buf, nil))}}
+	rec := httptest.NewRecorder()
+	h.writeProblem(rec, fmt.Errorf("docker: list the containers: %w", context.Canceled))
+	if strings.Contains(buf.String(), "level=ERROR") || rec.Code != errcode.Unavailable.Status() || strings.Contains(rec.Body.String(), "canceled") {
+		t.Errorf("logged %q, answered %d %s", buf.String(), rec.Code, rec.Body)
 	}
 }
 
