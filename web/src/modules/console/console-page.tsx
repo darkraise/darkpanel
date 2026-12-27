@@ -1,9 +1,10 @@
 import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSearchParams } from "react-router"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
 import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
+import { filesKey } from "./files"
 import { FilesView } from "./files-view"
 import type { OpenSurface } from "./terminal"
 import { TerminalView } from "./terminal-view"
@@ -18,6 +19,9 @@ export function ConsolePage({ hostId, openSurface }: { hostId: string; openSurfa
   // and opens a shell; from then on it stays mounted while Files shows, so
   // switching tabs keeps the shell.
   const [terminalShown, setTerminalShown] = useState(tab === "terminal")
+  // Files keeps an open editor and a running upload in the same way.
+  const [filesShown, setFilesShown] = useState(tab === "files")
+  const client = useQueryClient()
   const hosts = useQuery({ queryKey: HOSTS_QUERY_KEY, queryFn: listHosts })
   const host = hosts.data?.hosts.find((h) => h.id === hostId)
   return (
@@ -28,6 +32,8 @@ export function ConsolePage({ hostId, openSurface }: { hostId: string; openSurfa
         onValueChange={(v) => {
           setTab(v)
           if (v === "terminal") setTerminalShown(true)
+          else if (filesShown) void client.invalidateQueries({ queryKey: filesKey(hostId) })
+          else setFilesShown(true)
         }}
       >
         <TabsList aria-label="Console">
@@ -47,8 +53,8 @@ export function ConsolePage({ hostId, openSurface }: { hostId: string; openSurfa
             />
           )}
         </TabsContent>
-        <TabsContent value="files">
-          <FilesView hostId={hostId} />
+        <TabsContent value="files" forceMount>
+          {filesShown && <FilesView hostId={hostId} />}
         </TabsContent>
       </Tabs>
     </div>

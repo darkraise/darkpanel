@@ -7,7 +7,8 @@ import { AdapterLink } from "./adapter-link"
 function useAdapterNavigate(): (to: string) => void {
   const navigate = useNavigate()
   return (to) => {
-    if (!asksToStay()) void navigate(to)
+    const go = () => void navigate(to)
+    if (!asksToStay(go)) go()
   }
 }
 

@@ -24,6 +24,7 @@ import {
   crumbs,
   downloadFile,
   ESCAPED_REASON,
+  filesKey,
   formatSize,
   listFiles,
   MODE_PATTERN,
@@ -59,8 +60,6 @@ interface Replacing {
   file: File
   old: FileInfo
 }
-
-const filesKey = (hostId: string, path: string) => ["files", hostId, path] as const
 
 function shownName(e: FileInfo): string {
   if (e.type === "dir") return `${e.name}/`

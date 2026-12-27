@@ -100,7 +100,8 @@ editor. **Save** writes it only when the file has not changed since you opened
 it; otherwise it answers `files.conflict` and keeps your text, so you can
 reload and merge. A file that is not text answers `files.not_text`; download
 it instead. **Unsaved changes** shows while the text differs from what was
-last saved.
+last saved. The text stays while you use the **Terminal** tab, and the page asks
+before you leave it with text that is not saved.
 
 **Upload** sends a file of at most 512 MiB with a progress bar, and is refused
 when the host would keep less than 64 MiB free. When the folder on the host has a

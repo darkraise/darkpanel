@@ -44,6 +44,8 @@ export const CONFLICT = "Changed on the host since you opened it"
 export const NOT_TEXT = "This file is not text or is over 1 MiB. Download it instead."
 export const ESCAPED_REASON = "Its name is not UTF-8; change it in the terminal"
 
+export const filesKey = (hostId: string, ...path: string[]) => ["files", hostId, ...path] as const
+
 function filesUrl(hostId: string, op: string, query: Record<string, string> = {}): string {
   const q = new URLSearchParams(query).toString()
   return `/api/v1/hosts/${encodeURIComponent(hostId)}/files/${op}${q === "" ? "" : `?${q}`}`

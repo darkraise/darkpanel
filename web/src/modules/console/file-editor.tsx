@@ -8,6 +8,7 @@ import { toast } from "darkraise-ui/components/sonner"
 import { Textarea } from "darkraise-ui/components/textarea"
 import { ApiError, errorMessage } from "@/api/client"
 import { BusyButton } from "@/components/busy-button"
+import { useLeaveQuestion } from "@/lib/leave-question"
 import { CONFLICT, downloadFile, MAX_TEXT, NOT_TEXT, readText, writeText } from "./files"
 
 type Load = { kind: "loading" } | { kind: "not text" } | { kind: "error"; message: string } | { kind: "ready" }
@@ -43,13 +44,13 @@ export function FileEditor({ hostId, path, size, onClose, onDirtyChange, leaving
   const [asking, setAsking] = useState<(() => void) | null>(null)
   const dirty = load.kind === "ready" && text !== saved
 
-  useEffect(() => {
-    onDirtyChange?.(dirty)
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [dirty, onDirtyChange])
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
+  useLeaveQuestion(dirty, (leave) =>
+    setAsking(() => () => {
+      onClose()
+      leave()
+    }),
+  )
 
   // unlessDirty runs go at once, or after a yes when the text is unsaved.
   const unlessDirty = (go: () => void) => () => (dirty ? setAsking(() => go) : go())
