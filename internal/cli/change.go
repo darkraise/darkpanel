@@ -35,6 +35,18 @@ func (a *app) changeCommand() *cobra.Command {
 	return cmd
 }
 
+// changeIDArg takes one argument that can be a change id. Another one, such as
+// an unset variable of a script, would make another route of the path.
+func changeIDArg(cmd *cobra.Command, args []string) error {
+	if err := cobra.ExactArgs(1)(cmd, args); err != nil {
+		return err
+	}
+	if id := args[0]; strings.Trim(id, ".") == "" || strings.Contains(id, "/") {
+		return usagef("%q is no change id; darkpanel change list shows them", id)
+	}
+	return nil
+}
+
 func (a *app) changeListCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -54,7 +66,11 @@ func (a *app) changeListCommand() *cobra.Command {
 			if limit, _ := cmd.Flags().GetInt("limit"); limit != 0 {
 				q.Set("limit", strconv.Itoa(limit))
 			}
-			if want, _ := cmd.Flags().GetString("host"); want != "" {
+			want, err := hostFlag(cmd)
+			if err != nil {
+				return err
+			}
+			if want != "" {
 				host, err := resolveHost(cmd.Context(), c, want)
 				if err != nil {
 					return err
@@ -120,7 +136,7 @@ func (a *app) changeShowCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <id>",
 		Short: "Show one change",
-		Args:  cobra.ExactArgs(1),
+		Args:  changeIDArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.connect(cmd)
 			if err != nil {
@@ -156,7 +172,7 @@ func (a *app) changeOpCommand(op, want, short string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   op + " <id>",
 		Short: short,
-		Args:  cobra.ExactArgs(1),
+		Args:  changeIDArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.connect(cmd)
 			if err != nil {
@@ -255,7 +271,7 @@ func (a *app) changeUndoCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "undo <id>",
 		Short: "Undo a change while no later change took its locks",
-		Args:  cobra.ExactArgs(1),
+		Args:  changeIDArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.connect(cmd)
 			if err != nil {
@@ -293,7 +309,7 @@ func (a *app) changeRepairCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "repair <id>",
 		Short: "Repair a change that needs repair",
-		Args:  cobra.ExactArgs(1),
+		Args:  changeIDArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if _, err := confirmTimeout(cmd); err != nil {
 				return err
@@ -403,7 +419,7 @@ func (a *app) changeReleaseCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "release <id>",
 		Short: "Give up a change that needs repair, abandoning its unsettled effects, or a composite that waits for a host",
-		Args:  cobra.ExactArgs(1),
+		Args:  changeIDArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			reason, _ := cmd.Flags().GetString("reason")
 			if strings.TrimSpace(reason) == "" {
@@ -485,7 +501,7 @@ func (a *app) changeEffectsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "effects <id>",
 		Short: "List a change's effects, or observe one with --observe",
-		Args:  cobra.ExactArgs(1),
+		Args:  changeIDArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			seq, _ := cmd.Flags().GetInt("observe")
 			if cmd.Flags().Changed("observe") && seq < 1 {
@@ -516,7 +532,7 @@ func (a *app) changeStepsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "steps <id>",
 		Short: "List a composite change's steps",
-		Args:  cobra.ExactArgs(1),
+		Args:  changeIDArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.connect(cmd)
 			if err != nil {

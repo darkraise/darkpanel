@@ -540,3 +540,16 @@ func TestChangeShowsLifecycleFields(t *testing.T) {
 		}
 	}
 }
+
+// An unset variable of a script is refused before anything is asked or done.
+func TestEmptyHostAndChangeIDAreRefused(t *testing.T) {
+	cli := cliEnv{env: tokenEnv, stdin: "key-1\npass-1\n"}
+	for _, args := range [][]string{
+		{"change", "undo", ""}, {"change", "show", ".."}, {"change", "show", "a/b"}, {"change", "list", "--host", ""},
+		{"demo", "item", "add", "--name", "n1", "--yes", "--host", ""},
+	} {
+		if out, errOut, code := cli.run(t, append(args, "--url", newFakeAPI(t, testToken))...); code != ExitUsage || out != "" {
+			t.Errorf("%q: exit %d, out %q, err %q; want a usage error", args, code, out, errOut)
+		}
+	}
+}

@@ -129,13 +129,26 @@ func pickHost(hosts []hostRef, want string) (string, error) {
 	return "", usagef("several hosts are named %q; give the host id: %s", want, strings.Join(named, ", "))
 }
 
+// hostFlag is cmd's --host, "" when it was left out. An empty one is an unset
+// variable of a script, which must not act on whatever host there is.
+func hostFlag(cmd *cobra.Command) (string, error) {
+	want, _ := cmd.Flags().GetString("host")
+	if want == "" && cmd.Flags().Changed("host") {
+		return "", usagef("--host is empty; give a host id or name, or leave it out")
+	}
+	return want, nil
+}
+
 // hostFor resolves cmd's --host for an agent-side action; a
 // controller-side action has no host.
 func hostFor(cmd *cobra.Command, c *client, side core.Side) (string, error) {
 	if side != core.SideAgent {
 		return "", nil
 	}
-	want, _ := cmd.Flags().GetString("host")
+	want, err := hostFlag(cmd)
+	if err != nil {
+		return "", err
+	}
 	return resolveHost(cmd.Context(), c, want)
 }
 
