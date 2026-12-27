@@ -27,8 +27,16 @@ export function LostConnection({ since }: { since: string }) {
     const timer = window.setTimeout(() => setShown(true), PATIENCE_MS)
     return () => window.clearTimeout(timer)
   }, [])
-  const refused = useQuery({ queryKey: ["live-refused", since], queryFn: tooManyTabs, enabled: shown, refetchInterval: 30_000, gcTime: 0 })
-  if (!shown || refused.isPending) return null
+  const refused = useQuery({
+    queryKey: ["live-refused", since],
+    queryFn: tooManyTabs,
+    enabled: shown,
+    refetchInterval: 30_000,
+    gcTime: 0,
+    networkMode: "always",
+  })
+  // A controller that does not answer at all leaves the question open for minutes.
+  if (!shown) return null
   return (
     <Alert variant="warning" role="status" className="mb-4">
       <AlertTitle>{refused.data === true ? "This tab gets no live updates" : `No connection to the controller since ${formatClock(since)}`}</AlertTitle>

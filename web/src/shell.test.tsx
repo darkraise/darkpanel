@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { onlineManager } from "@tanstack/react-query"
 import { Route, Routes } from "react-router"
 import { expect, test, vi } from "vitest"
 import type { Host, ListenerState, Session } from "@/api/types"
@@ -10,7 +11,7 @@ import { paExposure, paStatus } from "@/modules/panel/fixtures"
 import type { InstancesOutput } from "@/modules/npm/types"
 import { RequireSession, SessionProvider } from "@/session/session"
 import { EvtSource } from "@/test/evt-source"
-import { memberSession, noHostYet, renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
+import { memberSession, noHostYet, renderWithProviders, stubFetch, type StubHandler, type StubResponse } from "@/test/utils"
 import { Shell } from "./shell"
 
 const session: Session = {
@@ -33,7 +34,7 @@ function renderShell(
   logout: StubResponse = { status: 204 },
   hosts: Host[] = [],
   hostList: StubResponse = { body: { output: { hosts } } },
-  extra: Record<string, StubResponse> = {},
+  extra: Record<string, StubHandler> = {},
 ) {
   const calls = stubFetch({
     "GET /api/v1/auth/session": { body: session },
@@ -268,6 +269,24 @@ test.each([
     act(() => void EvtSource.instances[EvtSource.instances.length - 1]?.dispatchEvent(new Event("open")))
     await waitFor(() => expect(screen.queryByText(text)).toBeNull())
   } finally {
+    vi.useRealTimers()
+  }
+})
+
+test.each([
+  ["the controller's host does not answer", true],
+  ["the browser itself is offline", false],
+])("the lost connection is said without waiting for an answer: %s", async (_, online) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    renderShell({ body: bound }, "/", undefined, [], undefined, { "GET /api/v1/events": () => new Promise<StubResponse>(() => {}) })
+    await screen.findByText("Hosts content")
+    act(() => onlineManager.setOnline(online))
+    act(() => EvtSource.instances[EvtSource.instances.length - 1]?.fail())
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(await screen.findByText(/^No connection to the controller since /)).toBeTruthy()
+  } finally {
+    onlineManager.setOnline(true)
     vi.useRealTimers()
   }
 })
