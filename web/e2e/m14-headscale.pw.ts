@@ -483,7 +483,7 @@ inEveryView("a server is removed in two steps, and its data after it", async (pa
   const first = dialog(page, `Stop publishing ${NAME}`)
   await expect(first.getByText(/^Step 1 of 2\./)).toBeVisible()
   await expect(first.getByText("If it still does, they go offline here sooner or later.")).toBeVisible()
-  await button(first, "Apply").click()
+  await button(first, "Stop publishing").click()
   const title = `Remove the server ${NAME}`
   const form = dialog(page, title)
   await expect(form.getByText(/^Step 2 of 2\./)).toBeVisible()
