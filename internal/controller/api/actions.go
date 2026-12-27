@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/darkraise/darkpanel/internal/controller/auth"
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
@@ -376,6 +378,9 @@ func changeFilter(q url.Values) (core.ChangeFilter, error) {
 	f := core.ChangeFilter{State: q.Get("state"), HostID: q.Get("hostId"), Before: q.Get("before")}
 	if f.State != "" && !slices.Contains(changeStates, f.State) {
 		return f, invalidField("state", fmt.Sprintf("must be one of %v", changeStates))
+	}
+	if _, err := ulid.ParseStrict(f.Before); f.Before != "" && err != nil {
+		return f, invalidField("before", "must be the id of a change")
 	}
 	if l := q.Get("limit"); l != "" {
 		n, err := strconv.Atoi(l)

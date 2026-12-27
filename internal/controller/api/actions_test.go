@@ -426,15 +426,15 @@ func TestChangeRoutes(t *testing.T) {
 	h.stubDispatcher(&last)
 	token := h.token(core.ScopeOperate)
 
-	rec := h.serve(withToken(request("GET", "/api/v1/changes?state=pending&hostId=h1&before=c9&limit=5", ""), token))
+	rec := h.serve(withToken(request("GET", "/api/v1/changes?state=pending&hostId=h1&before=01KE00000000000000000000C9&limit=5", ""), token))
 	recs := []*httptest.ResponseRecorder{rec}
 	if rec.Code != 200 || rec.Body.String() != `{"changes":[]}` {
 		t.Errorf("list: %d %s", rec.Code, rec.Body)
 	}
-	if want := (core.ChangeFilter{State: "pending", HostID: "h1", Before: "c9", Limit: 5}); last.filter != want {
+	if want := (core.ChangeFilter{State: "pending", HostID: "h1", Before: "01KE00000000000000000000C9", Limit: 5}); last.filter != want {
 		t.Errorf("filter %+v, want %+v", last.filter, want)
 	}
-	for _, q := range []string{"limit=0", "limit=501", "limit=x", "state=done"} {
+	for _, q := range []string{"limit=0", "limit=501", "limit=x", "state=done", "before=zzz"} {
 		last = call{}
 		rec := h.serve(withToken(request("GET", "/api/v1/changes?"+q, ""), token))
 		recs = append(recs, rec)
