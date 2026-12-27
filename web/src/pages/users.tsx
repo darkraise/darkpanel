@@ -69,7 +69,7 @@ function RowMenu({ user, onPick }: { user: DirectoryUser; onPick: (d: Dialogue) 
         <DropdownMenuItem onSelect={() => pick({ kind: "role", user })}>Change role</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => pick({ kind: "access", user })}>Edit access</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => pick({ kind: "identity", user })}>Edit sign-in links</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => pick({ kind: "devices", user })}>Tailscale devices</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => pick({ kind: "devices", user })}>Remembered devices</DropdownMenuItem>
         {(user.state === "pending" || !user.signIn.includes("password")) && (
           <DropdownMenuItem onSelect={() => pick(simple(`New enrollment link for ${user.username}`, "core.user.renew-invite", true))}>
             New enrollment link
@@ -92,7 +92,7 @@ function userDevicesKey(username: string) {
   return ["user-tailnet-devices", username] as const
 }
 
-// DevicesDialog lists a user's remembered Tailscale devices. Its forget runs
+// DevicesDialog lists a user's remembered devices. Its forget runs
 // a change dialog of its own, so closing that leaves this one open: the
 // page's focus fallback acts only when this dialog closes.
 function DevicesDialog({ user, onClose }: { user: DirectoryUser; onClose: () => void }) {
@@ -110,7 +110,7 @@ function DevicesDialog({ user, onClose }: { user: DirectoryUser; onClose: () => 
       <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
         <DialogContent className="sm:max-w-3xl" aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere">{`Tailscale devices of ${user.username}`}</DialogTitle>
+            <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere">{`Remembered devices of ${user.username}`}</DialogTitle>
           </DialogHeader>
           <TailnetDevicesTable
             devices={list.data?.devices}

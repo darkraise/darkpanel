@@ -83,11 +83,11 @@ codes and OIDC work as before.
 
 ### Remembered devices
 
-Each user sees their remembered devices in Settings, then Tailscale devices,
+Each user sees their remembered devices in Settings, then Remembered devices,
 with when each was remembered and last used. Forget asks for the device's
 stable id and makes its next Continue as ask for the code again; sessions it
 opened stay signed in. An admin sees and forgets any user's devices with
-Tailscale devices in that user's row menu on the Users page.
+Remembered devices in that user's row menu on the Users page.
 
 A user's devices are forgotten when an admin resets their code, when they
 start an enrollment, and when their tailnet login changes. Deleting a user

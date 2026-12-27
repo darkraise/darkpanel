@@ -25,7 +25,7 @@ import { isAdmin } from "@/session/can"
 import { useSession } from "@/session/use-session"
 
 // navigation lists each host with its module pages under Hosts, and the
-// pages that belong to no host in their own group. Until the host list has
+// pages about all of them and those that belong to no host in groups of their own. Until the host list has
 // loaded, Hosts has no children; a failed load is said in the footer. The
 // Network pages and the admin settings are left out for anyone but an admin,
 // and a module page out of the host's scope is left out of its host.
@@ -54,12 +54,13 @@ function navigation(hosts: Host[], admin: boolean): NavGroup[] {
         ]
       : []),
     { label: "API tokens", href: "/settings/tokens", icon: KeyRound },
-    { label: "Tailscale devices", href: "/settings/devices", icon: Laptop },
+    { label: "Remembered devices", href: "/settings/devices", icon: Laptop },
   ]
   return [
+    { items: [{ label: "Hosts", href: "/", icon: Server, children: hostItems }] },
     {
+      label: "All hosts",
       items: [
-        { label: "Hosts", href: "/", icon: Server, children: hostItems },
         { label: "Alerts", href: "/alerts", icon: BellRing },
         { label: "Monitors", href: "/monitors", icon: Activity },
         { label: "Security", href: "/security", icon: ShieldCheck },

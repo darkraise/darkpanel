@@ -143,7 +143,7 @@ tokens cannot create or revoke tokens.
   member's signed-in session. It revokes one of your tokens, and it cannot be
   undone.
 
-## Remembered Tailscale devices
+## Remembered devices
 
 A device is remembered once its user types their code after Continue as from
 it; from then on Continue as from that device signs in without a code, unless

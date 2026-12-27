@@ -123,7 +123,7 @@ To delete the account of somebody who left, disable it, and then run
 page cannot do it, and it cannot be undone. An invite that nobody used yet is
 cancelled in the row menu instead.
 
-Tailscale devices in the row menu lists the devices the user's Continue as
+Remembered devices in the row menu lists the devices the user's Continue as
 remembers, and Forget makes a device ask for the code again
 ([Remembered devices](sign-in.md#remembered-devices)). Changing the user's
 tailnet login forgets all of them.

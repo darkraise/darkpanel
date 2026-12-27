@@ -69,11 +69,11 @@ describe("member navigation", () => {
   test.each([
     ["an admin", adminSession, hostWith("admin")],
     ["a member", memberSession(), hostWith("read")],
-  ])("UI-2 %s sees Tailscale devices directly below API tokens", async (_, session, host) => {
+  ])("UI-2 %s sees Remembered devices directly below API tokens", async (_, session, host) => {
     renderApp(session, "/", host)
     const [tokens] = await screen.findAllByRole("link", { name: "API tokens" })
     const next = tokens?.nextElementSibling
-    expect(next?.textContent).toBe("Tailscale devices")
+    expect(next?.textContent).toBe("Remembered devices")
     expect(next?.getAttribute("href")).toBe("/settings/devices")
   })
 

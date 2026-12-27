@@ -29,13 +29,13 @@ const problem = (status: number, code: string): StubResponse => ({ status, body:
 const hasClasses = (el: Element, classes: string) => cn(classes).split(" ").every((c) => el.classList.contains(c))
 const rowOf = (text: string) => screen.getByText(text).closest("tr") as HTMLElement
 
-describe("the Tailscale devices page", () => {
+describe("the Remembered devices page", () => {
   test("A20 UI-2 UX-8 lists the caller's devices", async () => {
     const calls = stubFetch({ [LIST]: listed([laptop, unnamed]) })
     renderWithProviders(<TailnetDevicesPage />)
     await screen.findByText("laptop")
-    expect(screen.getByRole("heading", { level: 1, name: "Tailscale devices" })).toBeTruthy()
-    expect(screen.getByText("Devices that may sign you in with Continue as without a code.")).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 1, name: "Remembered devices" })).toBeTruthy()
+    expect(screen.getByText("From these, you sign in through Tailscale without typing your code.")).toBeTruthy()
     const row = rowOf("laptop")
     expect(within(row).getByText("laptop").className).toContain("font-medium")
     expect(within(row).getByText("laptop.tail1234.ts.net")).toBeTruthy()
@@ -90,7 +90,7 @@ describe("the Tailscale devices page", () => {
     stubFetch({ [LIST]: listed([]) })
     renderWithProviders(<TailnetDevicesPage />)
     expect(await screen.findByText("No remembered devices")).toBeTruthy()
-    expect(screen.getByText("A device is remembered when you continue as yourself from it with your code.")).toBeTruthy()
+    expect(screen.getByText("A device is remembered once you sign in through Tailscale from it with your code.")).toBeTruthy()
     expect(screen.getByRole("heading", { level: 2, name: "Device list" })).toBeTruthy()
   })
 
@@ -176,7 +176,7 @@ describe("UX-4 forget moves focus", () => {
     expect(calls.find((c) => c.path.endsWith("/plan"))?.body).toEqual({ input: { stableId: gone } })
     expect(calls.find((c) => c.path.endsWith("/apply"))?.body).toEqual({ planId: "p9", confirmation: gone })
     if (focus === null) {
-      const h1 = screen.getByRole("heading", { level: 1, name: "Tailscale devices" })
+      const h1 = screen.getByRole("heading", { level: 1, name: "Remembered devices" })
       await waitFor(() => expect(document.activeElement).toBe(h1))
       expect(h1.getAttribute("tabindex")).toBe("-1")
     } else {

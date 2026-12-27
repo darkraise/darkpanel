@@ -132,14 +132,14 @@ const listed = (devices: TailnetDevice[]): StubResponse => ({ body: { output: { 
 
 const forgetButton = (name: string) => screen.getByRole("button", { name: `Forget device ${name}` })
 
-describe("the Tailscale devices page", () => {
+describe("the Remembered devices page", () => {
   test("A20: lists the caller's devices with their dates and stable ids", async () => {
     const laptop = device("nL", "laptop.tail1234.ts.net", 2)
     const unnamed = device("nE", "", 1)
     stubFetch({ [LIST]: listed([laptop, unnamed]) })
     renderWithProviders(<TailnetDevicesPage />)
-    expect(await screen.findByRole("heading", { level: 1, name: "Tailscale devices" })).toBeTruthy()
-    expect(screen.getByText("Devices that may sign you in with Continue as without a code.")).toBeTruthy()
+    expect(await screen.findByRole("heading", { level: 1, name: "Remembered devices" })).toBeTruthy()
+    expect(screen.getByText("From these, you sign in through Tailscale without typing your code.")).toBeTruthy()
     const row = (await screen.findByText("laptop")).closest("tr") as HTMLElement
     for (const head of ["Device", "Remembered", "Last used"]) {
       expect(screen.getByRole("columnheader", { name: head })).toBeTruthy()
@@ -164,7 +164,7 @@ describe("the Tailscale devices page", () => {
     stubFetch({ [LIST]: listed([]) })
     renderWithProviders(<TailnetDevicesPage />)
     expect(await screen.findByText("No remembered devices")).toBeTruthy()
-    expect(screen.getByText("A device is remembered when you continue as yourself from it with your code.")).toBeTruthy()
+    expect(screen.getByText("A device is remembered once you sign in through Tailscale from it with your code.")).toBeTruthy()
   })
 
   test("A20: a failed read shows the error's message and keeps the header", async () => {
@@ -172,7 +172,7 @@ describe("the Tailscale devices page", () => {
     renderWithProviders(<TailnetDevicesPage />)
     const alert = await screen.findByRole("alert")
     expect(within(alert).getByText("server detail for internal")).toBeTruthy()
-    expect(screen.getByRole("heading", { level: 1, name: "Tailscale devices" })).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 1, name: "Remembered devices" })).toBeTruthy()
   })
 
   test("A20: a 253-character name, an empty name and 40 devices all render whole", async () => {
@@ -242,7 +242,7 @@ describe("forgetting a device", () => {
 
     await forgetOn(user, "alpha", "nA", "Forget device alpha")
     expect(await screen.findByText("No remembered devices")).toBeTruthy()
-    const h1 = screen.getByRole("heading", { level: 1, name: "Tailscale devices" })
+    const h1 = screen.getByRole("heading", { level: 1, name: "Remembered devices" })
     await waitFor(() => expect(document.activeElement).toBe(h1))
     expect(h1.getAttribute("tabindex")).toBe("-1")
   })
@@ -253,19 +253,19 @@ describe("forgetting a device", () => {
     renderWithProviders(<UsersPage />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Actions for mia" }))
-    await user.click(await screen.findByRole("menuitem", { name: "Tailscale devices" }))
-    const dialog = await screen.findByRole("dialog", { name: "Tailscale devices of mia" })
+    await user.click(await screen.findByRole("menuitem", { name: "Remembered devices" }))
+    const dialog = await screen.findByRole("dialog", { name: "Remembered devices of mia" })
     await within(dialog).findByText("alpha")
 
     await forgetOn(user, "alpha", "nA", "Forget device alpha of mia", dialog)
     expect(calls.find((c) => c.path.endsWith("core.user.forget-tailnet-device/v1/plan"))?.body).toEqual({ input: { username: "mia", stableId: "nA" } })
-    expect(screen.getByRole("dialog", { name: "Tailscale devices of mia" })).toBeTruthy()
+    expect(screen.getByRole("dialog", { name: "Remembered devices of mia" })).toBeTruthy()
     await waitFor(() => expect(screen.queryByText("alpha")).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Forget device bravo" })))
 
     await forgetOn(user, "bravo", "nB", "Forget device bravo of mia", dialog)
     expect(await within(dialog).findByText("mia has no remembered devices.")).toBeTruthy()
-    const title = within(dialog).getByRole("heading", { name: "Tailscale devices of mia" })
+    const title = within(dialog).getByRole("heading", { name: "Remembered devices of mia" })
     await waitFor(() => expect(document.activeElement).toBe(title))
     expect(title.getAttribute("tabindex")).toBe("-1")
   })
@@ -306,8 +306,8 @@ describe("the Users page", () => {
     const user = userEvent.setup()
     const trigger = await screen.findByRole("button", { name: "Actions for mia" })
     await user.click(trigger)
-    await user.click(await screen.findByRole("menuitem", { name: "Tailscale devices" }))
-    const dialog = await screen.findByRole("dialog", { name: "Tailscale devices of mia" })
+    await user.click(await screen.findByRole("menuitem", { name: "Remembered devices" }))
+    const dialog = await screen.findByRole("dialog", { name: "Remembered devices of mia" })
     expect(await within(dialog).findByText("laptop.tail1234.ts.net")).toBeTruthy()
     expect(within(dialog).getByRole("button", { name: "Forget device laptop" })).toBeTruthy()
     expect(calls.find((c) => c.path.endsWith("core.user.list-tailnet-devices/v1/read"))?.body).toEqual({ input: { username: "mia" } })
@@ -316,8 +316,8 @@ describe("the Users page", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger))
 
     await user.click(screen.getByRole("button", { name: `Actions for ${longName}` }))
-    await user.click(await screen.findByRole("menuitem", { name: "Tailscale devices" }))
-    expect(await screen.findByRole("dialog", { name: `Tailscale devices of ${longName}` })).toBeTruthy()
+    await user.click(await screen.findByRole("menuitem", { name: "Remembered devices" }))
+    expect(await screen.findByRole("dialog", { name: `Remembered devices of ${longName}` })).toBeTruthy()
   })
 
   test("A31: New enrollment link is offered for an active user without a password and not for one with it", async () => {
@@ -384,8 +384,8 @@ describe("accessibility", () => {
     renderWithProviders(<UsersPage />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Actions for mia" }))
-    await user.click(await screen.findByRole("menuitem", { name: "Tailscale devices" }))
-    const dialog = await screen.findByRole("dialog", { name: "Tailscale devices of mia" })
+    await user.click(await screen.findByRole("menuitem", { name: "Remembered devices" }))
+    const dialog = await screen.findByRole("dialog", { name: "Remembered devices of mia" })
     await within(dialog).findByText("Unnamed device")
     await expectNoAxeViolations(dialog)
   })

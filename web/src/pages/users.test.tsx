@@ -150,7 +150,7 @@ test("UI-1 row menu and access column", async () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
     return items
   }
-  const common = ["Change role", "Edit access", "Edit sign-in links", "Tailscale devices"]
+  const common = ["Change role", "Edit access", "Edit sign-in links", "Remembered devices"]
   expect(await menu("noor")).toEqual([...common, "New enrollment link", "Cancel invite"])
   expect(await menu("mia")).toEqual([...common, "Disable"])
   expect(await menu("ola")).toEqual([...common, "Enable"])
@@ -216,8 +216,8 @@ async function openDevices(name: string) {
   const user = userEvent.setup()
   const trigger = await screen.findByRole("button", { name: `Actions for ${name}` })
   await user.click(trigger)
-  await user.click(await screen.findByRole("menuitem", { name: "Tailscale devices" }))
-  const dialog = await screen.findByRole("dialog", { name: `Tailscale devices of ${name}` })
+  await user.click(await screen.findByRole("menuitem", { name: "Remembered devices" }))
+  const dialog = await screen.findByRole("dialog", { name: `Remembered devices of ${name}` })
   return { user, trigger, dialog }
 }
 
@@ -225,7 +225,7 @@ afterEach(() => {
   document.documentElement.classList.remove("dark")
 })
 
-test("A22 UI-3 UX-7 Tailscale devices lists the user's devices, and Escape returns focus to the row menu", async () => {
+test("A22 UI-3 UX-7 Remembered devices lists the user's devices, and Escape returns focus to the row menu", async () => {
   const calls = stub(() => [admin, mia], { [DEVICES]: { body: { output: { devices: [laptop] } } } })
   renderWithProviders(<UsersPage />)
   const { user, trigger, dialog } = await openDevices("mia")
@@ -237,7 +237,7 @@ test("A22 UI-3 UX-7 Tailscale devices lists the user's devices, and Escape retur
   await waitFor(() => expect(document.activeElement).toBe(trigger))
 })
 
-test("UX-7 the row menu's Tailscale devices and Forget are reachable by keyboard alone", async () => {
+test("UX-7 the row menu's Remembered devices and Forget are reachable by keyboard alone", async () => {
   stub(() => [admin, mia], { [DEVICES]: { body: { output: { devices: [laptop] } } } })
   renderWithProviders(<UsersPage />)
   const user = userEvent.setup()
@@ -245,11 +245,11 @@ test("UX-7 the row menu's Tailscale devices and Forget are reachable by keyboard
   for (let i = 0; i < 60 && document.activeElement !== trigger; i++) await user.tab()
   expect(document.activeElement).toBe(trigger)
   await user.keyboard("{Enter}")
-  const item = await screen.findByRole("menuitem", { name: "Tailscale devices" })
+  const item = await screen.findByRole("menuitem", { name: "Remembered devices" })
   for (let i = 0; i < 20 && document.activeElement !== item; i++) await user.keyboard("{ArrowDown}")
   expect(document.activeElement).toBe(item)
   await user.keyboard("{Enter}")
-  const dialog = await screen.findByRole("dialog", { name: "Tailscale devices of mia" })
+  const dialog = await screen.findByRole("dialog", { name: "Remembered devices of mia" })
   const forget = await within(dialog).findByRole("button", { name: "Forget device laptop" })
   for (let i = 0; i < 20 && document.activeElement !== forget; i++) await user.tab()
   expect(document.activeElement).toBe(forget)
@@ -296,9 +296,9 @@ test("A21 forgetting the only device keeps the devices dialog open and focuses i
   await user.type(await within(change).findByLabelText("Type nL to confirm"), "nL")
   await user.click(within(change).getByRole("button", { name: "Forget" }))
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Forget device laptop of mia" })).toBeNull())
-  const still = screen.getByRole("dialog", { name: "Tailscale devices of mia" })
+  const still = screen.getByRole("dialog", { name: "Remembered devices of mia" })
   expect(await within(still).findByText("mia has no remembered devices.")).toBeTruthy()
-  const title = within(still).getByRole("heading", { name: "Tailscale devices of mia" })
+  const title = within(still).getByRole("heading", { name: "Remembered devices of mia" })
   await waitFor(() => expect(document.activeElement).toBe(title))
   expect(title.getAttribute("tabindex")).toBe("-1")
   expect(calls.find((c) => c.path.endsWith("forget-tailnet-device/v1/plan"))?.body).toEqual({ input: { username: "mia", stableId: "nL" } })

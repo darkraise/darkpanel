@@ -106,7 +106,7 @@ function DevicesTable({ devices }: { devices: TailnetDevice[] }) {
 function DevicesPage({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Tailscale devices" description="Devices that may sign you in with Continue as without a code." />
+      <PageHeader title="Remembered devices" description="From these, you sign in through Tailscale without typing your code." />
       {children}
     </div>
   )
@@ -220,7 +220,7 @@ function Boards() {
       </State>
       <State id="td-page-empty" heading="Devices page: empty" tag="UI-2 UX-5 empty">
         <DevicesPage>
-          <Empty text="A device is remembered when you continue as yourself from it with your code." />
+          <Empty text="A device is remembered once you sign in through Tailscale from it with your code." />
         </DevicesPage>
       </State>
       <State id="td-page-error" heading="Devices page: error" tag="UI-2 UX-5 error">
@@ -253,7 +253,7 @@ function Boards() {
               </Button>
               <Button variant="ghost" size="sm" className="justify-start" role="menuitem">
                 <Laptop aria-hidden />
-                Tailscale devices
+                Remembered devices
               </Button>
               <Button variant="ghost" size="sm" className="justify-start" role="menuitem">
                 New enrollment link
@@ -266,10 +266,10 @@ function Boards() {
           ].map((f) => (
             <div key={f.tag} className="flex flex-col gap-2">
               <Tag ids={f.tag} />
-              <Card role="dialog" aria-label={`Tailscale devices of ${f.user}`} className="w-full">
+              <Card role="dialog" aria-label={`Remembered devices of ${f.user}`} className="w-full">
                 <CardHeader>
                   <CardTitle>
-                    <span className="text-lg font-semibold wrap-anywhere">Tailscale devices of {f.user}</span>
+                    <span className="text-lg font-semibold wrap-anywhere">Remembered devices of {f.user}</span>
                   </CardTitle>
                 </CardHeader>
                 <CardContent>{f.body}</CardContent>
