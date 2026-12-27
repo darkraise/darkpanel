@@ -1,7 +1,7 @@
 import { Fragment, Suspense } from "react"
 import { useParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronRight, Lock, Puzzle, Server } from "lucide-react"
+import { ChevronLeft, ChevronRight, Lock, Puzzle, Server } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Spinner } from "darkraise-ui/components/spinner"
@@ -94,11 +94,21 @@ type Tab = { label: string; value: string; href: string }
 function HostHeader({ host, tabs, open }: { host: Host; tabs: Tab[]; open: string }) {
   // Another host can have more tabs or fewer.
   const strip = useTabStrip<HTMLElement>(`${host.id} ${open}`)
+  const scroll = (share: number) => strip.current?.scrollBy({ left: strip.current.clientWidth * share })
   return (
     <div className="dr-page-header">
       <SectionHeader level={1} icon={Server} title={host.name} status={hostStatus(host)} breadcrumbs={[{ label: "Hosts", to: "/" }]} />
-      <div className="flex min-w-0 items-end">
-        <nav ref={strip} aria-label="Page sections" className="peer dr-page-header-tabs dr-scroll-edges min-w-0 flex-1 overflow-x-auto">
+      <div className="group flex min-w-0 items-end">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Earlier sections"
+          className="hidden shrink-0 group-has-[[data-overflow-start]]:inline-flex"
+          onClick={() => scroll(-0.8)}
+        >
+          <ChevronLeft aria-hidden />
+        </Button>
+        <nav ref={strip} aria-label="Page sections" className="dr-page-header-tabs dr-scroll-edges min-w-0 flex-1 overflow-x-auto">
           {tabs.map((tab) => (
             <AdapterLink key={tab.value} to={tab.href} className="dr-page-header-tab shrink-0 whitespace-nowrap" activeClassName="active">
               {tab.label}
@@ -110,8 +120,8 @@ function HostHeader({ host, tabs, open }: { host: Host; tabs: Tab[]; open: strin
           variant="ghost"
           size="icon"
           aria-label="More sections"
-          className="hidden shrink-0 peer-data-[overflow-end]:inline-flex"
-          onClick={() => strip.current?.scrollBy({ left: strip.current.clientWidth * 0.8 })}
+          className="hidden shrink-0 group-has-[[data-overflow-end]]:inline-flex"
+          onClick={() => scroll(0.8)}
         >
           <ChevronRight aria-hidden />
         </Button>

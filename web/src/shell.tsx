@@ -76,11 +76,11 @@ function navigation(hosts: Host[], admin: boolean): NavGroup[] {
 // What else finds a page: what people look for on it. By the address, or by the module of a
 // page of a host.
 const WORDS: Record<string, string> = {
-  hostinfo: "cpu memory disk uptime",
+  hostinfo: "cpu memory disk uptime metrics",
   system: "updates packages apt upgrade reboot",
   baseline: "checks hardening",
   firewall: "ufw ports rules",
-  docker: "containers images volumes",
+  docker: "containers images volumes restart logs",
   databases: "postgresql mysql mariadb sql",
   stacks: "compose git deploy",
   tailscale: "vpn",
@@ -94,7 +94,7 @@ const WORDS: Record<string, string> = {
   backups: "restore restic",
   tuning: "sysctl kernel",
   "/alerts": "rules",
-  "/monitors": "uptime websites ping",
+  "/monitors": "uptime websites ping certificates tls",
   "/audit": "changes undo history logs",
   "/rollouts": "update darkpanel agents version",
   "/tailnet": "tailscale vpn",
@@ -117,7 +117,7 @@ function placesOf(nav: NavGroup[]): Place[] {
     items.flatMap((item) => [
       { label: item.label, where: group, icon: item.icon, words: WORDS[item.href], open: item.href },
       ...(item.children ?? []).flatMap((host) => [
-        { label: host.label, where: "Host", icon: item.icon, open: host.href },
+        { label: host.label, where: "Host", icon: item.icon, words: "overview metrics charts load", open: host.href },
         ...(host.children ?? []).map((page) => ({
           label: page.label,
           where: host.label,
@@ -214,7 +214,7 @@ export function Shell() {
   const nav = navigation(none ? [] : (hosts.data?.hosts ?? []), admin)
   const places: Place[] = [
     ...placesOf(nav),
-    { label: "Password and code", where: "Your account", icon: KeyRound, words: "authenticator totp", open: () => setAccount(true) },
+    { label: "Password and code", where: "Your account", icon: KeyRound, words: "authenticator totp 2fa", open: () => setAccount(true) },
     { label: "Help", where: "User guide", icon: CircleHelp, words: "docs manual", open: () => void window.open(GUIDE, "_blank", "noopener") },
   ]
   return (

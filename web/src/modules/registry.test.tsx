@@ -177,7 +177,7 @@ describe.each([
     )
     expect(await screen.findByRole("heading", { name: `Install Docker to use ${id}` })).toBeTruthy()
     expect(screen.getByText(description)).toBeTruthy()
-    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["More sections", "Why Docker is unavailable"])
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Earlier sections", "More sections", "Why Docker is unavailable"])
     expect(calls.some((c) => c.path.includes(`${id}.`))).toBe(false)
   })
 
