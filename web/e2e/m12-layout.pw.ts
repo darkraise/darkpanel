@@ -350,7 +350,7 @@ for (const theme of THEMES) {
       await expect(page.getByText("No backup plans yet")).toBeVisible()
       await shot("no-plans")
       await answers({ plans: { plans: m12.plansRunning } })
-      await expect(page.getByText("Running")).toBeVisible()
+      await expect(page.getByText("Running", { exact: true })).toBeVisible()
       await shot("running")
       await answers({ snapshots: { snapshots: m12.snapshotsRebuilt } })
       await expect(page.getByText("Not confirmed complete")).toHaveCount(2)

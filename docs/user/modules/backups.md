@@ -387,8 +387,9 @@ random delay but does not set it; the API and the CLI do. Its settings:
 
 - **Sources:** absolute paths, Docker volumes by name (each with "Stop
   containers while reading", off by default) and managed database
-  instances. A volume without a name is listed by 64 digits, with the containers
-  that use it; `docker.compose.down` followed by an up gives the container another
+  instances. The volumes in use come first. A volume without a name is listed by the
+  first 12 of its 64 digits, with the containers that use it, and those that no
+  container uses only once you ask for them; `docker.compose.down` followed by an up gives the container another
   one, so name the volume in the project's files before you back it up. A path equal to or below `/proc`, `/sys`, `/dev`, `/run`,
   `/etc/darkpanel` or `/var/lib/darkpanel` is refused with
   `backups.source_refused`, and so is one equal to or below
@@ -718,14 +719,16 @@ finished. An image taken in the middle of a dump holds that dump as running:
 when the host is put back to it, the plan's next run takes the dump for one
 that was cut and forgets it, and no other.
 
-Browsing a snapshot lists one directory at a time. Both reads ask restic
+Browsing a snapshot lists one directory at a time, and begins at the first one that
+holds more than the way to the next. Both reads ask restic
 without locking the repository, so they work while a backup runs, and give up
 after 2 minutes.
 
 ### Restoring a snapshot
 
-Press **Restore** on a snapshot of the **Backups** tab, or **Restore this
-folder** while you browse one, which fills in the folder's path. The dialog
+Press **Restore** on a snapshot of the **Backups** tab. While you browse one, press
+**Restore** beside a file or a folder, or **Restore this folder**, which fill in the
+path. The dialog
 opens on **Restore a copy**; **Restore in place** says what it overwrites
 first. For files, name the paths to restore, one on each line, or leave the
 field empty for the whole snapshot. **Review change** shows the plan; a path or
@@ -761,7 +764,8 @@ the restore to delete it; once a later restore has started, use
 `backups.restore.delete` with the id of the failed change instead.
 
 Restored copies are listed under the snapshots with their snapshot, path, size
-and time. Undoing the restore deletes the copy; so does **Delete** in that
+and time. For an admin the path opens the copy in the files of the
+[console](console.md), on a host where that is on. Undoing the restore deletes the copy; so does **Delete** in that
 list, which asks for the restore's id as its confirmation phrase. Uninstalling Darkpanel leaves the
 copies in place.
 

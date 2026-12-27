@@ -237,7 +237,7 @@ describe("in place", () => {
     const form = await restore(user, volume.id.slice(0, 8))
     await user.type(within(form).getByLabelText("Paths to restore"), "/2026/12")
     await user.click(mode("Restore in place"))
-    expect(within(form).getByText("The whole volume, not only /2026/12: a folder is restored alone only as a copy.")).toBeTruthy()
+    expect(within(form).getByText("The whole volume, not only /2026/12: a part is restored alone only as a copy.")).toBeTruthy()
   })
 
   test("a database goes over itself, or into a new one when it is named", async () => {
@@ -800,10 +800,10 @@ describe("from the snapshot browser", () => {
     await user.click(await screen.findByRole("button", { name: "Restore this folder" }))
     const form = await screen.findByRole("dialog", { name: "Restore a snapshot" })
     expect(within(form).queryByRole("radio")).toBeNull()
-    expect(within(form).getByText("A folder of a volume is restored as a copy. Only a whole volume goes back in place.")).toBeTruthy()
+    expect(within(form).getByText("Part of a volume is restored as a copy. Only a whole volume goes back in place.")).toBeTruthy()
     await review(user)
     await screen.findByRole("button", { name: "Apply" })
-    expect(planned).toEqual([{ action: "backups.restore.copy", input: { repo: "dst-01", snapshot: "c02e9f17b8a1", paths: ["/config"] } }])
+    expect(planned).toEqual([{ action: "backups.restore.copy", input: { repo: "dst-01", snapshot: "c02e9f17b8a1", paths: ["/var/lib/docker/volumes/shop_uploads/config"] } }])
   }, 20_000)
 
   test("a page opened by its address offers a copy, since it does not know the snapshot's kind", async () => {

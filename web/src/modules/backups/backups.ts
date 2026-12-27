@@ -155,6 +155,21 @@ export function planStatus(plan: BackupPlan): [Status, string] {
   return (plan.lastRunState ?? "") === "" ? ["off", "Not run yet"] : runStatus(plan.lastRunState ?? "")
 }
 
+// plansStatus is how the plans of a host stand together: the worst of their last runs.
+// Without a run there is nothing to say.
+export function plansStatus(plans: BackupPlan[]): { status: Status; label: string } | undefined {
+  if (plans.some((p) => p.running)) return { status: "info", label: "Backup running" }
+  const ran = plans.filter((p) => p.enabled && (p.lastRunState ?? "") !== "")
+  for (const [state, status, label] of [
+    ["failed", "error", "failed"],
+    ["partial", "warn", "incomplete"],
+  ] as const) {
+    const n = ran.filter((p) => p.lastRunState === state).length
+    if (n > 0) return { status, label: `${n} of ${ran.length} last runs ${label}` }
+  }
+  return ran.some((p) => p.lastRunState === "succeeded") ? { status: "ok", label: "Last runs succeeded" } : undefined
+}
+
 function counted(n: number, one: string, many: string): string[] {
   return n === 0 ? [] : [`${n} ${n === 1 ? one : many}`]
 }

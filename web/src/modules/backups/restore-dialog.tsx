@@ -21,6 +21,7 @@ import { lines } from "@/lib/form"
 import { formatBytes, formatTime } from "@/lib/format"
 import { useSlow } from "@/lib/use-slow"
 import { backupsKey, KIND_TEXT, restoreKind, shortId, sourceName, type RestoredCopy, type RestoredInplace, type RestoreKind, type Snapshot, type SnapshotPage } from "./backups"
+import { CopyPath } from "./copy-path"
 import { SuperuserChoice, type Needs } from "./superuser-choice"
 
 // What the agent accepts.
@@ -44,7 +45,7 @@ const FAILED: Record<string, string> = {
 export interface RestoreOf {
   repo: string
   snapshot: Pick<Snapshot, "id"> & Partial<Snapshot>
-  // folder is the one the snapshot browser shows.
+  // folder is what of it the snapshot browser was asked to restore: a folder or a file.
   folder?: string
 }
 
@@ -124,7 +125,7 @@ function Overwritten({ snapshot, kind, paths, folder }: { snapshot: Snapshot; ki
     ],
     volume: [
       `Volume ${name} is replaced`,
-      ...(folder === undefined ? [] : [`The whole volume, not only ${folder}: a folder is restored alone only as a copy.`]),
+      ...(folder === undefined ? [] : [`The whole volume, not only ${folder}: a part is restored alone only as a copy.`]),
       snapshot.incomplete === true ? "Files the snapshot does not hold are deleted, also those restic could not read." : "Files the snapshot does not hold are deleted.",
       "Containers that use the volume stop meanwhile.",
       "Darkpanel first takes a pre-restore snapshot of the volume.",
@@ -304,7 +305,7 @@ function RestoreForm({ hostId, of, hidden, onCancel, onPlanned }: { hostId: stri
           </AlertDescription>
         </Alert>
       )}
-      {partOfVolume && <p className="text-sm">A folder of a volume is restored as a copy. Only a whole volume goes back in place.</p>}
+      {partOfVolume && <p className="text-sm">Part of a volume is restored as a copy. Only a whole volume goes back in place.</p>}
       {other !== null && (
         <ModeChoice
           modes={["copy", other]}
@@ -416,13 +417,15 @@ const TOAST = "restore-ended"
 // is begun. Its text can be longer than the window: the change's page has it all.
 const lasting = (said: ReactNode) => ({ id: TOAST, description: <span className="line-clamp-15">{said}</span>, duration: Infinity, closeButton: true })
 
-function Result({ mode, output }: { mode: Mode; output: unknown }) {
+function Result({ hostId, mode, output }: { hostId: string; mode: Mode; output: unknown }) {
   if (mode === "copy") {
     const copy = output as RestoredCopy
     return (
       <>
         <p className="text-sm">{`${formatBytes(copy.size)} restored to:`}</p>
-        <p className="font-mono text-xs wrap-anywhere">{copy.path}</p>
+        <p className="font-mono text-xs wrap-anywhere">
+          <CopyPath hostId={hostId} path={copy.path} />
+        </p>
       </>
     )
   }
@@ -460,7 +463,7 @@ function Result({ mode, output }: { mode: Mode; output: unknown }) {
 
 // Progress follows a restore that was applied. One dialog holds its states, so
 // the focus stays on its button and the status is read out when it changes.
-function Progress({ mode, snapshot, ended, onClose }: { mode: Mode; snapshot: RestoreOf["snapshot"]; ended: Change | null; onClose: () => void }) {
+function Progress({ hostId, mode, snapshot, ended, onClose }: { hostId: string; mode: Mode; snapshot: RestoreOf["snapshot"]; ended: Change | null; onClose: () => void }) {
   const failure = ended === null ? null : changeError(ended)
   const done = ended !== null && failure === null
   const minutes = useMinutes(ended === null)
@@ -484,7 +487,7 @@ function Progress({ mode, snapshot, ended, onClose }: { mode: Mode; snapshot: Re
             </>
           )}
           {ended === null && <p className="text-sm">You can close this dialog. The restore goes on; while this page is open, a message tells how it ends.</p>}
-          {done && ended.output !== null && <Result mode={mode} output={ended.output} />}
+          {done && ended.output !== null && <Result hostId={hostId} mode={mode} output={ended.output} />}
         </div>
         <DialogFooter>
           <Button variant={done ? "default" : "outline"} onClick={onClose}>
@@ -541,6 +544,7 @@ export function Restore({ hostId, of, onClose }: { hostId: string; of: RestoreOf
   if (run !== null && !left) {
     return (
       <Progress
+        hostId={hostId}
         mode={run.mode}
         snapshot={run.snapshot}
         ended={ended}

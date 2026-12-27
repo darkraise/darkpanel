@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react"
-import { useInfiniteQuery } from "@tanstack/react-query"
-import { ChevronRight, Folder } from "lucide-react"
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query"
+import { ChevronRight, DatabaseBackup, Folder } from "lucide-react"
 import { Link, useLocation, useParams, useSearchParams } from "react-router"
 import { Button } from "darkraise-ui/components/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { readAction } from "@/api/client"
 import { MorePages, ReadState } from "@/components/section"
-import { StatusPill } from "@/components/visual/status-pill"
+import { SectionHeader } from "@/components/visual/section-header"
 import { formatBytes, formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback } from "@/lib/return-focus"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
 import { useCanOnHost } from "@/session/can"
-import { backupsKey, KIND_TEXT, shortId, type Snapshot, type SnapshotEntry } from "./backups"
+import { backupsKey, KIND_TEXT, shortId, sourceName, type Snapshot, type SnapshotEntry } from "./backups"
 import { Restore, type RestoreOf } from "./restore-dialog"
 
 interface Listing {
@@ -22,8 +22,36 @@ interface Listing {
 
 const TYPE_TEXT: Record<string, string> = { dir: "Folder", file: "File", symlink: "Link" }
 
-function search(path: string): string {
-  return path === "/" ? "" : `?path=${encodeURIComponent(path)}`
+const search = (path: string) => `?path=${encodeURIComponent(path)}`
+const childOf = (path: string, name: string) => `${path === "/" ? "" : path}/${name}`
+
+const DOCKER_VOLUMES = "/var/lib/docker/volumes"
+
+// sourceOf is where to look for what the snapshot holds, and the folder that its plan
+// names, if it is one: above it there is only the way to it.
+function sourceOf(s: Snapshot | null): { from: string; until?: string } {
+  if (s === null) return { from: "/" }
+  if (s.kind === "volume") return { from: `${DOCKER_VOLUMES}/${sourceName(s)}` }
+  const sources = s.source.split(", ")
+  if (sources.some((p) => !p.startsWith("/"))) return { from: "/" }
+  // A source can be a file, which only the folder above it lists.
+  const [first = [], ...others] = sources.map((p) => p.split("/").slice(1, -1))
+  const shared = first.filter((_, i) => others.every((o) => first.slice(0, i + 1).join("/") === o.slice(0, i + 1).join("/")))
+  return { from: `/${shared.join("/")}`, until: others.length === 0 ? s.source : undefined }
+}
+
+// startOf is the first folder of a snapshot with more in it than the way to the next one.
+async function startOf(row: Snapshot | null, list: (path: string) => Promise<Listing>): Promise<string> {
+  const { from, until } = sourceOf(row)
+  const guessed = from === "/" ? null : await list(from).catch(() => null)
+  const right = guessed !== null && guessed.entries.length > 0
+  let path = right ? from : "/"
+  let { entries, cursor = "" } = right ? guessed : await list(path)
+  while (path !== until && cursor === "" && entries.length === 1 && entries[0]!.type === "dir") {
+    path = childOf(path, entries[0]!.name)
+    ;({ entries, cursor = "" } = await list(path))
+  }
+  return path
 }
 
 // crumbs are the folders from the snapshot's root down to path.
@@ -40,51 +68,68 @@ function rowOf(state: unknown, id: string): Snapshot | null {
 }
 
 // SnapshotBrowser lists one folder of a snapshot at a time; the folder is in
-// the address, so Back goes to the one before.
+// the address, so Back goes to the one before. Without one it is where startOf leads.
 export function SnapshotBrowser({ hostId }: { hostId: string }) {
   const { repo = "", snapshot = "" } = useParams()
   const [params] = useSearchParams()
   const { state } = useLocation() as { state: unknown }
-  const path = params.get("path") ?? "/"
+  const row = rowOf(state, snapshot)
+  const client = useQueryClient()
+  const keyOf = (folder: string) => backupsKey(hostId, "snapshot.ls", repo, snapshot, folder)
+  const read = (folder: string, cursor = "") => readAction<Listing>("backups.snapshot.ls", 1, { repo, snapshot, path: folder, ...(cursor !== "" && { cursor }) }, hostId)
+  const asked = params.get("path")
+  const start = useQuery({
+    queryKey: backupsKey(hostId, "snapshot.start", repo, snapshot),
+    queryFn: () =>
+      startOf(row, async (folder) => {
+        const page = await read(folder)
+        client.setQueryData<InfiniteData<Listing, string>>(keyOf(folder), { pages: [page], pageParams: [""] })
+        return page
+      }),
+    enabled: asked === null,
+    staleTime: Infinity,
+  })
+  const found = asked ?? start.data
+  const path = found ?? "/"
   const list = useInfiniteQuery({
-    queryKey: backupsKey(hostId, "snapshot.ls", repo, snapshot, path),
+    queryKey: keyOf(path),
     initialPageParam: "",
-    queryFn: ({ pageParam }) => readAction<Listing>("backups.snapshot.ls", 1, { repo, snapshot, path, ...(pageParam !== "" && { cursor: pageParam }) }, hostId),
+    queryFn: ({ pageParam }) => read(path, pageParam),
     getNextPageParam: (last) => ((last.cursor ?? "") === "" ? undefined : last.cursor),
     // A snapshot never changes.
     staleTime: Infinity,
+    enabled: found !== undefined,
   })
+  const pages = found === undefined ? undefined : list.data?.pages
   const admin = useCanOnHost("admin")
   const [restoring, setRestoring] = useState<RestoreOf | null>(null)
   useFocusFallback(restoring !== null)
   // The followed link is gone from the new folder's list, so the path's last
   // part takes the focus.
   const here = useRef<HTMLSpanElement>(null)
-  const before = useRef(path)
+  const before = useRef(found)
   useEffect(() => {
-    if (before.current === path) return
-    before.current = path
-    here.current?.focus()
-  }, [path])
+    if (before.current === found) return
+    if (before.current !== undefined) here.current?.focus()
+    before.current = found
+  }, [found])
 
   const trail = crumbs(path)
-  const entries = list.data?.pages.flatMap((p) => p.entries) ?? []
-  const row = rowOf(state, snapshot)
+  const entries = pages?.flatMap((p) => p.entries) ?? []
   const note = row === null ? "" : [row.plan ?? "", KIND_TEXT[row.kind], formatTime(row.time)].filter((t) => t !== "").join(", ")
+  const title = `Snapshot ${shortId(snapshot)}`
+  const restore = (folder: string) => setRestoring({ repo, snapshot: row ?? { id: snapshot }, folder })
   const sizeOf = (e: SnapshotEntry) => (e.type === "file" ? formatBytes(e.size) : "—")
   return (
-    <div className="flex flex-col gap-4">
-      <Link to={`/hosts/${encodeURIComponent(hostId)}/backups`} className="self-start text-sm underline-offset-4 hover:underline">
-        Back to backups
-      </Link>
-      <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold" tabIndex={-1} {...{ [FALLBACK_FOCUS]: "" }}>{`Snapshot ${shortId(snapshot)}`}</h2>
-        {note !== "" && <p className="text-sm wrap-anywhere text-muted-foreground">{note}</p>}
-        {row?.incomplete === true && (
-          <div>
-            <StatusPill status="warn" label="Incomplete" />
-          </div>
-        )}
+    <div className="flex flex-col gap-6">
+      <div role="group" aria-label={title} tabIndex={-1} className="rounded-md outline-none" {...{ [FALLBACK_FOCUS]: "" }}>
+        <SectionHeader
+          icon={DatabaseBackup}
+          title={title}
+          status={row?.incomplete === true ? { status: "warn", label: "Incomplete" } : undefined}
+          description={note === "" ? undefined : note}
+          breadcrumbs={[{ label: "Backups", to: `/hosts/${encodeURIComponent(hostId)}/backups` }]}
+        />
       </div>
       <nav aria-label="Path" className="flex flex-wrap items-center gap-1 font-mono text-sm">
         {trail.map((c, i) => (
@@ -104,8 +149,8 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
           </span>
         ))}
       </nav>
-      <ReadState what="the folder" read={list} />
-      {list.data === undefined ? null : entries.length === 0 ? (
+      <ReadState what="the folder" read={found === undefined ? start : list} />
+      {pages === undefined ? null : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">This folder is empty.</p>
       ) : (
         <div className={STACKED_FRAME}>
@@ -116,6 +161,11 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
                 <TableHead>Type</TableHead>
                 <TableHead>Size</TableHead>
                 <TableHead>Modified</TableHead>
+                {admin && (
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody className={STACKED_BODY}>
@@ -123,7 +173,7 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
                 <TableRow key={e.name} className={STACKED_ROW}>
                   <TableCell data-label="Name" className={`max-w-[40ch] min-w-40 whitespace-normal wrap-anywhere ${STACKED_CELL}`}>
                     {e.type === "dir" ? (
-                      <Link to={{ search: search(`${path === "/" ? "" : path}/${e.name}`) }} state={state} className="inline-flex items-start gap-1.5 font-mono text-xs underline-offset-4 hover:underline">
+                      <Link to={{ search: search(childOf(path, e.name)) }} state={state} className="inline-flex items-start gap-1.5 font-mono text-xs underline-offset-4 hover:underline">
                         <Folder aria-hidden className="size-3.5 shrink-0 translate-y-0.5 text-muted-foreground" />
                         {`${e.name}/`}
                       </Link>
@@ -140,6 +190,15 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
                   <TableCell data-label="Modified" className={`whitespace-nowrap ${STACKED_CELL}`}>
                     {formatTime(e.mtime)}
                   </TableCell>
+                  {admin && (
+                    <TableCell className={STACKED_CELL}>
+                      <div className="flex w-full justify-end">
+                        <Button size="sm" variant="outline" aria-label={`Restore ${e.name}`} onClick={() => restore(childOf(path, e.name))}>
+                          Restore
+                        </Button>
+                      </div>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -147,9 +206,9 @@ export function SnapshotBrowser({ hostId }: { hostId: string }) {
         </div>
       )}
       <MorePages shown={entries.length} thing="entries" list={list} />
-      {admin && list.data !== undefined && (
+      {admin && pages !== undefined && (
         <div className="flex justify-end">
-          <Button variant="outline" onClick={() => setRestoring({ repo, snapshot: row ?? { id: snapshot }, folder: path })}>
+          <Button variant="outline" onClick={() => restore(path)}>
             {path === "/" ? "Restore this snapshot" : "Restore this folder"}
           </Button>
         </div>

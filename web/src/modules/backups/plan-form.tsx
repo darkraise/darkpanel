@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
+import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
@@ -77,7 +78,8 @@ interface VolumeRowProps {
 
 function VolumeRow({ index, name, usedBy, mountedBy, gone, picked, stop, onPick, onStop }: VolumeRowProps) {
   const id = `plan-volume-${index}`
-  const whose = !gone && UNNAMED.test(name) ? (mountedBy.length > 0 ? `An unnamed volume of ${listed(mountedBy)}.` : "An unnamed volume that no container uses now.") : null
+  const unnamed = UNNAMED.test(name)
+  const whose = !gone && unnamed ? (mountedBy.length > 0 ? `An unnamed volume of ${listed(mountedBy)}.` : "An unnamed volume that no container uses now.") : null
   const described = [whose !== null && `${id}-whose`, gone && `${id}-note`].filter((d) => d !== false).join(" ")
   const note = gone ? "Not on this host now." : stop ? stopNote(usedBy) : null
   return (
@@ -85,8 +87,8 @@ function VolumeRow({ index, name, usedBy, mountedBy, gone, picked, stop, onPick,
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <Checkbox id={id} checked={picked} onCheckedChange={(on) => onPick(on === true)} aria-describedby={described || undefined} />
-          <Label id={`${id}-name`} htmlFor={id} className="min-w-0 font-mono text-xs wrap-anywhere">
-            {name}
+          <Label id={`${id}-name`} htmlFor={id} title={unnamed ? name : undefined} className="min-w-0 font-mono text-xs wrap-anywhere">
+            {unnamed ? name.slice(0, 12) : name}
           </Label>
         </div>
         {picked && (
@@ -135,6 +137,7 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   const storedMinutes = String(Math.ceil(storedTimeout / 60))
   const [minutes, setMinutes] = useState(storedMinutes)
   const [submitted, setSubmitted] = useState(false)
+  const [leftShown, setLeftShown] = useState(false)
 
   const wanted = schedule.trim()
   const settled = useSettled(wanted, 400)
@@ -164,7 +167,13 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
   })
 
   // What the plan names and the host no longer has stays listed, to be unpicked.
-  const volumeNames = [...new Set([...(plan?.sources.volumes ?? []).map((v) => v.name), ...(onHost.data?.volumes ?? []).map((v) => v.name)])].sort()
+  const mounted = (name: string) => onHost.data?.volumes.some((v) => v.name === name && v.containers.length > 0) === true
+  const planned = (plan?.sources.volumes ?? []).map((v) => v.name)
+  const all = [...new Set([...planned, ...(onHost.data?.volumes ?? []).map((v) => v.name)])].sort()
+  // One that nobody named and no container uses is hardly what is looked for.
+  const left = all.filter((n) => UNNAMED.test(n) && !mounted(n) && !planned.includes(n))
+  const first = (n: string) => (UNNAMED.test(n) ? 2 : 0) + (mounted(n) ? 0 : 1)
+  const volumeNames = [...all.filter((n) => !left.includes(n)).sort((a, b) => first(a) - first(b)), ...(leftShown ? left : [])]
   const running = containers.data && new Set(containers.data.containers.filter((c) => ["running", "paused", "restarting"].includes(c.state)).map((c) => c.name))
   const instanceNames = [...new Set([...(plan?.sources.instances ?? []), ...(managed.data?.instances ?? []).map((i) => i.name)])].sort()
 
@@ -277,7 +286,14 @@ export function PlanForm({ hostId, hostName, repos, plan, hidden, onCancel, onRe
           </ul>
         )}
         <ReadState what="the volumes" read={onHost} loading={<Note id="plan-volumes-note">Loading the volumes…</Note>} />
-        {onHost.data !== undefined && volumeNames.length === 0 && <Note id="plan-volumes-note">No Docker volume on this host.</Note>}
+        {left.length > 0 && !leftShown && (
+          <div>
+            <Button type="button" size="sm" variant="outline" onClick={() => setLeftShown(true)}>
+              {left.length === 1 ? "Show 1 unnamed volume that is not in use" : `Show ${left.length} unnamed volumes that are not in use`}
+            </Button>
+          </div>
+        )}
+        {onHost.data !== undefined && all.length === 0 && <Note id="plan-volumes-note">No Docker volume on this host.</Note>}
       </div>
       <div role="group" aria-labelledby="plan-instances" className="flex flex-col gap-2">
         <span id="plan-instances" className="text-sm font-medium">

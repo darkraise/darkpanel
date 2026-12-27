@@ -90,7 +90,7 @@ export function memberSession(allHosts: Scope | "" = ""): Session {
 // change pages provide their own host scope.
 export function renderWithProviders(
   ui: ReactElement,
-  { path = "/", session = adminSession, hostScope = "admin" }: { path?: string; session?: Session | null; hostScope?: Scope | "" } = {},
+  { path = "/", session = adminSession, hostScope = "admin" }: { path?: string | { pathname: string; state: unknown }; session?: Session | null; hostScope?: Scope | "" } = {},
 ): RenderResult & { client: QueryClient } {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const sessionValue = { status: "ready" as const, session, loggedOut: false, ended: false, setSession: () => undefined, logout: async () => undefined }

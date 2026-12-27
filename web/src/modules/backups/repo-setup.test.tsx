@@ -534,8 +534,8 @@ describe("a repository that is set up again", () => {
     expect(taken(calls)).toBe(0)
     expect(document.body.innerHTML).not.toContain(PASTED)
     for (const gone of ["Password not held by Darkpanel", "No new credentials", "Set up again"]) expect(screen.queryByText(gone)).toBeNull()
-    // The heading of the tab, or of the card when the new list came late.
-    await waitFor(() => expect(["Backups", "Repository"]).toContain(document.activeElement?.textContent))
+    // The header of the tab, or the heading of the card when the new list came late.
+    await waitFor(() => expect(["Backups", "Repository"]).toContain(document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent))
   })
 
   test("a wrong password is told at its field, and leaving gives the focus back to the button", async () => {

@@ -1,21 +1,23 @@
 import { useEffect, useRef, useState } from "react"
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
-import { DatabaseBackup, MoreHorizontal, RotateCw } from "lucide-react"
+import { CalendarClock, DatabaseBackup, MoreHorizontal, RotateCw } from "lucide-react"
 import { Link } from "react-router"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
-import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Label } from "darkraise-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "darkraise-ui/components/select"
 import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { ApiError, errorMessage, HOSTS_QUERY_KEY, listHosts, readAction } from "@/api/client"
 import { ChangeDialog } from "@/components/change-dialog"
+import { DeleteItem } from "@/components/delete-item"
 import { Loading, MorePages, ReadState, SectionTitle, Truncated } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { InfoTip } from "@/components/visual/info-tip"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { DESTINATIONS_QUERY_KEY, isAt, KIND_LABELS, listDestinations, type DestinationKind } from "@/lib/backup-destinations"
 import { useChangeEnd } from "@/lib/change-output"
@@ -25,7 +27,8 @@ import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_H
 import { applied } from "@/lib/users"
 import { isAdmin, useCanOnHost } from "@/session/can"
 import { useSession } from "@/session/use-session"
-import { backupsKey, KIND_TEXT, planStatus, shortId, snapshotPath, sourceName, sourcesSummary, type BackupPlan, type Repo, type RestoredCopy, type Snapshot, type SnapshotPage } from "./backups"
+import { backupsKey, KIND_TEXT, plansStatus, planStatus, shortId, snapshotPath, sourceName, sourcesSummary, type BackupPlan, type Repo, type RestoredCopy, type Snapshot, type SnapshotPage } from "./backups"
+import { CopyPath } from "./copy-path"
 import { revealKit } from "./kit"
 import { PlanForm } from "./plan-form"
 import { RecoveryKitDialog } from "./recovery-kit"
@@ -62,12 +65,12 @@ function RepoMenu({ repo, plans, onPick }: { repo: Repo; plans: number; onPick: 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
         <DropdownMenuItem onSelect={() => pick("reveal")}>Reveal recovery kit</DropdownMenuItem>
-        <DropdownMenuItem disabled={plans > 0} onSelect={() => pick("forget")}>
+        <DeleteItem disabled={plans > 0} onSelect={() => pick("forget")}>
           <span className="flex flex-col">
             Forget
             {plans > 0 && <span className="text-xs">{`Used by ${plans} ${plans === 1 ? "plan" : "plans"}`}</span>}
           </span>
-        </DropdownMenuItem>
+        </DeleteItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -171,8 +174,8 @@ function PlanMenu({ plan, onPick, onEdit }: { plan: BackupPlan; onPick: (p: Pend
     plan.enabled
       ? ["Disable", { action: "backups.plan.disable", title: `Disable ${s}`, input: { slug: s }, done: `${s} disabled` }]
       : ["Enable", { action: "backups.plan.enable", title: `Enable ${s}`, input: { slug: s }, done: `${s} enabled` }],
-    ["Delete", { action: "backups.plan.delete", title: `Delete ${s}`, input: { slug: s }, done: `${s} deleted`, note: "The plan stops. The snapshots it made stay, and no run removes them any more." }],
   ]
+  const remove = { action: "backups.plan.delete", title: `Delete ${s}`, input: { slug: s }, done: `${s} deleted`, note: "The plan stops. The snapshots it made stay, and no run removes them any more." }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -186,6 +189,7 @@ function PlanMenu({ plan, onPick, onEdit }: { plan: BackupPlan; onPick: (p: Pend
             {label}
           </DropdownMenuItem>
         ))}
+        <DeleteItem onSelect={() => pick(remove)}>Delete</DeleteItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -233,7 +237,14 @@ function PlansTable({ plans, operator, admin, onPick, onEdit, onRuns }: { plans:
                   {nextRun(p)}
                 </TableCell>
                 <TableCell data-label="Last run" className={STACKED_CELL}>
-                  <StatusPill status={status} label={label} icon={p.running ? RotateCw : undefined} live />
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 @max-3xl:justify-end">
+                    <StatusPill status={status} label={label} icon={p.running ? RotateCw : undefined} live />
+                    {(p.lastRunAt ?? "") !== "" && (
+                      <span className="whitespace-nowrap text-muted-foreground" title={formatTime(p.lastRunAt ?? null)}>
+                        {p.running ? `Last ${formatAgo(p.lastRunAt ?? "").toLowerCase()}` : formatAgo(p.lastRunAt ?? "")}
+                      </span>
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell className={STACKED_CELL}>
                   <div className="flex w-full justify-end gap-1">
@@ -439,7 +450,9 @@ function RestoredCopies({ hostId, onDelete }: { hostId: string; onDelete?: (r: R
                     {what(r)}
                   </TableCell>
                   <TableCell data-label="Path on the host" className={`max-w-[52ch] min-w-60 whitespace-normal ${STACKED_CELL}`}>
-                    <span className="min-w-0 font-mono text-xs wrap-anywhere @max-3xl:text-right">{r.path}</span>
+                    <span className="min-w-0 font-mono text-xs wrap-anywhere @max-3xl:text-right">
+                      <CopyPath hostId={hostId} path={r.path} />
+                    </span>
                   </TableCell>
                   <TableCell data-label="Size" className={`whitespace-nowrap ${STACKED_CELL}`}>
                     {formatBytes(r.size)}
@@ -577,8 +590,8 @@ export function BackupsPage({ hostId }: { hostId: string }) {
   let body
   if (repos.data?.repos.length === 0) {
     body = (
-      <EmptyState
-        icon={<DatabaseBackup aria-hidden />}
+      <Empty
+        icon={DatabaseBackup}
         title="No repository on this host"
         description={admin && !fleetAdmin ? "Ask a fleet admin to set up a repository." : "A repository holds this host's snapshots at a backup destination."}
         action={fleetAdmin ? setUp : undefined}
@@ -592,7 +605,6 @@ export function BackupsPage({ hostId }: { hostId: string }) {
             <RepoCard key={r.destination} repo={r} plans={usedBy(r)} outOfDate={outOfDate(r)} {...standing(r)} admin={admin} onPick={(repo, p) => void pickRepo(repo, p)} />
           ))}
         </div>
-        {fleetAdmin && names.data?.destinations.some((d) => !taken.includes(d.id)) === true && <div className="flex justify-end">{setUp}</div>}
         {revealError !== null && (
           <Alert variant="destructive" role="alert">
             <AlertDescription>{`Couldn't reveal the recovery kit: ${revealError}`}</AlertDescription>
@@ -602,7 +614,7 @@ export function BackupsPage({ hostId }: { hostId: string }) {
           <SectionTitle id="backup-plans" title="Plans" action={admin && plans.data !== undefined && plans.data.plans.length > 0 ? addPlan : undefined} />
           <ReadState what="the backup plans" read={plans} loading={<Loading label="Loading the plans" />} />
           {plans.data === undefined ? null : plans.data.plans.length === 0 ? (
-            <EmptyState title="No backup plans yet" description="A plan backs up paths, volumes and databases on a schedule." action={admin ? addPlan : undefined} />
+            <Empty icon={CalendarClock} title="No backup plans yet" description="A plan backs up paths, volumes and databases on a schedule." action={admin ? addPlan : undefined} />
           ) : (
             <>
               <PlansTable plans={plans.data.plans} operator={operator} admin={admin} onPick={setPending} onEdit={(plan) => setForm({ plan })} onRuns={openRuns} />
@@ -633,9 +645,14 @@ export function BackupsPage({ hostId }: { hostId: string }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="sr-only" tabIndex={-1} {...{ [FALLBACK_FOCUS]: "" }}>
-        Backups
-      </h2>
+      <div role="group" aria-label="Backups" tabIndex={-1} className="rounded-md outline-none" {...{ [FALLBACK_FOCUS]: "" }}>
+        <SectionHeader
+          icon={DatabaseBackup}
+          title="Backups"
+          status={plansStatus(plans.data?.plans ?? [])}
+          actions={taken.length > 0 && fleetAdmin && names.data?.destinations.some((d) => !taken.includes(d.id)) === true ? setUp : undefined}
+        />
+      </div>
       <ReadState what="the repositories" read={repos} />
       {body}
       {setup !== null && (

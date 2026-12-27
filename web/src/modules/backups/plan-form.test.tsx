@@ -129,13 +129,18 @@ describe("a new plan", () => {
   test("a volume without a name says whose it is", async () => {
     const [used, spare] = ["0a".repeat(32), "0b".repeat(32)]
     render({ [VOLUMES]: { body: { volumes: [volume(used, ["blog-web-1"]), volume(spare, []), volume("named", ["blog-db-1"])] } } })
-    await add(userEvent.setup())
+    const user = userEvent.setup()
+    await add(user)
     const said = async (name: string) => {
       const box = await screen.findByRole("checkbox", { name })
       return document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent
     }
-    expect(await said(used)).toBe("An unnamed volume of blog-web-1.")
-    expect(await said(spare)).toBe("An unnamed volume that no container uses now.")
+    expect(await said(used.slice(0, 12))).toBe("An unnamed volume of blog-web-1.")
+    const shown = () => within(screen.getByRole("group", { name: "Volumes" })).getAllByRole("checkbox").map((b) => screen.getByText((_, el) => el?.getAttribute("for") === b.id).textContent)
+    expect(shown()).toEqual(["named", used.slice(0, 12)])
+    await user.click(screen.getByRole("button", { name: "Show 1 unnamed volume that is not in use" }))
+    expect(shown()).toEqual(["named", used.slice(0, 12), spare.slice(0, 12)])
+    expect(await said(spare.slice(0, 12))).toBe("An unnamed volume that no container uses now.")
     expect(await said("named")).toBeUndefined()
   })
 
