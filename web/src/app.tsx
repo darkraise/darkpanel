@@ -7,16 +7,13 @@ import { globalPages, moduleRegistry } from "@/modules/registry"
 import type { GlobalPage } from "@/modules/types"
 import { AlertsPage } from "@/pages/alerts"
 import { AuditPage } from "@/pages/audit"
-import { BackupDestinationsPage } from "@/pages/backup-destinations"
 import { ChangePage } from "@/pages/change"
 import { EnrollPage } from "@/pages/enroll"
 import { GroupsPage } from "@/pages/groups"
 import { HostPage } from "@/pages/host"
 import { HostsPage } from "@/pages/hosts"
 import { LoginPage } from "@/pages/login"
-import { NotificationsPage } from "@/pages/notifications"
 import { RolloutsPage } from "@/pages/rollouts"
-import { SignInSettingsPage } from "@/pages/sign-in-settings"
 import { TailnetDevicesPage } from "@/pages/tailnet-devices"
 import { TokensPage } from "@/pages/tokens"
 import { UsersPage } from "@/pages/users"
@@ -39,6 +36,14 @@ const M14DnsBoards = import.meta.env.DEV ? lazy(() => import("@/boards/m14-dns-b
 const M14DockerBoards = import.meta.env.DEV ? lazy(() => import("@/boards/m14-docker-nftables-boards").then((m) => ({ default: m.M14DockerBoards }))) : null
 
 const SECURITY: GlobalPage = { path: "security", label: "Security", routes: lazy(() => import("@/pages/security").then((m) => ({ default: m.SecurityPage }))) }
+
+// The settings that an admin seldom opens load when they are opened, as the start of the
+// page has a size limit (web/bundle_size_test.go).
+const SELDOM_SETTINGS: GlobalPage[] = [
+  { path: "settings/sign-in", label: "Sign-in", routes: lazy(() => import("@/pages/sign-in-settings").then((m) => ({ default: m.SignInSettingsPage }))) },
+  { path: "settings/notifications", label: "Notifications", routes: lazy(() => import("@/pages/notifications").then((m) => ({ default: m.NotificationsPage }))) },
+  { path: "settings/backup-destinations", label: "Backup destinations", routes: lazy(() => import("@/pages/backup-destinations").then((m) => ({ default: m.BackupDestinationsPage }))) },
+]
 
 function GlobalPageView({ page }: { page: GlobalPage }) {
   const PageRoutes = page.routes
@@ -166,9 +171,9 @@ export function App() {
           <Route path="settings/devices" element={<TailnetDevicesPage />} />
           <Route path="settings/users" element={<RequireAdmin><UsersPage /></RequireAdmin>} />
           <Route path="settings/groups" element={<RequireAdmin><GroupsPage /></RequireAdmin>} />
-          <Route path="settings/sign-in" element={<RequireAdmin><SignInSettingsPage /></RequireAdmin>} />
-          <Route path="settings/notifications" element={<RequireAdmin><NotificationsPage /></RequireAdmin>} />
-          <Route path="settings/backup-destinations" element={<RequireAdmin><BackupDestinationsPage /></RequireAdmin>} />
+          {SELDOM_SETTINGS.map((page) => (
+            <Route key={page.path} path={page.path} element={<RequireAdmin><GlobalPageView page={page} /></RequireAdmin>} />
+          ))}
           {globalPages(moduleRegistry).map((page) => (
             <Route key={page.path} path={`${page.path}/*`} element={<RequireAdmin><GlobalPageView page={page} /></RequireAdmin>} />
           ))}
