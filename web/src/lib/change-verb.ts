@@ -19,6 +19,10 @@ const LOSES: Partial<Record<string, string>> = {
 const NAMED: Partial<Record<string, { label: string; destructive: boolean }>> = {
   "docker.registry.logout": { label: "Remove", destructive: true },
   "fail2ban.ban.remove": { label: "Unban", destructive: false },
+  "headscale.server.unpublish": { label: "Stop publishing", destructive: true },
+  "npm.admin.unexpose": { label: "Stop publishing", destructive: true },
+  "tailscale.node.logout": { label: "Log out", destructive: true },
+  "wireguard.host.clear": { label: "Remove", destructive: true },
 }
 
 // verbOf is the verb on the button that applies action, and whether it takes something away.

@@ -80,7 +80,7 @@ test("an action that asks for the typed name applies only after it is typed", as
   const { calls } = tchRender(action, {}, { [`POST /api/v1/hosts/h1/actions/${action}/v1/plan`]: { body: tchPlan(action, { confirmation: "web-1" }) } })
   const dialog = await screen.findByRole("dialog", { name: "Change the node" })
   const user = userEvent.setup()
-  const apply = await within(dialog).findByRole("button", { name: "Apply" })
+  const apply = await within(dialog).findByRole("button", { name: "Log out" })
   expect(apply.hasAttribute("disabled")).toBe(true)
   expect(within(dialog).queryByLabelText("Revert after (seconds)")).toBeNull()
   await user.type(within(dialog).getByLabelText("Type web-1 to confirm"), "web-1")
@@ -102,7 +102,7 @@ test.each([
   const dialog = await screen.findByRole("dialog", { name: "Change the node" })
   await within(dialog).findByLabelText("Planned changes")
   if (blocked) expect((await within(dialog).findByText(TCH_DOWN)).textContent).toBe(TCH_DOWN)
-  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply" }).hasAttribute("disabled")).toBe(blocked))
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: blocked ? "Log out" : "Apply" }).hasAttribute("disabled")).toBe(blocked))
 })
 
 test("closing the dialog reports the close and refetches only that host's resources", async () => {

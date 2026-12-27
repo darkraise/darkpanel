@@ -28,7 +28,7 @@ test("an event does not ask the host again; Check now and a change that is made 
   await waitFor(() => expect(asked()).toBe(2))
 
   await user.click(screen.getByRole("button", { name: "Remove old-site" }))
-  await user.click(await screen.findByRole("button", { name: "Apply" }))
+  await user.click(await screen.findByRole("button", { name: "Remove" }))
   await waitFor(() => expect(asked()).toBe(3))
   expect(calls.find((c) => c.path.endsWith("wireguard.host.clear/v1/plan"))!.body).toEqual({ input: { network: hostDetails.default.others[0]!.network, hostId: "h1" } })
 })

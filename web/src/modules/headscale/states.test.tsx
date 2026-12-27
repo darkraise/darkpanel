@@ -194,7 +194,7 @@ test.each([
   if (steps === 2) {
     const first = await screen.findByRole("dialog", { name: titles[0] })
     expect(within(first).getByText(/^Step 1 of 2\./)).toBeTruthy()
-    await press("Apply")
+    await press("Stop publishing")
   }
   const last = titles[steps - 1]!
   const form = await screen.findByRole("dialog", { name: last })
