@@ -234,7 +234,7 @@ func (e *Engine) check(ctx context.Context, p core.Principal, planID string, opt
 		return nil, nil, errcode.New(errcode.PlanStateChanged,
 			"the apply names another parent change or step than the plan; plan again")
 	}
-	if typedConfirmation(def.Spec) && opts.Confirmation != pl.confirmation {
+	if typedConfirmation(def.Spec) && pl.confirmation != "" && opts.Confirmation != pl.confirmation {
 		return nil, nil, errcode.New(errcode.PlanConfirmationNeeded,
 			fmt.Sprintf("type the confirmation phrase %q to apply", pl.confirmation))
 	}

@@ -76,7 +76,7 @@ describe("A35 UX-1 invite flow", () => {
     stubFetch({
       [read("core.user.directory")]: () => out({ users: invited ? [dirUser({ username: "admin", role: "admin" }), noor] : [dirUser({ username: "admin", role: "admin" })] }),
       [read("core.group.list")]: out({ groups }),
-      [route("core.user.invite", "plan")]: { body: makePlan("core.user.invite", { confirmation: "noor" }) },
+      [route("core.user.invite", "plan")]: { body: makePlan("core.user.invite", { confirmation: null }) },
       [route("core.user.invite", "apply")]: () => {
         invited = true
         return { body: makeChange("core.user.invite", { user: noor, token: "tok-secret-123", expiresAt: "2026-11-26T09:40:00Z" }) }
@@ -90,8 +90,9 @@ describe("A35 UX-1 invite flow", () => {
     await user.type(within(form).getByLabelText("Username"), "noor")
     await user.click(within(form).getByRole("button", { name: "Review change" }))
     const change = await screen.findByRole("dialog", { name: "Invite noor" })
-    await user.type(await within(change).findByLabelText("Type noor to confirm"), "noor")
-    await user.click(within(change).getByRole("button", { name: "Apply" }))
+    const apply = within(change).getByRole<HTMLButtonElement>("button", { name: "Apply" })
+    await waitFor(() => expect(apply.disabled).toBe(false))
+    await user.click(apply)
     const link = await screen.findByRole("dialog", { name: "Enrollment link for noor" })
     expect(within(link).getByText(/tok-secret-123/)).toBeTruthy()
     expect(within(link).getByRole("button", { name: "Copy" })).toBeTruthy()

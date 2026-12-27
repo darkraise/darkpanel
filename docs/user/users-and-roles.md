@@ -83,9 +83,9 @@ each one.
    it may use and a role for each, or choose a role on all hosts.
 3. Optionally enter the email an OIDC sign-in should match and the tailnet
    login a Tailscale sign-in should match ([Sign-in methods](sign-in.md)).
-4. Review the plan, type the username to confirm, and apply it. Darkpanel
-   shows the enrollment link once, with the date it expires, 72 hours later.
-   Copy it and send it to the user. The link starts with the address you
+4. Review the plan and apply it. For an admin, type the username to confirm.
+   Darkpanel shows the enrollment link once, with the date it expires, 72 hours
+   later. Copy it and send it to the user. The link starts with the address you
    opened the panel at. One at `127.0.0.1` or `localhost` opens only on a
    computer with an [SSH tunnel](install.md#reach-the-web-interface) to the same
    port: for anyone else, put an address that they can reach in its place, such
@@ -104,7 +104,8 @@ An invited user always enrolls through the link: Tailscale sign-in never
 activates an invite.
 
 From the CLI, `darkpanel user invite --username <name> --role member` invites
-a user; it asks you to type the username, or takes `--confirmation <name>`.
+a user. With `--role admin` it asks you to type the username, or takes
+`--confirmation <name>`.
 Give its grants in the `--input` JSON:
 
 ```json

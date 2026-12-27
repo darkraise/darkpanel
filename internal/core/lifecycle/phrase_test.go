@@ -53,6 +53,10 @@ func TestTypedConfirmationPhraseIsOptional(t *testing.T) {
 	if v, err := f.eng.Apply(ctx, alice, quiet.PlanID, core.ApplyOptions{}); err != nil || v.State != core.StateCompleted {
 		t.Errorf("apply of a plan without a phrase: %+v, %v", v, err)
 	}
+	// A caller that always sends one, since an earlier release asked for it.
+	if v, err := f.eng.Apply(ctx, alice, f.plan(alice, refPhrase, `{"ask":false}`).PlanID, core.ApplyOptions{Confirmation: "restart it"}); err != nil || v.State != core.StateCompleted {
+		t.Errorf("apply with a phrase that the plan does not ask: %+v, %v", v, err)
+	}
 	asks := f.plan(alice, refPhrase, `{"ask":true}`)
 	if asks.Confirmation != "restart it" {
 		t.Fatalf("plan with a phrase asks %q", asks.Confirmation)

@@ -252,6 +252,18 @@ func TestUserActionsRefuseUnknownUsers(t *testing.T) {
 	wantCode(t, err, errcode.InvalidInput)
 }
 
+// Only an admin's invitation asks for the name: a member's gives little and is cancelled.
+func TestUserInviteAsksTheNameOfAnAdmin(t *testing.T) {
+	e := newTestEnv(t)
+	e.activeUser("alice")
+	for role, want := range map[string]string{auth.RoleMember: "", auth.RoleAdmin: "bob"} {
+		pv, err := e.plan(root, "core.user.invite", InviteInput{Username: "bob", Role: role})
+		if err != nil || pv.Confirmation != want {
+			t.Errorf("inviting a %s asks for %q (%v), want %q", role, pv.Confirmation, err, want)
+		}
+	}
+}
+
 func TestUserInviteRefusesATakenIdentityAtPlan(t *testing.T) {
 	e := newTestEnv(t)
 	e.activeUser("alice")

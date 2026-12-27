@@ -370,7 +370,12 @@ func (h userInvite) Plan(ctx context.Context, env core.Env, in InviteInput) (cor
 	diff = append(diff,
 		core.DiffLine{Op: "+", Text: "an enrollment link, shown once and valid 72 hours"},
 		core.DiffLine{Op: " ", Text: "undone by cancelling the invitation"})
-	return core.PlanOutcome{Diff: diff, Guards: []core.Guard{guard}, StateHash: stateHash(state...), Confirmation: in.Username}, nil
+	out := core.PlanOutcome{Diff: diff, Guards: []core.Guard{guard}, StateHash: stateHash(state...)}
+	// A member's invitation takes nothing away and can be cancelled; an admin can do anything.
+	if in.Role == auth.RoleAdmin {
+		out.Confirmation = in.Username
+	}
+	return out, nil
 }
 
 func (h userInvite) Apply(ctx context.Context, _ core.Env, in InviteInput) (Invitation, error) {
