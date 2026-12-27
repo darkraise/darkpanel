@@ -114,6 +114,7 @@ sign in without a code.
 
 | The login page says | Why |
 |---|---|
+| Your session ended. A change that you had not applied yet was not made. | The session ran out, or was ended elsewhere, while a page was open. The sign-in leads back to that page. |
 | No Darkpanel user is linked to this account. Ask an admin to add you. | No user has that email or tailnet login. |
 | This sign-in method is off. Use your username, password and code. | An admin turned the method off. |
 | The sign-in was refused. Try again, or use your username, password and code. | The provider or the tailnet check failed, the controller's host is not in a network of Tailscale, the user is disabled, the provider account is linked to another user, or the device is neither remembered nor allowed to ask for the code. An invited user must enroll first when OIDC requires the code; Tailscale never signs in an invited user. |

@@ -10,14 +10,14 @@ import { useSession } from "./use-session"
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient()
-  const [state, setState] = useState<SessionState>({ status: "loading", session: null, loggedOut: false })
+  const [state, setState] = useState<SessionState>({ status: "loading", session: null, loggedOut: false, ended: false })
   const loggingOut = useRef(false)
 
   const replaceSession = useCallback(
     (session: Session | null, loggedOut: boolean) => {
       setCsrfToken(session?.csrfToken ?? null)
       if (session === null) client.clear()
-      setState({ status: "ready", session, loggedOut })
+      setState((last) => ({ status: "ready", session, loggedOut, ended: session === null && !loggedOut && (last.ended || last.session !== null) }))
     },
     [client],
   )

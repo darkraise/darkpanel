@@ -1,10 +1,12 @@
 import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { Route, Routes } from "react-router"
 import { expect, test } from "vitest"
 import { request } from "@/api/client"
 import type { Session } from "@/api/types"
 import { renderWithProviders, stubFetch, type StubResponse } from "@/test/utils"
-import { SessionProvider } from "./session"
+import { LoginPage } from "@/pages/login"
+import { RequireSession, SessionProvider } from "./session"
 import { useSession } from "./use-session"
 
 function sessionWith(csrfToken: string): Session {
@@ -69,6 +71,48 @@ test("a failing re-probe ends the session", async () => {
   await userEvent.setup().click(await screen.findByRole("button", { name: "Send" }))
   await screen.findByText("signed out")
   expect(probes).toBe(2)
+})
+
+test("a session that ended under an open page is told on the sign-in page, and a logout is not", async () => {
+  let live = true
+  const refused = { status: 401, body: { type: "about:blank", title: "Auth", status: 401, detail: "log in", code: "auth.required" } }
+  stubFetch({
+    "GET /api/v1/auth/session": () => (live ? { body: sessionWith("csrf-1") } : refused),
+    "POST /api/v1/actions/core.host.list/v1/read": () => (live ? { body: { output: { hosts: [] } } } : refused),
+    "POST /api/v1/ping": () => (live ? { status: 204 } : refused),
+    "POST /api/v1/auth/logout": { status: 204 },
+  })
+  const told = /^Your session ended\./
+  function LogOut() {
+    const { logout } = useSession()
+    return <button onClick={() => void logout()}>Log out here</button>
+  }
+  const show = () =>
+    renderWithProviders(
+      <SessionProvider>
+        <Sender />
+        <LogOut />
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<RequireSession>Signed in</RequireSession>} />
+        </Routes>
+      </SessionProvider>,
+      { path: "/alerts" },
+    )
+  const user = userEvent.setup()
+  const first = show()
+  await screen.findByText("Signed in")
+  live = false
+  await user.click(screen.getByRole("button", { name: "Send" }))
+  expect(await screen.findByText(told)).toBeTruthy()
+  first.unmount()
+
+  live = true
+  show()
+  await screen.findByText("Signed in")
+  await user.click(screen.getByRole("button", { name: "Log out here" }))
+  await screen.findByRole("heading", { name: "Sign in" })
+  expect(screen.queryByText(told)).toBeNull()
 })
 
 function Switcher() {

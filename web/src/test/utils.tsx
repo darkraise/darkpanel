@@ -93,7 +93,7 @@ export function renderWithProviders(
   { path = "/", session = adminSession, hostScope = "admin" }: { path?: string; session?: Session | null; hostScope?: Scope | "" } = {},
 ): RenderResult & { client: QueryClient } {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  const sessionValue = { status: "ready" as const, session, loggedOut: false, setSession: () => undefined, logout: async () => undefined }
+  const sessionValue = { status: "ready" as const, session, loggedOut: false, ended: false, setSession: () => undefined, logout: async () => undefined }
   const result = render(
     <MemoryRouter initialEntries={[path]}>
       <Providers client={client}>

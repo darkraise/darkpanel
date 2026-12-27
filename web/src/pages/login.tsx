@@ -142,7 +142,7 @@ function CodeStep({ username, remember, onSession, onBack }: { username: string 
 }
 
 export function LoginPage() {
-  const { status, session, setSession } = useSession()
+  const { status, session, ended, setSession } = useSession()
   const [params] = useSearchParams()
   const outcome = useSignInOutcome()
   const [error, setError] = useState<string | null>(null)
@@ -221,6 +221,11 @@ export function LoginPage() {
       {notice !== undefined && (
         <Alert ref={noticeRef} tabIndex={-1} variant="destructive" role="alert" className="focus-visible:outline-2 focus-visible:outline-ring">
           <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      )}
+      {notice === undefined && ended && (
+        <Alert role="status">
+          <AlertDescription>Your session ended. A change that you had not applied yet was not made.</AlertDescription>
         </Alert>
       )}
       {who !== undefined &&
