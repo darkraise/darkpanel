@@ -355,6 +355,31 @@ func TestCheckForgetsReferencesNoLongerUsed(t *testing.T) {
 	}
 }
 
+// A registry refuses an image that it does not have, and the Compose files tell that a
+// project builds it.
+func TestCheckKnowsWhatAProjectBuildsUnderAName(t *testing.T) {
+	h, k := icHost(t)
+	icImage(h, "infra:1", icDigest('d'), "")
+	icContainer(h, "shop-cache-1", "infra:1", icLabels("shop"))
+	icContainer(h, "alone", "infra:1", nil)
+	look := func(service string) ImageReference {
+		t.Helper()
+		h.files["/srv/shop/compose.yaml"] = dkFile{Mode: 0o644, Data: []byte("services: {cache: " + service + "}\n")}
+		return icRef(t, icCheck(t, h, k, `{"force":true}`), "infra:1")
+	}
+	if r := look("{image: infra:1}"); r.Status != imagecheck.Unknown || r.Reason != imagecheck.ReasonNotFound {
+		t.Errorf("an image that no registry has: %+v, want unknown", r)
+	}
+	if r := look("{build: ., image: infra:1}"); r.Status != imagecheck.Local || r.Reason != "" {
+		t.Errorf("the same built by a project: %+v, want local", r)
+	}
+	// It is pushed to a registry as well.
+	icImage(h, "infra:1", icDigest('d'), icDigest('e'))
+	if r := look("{build: ., image: infra:1}"); r.Status != imagecheck.UpdateAvailable {
+		t.Errorf("a built image that a registry has too: %+v, want its answer", r)
+	}
+}
+
 // Under the containerd store an older Engine says of an image that the host built
 // what it says of a pulled one. The Compose files tell that a project builds it.
 func TestCheckKnowsWhatAProjectBuilds(t *testing.T) {

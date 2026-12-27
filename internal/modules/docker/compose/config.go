@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -199,11 +198,12 @@ func Profiles(files ...[]byte) map[string][]string {
 
 // BuiltHere are the services that files, the Compose files of a project in
 // their order, give a build and no image: Compose names what it builds for them
-// itself, and no registry has it. It resolves nothing, so a service that
-// extends another one, which may have an image, is left out, and there is none
-// when a file is no YAML.
-func BuiltHere(files ...[]byte) map[string]bool {
-	built, named := map[string]bool{}, map[string]bool{}
+// itself, and no registry has it. named are those with a build and an image, or
+// that extend another one, which may have one: what is built for them may be in
+// a registry too. It resolves nothing, and there is none of either when a file
+// is no YAML.
+func BuiltHere(files ...[]byte) (unnamed, named map[string]bool) {
+	built, called := map[string]bool{}, map[string]bool{}
 	for _, file := range files {
 		dec := yaml.NewDecoder(bytes.NewReader(file))
 		for {
@@ -217,16 +217,24 @@ func BuiltHere(files ...[]byte) map[string]bool {
 			if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
 				break
 			} else if err != nil {
-				return nil
+				return nil, nil
 			}
 			for name, s := range doc.Services {
 				built[name] = built[name] || !s.Build.IsZero()
-				named[name] = named[name] || !s.Image.IsZero() || !s.Extends.IsZero()
+				called[name] = called[name] || !s.Image.IsZero() || !s.Extends.IsZero()
 			}
 		}
 	}
-	maps.DeleteFunc(built, func(name string, is bool) bool { return !is || named[name] })
-	return built
+	unnamed, named = map[string]bool{}, map[string]bool{}
+	for name, is := range built {
+		switch {
+		case is && called[name]:
+			named[name] = true
+		case is:
+			unnamed[name] = true
+		}
+	}
+	return unnamed, named
 }
 
 // ImageName is the image a service runs: its image member, else

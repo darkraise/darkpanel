@@ -195,6 +195,10 @@ func (h imagesCheckHandler) Read(ctx context.Context, env core.Env, in ImagesChe
 				failed = engineError("image", ref, err)
 			}
 		case present:
+			// A registry refuses what it does not have like what it keeps back.
+			if users[ref].named && r.Status == imagecheck.Unknown && (r.Reason == imagecheck.ReasonSignIn || r.Reason == imagecheck.ReasonNotFound) {
+				r = imagecheck.Result{Ref: ref, Status: imagecheck.Local, CheckedAt: now}
+			}
 			results = append(results, r)
 		}
 	}
@@ -248,6 +252,9 @@ type refUsers struct {
 	// built says that each container of it is of a service that its project
 	// builds under a name of Compose's own.
 	built bool
+	// named says that a container of it is of a service that its project builds
+	// under a name which the files give.
+	named bool
 }
 
 // referenceUsers returns each normalised reference the containers and the
@@ -263,7 +270,8 @@ func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []docke
 		}
 		users[ref].images = append(users[ref].images, images...)
 	}
-	withContainers, built := map[string]bool{}, map[string]map[string]bool{}
+	withContainers := map[string]bool{}
+	built, named := map[string]map[string]bool{}, map[string]map[string]bool{}
 	for _, c := range containers {
 		project := c.Labels[projectLabelName]
 		withContainers[project] = true
@@ -278,14 +286,14 @@ func (k dk) referenceUsers(ctx context.Context, env core.Env, containers []docke
 			if _, read := built[files]; !read {
 				built[files] = nil
 				if texts, all := k.composeFiles(files); all {
-					built[files] = compose.BuiltHere(texts...)
+					built[files], named[files] = compose.BuiltHere(texts...)
 				}
 			}
 			// The files are those of now, and the container can be older.
 			service := c.Labels[serviceLabel]
 			here := built[files][service] && builtName(ref, project, service) && (users[ref] == nil || users[ref].built)
 			add(ref, project, c.ImageID)
-			users[ref].built = here
+			users[ref].built, users[ref].named = here, users[ref].named || named[files][service]
 		}
 	}
 	rows, err := listProjects(ctx, env.DB)
