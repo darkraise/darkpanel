@@ -29,6 +29,7 @@ import {
   MODE_PATTERN,
   normalPath,
   parentPath,
+  statFile,
   uploadFile,
   type FileChange,
   type FileInfo,
@@ -50,6 +51,13 @@ interface Uploading {
   size: number
   sent: number
   abort: AbortController
+}
+
+// Replacing is an upload that waits on a yes, as the host has a file of its name.
+interface Replacing {
+  dir: string
+  file: File
+  old: FileInfo
 }
 
 const filesKey = (hostId: string, path: string) => ["files", hostId, path] as const
@@ -291,6 +299,33 @@ function UploadProgress({ up }: { up: Uploading }) {
   )
 }
 
+function ReplaceDialog({ replacing: { dir, file, old }, onClose, onReplace }: { replacing: Replacing; onClose: () => void; onReplace: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="break-all">{`Replace ${file.name}?`}</DialogTitle>
+          <DialogDescription className="break-all">{`${dir} has a file of this name. Its content is lost.`}</DialogDescription>
+        </DialogHeader>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-muted-foreground">On the host</dt>
+          <dd>{`${formatSize(old.size)}, changed ${formatTime(old.modified)}`}</dd>
+          <dt className="text-muted-foreground">Your file</dt>
+          <dd>{`${formatSize(file.size)}, changed ${formatTime(new Date(file.lastModified).toISOString())}`}</dd>
+        </dl>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="destructive" onClick={onReplace}>
+            Replace
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 // FilesView is the console's file manager (UI-5, UX-9): the directory in
 // ?path=, so back and deep links work, a page of at most 2000 entries with
 // Show more, and row menus whose writes are disabled on protected paths.
@@ -301,6 +336,7 @@ export function FilesView({ hostId }: { hostId: string }) {
   const [editing, setEditing] = useState<{ path: string; size: number } | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const [uploading, setUploading] = useState<Uploading | null>(null)
+  const [replacing, setReplacing] = useState<Replacing | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const foot = useRef<HTMLSpanElement>(null)
   const [shownPath, setShownPath] = useState(path)
@@ -313,7 +349,7 @@ export function FilesView({ hostId }: { hostId: string }) {
     if (editing === null || !dirty) setEditing(null)
     else setLeaving(path !== parentPath(editing.path))
   }
-  useFocusFallback(pending !== null || editing !== null)
+  useFocusFallback(pending !== null || editing !== null || replacing !== null)
 
   const list = useInfiniteQuery({
     queryKey: filesKey(hostId, path),
@@ -347,13 +383,19 @@ export function FilesView({ hostId }: { hostId: string }) {
     else setPending({ op: p, dir: path, entry })
   }
 
-  async function startUpload(file: File) {
-    const up: Uploading = { name: file.name, dir: path, size: file.size, sent: 0, abort: new AbortController() }
+  // The list can be old or cut short, so the host is asked whether the name is taken.
+  async function startUpload(dir: string, file: File, replace = false) {
+    const up: Uploading = { name: file.name, dir, size: file.size, sent: 0, abort: new AbortController() }
     setUploading(up)
     try {
-      await uploadFile(hostId, path, file, (sent) => setUploading((u) => (u === null ? u : { ...u, sent })), up.abort.signal)
+      const old = replace ? null : await statFile(hostId, childPath(dir, file.name), up.abort.signal)
+      if (old?.type === "file") {
+        setReplacing({ dir, file, old })
+        return
+      }
+      await uploadFile(hostId, dir, file, (sent) => setUploading((u) => (u === null ? u : { ...u, sent })), up.abort.signal)
       toast.success(`Uploaded ${file.name}`)
-      refresh(path)
+      refresh(dir)
     } catch (err) {
       if (up.abort.signal.aborted) toast(`Upload of ${file.name} cancelled`)
       else toast.error(`Couldn't upload ${file.name}`, { description: errorMessage(err) })
@@ -421,7 +463,7 @@ export function FilesView({ hostId }: { hostId: string }) {
           onChange={(e) => {
             const file = e.target.files?.[0]
             e.target.value = ""
-            if (file !== undefined) void startUpload(file)
+            if (file !== undefined) void startUpload(path, file)
           }}
         />
       </div>
@@ -510,6 +552,16 @@ export function FilesView({ hostId }: { hostId: string }) {
             </div>
           )}
         </>
+      )}
+      {replacing !== null && (
+        <ReplaceDialog
+          replacing={replacing}
+          onClose={() => setReplacing(null)}
+          onReplace={() => {
+            setReplacing(null)
+            void startUpload(replacing.dir, replacing.file, true)
+          }}
+        />
       )}
       {pending !== null && (
         <OpDialog

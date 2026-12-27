@@ -1229,6 +1229,7 @@ for (const theme of THEMES) {
       await page.getByRole("button", { name: "Discard changes", exact: true }).click()
 
       await page.route(/\/files\/read/, (route) => (new URL(route.request().url()).searchParams.get("path") === "/etc" ? route.fulfill({ status: 200, contentType: "text/plain", body: "" }) : route.fallback()))
+      await page.route(/\/files\/stat/, (route) => route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Not found", status: 404, detail: "does not exist", code: "not_found" }) }))
       await page.route(/\/files\/upload/, () => {})
       await page.getByTestId("upload-picker").setInputFiles({ name: "backup-2026-11-27.tar", mimeType: "application/x-tar", buffer: Buffer.alloc(4 * 1024 * 1024, 1) })
       await expect(page.getByText("Uploading backup-2026-11-27.tar to /etc", { exact: true })).toBeVisible()

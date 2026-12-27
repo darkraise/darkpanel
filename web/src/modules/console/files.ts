@@ -53,6 +53,16 @@ export function listFiles(hostId: string, path: string, cursor: string): Promise
   return request<DirPage>("GET", filesUrl(hostId, "list", cursor === "" ? { path } : { path, cursor }))
 }
 
+// statFile is the entry at path as the host has it now, or null when there is none.
+export async function statFile(hostId: string, path: string, signal?: AbortSignal): Promise<FileInfo | null> {
+  try {
+    return await request<FileInfo>("GET", filesUrl(hostId, "stat", { path }), undefined, signal)
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "not_found") return null
+    throw err
+  }
+}
+
 export async function readText(hostId: string, path: string): Promise<TextFile> {
   const res = await rawRequest("GET", filesUrl(hostId, "read", { path }))
   return { text: await res.text(), sha256: res.headers.get("Darkpanel-Sha256") ?? "" }

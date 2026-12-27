@@ -103,7 +103,8 @@ it instead. **Unsaved changes** shows while the text differs from what was
 last saved.
 
 **Upload** sends a file of at most 512 MiB with a progress bar, and is refused
-when the host would keep less than 64 MiB free. A host runs at most 2 uploads
+when the host would keep less than 64 MiB free. When the folder on the host has a
+file of that name, the page asks before it replaces it. A host runs at most 2 uploads
 and downloads at once (`console.limit`). Deleting a folder deletes what it
 holds, and asks you to type its path exactly.
 

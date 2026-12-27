@@ -53,6 +53,39 @@ function render(routes: Record<string, StubHandler>, path = "/etc") {
   return calls
 }
 
+class FakeXhr {
+  static sent: FakeXhr[] = []
+  upload: { onprogress: ((e: { loaded: number }) => void) | null } = { onprogress: null }
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onabort: (() => void) | null = null
+  status = 0
+  responseText = ""
+  url = ""
+  headers: Record<string, string> = {}
+  body: unknown = null
+  open(_method: string, url: string) {
+    this.url = url
+  }
+  setRequestHeader(k: string, v: string) {
+    this.headers[k] = v
+  }
+  getResponseHeader() {
+    return null
+  }
+  send(body: unknown) {
+    this.body = body
+    FakeXhr.sent.push(this)
+  }
+  abort = vi.fn(() => this.onabort?.())
+}
+
+function stubUploads(): FakeXhr[] {
+  FakeXhr.sent = []
+  vi.stubGlobal("XMLHttpRequest", FakeXhr)
+  return FakeXhr.sent
+}
+
 async function menuOf(name: string) {
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }))
@@ -319,33 +352,7 @@ describe("navigation and states", () => {
   })
 
   test("upload shows progress and Cancel, which aborts it", async () => {
-    const sent: FakeXhr[] = []
-    class FakeXhr {
-      upload: { onprogress: ((e: { loaded: number }) => void) | null } = { onprogress: null }
-      onload: (() => void) | null = null
-      onerror: (() => void) | null = null
-      onabort: (() => void) | null = null
-      status = 0
-      responseText = ""
-      url = ""
-      headers: Record<string, string> = {}
-      body: unknown = null
-      open(_method: string, url: string) {
-        this.url = url
-      }
-      setRequestHeader(k: string, v: string) {
-        this.headers[k] = v
-      }
-      getResponseHeader() {
-        return null
-      }
-      send(body: unknown) {
-        this.body = body
-        sent.push(this)
-      }
-      abort = vi.fn(() => this.onabort?.())
-    }
-    vi.stubGlobal("XMLHttpRequest", FakeXhr)
+    const sent = stubUploads()
     render({ [`GET ${FILES}/read`]: problem(422, "files.not_text", "Not a text file") })
     await screen.findByRole("table", { name: "Files in /etc" })
     const file = new File([new Uint8Array(100)], "backup.tar.gz")
@@ -373,6 +380,37 @@ describe("navigation and states", () => {
     second.responseText = "<html>proxy page</html>"
     second.onload?.()
     await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull())
+  })
+
+  test("an upload over a file of the host asks first, also when the list does not show it", async () => {
+    const sent = stubUploads()
+    const old = { ...filesDefault.entries[3], name: "new.txt", type: "file", size: 9 }
+    const calls = render({ [`GET ${FILES}/stat`]: { body: old }, [`GET ${FILES}/read`]: problem(422, "files.not_text", "Not a text file") })
+    const user = userEvent.setup()
+    await screen.findByRole("table", { name: "Files in /etc" })
+    const pick = () => user.upload(screen.getByTestId("upload-picker"), new File(["abc"], "new.txt"))
+    await pick()
+    let dialog = await screen.findByRole("dialog", { name: "Replace new.txt?" })
+    expect(within(dialog).getByText(/^9 B, changed/)).toBeTruthy()
+    expect(within(dialog).getByText(/^3 B, changed/)).toBeTruthy()
+    expect(query(calls.find((c) => c.path.includes("/stat"))!).get("path")).toBe("/etc/new.txt")
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(sent).toHaveLength(0)
+
+    await pick()
+    dialog = await screen.findByRole("dialog", { name: "Replace new.txt?" })
+    await user.click(within(dialog).getByRole("button", { name: "Replace" }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+  })
+
+  test("nothing is uploaded while the host cannot say whether the name is taken", async () => {
+    const sent = stubUploads()
+    render({ [`GET ${FILES}/stat`]: problem(503, "host.offline", "the host is offline") })
+    await screen.findByRole("table", { name: "Files in /etc" })
+    await userEvent.setup().upload(screen.getByTestId("upload-picker"), new File(["abc"], "new.txt"))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Upload" }).getAttribute("aria-disabled")).not.toBe("true"))
+    expect(sent).toHaveLength(0)
   })
 
   test("opening a file outside the step-up window asks a code once, then opens it", async () => {
