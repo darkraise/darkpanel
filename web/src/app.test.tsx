@@ -78,7 +78,7 @@ describe("app routes", () => {
   test.each([
     ["/audit", "Audit log"],
     ["/settings/tokens", "API tokens"],
-    ["/changes/c1", "core.token.create/v1"],
+    ["/changes/c1", "Create an API token"],
   ])("%s shows %s", async (path, title) => {
     stubServer({ body: session })
     renderWithProviders(<App />, { path })

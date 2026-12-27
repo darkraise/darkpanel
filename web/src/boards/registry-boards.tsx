@@ -1,14 +1,13 @@
 import { useId, useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Container, RotateCw, Square, Trash2 } from "lucide-react"
+import { Container, History, RotateCw, Square, Trash2 } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "darkraise-ui/components/card"
 import { DialogFooter } from "darkraise-ui/components/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
-import { PageHeader } from "darkraise-ui/layout"
 import { ApiError } from "@/api/client"
 import type { Change, Plan, Scope } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
@@ -19,6 +18,7 @@ import { Fact } from "@/components/visual/fact"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
+import { ACTION_TITLES } from "@/lib/action-titles"
 import { formatTime } from "@/lib/format"
 import { TAB_STRIP, useTabStrip } from "@/lib/tab-strip"
 import { STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -328,18 +328,23 @@ function FailedDeploy({ change, help = false }: { change: Change; help?: boolean
       <Tag>the change&apos;s page</Tag>
       <div className={PAGE}>
         <div>
-          <PageHeader breadcrumbs={[{ label: "Audit log", href: "/audit" }, { label: id }]} title={`${action}/v1`} description={`Change ${id}`} />
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-              <StatusPill status="error" label="Failed" />
-              <Stepper steps={STEPS} current="apply" failed />
-            </div>
+          <SectionHeader
+            level={1}
+            icon={History}
+            title={ACTION_TITLES[action] ?? action}
+            status={{ status: "error", label: "Failed" }}
+            breadcrumbs={[{ label: "Audit log", to: "/audit" }]}
+          />
+          <div className="flex flex-col gap-4 pt-6">
+            <Stepper steps={STEPS} current="apply" failed />
             <div className="flex flex-wrap gap-1">
-              <Fact label="Class" value={change.class} />
               <Fact label="Host" value={hostId!} mono />
               <Fact label="Actor" value={actor} mono />
+              <Fact label="Kind" value="Can be undone" />
               <Fact label="Created" value={formatTime(createdAt)} />
               <Fact label="Updated" value={formatTime(updatedAt)} />
+              <Fact label="Action" value={action} mono />
+              <Fact label="Change" value={id} mono />
             </div>
             <Alert variant="destructive">
               <AlertDescription>

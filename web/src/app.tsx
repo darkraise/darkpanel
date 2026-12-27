@@ -6,8 +6,6 @@ import { StepUpScope } from "@/components/step-up-dialog"
 import { globalPages, moduleRegistry } from "@/modules/registry"
 import type { GlobalPage } from "@/modules/types"
 import { AlertsPage } from "@/pages/alerts"
-import { AuditPage } from "@/pages/audit"
-import { ChangePage } from "@/pages/change"
 import { EnrollPage } from "@/pages/enroll"
 import { GroupsPage } from "@/pages/groups"
 import { HostPage } from "@/pages/host"
@@ -36,6 +34,9 @@ const M14DnsBoards = import.meta.env.DEV ? lazy(() => import("@/boards/m14-dns-b
 const M14DockerBoards = import.meta.env.DEV ? lazy(() => import("@/boards/m14-docker-nftables-boards").then((m) => ({ default: m.M14DockerBoards }))) : null
 
 const SECURITY: GlobalPage = { path: "security", label: "Security", routes: lazy(() => import("@/pages/security").then((m) => ({ default: m.SecurityPage }))) }
+
+const AUDIT: GlobalPage = { path: "audit", label: "Audit log", routes: lazy(() => import("@/pages/audit").then((m) => ({ default: m.AuditPage }))) }
+const CHANGE: GlobalPage = { path: "changes/:changeId", label: "the change", routes: lazy(() => import("@/pages/change").then((m) => ({ default: m.ChangePage }))) }
 
 // The settings that an admin seldom opens load when they are opened, as the start of the
 // page has a size limit (web/bundle_size_test.go).
@@ -164,9 +165,9 @@ export function App() {
             }
           />
           <Route path={SECURITY.path} element={<GlobalPageView page={SECURITY} />} />
-          <Route path="audit" element={<AuditPage />} />
+          <Route path={AUDIT.path} element={<GlobalPageView page={AUDIT} />} />
           <Route path="rollouts" element={<RolloutsPage />} />
-          <Route path="changes/:changeId" element={<ChangePage />} />
+          <Route path={CHANGE.path} element={<GlobalPageView page={CHANGE} />} />
           <Route path="settings/tokens" element={<TokensPage />} />
           <Route path="settings/devices" element={<TailnetDevicesPage />} />
           <Route path="settings/users" element={<RequireAdmin><UsersPage /></RequireAdmin>} />

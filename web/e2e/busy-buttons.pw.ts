@@ -53,6 +53,8 @@ test("Load older entries, up to the end of the log", async ({ page }) => {
   const page1 = { entries: [{ id: "a0", at: "2026-10-19T08:00:00Z", actor: "user:u1", hostId: null, action: "core.token.create", version: 1, phase: "apply", changeId: null, input: {}, result: "ok", errorCode: null, source: "127.0.0.1" }], nextBefore: "a0" }
   const older = await held(page, /core\.audit\.list\/v1\/read$/, (n) => ({ body: { output: { entries: page1.entries.map((e) => ({ ...e, id: `a${n}` })), nextBefore: n < 2 ? `a${n}` : null } } }))
   await page.goto(url("/audit"))
+  // The page is loaded on demand, for which a cold development server takes its time.
+  await page.getByRole("heading", { level: 1, name: "Audit log" }).waitFor()
   await expect.poll(older.asked).toBe(1)
   older.release()
   const button = await works(page, "Load older entries", older)

@@ -66,7 +66,7 @@ test("a completed change with no effects has no violations", async () => {
     "GET /api/v1/changes/c1": { body: cpaChange({ class: "revertible", state: "confirmed", error: null }) },
     "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
   })
-  await screen.findByText("This change recorded no effects.")
+  await screen.findByText("No single steps were recorded.")
   await expectNoAxeViolations(container)
 })
 
@@ -86,7 +86,7 @@ test("the resolve dialog has no violations, and Escape returns focus to the effe
   expect(focusedName()).toBe("Preview effect 1")
 })
 
-test("the page title names the change by the last eight characters of its id and is restored after", async () => {
+test("the page title names the change by the end of its id until its action is known, and is restored after", async () => {
   const id = "01JZ8Q4M6N3V7B2D5F9H1K0XYZ"
   document.title = "before"
   const { unmount } = cpaRender(
@@ -97,8 +97,8 @@ test("the page title names the change by the last eight characters of its id and
     `/changes/${id}`,
   )
   expect(document.title).toBe("Change 9H1K0XYZ · Darkpanel")
-  await screen.findByText("This change recorded no effects.")
-  expect(document.title).toBe("Change 9H1K0XYZ · Darkpanel")
+  await screen.findByText("No single steps were recorded.")
+  expect(document.title).toBe("cdx.rule.set · Darkpanel")
   unmount()
   expect(document.title).toBe("before")
 })

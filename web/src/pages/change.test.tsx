@@ -48,13 +48,13 @@ test("shows the change with its error, cause and links", async () => {
     "GET /api/v1/changes/c1": { body: cpgChange({ parentChangeId: "p9", repairedBy: "r7" }) },
     "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
   })
-  expect((await screen.findByRole("heading", { level: 1, name: "cdx.rule.set/v1" })).textContent).toBe("cdx.rule.set/v1")
+  expect((await screen.findByRole("heading", { level: 1, name: "cdx.rule.set" })).textContent).toBe("cdx.rule.set")
   expect(screen.getByText("Needs repair").textContent).toBe("Needs repair")
   expect(within(screen.getByRole("list", { name: "Progress" })).getByText("Apply").closest("li")?.getAttribute("data-status")).toBe("error")
   expect(screen.getByRole("alert").textContent).toBe("core.needs_repair: the provider's answer was lostCause: cloud.uncertain_outcome")
   expect(screen.getByRole("link", { name: "p9" }).getAttribute("href")).toBe("/changes/p9")
   expect(screen.getByRole("link", { name: "r7" }).getAttribute("href")).toBe("/changes/r7")
-  expect((await screen.findByText("This change recorded no effects.")).textContent).toBe("This change recorded no effects.")
+  expect((await screen.findByText("No single steps were recorded.")).textContent).toBe("No single steps were recorded.")
 })
 
 const VERIFY = { code: "core.verify_failed", message: "the service did not start" }
@@ -316,4 +316,19 @@ test.each([
   await user.keyboard("{Enter}")
   await waitFor(() => expect(button.isConnected).toBe(false))
   await waitFor(() => expect(document.activeElement).toBe(holder()))
+})
+
+test("a change says in words what it did to what, and keeps the ids as facts", async () => {
+  const calls = cpgRender({
+    "GET /api/v1/changes/c1": { body: cpgChange({ action: "backups.destination.delete", class: "irreversible", hostId: null, state: "completed", error: null, compensatedBy: null }) },
+    "GET /api/v1/changes/c1/effects": { body: { effects: [] } },
+    "POST /api/v1/actions/core.audit.list/v1/read": {
+      body: { output: { entries: [{ id: "a1", at: "2026-10-19T08:00:00Z", actor: "user:u1", hostId: null, action: "backups.destination.delete", version: 1, phase: "apply", changeId: "c1", input: { id: "01MAV42M6S6PQFAYGE0CDD61FR" }, object: "nas", result: "ok", errorCode: null, source: null }], nextBefore: null } },
+    },
+  })
+  await screen.findByRole("heading", { level: 1, name: "Delete a backup destination" })
+  expect((await screen.findByLabelText("Object: nas")).getAttribute("title")).toBe("01MAV42M6S6PQFAYGE0CDD61FR")
+  screen.getByLabelText("Kind: Cannot be undone")
+  screen.getByLabelText("Action: backups.destination.delete")
+  expect(calls.find((c) => c.path.includes("core.audit.list"))?.body).toEqual({ input: { changeId: "c1", limit: 20 } })
 })

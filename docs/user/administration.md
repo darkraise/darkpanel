@@ -275,15 +275,18 @@ see.
 
 - `core.audit.list`: `darkpanel audit list` needs `read`. It lists audit log
   entries, newest first, and you can filter them by `--actor`, `--host-id` or
-  `--action`. Secret fields are redacted when an entry is recorded. Below
+  `--action`, or name one change with `--change-id`. Secret fields are redacted when an entry is recorded. Below
   `admin`, the whole input reads `[redacted]` for an action that records what
   only admins may read, such as where backups go or what a monitor checks. The
   command leaves out some columns, which `--json` prints.
 
-In the web, the Audit log page names the user or token, the host and the object
-of each entry, and shows what is behind a name when you point at it. Where an
-action knows its object only by an id, the page shows the name as long as the
-object exists, and the id once it is deleted. Of a list, such as the hosts of a
+In the web, the Audit log page says in words what was done, day by day, and
+narrows the log to a host, a user and an action. **On host** leaves out what the
+controller did itself, such as adding a host. Each entry names the user or token,
+the host and the object, and shows what is behind a name when you point at it.
+Where an action knows its object only by an id, the page looks up the name. That
+of a deleted object comes from its deletion, where it had to be typed in; an
+object without a name keeps its id. Of a list, such as the hosts of a
 rollout, it shows the first three. The rest of an input is only in the command's
 list. An entry leads to its change, except for what root did with `sudo darkpanel
 user` on the controller's host: the web and the API do not show those changes.

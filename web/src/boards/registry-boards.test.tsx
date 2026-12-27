@@ -261,6 +261,7 @@ describe("the boards of the registry sign-ins", () => {
       { path: `/changes/${change.id}` },
     )
     await screen.findByRole("alert")
+    await screen.findByRole("heading", { level: 1, name: "Deploy a stack" })
     expect(drawn).toContain(change.error!.message)
     expect(container.textContent.slice(0, drawn.length)).toBe(drawn)
   }, 20_000)

@@ -45,7 +45,7 @@ export interface RepairResult { change?: Change; plan?: Plan }
 export interface ReleaseResult { change: Change; abandoned: Effect[] }
 export interface ActionAvailability { name: string; available: boolean; reason: string | null }
 export interface ModuleAvailability { module: string; available: boolean; reason: string | null; actions: ActionAvailability[] }
-export interface AuditEntry { id: string; at: string; actor: string; hostId: string | null; action: string; version: number; phase: string; changeId: string | null; input: unknown; result: string; errorCode: string | null; source: string | null }
+export interface AuditEntry { id: string; at: string; actor: string; hostId: string | null; action: string; version: number; phase: string; changeId: string | null; input: unknown; result: string; errorCode: string | null; source: string | null; object?: string | null }
 export interface AuditList { entries: AuditEntry[]; nextBefore: string | null }
 export interface ListenerState { tailscaleBound: boolean; message: string }
 export interface FieldError { path: string; message: string }

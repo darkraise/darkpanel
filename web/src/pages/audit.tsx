@@ -1,22 +1,27 @@
 import { useEffect, useRef, useState } from "react"
-import { Link } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { useInfiniteQuery } from "@tanstack/react-query"
-import { PageHeader } from "darkraise-ui/layout"
+import { History, SearchX } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
-import { EmptyState } from "darkraise-ui/components/empty-state"
+import { Button } from "darkraise-ui/components/button"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Timeline, TimelineConnector, TimelineContent, TimelineIndicator, TimelineItem, TimelineTime, TimelineTitle } from "darkraise-ui/components/timeline"
 import { errorMessage, readAction } from "@/api/client"
 import type { AuditEntry, AuditList } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { NoHosts } from "@/components/no-hosts"
+import { Empty } from "@/components/visual/empty"
 import { Fact } from "@/components/visual/fact"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusDot } from "@/components/visual/status-dot"
 import type { Status } from "@/components/visual/status"
-import { formatTime } from "@/lib/format"
+import { eventTitle, FILTERS, phaseText, useAbout, type About, type AuditFilter } from "@/lib/audited"
+import { formatClock, formatDay, formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
 import { useSeenHosts } from "@/lib/seen-hosts"
+import { useActionTitle } from "@/lib/use-action-title"
 import { useNames, type Names } from "@/lib/use-names"
+import { AuditFilters } from "./audit-filters"
 
 const PAGE_SIZE = 50
 
@@ -26,46 +31,23 @@ const RESULT: Record<string, { status: Status; label: string }> = {
   override: { status: "warn", label: "Overridden" },
 }
 
-// The members of an input that name what an action is about, the first of them
-// that an input has. No other member is shown: only the CLI prints whole inputs.
-const OBJECT = ["username", "name", "container", "containerId", "project", "stack", "unit", "service", "hostname", "domain", "network", "database", "image", "repo", "jail", "package", "moduleId", "slug", "volume", "registry", "tunnel", "device", "node", "destination", "user", "object", "names", "domains", "path", "id"]
-const MAX_LISTED = 3
-
-// textOf is a value of an input as text: a list by its first members.
-function textOf(value: unknown): string | undefined {
-  if (typeof value === "number") return String(value)
-  if (typeof value === "string") return value === "" ? undefined : value
-  if (!Array.isArray(value)) return undefined
-  const all = value.filter((v) => typeof v === "string")
-  if (all.length === 0) return undefined
-  const more = all.length - MAX_LISTED
-  return all.slice(0, MAX_LISTED).join(", ") + (more > 0 ? ` and ${more} more` : "")
-}
-
-// The object of an action and the hosts that a controller's own action names in
-// its input, since its entry has no host.
-function aboutOf(e: AuditEntry, names: Names): { object?: string; hosts?: string } {
-  if (typeof e.input !== "object" || e.input === null) return {}
-  const values = e.input as Record<string, unknown>
-  const hosts = [values.hostId, values.hosts, values.hostIds].flat().filter((id) => typeof id === "string" && id !== "")
-  const key = OBJECT.find((k) => textOf(values[k]) !== undefined)
-  const text = key === undefined ? undefined : textOf(values[key])
-  return {
-    object: key === "id" && text !== undefined ? names.named(e.action, text) : text,
-    hosts: textOf(hosts.map((id) => names.host(id as string))),
-  }
-}
-
 // The controller socket serves root on its host alone. The API answers for a
 // change made there as for one that does not exist, so a link would lead nowhere.
 function madeOnSocket(e: AuditEntry): boolean {
   return e.hostId === null && e.actor.startsWith("local:")
 }
 
-function Entry({ entry: e, names }: { entry: AuditEntry; names: Names }) {
-  const { object, hosts } = aboutOf(e, names)
+interface Words {
+  names: Names
+  about: (e: AuditEntry) => About
+  titleOf: (action: string) => string
+}
+
+function Entry({ entry: e, words: { names, about, titleOf } }: { entry: AuditEntry; words: Words }) {
+  const { object, id, hosts } = about(e)
   const result = RESULT[e.result] ?? { status: "off", label: e.result }
-  const action = `${e.action}/v${e.version}`
+  const title = eventTitle(e.action, titleOf)
+  const phase = phaseText(e)
   return (
     <TimelineItem>
       {/* The kit hides the indicator as decoration; here it carries the entry's result. */}
@@ -76,38 +58,68 @@ function Entry({ entry: e, names }: { entry: AuditEntry; names: Names }) {
       <TimelineContent>
         <TimelineTitle className="flex-wrap gap-x-2">
           {e.changeId === null || madeOnSocket(e) ? (
-            <span className="font-mono break-all">{action}</span>
+            <span className="wrap-anywhere">{title}</span>
           ) : (
-            <Link to={`/changes/${encodeURIComponent(e.changeId)}`} className="font-mono break-all underline-offset-4 hover:underline">
-              {action}
+            <Link to={`/changes/${encodeURIComponent(e.changeId)}`} className="py-0.5 wrap-anywhere underline underline-offset-4">
+              {title}
             </Link>
           )}
-          <span className="text-muted-foreground font-normal">{e.phase}</span>
+          {phase !== "" && <span className="font-normal text-muted-foreground">{phase}</span>}
         </TimelineTitle>
-        <div className="flex flex-wrap gap-1">
-          {object !== undefined && <Fact label="Object" value={object} mono />}
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+          {object !== undefined && <Fact label="Object" value={object} title={id} mono />}
           <Fact label="Actor" value={names.actor(e.actor)} title={e.actor} mono />
           {e.hostId !== null && <Fact label="Host" value={names.host(e.hostId)} title={e.hostId} mono />}
           {e.hostId === null && hosts !== undefined && <Fact label="Host" value={hosts} mono />}
           {e.errorCode !== null && <Fact label="Error" value={e.errorCode} mono />}
+          <TimelineTime dateTime={e.at} title={formatTime(e.at)} className="ms-1">
+            {formatClock(e.at)}
+          </TimelineTime>
+          <span className="ms-1 font-mono text-xs break-all text-muted-foreground">{e.action}</span>
         </div>
-        <TimelineTime dateTime={e.at}>{formatTime(e.at)}</TimelineTime>
       </TimelineContent>
     </TimelineItem>
   )
 }
 
+// byDay parts the entries where the day changes. The log is in the order in which the
+// controller received them, so a day can come twice.
+function byDay(entries: AuditEntry[]): { key: string; day: string; entries: AuditEntry[] }[] {
+  const days: { key: string; day: string; entries: AuditEntry[] }[] = []
+  for (const e of entries) {
+    const day = formatDay(e.at)
+    const last = days[days.length - 1]
+    if (last?.day === day) last.entries.push(e)
+    else days.push({ key: e.id, day, entries: [e] })
+  }
+  return days
+}
+
 function AuditBody() {
   const names = useNames()
-  const { none, ready } = useSeenHosts()
+  const titleOf = useActionTitle()
+  const { hosts, none, ready } = useSeenHosts()
+  const [params, setParams] = useSearchParams()
+  const filter = Object.fromEntries(FILTERS.map((name) => [name, params.get(name) ?? ""])) as AuditFilter
+  const filtered = FILTERS.some((name) => filter[name] !== "")
+  const narrow = (changed: Partial<AuditFilter>) =>
+    setParams(Object.entries({ ...filter, ...changed }).filter(([, value]) => value !== ""), { replace: true })
   const audit = useInfiniteQuery({
-    queryKey: ["audit"],
+    queryKey: ["audit", "list", filter],
     queryFn: ({ pageParam }) =>
-      readAction<AuditList>("core.audit.list", 1, pageParam === null ? { limit: PAGE_SIZE } : { limit: PAGE_SIZE, before: pageParam }),
+      readAction<AuditList>("core.audit.list", 1, {
+        limit: PAGE_SIZE,
+        ...(pageParam !== null && { before: pageParam }),
+        ...(filter.host !== "" && { hostId: filter.host }),
+        ...(filter.user !== "" && { actor: filter.user }),
+        ...(filter.action !== "" && { action: filter.action }),
+      }),
     enabled: ready,
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextBefore,
   })
+  const entries = audit.data?.pages.flatMap((page) => page.entries) ?? []
+  const about = useAbout(entries, names)
   // The last page takes the button away, so the text in its place takes the focus.
   const endRef = useRef<HTMLParagraphElement>(null)
   const [refocus, setRefocus] = useState(false)
@@ -119,54 +131,67 @@ function AuditBody() {
   }, [refocus, audit.hasNextPage])
 
   if (none) return <NoHosts />
-  if (audit.isPending) return <Spinner aria-label="Loading the audit log" />
-  if (audit.data === undefined) {
-    return (
+  if (!filtered && audit.isSuccess && entries.length === 0) return <Empty icon={History} title="No audit entries yet" heading="Audit entries" />
+  let body
+  if (audit.isPending) body = <Spinner aria-label="Loading the audit log" />
+  else if (audit.data === undefined)
+    body = (
       <Alert variant="destructive" role="alert">
         <AlertDescription>{errorMessage(audit.error)}</AlertDescription>
       </Alert>
     )
-  }
-  const entries = audit.data.pages.flatMap((page) => page.entries)
-  if (entries.length === 0) {
-    // darkraise-ui's EmptyState title is an h3, so a hidden h2 keeps the
-    // heading levels under the page's h1 from skipping one.
-    return (
-      <>
-        <h2 className="sr-only">Audit entries</h2>
-        <EmptyState title="No audit entries yet" />
-      </>
+  else if (entries.length === 0)
+    body = (
+      <Empty
+        icon={SearchX}
+        title="No entry matches"
+        heading="Audit entries"
+        action={
+          <Button variant="outline" onClick={() => narrow({ host: "", user: "", action: "" })}>
+            Clear the filters
+          </Button>
+        }
+      />
     )
-  }
   return (
     <div className="flex flex-col gap-4">
-      <Timeline aria-label="Timeline">
-        {entries.map((e) => (
-          <Entry key={e.id} entry={e} names={names} />
-        ))}
-      </Timeline>
-      {audit.isError && (
+      <AuditFilters hosts={hosts} filter={filter} onFilter={narrow} />
+      {body}
+      {byDay(entries).map(({ key, day, entries: ofDay }) => (
+        <section key={key} aria-labelledby={`day-${key}`} className="flex flex-col gap-3">
+          <h2 id={`day-${key}`} className="text-base font-semibold">
+            {day}
+          </h2>
+          <Timeline aria-labelledby={`day-${key}`}>
+            {ofDay.map((e) => (
+              <Entry key={e.id} entry={e} words={{ names, about, titleOf }} />
+            ))}
+          </Timeline>
+        </section>
+      ))}
+      {entries.length > 0 && audit.isError && (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{errorMessage(audit.error)}</AlertDescription>
         </Alert>
       )}
-      {audit.hasNextPage ? (
-        <BusyButton
-          variant="outline"
-          className="self-start"
-          busy={audit.isFetchingNextPage}
-          onClick={async () => {
-            const result = await audit.fetchNextPage()
-            setRefocus(!result.hasNextPage)
-          }}
-        >
-          Load older entries
-        </BusyButton>
-      ) : (
-        <p ref={endRef} tabIndex={-1} className="text-sm text-muted-foreground">
-          No older entries.
-        </p>
-      )}
+      {entries.length > 0 &&
+        (audit.hasNextPage ? (
+          <BusyButton
+            variant="outline"
+            className="self-start"
+            busy={audit.isFetchingNextPage}
+            onClick={async () => {
+              const result = await audit.fetchNextPage()
+              setRefocus(!result.hasNextPage)
+            }}
+          >
+            Load older entries
+          </BusyButton>
+        ) : (
+          <p ref={endRef} tabIndex={-1} className="text-sm text-muted-foreground">
+            No older entries.
+          </p>
+        ))}
     </div>
   )
 }
@@ -174,9 +199,9 @@ function AuditBody() {
 export function AuditPage() {
   usePageTitle("Audit log")
   return (
-    <>
-      <PageHeader title="Audit log" description="Who did what, newest first." />
+    <div className="flex flex-col gap-6">
+      <SectionHeader level={1} icon={History} title="Audit log" description="Who did what, newest first." />
       <AuditBody />
-    </>
+    </div>
   )
 }

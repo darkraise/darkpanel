@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { Link, useParams } from "react-router"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { PageHeader } from "darkraise-ui/layout"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Badge } from "darkraise-ui/components/badge"
 import { Button } from "darkraise-ui/components/button"
@@ -20,20 +19,23 @@ import {
   listEffects,
   listSteps,
   observeEffect,
+  readAction,
   resolveEffect,
   stepsQueryKey,
 } from "@/api/client"
-import type { Change, ChangeError, Effect, EffectKind, StateDoc } from "@/api/types"
+import type { AuditList, Change, ChangeError, Effect, EffectKind, StateDoc } from "@/api/types"
 import { PageNotFound } from "@/components/page-not-found"
 import { RegistryHelp } from "@/components/registry-help"
 import { Fact } from "@/components/visual/fact"
+import { SectionHeader } from "@/components/visual/section-header"
 import { StatusDot } from "@/components/visual/status-dot"
-import { StatusPill } from "@/components/visual/status-pill"
 import { Stepper } from "@/components/visual/stepper"
 import { statusText, type Status } from "@/components/visual/status"
+import { useAbout } from "@/lib/audited"
 import { stateLabel, stateStatus } from "@/lib/change-state"
 import { formatTime } from "@/lib/format"
 import { usePageTitle } from "@/lib/page-title"
+import { useActionTitle } from "@/lib/use-action-title"
 import { useNames } from "@/lib/use-names"
 import { hasWords, inWordsFor, ownWordsFor } from "@/lib/refusal"
 import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_HEAD, STACKED_ROW, STACKED_TABLE } from "@/lib/table"
@@ -153,26 +155,42 @@ function ChangeErrorAlert({ action, error }: { action: string; error: ChangeErro
   )
 }
 
+function classText({ class: kind, noUndo }: Change): string {
+  if (kind === "irreversible" || (kind === "compensable" && noUndo === true)) return "Cannot be undone"
+  if (kind === "compensable") return "Can be undone"
+  if (kind === "revertible") return "Reverts unless confirmed"
+  return kind === "composite" ? "Made of several steps" : stateLabel(kind)
+}
+
 function Summary({ change }: { change: Change }) {
   const names = useNames()
+  const titleOf = useActionTitle()
+  // The input, which says what the change is about, is in its entries of the audit log alone.
+  const log = useQuery({
+    queryKey: ["audit", "change", change.id],
+    queryFn: () => readAction<AuditList>("core.audit.list", 1, { changeId: change.id, limit: 20 }),
+  })
+  const entries = log.data?.entries ?? []
+  const about = useAbout(entries, names)
+  const { object, id, hosts } = entries.map(about).find((a) => a.object !== undefined || a.hosts !== undefined) ?? {}
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <StatusPill status={stateStatus(change.state)} label={stateLabel(change.state)} live />
-        <ChangeProgress {...change} />
-      </div>
+      <ChangeProgress {...change} />
       <div className="flex flex-wrap gap-1">
-        <Fact label="Class" value={change.class} />
-        {change.hostId === null ? <Fact label="Host" value="The controller" /> : <Fact label="Host" value={names.host(change.hostId)} title={change.hostId} mono />}
+        {object !== undefined && <Fact label="Object" value={object} title={id} mono />}
+        {change.hostId === null ? <Fact label="Host" value={hosts ?? "The controller"} /> : <Fact label="Host" value={names.host(change.hostId)} title={change.hostId} mono />}
         <Fact label="Actor" value={names.actor(change.actor)} title={change.actor} mono />
+        {change.compensatedBy === null && <Fact label="Kind" value={classText(change)} />}
         <Fact label="Created" value={formatTime(change.createdAt)} />
         <Fact label="Updated" value={formatTime(change.updatedAt)} />
         {change.revertDeadline !== null && <Fact label="Revert deadline" value={formatTime(change.revertDeadline)} />}
-        {change.owner !== null && <Fact label="Being worked on by" value={change.owner} />}
+        {change.owner !== null && <Fact label="Running now" value={stateLabel(change.owner)} />}
         {change.parentChangeId !== null && <LinkFact label="Step of" id={change.parentChangeId} />}
         {change.repairedBy !== null && <LinkFact label="Repaired by" id={change.repairedBy} />}
-        {change.repairOutcome !== null && <Fact label="Repair outcome" value={change.repairOutcome} />}
-        {change.compensatedBy !== null && <Fact label="Compensated by" value={change.compensatedBy} mono />}
+        {change.repairOutcome !== null && <Fact label="Repair outcome" value={stateLabel(change.repairOutcome)} />}
+        {change.compensatedBy !== null && <Fact label="Way back" value={titleOf(change.compensatedBy)} title={change.compensatedBy} />}
+        <Fact label="Action" value={change.action} mono />
+        <Fact label="Change" value={change.id} mono />
       </div>
       {change.error !== null && <ChangeErrorAlert action={change.action} error={change.error} />}
       {change.error !== null && <RegistryHelp error={change.error} hostId={change.hostId} />}
@@ -181,6 +199,7 @@ function Summary({ change }: { change: Change }) {
 }
 
 function Steps({ changeId }: { changeId: string }) {
+  const titleOf = useActionTitle()
   const steps = useQuery({ queryKey: stepsQueryKey(changeId), queryFn: () => listSteps(changeId) })
   if (steps.isPending) return <Spinner aria-label="Loading the steps" />
   if (steps.isError) {
@@ -214,7 +233,7 @@ function Steps({ changeId }: { changeId: string }) {
                   <span className="font-mono">{s.id}</span>
                 </TableCell>
                 <TableCell data-label="Action" className={STACKED_CELL}>
-                  <span className="font-mono">{s.action}</span>
+                  <span title={s.action}>{titleOf(s.action.replace(/\/v\d+$/, ""))}</span>
                 </TableCell>
                 <TableCell data-label="State" className={`whitespace-normal ${STACKED_CELL}`}>
                   <div className="min-w-0">
@@ -389,7 +408,7 @@ function Effects({ change }: { change: Change }) {
         </div>
       )}
       {effects.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">This change recorded no effects.</p>
+        <p className="text-sm text-muted-foreground">No single steps were recorded.</p>
       ) : (
         <div className={STACKED_FRAME}>
           <Table aria-label="Effects" ref={focusableScroller("Effects table")} className={STACKED_TABLE}>
@@ -444,9 +463,10 @@ function Effects({ change }: { change: Change }) {
 // can be resolved.
 export function ChangePage() {
   const { changeId = "" } = useParams()
+  const titleOf = useActionTitle()
   const change = useQuery({ queryKey: changeQueryKey(changeId), queryFn: () => getChange(changeId) })
   const missing = change.error instanceof ApiError && change.error.code === "change.not_found"
-  usePageTitle(missing ? "Change not found" : `Change ${changeId.slice(-8)}`)
+  usePageTitle(missing ? "Change not found" : change.data === undefined ? `Change ${changeId.slice(-8)}` : titleOf(change.data.action))
 
   if (change.isPending) return <Spinner aria-label="Loading the change" />
   if (missing) {
@@ -461,18 +481,18 @@ export function ChangePage() {
   }
   const c = change.data
   return (
-    <>
-      <PageHeader
-        breadcrumbs={[{ label: "Audit log", href: "/audit" }, { label: c.id }]}
-        title={`${c.action}/v${c.version}`}
-        description={`Change ${c.id}`}
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        level={1}
+        icon={History}
+        title={titleOf(c.action)}
+        status={{ status: stateStatus(c.state), label: stateLabel(c.state), live: true }}
+        breadcrumbs={[{ label: "Audit log", to: "/audit" }]}
       />
-      <div className="flex flex-col gap-6">
-        <Summary change={c} />
-        <ChangeActions key={c.id} change={c} />
-        {c.class === "composite" && <Steps changeId={c.id} />}
-        <Effects change={c} />
-      </div>
-    </>
+      <Summary change={c} />
+      <ChangeActions key={c.id} change={c} />
+      {c.class === "composite" && <Steps changeId={c.id} />}
+      <Effects change={c} />
+    </div>
   )
 }

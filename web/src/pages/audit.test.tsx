@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
 import type { AuditEntry } from "@/api/types"
-import { makeHost, memberSession, noHostYet, renderWithProviders, stubFetch, type FetchCall } from "@/test/utils"
+import { choose, makeHost, memberSession, noHostYet, renderWithProviders, stubFetch, type FetchCall } from "@/test/utils"
 import { AuditPage } from "./audit"
 
 const AUDIT = "POST /api/v1/actions/core.audit.list/v1/read"
@@ -24,19 +24,19 @@ function pages(call: FetchCall) {
 test("lists entries newest first and loads older ones by nextBefore", async () => {
   const calls = stubFetch({ [AUDIT]: pages })
   renderWithProviders(<AuditPage />)
-  expect((await screen.findByText("core.token.create/v1")).textContent).toBe("core.token.create/v1")
+  expect((await screen.findByText("Create an API token")).textContent).toBe("Create an API token")
   expect(screen.getByText("h1").textContent).toBe("h1")
-  expect(screen.getByRole("link", { name: "core.token.create/v1" }).getAttribute("href")).toBe("/changes/c2")
+  expect(screen.getByRole("link", { name: "Create an API token" }).getAttribute("href")).toBe("/changes/c2")
   const reads = () => calls.filter((c) => c.path.includes("core.audit.list"))
   expect(reads()[0]?.body).toEqual({ input: { limit: 50 } })
 
   await userEvent.setup().click(screen.getByRole("button", { name: "Load older entries" }))
-  expect((await screen.findByText("core.auth.login/v1")).textContent).toBe("core.auth.login/v1")
+  expect((await screen.findByText("Sign in")).textContent).toBe("Sign in")
   expect(screen.getByText("auth.invalid_credentials").textContent).toBe("auth.invalid_credentials")
   expect(screen.getByRole("img", { name: "Failed" })).toBeTruthy()
   expect(reads()[1]?.body).toEqual({ input: { limit: 50, before: "a2" } })
   expect(screen.queryByRole("button", { name: "Load older entries" })).toBeNull()
-  expect(within(screen.getByRole("list", { name: "Timeline" })).getAllByRole("listitem")).toHaveLength(2)
+  expect(within(screen.getByRole("list", { name: "Oct 19" })).getAllByRole("listitem")).toHaveLength(2)
 })
 
 test("keeps loaded entries when an older page fails", async () => {
@@ -47,10 +47,10 @@ test("keeps loaded entries when an older page fails", async () => {
         : { status: 500, body: { type: "about:blank", title: "Internal", status: 500, detail: "older page failed", code: "internal" } },
   })
   renderWithProviders(<AuditPage />)
-  await screen.findByText("core.token.create/v1")
+  await screen.findByText("Create an API token")
   await userEvent.setup().click(screen.getByRole("button", { name: "Load older entries" }))
   expect((await screen.findByText("older page failed")).textContent).toBe("older page failed")
-  expect(screen.getByText("core.token.create/v1").textContent).toBe("core.token.create/v1")
+  expect(screen.getByText("Create an API token").textContent).toBe("Create an API token")
   expect(screen.getByRole("button", { name: "Load older entries" }).textContent).toBe("Load older entries")
 })
 
@@ -197,7 +197,7 @@ test("does not link a change made on the controller socket, which the API does n
     },
   })
   renderWithProviders(<AuditPage />)
-  await screen.findByText("core.user.activate/v1")
+  await screen.findByText("Activate a user")
   expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/changes/c2"])
 })
 
@@ -207,7 +207,75 @@ test("never renders the rest of an entry's input, so a token in it stays hidden"
     [AUDIT]: { body: { output: { entries: [entry("a3", "demo.set", { hostId: "h1", input: { token: secret } })], nextBefore: null } } },
   })
   const { container } = renderWithProviders(<AuditPage />)
-  await screen.findByText("demo.set/v1")
+  await screen.findAllByText("demo.set")
   expect(container.textContent).not.toContain("dpt_")
   expect(container.innerHTML).not.toContain(secret)
+})
+
+const GONE = "01MAV42M6S6PQFAYGE0CDD61FR"
+const KEPT = "01MAV40WP2HNHMZESJ7MN6XY6P"
+
+test("names what is gone as its deletion did, what is there as its list does, and leaves the ids behind the names", async () => {
+  const calls = stubFetch({
+    "POST /api/v1/actions/backups.destination.list/v1/read": { body: { output: { destinations: [{ id: KEPT, name: "offsite" }] } } },
+    [AUDIT]: {
+      body: {
+        output: {
+          entries: [
+            entry("a5", "backups.destination.delete", { changeId: "c5", input: { id: GONE }, object: "nas" }),
+            entry("a4", "backups.repo.forget", { hostId: "h1", input: { destination: GONE } }),
+            entry("a3", "backups.repo.forget", { hostId: "h1", input: { destination: KEPT } }),
+            entry("a2", "core.host.delete", { input: { hostId: "01MATVME5036ETDM7PVXNANCMB" }, object: "old-web" }),
+            entry("a1", "backups.plan.create", { hostId: "h1", input: { repo: KEPT, slug: "nightly" } }),
+          ],
+          nextBefore: null,
+        },
+      },
+    },
+  })
+  renderWithProviders(<AuditPage />)
+  expect((await screen.findByLabelText("Object: offsite")).getAttribute("title")).toBe(KEPT)
+  expect(screen.getAllByLabelText("Object: nas").map((f) => f.getAttribute("title"))).toEqual([GONE, GONE])
+  screen.getByLabelText("Host: old-web")
+  screen.getByLabelText("Object: nightly")
+  await screen.findByRole("link", { name: "Delete a backup destination" })
+  expect(calls.filter((c) => /\.list\/v1\/read$/.test(c.path) && /notify|monitors|metrics/.test(c.path))).toHaveLength(0)
+})
+
+test("the entries stand under their days", async () => {
+  stubFetch({
+    [AUDIT]: {
+      body: { output: { entries: [entry("a3", "core.auth.login", { at: "2026-10-20T12:00:00Z" }), entry("a2", "core.auth.logout", { at: "2026-10-19T12:10:00Z" }), entry("a1", "core.auth.login", { at: "2026-10-19T12:00:00Z" })], nextBefore: null } },
+    },
+  })
+  renderWithProviders(<AuditPage />)
+  await screen.findByRole("heading", { level: 2, name: "Oct 20" })
+  expect(within(screen.getByRole("list", { name: "Oct 20" })).getAllByRole("listitem")).toHaveLength(1)
+  expect(within(screen.getByRole("list", { name: "Oct 19" })).getAllByRole("listitem")).toHaveLength(2)
+})
+
+test("the log is narrowed to a host, a user and an action, which the address keeps", async () => {
+  const calls = stubFetch({
+    "POST /api/v1/actions/core.host.list/v1/read": { body: { output: { hosts: [makeHost({ id: "h1", name: "web-1" })] } } },
+    "POST /api/v1/actions/core.user.directory/v1/read": { body: { output: { users: [{ id: "u1", username: "ann" }] } } },
+    [AUDIT]: (call) => ({ body: { output: { entries: (call.body as { input: { action?: string } }).input.action === undefined ? [entry("a1", "jobs.job.run", { hostId: "h1" })] : [], nextBefore: null } } }),
+  })
+  const user = userEvent.setup()
+  renderWithProviders(<AuditPage />, { path: "/?host=h1" })
+  // Named once the hosts and the users are known, which the filters offer too.
+  await screen.findByLabelText("Actor: ann")
+  await choose(user, "User", "ann")
+  const action = screen.getByRole("combobox", { name: "Action" })
+  await user.click(action)
+  await user.type(action, "delete job")
+  await user.click(await screen.findByRole("option", { name: "Delete a job" }))
+  await screen.findByText("No entry matches")
+  const reads = calls.filter((c) => c.path.includes("core.audit.list")).map((c) => (c.body as { input: object }).input)
+  expect(reads[0]).toEqual({ limit: 50, hostId: "h1" })
+  expect(reads[reads.length - 1]).toEqual({ limit: 50, hostId: "h1", actor: "user:u1", action: "jobs.job.delete" })
+  expect((action as HTMLInputElement).value).toBe("Delete a job")
+  expect(screen.getByTestId("location").textContent).toContain("host=h1&user=user%3Au1&action=jobs.job.delete")
+  await user.click(screen.getByRole("button", { name: "Clear the filters" }))
+  await screen.findByText("Run a job")
+  expect(screen.getByTestId("location").textContent).toBe("/")
 })
