@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -48,7 +49,7 @@ func TestAgentEndpoints(t *testing.T) {
 		[]netip.AddrPort{netip.MustParseAddrPort("10.77.0.10:7443"), netip.MustParseAddrPort("127.0.0.1:7443")},
 		addrs("fd7a:115c:a1e0::1", "100.64.0.1"))
 	want := []Endpoint{
-		{Addr: netip.MustParseAddrPort("10.77.0.10:7443"), TLS: true},
+		{Addr: netip.MustParseAddrPort("10.77.0.10:7443"), TLS: true, Retry: true},
 		{Addr: netip.MustParseAddrPort("100.64.0.1:7443"), TLS: true, FreeBind: true},
 		{Addr: netip.MustParseAddrPort("127.0.0.1:7443"), TLS: true},
 		{Addr: netip.MustParseAddrPort("[fd7a:115c:a1e0::1]:7443"), TLS: true, FreeBind: true},
@@ -123,13 +124,14 @@ type agentFixture struct {
 	ifs    *fakeInterfaces
 	binder *fakeBinder
 	g      *greeter
+	log    *slog.Logger
 }
 
 func newAgentFixture(t *testing.T) *agentFixture {
 	t.Helper()
 	return &agentFixture{
 		db: openControllerDB(t), clock: coretest.NewFakeClock(testStart),
-		ifs: &fakeInterfaces{}, binder: &fakeBinder{}, g: &greeter{},
+		ifs: &fakeInterfaces{}, binder: &fakeBinder{}, g: &greeter{}, log: slog.New(slog.DiscardHandler),
 	}
 }
 
@@ -140,7 +142,7 @@ func (f *agentFixture) start(t *testing.T, extra ...string) (*AgentService, erro
 		t.Fatal(err)
 	}
 	s, err := StartAgent(context.Background(), AgentConfig{
-		Extra: ex, DB: f.db, Clock: f.clock, Serve: f.g.serve, Log: slog.New(slog.DiscardHandler),
+		Extra: ex, DB: f.db, Clock: f.clock, Serve: f.g.serve, Log: f.log,
 		Interfaces: f.ifs.list, Bind: f.binder.bind,
 	})
 	if err == nil {
@@ -231,14 +233,39 @@ func TestAgentServiceStartsFromSavedAddresses(t *testing.T) {
 	}
 }
 
-func TestAgentServiceStartFailsOnABusyAddress(t *testing.T) {
+// TestAgentServiceStartsWithoutAMissingAddress: an address that is not there
+// yet, or a port in use, keeps neither the controller nor the other listeners
+// from starting, is logged once and is bound as soon as it works.
+func TestAgentServiceStartsWithoutAMissingAddress(t *testing.T) {
 	f := newAgentFixture(t)
-	f.binder.fail = map[netip.AddrPort]error{netip.MustParseAddrPort("127.0.0.1:7443"): syscall.EADDRINUSE}
-	if _, err := f.start(t, "10.77.0.10:7443"); !errors.Is(err, syscall.EADDRINUSE) {
-		t.Fatalf("StartAgent = %v, want the bind error", err)
+	f.binder.fail = map[netip.AddrPort]error{
+		netip.MustParseAddrPort("127.0.0.1:7443"):  syscall.EADDRINUSE,
+		netip.MustParseAddrPort("10.77.0.10:7443"): syscall.EADDRNOTAVAIL,
 	}
-	if served, ended := f.g.counts(); served != ended {
-		t.Fatalf("a failed start left %d of %d listeners serving", served-ended, served)
+	log := &logBuffer{}
+	f.log = slog.New(slog.NewTextHandler(log, nil))
+	s, err := f.start(t, "10.77.0.10:7443", "10.77.0.11:7443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		f.clock.Advance(CheckInterval)
+	}
+	if got, want := agentEndpointsOf(s.Bound()), []string{"10.77.0.11:7443"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("bound %v, want %v", got, want)
+	}
+	if got, want := s.Unbound(), []string{"10.77.0.10:7443", "127.0.0.1:7443"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("unbound %v, want %v", got, want)
+	}
+	if n := strings.Count(log.String(), "agents cannot connect here"); n != 2 {
+		t.Errorf("logged %d failures over four tries, want one for each address:\n%s", n, log)
+	}
+	f.binder.mu.Lock()
+	f.binder.fail = nil
+	f.binder.mu.Unlock()
+	f.clock.Advance(CheckInterval)
+	if got := s.Unbound(); len(got) != 0 || len(s.Bound()) != 3 {
+		t.Fatalf("unbound %v, bound %v after the addresses came", got, s.Bound())
 	}
 }
 

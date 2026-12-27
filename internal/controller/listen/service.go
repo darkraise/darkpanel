@@ -80,9 +80,9 @@ type Service struct {
 // Start binds the listeners and arms the periodic check. With the tailscale
 // listener it first binds the addresses saved in core_meta, replaced by
 // those of tailscale0 when that interface exists, so a restart serves the
-// tailnet before tailscaled is up. A failed bind fails Start, except an
-// IPv6 loopback address the host lacks and a Retry endpoint, which later
-// checks retry.
+// tailnet before tailscaled is up. An address or port that is not there yet
+// does not fail Start: the other listeners serve and every check tries it
+// again.
 func Start(ctx context.Context, cfg Config) (*Service, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
@@ -172,7 +172,7 @@ func (s *Service) check() {
 		s.onTailnet.Store(len(s.ts.Addrs()) > 0)
 	}
 	if err := s.apply(ctx); err != nil {
-		s.cfg.Log.Warn("listen: not every listener is bound; retrying at the next check", "err", err)
+		s.cfg.Log.Warn("listen: the listeners were not brought up to date; retrying at the next check", "err", err)
 	}
 	s.publish(false)
 	s.timer = s.cfg.Clock.AfterFunc(CheckInterval, s.check)
@@ -240,27 +240,22 @@ func (s *Service) publish(force bool) {
 	case st.TailscaleBound:
 		st.Message = "Serving on Tailscale: " + strings.Join(tsURLs, ", ") + "."
 	case len(addrs) > 0:
-		st.Message = "Tailscale addresses found but not bound; see the serve log."
+		st.Message = "No Tailscale address could be used."
 	case loopbackOnly && servesLoopback:
 		st.Message = "No Tailscale address found; serving loopback only."
 	default:
 		st.Message = "No Tailscale address found; not serving on the tailnet."
 	}
-	var plain, unbound []string
+	var plain []string
 	for _, b := range bound {
 		if !b.Endpoint.TLS && !b.Endpoint.Addr.Addr().IsLoopback() {
 			plain = append(plain, b.Endpoint.URL())
 		}
 	}
-	for _, e := range Endpoints(s.cfg.Specs, addrs) {
-		if e.Retry && !slices.ContainsFunc(bound, func(b Bound) bool { return b.Endpoint == e }) {
-			unbound = append(unbound, e.URL())
-		}
-	}
 	if len(plain) > 0 {
 		st.Message += " Plain HTTP, not encrypted: " + strings.Join(plain, ", ") + "."
 	}
-	if len(unbound) > 0 {
+	if unbound := s.set.Unbound(); len(unbound) > 0 {
 		st.Message += " Not bound: " + strings.Join(unbound, ", ") + "; see the serve log."
 	}
 	prev := s.state.Swap(st)

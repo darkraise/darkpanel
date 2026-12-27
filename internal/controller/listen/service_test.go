@@ -360,15 +360,22 @@ func TestServiceRenewsTheLeaf(t *testing.T) {
 	}
 }
 
-func TestServiceStartFailsOnABusyAddress(t *testing.T) {
+func TestServiceStartsWithoutABusyLoopbackPort(t *testing.T) {
 	f := newServiceFixture(t)
 	f.binder.fail = map[netip.AddrPort]error{netip.MustParseAddrPort("127.0.0.1:8080"): syscall.EADDRINUSE}
-	_, err := f.start(t)
-	if err == nil || !strings.Contains(err.Error(), "listen: bind http://127.0.0.1:8080") {
-		t.Fatalf("Start = %v, want the bind failure", err)
+	s, err := f.start(t, "loopback", "http://203.0.113.7:8080")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if f.clock.Pending() != 0 {
-		t.Fatal("a failed Start left the check timer armed")
+	if st := s.State(); len(st.Listeners) == 0 || !strings.HasSuffix(st.Message, " Not bound: http://127.0.0.1:8080; see the serve log.") {
+		t.Fatalf("state = %v, %q", st.Listeners, st.Message)
+	}
+	f.binder.mu.Lock()
+	f.binder.fail = nil
+	f.binder.mu.Unlock()
+	f.clock.Advance(CheckInterval)
+	if st := s.State(); len(st.Listeners) != 3 || strings.Contains(st.Message, "Not bound") {
+		t.Fatalf("after the port was free: %v, %q", st.Listeners, st.Message)
 	}
 }
 
@@ -459,10 +466,10 @@ func TestServiceTailscaleOnly(t *testing.T) {
 	f.binder.mu.Unlock()
 	f.clock.Advance(CheckInterval)
 	st = s.State()
-	if st.TailscaleBound || st.Message != "Tailscale addresses found but not bound; see the serve log." {
+	if st.TailscaleBound || st.Message != "No Tailscale address could be used. Not bound: https://100.64.0.1:8443; see the serve log." {
 		t.Fatalf("state = %v, %q", st.TailscaleBound, st.Message)
 	}
-	if !strings.Contains(f.log.String(), "listen: Tailscale addresses found but not bound; see the serve log.") {
+	if !strings.Contains(f.log.String(), "listen: No Tailscale address could be used. Not bound: https://100.64.0.1:8443; see the serve log.") {
 		t.Fatalf("the refused bind was not logged:\n%s", f.log.String())
 	}
 }

@@ -339,14 +339,16 @@ func TestListenerMessageNamesUnboundRuntimeListeners(t *testing.T) {
 	for _, tc := range []struct {
 		message string
 		unbound int
+		agents  []string
 		want    string
 	}{
-		{"Serving loopback only.", 0, "Serving loopback only."},
-		{"Serving loopback only.", 1, "Serving loopback only. One runtime listener could not be bound; retrying."},
-		{"Serving loopback only.", 3, "Serving loopback only. 3 runtime listeners could not be bound; retrying."},
-		{"", 2, "2 runtime listeners could not be bound; retrying."},
+		{"Serving loopback only.", 0, nil, "Serving loopback only."},
+		{"Serving loopback only.", 1, nil, "Serving loopback only. One runtime listener could not be bound; retrying."},
+		{"Serving loopback only.", 3, nil, "Serving loopback only. 3 runtime listeners could not be bound; retrying."},
+		{"", 2, nil, "2 runtime listeners could not be bound; retrying."},
+		{"Serving loopback only.", 0, []string{"10.77.0.10:7443"}, "Serving loopback only. Agents cannot connect at 10.77.0.10:7443; retrying."},
 	} {
-		if got := withUnbound(tc.message, tc.unbound); got != tc.want {
+		if got := withUnbound(tc.message, tc.unbound, tc.agents); got != tc.want {
 			t.Errorf("withUnbound(%q, %d) = %q, want %q", tc.message, tc.unbound, got, tc.want)
 		}
 	}

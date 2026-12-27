@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -61,7 +62,7 @@ func AgentEndpoints(extra []netip.AddrPort, tailscale []netip.Addr) []Endpoint {
 	}
 	for _, ap := range extra {
 		if _, ok := byAddr[ap]; !ok {
-			byAddr[ap] = Endpoint{Addr: ap, TLS: true}
+			byAddr[ap] = Endpoint{Addr: ap, TLS: true, Retry: !ap.Addr().IsLoopback()}
 		}
 	}
 	out := make([]Endpoint, 0, len(byAddr))
@@ -98,13 +99,14 @@ type AgentService struct {
 	mu     sync.Mutex // serialises checks and Shutdown
 	ts     *TailscaleWatcher
 	bound  map[Endpoint]net.Listener
+	failed map[Endpoint]string // the last bind error logged for each unbound endpoint
 	timer  core.Timer
 	closed bool
 	wg     sync.WaitGroup // Serve calls
 }
 
 // StartAgent binds the agent listener and arms the periodic check. A failed
-// bind fails it, with every socket it bound closed again.
+// bind does not fail it: every later check tries the endpoint again.
 func StartAgent(ctx context.Context, cfg AgentConfig) (*AgentService, error) {
 	if cfg.Serve == nil || cfg.DB == nil || cfg.Clock == nil {
 		return nil, errors.New("listen: the agent listener needs Serve, a database and a clock")
@@ -119,24 +121,18 @@ func StartAgent(ctx context.Context, cfg AgentConfig) (*AgentService, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &AgentService{cfg: cfg, ts: ts, bound: map[Endpoint]net.Listener{}}
+	s := &AgentService{cfg: cfg, ts: ts, bound: map[Endpoint]net.Listener{}, failed: map[Endpoint]string{}}
 	s.mu.Lock()
-	err = s.update(ctx)
-	s.mu.Unlock()
-	if err != nil {
-		_ = s.Shutdown(ctx)
-		return nil, err
-	}
-	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.update(ctx)
 	s.timer = cfg.Clock.AfterFunc(CheckInterval, s.check)
-	s.mu.Unlock()
 	return s, nil
 }
 
 // update makes the bound sockets those of AgentEndpoints, closing the
-// others; s.mu is held. It returns the bind failures joined; a later check
-// retries them.
-func (s *AgentService) update(ctx context.Context) error {
+// others; s.mu is held. A bind failure is logged when it first appears or its
+// error changes, and a later check retries it.
+func (s *AgentService) update(ctx context.Context) {
 	want := AgentEndpoints(s.cfg.Extra, s.ts.Addrs())
 	for e, ln := range s.bound {
 		if !slices.Contains(want, e) {
@@ -145,22 +141,25 @@ func (s *AgentService) update(ctx context.Context) error {
 			s.cfg.Log.Info("listen: stopped serving agents", "addr", e.Addr.String())
 		}
 	}
-	var errs []error
+	maps.DeleteFunc(s.failed, func(e Endpoint, _ string) bool { return !slices.Contains(want, e) })
 	for _, e := range want {
 		if s.bound[e] != nil {
 			continue
 		}
 		ln, err := s.cfg.Bind(ctx, e)
 		if err != nil {
-			errs = append(errs, err)
+			if s.failed[e] != err.Error() {
+				s.cfg.Log.Warn("listen: agents cannot connect here; retrying at every check", "addr", e.Addr.String(), "err", err)
+				s.failed[e] = err.Error()
+			}
 			continue
 		}
+		delete(s.failed, e)
 		s.bound[e] = ln
 		s.wg.Add(1)
 		go s.serve(e, ln)
 		s.cfg.Log.Info("listen: serving agents", "addr", e.Addr.String(), "bound", ln.Addr().String())
 	}
-	return errors.Join(errs...)
 }
 
 func (s *AgentService) serve(e Endpoint, ln net.Listener) {
@@ -179,9 +178,7 @@ func (s *AgentService) check() {
 	ctx, cancel := context.WithTimeout(context.Background(), CheckInterval)
 	defer cancel()
 	s.ts.Refresh(ctx)
-	if err := s.update(ctx); err != nil {
-		s.cfg.Log.Warn("listen: not every agent listener is bound; retrying at the next check", "err", err)
-	}
+	s.update(ctx)
 	s.timer = s.cfg.Clock.AfterFunc(CheckInterval, s.check)
 }
 
@@ -195,6 +192,18 @@ func (s *AgentService) Bound() []Bound {
 		out = append(out, Bound{Endpoint: e, Addr: ln.Addr()})
 	}
 	slices.SortFunc(out, func(a, b Bound) int { return a.Endpoint.Addr.Compare(b.Endpoint.Addr) })
+	return out
+}
+
+// Unbound returns the addresses that could not be bound yet, sorted.
+func (s *AgentService) Unbound() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.failed))
+	for e := range s.failed {
+		out = append(out, e.Addr.String())
+	}
+	slices.Sort(out)
 	return out
 }
 

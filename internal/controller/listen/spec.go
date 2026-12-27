@@ -131,8 +131,8 @@ type Endpoint struct {
 	// skips it with one log line instead of failing.
 	Optional bool
 	// Retry marks an explicitly listed non-loopback endpoint, or one merged
-	// with such a listing: its bind failure is retried at later checks without
-	// failing the set.
+	// with such a listing: an address that may come later, so a repair of the
+	// installation does not insist on it.
 	Retry bool
 }
 

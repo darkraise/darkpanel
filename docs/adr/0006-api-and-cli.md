@@ -38,6 +38,10 @@ Review findings 7, 17, 18, 22, 25, 28 and 32 shape this decision:
     An explicitly listed non-loopback listener that cannot bind is retried at
     every check instead of stopping the controller. Logins on the loopback and
     Tailscale listeners are exempt from the login limiter's full-table refusal.
+  - Amended (2026-12-27): no web or agent listener whose address or port is
+    missing stops the controller. It serves the others, the local socket and
+    its monitors, tries the missing one at every check, and the footer and the
+    log name it.
 - **Authentication boundary.** One middleware wraps every route on every
   listener and denies unless the route is in an explicit public list (login, and
   `/healthz`, which returns status only; its version and schema version require

@@ -89,7 +89,8 @@ func (s *Server) startListeners(ctx context.Context) error {
 	// listeners are shut down.
 	srv.SetListenerState(func() api.ListenerState {
 		st := svc.State()
-		return api.ListenerState{TailscaleBound: st.TailscaleBound, Message: withUnbound(st.Message, s.runtimeListeners.Unbound())}
+		return api.ListenerState{TailscaleBound: st.TailscaleBound,
+			Message: withUnbound(st.Message, s.runtimeListeners.Unbound(), s.agentListen.Unbound())}
 	})
 	srv.SetTailscaleAddrs(func() []netip.Addr { return svc.State().Tailscale })
 
@@ -151,16 +152,20 @@ func (s *Server) startRuntimeListeners(ctx context.Context, handler listen.Runti
 func (s *Server) requestContext(net.Listener) context.Context { return s.requests }
 
 // withUnbound adds to the listener message that unbound runtime listeners
-// are down, so an exposure whose listener cannot bind does not look live.
-func withUnbound(message string, unbound int) string {
+// are down, so an exposure whose listener cannot bind does not look live, and
+// the addresses where agents cannot connect.
+func withUnbound(message string, unbound int, agents []string) string {
 	switch unbound {
 	case 0:
-		return message
 	case 1:
-		return strings.TrimSpace(message + " One runtime listener could not be bound; retrying.")
+		message += " One runtime listener could not be bound; retrying."
 	default:
-		return strings.TrimSpace(fmt.Sprintf("%s %d runtime listeners could not be bound; retrying.", message, unbound))
+		message += fmt.Sprintf(" %d runtime listeners could not be bound; retrying.", unbound)
 	}
+	if len(agents) > 0 {
+		message += " Agents cannot connect at " + strings.Join(agents, ", ") + "; retrying."
+	}
+	return strings.TrimSpace(message)
 }
 
 // serveFailure records err for Run; only the first error is kept.

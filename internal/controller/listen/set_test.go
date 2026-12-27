@@ -186,9 +186,11 @@ func TestSetSkipsAMissingOptionalAddress(t *testing.T) {
 	if n := len(b.called()); n != 2 {
 		t.Fatalf("bind called %d times, want 2 (the optional address only once)", n)
 	}
-	err := s.Update(ctx, []Endpoint{epHTTP, epLoop6, epTS1, epTS2})
-	if err == nil || !strings.Contains(err.Error(), epTS2.URL()) || !errors.Is(err, syscall.EADDRINUSE) {
-		t.Fatalf("Update with a busy address: error = %v", err)
+	if err := s.Update(ctx, []Endpoint{epHTTP, epLoop6, epTS1, epTS2}); err != nil {
+		t.Fatalf("Update with a busy address: %v", err)
+	}
+	if got := s.Unbound(); len(got) != 1 || got[0] != epTS2.URL() {
+		t.Fatalf("Unbound = %v, want the busy address alone", got)
 	}
 	if bound := s.Bound(); len(bound) != 2 {
 		t.Fatalf("Bound = %v, want epHTTP and epTS1", bound)
@@ -298,10 +300,10 @@ func TestSetReportsAServerThatStopsServing(t *testing.T) {
 	}
 }
 
-// TestSetRetriesARetryEndpointQuietly: a Retry endpoint's bind failure is
+// TestSetRetriesAnEndpointQuietly: an endpoint's bind failure is
 // not returned, is logged once per distinct error, and a later Update binds
 // it once the address works (spec A16).
-func TestSetRetriesARetryEndpointQuietly(t *testing.T) {
+func TestSetRetriesAnEndpointQuietly(t *testing.T) {
 	log := &logBuffer{}
 	public := netip.MustParseAddrPort("203.0.113.7:8080")
 	b := &fakeBinder{fail: map[netip.AddrPort]error{public: syscall.EADDRNOTAVAIL}}
@@ -310,7 +312,7 @@ func TestSetRetriesARetryEndpointQuietly(t *testing.T) {
 	want := []Endpoint{{Addr: netip.MustParseAddrPort("127.0.0.1:8080")}, {Addr: public, Retry: true}}
 	for range 3 {
 		if err := s.Update(context.Background(), want); err != nil {
-			t.Fatalf("Update = %v, want the Retry failure kept out of the error", err)
+			t.Fatalf("Update = %v, want the failure kept out of the error", err)
 		}
 	}
 	if n := strings.Count(log.String(), "listen: not bound; retrying at the next check"); n != 1 {
@@ -336,12 +338,5 @@ func TestSetRetriesARetryEndpointQuietly(t *testing.T) {
 	}
 	if len(s.Bound()) != 2 {
 		t.Fatalf("bound %v after the address appeared, want both", s.Bound())
-	}
-	// A plain endpoint without Retry still fails the update.
-	b.mu.Lock()
-	b.fail[netip.MustParseAddrPort("127.0.0.1:9090")] = syscall.EADDRINUSE
-	b.mu.Unlock()
-	if err := s.Update(context.Background(), append(want, Endpoint{Addr: netip.MustParseAddrPort("127.0.0.1:9090")})); err == nil {
-		t.Error("a non-Retry bind failure was not returned")
 	}
 }

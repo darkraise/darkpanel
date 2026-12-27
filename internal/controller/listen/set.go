@@ -56,7 +56,7 @@ type Set struct {
 	mu      sync.Mutex
 	servers map[Endpoint]*running
 	skipped map[Endpoint]bool
-	// retryErr is the last bind error logged for each unbound Retry endpoint.
+	// retryErr is the last bind error logged for each unbound endpoint.
 	retryErr map[Endpoint]string
 	closed   bool
 	wg       sync.WaitGroup
@@ -82,10 +82,9 @@ func NewSet(cfg SetConfig) *Set {
 // endpoints not in want (gracefully until ctx ends, then forcibly) and binds
 // those not yet bound, leaving unchanged ones untouched. An optional endpoint
 // whose address the host lacks is skipped once with a log line and never
-// retried. A Retry endpoint's bind failure is not returned: it is logged when
-// it first appears or its error changes, and every later Update retries it.
-// It returns every other bind failure joined; the endpoints that did bind keep
-// serving, and a later Update retries the failed ones.
+// retried. Any other bind failure is not returned: it is logged when it first
+// appears or its error changes, and every later Update retries it, while the
+// endpoints that did bind serve.
 func (s *Set) Update(ctx context.Context, want []Endpoint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -123,14 +122,10 @@ func (s *Set) Update(ctx context.Context, want []Endpoint) error {
 				s.cfg.Log.Info("listen: skipped: this host lacks the address", "url", e.URL(), "err", err)
 				continue
 			}
-			if e.Retry {
-				if s.retryErr[e] != err.Error() {
-					s.cfg.Log.Warn("listen: not bound; retrying at the next check", "url", e.URL(), "err", err)
-					s.retryErr[e] = err.Error()
-				}
-				continue
+			if s.retryErr[e] != err.Error() {
+				s.cfg.Log.Warn("listen: not bound; retrying at the next check", "url", e.URL(), "err", err)
+				s.retryErr[e] = err.Error()
 			}
-			errs = append(errs, err)
 			continue
 		}
 		delete(s.retryErr, e)
@@ -197,6 +192,18 @@ func (s *Set) Bound() []Bound {
 		out = append(out, Bound{Endpoint: e, Addr: r.ln.Addr()})
 	}
 	slices.SortFunc(out, func(a, b Bound) int { return a.Endpoint.Addr.Compare(b.Endpoint.Addr) })
+	return out
+}
+
+// Unbound returns the URLs of the endpoints whose last bind failed, sorted.
+func (s *Set) Unbound() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.retryErr))
+	for e := range s.retryErr {
+		out = append(out, e.URL())
+	}
+	slices.Sort(out)
 	return out
 }
 

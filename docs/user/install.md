@@ -274,14 +274,31 @@ make the CLI verify the HTTPS listener against it, put the fingerprint in
 To replace these web listeners, add `--listen` to the `darkpanel serve` command
 of `darkpanel-controller.service` in a systemd drop-in. You can repeat it, and
 each value is `loopback`, `tailscale`, `https://<ip>:<port>` or
-`http://<ip>:<port>`. A listener you list on an address other than loopback that
-cannot bind does not stop the controller: it is retried at every check, and the
-footer names it until it binds. While such a drop-in is there, the options of
+`http://<ip>:<port>`. While such a drop-in is there, the options of
 `system install` have no effect. The installer says so, and names the listeners
 that the drop-in gives. It cannot read ones that come from a variable, such as
 `--listen ${WEB}`: it then says that they are unknown and checks only port 7443,
 and the `darkpanel` CLI on that host needs `DARKPANEL_URL`. For another loopback
 port you need no drop-in: remove it and use `--web-port`.
+
+## When an address or port is missing
+
+A listener whose address or port is not free, such as an address that comes
+late at boot or that DHCP changed, does not stop the controller. The other
+listeners, monitors and alerts run, the missing listener is tried again every 10
+seconds, and the footer and the log name it until it works. This holds for the
+web listeners and for the ones agents connect to. When the address changed for
+good, run `sudo darkpanel system install` again with the new `--agent-listen`,
+`--agent-advertise` or `--web-listen`; an agent on another host that was
+enrolled at the old address needs the new one too.
+
+A service that fails five times within a minute for another reason is started
+again after a minute, then after longer pauses of at most eight minutes. To end
+that, stop it with `sudo systemctl disable --now darkpanel-controller.service`,
+or `darkpanel-agent.service`. An installation made before this version gets this
+with the next `sudo darkpanel system install`; an update alone does not change
+the units. Until then start such a service yourself with
+`sudo systemctl start`.
 
 ## Open the web UI on a public address
 
