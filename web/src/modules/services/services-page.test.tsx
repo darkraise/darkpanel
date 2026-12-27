@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { Link } from "react-router"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { Scope } from "@/api/types"
 import { unitsDefault, unitsWorst } from "@/modules/m11-fixtures"
@@ -12,7 +13,13 @@ const AVAILABILITY = "GET /api/v1/hosts/h1/modules/services/availability"
 
 function render(list: StubHandler, hostScope: Scope = "admin", extra: Record<string, StubHandler> = {}, path = "/") {
   stubFetch({ [LIST]: list, [AVAILABILITY]: { body: { module: "services", available: true, reason: null, actions: [] } }, ...extra })
-  return renderWithProviders(<ServicesPage hostId="h1" />, { hostScope, path })
+  return renderWithProviders(
+    <>
+      <Link to="/">Services</Link>
+      <ServicesPage hostId="h1" />
+    </>,
+    { hostScope, path },
+  )
 }
 
 // followed are the units whose journal is open, null for that of the whole host.
@@ -28,10 +35,10 @@ describe("state matrix", () => {
     expect(screen.getByRole("status", { name: "Loading the services" })).toBeTruthy()
   })
 
-  test("error shows Couldn't load services and Retry", async () => {
+  test("error shows what could not be loaded and Retry", async () => {
     let calls = 0
     render(() => (++calls === 1 ? { status: 500, body: { code: "internal", detail: "boom", status: 500 } } : { body: { output: { units: unitsDefault } } }))
-    expect(await screen.findByText("Couldn't load services")).toBeTruthy()
+    expect(await screen.findByText(/^Couldn't load the services: /)).toBeTruthy()
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }))
     expect(await screen.findByText("nginx.service")).toBeTruthy()
   })
@@ -221,6 +228,18 @@ describe("what is listed", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Type" })))
     await user.type(screen.getByLabelText("Search units"), "apt")
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/?q=apt&type=timer"))
+  })
+
+  test("a link to the page empties the search with the address", async () => {
+    render({ body: { output: { units: unitsDefault } } })
+    const user = userEvent.setup()
+    await screen.findByText("nginx.service")
+    await user.type(screen.getByLabelText("Search units"), "nginx")
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/?q=nginx"))
+    expect(names()).toEqual(["nginx.service"])
+    await user.click(screen.getByRole("link", { name: "Services" }))
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Search units").value).toBe(""))
+    expect(names().length).toBeGreaterThan(1)
   })
 
   test("the address brings a filter back", async () => {

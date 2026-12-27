@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useSearchParams } from "react-router"
+import { useLocation, useNavigationType, useSearchParams } from "react-router"
 import { Cog, MoreHorizontal, ScrollText, Search, SearchX } from "lucide-react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
@@ -14,6 +14,7 @@ import { Picker } from "@/components/form-dialog"
 import { readAction } from "@/api/client"
 import type { Change } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { ReadState } from "@/components/section"
 import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -206,10 +207,22 @@ export function ServicesPage({ hostId }: { hostId: string }) {
   const [params, setParams] = useSearchParams()
   // The router takes a new address in a transition, which would drop letters of a field that
   // waits for it.
-  const [search, setSearch] = useState(params.get("q") ?? "")
+  const asked = params.get("q") ?? ""
+  const [search, setSearch] = useState(asked)
   const type = params.get("type") ?? "service"
   const state = params.get("state") ?? "all"
   const [limit, setLimit] = useState(PAGE)
+  // The page itself replaces the address. One that came by a link or by Back counts.
+  const came = useNavigationType()
+  const { key: place } = useLocation()
+  const [seen, setSeen] = useState(place)
+  if (place !== seen) {
+    setSeen(place)
+    if (came !== "REPLACE") {
+      setSearch(asked)
+      setLimit(PAGE)
+    }
+  }
   const [change, setChange] = useState<{ unit: Unit; op: Op } | null>(null)
   // The unit whose logs are open; "" is the journal of the host.
   const [logs, setLogs] = useState<string | null>(null)
@@ -235,17 +248,7 @@ export function ServicesPage({ hostId }: { hostId: string }) {
 
   let body
   if (units.isPending) body = <Loading />
-  else if (units.isError)
-    body = (
-      <Alert variant="destructive" role="alert">
-        <AlertDescription className="flex flex-col items-start gap-2">
-          <span>Couldn't load services</span>
-          <Button size="sm" variant="outline" onClick={() => void units.refetch()}>
-            Retry
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
+  else if (units.isError) body = <ReadState what="the services" read={units} />
   else {
     const shown = found.slice(0, limit)
     const elsewhere = type !== "all" && list.some(matches)

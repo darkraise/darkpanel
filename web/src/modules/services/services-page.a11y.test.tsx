@@ -18,7 +18,7 @@ const STATES: [string, StubHandler, () => Promise<void>][] = [
     await screen.findByRole("status", { name: "Loading the services" })
   }],
   ["error", { status: 500, body: { code: "internal", detail: "boom", status: 500 } }, async () => {
-    await screen.findByText("Couldn't load services")
+    await screen.findByText(/^Couldn't load the services: /)
   }],
   ["default, following", { body: { output: { units: unitsDefault } } }, async () => {
     fireEvent.click(await screen.findByRole("button", { name: "Journal" }))
