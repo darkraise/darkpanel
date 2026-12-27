@@ -3,12 +3,12 @@ import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Checkbox } from "darkraise-ui/components/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
 import { Label } from "darkraise-ui/components/label"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { Clock, Laptop, Route, ShieldCheck, Trash2 } from "lucide-react"
 import { ApiError, errorMessage, readAction } from "@/api/client"
+import { FormDialog } from "@/components/form-dialog"
 import { NotConnected } from "@/components/not-connected"
 import { Empty } from "@/components/visual/empty"
 import { StatusDot } from "@/components/visual/status-dot"
@@ -58,7 +58,7 @@ function RouteOption({ id, label, checked, mono, onChange }: {
 // RoutesDialog edits which of a device's advertised routes are approved. It
 // mounts only while a device is chosen, so its ticks start from the device
 // each time.
-function RoutesDialog({ device, onCancel, onReview }: { device: TailnetDevice; onCancel: () => void; onReview: (routes: string[]) => void }) {
+function RoutesDialog({ device, hidden, onCancel, onReview }: { device: TailnetDevice; hidden: boolean; onCancel: () => void; onReview: (routes: string[]) => void }) {
   const base = useId()
   const advertised = plainRoutes(device.advertisedRoutes)
   const [ticked, setTicked] = useState<string[]>(() => advertised.filter((r) => device.enabledRoutes.includes(r)))
@@ -73,28 +73,12 @@ function RoutesDialog({ device, onCancel, onReview }: { device: TailnetDevice; o
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{`Routes of ${device.name}`}</DialogTitle>
-          <DialogDescription>Tick the routes this device advertises that the tailnet approves.</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-3">
-          {advertised.map((route, i) => (
-            <RouteOption key={route} id={`${base}-r${i}`} label={route} mono checked={ticked.includes(route)} onChange={(on) => toggle(route, on)} />
-          ))}
-          {device.exitNode && (
-            <RouteOption id={`${base}-exit`} label="Exit node (0.0.0.0/0 and ::/0)" checked={exit} onChange={setExit} />
-          )}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button onClick={review}>Review</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <FormDialog title={`Routes of ${device.name}`} description="Tick the routes this device advertises that the tailnet approves." hidden={hidden} onCancel={onCancel} onSubmit={review}>
+      {advertised.map((route, i) => (
+        <RouteOption key={route} id={`${base}-r${i}`} label={route} mono checked={ticked.includes(route)} onChange={(on) => toggle(route, on)} />
+      ))}
+      {device.exitNode && <RouteOption id={`${base}-exit`} label="Exit node (0.0.0.0/0 and ::/0)" checked={exit} onChange={setExit} />}
+    </FormDialog>
   )
 }
 
@@ -189,15 +173,22 @@ export function DevicesPage() {
       {routesOf !== null && (
         <RoutesDialog
           device={routesOf}
+          hidden={pending !== null}
           onCancel={() => setRoutesOf(null)}
-          onReview={(routes) => {
-            setPending({ action: "tailnet.device.set-routes", title: `Approve routes for ${routesOf.name}`, input: { device: routesOf.id, routes } })
-            setRoutesOf(null)
-          }}
+          onReview={(routes) => setPending({ action: "tailnet.device.set-routes", title: `Approve routes for ${routesOf.name}`, input: { device: routesOf.id, routes } })}
         />
       )}
       {pending !== null && (
-        <TailnetChange action={pending.action} title={pending.title} input={pending.input} onClose={() => setPending(null)} />
+        <TailnetChange
+          action={pending.action}
+          title={pending.title}
+          input={pending.input}
+          onBack={routesOf === null ? undefined : () => setPending(null)}
+          onClose={() => {
+            setPending(null)
+            setRoutesOf(null)
+          }}
+        />
       )}
     </>
   )

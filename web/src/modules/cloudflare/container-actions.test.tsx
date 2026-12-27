@@ -79,7 +79,7 @@ describe("ExposeAction", () => {
     expect(within(form).getByRole("radio", { name: "alpha", checked: true })).toBeTruthy()
     expect((within(form).getByLabelText("Port") as HTMLInputElement).value).toBe("80")
     await user.type(within(form).getByLabelText("Hostname"), "app.example.com")
-    await user.click(within(form).getByRole("button", { name: "Plan" }))
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
     const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
     await within(dialog).findByLabelText("Planned changes")
     expect(calls.filter((c) => c.path.endsWith("/plan")).map((c) => c.body)).toEqual([

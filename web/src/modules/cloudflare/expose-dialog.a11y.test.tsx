@@ -50,22 +50,22 @@ test("the form with an invalid port has no axe violations and marks the port inv
   expect(within(form).getByLabelText("Port").getAttribute("aria-invalid")).toBe("true")
 })
 
-test("Tab goes through the tunnel, the network, the port and the hostname, then Plan once it is enabled", async () => {
+test("Tab goes through the tunnel, the network, the port and the hostname, then its button", async () => {
   edRender()
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: ED_FORM })
   expect(await tabSequence(user, 4)).toEqual(["darkpanel-a", "alpha", "Port", "Hostname"])
   await user.type(within(form).getByLabelText("Hostname"), "app.example.com")
-  expect(await tabSequence(user, 1)).toEqual(["Plan"])
+  expect(await tabSequence(user, 1)).toEqual(["Review change"])
 })
 
-test("the plan dialog keeps Tab inside it and Escape gives focus back to Plan, with onDone called once", async () => {
+test("the plan dialog keeps Tab inside it and Escape gives focus back to the button, with onDone called once", async () => {
   const onDone = vi.fn()
   edRender(["bridge", "backend", "alpha"], onDone)
   const user = userEvent.setup()
   const form = await screen.findByRole("form", { name: ED_FORM })
   await user.type(within(form).getByLabelText("Hostname"), "app.example.com")
-  await user.click(within(form).getByRole("button", { name: "Plan" }))
+  await user.click(within(form).getByRole("button", { name: "Review change" }))
   const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
   await within(dialog).findByLabelText("Planned changes")
   await expectNoAxeViolations(dialog)
@@ -77,5 +77,5 @@ test("the plan dialog keeps Tab inside it and Escape gives focus back to Plan, w
   await user.keyboard("{Escape}")
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(onDone).toHaveBeenCalledTimes(1)
-  expect(document.activeElement).toBe(within(screen.getByRole("form", { name: ED_FORM })).getByRole("button", { name: "Plan" }))
+  expect(document.activeElement).toBe(within(screen.getByRole("form", { name: ED_FORM })).getByRole("button", { name: "Review change" }))
 })

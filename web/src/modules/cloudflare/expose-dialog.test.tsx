@@ -82,10 +82,8 @@ describe("ExposeTunnelForm", () => {
     expect(within(networks).getByRole("radio", { name: "backend", checked: false })).toBeTruthy()
     for (const hidden of ["bridge", "mesh", "host"]) expect(within(networks).queryByRole("radio", { name: hidden })).toBeNull()
     expect((within(form).getByLabelText("Port") as HTMLInputElement).value).toBe("80")
-    const plan = within(form).getByRole("button", { name: "Plan" })
-    expect(plan.hasAttribute("disabled")).toBe(true)
+    const plan = within(form).getByRole("button", { name: "Review change" })
     await user.type(within(form).getByLabelText("Hostname"), " App.Example.com ")
-    expect(plan.hasAttribute("disabled")).toBe(false)
     await user.click(plan)
     const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
     await within(dialog).findByLabelText("Planned changes")
@@ -105,7 +103,7 @@ describe("ExposeTunnelForm", () => {
     await user.clear(port)
     await user.type(port, "9000")
     await user.type(within(form).getByLabelText("Hostname"), "api.example.com")
-    await user.click(within(form).getByRole("button", { name: "Plan" }))
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
     await screen.findByRole("dialog", { name: "Expose web at api.example.com" })
     await waitFor(() => expect(edPlanBodies(calls)).toHaveLength(1))
     expect(edPlanBodies(calls)).toEqual([
@@ -118,7 +116,7 @@ describe("ExposeTunnelForm", () => {
     const calls = edRender({ container: { ...edContainer, name: "/web" } })
     const form = edForm()
     await user.type(within(form).getByLabelText("Hostname"), "app.example.com")
-    await user.click(within(form).getByRole("button", { name: "Plan" }))
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
     await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
     expect((edPlanBodies(calls)[0] as { input: { container: string } }).input.container).toBe("web")
   })
@@ -129,16 +127,18 @@ describe("ExposeTunnelForm", () => {
     ["Port", ""],
     ["Port", "http"],
     ["Hostname", ""],
-  ])("%s %j keeps Plan off", async (label, typed) => {
-    edRender()
+  ])("%s %j is told at the field in place of a plan", async (label, typed) => {
+    const calls = edRender()
     const user = userEvent.setup()
     const form = edForm()
     await user.type(within(form).getByLabelText("Hostname"), "app.example.com")
-    expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(false)
     const field = within(form).getByLabelText(label)
     await user.clear(field)
     if (typed !== "") await user.type(field, typed)
-    expect(within(form).getByRole("button", { name: "Plan" }).hasAttribute("disabled")).toBe(true)
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
+    expect(within(form).getByText(label === "Port" ? "Enter a port from 1 to 65535." : "Enter a hostname.")).toBeTruthy()
+    expect(document.activeElement).toBe(field)
+    expect(edPlanBodies(calls)).toEqual([])
   })
 
   test("a container with no user-defined network is warned about and the controller's refusal in the preview is shown", async () => {
@@ -159,7 +159,7 @@ describe("ExposeTunnelForm", () => {
     expect(within(form).getByText(ED_UNSUPPORTED)).toBeTruthy()
     expect(within(form).queryByRole("radiogroup", { name: "Network" })).toBeNull()
     await user.type(within(form).getByLabelText("Hostname"), "app.example.com")
-    await user.click(within(form).getByRole("button", { name: "Plan" }))
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
     const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
       "web is not on a user-defined bridge network: connect the container to a user-defined network",
@@ -184,7 +184,7 @@ describe("ExposeTunnelForm", () => {
     const user = userEvent.setup()
     const form = edForm()
     await user.type(within(form).getByLabelText("Hostname"), "app.example.com")
-    await user.click(within(form).getByRole("button", { name: "Plan" }))
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
     const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
     expect((await within(dialog).findByRole("alert")).textContent).toBe("tunnel t1 has no connector on this host")
   })
@@ -195,7 +195,7 @@ describe("ExposeTunnelForm", () => {
     const user = userEvent.setup()
     const form = edForm()
     await user.type(within(form).getByLabelText("Hostname"), "app.example.com")
-    await user.click(within(form).getByRole("button", { name: "Plan" }))
+    await user.click(within(form).getByRole("button", { name: "Review change" }))
     const dialog = await screen.findByRole("dialog", { name: "Expose web at app.example.com" })
     await within(dialog).findByLabelText("Planned changes")
     expect(onDone).not.toHaveBeenCalled()

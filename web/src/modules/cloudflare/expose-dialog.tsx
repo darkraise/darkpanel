@@ -1,9 +1,9 @@
 import { useId, useState, type FormEvent } from "react"
 import { Alert, AlertDescription } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
-import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { RadioGroup, RadioGroupItem } from "darkraise-ui/components/radio-group"
+import { TextField } from "@/components/form-dialog"
 import type { DockerNetwork } from "@/modules/docker/types"
 import type { ContainerRef } from "@/modules/types"
 import { CloudflareChange } from "./cloudflare-change"
@@ -62,17 +62,24 @@ export function ExposeTunnelForm({ container, tunnels, endpoints, networks, port
   const network = supported.includes(pickedNetwork) ? pickedNetwork : (supported[0] ?? [...endpoints].sort()[0] ?? "")
   const port = parsePort(portText)
   const hostname = hostnameText.trim().toLowerCase()
-  const ready = tunnel !== "" && port !== null && hostname !== ""
+  // Told once the button was pressed; a wrong port is told at once.
+  const [pressed, setPressed] = useState(false)
+  const portError = port !== null || (portText === "" && !pressed) ? undefined : "Enter a port from 1 to 65535."
+  const hostnameError = hostname === "" && pressed ? "Enter a hostname." : undefined
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!ready) return
+    setPressed(true)
+    if (tunnel === "" || port === null || hostname === "") {
+      document.getElementById(`${base}-${port === null ? "port" : "hostname"}`)?.focus()
+      return
+    }
     setPending({ title: `Expose ${name} at ${hostname}`, input: { hostId: container.hostId, tunnel, container: name, port, network, hostname } })
   }
 
   return (
     <>
-      <form aria-label="Expose container via tunnel" className="flex flex-col gap-4" onSubmit={submit}>
+      <form aria-label="Expose container via tunnel" noValidate className="flex flex-col gap-4" onSubmit={submit}>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium">Tunnel</legend>
           <RadioGroup value={tunnel} onValueChange={setPickedTunnel} aria-label="Tunnel">
@@ -103,24 +110,10 @@ export function ExposeTunnelForm({ container, tunnels, endpoints, networks, port
             </RadioGroup>
           </fieldset>
         )}
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${base}-port`}>Port</Label>
-          <Input
-            id={`${base}-port`}
-            autoComplete="off"
-            value={portText}
-            aria-invalid={portText !== "" && port === null ? true : undefined}
-            onChange={(e) => setPortText(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${base}-hostname`}>Hostname</Label>
-          <Input id={`${base}-hostname`} autoComplete="off" value={hostnameText} onChange={(e) => setHostnameText(e.target.value)} />
-        </div>
+        <TextField id={`${base}-port`} label="Port" value={portText} error={portError} numeric onChange={setPortText} />
+        <TextField id={`${base}-hostname`} label="Hostname" value={hostnameText} error={hostnameError} onChange={setHostnameText} />
         <div>
-          <Button type="submit" disabled={!ready}>
-            Plan
-          </Button>
+          <Button type="submit">Review change</Button>
         </div>
       </form>
       <CloudflareChange
