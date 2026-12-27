@@ -123,7 +123,8 @@ type Project struct {
 	Running     int        `json:"running"`
 	Unhealthy   int        `json:"unhealthy,omitempty" jsonschema_description:"How many of the running containers fail their healthcheck."`
 	FirstSeen   time.Time  `json:"firstSeen"`
-	LastRun     *time.Time `json:"lastRun,omitempty" jsonschema:"nullable"`
+	LastRun     *time.Time `json:"lastRun,omitempty" jsonschema:"nullable" jsonschema_description:"When a Compose action of Darkpanel last changed the project, an update or an undo included."`
+	LastChange  string     `json:"lastChange,omitempty" jsonschema_description:"The id of the change that lastRun is about."`
 	FilesIssue  string     `json:"filesIssue,omitempty" jsonschema_description:"Why no Compose action runs the project's files, and what to do; absent when nothing is wrong with them, and for a project of a Git stack or a database."`
 }
 

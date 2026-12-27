@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
@@ -188,5 +189,51 @@ func TestPjProjectsResourceEngineUnavailable(t *testing.T) {
 	_, err := pjRead(t, h, k)
 	if e := errcode.From(err); e.Code != errcode.DockerEngineUnavailable {
 		t.Errorf("err = %v, want %s", err, errcode.DockerEngineUnavailable)
+	}
+}
+
+// An update leaves the hash of the last up alone and counts as the last change all the
+// same, with its change; one that failed does not, nor does another action.
+func TestTheLastChangeOfAProject(t *testing.T) {
+	h, k, _ := pjHost(t, dockerapi.ContainerSummary{ID: "c1", Names: []string{"/blog-web"}, State: "running",
+		Labels: map[string]string{projectLabelName: "blog", projectLabelDir: "/srv/blog", projectLabelFiles: "/srv/blog/compose.yaml"}})
+	change := func(id, action, state, input string, at time.Time) {
+		t.Helper()
+		stamp := at.UTC().Format(projectTimeFormat)
+		if err := h.db.Write(context.Background(), func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`INSERT INTO core_plans (id, host_id, action, version, actor, input_hash, state_hash, diff_json, guards_json,
+				confirmation, created_at, expires_at) VALUES (?, 'h1', ?, 1, 'user:u1', 'h', 's', '[]', '[]', '', ?, ?)`, "p"+id, action, stamp, stamp); err != nil {
+				return err
+			}
+			_, err := tx.Exec(`INSERT INTO core_changes (id, plan_id, host_id, action, version, class, compensated_by, actor, state, input_json,
+				created_at, updated_at) VALUES (?, ?, 'h1', ?, 1, 'compensable', '', 'user:u1', ?, ?, ?, ?)`, id, "p"+id, action, state, input, stamp, stamp)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last := func() (string, time.Time) {
+		t.Helper()
+		got, err := pjRead(t, h, k)
+		if err != nil || len(got.Projects) != 1 {
+			t.Fatalf("projects %+v (%v), want only blog", got.Projects, err)
+		}
+		if p := got.Projects[0]; p.LastRun != nil {
+			return p.LastChange, *p.LastRun
+		}
+		return got.Projects[0].LastChange, time.Time{}
+	}
+
+	now := h.clock.Now()
+	change("other", ID+".compose.update", core.StateCompleted, `{"project":"shop"}`, now)
+	change("window", ID+".project.autoupdate", core.StateCompleted, `{"project":"blog"}`, now)
+	change("failed", ID+".compose.update", core.StateFailed, `{"project":"blog"}`, now)
+	if id, at := last(); id != "" || !at.IsZero() {
+		t.Errorf("without a change of its own: %q at %s, want none", id, at)
+	}
+	change("up", ID+".compose.up", core.StateCompleted, `{"project":"blog"}`, now)
+	change("update", ID+".compose.update", core.StateCompleted, `{"project":"blog"}`, now.Add(time.Hour))
+	if id, at := last(); id != "update" || !at.Equal(now.Add(time.Hour)) {
+		t.Errorf("after an update: %q at %s, want the update an hour later", id, at)
 	}
 }

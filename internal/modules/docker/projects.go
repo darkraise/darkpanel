@@ -3,12 +3,15 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/darkraise/darkpanel/internal/core"
 	"github.com/darkraise/darkpanel/internal/core/errcode"
+	"github.com/darkraise/darkpanel/internal/core/store"
 	"github.com/darkraise/darkpanel/internal/platform/dockerapi"
 )
 
@@ -29,6 +32,10 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 		return ProjectList{}, err
 	}
 	rows, err := listProjects(ctx, env.DB)
+	if err != nil {
+		return ProjectList{}, err
+	}
+	changes, err := composeChanges(ctx, env.DB)
 	if err != nil {
 		return ProjectList{}, err
 	}
@@ -66,13 +73,48 @@ func (k dk) projects(ctx context.Context, env core.Env) (ProjectList, error) {
 		if projectOwnerOf(row.Name, row.Directory) == ownerDocker && !strings.HasPrefix(row.Name, "darkpanel") {
 			p.FilesIssue = k.filesIssue(row, hash)
 		}
-		if !row.LastRun.IsZero() {
-			lastRun := row.LastRun
+		change := changes[row.Name]
+		p.LastChange = change.id
+		if lastRun := row.LastRun; change.at.After(lastRun) {
+			p.LastRun = &change.at
+		} else if !lastRun.IsZero() {
 			p.LastRun = &lastRun
 		}
 		out = append(out, p)
 	}
 	return ProjectList{Projects: out}, nil
+}
+
+// composeChange is a change that a Compose action made to a project.
+type composeChange struct {
+	id string
+	at time.Time // when it ended, or was undone
+}
+
+// composeChanges are the last change of each project, by its name. One that failed is
+// left out: an update that did has put the images back.
+func composeChanges(ctx context.Context, db *store.DB) (map[string]composeChange, error) {
+	// With max() SQLite takes the other columns from the row that has it.
+	rows, err := db.Read().QueryContext(ctx, `SELECT json_extract(input_json, '$.project') AS project, id, max(updated_at) FROM core_changes
+		WHERE action LIKE ? AND state IN (?, ?, ?) AND project IS NOT NULL GROUP BY project`,
+		ID+".compose.%", core.StateCompleted, core.StateReverted, core.StateRepaired)
+	if err != nil {
+		return nil, fmt.Errorf("docker: read the changes of projects: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]composeChange{}
+	for rows.Next() {
+		var project, at string
+		var c composeChange
+		if err := rows.Scan(&project, &c.id, &at); err != nil {
+			return nil, fmt.Errorf("docker: read the changes of projects: %w", err)
+		}
+		if c.at, err = time.Parse(time.RFC3339Nano, at); err != nil {
+			return nil, fmt.Errorf("docker: change %s: %w", c.id, err)
+		}
+		out[project] = c
+	}
+	return out, rows.Err()
 }
 
 // filesIssue is why a Compose action would refuse the files of p, whose
