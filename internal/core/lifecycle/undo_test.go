@@ -382,10 +382,10 @@ func TestUndoRefusesWhatItCannotUndo(t *testing.T) {
 	ctx := context.Background()
 	reset := u.apply(alice, u.plan(alice, refUfxReset, `{"id":"a"}`).PlanID, core.ApplyOptions{})
 	_, err := u.eng.Undo(ctx, bob, reset.ID, nil)
-	wantRefusal(t, err, errcode.ChangeNotPending, "no undo handler")
+	wantRefusal(t, err, errcode.ChangeNotPending, "cannot be undone")
 	take := u.apply(alice, u.plan(alice, refUfxTake, `{"id":"a"}`).PlanID, core.ApplyOptions{})
 	_, err = u.eng.Undo(ctx, bob, take.ID, nil)
-	wantRefusal(t, err, errcode.ChangeNotPending, "no undo handler; use ufx.item.reset instead")
+	wantRefusal(t, err, errcode.ChangeNotPending, "cannot be undone; use ufx.item.reset instead")
 	_, err = u.eng.Undo(ctx, bob, "NOPE", nil)
 	wantCode(t, err, errcode.ChangeNotFound)
 }
