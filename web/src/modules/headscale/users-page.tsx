@@ -103,7 +103,7 @@ function UsersTable({ users, live, onDelete }: { users: User[]; live: boolean; o
                         {reason}
                       </span>
                     )}
-                    <Button size="sm" variant="outline" disabled={!live || reason !== undefined} aria-label={`Delete ${user.name}`} aria-describedby={reason === undefined ? undefined : why} onClick={() => onDelete(user)}>
+                    <Button className="text-destructive-text" size="sm" variant="outline" disabled={!live || reason !== undefined} aria-label={`Delete ${user.name}`} aria-describedby={reason === undefined ? undefined : why} onClick={() => onDelete(user)}>
                       Delete
                     </Button>
                   </div>

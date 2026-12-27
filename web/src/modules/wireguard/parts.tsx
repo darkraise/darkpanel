@@ -6,6 +6,7 @@ import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { BusyButton, LeavingButton } from "@/components/busy-button"
+import { DeleteItem } from "@/components/delete-item"
 import { ReadState, ShowMore, Truncated } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -44,8 +45,17 @@ export function ActionsHead() {
   )
 }
 
+export type MenuEntry = [label: string, open: () => void]
+
+export interface DialogMenuProps {
+  of: string
+  items: MenuEntry[]
+  // The one that takes the thing away.
+  last?: MenuEntry
+}
+
 // DialogMenu is a menu whose items each open a dialog.
-export function DialogMenu({ of, items }: { of: string; items: [label: string, open: () => void][] }) {
+export function DialogMenu({ of, items, last }: DialogMenuProps) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((open: () => void) => open())
   return (
     <DropdownMenu>
@@ -60,6 +70,7 @@ export function DialogMenu({ of, items }: { of: string; items: [label: string, o
             {label}
           </DropdownMenuItem>
         ))}
+        {last !== undefined && <DeleteItem onSelect={() => pick(last[1])}>{last[0]}</DeleteItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   )

@@ -14,7 +14,7 @@ import { focusableScroller, STACKED_BODY, STACKED_CELL, STACKED_FRAME, STACKED_H
 import { DeviceForm, type DeviceChange } from "./device-forms"
 import { hostPath, useDevices, useServerReviews, useStanding } from "./headscale"
 import { devicePill, expiryText, ownerText, routesText, signedOut, waysOf } from "./manage"
-import { AT_ONCE, DialogMenu, ListState, More, ReviewServer, type OfServer } from "./parts"
+import { AT_ONCE, DialogMenu, ListState, More, ReviewServer, type MenuEntry, type OfServer } from "./parts"
 import type { Device, HostOption } from "./types"
 
 interface Row {
@@ -27,15 +27,14 @@ const matches = ({ device, host }: Row, needle: string) => [device.name, device.
 
 function DevicesTable({ rows, live, onOpen }: { rows: Row[]; live: boolean; onOpen: (change: DeviceChange, device: Device) => void }) {
   // Only what a device can be asked for stands in its menu.
-  const items = (device: Device): [string, () => void][] => {
+  const items = (device: Device): MenuEntry[] => {
     const open = (change: DeviceChange) => () => onOpen(change, device)
     return [
       ["Rename", open("rename")],
       ["Tags", open("tags")],
-      ...(waysOf(device).length === 0 ? [] : [["Routes", open("routes")] satisfies [string, () => void]]),
+      ...(waysOf(device).length === 0 ? [] : [["Routes", open("routes")] satisfies MenuEntry]),
       ["Expiry", open("expiry")],
-      ...(signedOut(device) ? [] : [["Sign out", open("sign-out")] satisfies [string, () => void]]),
-      ["Delete", open("delete")],
+      ...(signedOut(device) ? [] : [["Sign out", open("sign-out")] satisfies MenuEntry]),
     ]
   }
   return (
@@ -91,7 +90,7 @@ function DevicesTable({ rows, live, onOpen }: { rows: Row[]; live: boolean; onOp
               </TableCell>
               <TableCell className={STACKED_CELL}>
                 <div className="flex w-full justify-end">
-                  <DialogMenu of={device.name} disabled={!live} items={items(device)} />
+                  <DialogMenu of={device.name} disabled={!live} items={items(device)} last={["Delete", () => onOpen("delete", device)]} />
                 </div>
               </TableCell>
             </TableRow>

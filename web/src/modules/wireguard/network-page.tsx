@@ -21,7 +21,7 @@ import { useFailure } from "@/lib/use-failure"
 import { AddDevice, WhatToChange } from "./device-forms"
 import { AddHostDialog, AddressDialog, SettingsDialog } from "./host-forms"
 import { HostSheet } from "./host-sheet"
-import { ActionsHead, AsOf, DialogMenu, News, Steps, type OnReview } from "./parts"
+import { ActionsHead, AsOf, DialogMenu, News, Steps, type MenuEntry, type OnReview } from "./parts"
 import type { Device, Member, Network, NetworkDetails } from "./types"
 import {
   canTryAgain, connectionsText, deleteNetworkOf, deviceNotes, devicePill, memberPill, networkPill, networkRefresh, newValuesOf, portText, reachOf, readNetwork, removeDeviceOf, removeHostOf, stepsOf, syncOf, wireguardKey, type Reach,
@@ -119,9 +119,9 @@ function HostsTable({ network, members, onOpen, onReview }: { network: Network; 
                     of={m.host}
                     items={[
                       ["Change address", () => onOpen({ kind: "address", hostId: m.hostId })],
-                      ...(canTryAgain(m) ? [["Try again", () => onReview(syncOf(network, m))] satisfies [string, () => void]] : []),
-                      ["Remove", () => onReview(removeHostOf(network, m))],
+                      ...(canTryAgain(m) ? [["Try again", () => onReview(syncOf(network, m))] satisfies MenuEntry] : []),
                     ]}
+                    last={["Remove", () => onReview(removeHostOf(network, m))]}
                   />
                 </div>
               </TableCell>
@@ -189,9 +189,9 @@ function DevicesTable({ of, onOpen, onReview }: { of: NetworkDetails; onOpen: On
                       <DialogMenu
                         of={d.name}
                         items={[
-                          ...(newValuesOf(d, members).length > 0 ? [["What to change", () => onOpen({ kind: "what", device: d.name })] satisfies [string, () => void]] : []),
-                          ["Remove", () => onReview(removeDeviceOf(network, d.name))],
+                          ...(newValuesOf(d, members).length > 0 ? [["What to change", () => onOpen({ kind: "what", device: d.name })] satisfies MenuEntry] : []),
                         ]}
+                        last={["Remove", () => onReview(removeDeviceOf(network, d.name))]}
                       />
                     </div>
                   )}
@@ -327,10 +327,8 @@ function NamedNetwork({ name }: { name: string }) {
       {details.devices.length > 0 && addDevice}
       <DialogMenu
         of={name}
-        items={[
-          ["Settings", () => show({ kind: "settings" })],
-          ["Delete network", () => review(removed)],
-        ]}
+        items={[["Settings", () => show({ kind: "settings" })]]}
+        last={["Delete network", () => review(removed)]}
       />
     </>
   )

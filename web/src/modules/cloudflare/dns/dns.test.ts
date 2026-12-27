@@ -290,9 +290,9 @@ describe("the menu of a record", () => {
     expect(menu(recordOf("A", "mail.example.com"))).toEqual([["Details"], ["Edit"], ["Delete"]])
     expect(menu(recordOf("LOC", "office.example.com"))).toEqual([["Details"], ["Delete"]])
     expect(menu(recordOf("AAAA", "api.example.com"))).toEqual([["Details"], ["Edit", "Managed by Cloudflare"], ["Delete", "Managed by Cloudflare"]])
-    expect(menu(recordOf("CNAME", "app.example.com"))).toEqual([["Details"], ["Edit", "Tunnel host name"], ["Delete", "Tunnel host name"], ["Open Hostnames", "/cloudflare/hostnames"]])
+    expect(menu(recordOf("CNAME", "app.example.com"))).toEqual([["Details"], ["Edit", "Tunnel host name"], ["Open Hostnames", "/cloudflare/hostnames"], ["Delete", "Tunnel host name"]])
     // Its TTL and its comment stay free.
-    expect(menu(recordOf("A", "panel.example.com"))).toEqual([["Details"], ["Edit"], ["Delete", "In use by the panel"], ["Open Panel exposure", "/hosts/01JE00000000000000000000H1/panel"]])
+    expect(menu(recordOf("A", "panel.example.com"))).toEqual([["Details"], ["Edit"], ["Open Panel exposure", "/hosts/01JE00000000000000000000H1/panel"], ["Delete", "In use by the panel"]])
   })
 
   test("only shows a record of a domain that cannot be changed", () => {

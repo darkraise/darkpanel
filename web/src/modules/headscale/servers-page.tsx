@@ -102,7 +102,7 @@ function ServersTable({ rows, onUse, onDelete }: ServersTableProps) {
                     <Button size="sm" variant="outline" disabled={still} aria-label={`Use it: data of ${keptName(server)}`} onClick={() => onUse(server)}>
                       Use it
                     </Button>
-                    <Button size="sm" variant="outline" disabled={still} aria-label={`Delete data of ${keptName(server)}`} onClick={() => onDelete(server)}>
+                    <Button className="text-destructive-text" size="sm" variant="outline" disabled={still} aria-label={`Delete data of ${keptName(server)}`} onClick={() => onDelete(server)}>
                       Delete data
                     </Button>
                   </div>

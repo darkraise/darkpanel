@@ -71,6 +71,7 @@ function TunnelsTable({ tunnels, onPlan }: { tunnels: TunnelView[]; onPlan: (pen
                   </Button>
                 )}
                 <Button
+                  className="text-destructive-text"
                   variant="outline"
                   size="sm"
                   aria-label={`Delete tunnel ${t.name}`}

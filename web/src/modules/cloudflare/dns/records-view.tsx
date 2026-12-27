@@ -7,6 +7,7 @@ import { EmptyState } from "darkraise-ui/components/empty-state"
 import { Input } from "darkraise-ui/components/input"
 import { Label } from "darkraise-ui/components/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
+import { DeleteItem } from "@/components/delete-item"
 import { Picker } from "@/components/form-dialog"
 import { ShowMore, Truncated } from "@/components/section"
 import { InfoTip } from "@/components/visual/info-tip"
@@ -48,17 +49,18 @@ function RecordMenu({ record, zone, called, onPick, next }: RowProps & { record:
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
-        {rowItems(record, zone).map((item) =>
-          item.to !== undefined ? (
+        {rowItems(record, zone).map((item) => {
+          const Item = item.pick === "delete" ? DeleteItem : DropdownMenuItem
+          return item.to !== undefined ? (
             <DropdownMenuItem key={item.label} asChild>
               <Link to={item.to}>{item.label}</Link>
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem key={item.label} disabled={item.reason !== undefined} onSelect={() => pick(item.pick)}>
+            <Item key={item.label} disabled={item.reason !== undefined} onSelect={() => pick(item.pick)}>
               <RowItemText {...item} />
-            </DropdownMenuItem>
-          ),
-        )}
+            </Item>
+          )
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   )

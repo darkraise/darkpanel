@@ -15,6 +15,7 @@ import { FormDialog } from "@/components/form-frame"
 import { GROUPS_QUERY_KEY, HOSTS_QUERY_KEY, USERS_QUERY_KEY, errorMessage, listGroups, listHosts } from "@/api/client"
 import type { HostGroup } from "@/api/types"
 import { ChangeDialog } from "@/components/change-dialog"
+import { DeleteItem } from "@/components/delete-item"
 import { backTo } from "@/lib/back-to"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { usePageTitle } from "@/lib/page-title"
@@ -160,9 +161,7 @@ function RowMenu({ group, onPick }: { group: HostGroup; onPick: (d: Dialogue) =>
       <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
         <DropdownMenuItem onSelect={() => pick({ kind: "members", group })}>Edit members</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => pick({ kind: "rename", group })}>Rename</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => pick({ kind: "change", title: `Delete ${group.name}`, name: "core.group.delete", input: { id: group.id } })}>
-          Delete
-        </DropdownMenuItem>
+        <DeleteItem onSelect={() => pick({ kind: "change", title: `Delete ${group.name}`, name: "core.group.delete", input: { id: group.id } })}>Delete</DeleteItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

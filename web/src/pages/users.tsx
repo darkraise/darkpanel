@@ -18,6 +18,7 @@ import { backTo } from "@/lib/back-to"
 import { useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import type { DirectoryUser, Grant, HostGroup, Invitation, Role, TailnetDevice } from "@/api/types"
 import { ChangeDialog, type ChangeTarget } from "@/components/change-dialog"
+import { DeleteItem } from "@/components/delete-item"
 import { TailnetDevicesTable } from "@/components/tailnet-devices-table"
 import { FieldProblem } from "@/components/field-problem"
 import { EMAIL, WRONG_EMAIL } from "@/lib/form"
@@ -75,13 +76,13 @@ function RowMenu({ user, onPick }: { user: DirectoryUser; onPick: (d: Dialogue) 
             New enrollment link
           </DropdownMenuItem>
         )}
-        {user.state === "pending" && (
-          <DropdownMenuItem onSelect={() => pick(simple(`Cancel the invite of ${user.username}`, "core.user.cancel-invite"))}>Cancel invite</DropdownMenuItem>
-        )}
         {user.disabled ? (
           <DropdownMenuItem onSelect={() => pick(simple(`Enable ${user.username}`, "core.user.enable"))}>Enable</DropdownMenuItem>
         ) : (
           user.state !== "pending" && <DropdownMenuItem onSelect={() => pick(simple(`Disable ${user.username}`, "core.user.disable"))}>Disable</DropdownMenuItem>
+        )}
+        {user.state === "pending" && (
+          <DeleteItem onSelect={() => pick(simple(`Cancel the invite of ${user.username}`, "core.user.cancel-invite"))}>Cancel invite</DeleteItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

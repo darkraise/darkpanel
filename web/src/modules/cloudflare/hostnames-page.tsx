@@ -60,6 +60,7 @@ function HostnamesTable({ hostnames, tunnels, onPlan }: { hostnames: HostnameVie
             <TableCell>
               <div className="flex justify-end">
                 <Button
+                  className="text-destructive-text"
                   variant="outline"
                   size="sm"
                   aria-label={`Remove hostname ${h.hostname}`}

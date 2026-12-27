@@ -23,7 +23,7 @@ import {
 } from "./headscale"
 import { KeysPage } from "./keys-page"
 import { inNetwork } from "./manage"
-import { AsOf, DialogMenu, News, ReviewServer, Troubles, Warning, type Opened } from "./parts"
+import { AsOf, DialogMenu, News, ReviewServer, Troubles, Warning, type MenuEntry, type Opened } from "./parts"
 import { PolicyPage } from "./policy-page"
 import { Unpublishing } from "./reach"
 import { RelaysDialog } from "./relays-dialog"
@@ -233,14 +233,13 @@ function RunningServer({ server, ours, docker, page }: RunningServerProps) {
     else addLine.mutate()
   }
   const List = page === "" ? null : LISTS[page]
-  const items: [string, () => void][] = [["Restart", () => reviews.open(restartOf(server))]]
+  const items: MenuEntry[] = [["Restart", () => reviews.open(restartOf(server))]]
   if (blocked === null) {
     if (server.updateAvailable !== "") items.push([`Update to ${server.updateAvailable}`, () => reviews.open(updateOf(server))])
     // The list can be changed once the server's host has said what is in it.
     if (server.relaysFrom !== undefined) items.push(["Relays", () => setOpen({ kind: "relays", outdated: false })])
     items.push(["Renew key", () => reviews.open(renewKeyOf(server, true))])
   }
-  items.push(["Remove", remove])
 
   return (
     <>
@@ -260,7 +259,7 @@ function RunningServer({ server, ours, docker, page }: RunningServerProps) {
             <Button variant="outline" disabled={blocked !== null} {...(ours !== true && fallback)} onClick={() => setOpen({ kind: "device" })}>
               Add device
             </Button>
-            <DialogMenu of={server.domain} disabled={still} items={items} />
+            <DialogMenu of={server.domain} disabled={still} items={items} last={["Remove", remove]} />
           </>
         }
       />

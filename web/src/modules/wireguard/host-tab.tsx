@@ -47,7 +47,7 @@ function UnknownNetworks({ hostId, networks, onReview }: { hostId: string; netwo
                 </TableCell>
                 <TableCell className={STACKED_CELL}>
                   <div className="flex w-full justify-end">
-                    <Button size="sm" variant="outline" aria-label={`Remove ${n.name}`} onClick={() => onReview(clearUnknownOf(n, hostId))}>
+                    <Button className="text-destructive-text" size="sm" variant="outline" aria-label={`Remove ${n.name}`} onClick={() => onReview(clearUnknownOf(n, hostId))}>
                       Remove
                     </Button>
                   </div>

@@ -13,6 +13,7 @@ import { GROUPS_QUERY_KEY, errorMessage, listGroups, readAction } from "@/api/cl
 import type { ChannelKind, ChannelList, ChannelTestResult, HostGroup, NotifyChannel } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
 import { ChangeDialog } from "@/components/change-dialog"
+import { DeleteItem } from "@/components/delete-item"
 import { backTo } from "@/lib/back-to"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { formatTime } from "@/lib/format"
@@ -76,9 +77,7 @@ function ChannelCard({ channel, groups, onPick }: { channel: NotifyChannel; grou
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
             <DropdownMenuItem onSelect={() => pick({ kind: "form", channelKind: channel.kind, channel })}>Edit</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => pick({ kind: "change", title: `Delete ${channel.name}`, name: "notify.channel.delete", input: { id: channel.id } })}>
-              Delete
-            </DropdownMenuItem>
+            <DeleteItem onSelect={() => pick({ kind: "change", title: `Delete ${channel.name}`, name: "notify.channel.delete", input: { id: channel.id } })}>Delete</DeleteItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </CardHeader>

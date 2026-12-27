@@ -69,7 +69,7 @@ function PublishedRegions({ servers, onRemove }: { servers: DerpServerView[]; on
         {servers.map((s) => (
           <li key={s.hostId} className="flex items-center gap-3">
             <span>{`${s.regionCode} (${s.regionId}) on ${s.host}`}</span>
-            <Button variant="outline" size="sm" aria-label={`Remove region ${s.regionCode} (${s.regionId})`} onClick={() => onRemove(s)}>
+            <Button variant="outline" size="sm" className="text-destructive-text" aria-label={`Remove region ${s.regionCode} (${s.regionId})`} onClick={() => onRemove(s)}>
               Remove region
             </Button>
           </li>

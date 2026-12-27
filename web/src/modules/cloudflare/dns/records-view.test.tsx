@@ -115,9 +115,9 @@ describe("the records of a domain", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
 
     const panel = await open("A record panel.example.com")
-    expect(said(panel)).toEqual([["Details", false], ["Edit", false], ["DeleteIn use by the panel", true], ["Open Panel exposure", false]])
-    expect(panel[3]!.getAttribute("href")).toBe("/hosts/01JE00000000000000000000H1/panel")
-    await user.click(panel[2]!)
+    expect(said(panel)).toEqual([["Details", false], ["Edit", false], ["Open Panel exposure", false], ["DeleteIn use by the panel", true]])
+    expect(panel[2]!.getAttribute("href")).toBe("/hosts/01JE00000000000000000000H1/panel")
+    await user.click(panel[3]!)
     expect(onPick).toHaveBeenCalledOnce()
     await user.click(panel[0]!)
     expect(onPick.mock.lastCall![1]).toBe("details")

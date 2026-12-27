@@ -7,6 +7,7 @@ import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
 import { effectsQueryKey, listEffects } from "@/api/client"
 import { LeavingButton } from "@/components/busy-button"
+import { DeleteItem } from "@/components/delete-item"
 import { ReviewDialog } from "@/components/review-dialog"
 import { ReadState, ShowMore } from "@/components/section"
 import type { Status } from "@/components/visual/status"
@@ -89,14 +90,18 @@ export function NewTab({ to, children }: { to: string; children: string }) {
   )
 }
 
+export type MenuEntry = [label: string, open: () => void]
+
 export interface DialogMenuProps {
   of: string
   disabled: boolean
   // Each opens a dialog.
-  items: [label: string, open: () => void][]
+  items: MenuEntry[]
+  // The one that takes the thing away.
+  last?: MenuEntry
 }
 
-export function DialogMenu({ of, disabled, items }: DialogMenuProps) {
+export function DialogMenu({ of, disabled, items, last }: DialogMenuProps) {
   const { trigger, pick, onCloseAutoFocus } = useMenuDialogFocus((open: () => void) => open())
   return (
     <DropdownMenu>
@@ -111,6 +116,7 @@ export function DialogMenu({ of, disabled, items }: DialogMenuProps) {
             {label}
           </DropdownMenuItem>
         ))}
+        {last !== undefined && <DeleteItem onSelect={() => pick(last[1])}>{last[0]}</DeleteItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   )

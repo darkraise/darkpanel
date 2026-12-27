@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "d
 import { HOSTS_QUERY_KEY, errorMessage, listHosts, readAction } from "@/api/client"
 import type { Host } from "@/api/types"
 import { BusyButton } from "@/components/busy-button"
+import { DeleteItem } from "@/components/delete-item"
 import { ReviewDialog } from "@/components/review-dialog"
 import { Loading, ReadState } from "@/components/section"
 import { StatusPill } from "@/components/visual/status-pill"
@@ -139,15 +140,12 @@ function RowActions({ destination, hosts, onPick }: { destination: BackupDestina
         <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
           <DropdownMenuItem onSelect={() => pick({ kind: "form", destination })}>Edit</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => pick({ kind: "test", destination })}>Test</DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={holders.length > 0}
-            onSelect={() => pick({ kind: "delete", destination })}
-          >
+          <DeleteItem disabled={holders.length > 0} onSelect={() => pick({ kind: "delete", destination })}>
             <span className="flex flex-col">
               Delete
               {holders.length > 0 && <span className="max-w-[32ch] text-xs wrap-anywhere whitespace-normal">{`Used by ${holders.join(", ")}`}</span>}
             </span>
-          </DropdownMenuItem>
+          </DeleteItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

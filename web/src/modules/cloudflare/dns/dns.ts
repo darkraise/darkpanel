@@ -243,8 +243,8 @@ export function rowItems({ type, lock }: DnsRecord, { editable }: Zone): RowItem
   if (!editable) return items
   const reason = lock === null ? undefined : lockWords(lock)
   if (hasForm(type)) items.push({ label: "Edit", pick: "edit", reason: lock?.scope === "all" ? reason : undefined })
-  items.push({ label: "Delete", pick: "delete", reason })
   if (lock !== null && lock.page !== "") items.push({ label: `Open ${lock.pageTitle}`, to: lock.page })
+  items.push({ label: "Delete", pick: "delete", reason })
   return items
 }
 

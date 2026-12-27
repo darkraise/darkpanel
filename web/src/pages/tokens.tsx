@@ -96,7 +96,7 @@ function TokensBody() {
                   </TableCell>
                   <TableCell className={STACKED_CELL}>
                     {t.revokedAt === null && (
-                      <Button variant="outline" size="sm" aria-label={`Revoke token ${t.name}`} onClick={() => setRevoking(t)}>
+                      <Button className="text-destructive-text" variant="outline" size="sm" aria-label={`Revoke token ${t.name}`} onClick={() => setRevoking(t)}>
                         <Ban aria-hidden />
                         Revoke
                       </Button>

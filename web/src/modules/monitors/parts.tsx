@@ -2,6 +2,7 @@ import { useRef } from "react"
 import { LoaderCircle, MoreHorizontal } from "lucide-react"
 import { Button } from "darkraise-ui/components/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "darkraise-ui/components/dropdown-menu"
+import { DeleteItem } from "@/components/delete-item"
 import { StatusPill } from "@/components/visual/status-pill"
 import { useHandOver, useMenuDialogFocus } from "@/lib/return-focus"
 import type { Ask } from "./ask"
@@ -51,11 +52,14 @@ export function MonitorMenu({ monitor, items, busy, onCheck, onAsk }: MonitorMen
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onCloseAutoFocus={onClosed}>
-        {items.map((item) => (
-          <DropdownMenuItem key={item} disabled={item === "check" && busy} onSelect={() => choose(item)}>
-            {ITEMS[item]}
-          </DropdownMenuItem>
-        ))}
+        {items.map((item) => {
+          const Item = item === "delete" ? DeleteItem : DropdownMenuItem
+          return (
+            <Item key={item} disabled={item === "check" && busy} onSelect={() => choose(item)}>
+              {ITEMS[item]}
+            </Item>
+          )
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   )

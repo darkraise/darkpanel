@@ -117,6 +117,7 @@ export function TailnetDevicesTable({ devices, isLoading, error, onForget, forgo
               </TableCell>
               <TableCell className={STACKED_CELL}>
                 <Button
+                  className="text-destructive-text"
                   ref={(el) => {
                     if (el === null) buttons.current.delete(d.stableId)
                     else buttons.current.set(d.stableId, el)

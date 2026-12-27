@@ -52,7 +52,7 @@ function KeysTable({ keys, live, onRevoke }: { keys: JoinKey[]; live: boolean; o
               </TableCell>
               <TableCell className={STACKED_CELL}>
                 <div className="flex w-full justify-end">
-                  <Button size="sm" variant="outline" disabled={!live} aria-label={`Revoke ${key.prefix}…`} onClick={() => onRevoke(key)}>
+                  <Button className="text-destructive-text" size="sm" variant="outline" disabled={!live} aria-label={`Revoke ${key.prefix}…`} onClick={() => onRevoke(key)}>
                     Revoke
                   </Button>
                 </div>
