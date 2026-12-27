@@ -345,7 +345,7 @@ for (const theme of THEMES) {
         await snap(page, here, "services", "loading")
       })
       await forced(page, "services.unit.list", "error", () => page.reload(), async () => {
-        await expect(page.getByText("Couldn't load services", { exact: true })).toBeVisible()
+        await expect(page.getByText(/^Couldn't load the services: /)).toBeVisible()
         await snap(page, here, "services", "error")
       })
       await page.getByRole("button", { name: "Retry" }).click()
@@ -482,7 +482,7 @@ for (const theme of THEMES) {
         await snap(page, here, "users", "loading")
       })
       await forced(page, "users.user.list", "error", () => page.reload(), async () => {
-        await expect(page.getByText("Couldn't load users", { exact: true })).toBeVisible()
+        await expect(page.getByText(/^Couldn't load the users: /)).toBeVisible()
         await snap(page, here, "users", "error")
       })
       await page.getByRole("button", { name: "Retry" }).first().click()
@@ -597,7 +597,7 @@ for (const theme of THEMES) {
         await snap(page, here, "fail2ban", "loading")
       })
       await forced(page, "fail2ban.status.get", "error", () => page.reload(), async () => {
-        await expect(page.getByText("Couldn't load intrusion prevention", { exact: true })).toBeVisible()
+        await expect(page.getByText(/^Couldn't load intrusion prevention: /)).toBeVisible()
         await snap(page, here, "fail2ban", "error")
       })
 
@@ -747,7 +747,7 @@ for (const theme of THEMES) {
         await snap(page, here, "jobs", "loading")
       })
       await forced(page, "jobs.job.list", "error", () => page.reload(), async () => {
-        await expect(page.getByText("Couldn't load the jobs", { exact: true })).toBeVisible()
+        await expect(page.getByText(/^Couldn't load the jobs: /)).toBeVisible()
         await snap(page, here, "jobs", "error")
       })
       await page.route(readRoute("jobs.job.list"), (route) => route.fulfill(ok({ ...m11.jobsEmpty, cron: [] })))
@@ -834,7 +834,7 @@ for (const theme of THEMES) {
         await snap(page, here, "tuning", "loading")
       })
       await forced(page, "tuning.sysctl.get", "error", () => page.reload(), async () => {
-        await expect(page.getByText(/Couldn't load kernel parameters/)).toBeVisible()
+        await expect(page.getByText(/Couldn't load the kernel parameters/)).toBeVisible()
         await snap(page, here, "tuning", "error")
       })
       await page.reload()
@@ -1166,7 +1166,7 @@ for (const theme of THEMES) {
       await expect(page.getByText("Couldn't list /etc", { exact: true })).toBeVisible()
       await snap(page, here, "files", "error")
       await page.unroute(listing, failing)
-      await page.getByRole("button", { name: "Try again" }).click()
+      await page.getByRole("button", { name: "Retry" }).click()
       const table = page.getByRole("table", { name: "Files in /etc" })
       await expect(table).toBeVisible()
       await expect(page.getByLabel("Path", { exact: true })).toHaveValue("/etc")

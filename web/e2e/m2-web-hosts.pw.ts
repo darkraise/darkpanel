@@ -177,7 +177,7 @@ for (const theme of THEMES) {
         await expect(page.getByLabel("Version")).toBeFocused()
         await page.keyboard.type("v2")
         await page.keyboard.press("Enter")
-        await expect(page.getByText("Enter a version such as 1.2.3.")).toBeVisible()
+        await expect(page.getByText("Enter a version such as 1.2.3")).toBeVisible()
         await expect(page.getByLabel("Version")).toBeFocused()
         await page.keyboard.press("ControlOrMeta+a")
         await page.keyboard.type("1.2.3")

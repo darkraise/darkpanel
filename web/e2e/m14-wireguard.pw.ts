@@ -242,7 +242,7 @@ inEveryView("hosts, devices and the network are changed and removed", async (pag
   await box(settings, "Hosts may reach every port of each other").click()
   await settings.getByLabel("MTU", { exact: true }).fill("9000")
   await button(settings, "Review change").click()
-  await expect(settings.getByText("Enter an MTU from 1280 to 1420.")).toBeVisible()
+  await expect(settings.getByText("Enter an MTU from 1280 to 1420")).toBeVisible()
   await settings.getByLabel("MTU", { exact: true }).fill("1380")
   await button(settings, "Review change").click()
   await apply(page, "Change the settings of office", "Settings of office changed")
