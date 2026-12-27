@@ -1,16 +1,16 @@
 import { Fragment, Suspense } from "react"
 import { useParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Server } from "lucide-react"
+import { ChevronRight, Lock, Puzzle, Server } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "darkraise-ui/components/breadcrumb"
-import { EmptyState } from "darkraise-ui/components/empty-state"
+import { Button } from "darkraise-ui/components/button"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
 import type { Host } from "@/api/types"
 import { NoHosts } from "@/components/no-hosts"
 import { PageNotFound } from "@/components/page-not-found"
 import { ReadState } from "@/components/section"
+import { Empty } from "@/components/visual/empty"
 import { SectionHeader } from "@/components/visual/section-header"
 import { SkeletonTiles } from "@/components/visual/skeleton-tiles"
 import { usePageTitle } from "@/lib/page-title"
@@ -33,16 +33,13 @@ function hostTitle(loaded: boolean, name: string | undefined, moduleId: string |
   return `${name} · ${label}`
 }
 
-// darkraise-ui's EmptyState title is an h3, so a hidden h2 under the page's h1
-// keeps the heading levels from skipping one.
 function ModuleBody({ view, host }: { view: ModuleView; host: Host }) {
   switch (view.kind) {
     case "not-enabled":
       return (
-        <>
-          <h2 className="sr-only">Module</h2>
-          <EmptyState data-testid="state-disabled" title="Module not enabled" description="This module is not enabled on this host." />
-        </>
+        <div data-testid="state-disabled">
+          <Empty icon={Puzzle} title="Module not enabled" description="This module is not enabled on this host." heading="Module" />
+        </div>
       )
     case "off":
       return <ModuleOff host={host} entry={view.entry} />
@@ -89,43 +86,36 @@ function ModuleBody({ view, host }: { view: ModuleView; host: Host }) {
 // A module whose pages need more than the host's scope: only admin pages
 // exist above operate, so this is the deep link the navigation never offers.
 function OnlyAdmins() {
-  return (
-    <div className="dr-empty-state">
-      <h2 className="dr-empty-state-title">Only admins can see this page.</h2>
-    </div>
-  )
+  return <Empty icon={Lock} title="Only admins can see this page." heading="No access" />
 }
 
 type Tab = { label: string; value: string; href: string }
 
-// The kit's PageHeader takes its title as a string, so the host page draws the
-// same header parts itself to carry the icon and status pill beside the name.
 function HostHeader({ host, tabs, open }: { host: Host; tabs: Tab[]; open: string }) {
   // Another host can have more tabs or fewer.
   const strip = useTabStrip<HTMLElement>(`${host.id} ${open}`)
   return (
     <div className="dr-page-header">
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <AdapterLink to="/">Hosts</AdapterLink>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage className="wrap-anywhere">{host.name}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
-      <SectionHeader level={1} icon={Server} title={host.name} status={hostStatus(host)} />
-      <nav ref={strip} aria-label="Page sections" className="dr-page-header-tabs overflow-x-auto">
-        {tabs.map((tab) => (
-          <AdapterLink key={tab.value} to={tab.href} className="dr-page-header-tab shrink-0 whitespace-nowrap" activeClassName="active">
-            {tab.label}
-          </AdapterLink>
-        ))}
-      </nav>
+      <SectionHeader level={1} icon={Server} title={host.name} status={hostStatus(host)} breadcrumbs={[{ label: "Hosts", to: "/" }]} />
+      <div className="flex min-w-0 items-end">
+        <nav ref={strip} aria-label="Page sections" className="peer dr-page-header-tabs dr-scroll-edges min-w-0 flex-1 overflow-x-auto">
+          {tabs.map((tab) => (
+            <AdapterLink key={tab.value} to={tab.href} className="dr-page-header-tab shrink-0 whitespace-nowrap" activeClassName="active">
+              {tab.label}
+            </AdapterLink>
+          ))}
+        </nav>
+        {/* The strip can end between two tabs, where its fade shows nothing. */}
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="More sections"
+          className="hidden shrink-0 peer-data-[overflow-end]:inline-flex"
+          onClick={() => strip.current?.scrollBy({ left: strip.current.clientWidth * 0.8 })}
+        >
+          <ChevronRight aria-hidden />
+        </Button>
+      </div>
     </div>
   )
 }
