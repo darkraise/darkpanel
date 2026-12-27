@@ -70,7 +70,8 @@ monospace face, so columns of numbers line up.
   375 px.
 - What needs attention comes before what is merely true: security updates, open
   findings, failed backups and jobs, unhealthy containers and alerts stand above
-  the gauges, and nowhere is all called well while something could not be asked.
+  the gauges, and nowhere is all called well while something could not be asked,
+  such as a module that is on and does not work.
 - A tile that sums up a page leads to it by its title (`to`).
 - No page scrolls horizontally at 375 × 812.
 
@@ -81,6 +82,8 @@ monospace face, so columns of numbers line up.
 - The search lists the pages of the navigation. Each row names its host or its
   group, so no two look alike. A new page gets the words that people look for on
   it in `WORDS` of `web/src/shell.tsx`.
+- A name that opens something is underlined: `TEXT_LINK` on a link, `OpenButton`
+  where it opens a sheet (`web/src/components/text-link.tsx`).
 - The way back from a page below another one is `breadcrumbs` of its header.
 
 ## Forms and changes
@@ -91,12 +94,13 @@ monospace face, so columns of numbers line up.
 - A form in a dialog is a `FormDialog` (`web/src/components/form-frame.tsx`). Its
   title and its buttons stay in sight while the fields scroll. Its buttons are
   Cancel and "Review change", and it asks "Discard your changes?" before it
-  throws away what was typed. Keep it mounted and `hidden` while its change is
+  throws away what was typed, during the review too. Keep it mounted and `hidden` while its change is
   reviewed.
 - A button that sends a form is never grey for want of a value. The field says
   what is missing, or `missing` of `FormDialog` does: "Enter a name" for an empty
   name, the rule only for a wrong one. A limit stands under its field beforehand,
-  as `note`.
+  as `note`. An error of one sentence has no full stop. `FormDialog` leads to the
+  first wrong field.
 - A form that stands in a page says it with `Missing`
   (`web/src/components/missing.tsx`) above its button, once that was pressed.
 - Fields come from `web/src/components/form-dialog.tsx`: `TextField`, `Picker`,
@@ -110,7 +114,9 @@ monospace face, so columns of numbers line up.
   `DeleteItem` (`web/src/components/delete-item.tsx`). An item that does not fit
   the state of its row is left out; one that can never work stays, with the reason.
 - A plan line that warns has the op `!` (`core.DiffWarning`). It is shown first,
-  with an icon.
+  with an icon, and alone has the warning colour.
+- A change that somebody has to confirm at its end (`revertible`) says while it runs
+  that the dialog has to stay open; every other one can be closed.
 - A secret that is shown once closes by its button or the X alone, not by Escape
   or a press beside the dialog.
 - A change that went through is told by `toast.success`.
@@ -157,7 +163,8 @@ except `theme-accent`.
 
 - **Loading:** a skeleton shaped like the content.
 - **Empty:** an icon, one line and one action (`Empty`).
-- **Error:** an inline alert with a retry.
+- **Error:** an inline alert that names what could not be loaded, with the reason and
+  the button Retry: `ReadState` (`web/src/components/section.tsx`).
 
 ## Accessibility
 
