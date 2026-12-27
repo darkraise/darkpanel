@@ -263,12 +263,12 @@ func (a *app) applyAndShow(cmd *cobra.Command, calls actionCalls, input any, sec
 	overSocket := cmd.Flags().Lookup("socket") != nil
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 		if _, err := fmt.Fprintf(out, "%s\n", raw); err != nil {
-			return err
+			return notShown(ch, err)
 		}
 	} else if overSocket && ch.State == core.StateFailed {
 		return actionOutcome(ch)
 	} else if err := printChange(out, ch, secrets); err != nil {
-		return err
+		return notShown(ch, err)
 	}
 	if takeErr != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Take the secret outputs within 24 hours with POST %s using the same token.\n",
@@ -279,6 +279,12 @@ func (a *app) applyAndShow(cmd *cobra.Command, calls actionCalls, input any, sec
 		return actionOutcome(ch)
 	}
 	return changeOutcome(ch, appliedStates...)
+}
+
+// notShown is err, that of writing ch to standard output, with what became of
+// ch: a script that sees only the failure would run the command again.
+func notShown(ch changeWire, err error) error {
+	return fmt.Errorf("change %s is %s, but the answer could not be written: %w", ch.ID, ch.State, err)
 }
 
 // takeSecrets puts the unredacted output of completed change ch, taken

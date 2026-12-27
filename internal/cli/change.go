@@ -225,10 +225,15 @@ func decodeChange(raw json.RawMessage) (changeWire, error) {
 // showChange prints a change: with --json its raw JSON, else printChange.
 func showChange(cmd *cobra.Command, ch changeWire, raw json.RawMessage) error {
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n", raw)
-		return err
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n", raw); err != nil {
+			return notShown(ch, err)
+		}
+		return nil
 	}
-	return printChange(cmd.OutOrStdout(), ch, nil)
+	if err := printChange(cmd.OutOrStdout(), ch, nil); err != nil {
+		return notShown(ch, err)
+	}
+	return nil
 }
 
 // printRaw prints an answer: with --json as it is, else rendered for people.

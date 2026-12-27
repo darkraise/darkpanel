@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -622,6 +624,32 @@ func TestWaitNamesTheChangeAndLeavesIt(t *testing.T) {
 		}
 		if errOut.String() != "Change c1: applying\n" {
 			t.Errorf("%v: standard error %q", sig, errOut)
+		}
+	}
+}
+
+// fullDisk is a standard output that takes nothing.
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+func TestAnAnswerThatCannotBeWrittenNamesTheChange(t *testing.T) {
+	for _, asJSON := range []bool{false, true} {
+		cmd := &cobra.Command{}
+		cmd.Flags().Bool("json", asJSON, "")
+		cmd.Flags().Bool("yes", true, "")
+		cmd.SetOut(fullDisk{})
+		cmd.SetErr(io.Discard)
+		cmd.SetContext(context.Background())
+		calls := actionCalls{
+			plan: func(context.Context, any) (planWire, error) { return planWire{PlanID: "p1"}, nil },
+			apply: func(context.Context, string, string, bool, time.Duration) (changeWire, json.RawMessage, error) {
+				return changeWire{ID: "c1", State: core.StateCompleted}, json.RawMessage(`{}`), nil
+			},
+		}
+		err := (&app{}).applyAndShow(cmd, calls, nil, nil)
+		if !errors.Is(err, syscall.ENOSPC) || !strings.Contains(err.Error(), "change c1 is completed, but") {
+			t.Errorf("json %v: %v", asJSON, err)
 		}
 	}
 }
