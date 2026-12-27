@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from "react"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import { useSearchParams } from "react-router"
-import { ChevronRight, FolderPlus, MoreHorizontal, Upload } from "lucide-react"
+import { ChevronRight, File as FileIcon, FileSymlink, Folder, FolderPlus, MoreHorizontal, Upload } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "darkraise-ui/components/alert"
 import { Button } from "darkraise-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "darkraise-ui/components/dialog"
@@ -14,6 +14,7 @@ import { toast } from "darkraise-ui/components/sonner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "darkraise-ui/components/table"
 import { errorMessage } from "@/api/client"
 import { BusyButton, LeavingButton } from "@/components/busy-button"
+import { DeleteItem } from "@/components/delete-item"
 import { formatTime } from "@/lib/format"
 import { FALLBACK_FOCUS, useFocusFallback, useMenuDialogFocus } from "@/lib/return-focus"
 import { FileEditor } from "./file-editor"
@@ -61,6 +62,9 @@ interface Replacing {
   old: FileInfo
 }
 
+// What a phone has no room for beside the name and the menu.
+const WIDE_ONLY = "max-sm:hidden"
+
 function shownName(e: FileInfo): string {
   if (e.type === "dir") return `${e.name}/`
   if (e.type === "symlink") return `${e.name} → ${e.target ?? ""}`
@@ -69,14 +73,14 @@ function shownName(e: FileInfo): string {
 
 // MenuItem is one row-menu item, disabled with its reason on a line inside
 // it, which keyboard users read where a hover tooltip would not show.
-function MenuItem({ label, reason, onPick }: { label: string; reason?: string; onPick: () => void }) {
+function MenuItem({ label, reason, as: Item = DropdownMenuItem, onPick }: { label: string; reason?: string; as?: typeof DropdownMenuItem; onPick: () => void }) {
   return (
-    <DropdownMenuItem disabled={reason !== undefined} onSelect={onPick}>
+    <Item disabled={reason !== undefined} onSelect={onPick}>
       <span className="flex max-w-64 flex-col">
         {label}
         {reason !== undefined && <span className="text-xs text-muted-foreground">{reason}</span>}
       </span>
-    </DropdownMenuItem>
+    </Item>
   )
 }
 
@@ -96,9 +100,29 @@ function EntryMenu({ entry, onPick }: { entry: FileInfo; onPick: (e: FileInfo, p
         {file && <MenuItem label="Edit" reason={reason} onPick={() => pick("edit")} />}
         <MenuItem label="Rename" reason={reason} onPick={() => pick("rename")} />
         <MenuItem label="Permissions" reason={reason} onPick={() => pick("mode")} />
-        <MenuItem label="Delete" reason={reason} onPick={() => pick("delete")} />
+        <MenuItem label="Delete" as={DeleteItem} reason={reason} onPick={() => pick("delete")} />
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+// EntryName opens what the entry is: a folder, or a file in the editor when its menu
+// offers that too.
+function EntryName({ entry, onOpen }: { entry: FileInfo; onOpen: () => void }) {
+  const { type, escaped, protected: kept } = entry
+  const opens = escaped !== true && (type === "dir" || (type === "file" && kept === undefined))
+  const Icon = type === "dir" ? Folder : type === "symlink" ? FileSymlink : FileIcon
+  return (
+    <span className="flex items-start gap-1.5">
+      <Icon aria-hidden="true" className="size-3.5 shrink-0 translate-y-0.5 text-muted-foreground" />
+      {opens ? (
+        <Button variant="link" size="sm" className="h-auto whitespace-normal wrap-anywhere p-0 text-start font-mono text-xs" onClick={onOpen}>
+          {shownName(entry)}
+        </Button>
+      ) : (
+        shownName(entry)
+      )}
+    </span>
   )
 }
 
@@ -489,10 +513,10 @@ export function FilesView({ hostId }: { hostId: string }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Size</TableHead>
-                <TableHead>Mode</TableHead>
-                <TableHead>Owner</TableHead>
-                <TableHead>Modified</TableHead>
+                <TableHead className={WIDE_ONLY}>Size</TableHead>
+                <TableHead className={WIDE_ONLY}>Mode</TableHead>
+                <TableHead className={WIDE_ONLY}>Owner</TableHead>
+                <TableHead className={WIDE_ONLY}>Modified</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -517,20 +541,15 @@ export function FilesView({ hostId }: { hostId: string }) {
               )}
               {entries.map((e) => (
                 <TableRow key={e.raw ?? e.name}>
-                  <TableCell className="max-w-[28rem] min-w-[12rem] whitespace-normal wrap-anywhere font-mono text-xs">
-                    {e.type === "dir" && e.escaped !== true ? (
-                      <Button variant="link" size="sm" className="h-auto whitespace-normal wrap-anywhere p-0 text-start font-mono text-xs" onClick={() => go(childPath(path, e.name))}>
-                        {shownName(e)}
-                      </Button>
-                    ) : (
-                      shownName(e)
-                    )}
+                  <TableCell className="max-w-[28rem] whitespace-normal wrap-anywhere font-mono sm:min-w-[12rem] text-xs">
+                    <EntryName entry={e} onOpen={() => (e.type === "dir" ? go(childPath(path, e.name)) : onPick(e, "edit"))} />
+                    {e.type !== "dir" && <span className="block ps-5 font-sans text-muted-foreground sm:hidden">{formatSize(e.size)}</span>}
                     {e.protected !== undefined && <span className="block font-sans text-muted-foreground">{e.protected}</span>}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap">{e.type === "dir" ? "" : formatSize(e.size)}</TableCell>
-                  <TableCell className="font-mono text-xs">{e.mode}</TableCell>
-                  <TableCell className="min-w-40 whitespace-normal wrap-anywhere">{`${e.owner}:${e.group}`}</TableCell>
-                  <TableCell className="whitespace-nowrap">{formatTime(e.modified)}</TableCell>
+                  <TableCell className={`whitespace-nowrap ${WIDE_ONLY}`}>{e.type === "dir" ? "" : formatSize(e.size)}</TableCell>
+                  <TableCell className={`font-mono text-xs ${WIDE_ONLY}`}>{e.mode}</TableCell>
+                  <TableCell className={`min-w-40 whitespace-normal wrap-anywhere ${WIDE_ONLY}`}>{`${e.owner}:${e.group}`}</TableCell>
+                  <TableCell className={`whitespace-nowrap ${WIDE_ONLY}`}>{formatTime(e.modified)}</TableCell>
                   <TableCell>
                     <EntryMenu entry={e} onPick={onPick} />
                   </TableCell>

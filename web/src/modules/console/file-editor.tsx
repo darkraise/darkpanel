@@ -227,8 +227,7 @@ export function FileEditor({ hostId, path, size, onClose, onDirtyChange, leaving
             value={text}
             onChange={(e) => setText(e.target.value)}
             spellCheck={false}
-            rows={20}
-            className="font-mono text-xs"
+            className="h-[calc(100dvh-24rem)] min-h-80 font-mono text-xs"
           />
           {conflict && (
             <Alert variant="warning" role="alert">

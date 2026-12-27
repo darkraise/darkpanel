@@ -91,7 +91,8 @@ session's 12 hours. An open terminal with nothing running does not.
 **Files** browses the host's file system from `/`, with a breadcrumb of the
 folder you are in; the folder is part of the page address, so a link opens it
 again. The table shows each entry's **Name**, **Size**, **Mode**, **Owner** and
-**Modified**, directories first, at most 2000 entries a page. Each row's
+**Modified**, directories first, at most 2000 entries a page; a phone shows the name
+and the size alone. A folder's name opens it, a file's name the editor. Each row's
 actions menu has **Edit**, **Download**, **Rename**, **Permissions** and
 **Delete**; the toolbar has **Upload** and **New folder**.
 

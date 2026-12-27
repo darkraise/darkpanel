@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSearchParams } from "react-router"
 import { Spinner } from "darkraise-ui/components/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "darkraise-ui/components/tabs"
+import { SquareTerminal } from "lucide-react"
 import { HOSTS_QUERY_KEY, listHosts } from "@/api/client"
+import { SectionHeader } from "@/components/visual/section-header"
 import { filesKey } from "./files"
 import { FilesView } from "./files-view"
 import type { OpenSurface } from "./terminal"
@@ -26,7 +28,7 @@ export function ConsolePage({ hostId, openSurface }: { hostId: string; openSurfa
   const host = hosts.data?.hosts.find((h) => h.id === hostId)
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="sr-only">Console</h2>
+      <SectionHeader icon={SquareTerminal} title="Console" />
       <Tabs
         value={tab}
         onValueChange={(v) => {

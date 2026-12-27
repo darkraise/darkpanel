@@ -203,6 +203,15 @@ describe("navigation and states", () => {
     expect(calls.filter((c) => c.path.includes("/files/read"))).toHaveLength(reads)
   })
 
+  test("a file's name opens it in the editor, and one that cannot be edited is no button", async () => {
+    const kept = { ...filesDefault.entries[3]!, name: "kept.conf", protected: "Darkpanel never changes it" }
+    render({ [`GET ${FILES}/list`]: listing({ "/etc": { path: "/etc", entries: [...filesDefault.entries, kept] } }), [`GET ${FILES}/read`]: text("127.0.0.1 localhost\n", "sha-opened") })
+    await screen.findByText("kept.conf")
+    expect(screen.queryByRole("button", { name: "kept.conf" })).toBeNull()
+    await userEvent.setup().click(screen.getByRole("button", { name: "hosts" }))
+    expect(((await screen.findByLabelText("/etc/hosts")) as HTMLTextAreaElement).value).toBe("127.0.0.1 localhost\n")
+  })
+
   test("a save answering files.conflict shows Reload and Overwrite; Overwrite saves over the current hash", async () => {
     let reads = 0
     const calls = render({
