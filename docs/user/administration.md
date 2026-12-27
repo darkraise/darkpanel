@@ -341,7 +341,10 @@ controller too. Each ends within 10 seconds, whatever it waits for, so a host, a
 Git server, a registry or a backup destination that is slow or does not answer
 holds up no update and causes no rollback. A request to the controller has 2
 seconds to end. A page or a command that still waits then gets "Unavailable"
-(`unavailable`): ask again a moment later. What else is under way when they stop:
+(`unavailable`): ask again a moment later. A web page that stays open over an update
+loads itself again when it needs a part that the new version does not have. "This page
+could not be loaded" means that the controller did not answer: choose Reload once it
+runs. What else is under way when they stop:
 
 - A change on a host goes on there. Applying its plan again shows the change and
   does nothing twice. A command that is run again makes a plan of its own: look at

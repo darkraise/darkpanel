@@ -8,6 +8,7 @@ import { SidebarLayout, type NavGroup, type NavItem } from "darkraise-ui/layout"
 import { HOSTS_QUERY_KEY, errorMessage, getListenerState, listHosts } from "@/api/client"
 import { connectEvents } from "@/api/events"
 import type { Host } from "@/api/types"
+import { PageBoundary } from "@/components/page-boundary"
 import { InfoTip } from "@/components/visual/info-tip"
 import { StatusPill } from "@/components/visual/status-pill"
 import type { Status } from "@/components/visual/status"
@@ -137,7 +138,9 @@ export function Shell() {
           <PanelExposureBanner />
         </>
       )}
-      <Outlet />
+      <PageBoundary>
+        <Outlet />
+      </PageBoundary>
       <Toaster />
     </SidebarLayout>
   )

@@ -26,7 +26,6 @@ func TestServeUI(t *testing.T) {
 		{"GET", "/theme-init.js", "document.documentElement.dataset.theme='dark'", "text/javascript; charset=utf-8"},
 		{"GET", "/hosts/01J/hostinfo", "<!doctype html><title>Darkpanel</title>", "text/html; charset=utf-8"},
 		{"GET", "/assets", "<!doctype html><title>Darkpanel</title>", "text/html; charset=utf-8"},
-		{"GET", "/assets/missing.js", "<!doctype html><title>Darkpanel</title>", "text/html; charset=utf-8"},
 		{"GET", "/../index.html", "<!doctype html><title>Darkpanel</title>", "text/html; charset=utf-8"},
 		{"HEAD", "/assets/app.js", "", "text/javascript; charset=utf-8"},
 	} {
@@ -41,6 +40,14 @@ func TestServeUI(t *testing.T) {
 			t.Errorf("%s %s: got %d %q %q, want 200 %q %q", tc.method, tc.path, rec.Code,
 				rec.Header().Get("Content-Type"), rec.Body, tc.contentType, tc.body)
 		}
+	}
+}
+
+func TestServeUIMissingAsset(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/assets/routes-gone.js", nil)
+	rec := httptest.NewRecorder()
+	if serveUI(rec, r, testUI) || rec.Body.Len() != 0 {
+		t.Errorf("served %q for a missing code file", rec.Body)
 	}
 }
 

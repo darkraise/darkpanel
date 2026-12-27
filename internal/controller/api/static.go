@@ -24,14 +24,18 @@ func EmbeddedUI() fs.FS {
 
 // serveUI answers a GET or HEAD outside the API with the UI file at the
 // request path, or with index.html when no file is there, so client routes
-// work on reload (spec section 12). It writes nothing and returns false when
-// neither exists.
+// work on reload (spec section 12). A missing code file under /assets/, as one of
+// an earlier version is, is no client route: index.html would not run as a script.
+// It writes nothing and returns false when nothing is there to serve.
 func serveUI(w http.ResponseWriter, r *http.Request, ui fs.FS) bool {
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 	if name == "" {
 		name = "index.html"
 	}
-	return serveFile(w, r, ui, name) || serveFile(w, r, ui, "index.html")
+	if serveFile(w, r, ui, name) {
+		return true
+	}
+	return !strings.HasPrefix(name, "assets/") && serveFile(w, r, ui, "index.html")
 }
 
 func serveFile(w http.ResponseWriter, r *http.Request, ui fs.FS, name string) bool {
