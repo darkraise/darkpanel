@@ -1170,7 +1170,7 @@ for (const theme of THEMES) {
       const table = page.getByRole("table", { name: "Files in /etc" })
       await expect(table).toBeVisible()
       await expect(page.getByLabel("Path", { exact: true })).toHaveValue("/etc")
-      await expect(page.getByRole("navigation", { name: "Breadcrumb", exact: true })).toBeVisible()
+      await expect(page.getByRole("region", { name: "Files" }).getByRole("navigation", { name: "Breadcrumb", exact: true })).toBeVisible()
       await expect(page.getByText("Darkpanel's own files are read-only here")).toBeVisible()
       await snap(page, here, "files", "default")
 

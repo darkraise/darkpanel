@@ -1256,7 +1256,7 @@ for (const theme of THEMES) {
       await shot("none")
       await open(m12.imagesEvery)
       await shot("available")
-      await page.getByRole("tab", { name: "Unknown or not found" }).click()
+      await page.getByRole("tab", { name: "Could not check" }).click()
       await expect(table.getByText(/^(Unknown: |Not found, or private)/)).toHaveCount(8)
       await shot("unknown")
       await open(imagesWorst)
@@ -1280,7 +1280,7 @@ for (const theme of THEMES) {
 
       await open(m12.imagesEvery)
       await shot("projects")
-      await page.getByRole("tab", { name: "Unknown or not found" }).click()
+      await page.getByRole("tab", { name: "Could not check" }).click()
       await expect(page.getByRole("region", { name: /^Project / })).toHaveCount(2)
       await shot("projects-unknown")
       await page.getByRole("tab", { name: "All" }).click()
