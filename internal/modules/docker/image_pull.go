@@ -23,7 +23,8 @@ const pullApplyTimeout = 30 * time.Minute
 
 // A pull holds the host's Docker lock, so one that gets nowhere ends early: at
 // answerTimeout without a first word of the Engine's, which has it from the
-// registry, and at silenceTimeout without another one.
+// registry, and at silenceTimeout without another one. Once every layer is
+// here only pullApplyTimeout counts: an Engine may unpack them without a word.
 const (
 	answerTimeout  = time.Minute
 	silenceTimeout = 2 * time.Minute
@@ -169,6 +170,7 @@ func (h imagePullHandler) pull(ctx context.Context, clock core.Clock, ref string
 		return failed(err)
 	}
 	defer func() { _ = s.Close() }()
+	var layers pullLayers
 	for {
 		m, err := s.Next()
 		if errors.Is(err, io.EOF) {
@@ -178,9 +180,40 @@ func (h imagePullHandler) pull(ctx context.Context, clock core.Clock, ref string
 			return failed(err)
 		}
 		timer.Stop()
-		timer = clock.AfterFunc(silenceTimeout, func() { giveUp(errSilent) })
+		if !layers.arrived(m) {
+			timer = clock.AfterFunc(silenceTimeout, func() { giveUp(errSilent) })
+		}
 		publish(pullEventOf(m))
 	}
+}
+
+// pullLayers follows by its messages which layers of a pull are downloaded.
+type pullLayers struct {
+	announced bool
+	here      map[string]bool // by the layer's id
+}
+
+// arrived takes the next message and reports whether every layer announced so
+// far is on the host.
+func (l *pullLayers) arrived(m dockerapi.PullMessage) bool {
+	if l.here == nil {
+		l.here = map[string]bool{}
+	}
+	switch m.Status {
+	case "Pulling fs layer":
+		l.announced = true
+		if !l.here[m.ID] {
+			l.here[m.ID] = false
+		}
+	case "Download complete", "Already exists", "Pull complete":
+		l.here[m.ID] = true
+	}
+	for _, here := range l.here {
+		if !here {
+			return false
+		}
+	}
+	return l.announced
 }
 
 func pullEventOf(m dockerapi.PullMessage) PullEvent {

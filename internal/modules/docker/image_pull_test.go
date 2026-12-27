@@ -274,6 +274,8 @@ type silentRegistry struct {
 	words []dockerapi.PullMessage
 	waits chan struct{}
 	ctx   context.Context
+	// unpacked ends the pull well; nil never does.
+	unpacked chan struct{}
 }
 
 func (d *silentRegistry) PullImage(ctx context.Context, _ string, _ dockerapi.RegistryAuth) (pullStream, error) {
@@ -292,8 +294,12 @@ func (d *silentRegistry) Next() (dockerapi.PullMessage, error) {
 		return m, nil
 	}
 	d.waits <- struct{}{}
-	<-d.ctx.Done()
-	return dockerapi.PullMessage{}, d.ctx.Err()
+	select {
+	case <-d.ctx.Done():
+		return dockerapi.PullMessage{}, d.ctx.Err()
+	case <-d.unpacked:
+		return dockerapi.PullMessage{}, io.EOF
+	}
 }
 
 func (d *silentRegistry) Close() error { return nil }
@@ -305,6 +311,8 @@ func TestPullGivesUpOnASilentRegistry(t *testing.T) {
 	}{
 		"no answer":     {nil, answerTimeout},
 		"in the middle": {[]dockerapi.PullMessage{{Status: "Pulling from library/busybox"}, {Status: "Downloading"}}, silenceTimeout},
+		"before the last layer": {[]dockerapi.PullMessage{{ID: "a", Status: "Pulling fs layer"}, {ID: "b", Status: "Pulling fs layer"},
+			{ID: "a", Status: "Download complete"}}, silenceTimeout},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, k := icHost(t)
@@ -326,6 +334,30 @@ func TestPullGivesUpOnASilentRegistry(t *testing.T) {
 				t.Errorf("Apply = %v", err)
 			}
 		})
+	}
+}
+
+// An Engine may unpack what it has downloaded without a word.
+func TestPullWaitsForASilentUnpacking(t *testing.T) {
+	h, k := icHost(t)
+	icImage(h, plRef, "sha256:aa", "")
+	d := &silentRegistry{fakeDocker: h.docker, waits: make(chan struct{}), unpacked: make(chan struct{}), words: []dockerapi.PullMessage{
+		{ID: "1.37", Status: "Pulling from library/busybox"}, {ID: "a", Status: "Pulling fs layer"}, {ID: "b", Status: "Pulling fs layer"},
+		{ID: "b", Status: "Already exists"}, {ID: "a", Status: "Downloading"}, {ID: "a", Status: "Download complete"}}}
+	k.d.docker = d
+	ended := make(chan error, 1)
+	go func() {
+		_, err := k.imagePull(newPullHub(h.clock)).Handler.Apply(context.Background(), h.env("chg1"), plInput(plRef))
+		ended <- err
+	}()
+	<-d.waits
+	h.clock.Advance(10 * silenceTimeout)
+	if err := d.ctx.Err(); err != nil {
+		t.Fatalf("the pull ended while its image was unpacked: %v", err)
+	}
+	close(d.unpacked)
+	if err := <-ended; err != nil {
+		t.Errorf("Apply = %v", err)
 	}
 }
 
